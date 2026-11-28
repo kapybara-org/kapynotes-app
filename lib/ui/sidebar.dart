@@ -1551,11 +1551,16 @@ extension on Sidebar {
                 const Expanded(
                   child: PhoneDayHeading(lead: 'Pinned', pin: true),
                 ),
-                ViewAllLink(
-                  key: const ValueKey('sidebar-view-all-pinned'),
-                  phone: true,
-                  count: groups.pinned.length,
-                  onPressed: onOpenPinned,
+                // Grows no further than the header's own controls, so the
+                // heading keeps its word at the largest text (KAP-485).
+                MediaQuery.withClampedTextScaling(
+                  maxScaleFactor: 1.3,
+                  child: ViewAllLink(
+                    key: const ValueKey('sidebar-view-all-pinned'),
+                    phone: true,
+                    count: groups.pinned.length,
+                    onPressed: onOpenPinned,
+                  ),
                 ),
               ],
             ),
@@ -4436,8 +4441,11 @@ class PhoneDayHeading extends StatelessWidget {
                   style: _phoneHeadingStyle(palette),
                 ),
               ),
+            // Only the lead gives way, so a short date or count never takes
+            // half the row from it at large text (KAP-485).
             if (date case final date?)
               Flexible(
+                flex: lead == null ? 1 : 0,
                 child: Text(
                   date,
                   maxLines: 1,

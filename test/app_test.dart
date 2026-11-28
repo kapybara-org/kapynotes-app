@@ -10134,6 +10134,59 @@ void main() {
         });
       }
 
+      testWidgets('at 2× text a heading gives its count the room it needs '
+          'and its word the rest, not half the row each (KAP-485)', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KapyTheme.dark(),
+            home: Builder(
+              builder: (context) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(2)),
+                child: const Scaffold(
+                  body: Align(
+                    alignment: Alignment.topLeft,
+                    child: SizedBox(
+                      width: 170,
+                      child: PhoneDayHeading(lead: 'Pinned', date: '2'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        for (final word in ['Pinned', '2']) {
+          expect(
+            tester
+                .renderObject<RenderParagraph>(find.text(word))
+                .didExceedMaxLines,
+            isFalse,
+            reason: word,
+          );
+        }
+      });
+
+      for (final scale in [2.0, 3.1]) {
+        testWidgets('at $scale× text the Pinned heading and the day under it '
+            'keep their words whole (KAP-485)', (tester) async {
+          await pumpPinned(tester, 3, textScaler: TextScaler.linear(scale));
+          expect(tester.takeException(), isNull);
+          for (final word in ['Pinned', 'Today']) {
+            final paragraph = tester.renderObject<RenderParagraph>(
+              find.descendant(
+                of: find.byKey(const ValueKey('phone-day-heading')),
+                matching: find.text(word),
+              ),
+            );
+            expect(paragraph.didExceedMaxLines, isFalse, reason: word);
+          }
+        });
+      }
+
       testWidgets('a card has no swipe; a long press opens its menu', (
         tester,
       ) async {
