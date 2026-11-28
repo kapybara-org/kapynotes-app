@@ -247,4 +247,30 @@ void main() {
       }
     });
   }
+
+  testWidgets('a long drawing title wraps to three lines at most at large '
+      'text, so the tile stays a tile', (tester) async {
+    final long = 'Sketches for the garden shed roof and the side gate ' * 6;
+    for (final scale in [1.3, 2.0, 3.1]) {
+      await pumpTiles(
+        tester,
+        drawings: [note('d', long)],
+        newest: '$long · Today',
+        shared: const [],
+        scale: scale,
+      );
+      final line = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: drawingsTile,
+          matching: find.textContaining('Sketches for the garden'),
+        ),
+      );
+      expect(
+        line.size.height,
+        lessThanOrEqualTo(3 * (16 * scale).ceilToDouble()),
+        reason: '$scale',
+      );
+      expect(line.didExceedMaxLines, isTrue, reason: '$scale');
+    }
+  });
 }

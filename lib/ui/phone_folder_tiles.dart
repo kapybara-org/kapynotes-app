@@ -201,8 +201,8 @@ class _FolderTile extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   line,
-                  maxLines: large ? null : 1,
-                  overflow: large ? TextOverflow.clip : TextOverflow.ellipsis,
+                  maxLines: large ? 3 : 1,
+                  overflow: TextOverflow.ellipsis,
                   style: chromeStyle(
                     size: 13,
                     line: 16,
