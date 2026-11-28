@@ -321,8 +321,21 @@ class HighlightingController extends TextEditingController {
     return _cachedLinks;
   }
 
+  /// What the calculator itself reads on a calculation line, which no
+  /// dictionary knows: `eur`, `km`, `sqrt`, `in`, `pi`. A name the note
+  /// defines is the writer's own word, and is still checked.
+  static const _calculatorWords = {
+    HighlightKind.constant,
+    HighlightKind.keyword,
+    HighlightKind.aggregate,
+    HighlightKind.unit,
+    HighlightKind.currency,
+    HighlightKind.function,
+  };
+
   /// Whether a spelling suggestion over [range] should be dropped: it is on a
-  /// web address, or in markdown on code or on a link's destination.
+  /// web address, on a word the calculator reads, or in markdown on code or on
+  /// a link's destination.
   ///
   /// Not the same as [linksFor]. A markdown link's words are prose, and are
   /// checked like any other.
@@ -330,6 +343,13 @@ class HighlightingController extends TextEditingController {
     spansFor(source);
     for (final link in _cachedWebLinks) {
       if (range.start < link.end && range.end > link.start) return true;
+    }
+    for (final span in _cachedSpans) {
+      if (_calculatorWords.contains(span.kind) &&
+          range.start < span.end &&
+          range.end > span.start) {
+        return true;
+      }
     }
     return markdownFor(source).isLiteral(range.start, range.end);
   }

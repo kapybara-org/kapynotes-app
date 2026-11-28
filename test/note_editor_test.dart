@@ -1063,6 +1063,44 @@ void main() {
     },
   );
 
+  for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
+    testWidgets('on $platform the words the calculator reads are not marked '
+        'misspelt, and a real typo still is (KAP-483)', (tester) async {
+      const channel = MethodChannel('kapynotes/spell_check');
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() {
+        AppPlatform.debugTargetPlatformOverride = null;
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        );
+      });
+      const text = '\n10 eur in usd\n3 km to mi\nsmple + 2';
+      List<Map<String, Object>> everyWord() => [
+        for (final word in ['eur', 'in', 'usd', 'km', 'to', 'mi', 'smple'])
+          {
+            'startIndex': text.indexOf(word),
+            'endIndex': text.indexOf(word) + word.length,
+          },
+      ];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (call) async => call.method == 'check' ? everyWord() : const [],
+      );
+
+      await tester.pumpWidget(harness(text, autofocus: true));
+      await tester.pump(const Duration(milliseconds: 181));
+      await tester.pump();
+
+      final marked = tester
+          .widget<NoteField>(noteField)
+          .controller
+          .spellingSuggestions
+          .map((span) => text.substring(span.range.start, span.range.end));
+      expect(marked, ['smple']);
+    });
+  }
+
   testWidgets('offers native corrections in the adaptive edit menu', (
     tester,
   ) async {
