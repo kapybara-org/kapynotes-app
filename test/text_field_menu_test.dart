@@ -1,7 +1,9 @@
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/editor/editor_context_menu.dart';
 import 'package:material_ui/material_ui.dart';
@@ -55,6 +57,48 @@ List<String> fieldsWithStockMenu(Map<String, String> sources) {
 }
 
 void main() {
+  testWidgets("an iPhone's text field keeps the system's own edit menu", (
+    tester,
+  ) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(supportsShowingSystemContextMenu: true),
+            child: const Scaffold(
+              body: Column(
+                children: [
+                  TextField(contextMenuBuilder: kapyTextFieldMenu),
+                  SelectableText(
+                    'Read only',
+                    contextMenuBuilder: kapyTextFieldMenu,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final [field, selectable] = tester
+        .stateList<EditableTextState>(find.byType(EditableText))
+        .toList();
+    expect(
+      kapyTextFieldMenu(field.context, field),
+      isA<SystemContextMenu>(),
+      reason: 'a TextField left alone shows the system menu here',
+    );
+    expect(
+      kapyTextFieldMenu(selectable.context, selectable),
+      isA<NoteEditorContextMenu>(),
+      reason: 'read-only text has no system menu, as with the stock builder',
+    );
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
   test('every text field and selectable text takes the Kapy menu', () {
     final sources = {
       for (final file in Directory('lib').listSync(recursive: true))
@@ -177,4 +221,66 @@ void main() {
       );
     },
   );
+
+  for (final (obscured, title) in [
+    (true, 'a password field with its text selected offers Paste, no Cut'),
+    (false, 'a name field with its text selected offers Cut and Copy'),
+  ]) {
+    testWidgets(title, (tester) async {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async => switch (call.method) {
+          'Clipboard.getData' => <String, dynamic>{'text': 'pasted'},
+          'Clipboard.hasStrings' => <String, dynamic>{'value': true},
+          _ => null,
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      final controller = TextEditingController(text: 'secret words');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 200,
+                child: TextField(
+                  obscureText: obscured,
+                  controller: controller,
+                  contextMenuBuilder: kapyTextFieldMenu,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      controller.selection = const TextSelection(
+        baseOffset: 0,
+        extentOffset: 6,
+      );
+      await tester.pump();
+      final pointer = await tester.startGesture(
+        tester.getCenter(find.byType(TextField)),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await pointer.up();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      Finder action(String name) =>
+          find.byKey(ValueKey('editor-context-action-$name'));
+      expect(action('Paste'), findsOneWidget);
+      expect(action('Select all'), findsOneWidget);
+      expect(action('Cut'), obscured ? findsNothing : findsOneWidget);
+      expect(action('Copy'), obscured ? findsNothing : findsOneWidget);
+    });
+  }
 }
