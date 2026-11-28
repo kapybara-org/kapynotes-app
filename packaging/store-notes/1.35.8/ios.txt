@@ -1,0 +1,15 @@
+Kapy Notes 1.35.8
+
+- A fresh new look: brand orange, a clean white page and a new typeface.
+- Live translation while you record, on iOS 26 or later: see what's said and its translation as you go, translated on your iPhone. It starts off. Turn it on in Settings › Voice & AI › Live translation. Showing it on the Lock Screen is its own switch, and it starts off too.
+- The camera records videos as well as photos, up to a minute, and videos play right in your note.
+- A video too big for your plan now says so, with its size and your plan's limit.
+- Remove noise clears background sound from a voice recording. Your original is kept.
+- Page turns follow your finger, between days and between Notes and Tasks.
+- Ask Kapy AI about a voice recording, or translate its summary or transcript into another language.
+- Deleted a note by mistake? Tap Undo on the notice to bring it back.
+- Notes are saved sooner, so a crash no longer loses your last few seconds of writing. A recording cut off by a crash comes back the next time you open the app.
+- A money total counts the plain numbers in it, like "rent 1200".
+- A task you tick today stays where it is until you leave Tasks.
+- A long note opens where you left off, without jumping as the keyboard comes up.
+- Switching between Notes, Folders and Kapy AI no longer moves the title or the search, and the Kapy AI tab's + starts a new chat.

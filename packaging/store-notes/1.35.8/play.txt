@@ -1,0 +1,10 @@
+A new look, live translation and video.
+
+- Live translation while you record, on Android 13 or later. It starts off, as does showing it on the lock screen.
+- The camera takes videos too, and videos play in your note.
+- A video too big to add now says why.
+- Remove noise clears background sound from a recording.
+- Page turns follow your finger.
+- Undo a delete from its notice.
+- Notes save sooner. A recording cut off by a crash comes back.
+- Money totals count plain numbers like "rent 1200".
