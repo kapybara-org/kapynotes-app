@@ -2839,7 +2839,7 @@ class _MenuRowFrameState extends State<_MenuRowFrame> {
           height: 30,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           decoration: BoxDecoration(
-            color: widget.fill ?? (lit ? palette.hover : null),
+            color: widget.fill ?? (lit ? palette.menuHighlight : null),
             border: _focused ? Border.all(color: palette.selectedBorder) : null,
             borderRadius: BorderRadius.circular(AppRadii.control),
           ),
@@ -2886,7 +2886,7 @@ class _ShowMenuRow extends StatelessWidget {
       onTap: onTap,
       child: _MenuRowFrame(
         onTap: onTap,
-        fill: chosen ? palette.separator : null,
+        fill: chosen ? palette.menuHighlight : null,
         builder: (_) => Row(
           children: [
             if (leading case final leading?) ...[
@@ -3557,10 +3557,8 @@ class _FilterPopoverState extends State<_FilterPopover> {
         height: 36,
         padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
-          color: on ? palette.tonalBackground : null,
-          border: Border.all(
-            color: on ? palette.tonalKeyBackground : palette.controlBorder,
-          ),
+          color: on ? palette.menuHighlight : null,
+          border: Border.all(color: palette.menuHighlight),
           borderRadius: BorderRadius.circular(AppRadii.surface),
         ),
         child: Center(

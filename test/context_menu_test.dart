@@ -22,6 +22,37 @@ void main() {
     return layout.getPositionForChild(window, laid) & laid;
   }
 
+  for (final side in Brightness.values) {
+    testWidgets('a menu stands on the shared surface and lights a hovered '
+        'row a step above it, ${side.name}', (tester) async {
+      late BuildContext inside;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: side == Brightness.dark ? KapyTheme.dark() : KapyTheme.light(),
+          home: KapyContextMenuSurface(
+            child: Builder(
+              builder: (context) {
+                inside = context;
+                return const SizedBox();
+              },
+            ),
+          ),
+        ),
+      );
+      final palette = inside.palette;
+      final surface = tester.widget<Material>(
+        find
+            .descendant(
+              of: find.byType(KapyContextMenuSurface),
+              matching: find.byType(Material),
+            )
+            .first,
+      );
+      expect(surface.color, palette.menuBackground);
+      expect(Theme.of(inside).hoverColor, palette.menuHighlight);
+    });
+  }
+
   test('a menu that fits opens down and right from the pointer', () {
     expect(
       place(const Offset(100, 100)),

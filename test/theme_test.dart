@@ -545,6 +545,13 @@ void main() {
           reason: '${theme.name} ${side.name}',
         );
         expect(p.menuEdge.color, p.separator);
+        if (side == Brightness.dark) {
+          expect(
+            p.menuHighlight.computeLuminance(),
+            greaterThan(p.menuBackground.computeLuminance()),
+            reason: 'a row lifts off the menu in ${theme.name}',
+          );
+        }
         expect(p.menuEdge.width, 1);
         final popup =
             (side == Brightness.dark

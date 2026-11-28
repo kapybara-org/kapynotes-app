@@ -350,7 +350,7 @@ class _TagPickerState extends State<TagPicker> {
             height: 30,
             padding: const EdgeInsets.symmetric(horizontal: 8),
             decoration: BoxDecoration(
-              color: index == _picker.at ? palette.hover : null,
+              color: index == _picker.at ? palette.menuHighlight : null,
               borderRadius: BorderRadius.circular(AppRadii.control),
             ),
             child: Row(

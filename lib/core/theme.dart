@@ -204,6 +204,13 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// The line round a menu or popover, the same one pixel in both themes.
   BorderSide get menuEdge => BorderSide(color: separator);
 
+  /// What lifts a row, chip or cell off [menuBackground]: its hover, its
+  /// chosen choice. In dark the raised fill is the menu itself, so this is a
+  /// step above it; in light the raised fill already stands out on white.
+  Color get menuHighlight => brightness == Brightness.dark
+      ? Color.alphaBlend(textPrimary.withValues(alpha: 0.07), controlBackground)
+      : controlBackground;
+
   /// How much of the desktop the window's chrome lets through: a multiplier on
   /// the alpha of every [GlassSurface]. 1 is fully opaque.
   ///

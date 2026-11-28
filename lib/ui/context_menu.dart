@@ -127,7 +127,10 @@ class KapyContextMenuSurface extends StatelessWidget {
             side: palette.menuEdge,
           ),
           clipBehavior: Clip.antiAlias,
-          child: Padding(padding: padding, child: child),
+          child: Theme(
+            data: Theme.of(context).copyWith(hoverColor: palette.menuHighlight),
+            child: Padding(padding: padding, child: child),
+          ),
         ),
       ),
     );
