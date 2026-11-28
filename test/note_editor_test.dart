@@ -4867,9 +4867,8 @@ total to usd''';
           TextRange(start: at, end: at + 4),
       ]);
       expect(found.current, 0);
-      // The match it is on filled as the selection is, which is what esc
-      // leaves of it.
-      expect(found.currentColor, KapyTheme.darkPalette.selection);
+      // The match it is on is filled in a strong accent, clear of the rest.
+      expect(found.currentColor, KapyTheme.darkPalette.foundCurrent);
       expect(found.color, isNot(found.currentColor));
 
       await press(tester, LogicalKeyboardKey.enter);

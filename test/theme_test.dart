@@ -564,6 +564,31 @@ void main() {
     }
   });
 
+  test('the find match you are on stands out from the rest and the writing on '
+      'it still reads, in every theme', () {
+    double over(Color top, Color ground) =>
+        Color.alphaBlend(top, ground).computeLuminance();
+    double ratio(double a, double b) => (max(a, b) + 0.05) / (min(a, b) + 0.05);
+    for (final theme in AppTheme.values) {
+      for (final side in Brightness.values) {
+        final p = KapyTheme.palette(theme, side);
+        final others = p.clay.withValues(alpha: 0.2);
+        final reason = '${theme.name} ${side.name}';
+        expect(
+          ratio(over(p.foundCurrent, p.paperColor), over(others, p.paperColor)),
+          greaterThanOrEqualTo(1.25),
+          reason: 'clearly stronger than the others, $reason',
+        );
+        final fill = Color.alphaBlend(p.foundCurrent, p.paperColor);
+        expect(
+          ratio(p.textPrimary.computeLuminance(), fill.computeLuminance()),
+          greaterThanOrEqualTo(4.5),
+          reason: 'the writing reads on it, $reason',
+        );
+      }
+    }
+  });
+
   testWidgets('a hairline is one physical pixel at every display scale', (
     tester,
   ) async {

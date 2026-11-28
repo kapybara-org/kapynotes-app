@@ -215,6 +215,11 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// The line round a menu or popover, the same one pixel in both themes.
   BorderSide get menuEdge => BorderSide(color: separator);
 
+  /// The find's match it is on, over the page. The others are [clay] at a
+  /// fifth; this is the accent at over half, so the one you are on stands out
+  /// from them in every theme and the writing on it still reads.
+  Color get foundCurrent => accent.withValues(alpha: 0.55);
+
   /// What lifts a row, chip or cell off [menuBackground]: its hover, its
   /// chosen choice. In dark the raised fill is the menu itself, so this is a
   /// step above it; in light the raised fill already stands out on white.
