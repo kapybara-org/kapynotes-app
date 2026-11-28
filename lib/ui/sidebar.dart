@@ -4519,11 +4519,20 @@ class PhonePinnedCards extends StatelessWidget {
 
   /// A card's width in a row [width] wide: two cards and the next one's
   /// sliver after the margin, 160 on a 390 phone. With [large] text one card
-  /// takes the room of two, so its title keeps its words (KAP-468).
-  static double cardWidth(double width, double margin, {bool large = false}) =>
-      large
-      ? width - margin - gap - peek
-      : (width - margin - 2 * gap - peek) / 2;
+  /// takes the room of two, so its title keeps its words (KAP-468). When all
+  /// [count] cards fit, they share the row up to its far margin instead.
+  static double cardWidth(
+    double width,
+    double margin, {
+    required int count,
+    bool large = false,
+  }) {
+    final across = large ? 1 : 2;
+    if (count <= across) {
+      return (width - 2 * margin - (across - 1) * gap) / across;
+    }
+    return (width - margin - across * gap - peek) / across;
+  }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -4531,6 +4540,7 @@ class PhonePinnedCards extends StatelessWidget {
       final width = cardWidth(
         constraints.maxWidth,
         margin,
+        count: children.length,
         large: PhoneCardFace.largeText(context),
       );
       return SizedBox(

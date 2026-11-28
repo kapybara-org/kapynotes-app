@@ -10113,6 +10113,27 @@ void main() {
         expect(390 - shown[2].left, 34);
       });
 
+      for (final (count, scale) in [(2, 1.0), (1, 2.0)]) {
+        testWidgets('$count pinned at $scale× text share the row up to its '
+            'far margin, with no room left for a sliver', (tester) async {
+          final titles = await pumpPinned(
+            tester,
+            count,
+            textScaler: TextScaler.linear(scale),
+          );
+          expect(tester.takeException(), isNull);
+          final shown = [
+            for (final title in titles) tester.getRect(card(title)),
+          ]..sort((a, b) => a.left.compareTo(b.left));
+          expect(shown.first.left, 20);
+          expect(shown.last.right, 370);
+          if (count == 2) {
+            expect(shown[0].width, shown[1].width);
+            expect(shown[1].left - shown[0].right, PhonePinnedCards.gap);
+          }
+        });
+      }
+
       testWidgets('a card has no swipe; a long press opens its menu', (
         tester,
       ) async {
