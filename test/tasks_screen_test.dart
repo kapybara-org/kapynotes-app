@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1539,33 +1540,36 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets('the card with First on your list is radius 12 on the raised fill, '
-        '14 in at the top and 16 at the sides and bottom', (tester) async {
-      await setUpTasks(tester, errands);
-      await pumpScreen(tester, phone: true);
+    testWidgets(
+      'the card with First on your list is radius 12 on the raised fill, '
+      '14 in at the top and 16 at the sides and bottom',
+      (tester) async {
+        await setUpTasks(tester, errands);
+        await pumpScreen(tester, phone: true);
 
-      final pair = find.byKey(const ValueKey('tasks-pair'));
-      expect(
-        find.descendant(of: pair, matching: find.text('First on your list')),
-        findsOneWidget,
-      );
-      final card = tester.widget<Container>(pair);
-      expect(
-        card.padding,
-        const EdgeInsets.fromLTRB(16, 14, 16, 3),
-        reason:
-            'Stop choosing\'s 44 pt target holds the other 13 at the bottom',
-      );
-      expect(
-        tester.getRect(pair).bottom -
-            tester.getRect(find.text('Stop choosing')).bottom,
-        16,
-      );
-      final fill = card.decoration! as BoxDecoration;
-      expect(fill.borderRadius, BorderRadius.circular(12));
-      expect(fill.color, KapyTheme.darkPalette.wellBackground);
-      await settle(tester);
-    });
+        final pair = find.byKey(const ValueKey('tasks-pair'));
+        expect(
+          find.descendant(of: pair, matching: find.text('First on your list')),
+          findsOneWidget,
+        );
+        final card = tester.widget<Container>(pair);
+        expect(
+          card.padding,
+          const EdgeInsets.fromLTRB(16, 14, 16, 3),
+          reason:
+              'Stop choosing\'s 44 pt target holds the other 13 at the bottom',
+        );
+        expect(
+          tester.getRect(pair).bottom -
+              tester.getRect(find.text('Stop choosing')).bottom,
+          16,
+        );
+        final fill = card.decoration! as BoxDecoration;
+        expect(fill.borderRadius, BorderRadius.circular(12));
+        expect(fill.color, KapyTheme.darkPalette.wellBackground);
+        await settle(tester);
+      },
+    );
 
     testWidgets('the note picker sits inside Add a task at its right end: a '
         '32 high, radius 7 control on the lifted fill, in a 44 high, radius 7, '
@@ -1600,6 +1604,43 @@ void main() {
       expect(outer.right - inner.right, lessThanOrEqualTo(8));
       await settle(tester);
     });
+
+    for (final scale in [2.0, 3.1]) {
+      testWidgets('at $scale× text the note picker keeps its whole name, under '
+          'the field inside the row (KAP-468)', (tester) async {
+        await setUpTasks(tester, errands);
+        await pumpScreen(
+          tester,
+          phone: true,
+          textScale: scale,
+          size: const Size(393, 2600),
+        );
+        addFocus.requestFocus();
+        await tester.pump();
+        await tester.pump();
+
+        final row = tester.getRect(find.byKey(const ValueKey('tasks-add-row')));
+        final field = tester.getRect(
+          find.byKey(const ValueKey('tasks-add-field')),
+        );
+        final picker = find.byKey(const ValueKey('tasks-note-picker'));
+        final label = tester.renderObject<RenderParagraph>(
+          find.descendant(of: picker, matching: find.byType(RichText)).first,
+        );
+        final whole = TextPainter(
+          text: label.text,
+          textDirection: TextDirection.ltr,
+          textScaler: label.textScaler,
+        )..layout();
+        expect(tester.takeException(), isNull);
+        expect(label.size.width, greaterThanOrEqualTo(whole.width - 0.5));
+        expect(tester.getRect(picker).top, greaterThanOrEqualTo(field.bottom));
+        expect(tester.getRect(picker).right, lessThanOrEqualTo(row.right));
+        expect(tester.getRect(picker).bottom, lessThanOrEqualTo(row.bottom));
+        whole.dispose();
+        await settle(tester);
+      });
+    }
 
     testWidgets('at SE width a tap moves nothing on the card: the last pair '
         'keeps Stop choosing and its foot wraps like the one before; then a '
