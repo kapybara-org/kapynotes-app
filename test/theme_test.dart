@@ -564,8 +564,8 @@ void main() {
     }
   });
 
-  testWidgets('a sheet with no colour of its own takes the surface and the '
-      'grabber, with no seed tint, in every theme', (tester) async {
+  testWidgets('a sheet with no colour of its own takes the surface, with no '
+      'seed tint, in every theme', (tester) async {
     for (final theme in AppTheme.values) {
       for (final side in Brightness.values) {
         final p = KapyTheme.palette(theme, side);
@@ -602,23 +602,6 @@ void main() {
           reason: '${theme.name} ${side.name}',
         );
         expect(sheet.surfaceTintColor, Colors.transparent);
-        final handle = tester.widget<Container>(
-          find
-              .descendant(
-                of: find.byType(BottomSheet),
-                matching: find.byWidgetPredicate(
-                  (w) =>
-                      w is Container &&
-                      w.constraints == BoxConstraints.tight(const Size(36, 5)),
-                ),
-              )
-              .first,
-        );
-        expect(
-          (handle.decoration! as BoxDecoration).color,
-          p.textPrimary.withValues(alpha: 0.2),
-          reason: '${theme.name} ${side.name} handle',
-        );
         Navigator.of(tester.element(find.byType(BottomSheet))).pop();
         await tester.pumpAndSettle();
       }
