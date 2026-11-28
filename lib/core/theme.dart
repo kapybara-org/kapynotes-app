@@ -1990,6 +1990,8 @@ class KapyTheme {
         backgroundColor: palette.surfaceBackground,
         modalBackgroundColor: palette.surfaceBackground,
         surfaceTintColor: Colors.transparent,
+        dragHandleColor: palette.textPrimary.withValues(alpha: 0.2),
+        dragHandleSize: const Size(36, 5),
       ),
       popupMenuTheme: PopupMenuThemeData(
         color: palette.menuBackground,
