@@ -37,38 +37,51 @@ class PhoneFolderTiles extends StatelessWidget {
   final VoidCallback? onOpenShared;
 
   @override
-  Widget build(BuildContext context) => IntrinsicHeight(
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: _FolderTile(
-            key: const ValueKey('folders-drawings-tile'),
-            icon: KapyIcons.penRounded,
-            name: 'Drawings',
-            notes: drawings,
-            line: newest ?? 'No drawings yet',
-            onPressed: onOpenDrawings,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: switch (shared) {
-            final shared? => _FolderTile(
-              key: const ValueKey('folders-shared-tile'),
-              icon: KapyIcons.groupOutlined,
-              name: 'Shared',
-              notes: shared,
-              line: latest ?? 'Nothing shared yet',
-              invitations: invitations,
-              onPressed: onOpenShared,
-            ),
-            null => const SizedBox(),
-          },
-        ),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final drawingsTile = _FolderTile(
+      key: const ValueKey('folders-drawings-tile'),
+      icon: KapyIcons.penRounded,
+      name: 'Drawings',
+      notes: drawings,
+      line: newest ?? 'No drawings yet',
+      onPressed: onOpenDrawings,
+    );
+    final sharedTile = switch (shared) {
+      final shared? => _FolderTile(
+        key: const ValueKey('folders-shared-tile'),
+        icon: KapyIcons.groupOutlined,
+        name: 'Shared',
+        notes: shared,
+        line: latest ?? 'Nothing shared yet',
+        invitations: invitations,
+        onPressed: onOpenShared,
+      ),
+      null => null,
+    };
+    if (MediaQuery.textScalerOf(context).scale(13) > 13 * _stackAbove) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          drawingsTile,
+          if (sharedTile != null) ...[const SizedBox(height: 8), sharedTile],
+        ],
+      );
+    }
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: drawingsTile),
+          const SizedBox(width: 8),
+          Expanded(child: sharedTile ?? const SizedBox()),
+        ],
+      ),
+    );
+  }
+
+  /// The text size past which a tile has half a row too little for its words,
+  /// so the two take a row each.
+  static const double _stackAbove = 1.5;
 }
 
 class _FolderTile extends StatelessWidget {
@@ -95,6 +108,7 @@ class _FolderTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final count = notes.length;
+    final large = MediaQuery.textScalerOf(context).scale(13) > 13;
     final waiting = switch (invitations) {
       0 => '',
       1 => ', 1 invitation waiting',
@@ -187,8 +201,8 @@ class _FolderTile extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   line,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: large ? null : 1,
+                  overflow: large ? TextOverflow.clip : TextOverflow.ellipsis,
                   style: chromeStyle(
                     size: 13,
                     line: 16,

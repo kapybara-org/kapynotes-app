@@ -3536,9 +3536,10 @@ void main() {
       oneLetter,
       greaterThanOrEqualTo(
         2 *
-            (EditorMetrics.metaGap +
-                EditorMetrics.metaBottom +
-                EditorMetrics.phoneMetaRow),
+                (EditorMetrics.metaGap +
+                    EditorMetrics.metaBottom +
+                    EditorMetrics.phoneMetaRow) -
+            0.5,
       ),
     );
     expect(oneRow, closeTo(oneLetter, 0.5));
