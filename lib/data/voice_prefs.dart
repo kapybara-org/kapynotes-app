@@ -54,7 +54,7 @@ class VoicePrefs extends ChangeNotifier {
   Map<String, int> _modelTerms = const {};
   bool _liveTranslation = false;
   String? _liveTranslateTo;
-  bool _liveOnLockScreen = true;
+  bool _liveOnLockScreen = false;
   bool _liveTextFolded = false;
 
   /// Live translation while recording. Off until the person turns it on in
@@ -65,7 +65,8 @@ class VoicePrefs extends ChangeNotifier {
   String? get liveTranslateTo => _liveTranslateTo;
 
   /// Whether the live words may show on a locked phone (the Live Activity,
-  /// the recording notification). Off keeps them to the unlocked app.
+  /// the recording notification). Off until the person turns it on, and
+  /// turning live translation on leaves it off.
   bool get liveOnLockScreen => _liveOnLockScreen;
 
   /// The live text card folded to its one-line tab, remembered on this
@@ -160,7 +161,7 @@ class VoicePrefs extends ChangeNotifier {
     _liveTranslation = _store.data[_liveKey] == true;
     final liveTo = _store.data[_liveToKey];
     _liveTranslateTo = liveTo is String && liveTo.isNotEmpty ? liveTo : null;
-    _liveOnLockScreen = _store.data[_liveLockScreenKey] != false;
+    _liveOnLockScreen = _store.data[_liveLockScreenKey] == true;
     _liveTextFolded = _store.data[_liveFoldedKey] == true;
     _removeNoise = _store.data[_removeNoiseKey] == true;
 
