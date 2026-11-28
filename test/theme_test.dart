@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:material_ui/material_ui.dart';
@@ -529,6 +530,29 @@ void main() {
           greaterThanOrEqualTo(4.5),
           reason: '${palette.textTertiary} on $surface',
         );
+      }
+    }
+  });
+
+  test('every menu and popover stands on one surface: raised in dark, the page '
+      'in light, with the separator for its edge', () {
+    for (final theme in AppTheme.values) {
+      for (final side in Brightness.values) {
+        final p = KapyTheme.palette(theme, side);
+        expect(
+          p.menuBackground,
+          side == Brightness.dark ? p.controlBackground : p.surfaceBackground,
+          reason: '${theme.name} ${side.name}',
+        );
+        expect(p.menuEdge.color, p.separator);
+        expect(p.menuEdge.width, 1);
+        final popup =
+            (side == Brightness.dark
+                    ? KapyTheme.dark(theme: theme)
+                    : KapyTheme.light(theme: theme))
+                .popupMenuTheme;
+        expect(popup.color, p.menuBackground);
+        expect((popup.shape as RoundedRectangleBorder).side, p.menuEdge);
       }
     }
   });

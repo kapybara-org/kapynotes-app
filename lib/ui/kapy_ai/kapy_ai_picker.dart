@@ -144,8 +144,8 @@ class KapyAiPicker extends StatelessWidget {
       child: Container(
         key: const ValueKey('kapy-ai-picker'),
         decoration: BoxDecoration(
-          color: palette.kapyMenu,
-          border: Border.all(color: palette.separator),
+          color: palette.menuBackground,
+          border: Border.fromBorderSide(palette.menuEdge),
           borderRadius: BorderRadius.circular(AppRadii.surface),
           boxShadow: [
             BoxShadow(

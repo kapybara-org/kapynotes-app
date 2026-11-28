@@ -10541,7 +10541,8 @@ void main() {
             of: tasksPage,
             matching: find.byKey(const ValueKey('tasks-done-count')),
           ),
-          findsOneWidget,
+          findsNothing,
+          reason: 'this home has no tasks, so nothing is counted (KAP-470)',
         );
       });
 

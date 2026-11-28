@@ -1580,8 +1580,8 @@ class _GroupHeadingLayout extends MultiChildLayoutDelegate {
 
 /// The ground of the View menu and its submenus.
 BoxDecoration _menuSurface(CalcPalette palette) => BoxDecoration(
-  color: palette.controlBackground,
-  border: Border.all(color: palette.separator),
+  color: palette.menuBackground,
+  border: Border.fromBorderSide(palette.menuEdge),
   borderRadius: BorderRadius.circular(AppRadii.surface),
   boxShadow: [
     BoxShadow(
@@ -3830,12 +3830,12 @@ class _FilterPopoverState extends State<_FilterPopover> {
     );
     return Material(
       key: const ValueKey('notes-filter-popover'),
-      color: palette.surfaceBackground,
+      color: palette.menuBackground,
       elevation: 8,
       shadowColor: palette.shadowAt(0x55),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: palette.controlBorder, width: 0.5),
+        side: palette.menuEdge,
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(

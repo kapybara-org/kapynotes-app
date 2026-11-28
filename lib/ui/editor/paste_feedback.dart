@@ -332,8 +332,8 @@ class _MenuState extends State<_Menu> {
       width: 250,
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
-        color: palette.controlBackground,
-        border: Border.all(color: palette.separator),
+        color: palette.menuBackground,
+        border: Border.fromBorderSide(palette.menuEdge),
         borderRadius: BorderRadius.circular(AppRadii.surface),
         boxShadow: [
           BoxShadow(

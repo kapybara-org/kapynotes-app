@@ -1175,13 +1175,10 @@ class _DayPickerState extends State<DayPicker> {
         return true;
       },
       child: Material(
-        color: palette.surfaceBackground,
+        color: palette.menuBackground,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.control),
-          side: BorderSide(
-            color: palette.controlBorder,
-            width: AppHairline.of(context),
-          ),
+          side: palette.menuEdge,
         ),
         clipBehavior: Clip.antiAlias,
         child: Padding(

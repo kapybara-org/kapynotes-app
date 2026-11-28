@@ -195,6 +195,15 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// strength so the dark values stay exact and light ones soften with it.
   Color shadowAt(int alpha) => shadow.withAlpha((shadow.a * alpha).round());
 
+  /// What every menu and popover stands on. In dark it is the raised fill: a
+  /// menu on the page's own colour reads as a hole cut in the card under it.
+  /// In light it is the page's white, which a menu's shadow already lifts.
+  Color get menuBackground =>
+      brightness == Brightness.dark ? controlBackground : surfaceBackground;
+
+  /// The line round a menu or popover, the same one pixel in both themes.
+  BorderSide get menuEdge => BorderSide(color: separator);
+
   /// How much of the desktop the window's chrome lets through: a multiplier on
   /// the alpha of every [GlassSurface]. 1 is fully opaque.
   ///
@@ -1955,7 +1964,7 @@ class KapyTheme {
         ),
       ),
       popupMenuTheme: PopupMenuThemeData(
-        color: palette.surfaceBackground,
+        color: palette.menuBackground,
         surfaceTintColor: Colors.transparent,
         shadowColor: Colors.transparent,
         elevation: 0,
@@ -1967,7 +1976,7 @@ class KapyTheme {
         ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.surface),
-          side: BorderSide(color: palette.controlBorder),
+          side: palette.menuEdge,
         ),
       ),
       iconButtonTheme: IconButtonThemeData(

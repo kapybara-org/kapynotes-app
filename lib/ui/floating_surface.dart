@@ -53,9 +53,9 @@ class FloatingSurface extends StatelessWidget {
         constraints: constraints,
         padding: padding,
         decoration: BoxDecoration(
-          color: palette.surfaceBackground,
+          color: palette.menuBackground,
           borderRadius: BorderRadius.circular(radius),
-          border: Border.all(color: palette.controlBorder),
+          border: Border.fromBorderSide(palette.menuEdge),
         ),
         child: child,
       ),

@@ -1220,8 +1220,8 @@ class _DockSurface extends StatelessWidget {
       width: width,
       padding: const EdgeInsets.all(5),
       decoration: BoxDecoration(
-        color: palette.controlBackground,
-        border: Border.all(color: palette.controlBorder, width: 1.5),
+        color: palette.menuBackground,
+        border: Border.fromBorderSide(palette.menuEdge),
         borderRadius: BorderRadius.circular(AppRadii.surface),
         boxShadow: [
           BoxShadow(

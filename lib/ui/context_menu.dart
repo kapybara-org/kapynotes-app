@@ -119,15 +119,12 @@ class KapyContextMenuSurface extends StatelessWidget {
       constraints: constraints,
       child: IntrinsicWidth(
         child: Material(
-          color: palette.surfaceBackground,
+          color: palette.menuBackground,
           elevation: 0,
           shadowColor: Colors.transparent,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadii.control),
-            side: BorderSide(
-              color: palette.controlBorder,
-              width: AppHairline.of(context),
-            ),
+            side: palette.menuEdge,
           ),
           clipBehavior: Clip.antiAlias,
           child: Padding(padding: padding, child: child),
