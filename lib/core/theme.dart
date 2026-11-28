@@ -201,6 +201,17 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   Color get menuBackground =>
       brightness == Brightness.dark ? controlBackground : surfaceBackground;
 
+  /// The soft shadow under a menu or popover, which is all that sets one off
+  /// from a card of the same fill behind it.
+  List<BoxShadow> get menuShadow => [
+    BoxShadow(
+      color: shadowAt(0x80),
+      offset: const Offset(0, 12),
+      blurRadius: 28,
+      spreadRadius: -14,
+    ),
+  ];
+
   /// The line round a menu or popover, the same one pixel in both themes.
   BorderSide get menuEdge => BorderSide(color: separator);
 

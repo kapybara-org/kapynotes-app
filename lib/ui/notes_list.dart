@@ -1583,14 +1583,7 @@ BoxDecoration _menuSurface(CalcPalette palette) => BoxDecoration(
   color: palette.menuBackground,
   border: Border.fromBorderSide(palette.menuEdge),
   borderRadius: BorderRadius.circular(AppRadii.surface),
-  boxShadow: [
-    BoxShadow(
-      color: palette.shadowAt(0x80),
-      offset: const Offset(0, 12),
-      blurRadius: 28,
-      spreadRadius: -14,
-    ),
-  ],
+  boxShadow: palette.menuShadow,
 );
 
 /// Which notes the list shows: the notes filter's first group. Hidden Notes
