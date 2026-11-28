@@ -94,7 +94,7 @@ class RecapTones {
     strongButton: Color(0xFF171717),
     onStrongButton: Color(0xFFFFFFFF),
     levels: [
-      Color(0xFFFFFFFF),
+      Color(0xFFEDEDED),
       Color(0xFFE5E5E5),
       Color(0xFFD4D4D4),
       Color(0xFFA3A3A3),
@@ -1520,7 +1520,7 @@ class _Closing extends StatelessWidget {
       children: [
         _Column(
           top: [
-            _eyebrow(story.closingLabel, t),
+            _eyebrow(story.wordsGone ? 'This recap' : story.closingLabel, t),
             if (story.wordsGone)
               Padding(
                 padding: const EdgeInsets.only(top: 14),

@@ -7,6 +7,7 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/recaps/recap_lines.dart';
 import 'package:kapy_notes/recaps/recap_record.dart';
 import 'package:kapy_notes/recaps/recap_story.dart';
+import 'package:kapy_notes/ui/recaps/recap_cards.dart' show RecapPress;
 import 'package:kapy_notes/ui/recaps/recap_story_view.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -473,7 +474,7 @@ void main() {
           credits: credits,
           text: credits == 3 ? 3.0 : 1,
         );
-        while (!showing('What’s next')) {
+        while (!showing('This recap')) {
           expect(tester.takeException(), isNull);
           await next(tester);
         }
@@ -488,6 +489,22 @@ void main() {
         );
         expect(showing('Save as note'), isFalse);
         expect(showing('Share as image'), isTrue);
+        expect(showing('What’s next'), isFalse);
+        final remake = tester.getRect(
+          find.ancestor(
+            of: find.text(label),
+            matching: find.byType(RecapPress),
+          ),
+        );
+        final share = tester.getRect(
+          find.ancestor(
+            of: find.text('Share as image'),
+            matching: find.byType(RecapPress),
+          ),
+        );
+        expect(remake.width, share.width, reason: 'one width');
+        expect(remake.left, share.left);
+        expect(remake.bottom, lessThan(share.top), reason: 'Remake first');
         await tester.tap(find.text(label));
         await settle(tester);
         expect(calls.remade, 1);
