@@ -147,7 +147,7 @@ void main() {
       expect(voice.liveOnLockScreen, isFalse);
       expect(find.text('Show on the Lock Screen'), findsOneWidget);
       expect(
-        find.text('Turn on to see the words without unlocking your phone.'),
+        find.text('See what’s said, and its translation, on the Lock Screen.'),
         findsOneWidget,
       );
 
