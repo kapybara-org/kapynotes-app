@@ -3471,6 +3471,43 @@ void main() {
     }
   }
 
+  for (final font in [WritingFont.clean, WritingFont.handwritten]) {
+    testWidgets('a phone title never breaks inside a word at any width from '
+        '360 to 440 pt at 2× text, "Call with Arjun" included, in the '
+        '${font.name} font (KAP-450)', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      tester.view.devicePixelRatio = 1;
+      const title = 'Call with Arjun';
+      final broken = <String>[];
+      for (var width = 360.0; width <= 440; width++) {
+        tester.view.physicalSize = Size(width, 2400);
+        await tester.pumpWidget(
+          harness(
+            '$title\nBody',
+            phone: true,
+            platform: TargetPlatform.iOS,
+            writingFont: font,
+          ),
+        );
+        await tester.pumpAndSettle();
+        for (final match in RegExp(r'\S+').allMatches(title)) {
+          final rows = NoteDriver(tester)
+              .boxesFor(
+                TextSelection(baseOffset: match.start, extentOffset: match.end),
+              )
+              .map((box) => box.top.round())
+              .toSet();
+          if (rows.length > 1) broken.add('${match.group(0)} at $width pt');
+        }
+      }
+      expect(broken, isEmpty);
+    });
+  }
+
   for (final width in [320.0, 390.0]) {
     for (final scale in [1.0, 1.5, 2.0]) {
       testWidgets(
