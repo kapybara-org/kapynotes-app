@@ -66,8 +66,11 @@ void main() {
           (box.decoration as BoxDecoration).color,
           tester.element(strip).palette.textPrimary.withValues(alpha: 0.2),
         );
+        final top = tester.getTopLeft(strip);
+        await tester.tapAt(top + const Offset(20, 10));
+        await tester.pumpAndSettle();
         expect(find.byType(BottomSheet), findsOneWidget);
-        await tester.tap(strip);
+        await tester.tapAt(top + Offset(tester.getSize(strip).width / 2, 10));
         await tester.pumpAndSettle();
         expect(find.byType(BottomSheet), findsNothing);
       }
