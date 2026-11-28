@@ -1637,6 +1637,14 @@ void main() {
         expect(tester.getRect(picker).top, greaterThanOrEqualTo(field.bottom));
         expect(tester.getRect(picker).right, lessThanOrEqualTo(row.right));
         expect(tester.getRect(picker).bottom, lessThanOrEqualTo(row.bottom));
+        final fill = find
+            .descendant(of: picker, matching: find.byType(Container))
+            .first;
+        expect(
+          row.bottom - tester.getRect(fill).bottom,
+          greaterThanOrEqualTo(6),
+          reason: 'the chip floats inside the row',
+        );
         whole.dispose();
         await settle(tester);
       });

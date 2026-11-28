@@ -1411,7 +1411,7 @@ class _AddRow extends StatelessWidget {
               children: [
                 Row(children: entry),
                 Padding(
-                  padding: const EdgeInsets.only(left: 26),
+                  padding: const EdgeInsets.only(left: 26, bottom: 8),
                   child: picker,
                 ),
               ],
