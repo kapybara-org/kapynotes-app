@@ -4869,6 +4869,9 @@ total to usd''';
       expect(found.current, 0);
       // The match it is on is filled in a strong accent, clear of the rest.
       expect(found.currentColor, KapyTheme.darkPalette.foundCurrent);
+      // Its writing is redrawn in the main ink, whatever ink it was in, so a
+      // unit or a keyword still reads on the strong fill.
+      expect(found.currentInk, KapyTheme.darkPalette.textPrimary);
       expect(found.color, isNot(found.currentColor));
 
       await press(tester, LogicalKeyboardKey.enter);

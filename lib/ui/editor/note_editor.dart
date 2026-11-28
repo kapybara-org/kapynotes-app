@@ -4080,6 +4080,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       current: find.current,
       color: palette.clay.withValues(alpha: 0.2),
       currentColor: palette.foundCurrent,
+      currentInk: palette.textPrimary,
     );
   }
 
