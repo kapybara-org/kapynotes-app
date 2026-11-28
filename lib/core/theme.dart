@@ -1986,6 +1986,11 @@ class KapyTheme {
           side: BorderSide(color: palette.controlBorder),
         ),
       ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: palette.surfaceBackground,
+        modalBackgroundColor: palette.surfaceBackground,
+        surfaceTintColor: Colors.transparent,
+      ),
       popupMenuTheme: PopupMenuThemeData(
         color: palette.menuBackground,
         surfaceTintColor: Colors.transparent,

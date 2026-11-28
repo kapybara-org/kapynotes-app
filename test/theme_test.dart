@@ -564,6 +564,50 @@ void main() {
     }
   });
 
+  testWidgets('a sheet with no colour of its own takes the surface, with no '
+      'seed tint, in every theme', (tester) async {
+    for (final theme in AppTheme.values) {
+      for (final side in Brightness.values) {
+        final p = KapyTheme.palette(theme, side);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: side == Brightness.dark
+                ? KapyTheme.dark(theme: theme)
+                : KapyTheme.light(theme: theme),
+            home: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showModalBottomSheet<void>(
+                  context: context,
+                  showDragHandle: true,
+                  builder: (_) => const SizedBox(height: 80),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+        final sheet = tester.widget<Material>(
+          find
+              .descendant(
+                of: find.byType(BottomSheet),
+                matching: find.byType(Material),
+              )
+              .first,
+        );
+        expect(
+          sheet.color,
+          p.surfaceBackground,
+          reason: '${theme.name} ${side.name}',
+        );
+        expect(sheet.surfaceTintColor, Colors.transparent);
+        Navigator.of(tester.element(find.byType(BottomSheet))).pop();
+        await tester.pumpAndSettle();
+      }
+    }
+  });
+
   test('the find match you are on stands out from the rest and the writing on '
       'it still reads, in every theme', () {
     double over(Color top, Color ground) =>
