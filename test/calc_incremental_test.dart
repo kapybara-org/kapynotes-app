@@ -91,6 +91,9 @@ const _corpus = [
   'b = 4',
   'sqrt(a^2 + b^2)',
   'Groceries: 120',
+  'rent: 1200',
+  'rent 1200',
+  'rent = 1200',
   'Groceries / 4',
   'to: 5 people',
   '5 km to m',
@@ -398,6 +401,9 @@ void main() {
       ('mangoes = 4\n12 + mangoes', {0: '4', 1: '16'}),
       ('mangoes = 5\n12 + mangoes', {0: '5', 1: '17'}),
       ('12 + mangoes', <int, String>{}),
+      ('rent = 1200\nrent 1200\ntotal', {0: '1,200', 2: '1,200'}),
+      ('rent: 1200\nrent 1200\ntotal', {0: '1,200', 1: '1,200', 2: '2,400'}),
+      ('rent = 1200\nrent 1200\ntotal', {0: '1,200', 2: '1,200'}),
     ]) {
       expect(_texts(engine, body), texts, reason: body);
     }

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../core/platform.dart';
 import '../data/time_zones.dart';
 import 'notation.dart';
@@ -110,11 +112,9 @@ class ResultFormatter {
       return _number(value.value, 6, group: true, grouping: grouping);
     }
     if (value is QuantityValue) {
-      // Money reads wrong without exactly two decimals.
-      final decimals = value.unit.isCurrency ? 2 : 6;
       final text = _number(
         value.value,
-        decimals,
+        _displayDecimals(value),
         group: true,
         grouping: grouping,
         fixed: value.unit.isCurrency,
@@ -264,8 +264,16 @@ class ResultFormatter {
     return '${negative ? '-' : ''}$prefix$digits';
   }
 
-  static int _displayDecimals(CalcValue value) =>
-      value is QuantityValue && value.unit.isCurrency ? 2 : 6;
+  /// Money reads wrong without exactly two decimals. A measurement reads
+  /// best with two at most, `5.59 mi`, and below one keeps three significant
+  /// digits, `0.00621 mi`, so a small amount never rounds away to nothing.
+  /// A plain number keeps six.
+  static int _displayDecimals(CalcValue value) {
+    if (value is! QuantityValue) return 6;
+    final magnitude = _stripFloatNoise(value.value).abs();
+    if (value.unit.isCurrency || !(magnitude > 0 && magnitude < 1)) return 2;
+    return math.min(9, 2 - (math.log(magnitude) / math.ln10).floor());
+  }
 
   static String _numberInWords(
     double raw,
