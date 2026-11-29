@@ -61,6 +61,13 @@ class ResultChip extends StatefulWidget {
 
   final LineResult result;
 
+  static final _beforeCode = RegExp(r'(?<=\d) (?=[A-Z]{3}$)');
+
+  /// [text] with its amount tied to its currency code, so a narrow line
+  /// breaks before the amount and not between the two. Only what is drawn
+  /// changes: what is copied, saved or sent keeps its plain space.
+  static String tied(String text) => text.replaceFirst(_beforeCode, '\u00A0');
+
   /// The widest the chip is until hovered.
   final double collapsedWidth;
 

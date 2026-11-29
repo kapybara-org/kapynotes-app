@@ -321,8 +321,21 @@ class HighlightingController extends TextEditingController {
     return _cachedLinks;
   }
 
+  /// What the calculator itself reads on a calculation line, which no
+  /// dictionary knows: `eur`, `km`, `sqrt`, `in`, `pi`. A name the note
+  /// defines is the writer's own word, and is still checked.
+  static const _calculatorWords = {
+    HighlightKind.constant,
+    HighlightKind.keyword,
+    HighlightKind.aggregate,
+    HighlightKind.unit,
+    HighlightKind.currency,
+    HighlightKind.function,
+  };
+
   /// Whether a spelling suggestion over [range] should be dropped: it is on a
-  /// web address, or in markdown on code or on a link's destination.
+  /// web address, on a word the calculator reads, or in markdown on code or on
+  /// a link's destination.
   ///
   /// Not the same as [linksFor]. A markdown link's words are prose, and are
   /// checked like any other.
@@ -330,6 +343,13 @@ class HighlightingController extends TextEditingController {
     spansFor(source);
     for (final link in _cachedWebLinks) {
       if (range.start < link.end && range.end > link.start) return true;
+    }
+    for (final span in _cachedSpans) {
+      if (_calculatorWords.contains(span.kind) &&
+          range.start < span.end &&
+          range.end > span.start) {
+        return true;
+      }
     }
     return markdownFor(source).isLiteral(range.start, range.end);
   }
@@ -688,15 +708,10 @@ class HighlightingController extends TextEditingController {
       final image = end == start + 1 ? _imageSpans[start] : null;
       if (image != null) {
         children.add(
-          source.codeUnitAt(start) != PlaceholderSpan.placeholderCodeUnit
-              ? _StandInSpan(
-                  text: source[start],
-                  child: PlaceholderScale(child: image.child),
-                )
-              : WidgetSpan(
-                  alignment: PlaceholderAlignment.top,
-                  child: PlaceholderScale(child: image.child),
-                ),
+          WidgetSpan(
+            alignment: PlaceholderAlignment.top,
+            child: PlaceholderScale(child: image.child),
+          ),
         );
         continue;
       }
@@ -1664,35 +1679,6 @@ class _Sorted<T> {
     }
     return low;
   }
-}
-
-/// A placeholder standing in for a character of the note, such as the
-/// title's letter that carries the room under the title, which reads to a
-/// screen reader and copies as that character rather than as an object.
-class _StandInSpan extends WidgetSpan {
-  const _StandInSpan({required this.text, required super.child})
-    : super(alignment: PlaceholderAlignment.top);
-
-  final String text;
-
-  @override
-  void computeToPlainText(
-    StringBuffer buffer, {
-    bool includeSemanticsLabels = true,
-    bool includePlaceholders = true,
-  }) => buffer.write(text);
-
-  @override
-  void computeSemanticsInformation(
-    List<InlineSpanSemanticsInformation> collector,
-  ) => collector.add(InlineSpanSemanticsInformation(text));
-
-  @override
-  bool operator ==(Object other) =>
-      other is _StandInSpan && other.text == text && super == other;
-
-  @override
-  int get hashCode => Object.hash(super.hashCode, text);
 }
 
 /// The text the field draws, which works out its semantics information once

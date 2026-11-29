@@ -47,19 +47,26 @@ InputDecoration kapyFieldDecoration(
     prefixIconConstraints: prefixIconConstraints,
     suffixIcon: suffixIcon,
     suffixIconConstraints: suffixIconConstraints,
-    border: border(rest),
-    enabledBorder: border(rest),
-    disabledBorder: border(
-      borderColor ?? palette.controlBorder.withValues(alpha: 0.55),
-    ),
-    focusedBorder: neutralFocus
-        ? border(palette.controlBorder)
-        : border(
-            palette.selectedBorder,
-            width: palette.increasedContrast ? 2 : 1.25,
-          ),
-    errorBorder: border(error.withValues(alpha: 0.8)),
-    focusedErrorBorder: border(error, width: 1.25),
+    border: WidgetStateInputBorder.resolveWith((states) {
+      final focused = states.contains(WidgetState.focused);
+      if (states.contains(WidgetState.disabled)) {
+        return border(
+          borderColor ?? palette.controlBorder.withValues(alpha: 0.55),
+        );
+      }
+      if (states.contains(WidgetState.error)) {
+        return focused
+            ? border(error, width: 1.25)
+            : border(error.withValues(alpha: 0.8));
+      }
+      if (!focused) return border(rest);
+      if (neutralFocus) return border(palette.controlBorder);
+      if (FieldFocusRing.showing) return border(rest);
+      return border(
+        palette.selectedBorder,
+        width: palette.increasedContrast ? 2 : 1.25,
+      );
+    }),
   );
 }
 
