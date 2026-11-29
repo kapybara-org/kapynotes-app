@@ -96,7 +96,7 @@ class LayoutPrefs extends ChangeNotifier {
   /// The smallest window that still holds the spaces rail and a page: tall
   /// enough for the rail with every space, the streak and the account on it,
   /// and wide enough for the page's toolbar beside the rail.
-  static const Size minimumWindowSize = Size(520, 520);
+  static const Size minimumWindowSize = Size(400, 520);
 
   static const double minSidebarWidth = 150;
   static const double maxSidebarWidth = 420;

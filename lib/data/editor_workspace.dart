@@ -563,12 +563,13 @@ class EditorWorkspace {
     return moved;
   }
 
-  /// Closes the tab at [index], for [reopen] to bring back. Where it was in
+  /// Closes the tab at [index], for [reopen] to bring back unless [remember]
+  /// is false, as for a tab whose note goes as it closes. Where it was in
   /// front, the tab used before it takes its place.
-  bool closeTab(int index) {
+  bool closeTab(int index, {bool remember = true}) {
     if (index < 0 || index >= _tabs.length) return false;
     _settle();
-    _remember(_tabs[index]);
+    if (remember) _remember(_tabs[index]);
     _removeTab(index);
     _persist();
     return true;

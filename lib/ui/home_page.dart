@@ -57,7 +57,15 @@ import '../speech/speech_api.dart';
 import '../speech/speech_errors.dart';
 import 'voice_consent_sheet.dart';
 import '../ai/kapy_ai.dart';
+import '../ai/period_scope.dart';
 import '../ai/recording_translation.dart' show RecentLanguages;
+import '../recaps/recap_maker.dart';
+import '../recaps/recap_period.dart';
+import '../recaps/recap_timeline.dart' show RecapFolds;
+import '../core/file_export.dart' show FileExportOutcome;
+import '../core/text_file_export.dart';
+import 'recaps/recap_drawer.dart';
+import 'recaps/recap_rail.dart';
 import '../sync/aead.dart';
 import '../sync/sync_api.dart';
 import '../sync/account.dart';
@@ -152,6 +160,17 @@ const double kCrampedPageHeight = 240;
 bool isCrampedPage(Size size, double keyboardInset) =>
     keyboardInset > 0 && size.height - keyboardInset < kCrampedPageHeight;
 
+/// Opens Kapy AI about [period], as the recap drawer's Ask Kapy AI does: a
+/// sheet over Home on a phone, and the panel beside the note on a desktop.
+/// It goes back to the chat about [period] on screen, or starts one.
+///
+/// [context] must be under Home, such as the row the drawer was opened from,
+/// rather than a route over it. False where nothing opened: no Home above
+/// it, Kapy AI off or not in this build, or [period] can't be read here.
+bool openKapyAiForPeriod(BuildContext context, RecapPeriod period) =>
+    context.findAncestorStateOfType<_HomePageState>()?._askAbout(period) ??
+    false;
+
 /// What the toast says as notes go: [deleted] of the reader's own, which
 /// go for good, and [removed] that somebody else shares, which only leave
 /// the reader's notes.
@@ -197,6 +216,7 @@ class HomePage extends StatefulWidget {
     this.lostImageRetriever,
     required this.hiddenNotesGate,
     this.kapyAi,
+    this.recaps,
     this.titleModel,
     this.storeUpdates,
   });
@@ -290,6 +310,10 @@ class HomePage extends StatefulWidget {
   /// Kapy AI: its panel, its button beside the pin, and ⌘J. Null, or the
   /// feature not built in, leaves all three out.
   final KapyAi? kapyAi;
+
+  /// Recaps, made with [kapyAi] and kept as long as the app runs, so one
+  /// carries on after its drawer closes. Null leaves every recap icon out.
+  final RecapMaker? recaps;
 
   /// The model on this device that names new notes. Null names none.
   final TitleModel? titleModel;
@@ -558,6 +582,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_taskController != null) unawaited(_loadTaskFolds());
     _kapyAiWasOn = _kapyAiOn;
     _kapyAi?.addListener(_onKapyAi);
+    _kapyAi?.periods = _readPeriod;
     if (widget.titleModel case final model?) {
       _namer = NoteNamer(
         notes: widget.notes,
@@ -589,6 +614,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _showTabOf(_selectedId);
     widget.notes.addListener(_onNotesChanged);
     widget.dayTabs?.addListener(_onDayTabsChanged);
+    widget.tags?.addListener(_onTopicsChanged);
+    widget.folders?.addListener(_onTopicsChanged);
     if (widget.folders case final folders?) {
       folders.addListener(_onFoldersChanged);
       unawaited(
@@ -643,6 +670,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.notes.removeListener(_onNotesChanged);
     widget.dayTabs?.removeListener(_onDayTabsChanged);
     widget.folders?.removeListener(_onFoldersChanged);
+    widget.tags?.removeListener(_onTopicsChanged);
+    widget.folders?.removeListener(_onTopicsChanged);
     widget.account?.noteLimit?.removeListener(_onNoteLimitChanged);
     widget.account?.removeListener(_offerRecoveryKey);
     widget.account?.removeListener(_tellStorageFull);
@@ -652,7 +681,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _desktopShortcutFocus.dispose();
     _newFolder.dispose();
     _kapyAi?.removeListener(_onKapyAi);
+    if (_kapyAi?.periods == _readPeriod) _kapyAi?.periods = null;
     _kapyPanel.dispose();
+    _recapFolds.dispose();
     _pageSteps.dispose();
     _taskSteps.dispose();
     _taskAddFocus.dispose();
@@ -1676,19 +1707,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// being a candidate even if later emptied.
   void _discardAbandonedBlanks() {
     final open = {..._workspace.tabbedNoteIds, ..._workspace.keptNoteIds};
-    final recordingInto = widget.recording?.isRecording ?? false
-        ? widget.recording?.session?.noteId
-        : null;
     final abandoned = <String>[];
     for (final id in _freshNoteIds.toList()) {
-      if (id == _selectedId || open.contains(id) || id == recordingInto) {
+      if (id == _selectedId || open.contains(id) || id == _recordingIntoId) {
         continue;
       }
+      if (_isUnwrittenNote(id)) abandoned.add(id);
       _freshNoteIds.remove(id);
-      final note = widget.notes.byId(id);
-      // Filed away on purpose is not abandoned.
-      if (note == null || note.isShared || note.isArchived) continue;
-      if (note.isEmpty && note.attachments.isEmpty) abandoned.add(id);
     }
     if (abandoned.isEmpty) return;
     // Plain [NotesStore.deleteAll], not [_forget]: none of these is on screen,
@@ -1696,6 +1721,38 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // sweep.
     widget.notes.deleteAll(abandoned);
   }
+
+  /// Whether [id] is a new note nobody has written in, which
+  /// [_discardAbandonedBlanks] deletes once nothing shows it.
+  bool _isUnwrittenNote(String id) {
+    if (!_freshNoteIds.contains(id)) return false;
+    final note = widget.notes.byId(id);
+    // Filed away on purpose is not abandoned.
+    return note != null &&
+        !note.isShared &&
+        !note.isArchived &&
+        note.isEmpty &&
+        note.attachments.isEmpty;
+  }
+
+  /// Whether closing [tab] deletes every note it holds, as
+  /// [_discardAbandonedBlanks] does with new notes nobody wrote in, which
+  /// leaves nothing to reopen.
+  bool _goesWhenClosed(EditorTab tab) {
+    final kept = _workspace.keptNoteIds;
+    return tab.folderId == null &&
+        tab.noteIds.isNotEmpty &&
+        tab.noteIds.every(
+          (id) =>
+              _isUnwrittenNote(id) &&
+              !kept.contains(id) &&
+              id != _recordingIntoId,
+        );
+  }
+
+  String? get _recordingIntoId => widget.recording?.isRecording ?? false
+      ? widget.recording?.session?.noteId
+      : null;
 
   /// Drawings on or off. A phone's Drawings is a page of Folders, so its bar
   /// follows: Folders into Drawings, and Notes out of it.
@@ -1974,14 +2031,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _changeTabs(
       index == _workspace.frontTabIndex ? _workspace.openNoteIds : const {},
       () {
-        if (!_workspace.closeTab(_tabIndex(tabId))) return false;
-        Toast.show(
-          context,
-          title == null ? 'Closed the tab' : 'Closed "$title"',
-          icon: KapyIcons.closeRounded,
-          action: 'Reopen',
-          onAction: _reopenTab,
-        );
+        final at = _tabIndex(tabId);
+        final goes = at >= 0 && _goesWhenClosed(_workspace.tabs[at]);
+        if (!_workspace.closeTab(at, remember: !goes)) return false;
+        if (!goes) {
+          Toast.show(
+            context,
+            title == null ? 'Closed the tab' : 'Closed "$title"',
+            icon: KapyIcons.closeRounded,
+            action: 'Reopen',
+            onAction: _reopenTab,
+          );
+        }
         return true;
       },
     );
@@ -3556,6 +3617,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Whether Kapy AI's panel is open, and the note it was opened from.
   final _kapyPanel = KapyAiPanelController();
 
+  /// Which of the timeline's cards are open, for as long as the app runs.
+  final _recapFolds = RecapFolds();
+
   /// Kapy AI, only where the build carries it.
   KapyAi? get _kapyAi => kapyAiAvailable ? widget.kapyAi : null;
 
@@ -3605,6 +3669,90 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ? 'Search notes and folders'
       : 'Search';
 
+  /// What [period] holds for a chat about it, read as its recap reads it:
+  /// the notes by the day the list shows them on, the tasks and the tags.
+  KapyPeriodRead? _readPeriod(RecapPeriod period) {
+    final tags = widget.tags;
+    final folders = widget.folders;
+    if (tags == null || folders == null) return null;
+    return KapyPeriodRead.gather(
+      period,
+      store: widget.notes,
+      tasks: _taskBoard,
+      tags: tags,
+      folders: folders.tree,
+      displayTime: widget.prefs.displayTime,
+      ownDay: widget.days == null ? null : _ownDayOf,
+    );
+  }
+
+  /// The tasks as Tasks reads them, or none where this build has no Tasks.
+  TaskBoard get _taskBoard =>
+      _taskController?.read() ??
+      TaskBoard.read(entries: const [], notes: const [], docOf: (_) => null);
+
+  /// Home's list on the timeline's rail, where [home] says the list is
+  /// Home's by date and nothing narrows it: a search, a filter or When.
+  /// Its recap icons are there only while Kapy AI is on to make recaps.
+  SidebarTimeline? _timeline({required bool home}) {
+    if (!home ||
+        _archiveQuery.trim().isNotEmpty ||
+        _when != NotesWhen.anyTime ||
+        filtersNarrowed(show: _show, media: _mediaFilter, tags: _tagFilter)) {
+      return null;
+    }
+    final recaps = widget.recaps;
+    return SidebarTimeline(
+      notes: widget.notes.notes,
+      tasks: _taskBoard,
+      firstWeekday: firstWeekday(context),
+      folds: _recapFolds,
+      reveal: _selectedId,
+      recaps: recaps != null && _kapyAiOn
+          ? (maker: recaps, hooks: _recapHooks)
+          : null,
+    );
+  }
+
+  /// What the recap drawer and the story viewer do, through the app's own
+  /// actions: Kapy AI about the period, opening a note, playing a voice note
+  /// from a moment, a new note, saving a card as an image, and Kapy AI's
+  /// own ways out of its limits.
+  RecapDrawerHooks get _recapHooks => RecapDrawerHooks(
+    // The drawer has closed itself by now, so the chat opens over Home.
+    onAsk: _askAbout,
+    openNote: _openTaskNote,
+    play: (quote) =>
+        unawaited(widget.player?.play(quote.hash, from: quote.at)),
+    saveAsNote: (note) => _createNote(body: note.body),
+    shareImage: (png, name) async {
+      final outcome = await TextFileExport.savePng(
+        png: png,
+        suggestedName: name,
+      );
+      if (outcome == FileExportOutcome.failed && mounted) {
+        Toast.show(context, "Couldn't save the image", isError: true);
+      }
+    },
+    onManageAccounts: () => _manageKapyAccounts(_kapyAi!),
+    onSignIn: _kapySignIn,
+    onUpgrade: _kapyUpgrade,
+  );
+
+  /// A tag or a folder changed, so a period's main topic may be another now.
+  void _onTopicsChanged() => _kapyAi?.periodsChanged();
+
+  /// [openKapyAiForPeriod].
+  bool _askAbout(RecapPeriod period) {
+    final ai = _kapyAi;
+    if (ai == null || !ai.enabled || ai.readPeriod(period) == null) {
+      return false;
+    }
+    if (ai.current?.scope != period) ai.newChat();
+    _openKapyAi(period: period);
+    return true;
+  }
+
   /// Opens the panel, or the phone's sheet, from the note on screen so its
   /// chip is attached. With [question] it first starts a new chat and asks
   /// it there, which is how ⌘K's Ask row and its Tab reach Kapy AI. On a
@@ -3612,16 +3760,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// note; everything else opens it at full height. [typing] opens it with
   /// its field ready to type in, keyboard up, as the bar's New chat does.
   /// With [aboutNote] false the chat is about no note, whichever is open
-  /// behind: the Kapy AI tab's + is not a note's own button.
+  /// behind: the Kapy AI tab's + is not a note's own button. With [period]
+  /// it is about that period instead, and opens at full height.
   void _openKapyAi({
     String? question,
     bool fromNote = false,
     bool typing = false,
     bool aboutNote = true,
+    RecapPeriod? period,
   }) {
     final ai = _kapyAi;
     if (ai == null || !ai.enabled) return;
-    final shown = aboutNote ? _shownNote(_selectedId)?.id : null;
+    final shown = aboutNote && period == null
+        ? _shownNote(_selectedId)?.id
+        : null;
     final noteId = shown != null && _kapyNoteTitle(shown) != null
         ? shown
         : null;
@@ -3631,11 +3783,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       unawaited(ai.ask(question, noteId: noteId));
     }
     if (!_usesCompactLayout) {
-      _kapyPanel.open(noteId: noteId, draft: draft);
+      _kapyPanel.open(noteId: noteId, period: period, draft: draft);
       return;
     }
     FocusManager.instance.primaryFocus?.unfocus();
-    _kapyPanel.open(noteId: noteId, draft: draft);
+    _kapyPanel.open(noteId: noteId, period: period, draft: draft);
     unawaited(
       showKapyAiSheet(
         context,
@@ -4565,6 +4717,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               filterChip: _notesFilterChip(space),
               grouping: widget.prefs.notesGrouping,
               ownDay: widget.days == null ? null : _ownDayOf,
+              timeline: _timeline(
+                home:
+                    space == LibrarySpace.notes &&
+                    _sidebarTab == SidebarTab.mine &&
+                    !_foldersShown &&
+                    !_specialMode &&
+                    !_showingPinnedOnly &&
+                    widget.prefs.notesGrouping == NotesGrouping.byDate,
+              ),
               ofPickedDay: switch (_workspace.dayInTabs) {
                 null => null,
                 final day =>
@@ -5977,6 +6138,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           : null,
       phone: true,
       ownDay: widget.days == null ? null : _ownDayOf,
+      timeline: _timeline(
+        home:
+            _phoneHome &&
+            !page &&
+            !tree &&
+            !pinnedPage &&
+            _sidebarTab == SidebarTab.mine,
+      ),
       // The Pinned page from View all is titled as Drawings is, and its
       // arrow goes back to Home.
       windowBar: pinnedPage

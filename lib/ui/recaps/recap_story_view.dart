@@ -568,7 +568,8 @@ class _Header extends StatelessWidget {
   );
 }
 
-/// Save as note and Share as image, under the closing card.
+/// Save as note and Share as image, under the closing card, or with no
+/// words left, Remake over Share as image at one width.
 class _Actions extends StatelessWidget {
   const _Actions({
     required this.tones,
@@ -585,19 +586,40 @@ class _Actions extends StatelessWidget {
   final VoidCallback share;
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 10,
-    runSpacing: 10,
-    children: [
-      if (remake case final remake?)
-        _pill(
-          remake.label,
-          KapyIcons.refreshRounded,
-          tones.quietButton,
-          tones.onQuietButton,
-          remake.onTap,
-        )
-      else
+  Widget build(BuildContext context) {
+    if (remake case final remake?) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: IntrinsicWidth(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 10,
+            children: [
+              _pill(
+                remake.label,
+                KapyIcons.refreshRounded,
+                tones.strongButton,
+                tones.onStrongButton,
+                remake.onTap,
+                stretch: true,
+              ),
+              _pill(
+                'Share as image',
+                KapyIcons.shareRounded,
+                tones.quietButton,
+                tones.onQuietButton,
+                share,
+                stretch: true,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return Wrap(
+      spacing: 10,
+      runSpacing: 10,
+      children: [
         _pill(
           'Save as note',
           KapyIcons.noteAddRounded,
@@ -605,23 +627,25 @@ class _Actions extends StatelessWidget {
           tones.onQuietButton,
           save,
         ),
-      _pill(
-        'Share as image',
-        KapyIcons.shareRounded,
-        tones.strongButton,
-        tones.onStrongButton,
-        share,
-      ),
-    ],
-  );
+        _pill(
+          'Share as image',
+          KapyIcons.shareRounded,
+          tones.strongButton,
+          tones.onStrongButton,
+          share,
+        ),
+      ],
+    );
+  }
 
   Widget _pill(
     String label,
     KapyIconData icon,
     Color fill,
     Color ink,
-    VoidCallback onTap,
-  ) => RecapPress(
+    VoidCallback onTap, {
+    bool stretch = false,
+  }) => RecapPress(
     label: label,
     onTap: onTap,
     child: Container(
@@ -632,7 +656,8 @@ class _Actions extends StatelessWidget {
         borderRadius: BorderRadius.circular(recapActionsHeight / 2),
       ),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisSize: stretch ? MainAxisSize.max : MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
         spacing: 8,
         children: [
           KapyIcon(icon, size: 18, color: ink),
