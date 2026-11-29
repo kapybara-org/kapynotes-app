@@ -426,6 +426,47 @@ void main() {
       expect(kept.wordsGone, isFalse);
     });
 
+    test('a note moved to Recently deleted since takes its words out, and '
+        'Undo or Put back brings them back', () async {
+      final chat = parted();
+      await storeAt(DateTime.utc(2026, 11, 25));
+      void expectKept(String how) {
+        final story = RecapStory.read(chat, world.material(thursday))!;
+        expect(story.lines.next, 'Pay for it before Friday', reason: how);
+        expect(story.lines.title, 'A full day', reason: how);
+        expect(story.lines.quote, isNotNull, reason: how);
+        expect(story.wordsGone, isFalse, reason: how);
+      }
+
+      final before = world.store.trashAll(['trip']);
+      expectAllLeftOut(RecapStory.read(chat, world.material(thursday))!);
+      world.store.undoTrash(before);
+      expectKept('undone');
+      world.store.trashAll(['trip']);
+      expectAllLeftOut(RecapStory.read(chat, world.material(thursday))!);
+      world.store.putBackAll(['trip']);
+      expectKept('put back');
+    });
+
+    test('a note moved to Recently deleted less than a day before the recap '
+        'was made takes its words out, and one a day or more before drops '
+        'nothing', () async {
+      final chat = parted();
+      final made = recapOf(chat)!.madeAt;
+      Future<RecapStory> trashedAt(Duration before) async {
+        await storeAt(made.subtract(before));
+        world.store.trashAll(['trip']);
+        return RecapStory.read(chat, world.material(thursday))!;
+      }
+
+      expectAllLeftOut(
+        await trashedAt(recapHideGrace - const Duration(minutes: 1)),
+      );
+      final kept = await trashedAt(recapHideGrace + const Duration(minutes: 1));
+      expect(kept.lines.title, 'A full day');
+      expect(kept.wordsGone, isFalse);
+    });
+
     test('a deleted note stays dropped once its tombstone is gone, by keeping '
         'the drop', () async {
       final chat = parted();
