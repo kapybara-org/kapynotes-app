@@ -1043,13 +1043,13 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                   final titleStyle = uiStyle(
                     32,
                     40,
-                    FontWeight.w700,
+                    FontWeight.w600,
                     palette.textPrimary,
                   );
                   final countStyle = uiStyle(
                     13,
                     16,
-                    FontWeight.w600,
+                    FontWeight.w400,
                     palette.textTertiary,
                   );
                   final countText = '${board.done.length} completed';
@@ -1096,18 +1096,13 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                 Flexible(
                   child: Text(
                     SidebarTimestamp.doneDay(day, now: now),
-                    style: uiStyle(
-                      15,
-                      22,
-                      FontWeight.w600,
-                      palette.textSubheading,
-                    ),
+                    style: groupHeadingStyle(palette, line: 22),
                   ),
                 ),
                 const SizedBox(width: 8),
                 Text(
                   '${items.length}',
-                  style: uiStyle(12, 16, FontWeight.w600, palette.textTertiary),
+                  style: uiStyle(12, 16, FontWeight.w400, palette.textTertiary),
                 ),
               ],
             ),

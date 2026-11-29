@@ -687,8 +687,8 @@ class _PathState extends State<_Path> {
                 : BorderSide(color: palette.controlBorder),
           ),
           textStyle: light
-              ? _chrome(12, 16, FontWeight.w600, palette.textSecondary)
-              : _chrome(13, 16, FontWeight.w600, palette.textSecondary),
+              ? _chrome(12, 16, FontWeight.w400, palette.textSecondary)
+              : _chrome(13, 16, FontWeight.w400, palette.textSecondary),
         ),
         child: const Text('…', semanticsLabel: 'Folders in between'),
       ),

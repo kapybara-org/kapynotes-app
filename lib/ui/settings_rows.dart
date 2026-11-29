@@ -38,21 +38,17 @@ class SettingsMetrics {
   static double get describedRowHeight => _touch ? 64 : 56;
   static double get gap => 12;
 
-  /// Beside a pointer the scale is three steps: the pane's title, then 13
-  /// (14 on Windows) for what a row is, then 12 for the heading over a group
-  /// and every line that explains. Weight stays at regular; the steps
-  /// read apart by size and by the grey each is set in.
+  /// The scale is three steps: the pane's title, then what a row is (13
+  /// beside a pointer, 14 on Windows), then the heading over a group
+  /// ([groupHeadingStyle]) and every line that explains. A row's title stays
+  /// regular on a computer and a phone; the steps read apart by size and by
+  /// the grey each is set in.
   static double get titleSize => _touch
       ? AppTypeScale.row
       : AppPlatform.isWindows
       ? 14
       : 13;
-  static double get titleWeight =>
-      _touch ? AppWeight.medium : AppWeight.regular;
   static double get subtitleSize => _touch ? 13 : 12;
-  static double get sectionLabelSize => 12;
-  static double get sectionLabelWeight =>
-      _touch ? AppWeight.regular : AppWeight.medium;
   static double get noteSize => AppPlatform.isWindows
       ? AppTypeScale.caption
       : _touch
@@ -74,8 +70,7 @@ class SettingsMetrics {
 }
 
 /// The heading over a group, naming what the rows in it are about. Sentence
-/// case in the secondary grey; medium beside a pointer, where the rows under
-/// it are regular, and regular on a phone.
+/// case, in [groupHeadingStyle] on a computer and a phone.
 class SettingsLabel extends StatelessWidget {
   const SettingsLabel(this.text, {super.key, this.detail, this.caption});
 
@@ -110,12 +105,7 @@ class SettingsLabel extends StatelessWidget {
               text,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: chromeStyle(
-                size: SettingsMetrics.sectionLabelSize,
-                line: 16,
-                weight: SettingsMetrics.sectionLabelWeight,
-                color: palette.textSecondary,
-              ),
+              style: groupHeadingStyle(palette),
             ),
           ),
           if (detail != null) ...[
@@ -296,7 +286,7 @@ class SettingsRowCopy extends StatelessWidget {
                 style: chromeStyle(
                   size: SettingsMetrics.titleSize,
                   line: pointer ? 18 : null,
-                  weight: SettingsMetrics.titleWeight,
+                  weight: AppWeight.regular,
                   color: titleColor ?? palette.textPrimary,
                 ),
               ),

@@ -3362,12 +3362,7 @@ class _SettingsDialogState extends State<SettingsDialog>
               key: const ValueKey('settings-pane-title'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: chromeStyle(
-                size: 16,
-                line: 22,
-                weight: AppWeight.semibold,
-                color: palette.textHeading,
-              ),
+              style: surfaceTitleStyle(palette),
             ),
           ),
           const SizedBox(width: 12),
@@ -4918,11 +4913,10 @@ class _IndexRow extends StatelessWidget {
                   children: [
                     Text(
                       section.label,
-                      style: TextStyle(
-                        fontSize: 15,
-                        height: 20 / 15,
-                        fontWeight: AppWeight.font(AppWeight.medium),
-                        fontVariations: AppWeight.wght(AppWeight.medium),
+                      style: chromeStyle(
+                        size: AppTypeScale.row,
+                        line: 22,
+                        weight: AppWeight.regular,
                         color: palette.textPrimary,
                       ),
                     ),
@@ -5196,13 +5190,7 @@ class _SheetPage extends StatelessWidget {
                   child: back == null
                       ? Text(
                           title,
-                          style: TextStyle(
-                            fontSize: 17,
-                            height: 22 / 17,
-                            fontWeight: AppWeight.font(AppWeight.semibold),
-                            fontVariations: AppWeight.wght(AppWeight.semibold),
-                            color: palette.textPrimary,
-                          ),
+                          style: surfaceTitleStyle(palette),
                           overflow: TextOverflow.ellipsis,
                         )
                       : MediaQuery.withClampedTextScaling(
@@ -5229,9 +5217,7 @@ class _SheetPage extends StatelessWidget {
                     textStyle: chromeStyle(
                       size: 15,
                       line: 20,
-                      weight: back == null
-                          ? AppWeight.regular
-                          : AppWeight.semibold,
+                      weight: AppWeight.medium,
                       color: done,
                     ),
                   ),

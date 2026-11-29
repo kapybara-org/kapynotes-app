@@ -579,9 +579,7 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
         message: 'Summarising…',
         busy: true,
       ),
-      VoiceChipState.waiting => const _Empty(
-        message: 'Waiting to connect…',
-      ),
+      VoiceChipState.waiting => const _Empty(message: 'Waiting to connect…'),
       VoiceChipState.retrying => const _Empty(
         message: 'Transcription failed. Retrying soon…',
       ),
@@ -1215,13 +1213,7 @@ class _Header extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 17,
-                    height: 22 / 17,
-                    fontWeight: AppWeight.font(AppWeight.semibold),
-                    fontVariations: AppWeight.wght(AppWeight.semibold),
-                    color: palette.textPrimary,
-                  ),
+                  style: surfaceTitleStyle(palette),
                 ),
                 const SizedBox(height: 3),
                 Text(

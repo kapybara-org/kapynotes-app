@@ -380,8 +380,9 @@ void main() {
         ),
       );
       expect(title.style?.fontFamily, AppFonts.ui);
-      expect(title.style?.fontSize, AppTypeScale.title);
-      expect(title.style?.height, 20 / AppTypeScale.title);
+      final heading = surfaceTitleStyle(tester.element(chats).palette);
+      expect(title.style?.fontSize, heading.fontSize);
+      expect(title.style?.height, heading.height);
       expect(title.style?.fontWeight, FontWeight.w600);
       expect(
         find.descendant(
@@ -416,7 +417,10 @@ void main() {
         find.descendant(of: row, matching: find.text('Kapy AI')),
       );
       expect(title.style?.fontFamily, AppFonts.ui);
-      expect(title.style?.fontSize, AppTypeScale.title);
+      expect(
+        title.style?.fontSize,
+        surfaceTitleStyle(tester.element(close).palette).fontSize,
+      );
       expect(title.style?.color, tester.element(close).palette.textHeading);
       expect(title.style?.fontWeight, FontWeight.w600);
       expect(

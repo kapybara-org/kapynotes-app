@@ -306,8 +306,8 @@ class RecapHeading extends StatelessWidget {
 }
 
 /// A day's words on the rail, sized to themselves so the heading's line
-/// takes the rest: on a phone "Today" at 17/600 with "Thu 19" quieter at 15
-/// 6 after it, and on a desktop "Today" at 13/600.
+/// takes the rest: a group heading ([groupHeadingStyle]), with the date at
+/// the same size in the tertiary grey 6 after it.
 class RecapDayTitle extends StatelessWidget {
   const RecapDayTitle({
     super.key,
@@ -324,11 +324,9 @@ class RecapDayTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final date = this.date;
-    final labelStyle = chromeStyle(
-      size: phone ? 17 : 13,
+    final labelStyle = groupHeadingStyle(
+      palette,
       line: phone ? 22 : 16,
-      weight: AppWeight.semibold,
-      color: palette.textPrimary,
       tabular: true,
     );
     return Semantics(
@@ -360,8 +358,8 @@ class RecapDayTitle extends StatelessWidget {
                   ? StrutStyle.fromTextStyle(labelStyle, forceStrutHeight: true)
                   : null,
               style: chromeStyle(
-                size: 15,
-                line: 22,
+                size: labelStyle.fontSize!,
+                line: phone ? 22 : 16,
                 weight: AppWeight.regular,
                 color: palette.textTertiary,
                 tabular: true,
@@ -373,8 +371,8 @@ class RecapDayTitle extends StatelessWidget {
   }
 }
 
-/// A section's words over its folded cards: Geist 13/600 on a phone and
-/// 12/600 on a desktop, tracked open, in a quiet grey.
+/// A section's words over its folded cards: a group heading
+/// ([groupHeadingStyle]), tracked open, in a quiet grey.
 class RecapSectionTitle extends StatelessWidget {
   const RecapSectionTitle(this.label, {super.key, required this.phone});
 
@@ -391,10 +389,7 @@ class RecapSectionTitle extends StatelessWidget {
         label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: chromeStyle(
-          size: phone ? 13 : 12,
-          line: 16,
-          weight: AppWeight.semibold,
+        style: groupHeadingStyle(palette).copyWith(
           color: phone || !dark ? palette.textSecondary : palette.textTertiary,
           letterSpacing: phone ? 0.2 : 0.25,
         ),
@@ -449,7 +444,7 @@ class RecapPeriodCard extends StatelessWidget {
           style: chromeStyle(
             size: phone ? 15 : 13,
             line: phone ? 20 : 16,
-            weight: open ? AppWeight.semibold : AppWeight.medium,
+            weight: open ? AppWeight.medium : AppWeight.regular,
             color: palette.textPrimary,
             tabular: true,
           ),
