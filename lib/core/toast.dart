@@ -98,6 +98,7 @@ class Toast {
     String? action,
     VoidCallback? onAction,
     VoidCallback? onGone,
+    Duration? duration,
   }) {
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     if (overlay == null) return;
@@ -109,6 +110,7 @@ class Toast {
       action: action,
       onAction: onAction,
       onGone: onGone,
+      duration: duration,
     );
   }
 
@@ -122,6 +124,7 @@ class Toast {
     String? action,
     VoidCallback? onAction,
     VoidCallback? onGone,
+    Duration? duration,
   }) {
     if (!overlay.mounted) return;
     _showOn(
@@ -130,9 +133,11 @@ class Toast {
       icon: icon,
       isError: isError,
       progress: false,
-      duration: action == null
-          ? const Duration(milliseconds: 1800)
-          : actionLifetime,
+      duration:
+          duration ??
+          (action == null
+              ? const Duration(milliseconds: 1800)
+              : actionLifetime),
       action: action == null || onAction == null ? null : (action, onAction),
       onGone: onGone,
     );

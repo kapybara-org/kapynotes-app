@@ -13,7 +13,7 @@ import '../compact_icon_button.dart';
 extension KapyAiColors on CalcPalette {
   bool get _dark => brightness == Brightness.dark;
 
-  /// The picker and a chat under the pointer.
+  /// A chat under the pointer, and the phone's format bar.
   Color get kapyMenu => _dark ? controlBackground : editorBackground;
 
   /// The question bubble, the chip, a pressed button and the open chat.
