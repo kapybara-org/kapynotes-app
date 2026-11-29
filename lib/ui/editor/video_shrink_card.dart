@@ -130,11 +130,12 @@ class VideoShrinkCard extends StatelessWidget {
   /// done, and nothing here can tell which.
   Widget _elsewhere() => _Column(
     children: [
-      _title('Making a smaller copy'),
+      _title('Waiting for a smaller copy'),
       const SizedBox(height: 8),
       _body(
-        'This happens on the phone the video was added from. If Kapy Notes '
-        'closed there before it was done, remove this and add the video again.',
+        'The phone this video was added from makes the copy while Kapy Notes '
+        'is open there. If it closed before the copy was done, remove this '
+        'and add the video again.',
       ),
       const SizedBox(height: 18),
       _button(

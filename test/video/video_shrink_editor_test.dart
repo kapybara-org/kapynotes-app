@@ -385,10 +385,10 @@ void main() {
         initialAttachments: [orphan],
         videoShrinks: queue,
       );
-      expect(find.text('Making a smaller copy'), findsOneWidget);
+      expect(find.text('Waiting for a smaller copy'), findsOneWidget);
       expect(
         find.textContaining(
-          'This happens on the phone the video was added from',
+          'The phone this video was added from makes the copy',
         ),
         findsOneWidget,
       );
