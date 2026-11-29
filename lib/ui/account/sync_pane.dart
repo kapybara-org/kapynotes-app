@@ -115,8 +115,8 @@ class _Panel extends StatelessWidget {
           title,
           style: TextStyle(
             fontSize: AppTypeScale.title,
-            fontWeight: AppWeight.font(AppWeight.body),
-            fontVariations: AppWeight.wght(AppWeight.body),
+            fontWeight: AppWeight.font(AppWeight.regular),
+            fontVariations: AppWeight.wght(AppWeight.regular),
             color: palette.textPrimary,
           ),
         ),
@@ -182,13 +182,6 @@ class _Field extends StatelessWidget {
           ),
           filled: true,
           fillColor: palette.controlBackground,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(AppRadii.control),
-            borderSide: BorderSide(
-              color: palette.controlBorder,
-              width: AppHairline.of(context),
-            ),
-          ),
         ),
       ),
     );
@@ -648,9 +641,6 @@ class _ProfileEditorState extends State<_ProfileEditor> {
             helperText: 'Shown to people you share notes with',
             filled: true,
             fillColor: palette.controlBackground,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(AppRadii.control),
-            ),
           ),
           onSubmitted: (_) => _save(),
         ),
