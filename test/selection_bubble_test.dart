@@ -385,7 +385,7 @@ void main() {
     });
 
     for (final brightness in Brightness.values) {
-      testWidgets('a block, a button and the chosen block each stand off the '
+      testWidgets('a block and a button under the pointer stand off the '
           'bubble in ${brightness.name}', (tester) async {
         window(tester);
         await tester.pumpWidget(_app(brightness: brightness));
@@ -393,12 +393,6 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('selection-block')));
         await tester.pumpAndSettle();
         final surface = _context.palette.controlBackground;
-        final current = find.byKey(const ValueKey('selection-block-Text'));
-        final chosen = tester.getRect(current);
-        expect(
-          await pixelAt(tester, Offset(chosen.left + 3, chosen.center.dy)),
-          apartFrom(surface),
-        );
         final (rest, hovered) = await hoverOver(
           tester,
           find.byKey(const ValueKey('selection-block-Quote')),

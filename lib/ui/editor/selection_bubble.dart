@@ -699,7 +699,7 @@ class _BlockMenu extends StatelessWidget {
                     onTap: () => controller._choose(block),
                     child: Material(
                       color: current
-                          ? palette.highlightOn(palette.controlBackground)
+                          ? palette.selectedBackground
                           : Colors.transparent,
                       borderRadius: BorderRadius.circular(AppRadii.control),
                       child: InkWell(
