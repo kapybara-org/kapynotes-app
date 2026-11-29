@@ -3602,26 +3602,29 @@ class _SettingsDialogState extends State<SettingsDialog>
                             Expanded(
                               child: LayoutBuilder(
                                 builder: (context, box) {
-                                  final foot =
-                                      28.0 + (updates == null ? 0.0 : 20.0);
+                                  // The card sits at the foot, over the
+                                  // version line, in whatever room the
+                                  // categories leave.
+                                  if (updates == null) {
+                                    return const SizedBox.shrink();
+                                  }
                                   return Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.stretch,
                                     children: [
-                                      if (updates != null)
-                                        SettingsUpdateCard(
-                                          updates: updates,
-                                          layoutPrefs: widget.layoutPrefs,
-                                          maxHeight: box.maxHeight - foot - 6,
-                                        ),
                                       const Spacer(),
-                                      _ChangedCount(
-                                        count: _changedEntries.length,
+                                      SettingsUpdateCard(
+                                        updates: updates,
+                                        layoutPrefs: widget.layoutPrefs,
+                                        maxHeight:
+                                            box.maxHeight -
+                                            12 -
+                                            MediaQuery.textScalerOf(
+                                              context,
+                                            ).scale(16),
                                       ),
-                                      if (updates != null) ...[
-                                        const SizedBox(height: 4),
-                                        _VersionStatus(updates: updates),
-                                      ],
+                                      const SizedBox(height: 12),
+                                      _VersionStatus(updates: updates),
                                     ],
                                   );
                                 },
@@ -5313,49 +5316,6 @@ Widget _withFlash(
       ),
     ],
   );
-}
-
-/// How many settings are off their default, at the foot of the rail.
-class _ChangedCount extends StatelessWidget {
-  const _ChangedCount({required this.count});
-
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = TextStyle(
-      fontSize: 11,
-      height: 16 / 11,
-      color: context.palette.textQuiet,
-    );
-    return Padding(
-      key: const ValueKey('settings-changed-count'),
-      padding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
-      child: Row(
-        children: [
-          Expanded(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Changed from default',
-                maxLines: 1,
-                softWrap: false,
-                style: style,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            '$count',
-            style: style.copyWith(
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 /// The installed version at the foot of the rail.

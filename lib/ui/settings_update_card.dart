@@ -64,9 +64,8 @@ class _HideWhatsNewButton extends StatelessWidget {
 /// The one card at the foot of the Settings rail.
 ///
 /// When an update is downloaded and checked it says so and restarts into it.
-/// Otherwise it says what the running version brought, in the first few lines
-/// of its changelog entry, and links to the rest. Phones update through their
-/// store, so there it only ever says what is new.
+/// Otherwise it names the running version and links to what it brought.
+/// Phones update through their store, so there it only ever says what is new.
 class SettingsUpdateCard extends StatefulWidget {
   const SettingsUpdateCard({
     super.key,
@@ -86,14 +85,8 @@ class SettingsUpdateCard extends StatefulWidget {
 }
 
 class _SettingsUpdateCardState extends State<SettingsUpdateCard> {
-  /// How many of the entry's highlights the card shows at most, each one
-  /// whole: enough to say what changed while the rail stays a rail. The
-  /// changelog link has the rest.
-  static const int _lines = 2;
-
   late final Listenable _listenable = Listenable.merge([
     widget.updates,
-    widget.updates.history,
     widget.layoutPrefs,
   ]);
 
@@ -101,12 +94,6 @@ class _SettingsUpdateCardState extends State<SettingsUpdateCard> {
   void initState() {
     super.initState();
     _listenable.addListener(_changed);
-    // After the first build: the changelog pane below starts the same load
-    // while it builds, and its notification must not land mid-build here.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      unawaited(widget.updates.history.load().then((_) => _changed()));
-    });
   }
 
   @override
@@ -297,24 +284,12 @@ class _SettingsUpdateCardState extends State<SettingsUpdateCard> {
           : whatsNew.height + versionSize.height,
     );
 
-    // Each line whole or not at all: as many of the release's highlights as
-    // the rail has room for, never one cut off partway.
-    final notes = <String>[];
-    var height =
+    final height =
         _padding.vertical +
         heading +
         8 +
         _textSize(context, 'Full changelog', body, double.infinity).height;
     if (height > room) return const SizedBox.shrink();
-    for (final line in [
-      for (final release in updates.history.releases)
-        if (release.version == version) ...release.updateHighlights,
-    ].take(_lines)) {
-      final next = height + 6 + _textSize(context, line, body, inner).height;
-      if (next > room) break;
-      height = next;
-      notes.add(line);
-    }
     return card(
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -339,13 +314,6 @@ class _SettingsUpdateCardState extends State<SettingsUpdateCard> {
               ),
             ],
           ),
-          for (final line in notes) ...[
-            const SizedBox(height: 6),
-            Padding(
-              padding: const EdgeInsets.only(right: _textEnd),
-              child: Text(line, style: body),
-            ),
-          ],
           const SizedBox(height: 8),
           InkWell(
             key: const ValueKey('settings-update-changelog'),

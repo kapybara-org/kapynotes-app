@@ -153,18 +153,13 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('says what the running version brought, two lines of it and '
-      'a link to the rest', (tester) async {
+  testWidgets('names the running version and links to what it brought, '
+      'with none of its lines', (tester) async {
     await pumpCard(tester, _checker(_MemoryStore()));
 
     expect(_whatsNew('1.0.0'), findsOneWidget);
-    expect(find.text('Tasks keeps one list across every note.'), findsOne);
-    expect(
-      find.text('Press # in the command menu to filter by tag.'),
-      findsOne,
-    );
-    expect(find.textContaining('Typing keeps up'), findsNothing);
-    expect(find.textContaining('A fourth line'), findsNothing);
+    expect(find.textContaining('Tasks keeps one list'), findsNothing);
+    expect(find.textContaining('Everything, in long form'), findsNothing);
     expect(find.textContaining('later release'), findsNothing);
     expect(find.byKey(const ValueKey('settings-update-changelog')), findsOne);
     expect(find.byKey(const ValueKey('settings-update-restart')), findsNothing);
@@ -240,7 +235,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(_card), findsOneWidget);
-    expect(find.text('Changed from default'), findsOneWidget);
+    expect(find.text('Changed from default'), findsNothing);
     expect(find.byKey(const ValueKey('settings-changed')), findsNothing);
   });
 
@@ -537,7 +532,7 @@ void main() {
   });
 
   testWidgets('a closed notice stays closed, and comes back for a newer '
-      'version that has notes', (tester) async {
+      'version', (tester) async {
     final store = _MemoryStore();
     final prefs = LayoutPrefs(store)..load();
     await pumpCard(tester, _checker(store), prefs: prefs);
@@ -555,25 +550,9 @@ void main() {
     await pumpCard(tester, _checker(store), prefs: reloaded);
     expect(find.textContaining("What's new"), findsNothing);
 
-    store.put('changelog.v1', <String, Object?>{
-      'fetchedAt': DateTime.now().toIso8601String(),
-      'releases': [
-        <String, Object?>{
-          'version': '1.2.0',
-          'date': '2026-10-01',
-          'summary': 'A newer build.',
-          'highlights': ['Notes come back with the new version.'],
-          'changes': ['The rest of the notes.'],
-        },
-      ],
-    });
     final nextPrefs = LayoutPrefs(store)..load();
-    final next = _checker(store, version: '1.2.0');
-    await next.history.load();
-    expect(next.history.releases, isNotEmpty);
-    await pumpCard(tester, next, prefs: nextPrefs);
+    await pumpCard(tester, _checker(store, version: '1.2.0'), prefs: nextPrefs);
     expect(_whatsNew('1.2.0'), findsOneWidget);
-    expect(find.text('Notes come back with the new version.'), findsOneWidget);
     expect(find.byKey(hideKey), findsOneWidget);
   });
 
@@ -637,49 +616,6 @@ void main() {
     }
   });
 
-  testWidgets('a short rail shows fewer highlights, each one whole', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(260, 400);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    final store = _MemoryStore();
-    final updates = _checker(store);
-    await updates.history.load();
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: KapyTheme.dark(),
-        home: Scaffold(
-          body: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 148,
-                child: SettingsUpdateCard(
-                  updates: updates,
-                  layoutPrefs: LayoutPrefs(store)..load(),
-                  maxHeight: 110,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Tasks keeps one list across every note.'), findsOne);
-    expect(find.textContaining('Press #'), findsNothing);
-    expect(tester.getSize(find.byKey(_card)).height, lessThanOrEqualTo(110));
-    final texts = tester.widgetList<Text>(
-      find.descendant(of: find.byKey(_card), matching: find.byType(Text)),
-    );
-    for (final text in texts) {
-      if (text.data == 'Full changelog') continue;
-      expect(text.maxLines, isNull, reason: '"${text.data}" is never cut');
-    }
-  });
-
   testWidgets("the heading keeps What's new and the version on one line", (
     tester,
   ) async {
@@ -691,7 +627,7 @@ void main() {
   });
 
   group('the Settings rail and About', () {
-    Future<void> pumpDialog(WidgetTester tester) async {
+    Future<LayoutPrefs> pumpDialog(WidgetTester tester) async {
       tester.view.physicalSize = const Size(1100, 760);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -700,12 +636,13 @@ void main() {
       await notes.load();
       final updates = _checker(store);
       await updates.history.load();
+      final prefs = LayoutPrefs(store)..load();
       await tester.pumpWidget(
         MaterialApp(
           theme: KapyTheme.dark(),
           home: Scaffold(
             body: SettingsDialog(
-              layoutPrefs: LayoutPrefs(store)..load(),
+              layoutPrefs: prefs,
               shortcuts: ShortcutPrefs(store)..load(),
               rates: RatesRepository(store),
               notes: notes,
@@ -716,7 +653,26 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      return prefs;
     }
+
+    testWidgets('the card sits at the foot of the rail, over the version, '
+        'with no count of changed settings even once one changes', (
+      tester,
+    ) async {
+      final prefs = await pumpDialog(tester);
+      prefs.dailySeparatorsEnabled = false;
+      await tester.pumpAndSettle();
+
+      expect(find.text('Changed from default'), findsNothing);
+      final card = tester.getRect(find.byKey(_card));
+      final version = tester.getRect(find.textContaining('Version 1.0.0'));
+      final lowestItem = tester.getRect(
+        find.byKey(const ValueKey('settings-section-about')),
+      );
+      expect(version.top - card.bottom, 12);
+      expect(card.top - lowestItem.bottom, greaterThan(100));
+    });
 
     testWidgets('the rail starts its labels, the card and its foot on one '
         'edge, in line with its icons', (tester) async {
@@ -732,9 +688,7 @@ void main() {
       for (final finder in [
         find.text('General'),
         find.text("What's new"),
-        find.text('Tasks keeps one list across every note.'),
         find.text('Full changelog'),
-        find.text('Changed from default'),
         find.textContaining('Version 1.0.0'),
       ]) {
         expect(tester.getTopLeft(finder).dx, icon, reason: '$finder');
