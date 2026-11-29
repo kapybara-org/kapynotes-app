@@ -446,7 +446,13 @@ void main() {
           matching: find.byType(TextField),
         ),
       );
-      expect(field.decoration!.enabledBorder!.borderSide.color, edge);
+      expect(
+        WidgetStateProperty.resolveAs<InputBorder>(
+          field.decoration!.border!,
+          const <WidgetState>{},
+        ).borderSide.color,
+        edge,
+      );
 
       final track = tester.widget<Container>(
         find

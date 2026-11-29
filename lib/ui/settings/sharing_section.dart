@@ -1833,10 +1833,11 @@ class _Field extends StatelessWidget {
         contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         filled: true,
         fillColor: palette.surfaceBackground,
-        enabledBorder: border,
-        disabledBorder: border,
-        focusedBorder: border.copyWith(
-          borderSide: BorderSide(color: palette.selectedBorder, width: 0.75),
+        border: FieldFocusRing.border(
+          rest: border,
+          focused: border.copyWith(
+            borderSide: BorderSide(color: palette.selectedBorder, width: 0.75),
+          ),
         ),
       ),
     );

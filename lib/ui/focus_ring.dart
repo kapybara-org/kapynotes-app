@@ -52,6 +52,7 @@ class NoRingFocusNode extends FocusNode {
 class _FocusRingState extends State<FocusRing> {
   final ValueNotifier<FocusNode?> _target = ValueNotifier(null);
   bool _keyed = false;
+  BuildContext? _field;
 
   @override
   void initState() {
@@ -59,6 +60,7 @@ class _FocusRingState extends State<FocusRing> {
     HardwareKeyboard.instance.addHandler(_onKey);
     GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
     FocusManager.instance.addListener(_onFocus);
+    _target.addListener(_onTarget);
   }
 
   @override
@@ -66,6 +68,8 @@ class _FocusRingState extends State<FocusRing> {
     HardwareKeyboard.instance.removeHandler(_onKey);
     GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
     FocusManager.instance.removeListener(_onFocus);
+    _target.removeListener(_onTarget);
+    FieldFocusRing.showing = false;
     _target.dispose();
     super.dispose();
   }
@@ -82,6 +86,19 @@ class _FocusRingState extends State<FocusRing> {
     if (event is! PointerDownEvent) return;
     _keyed = false;
     _target.value = null;
+  }
+
+  /// A text field with the ring round it draws no border of its own, and one
+  /// it just left draws it again, so each rebuilds as the ring comes or goes.
+  void _onTarget() {
+    final previous = _field;
+    _field = _target.value?.context
+        ?.findAncestorStateOfType<State<TextField>>()
+        ?.context;
+    FieldFocusRing.showing = _field != null;
+    for (final field in [previous, _field]) {
+      if (field is Element && field.mounted) field.markNeedsBuild();
+    }
   }
 
   void _onFocus() {
