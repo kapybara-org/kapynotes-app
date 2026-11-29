@@ -2927,7 +2927,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         'pictures and recordings.',
               if (own.length < going.length) shared,
             ].join(' '),
-      action: emptying ? 'Empty' : 'Delete',
+      action: 'Delete',
     );
     if (!confirmed || !mounted) return;
     _forget([for (final note in going) note.id]);

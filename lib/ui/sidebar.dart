@@ -773,23 +773,23 @@ extension on Sidebar {
           PickedAction.unhide,
           those((note) => !note.isTrashed && _mayEdit(note)),
         ),
-      if (onPutBack != null)
+      if ((trashMode || hiddenMode) && onPutBack != null)
         (
           PickedAction.putBack,
           those((note) => note.isTrashed && _mayEdit(note)),
         ),
       if (!_specialMode && onArchive != null)
         (PickedAction.archive, those(_mayEdit)),
-      if (onDelete != null) ...[
+      if (!trashMode && onDelete != null)
         (
           PickedAction.delete,
           those((note) => _mayRemove(note) && !_deletesNow(note)),
         ),
+      if ((trashMode || hiddenMode) && onDelete != null)
         (
           PickedAction.deleteNow,
           those((note) => _mayRemove(note) && _deletesNow(note)),
         ),
-      ],
     ];
   }
 
@@ -945,7 +945,8 @@ extension on Sidebar {
 
   /// Over the list while notes are picked: how many, what can be done to
   /// them, and Done. Over the archive at rest, its Select and Delete all, and
-  /// over Recently deleted its Select and Empty.
+  /// over Recently deleted its Select and Empty, at the right with no name:
+  /// the title over the list already says which it is.
   ///
   /// With a pointer the bar holds the picked notes' menu, minus Open in tabs,
   /// where the list is wide enough for it; a narrower list keeps what most
@@ -957,7 +958,7 @@ extension on Sidebar {
     final picks = this.picks;
     if (picks == null || !picks.on) {
       return _PickActions(
-        label: trashMode ? 'Recently deleted' : 'Archived Notes',
+        phone: phone,
         buttons: [
           _IconButton(
             key: ValueKey(
@@ -1016,6 +1017,7 @@ extension on Sidebar {
     ]);
     if (!AppPlatform.hasPointer) {
       return _PickActions(
+        phone: phone,
         label: label,
         buttons: [
           if (picked < order.length) selectAll,
@@ -2137,10 +2139,14 @@ class SidebarNoteGroups {
 /// readable when it is: four at most, and whatever else picked notes can do
 /// is in their menu.
 class _PickActions extends StatelessWidget {
-  const _PickActions({required this.label, required this.buttons});
+  const _PickActions({this.label, required this.buttons, this.phone = false});
 
-  final String label;
+  /// How many are picked, or null at rest, where the buttons stand alone.
+  final String? label;
   final List<Widget> buttons;
+
+  /// On a phone the count starts at the list's margin, over the rows.
+  final bool phone;
 
   static const padding = EdgeInsets.fromLTRB(12, 0, 8, 8);
 
@@ -2158,21 +2164,25 @@ class _PickActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final label = this.label;
     return Padding(
-      padding: padding,
+      padding: phone ? padding.copyWith(left: 20) : padding,
       child: Row(
         children: [
-          Expanded(
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: labelStyle(context),
+          if (label == null)
+            const Spacer()
+          else
+            Expanded(
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: labelStyle(context),
+                ),
               ),
             ),
-          ),
           ...buttons,
         ],
       ),

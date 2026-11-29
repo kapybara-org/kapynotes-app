@@ -1898,12 +1898,19 @@ void main() {
       expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
     }
 
-    for (final filter in ['archive', 'hidden']) {
+    for (final filter in ['archive', 'hidden', 'trash']) {
       testWidgets('from a note in the $filter list goes to Home, not back to '
           'that list', (tester) async {
         seed();
         await pump(tester);
-        filter == 'archive' ? notes.archive('mon-a') : notes.hide('mon-a');
+        switch (filter) {
+          case 'archive':
+            notes.archive('mon-a');
+          case 'hidden':
+            notes.hide('mon-a');
+          default:
+            notes.trashAll(['mon-a']);
+        }
         await tap(tester, 'page-home');
         await tap(tester, 'phone-filters');
         await tap(tester, 'sidebar-notes-filter');

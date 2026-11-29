@@ -296,6 +296,39 @@ void main() {
       expect(notes.tombstones.single.id, second.id);
     });
 
+    testWidgets("the pick bar offers what the list's notes take: Delete in "
+        'the notes, Put back and Delete now in Recently deleted', (
+      tester,
+    ) async {
+      store.data['readyToTypeOnOpen.v1'] = false;
+      await _pump(tester);
+      Future<void> pickFirstTwo() async {
+        await tester.tap(_row('First'));
+        await tester.pumpAndSettle();
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.tap(_row('Second'));
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pumpAndSettle();
+      }
+
+      Finder picked(PickedAction action) =>
+          find.byKey(ValueKey('picked-${action.name}'));
+
+      await pickFirstTwo();
+      expect(picked(PickedAction.pin), findsOneWidget);
+      expect(picked(PickedAction.delete), findsOneWidget);
+      expect(picked(PickedAction.putBack), findsNothing);
+      expect(picked(PickedAction.deleteNow), findsNothing);
+
+      notes.trashAll([for (final note in notes.notes) note.id]);
+      await tester.pumpAndSettle();
+      await _show(tester, NotesShow.trash);
+      await pickFirstTwo();
+      expect(picked(PickedAction.putBack), findsOneWidget);
+      expect(picked(PickedAction.deleteNow), findsOneWidget);
+      expect(picked(PickedAction.delete), findsNothing);
+    });
+
     testWidgets('the Delete key asks first, and Empty asks with how many', (
       tester,
     ) async {
