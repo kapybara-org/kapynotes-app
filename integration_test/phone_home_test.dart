@@ -9,7 +9,7 @@
 // The list comes a day at a time (#203): Today, Yesterday, then the older
 // day, each row under its own day with its time, and a tagged row with its
 // dot after the time. Pinned (KAP-302) is a row of cards over the days,
-// with its count and View all, which opens every pinned note two to a row;
+// with View all and its count, which opens every pinned note as rows;
 // Back returns to Notes: the page's arrow and a swipe in from the left edge
 // on both phones, and Android's system back. Folders lists only folders, and
 // a folder's Add notes is a sheet of the notes in no folder (KAP-342). Each
@@ -178,7 +178,8 @@ void main() {
             .join(' '),
     ];
     expect(days, hasLength(4));
-    expect(days[0], startsWith('Pinned '));
+    // Pinned's count is View all's badge, not the heading's (KAP-418).
+    expect(days[0], 'Pinned');
     expect(days[1], startsWith('Today '));
     expect(days[2], startsWith('Yesterday '));
     expect(days[3], contains(' ${older.day} '));
