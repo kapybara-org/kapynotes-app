@@ -132,6 +132,30 @@ void main() {
       );
     });
 
+    testWidgets('on the iPhone the Lock Screen stays off until turned on', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      await openVoice(tester, live: launcher());
+
+      await tester.tap(find.text(_offLine));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('voice-live-to-en')));
+      await tester.pumpAndSettle();
+
+      expect(voice.liveTranslation, isTrue);
+      expect(voice.liveOnLockScreen, isFalse);
+      expect(find.text('Show on the Lock Screen'), findsOneWidget);
+      expect(
+        find.text('See what’s said, and its translation, on the Lock Screen.'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Show on the Lock Screen'));
+      await tester.pumpAndSettle();
+      expect(voice.liveOnLockScreen, isTrue);
+    });
+
     testWidgets('on Android it says the download first, and Not now keeps it '
         'off', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
