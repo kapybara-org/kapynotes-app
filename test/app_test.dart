@@ -12598,9 +12598,19 @@ void main() {
           'beside the rail does', (tester) async {
         await pumpLater(tester);
         final standup = notes.notes.firstWhere((n) => n.title == 'Standup');
-        days.setDay(standup.id, inDays(-1));
+        final yesterday = inDays(-1);
+        days.setDay(standup.id, yesterday);
         await tester.pumpAndSettle();
-        expect(dayHeadings(tester), [startsWith('Yesterday')]);
+        // On the first day of a week, yesterday is in last week's card,
+        // which names its days by date.
+        await openEarlierCards(tester);
+        expect(dayHeadings(tester), [
+          startsWith(
+            inDays(0).weekday == DateTime.sunday
+                ? 'Sat ${yesterday.day}'
+                : 'Yesterday',
+          ),
+        ]);
       });
 
       testWidgets("a note given today's own day stays on Home, under Today", (
