@@ -2,6 +2,7 @@ package com.kapybara.kapynotes
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.media.MediaCodecInfo
 import android.media.MediaMetadataRetriever
 import android.os.Handler
 import android.os.Looper
@@ -130,7 +131,10 @@ object VideoShrink {
         }
         val encoders = DefaultEncoderFactory.Builder(context)
             .setRequestedVideoEncoderSettings(
-                VideoEncoderSettings.Builder().setBitrate(videoBitrate).build(),
+                VideoEncoderSettings.Builder()
+                    .setBitrate(videoBitrate)
+                    .setBitrateMode(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+                    .build(),
             )
             .setRequestedAudioEncoderSettings(
                 AudioEncoderSettings.Builder().setBitrate(audioBitrate).build(),

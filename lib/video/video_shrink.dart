@@ -28,6 +28,11 @@ const int shrinkMinVideoBitrate = 1200000;
 /// average a little, and the container adds its own bytes.
 const double shrinkTargetShare = 0.95;
 
+/// A copy over the limit is made once more, aiming this far under it, and
+/// never below [shrinkRetryMinVideoBitrate].
+const double shrinkRetryShare = 0.9;
+const int shrinkRetryMinVideoBitrate = 500000;
+
 /// How a video over the limit will be made smaller.
 class ShrinkPlan {
   const ShrinkPlan({required this.videoBitrate, required this.estimatedBytes});
@@ -66,6 +71,28 @@ ShrinkPlan? planShrink({
   return ShrinkPlan(
     videoBitrate: videoBitrate,
     estimatedBytes: ((videoBitrate + shrinkAudioBitrate) * seconds / 8).round(),
+  );
+}
+
+/// A copy that came out over [limitBytes], because the encoder spent more
+/// than it was asked to: the plan for one more try, asking for less in the
+/// same proportion and a little under it. Null when that would be too little
+/// for the picture to look right.
+ShrinkPlan? replanShrink(
+  ShrinkPlan plan, {
+  required int copyBytes,
+  required int limitBytes,
+}) {
+  final videoBitrate =
+      (plan.videoBitrate * limitBytes * shrinkRetryShare / copyBytes).floor();
+  if (videoBitrate < shrinkRetryMinVideoBitrate) return null;
+  return ShrinkPlan(
+    videoBitrate: videoBitrate,
+    estimatedBytes:
+        (plan.estimatedBytes *
+                (videoBitrate + shrinkAudioBitrate) /
+                (plan.videoBitrate + shrinkAudioBitrate))
+            .round(),
   );
 }
 
@@ -437,15 +464,30 @@ class VideoShrinkQueue {
     job.progress.value = 0;
     final directory = await _workDirectory();
     final output = '${directory.path}/${_copyName(job.video.name)}';
+    final limit = maxVideoSourceBytesFor(job.attachmentMaxBytes);
     try {
-      await shrinker.shrink(
-        id: job.hash,
-        source: job.video.file.path,
-        output: output,
-        plan: plan,
-        onProgress: (value) => job.progress.value = value,
-      );
-      if (job._cancelled) return;
+      ShrinkPlan? next = plan;
+      for (var tries = 0; next != null && tries < 2; tries++) {
+        if (tries > 0) job.progress.value = 0;
+        await shrinker.shrink(
+          id: job.hash,
+          source: job.video.file.path,
+          output: output,
+          plan: next,
+          onProgress: (value) => job.progress.value = value,
+        );
+        if (job._cancelled) return;
+        final copyBytes = await File(output).length();
+        if (copyBytes <= limit) break;
+        await File(output).delete();
+        next = tries == 0
+            ? replanShrink(next, copyBytes: copyBytes, limitBytes: limit)
+            : null;
+      }
+      if (next == null) {
+        job.failure.value = ShrinkFailure.interrupted;
+        return;
+      }
       final batch = await _ingest(
         [XFile(output)],
         job.store,

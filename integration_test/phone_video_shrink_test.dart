@@ -87,51 +87,65 @@ void main() {
     ('an easy', sampleVideoBase64),
     ('a noisy', hardSampleVideoBase64),
   ]) {
-    testWidgets('the phone makes a 720p copy of $kind clip that fits its plan', (
-      tester,
-    ) async {
-      final source = await sample(base64);
-      final metadata = await readVideoMetadata(source);
-      expect(metadata, isNotNull);
-      final plan = planShrink(
-        durationMs: metadata!.durationMs,
-        attachmentMaxBytes: proAttachmentMaxBytes,
-      )!;
-      final output = '${source.parent.path}/copy.mp4';
-      final shrinker = PlatformVideoShrinker();
-      final thumbnail = await shrinker.thumbnail(source.path);
-      expect(thumbnail, isNotNull);
-      expect(thumbnail!.length, greaterThan(1000));
+    testWidgets(
+      'the phone makes a 720p copy of $kind clip that fits its plan',
+      (tester) async {
+        final source = await sample(base64);
+        final metadata = await readVideoMetadata(source);
+        expect(metadata, isNotNull);
+        final plan = planShrink(
+          durationMs: metadata!.durationMs,
+          attachmentMaxBytes: proAttachmentMaxBytes,
+        )!;
+        final output = '${source.parent.path}/copy.mp4';
+        final shrinker = PlatformVideoShrinker();
+        final thumbnail = await shrinker.thumbnail(source.path);
+        expect(thumbnail, isNotNull);
+        expect(thumbnail!.length, greaterThan(1000));
 
-      final seen = <double>[];
-      final watch = Stopwatch()..start();
-      await shrinker.shrink(
-        id: 'sample',
-        source: source.path,
-        output: output,
-        plan: plan,
-        onProgress: seen.add,
-      );
-      watch.stop();
-      final copy = File(output);
-      final bytes = await copy.length();
-      final shrunk = await readVideoMetadata(copy);
-      debugPrint(
-        'KAP-473 shrink, $kind clip: ${metadata.durationMs} ms of ${metadata.width}x'
-        '${metadata.height} in ${watch.elapsedMilliseconds} ms, '
-        '${source.lengthSync()} bytes to $bytes '
-        '(planned ${plan.estimatedBytes} at ${plan.videoBitrate} b/s)',
-      );
-      expect(shrunk, isNotNull);
-      expect((shrunk!.width, shrunk.height), (1280, 720));
-      expect((shrunk.durationMs - metadata.durationMs).abs(), lessThan(300));
-      expect(bytes, lessThanOrEqualTo(plan.estimatedBytes / shrinkTargetShare));
-      expect(seen, isNotEmpty);
-      expect(seen.last, 1);
-      for (var i = 1; i < seen.length; i++) {
-        expect(seen[i], greaterThanOrEqualTo(seen[i - 1]));
-      }
-    });
+        final limit = (plan.estimatedBytes / shrinkTargetShare).floor();
+        final copy = File(output);
+        var seen = <double>[];
+        var bytes = 0;
+        ShrinkPlan? next = plan;
+        for (var tries = 0; next != null && tries < 2; tries++) {
+          seen = <double>[];
+          final watch = Stopwatch()..start();
+          await shrinker.shrink(
+            id: 'sample',
+            source: source.path,
+            output: output,
+            plan: next,
+            onProgress: seen.add,
+          );
+          watch.stop();
+          bytes = await copy.length();
+          debugPrint(
+            'KAP-473 shrink, $kind clip, try ${tries + 1}: '
+            '${metadata.durationMs} ms of ${metadata.width}x'
+            '${metadata.height} in ${watch.elapsedMilliseconds} ms, '
+            '${source.lengthSync()} bytes to $bytes '
+            '(planned ${next.estimatedBytes} at ${next.videoBitrate} b/s, '
+            'limit $limit)',
+          );
+          if (bytes <= limit) break;
+          next = tries == 0
+              ? replanShrink(next, copyBytes: bytes, limitBytes: limit)
+              : null;
+          if (next != null) await copy.delete();
+        }
+        final shrunk = await readVideoMetadata(copy);
+        expect(shrunk, isNotNull);
+        expect((shrunk!.width, shrunk.height), (1280, 720));
+        expect((shrunk.durationMs - metadata.durationMs).abs(), lessThan(300));
+        expect(bytes, lessThanOrEqualTo(limit));
+        expect(seen, isNotEmpty);
+        expect(seen.last, 1);
+        for (var i = 1; i < seen.length; i++) {
+          expect(seen[i], greaterThanOrEqualTo(seen[i - 1]));
+        }
+      },
+    );
   }
 
   testWidgets('Cancel stops the copy and leaves no file', (tester) async {

@@ -20,6 +20,10 @@ class FakeShrinker implements VideoShrinker {
   final pending = <String, Completer<void>>{};
   final progress = <String, ValueChanged<double>>{};
   int? free = 10 * 1024 * mb;
+  final plans = <ShrinkPlan>[];
+
+  /// How big each copy comes out, in turn; 3 bytes once these run out.
+  final sizes = <int>[];
 
   @override
   Future<Uint8List?> thumbnail(String path) async => null;
@@ -33,10 +37,17 @@ class FakeShrinker implements VideoShrinker {
     required ValueChanged<double> onProgress,
   }) {
     calls.add(id);
+    plans.add(plan);
     progress[id] = onProgress;
     final done = Completer<void>();
     pending[id] = done;
-    return done.future.then((_) => File(output).writeAsBytes([1, 2, 3]));
+    final size = sizes.isEmpty ? 3 : sizes.removeAt(0);
+    return done.future.then((_) {
+      File(output).openSync(mode: FileMode.write)
+        ..setPositionSync(size - 1)
+        ..writeByteSync(0)
+        ..closeSync();
+    });
   }
 
   @override
@@ -132,6 +143,25 @@ void main() {
           reason: '$seconds s',
         );
       }
+    });
+
+    test('a copy over the limit is made again for less, once', () {
+      final plan = planShrink(
+        durationMs: 9 * minute,
+        attachmentMaxBytes: proAttachmentMaxBytes,
+      )!;
+      final limit = maxVideoSourceBytesFor(proAttachmentMaxBytes);
+      final again = replanShrink(
+        plan,
+        copyBytes: (limit * 1.4).round(),
+        limitBytes: limit,
+      )!;
+      expect(again.videoBitrate, closeTo(plan.videoBitrate * 0.9 / 1.4, 2));
+      expect(again.estimatedBytes, lessThan(plan.estimatedBytes));
+      expect(
+        replanShrink(plan, copyBytes: limit * 4, limitBytes: limit),
+        isNull,
+      );
     });
 
     test('no length, no plan', () {
@@ -383,6 +413,49 @@ void main() {
         expect(published, hasLength(1));
       },
     );
+
+    test(
+      'a copy over the limit is made once more for less, then lands',
+      () async {
+        final limit = maxVideoSourceBytesFor(proAttachmentMaxBytes);
+        shrinker.sizes.addAll([limit + mb, 3]);
+        final jobs = await prepare([
+          longVideo('a.mov', durationMs: 9 * minute),
+        ]);
+        queue.start(jobs);
+        await pumpEventQueue();
+        shrinker.progress[jobs.single.hash]!(1);
+        shrinker.pending[jobs.single.hash]!.complete();
+        await pumpEventQueue();
+        expect(shrinker.calls, hasLength(2));
+        expect(
+          shrinker.plans.last.videoBitrate,
+          lessThan(shrinker.plans.first.videoBitrate),
+        );
+        expect(jobs.single.progress.value, 0);
+        expect(published, isEmpty);
+
+        shrinker.pending[jobs.single.hash]!.complete();
+        await pumpEventQueue();
+        expect(published, hasLength(1));
+        expect(jobs.single.failure.value, isNull);
+      },
+    );
+
+    test('a copy still over the limit on its second try fails', () async {
+      final limit = maxVideoSourceBytesFor(proAttachmentMaxBytes);
+      shrinker.sizes.addAll([limit + mb, limit + mb]);
+      final jobs = await prepare([longVideo('a.mov', durationMs: 9 * minute)]);
+      queue.start(jobs);
+      await pumpEventQueue();
+      shrinker.pending[jobs.single.hash]!.complete();
+      await pumpEventQueue();
+      shrinker.pending[jobs.single.hash]!.complete();
+      await pumpEventQueue();
+      expect(shrinker.calls, hasLength(2));
+      expect(jobs.single.failure.value, ShrinkFailure.interrupted);
+      expect(published, isEmpty);
+    });
 
     test(
       'a copy that will not open as a video fails rather than landing',
