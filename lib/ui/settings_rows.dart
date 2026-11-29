@@ -74,7 +74,8 @@ class SettingsMetrics {
 }
 
 /// The heading over a group, naming what the rows in it are about. Sentence
-/// case, regular, in the secondary grey, on a computer and a phone.
+/// case in the secondary grey; medium beside a pointer, where the rows under
+/// it are regular, and regular on a phone.
 class SettingsLabel extends StatelessWidget {
   const SettingsLabel(this.text, {super.key, this.detail, this.caption});
 

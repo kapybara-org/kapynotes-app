@@ -2989,9 +2989,11 @@ void main() {
     }
 
     expect(styleOf('Opening').fontFamily, isNot('Shantell Sans'));
+    // Beside a pointer a group's heading is the one step set at medium, over
+    // regular row titles; a phone keeps it regular (KAP-493).
     expect(
       styleOf('Opening').fontVariations,
-      AppWeight.variations(AppWeight.regular),
+      AppWeight.variations(AppWeight.medium),
     );
     expect(styleOf('Daily separators').fontFamily, isNot('Shantell Sans'));
     expect(
