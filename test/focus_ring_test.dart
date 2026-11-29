@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageByteFormat;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -463,6 +465,103 @@ void main() {
     expect(find.text('Row 0', skipOffstage: false), findsOneWidget);
     expect(_painted(tester), isNull);
   });
+
+  for (final dark in [false, true]) {
+    testWidgets(
+      'a plain text field in the app theme shows the ring alone when a key '
+      'focused it and its orange border alone when a tap did, in '
+      '${dark ? 'dark' : 'light'}',
+      (tester) async {
+        final theme = dark ? KapyTheme.dark() : KapyTheme.light();
+        final shot = GlobalKey();
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(800, 800);
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: shot,
+            child: MaterialApp(
+              theme: theme,
+              builder: (context, child) => FocusRing(child: child!),
+              home: const Scaffold(
+                body: Padding(
+                  padding: EdgeInsets.all(40),
+                  child: SizedBox(width: 300, child: TextField()),
+                ),
+              ),
+            ),
+          ),
+        );
+        final palette = theme.extension<CalcPalette>()!;
+        final field = tester.getRect(find.byType(TextField));
+
+        Future<(int, int)> marks() async {
+          final image = (await tester.runAsync(
+            () =>
+                (shot.currentContext!.findRenderObject()!
+                        as RenderRepaintBoundary)
+                    .toImage(),
+          ))!;
+          final bytes = (await tester.runAsync(
+            () => image.toByteData(format: ImageByteFormat.rawRgba),
+          ))!;
+          int pixel(double x) {
+            final at = (field.center.dy.floor() * image.width + x.floor()) * 4;
+            return Color.fromARGB(
+              bytes.getUint8(at + 3),
+              bytes.getUint8(at),
+              bytes.getUint8(at + 1),
+              bytes.getUint8(at + 2),
+            ).toARGB32();
+          }
+
+          return (
+            pixel(field.left - FocusRing.gap - 1),
+            pixel(field.left.ceilToDouble()),
+          );
+        }
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+        var (ring, edge) = await marks();
+        expect(ring, palette.focusRing.toARGB32(), reason: 'a key: the ring');
+        expect(
+          edge,
+          palette.controlBackground.toARGB32(),
+          reason: 'a key: no border of its own',
+        );
+
+        await tester.tap(find.byType(TextField));
+        await tester.pumpAndSettle();
+        (ring, edge) = await marks();
+        expect(
+          ring,
+          isNot(palette.focusRing.toARGB32()),
+          reason: 'a tap: no ring',
+        );
+        expect(
+          edge,
+          isNot(palette.controlBackground.toARGB32()),
+          reason: 'a tap: the orange border',
+        );
+
+        await tester.tapAt(const Offset(780, 780));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byType(TextField));
+        await tester.pumpAndSettle();
+        (ring, edge) = await marks();
+        expect(
+          ring,
+          isNot(palette.focusRing.toARGB32()),
+          reason: 'a tap again',
+        );
+        expect(edge, isNot(palette.controlBackground.toARGB32()));
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    );
+  }
 
   testWidgets('leaving the app and coming back brings a ring back only where '
       'there was one', (tester) async {

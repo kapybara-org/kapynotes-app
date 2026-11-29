@@ -10068,6 +10068,34 @@ void main() {
         return titles;
       }
 
+      for (final brightness in Brightness.values) {
+        testWidgets('in ${brightness.name} a pinned card stands apart from '
+            'the page', (tester) async {
+          tester.platformDispatcher.platformBrightnessTestValue = brightness;
+          addTearDown(
+            tester.platformDispatcher.clearPlatformBrightnessTestValue,
+          );
+          await pumpPinned(tester, 2);
+          final face = find.byType(PhoneCardFace).first;
+          final palette = tester.element(face).palette;
+          final card = tester
+              .widgetList<Container>(
+                find.descendant(of: face, matching: find.byType(Container)),
+              )
+              .firstWhere((each) => each.decoration is BoxDecoration);
+          final fill = (card.decoration! as BoxDecoration).color;
+          final edge = card.foregroundDecoration as BoxDecoration?;
+          if (brightness == Brightness.dark) {
+            expect(fill, palette.controlBackground);
+            expect(fill, isNot(palette.cardBackground));
+            expect(edge, isNull);
+          } else {
+            expect(fill, palette.cardBackground);
+            expect(edge!.border!.top.color, palette.controlBorder);
+          }
+        });
+      }
+
       List<String> inDays(WidgetTester tester) {
         final today = find.bySemanticsLabel(RegExp(r'^Today, '));
         final top = tester.getTopLeft(today).dy;
@@ -10181,6 +10209,80 @@ void main() {
         expect(shown[1].left - shown[0].right, PhonePinnedCards.gap);
         expect(390 - shown[2].left, 34);
       });
+
+      for (final (count, scale) in [(2, 1.0), (1, 2.0)]) {
+        testWidgets('$count pinned at $scale× text share the row up to its '
+            'far margin, with no room left for a sliver', (tester) async {
+          final titles = await pumpPinned(
+            tester,
+            count,
+            textScaler: TextScaler.linear(scale),
+          );
+          expect(tester.takeException(), isNull);
+          final shown = [
+            for (final title in titles) tester.getRect(card(title)),
+          ]..sort((a, b) => a.left.compareTo(b.left));
+          expect(shown.first.left, 20);
+          expect(shown.last.right, 370);
+          if (count == 2) {
+            expect(shown[0].width, shown[1].width);
+            expect(shown[1].left - shown[0].right, PhonePinnedCards.gap);
+          }
+        });
+      }
+
+      testWidgets('at 2× text a heading gives its count the room it needs '
+          'and its word the rest, not half the row each (KAP-485)', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KapyTheme.dark(),
+            home: Builder(
+              builder: (context) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: const TextScaler.linear(2)),
+                child: const Scaffold(
+                  body: Align(
+                    alignment: Alignment.topLeft,
+                    child: SizedBox(
+                      width: 170,
+                      child: PhoneDayHeading(lead: 'Pinned', date: '2'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        for (final word in ['Pinned', '2']) {
+          expect(
+            tester
+                .renderObject<RenderParagraph>(find.text(word))
+                .didExceedMaxLines,
+            isFalse,
+            reason: word,
+          );
+        }
+      });
+
+      for (final scale in [2.0, 3.1]) {
+        testWidgets('at $scale× text the Pinned heading and the day under it '
+            'keep their words whole (KAP-485)', (tester) async {
+          await pumpPinned(tester, 3, textScaler: TextScaler.linear(scale));
+          expect(tester.takeException(), isNull);
+          for (final word in ['Pinned', 'Today']) {
+            final paragraph = tester.renderObject<RenderParagraph>(
+              find.descendant(
+                of: find.byKey(const ValueKey('phone-day-heading')),
+                matching: find.text(word),
+              ),
+            );
+            expect(paragraph.didExceedMaxLines, isFalse, reason: word);
+          }
+        });
+      }
 
       testWidgets('a card has no swipe; a long press opens its menu', (
         tester,
@@ -10317,6 +10419,49 @@ void main() {
         });
       }
 
+      testWidgets("at 2× text Pinned's pin stays centred on its word", (
+        tester,
+      ) async {
+        await pumpPinned(tester, 3, textScaler: const TextScaler.linear(2));
+        final heading = find.byKey(const ValueKey('sidebar-pinned-heading'));
+        final word = tester.getRect(
+          find.descendant(of: heading, matching: find.text('Pinned')),
+        );
+        final pin = tester.getRect(
+          find.descendant(of: heading, matching: find.byType(KapyIcon)).first,
+        );
+        expect(pin.center.dy, moreOrLessEquals(word.center.dy, epsilon: 0.5));
+      });
+
+      for (final scale in [1.5, 2.0]) {
+        testWidgets('at $scale× text a pinned card takes the room of two and '
+            'keeps its title whole (KAP-468)', (tester) async {
+          for (final body in [
+            'Lisbon budget\n412.00 EUR',
+            'Reading list\nThe Overstory, Piranesi',
+          ]) {
+            notes.togglePinned(notes.create(body: body).id);
+          }
+          await pumpApp(
+            tester,
+            size: const Size(390, 844),
+            textScaler: TextScaler.linear(scale),
+          );
+          await showNotesList(tester);
+          expect(tester.takeException(), isNull);
+
+          final face = card('Reading list');
+          expect(
+            tester.getSize(face).width,
+            greaterThan(tester.getSize(scroller).width / 2),
+          );
+          final title = tester.renderObject<RenderParagraph>(
+            find.descendant(of: face, matching: find.text('Reading list')),
+          );
+          expect(title.didExceedMaxLines, isFalse);
+        });
+      }
+
       for (final scale in [1.3, 2.0, 3.1]) {
         testWidgets("at $scale× text Home's top section and its cards grow "
             'and nothing clips', (tester) async {
@@ -10363,7 +10508,7 @@ void main() {
             }
           }
 
-          final first = tester.getSize(card('Pinned 1')).height;
+          final first = tester.getSize(find.byType(PhoneCardFace).first).height;
           expect(
             first,
             greaterThanOrEqualTo((20 + 18 + 16) * scale + 12 + 3 + 12 + 12),
@@ -13902,7 +14047,7 @@ void main() {
       },
     );
 
-    testWidgets('Pinned shows four notes, and View all the rest', (
+    testWidgets('Pinned is one row of cards, and View all opens the rest', (
       tester,
     ) async {
       final semantics = tester.ensureSemantics();
@@ -13912,22 +14057,193 @@ void main() {
       }
       await pumpApp(tester);
 
-      expect(rowTitles(tester), hasLength(4));
+      // Two cards fit the list's default width, side by side in one row.
+      final row = find.byKey(const ValueKey('desktop-pinned-row'));
+      expect(row, findsOneWidget);
+      expect(rowTitles(tester), hasLength(2));
+      final cards = tester.widgetList<NoteRow>(find.byType(NoteRow)).toList();
+      expect(cards.map((card) => card.style).toSet(), {NoteRowStyle.card});
+      final first = tester.getRect(find.byType(NoteRow).first);
+      final second = tester.getRect(find.byType(NoteRow).last);
+      expect(second.top, first.top);
+      expect(second.left, greaterThan(first.right));
+      expect(
+        tester.getRect(row).right,
+        lessThanOrEqualTo(tester.getRect(find.byType(Sidebar)).right),
+      );
+
       final viewAll = find.byKey(const ValueKey('sidebar-view-all-pinned'));
       expect(
         find.descendant(of: viewAll, matching: find.text('View all')),
         findsOneWidget,
       );
-      expect(find.bySemanticsLabel('View all pinned notes'), findsOneWidget);
-      expect(find.text('See all'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.descendant(of: viewAll, matching: find.byType(CountBadge)),
+          matching: find.text('6'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel('View all 6 pinned notes'), findsOneWidget);
       semantics.dispose();
       await tester.tap(viewAll);
       await tester.pumpAndSettle();
+
+      // The Pinned list takes the list's title, with its count and a way back,
+      // and lists every pinned note as a row.
+      final bar = find.byType(SidebarWindowBar);
+      expect(
+        find.descendant(of: bar, matching: find.text('Pinned')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.descendant(of: bar, matching: find.byType(CountBadge)),
+          matching: find.text('6'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: bar,
+          matching: find.byKey(const ValueKey('sidebar-pinned-back')),
+        ),
+        findsOneWidget,
+      );
       expect(rowTitles(tester), hasLength(6));
+      expect(
+        tester.widgetList<NoteRow>(find.byType(NoteRow)).map((r) => r.style),
+        everyElement(NoteRowStyle.row),
+      );
+      expect(
+        tester
+            .widgetList<Divider>(
+              find.descendant(
+                of: find.byType(Sidebar),
+                matching: find.byType(Divider),
+              ),
+            )
+            .map((divider) => divider.color),
+        contains(tester.element(bar).palette.controlBorder),
+      );
+      expect(row, findsNothing);
+      expect(viewAll, findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('sidebar-pinned-back')));
       await tester.pumpAndSettle();
-      expect(rowTitles(tester), hasLength(4));
+      expect(rowTitles(tester), hasLength(2));
+      expect(row, findsOneWidget);
+    });
+
+    testWidgets('View all takes Enter, and Esc goes back to Home', (
+      tester,
+    ) async {
+      await notes.load();
+      for (var i = 1; i <= 5; i++) {
+        notes.togglePinned(notes.create(body: 'Pinned $i').id);
+      }
+      await pumpApp(tester);
+      final viewAll = find.byKey(const ValueKey('sidebar-view-all-pinned'));
+
+      Focus.of(
+        tester.element(
+          find.descendant(of: viewAll, matching: find.byType(GestureDetector)),
+        ),
+      ).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      final back = find.byKey(const ValueKey('sidebar-pinned-back'));
+      expect(back, findsOneWidget);
+      expect(rowTitles(tester), hasLength(5));
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(back, findsNothing);
+      expect(rowTitles(tester), hasLength(2));
+      expect(viewAll, findsOneWidget);
+    });
+
+    testWidgets('a row with room for every pinned note has no View all', (
+      tester,
+    ) async {
+      await notes.load();
+      for (var i = 1; i <= 2; i++) {
+        notes.togglePinned(notes.create(body: 'Pinned $i').id);
+      }
+      notes.create(body: 'Loose');
+      await pumpApp(tester);
+
+      expect(find.byKey(const ValueKey('desktop-pinned-row')), findsOneWidget);
+      expect(
+        tester
+            .widgetList<NoteRow>(find.byType(NoteRow))
+            .where((row) => row.style == NoteRowStyle.card),
+        hasLength(3),
+      );
+      expect(rowTitles(tester), contains('Loose'));
+      expect(
+        find.byKey(const ValueKey('sidebar-view-all-pinned')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('at 2× text the row takes one wide card and its title stays '
+        'whole', (tester) async {
+      await notes.load();
+      for (final body in [
+        'Lisbon budget\n412.00 EUR',
+        'Reading list\nThe Overstory, Piranesi',
+      ]) {
+        notes.togglePinned(notes.create(body: body).id);
+      }
+      await pumpApp(tester, textScaler: const TextScaler.linear(2));
+      expect(tester.takeException(), isNull);
+
+      final row = find.byKey(const ValueKey('desktop-pinned-row'));
+      final cards = find.descendant(of: row, matching: find.byType(NoteRow));
+      expect(cards, findsOneWidget);
+      final title = tester.renderObject<RenderParagraph>(
+        find.descendant(of: row, matching: find.text('Reading list')),
+      );
+      expect(title.didExceedMaxLines, isFalse);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('sidebar-view-all-pinned')),
+          matching: find.text('2'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a narrow list shows one pinned card, with View all for the '
+        'rest', (tester) async {
+      await notes.load();
+      for (var i = 1; i <= 3; i++) {
+        notes.togglePinned(notes.create(body: 'Pinned $i').id);
+      }
+      prefs.sidebarWidth = 220;
+      await pumpApp(tester, size: const Size(900, 700));
+
+      final row = find.byKey(const ValueKey('desktop-pinned-row'));
+      expect(row, findsOneWidget);
+      final cards = find.descendant(of: row, matching: find.byType(NoteRow));
+      expect(cards, findsOneWidget);
+      expect(
+        tester.getRect(cards).right,
+        lessThanOrEqualTo(tester.getRect(find.byType(Sidebar)).right),
+      );
+      final viewAll = find.byKey(const ValueKey('sidebar-view-all-pinned'));
+      expect(
+        find.descendant(of: viewAll, matching: find.text('3')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(viewAll);
+      await tester.pumpAndSettle();
+      expect(rowTitles(tester), hasLength(3));
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('the list and cards switch holds for the whole list', (

@@ -73,7 +73,8 @@ class _StorageFullDialog extends StatelessWidget {
 }
 
 /// a5's sheet: the cloud crossed out beside the title, the words under it,
-/// then See storage and OK side by side.
+/// then OK and See storage side by side, the action on the right as in the
+/// other phone sheets.
 class _StorageFullSheet extends StatelessWidget {
   const _StorageFullSheet({required this.title, required this.body});
 
@@ -135,21 +136,6 @@ class _StorageFullSheet extends StatelessWidget {
             children: [
               Expanded(
                 child: TextButton(
-                  key: const ValueKey('storage-full-see'),
-                  onPressed: () => Navigator.of(context).pop(true),
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size.fromHeight(44),
-                    backgroundColor: palette.tonalBackground,
-                    foregroundColor: palette.tonalForeground,
-                    textStyle: label(palette.tonalForeground),
-                    shape: shape,
-                  ),
-                  child: const Text('See storage'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: TextButton(
                   key: const ValueKey('storage-full-ok'),
                   onPressed: () => Navigator.of(context).pop(false),
                   style: TextButton.styleFrom(
@@ -164,6 +150,21 @@ class _StorageFullSheet extends StatelessWidget {
                     ),
                   ),
                   child: const Text('OK'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextButton(
+                  key: const ValueKey('storage-full-see'),
+                  onPressed: () => Navigator.of(context).pop(true),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size.fromHeight(44),
+                    backgroundColor: palette.tonalBackground,
+                    foregroundColor: palette.tonalForeground,
+                    textStyle: label(palette.tonalForeground),
+                    shape: shape,
+                  ),
+                  child: const Text('See storage'),
                 ),
               ),
             ],
