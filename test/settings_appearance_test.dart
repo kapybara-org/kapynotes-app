@@ -84,7 +84,8 @@ void main() {
       expect(find.text('Account'), findsNothing);
       expect(find.text('Paper and text'), findsOneWidget);
       expect(find.text('PAPER AND TEXT'), findsNothing);
-      expect(find.text('Changed from default'), findsOneWidget);
+      // The rail keeps no count of changed settings (KAP-500).
+      expect(find.text('Changed from default'), findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('settings-done')));
       await tester.pumpAndSettle();

@@ -382,7 +382,7 @@ void main() {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
 
     expect(SettingsMetrics.titleSize, 14);
-    expect(SettingsMetrics.subtitleSize, 11.5);
+    expect(SettingsMetrics.subtitleSize, 12);
     expect(
       SettingsMetrics.titleSize - SettingsMetrics.subtitleSize,
       greaterThan(1),
