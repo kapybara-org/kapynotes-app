@@ -13,6 +13,7 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/update_checker.dart';
 import 'package:kapy_notes/data/update_installer.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
+import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:kapy_notes/ui/settings_update_card.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -101,6 +102,14 @@ Future<(UpdateChecker, FakeUpdateInstaller)> _readyChecker(
 
 const _card = ValueKey('settings-update-card');
 
+/// The card's heading, by the name it gives a screen reader: "What's new"
+/// and the version, which it sets as two words in different sizes and greys.
+Finder _whatsNew(String version) => find.byWidgetPredicate(
+  (widget) =>
+      widget is Semantics &&
+      widget.properties.label == "What's new in $version",
+);
+
 void main() {
   setUpAll(loadTestFonts);
   setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS);
@@ -148,7 +157,7 @@ void main() {
       'a link to the rest', (tester) async {
     await pumpCard(tester, _checker(_MemoryStore()));
 
-    expect(find.text("What's new in 1.0.0"), findsOneWidget);
+    expect(_whatsNew('1.0.0'), findsOneWidget);
     expect(find.text('Tasks keeps one list across every note.'), findsOne);
     expect(
       find.text('Typing keeps up in notes of thousands of lines.'),
@@ -169,7 +178,7 @@ void main() {
   ) async {
     await pumpCard(tester, _checker(_MemoryStore(changelog: false)));
 
-    expect(find.text("What's new in 1.0.0"), findsOneWidget);
+    expect(_whatsNew('1.0.0'), findsOneWidget);
     expect(find.textContaining('Could not'), findsNothing);
     expect(find.byKey(const ValueKey('settings-update-changelog')), findsOne);
   });
@@ -195,7 +204,7 @@ void main() {
       final (updates, _) = await _readyChecker(_MemoryStore());
       await pumpCard(tester, updates);
 
-      expect(find.text("What's new in 1.0.0"), findsOneWidget);
+      expect(_whatsNew('1.0.0'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('settings-update-restart')),
         findsNothing,
@@ -468,7 +477,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('settings-update-changelog')));
     await tester.pumpAndSettle();
     expect(launched, hasLength(1));
-    expect(find.text("What's new in 1.0.0"), findsOneWidget);
+    expect(_whatsNew('1.0.0'), findsOneWidget);
 
     launched.clear();
     await tester.tap(
@@ -479,7 +488,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(launched, isEmpty);
-    expect(find.text("What's new in 1.0.0"), findsNothing);
+    expect(_whatsNew('1.0.0'), findsNothing);
     expect(find.byKey(_card), findsNothing);
     expect(store.data['whatsNewDismissed.v1'], '1.0.0');
   });
@@ -562,7 +571,7 @@ void main() {
     await next.history.load();
     expect(next.history.releases, isNotEmpty);
     await pumpCard(tester, next, prefs: nextPrefs);
-    expect(find.text("What's new in 1.2.0"), findsOneWidget);
+    expect(_whatsNew('1.2.0'), findsOneWidget);
     expect(find.text('Notes come back with the new version.'), findsOneWidget);
     expect(find.byKey(hideKey), findsOneWidget);
   });
@@ -625,6 +634,126 @@ void main() {
         );
       }
     }
+  });
+
+  testWidgets('a short rail shows fewer highlights, each one whole', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(260, 400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final store = _MemoryStore();
+    final updates = _checker(store);
+    await updates.history.load();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.dark(),
+        home: Scaffold(
+          body: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 148,
+                child: SettingsUpdateCard(
+                  updates: updates,
+                  layoutPrefs: LayoutPrefs(store)..load(),
+                  maxHeight: 110,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Tasks keeps one list across every note.'), findsOne);
+    expect(find.textContaining('Typing keeps up'), findsNothing);
+    expect(tester.getSize(find.byKey(_card)).height, lessThanOrEqualTo(110));
+    final texts = tester.widgetList<Text>(
+      find.descendant(of: find.byKey(_card), matching: find.byType(Text)),
+    );
+    for (final text in texts) {
+      if (text.data == 'Full changelog') continue;
+      expect(text.maxLines, isNull, reason: '"${text.data}" is never cut');
+    }
+  });
+
+  testWidgets("the heading keeps What's new and the version on one line", (
+    tester,
+  ) async {
+    await pumpCard(tester, _checker(_MemoryStore()));
+    final heading = tester.getTopLeft(find.text("What's new"));
+    final version = tester.getTopLeft(find.text('1.0.0'));
+    expect(version.dy, heading.dy);
+    expect(version.dx, greaterThan(heading.dx));
+  });
+
+  group('the Settings rail and About', () {
+    Future<void> pumpDialog(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1100, 760);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final store = _MemoryStore();
+      final notes = NotesStore(store);
+      await notes.load();
+      final updates = _checker(store);
+      await updates.history.load();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: SettingsDialog(
+              layoutPrefs: LayoutPrefs(store)..load(),
+              shortcuts: ShortcutPrefs(store)..load(),
+              rates: RatesRepository(store),
+              notes: notes,
+              updates: updates,
+              section: SettingsSection.about,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the rail starts its labels, the card and its foot on one '
+        'edge, in line with its icons', (tester) async {
+      await pumpDialog(tester);
+      final icon = tester
+          .getTopLeft(
+            find.descendant(
+              of: find.byKey(const ValueKey('settings-section-appearance')),
+              matching: find.byType(KapyIcon),
+            ),
+          )
+          .dx;
+      for (final finder in [
+        find.text('General'),
+        find.text("What's new"),
+        find.text('Tasks keeps one list across every note.'),
+        find.text('Full changelog'),
+        find.text('Changed from default'),
+        find.textContaining('Version 1.0.0'),
+      ]) {
+        expect(tester.getTopLeft(finder).dx, icon, reason: '$finder');
+      }
+    });
+
+    testWidgets('the rows of About are one height apart from one another', (
+      tester,
+    ) async {
+      await pumpDialog(tester);
+      final heights = [
+        for (final key in const [
+          'app-version',
+          'update-row',
+          'update-auto-download',
+        ])
+          tester.getSize(find.byKey(ValueKey(key))).height,
+      ];
+      expect(heights.toSet(), {SettingsMetrics.describedRowHeight});
+    });
   });
 
   for (final (name, theme) in [

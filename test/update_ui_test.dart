@@ -651,7 +651,11 @@ void main() {
         );
         await _openUpdates(tester);
 
-        expect(find.text("What's new"), findsOneWidget);
+        // The pane's heading, not the rail card's, which says the same.
+        expect(
+          find.widgetWithText(SettingsLabel, "What's new"),
+          findsOneWidget,
+        );
         expect(find.byKey(const ValueKey('release-1.0.1')), findsOneWidget);
         expect(
           find.text('The update waiting to be installed.'),

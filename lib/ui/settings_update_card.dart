@@ -127,11 +127,12 @@ class _SettingsUpdateCardState extends State<SettingsUpdateCard> {
     });
   }
 
-  /// Heights the card takes, worst case for the lines that may wrap. The
-  /// rail asks for no more than it is given: every category stays in view,
-  /// so a short window gets a one-line card, or none.
-  static const double _pad = 13;
-  static const double _lineHeight = 17;
+  /// The card's padding. The close button's own box fills the top right
+  /// corner, so its cross lines up with the words' right edge, [_textEnd] in
+  /// from the padding, and the words line up with the rail's icons.
+  static const EdgeInsets _padding = EdgeInsets.fromLTRB(8, 6, 4, 10);
+  static const double _textEnd = 4;
+  static const double _lineHeight = 16;
 
   @override
   Widget build(BuildContext context) {
@@ -143,14 +144,16 @@ class _SettingsUpdateCardState extends State<SettingsUpdateCard> {
       return const SizedBox.shrink();
     }
     return LayoutBuilder(
-      builder: (context, constraints) =>
-          _fitted(context, constraints.maxWidth - 2 * _pad),
+      builder: (context, constraints) => _fitted(
+        context,
+        constraints.maxWidth - _padding.horizontal - _textEnd,
+      ),
     );
   }
 
-  /// How tall [text] sets in [style] across [width]: a title that wraps in a
+  /// How big [text] sets in [style] across [width]: a line that wraps in a
   /// narrow rail counts at its real height, not as one line.
-  static double _textHeight(
+  static Size _textSize(
     BuildContext context,
     String text,
     TextStyle style,
@@ -164,52 +167,52 @@ class _SettingsUpdateCardState extends State<SettingsUpdateCard> {
       textDirection: Directionality.of(context),
       textScaler: MediaQuery.textScalerOf(context),
     )..layout(maxWidth: math.max(0, width));
-    final height = painter.height;
+    final size = painter.size;
     painter.dispose();
-    return height;
+    return size;
   }
 
-  /// The card for [inner], the width inside its padding.
+  /// The card for [inner], the width its words have.
   Widget _fitted(BuildContext context, double inner) {
     final updates = widget.updates;
     final palette = context.palette;
     final staged = AppPlatform.isMobile ? null : updates.staged;
     final version = updates.currentVersion;
 
-    final title = TextStyle(
-      fontSize: 13,
-      height: 18 / 13,
-      fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular),
+    final title = chromeStyle(
+      size: 13,
+      line: 18,
+      weight: AppWeight.regular,
       color: palette.textPrimary,
     );
-    final body = TextStyle(
-      fontSize: 12.5,
-      height: _lineHeight / 12.5,
-      fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular),
+    final body = chromeStyle(
+      size: 12,
+      line: _lineHeight,
+      weight: AppWeight.regular,
       color: palette.textDescription,
     );
-    Widget card(Widget child, {double padding = _pad}) => KapyControlSurface(
-      key: const ValueKey('settings-update-card'),
-      radius: AppRadii.group,
-      padding: EdgeInsets.all(padding),
-      color: palette.cardBackground,
-      borderColor: Colors.transparent,
-      child: child,
-    );
+    Widget card(Widget child, {EdgeInsets padding = _padding}) =>
+        KapyControlSurface(
+          key: const ValueKey('settings-update-card'),
+          radius: AppRadii.group,
+          padding: padding,
+          color: palette.cardBackground,
+          borderColor: Colors.transparent,
+          child: child,
+        );
     final room = widget.maxHeight;
 
     if (staged != null) {
       final error = updates.downloadError;
-      final heading = _textHeight(
+      final heading = _textSize(
         context,
         'Restart to update to ${staged.version}',
         title,
         inner,
-      );
+      ).height;
       final fullHeight =
-          2 * _pad +
+          _padding.vertical +
+          3 +
           heading +
           (error == null ? 0 : 4 + 2 * _lineHeight) +
           10 +
@@ -237,72 +240,103 @@ class _SettingsUpdateCardState extends State<SettingsUpdateCard> {
               : 'Restart',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: AppTypeScale.caption,
-            fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+          style: chromeStyle(
+            size: 12,
+            line: _lineHeight,
+            weight: AppWeight.regular,
+            color: palette.textPrimary,
           ),
         ),
       );
-      if (compact) return card(restart, padding: 4);
+      if (compact) return card(restart, padding: const EdgeInsets.all(4));
       return card(
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Restart to update to ${staged.version}', style: title),
-            if (error != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                error,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: body,
-              ),
+        Padding(
+          padding: const EdgeInsets.only(top: 3, right: _textEnd),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text('Restart to update to ${staged.version}', style: title),
+              if (error != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  error,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: body,
+                ),
+              ],
+              const SizedBox(height: 10),
+              restart,
             ],
-            const SizedBox(height: 10),
-            restart,
-          ],
+          ),
         ),
       );
     }
 
-    final notes = [
+    // "What's new" and the version share a line while they fit beside the
+    // close button, and the version drops under it rather than either being
+    // cut when they do not.
+    final number = chromeStyle(
+      size: 12,
+      line: 18,
+      weight: AppWeight.regular,
+      color: palette.textTertiary,
+      tabular: true,
+    );
+    final closeExtent = AppControlMetrics.iconButtonExtent;
+    final headingWidth = inner + _textEnd - closeExtent;
+    final oneLine =
+        _textSize(context, "What's new", title, headingWidth).width +
+            6 +
+            _textSize(context, version, number, headingWidth).width <=
+        headingWidth;
+    final heading = math.max(closeExtent, oneLine ? 18.0 : 36.0);
+
+    // Each line whole or not at all: as many of the release's highlights as
+    // the rail has room for, never one cut off partway.
+    final notes = <String>[];
+    var height = _padding.vertical + heading + 8 + _lineHeight;
+    if (height > room) return const SizedBox.shrink();
+    for (final line in [
       for (final release in updates.history.releases)
         if (release.version == version) ...release.updateHighlights,
-    ].take(_lines).toList();
-    // The close button sets the title row's height. On a pointer it is 24;
-    // on touch, 44.
-    final titleRow = AppControlMetrics.iconButtonExtent;
-    final heading = math.max(
-      titleRow,
-      _textHeight(context, "What's new in $version", title, inner - titleRow),
-    );
-    final compactHeight = 2 * _pad + heading + 8 + _lineHeight;
-    final fullHeight = compactHeight + notes.length * (6 + 2 * _lineHeight);
-    final compact = fullHeight > room;
-    if (compact && compactHeight > room) return const SizedBox.shrink();
+    ].take(_lines)) {
+      final next = height + 6 + _textSize(context, line, body, inner).height;
+      if (next > room) break;
+      height = next;
+      notes.add(line);
+    }
     return card(
       Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Expanded(child: Text("What's new in $version", style: title)),
+              Expanded(
+                child: Semantics(
+                  label: "What's new in $version",
+                  excludeSemantics: true,
+                  child: Wrap(
+                    spacing: 6,
+                    children: [
+                      Text("What's new", style: title),
+                      Text(version, style: number),
+                    ],
+                  ),
+                ),
+              ),
               _HideWhatsNewButton(
                 onPressed: () => widget.layoutPrefs.dismissWhatsNew(version),
               ),
             ],
           ),
-          if (!compact)
-            for (final line in notes) ...[
-              const SizedBox(height: 6),
-              Text(
-                line,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: body,
-              ),
-            ],
+          for (final line in notes) ...[
+            const SizedBox(height: 6),
+            Padding(
+              padding: const EdgeInsets.only(right: _textEnd),
+              child: Text(line, style: body),
+            ),
+          ],
           const SizedBox(height: 8),
           InkWell(
             key: const ValueKey('settings-update-changelog'),
@@ -324,7 +358,7 @@ class _SettingsUpdateCardState extends State<SettingsUpdateCard> {
                 const SizedBox(width: 4),
                 KapyIcon(
                   KapyIcons.openExternalRounded,
-                  size: 13,
+                  size: 12,
                   color: palette.textTertiary,
                 ),
               ],
