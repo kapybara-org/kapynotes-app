@@ -11,6 +11,7 @@ class _Library extends ImagePickerPlatform with MockPlatformInterfaceMixin {
   MediaOptions? media;
   MultiImagePickerOptions? images;
   Object? failure;
+  var cancelled = false;
 
   @override
   Future<List<XFile>> getMultiImageWithOptions({
@@ -19,6 +20,7 @@ class _Library extends ImagePickerPlatform with MockPlatformInterfaceMixin {
     asked.add('images');
     images = options;
     if (failure case final error?) throw error;
+    if (cancelled) return const [];
     return [XFile('/library/one.jpg')];
   }
 
@@ -27,6 +29,7 @@ class _Library extends ImagePickerPlatform with MockPlatformInterfaceMixin {
     asked.add('media');
     media = options;
     if (failure case final error?) throw error;
+    if (cancelled) return const [];
     return [XFile('/library/one.jpg'), XFile('/library/clip.mov')];
   }
 }
@@ -66,11 +69,19 @@ void main() {
     expect(library.media!.limit, 20);
   });
 
-  test('a library that fails gives back nothing', () async {
-    library.failure = StateError('no library');
+  test('a library that cannot hand a file over says so', () async {
+    library.failure = StateError('the copy failed');
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+
+    await expectLater(pickExistingMedia(), throwsStateError);
+    await expectLater(pickNoteImages(), throwsStateError);
+  });
+
+  test('a library closed without choosing gives back nothing', () async {
+    library.cancelled = true;
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
 
     expect(await pickExistingMedia(), isEmpty);
-    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     expect(await pickNoteImages(), isEmpty);
   });
 }

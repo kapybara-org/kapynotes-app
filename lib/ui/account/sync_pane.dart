@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -531,9 +532,24 @@ class _ProfileEditorState extends State<_ProfileEditor> {
   }
 
   Future<void> _pickImage() async {
-    final files = AppPlatform.isMobile
-        ? await pickExistingImageFiles()
-        : await pickImageFiles();
+    final List<XFile> files;
+    try {
+      files = AppPlatform.isMobile
+          ? await pickExistingImageFiles()
+          : await pickImageFiles();
+    } catch (error) {
+      debugPrint('KapyNotes: photo library failed: $error');
+      if (mounted) {
+        Toast.show(
+          context,
+          libraryFailedMessage('photo'),
+          icon: KapyIcons.errorOutlined,
+          isError: true,
+          duration: Toast.longLifetime,
+        );
+      }
+      return;
+    }
     if (!mounted || files.isEmpty) return;
     final progress = Toast.showProgress(context, 'Preparing profile photo…');
     final prepared = await prepareProfileImageDataUrl(

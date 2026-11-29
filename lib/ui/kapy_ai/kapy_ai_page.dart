@@ -145,7 +145,9 @@ class _KapyAiPageState extends State<KapyAiPage> {
             :final date,
           )) ...[
             Padding(
-              padding: EdgeInsets.fromLTRB(20, i == 0 ? 12 : 22, 20, 0),
+              // The heading brings 16 of its own, so with these 4 it starts
+              // where the rows' words do.
+              padding: EdgeInsets.fromLTRB(4, i == 0 ? 12 : 22, 20, 0),
               child: PhoneDayHeading(lead: lead, date: date),
             ),
             for (final chat in rows) _row(palette, chat),

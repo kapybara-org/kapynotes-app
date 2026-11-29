@@ -12,6 +12,7 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/task_board.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
+import 'package:kapy_notes/ui/checklist_pie.dart';
 import 'package:kapy_notes/ui/keycap.dart';
 import 'package:kapy_notes/ui/note_day_scope.dart';
 import 'package:kapy_notes/ui/tasks/task_choice.dart';
@@ -1426,6 +1427,54 @@ void main() {
       expect(find.byKey(const ValueKey('tasks-choose-again')), findsNothing);
       await tester.pump(const Duration(seconds: 1));
       await settle(tester);
+    });
+  });
+
+  group('over an empty list', () {
+    const bandCount = ValueKey('tasks-done-today');
+    const phoneCount = ValueKey('tasks-done-count');
+
+    testWidgets('the band has no count or pie, and the first task brings '
+        'them back', (tester) async {
+      await setUpTasks(tester, 'Errands\n☑ Done');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: TasksBandActions(
+              controller: tasks,
+              filter: const TaskFilter.all(),
+              onChooseAgain: () {},
+            ),
+          ),
+        ),
+      );
+      expect(find.byKey(bandCount), findsNothing);
+      expect(find.byType(ChecklistPie), findsNothing);
+
+      notes.create(body: 'Chores\n☐ One');
+      await tester.runAsync(tasks.reconcileNow);
+      await tester.pump();
+      expect(find.text('0 of 1 done today'), findsOneWidget);
+      expect(find.byType(ChecklistPie), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+    });
+
+    testWidgets("a phone's Today has no count, and the first task brings it "
+        'back', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await setUpTasks(tester, 'Errands\n☑ Done');
+      await pumpScreen(tester, phone: true);
+      expect(find.text('Today'), findsOneWidget);
+      expect(find.byKey(phoneCount), findsNothing);
+      expect(find.textContaining('of 0 done'), findsNothing);
+
+      notes.create(body: 'Chores\n☐ One');
+      await tester.runAsync(tasks.reconcileNow);
+      await settle(tester);
+      expect(find.text('0 of 1 done'), findsOneWidget);
     });
   });
 

@@ -157,7 +157,7 @@ class _LinkPopoverBodyState extends State<_LinkPopoverBody>
                             AppControlMetrics.popoverActionExtent,
                           ),
                           padding: const EdgeInsets.symmetric(horizontal: 10),
-                          backgroundColor: palette.selectedBackground,
+                          backgroundColor: palette.menuHighlight,
                           foregroundColor: palette.textPrimary,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(
