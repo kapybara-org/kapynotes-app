@@ -106,27 +106,64 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    final row = find.widgetWithText(NoteRow, _title);
-    await home();
-    await tester.tap(row);
-    await tester.pumpAndSettle();
-    await settleKeyboard(tester, up: true);
-    await home();
-
     final frames = <({double inset, double? offset})>[];
+    // KAP-460 probe: each painted frame's vsync time, the wall clock, the
+    // keyboard inset, and where the format bar is drawn, if it is, on the
+    // first open (before the keyboard's room is known) and the second.
+    final firstBar = <List<Object?>>[];
+    final secondBar = <List<Object?>>[];
+    var bar = firstBar;
+    var second = false;
+    final clock = Stopwatch()..start();
     var watching = true;
-    void watch(Duration _) {
+    void watch(Duration stamp) {
       if (!watching) return;
       final fields = find.byType(NoteField).evaluate();
       final scroll = fields.isEmpty
           ? null
           : (fields.last.widget as NoteField).scrollController;
-      frames.add((
-        inset: tester.view.viewInsets.bottom / tester.view.devicePixelRatio,
-        offset: scroll != null && scroll.hasClients ? scroll.offset : null,
-      ));
+      final inset =
+          tester.view.viewInsets.bottom / tester.view.devicePixelRatio;
+      if (second) {
+        frames.add((
+          inset: inset,
+          offset: scroll != null && scroll.hasClients ? scroll.offset : null,
+        ));
+      }
+      final shown = find.byKey(const ValueKey('phone-format-bar')).evaluate();
+      Rect? rect;
+      if (shown.isNotEmpty) {
+        final box = shown.first.renderObject;
+        if (box is RenderBox && box.hasSize && box.attached) {
+          rect = box.localToGlobal(Offset.zero) & box.size;
+        }
+      }
+      bar.add([
+        stamp.inMicroseconds ~/ 1000,
+        clock.elapsedMilliseconds,
+        inset.round(),
+        rect?.top.round(),
+        rect?.bottom.round(),
+      ]);
       SchedulerBinding.instance.addPostFrameCallback(watch);
     }
+
+    final row = find.widgetWithText(NoteRow, _title);
+    await home();
+    await deviceAction('record:note-open-first');
+    SchedulerBinding.instance.addPostFrameCallback(watch);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await settleKeyboard(tester, up: true);
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+    watching = false;
+    await deviceAction('record-stop');
+    await home();
+    bar = secondBar;
+    second = true;
+    watching = true;
+    clock.reset();
 
     expect(
       await deviceAction('record:note-open'),
@@ -142,6 +179,15 @@ void main() {
     await deviceAction('record-stop');
     await screenshot('note-open-settled', device: true);
 
+    final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+    // ignore: avoid_print
+    for (final (name, frames) in [('first', firstBar), ('second', secondBar)]) {
+      // ignore: avoid_print
+      print(
+        'NOTE-OPEN-BAR $name screen=${screen.height.round()} '
+        '[vsync ms, clock ms, inset, bar top, bar bottom] ${jsonEncode(frames)}',
+      );
+    }
     // ignore: avoid_print
     print(
       'NOTE-OPEN-FRAMES ${jsonEncode([

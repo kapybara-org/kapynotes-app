@@ -240,7 +240,9 @@ jobs:
 
   ios:
     needs: names
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'phones'
+    # KAP-460 probe branch only: Android alone, while the macOS runners are
+    # held for the 1.35.9 groups ahead of it.
+    if: false
     runs-on: xcode-27
     timeout-minutes: 150
     env:
