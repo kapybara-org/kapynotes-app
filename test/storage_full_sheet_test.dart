@@ -103,7 +103,11 @@ void main() {
           expect(find.byType(AlertDialog), findsNothing);
           final see = tester.getRect(find.text('See storage'));
           final ok = tester.getRect(find.text('OK'));
-          expect(see.right, lessThan(ok.left), reason: 'See storage first');
+          expect(
+            ok.right,
+            lessThan(see.left),
+            reason: 'OK first, then See storage',
+          );
         },
       );
       expect(saw, isFalse);
