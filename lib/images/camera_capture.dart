@@ -13,6 +13,7 @@ import 'package:video_player/video_player.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../video/video_ingest.dart';
+import 'image_picker.dart' show libraryFailedMessage;
 
 typedef CameraListLoader = Future<List<CameraDescription>> Function();
 typedef ImageLibraryPicker = Future<List<XFile>> Function();
@@ -600,7 +601,7 @@ class _CameraCapturePageState extends State<CameraCapturePage>
       if (!mounted || files.isEmpty) return;
       Navigator.of(context).pop(files);
     } catch (_) {
-      if (mounted) _showMessage('Could not open the photo library.');
+      if (mounted) _showMessage(libraryFailedMessage('photo or video'));
     } finally {
       if (mounted) setState(() => _openingLibrary = false);
     }

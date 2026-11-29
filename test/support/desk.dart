@@ -77,6 +77,7 @@ class Desk {
     bool readOnly = false,
     Widget? below,
     Brightness brightness = Brightness.dark,
+    bool showDebugBanner = true,
     DateTime Function()? now,
     ValueChanged<SlashCommandType>? onSlashCommandChosen,
     Future<List<XFile>> Function(BuildContext context)? cameraAcquirer,
@@ -114,6 +115,7 @@ class Desk {
     );
     await tester.pumpWidget(
       MaterialApp(
+        debugShowCheckedModeBanner: showDebugBanner,
         theme: brightness == Brightness.dark
             ? KapyTheme.dark()
             : KapyTheme.light(),

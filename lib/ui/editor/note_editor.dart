@@ -2981,8 +2981,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final store = widget.images;
     if (store == null || !_beginImageAction()) return;
     try {
-      final files =
-          await widget.imageAcquirer?.call(context) ?? await pickNoteImages();
+      final files = await _chosen(
+        'photo',
+        () async =>
+            await widget.imageAcquirer?.call(context) ?? await pickNoteImages(),
+      );
       if (files.isEmpty || !mounted) return;
       await _ingestAndInsertFiles(files, store);
     } finally {
@@ -2995,11 +2998,36 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   Future<void> pickAndInsertMedia() async {
     if (widget.images == null || widget.readOnly) return;
     final pick = widget.mediaAcquirer;
-    final files = pick != null
-        ? await pick(context)
-        : await pickExistingMedia();
+    final files = await _chosen(
+      'photo or video',
+      () => pick != null ? pick(context) : pickExistingMedia(),
+    );
     if (files.isEmpty || !mounted) return;
     await insertDroppedMedia(files);
+  }
+
+  /// What the library handed over, or nothing after saying so when it could
+  /// not. Closing the library without choosing returns nothing and says
+  /// nothing.
+  Future<List<XFile>> _chosen(
+    String what,
+    Future<List<XFile>> Function() pick,
+  ) async {
+    try {
+      return await pick();
+    } catch (error) {
+      debugPrint('KapyNotes: photo library failed: $error');
+      if (mounted) {
+        Toast.show(
+          context,
+          libraryFailedMessage(what),
+          icon: KapyIcons.errorOutlined,
+          isError: true,
+          duration: Toast.longLifetime,
+        );
+      }
+      return const [];
+    }
   }
 
   /// Opens the in-app camera and inserts the photo or video it keeps. Closing
@@ -3204,7 +3232,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final store = widget.images;
     if (store == null || !_beginVideoAction()) return;
     try {
-      final files = await (widget.videoAcquirer ?? acquireNoteVideos)();
+      final files = await _chosen(
+        'video',
+        widget.videoAcquirer ?? acquireNoteVideos,
+      );
       if (files.isEmpty || !mounted) return;
       await _ingestAndInsertVideos(files, store);
     } finally {

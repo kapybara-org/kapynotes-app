@@ -1,5 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
+import 'package:kapy_notes/core/toast.dart';
+import 'package:kapy_notes/images/image_picker.dart' show libraryFailedMessage;
+import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:kapy_notes/core/file_export.dart';
 import 'package:kapy_notes/core/keyring.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -22,6 +26,15 @@ import 'package:material_ui/material_ui.dart';
 
 import 'fake_server.dart';
 import '../test_fonts.dart';
+
+/// A phone's photo library that cannot hand the chosen photo over.
+class _FailingLibrary extends ImagePickerPlatform
+    with MockPlatformInterfaceMixin {
+  @override
+  Future<List<XFile>> getMultiImageWithOptions({
+    MultiImagePickerOptions options = const MultiImagePickerOptions(),
+  }) async => throw StateError('the copy failed');
+}
 
 class MemoryStore extends LocalStore {
   MemoryStore() : super(fileName: 'sync-pane-test.json');
@@ -231,6 +244,31 @@ void main() {
 
     expect(find.text('Save your passphrase'), findsOneWidget);
     expect(find.byKey(const ValueKey('generated-passphrase')), findsOneWidget);
+    app.account.dispose();
+  });
+
+  testWidgets('a profile photo the library cannot hand over says so and '
+      'leaves the photo as it was (KAP-479)', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    final platform = ImagePickerPlatform.instance;
+    ImagePickerPlatform.instance = _FailingLibrary();
+    addTearDown(() => ImagePickerPlatform.instance = platform);
+    final app = build(auth: FakeAuth(name: ''));
+    await app.notes.load();
+    await app.account.restore();
+    await app.account.signIn(email: 'a@b.co', password: 'x');
+    await tester.pumpWidget(harness(app.account));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('choose-profile-photo')));
+    await tester.pumpAndSettle();
+
+    expect(find.text(libraryFailedMessage('photo')), findsOneWidget);
+    expect(find.text('Preparing profile photo…'), findsNothing);
+    expect(find.text('Add photo'), findsOneWidget);
+    await tester.pump(Toast.longLifetime);
+    await tester.pumpAndSettle();
     app.account.dispose();
   });
 

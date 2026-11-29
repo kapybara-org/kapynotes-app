@@ -172,7 +172,7 @@ Future<void> pumpApp(
   bool firstRun = false,
   HiddenNotesGate? hiddenNotesGate,
   ImageFileAcquirer? imageAcquirer,
-  MediaFileAcquirer? cameraAcquirer,
+  MediaFileAcquirer? phoneCameraAcquirer,
   Account? account,
   TagStore? tags,
   FolderStore? folders,
@@ -209,7 +209,7 @@ Future<void> pumpApp(
     desktopIntegration: desktopIntegration,
     hiddenNotesGate: hiddenNotesGate,
     imageAcquirer: imageAcquirer,
-    cameraAcquirer: cameraAcquirer,
+    phoneCameraAcquirer: phoneCameraAcquirer,
     account: account,
     tags: tags,
     folders: folders,
@@ -8207,7 +8207,7 @@ void main() {
       tester,
       size: const Size(390, 844),
       hiddenNotesGate: _HiddenGate(),
-      cameraAcquirer: (_) {
+      phoneCameraAcquirer: (_) {
         opened++;
         return held.future;
       },

@@ -191,7 +191,7 @@ class HomePage extends StatefulWidget {
     this.liveTranslation,
     this.transcriber,
     this.imageAcquirer,
-    this.cameraAcquirer,
+    this.phoneCameraAcquirer,
     this.lostImageRetriever,
     required this.hiddenNotesGate,
     this.kapyAi,
@@ -280,7 +280,7 @@ class HomePage extends StatefulWidget {
   /// camera and let the real page remember which note owns an interrupted
   /// Android photo-library result.
   final ImageFileAcquirer? imageAcquirer;
-  final MediaFileAcquirer? cameraAcquirer;
+  final MediaFileAcquirer? phoneCameraAcquirer;
   final LostImageRetriever? lostImageRetriever;
   final HiddenNotesGate hiddenNotesGate;
 
@@ -890,7 +890,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final protectsHiddenSession = _hiddenMode && note.isHidden;
     if (protectsHiddenSession) _hiddenSystemUiDepth++;
     try {
-      final override = widget.cameraAcquirer;
+      final override = widget.phoneCameraAcquirer;
       if (override != null) return await override(context);
       return await showNoteCamera(
         context,
