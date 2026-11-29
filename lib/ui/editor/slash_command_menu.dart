@@ -997,6 +997,7 @@ class _CommandRow extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppRadii.control),
           child: InkWell(
             borderRadius: BorderRadius.circular(AppRadii.control),
+            hoverColor: palette.menuHighlight,
             onTap: onPressed,
             child: SizedBox(
               height: _CommandList.rowHeight,
@@ -1134,6 +1135,7 @@ class _InsertButtonState extends State<_InsertButton> {
             borderRadius: BorderRadius.circular(AppRadii.control),
             child: InkWell(
               borderRadius: BorderRadius.circular(AppRadii.control),
+              hoverColor: palette.menuHighlight,
               onTap: widget.onPressed,
               child: SizedBox(
                 height: 34,

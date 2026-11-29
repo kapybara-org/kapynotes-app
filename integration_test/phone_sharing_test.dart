@@ -203,7 +203,7 @@ void main() {
           sharing.spaceOf(notes.byId(tripId)!) != null;
     });
     await tester.pumpAndSettle();
-    final home = find.byKey(const ValueKey('page-home'));
+    final home = find.byKey(const ValueKey('note-back'));
     final folders = find.byKey(const ValueKey('bar-folders'));
     for (
       var taps = 0;

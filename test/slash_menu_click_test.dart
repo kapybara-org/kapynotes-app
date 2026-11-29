@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
@@ -171,6 +172,64 @@ void main() {
       expect(menu, findsNothing);
       expect(desk.text, '');
     }, variant: cameras);
+
+    for (final brightness in Brightness.values) {
+      testWidgets('the open Media row, ${brightness.name}', (tester) async {
+        final desk = Desk(tester);
+        await desk.open(
+          '',
+          images: store,
+          window: const Size(560, 520),
+          brightness: brightness,
+          showDebugBanner: false,
+          cameraAcquirer: (_) async => const [],
+        );
+        await desk.type('/');
+        await desk.clickKey('slash-command-media');
+
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/slash_menu_media_${brightness.name}.png'),
+        );
+      }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+    }
+
+    for (final brightness in Brightness.values) {
+      testWidgets(
+        'the tile under the pointer keeps its highlight, ${brightness.name}',
+        (tester) async {
+          final desk = Desk(tester);
+          await desk.open(
+            '',
+            images: store,
+            brightness: brightness,
+            cameraAcquirer: (_) async => const [],
+          );
+          await desk.type('/');
+          await desk.clickKey('slash-command-media');
+
+          final camera = find.byKey(const ValueKey('slash-command-camera'));
+          final highlight = tester.element(camera).palette.menuHighlight;
+          Color? fill(Finder of) => tester
+              .widget<Material>(
+                find.descendant(of: of, matching: find.byType(Material)),
+              )
+              .color;
+          Color? hover(Finder of) => tester
+              .widget<InkWell>(
+                find.descendant(of: of, matching: find.byType(InkWell)),
+              )
+              .hoverColor;
+          expect(fill(camera), highlight);
+          expect(hover(camera), highlight);
+          expect(
+            hover(find.byKey(const ValueKey('slash-command-video'))),
+            highlight,
+          );
+        },
+        variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+      );
+    }
 
     testWidgets('/cam and Enter open the camera', (tester) async {
       var opened = 0;

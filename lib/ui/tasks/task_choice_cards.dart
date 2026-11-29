@@ -330,42 +330,50 @@ class _TaskPairCardState extends State<TaskPairCard> {
         ),
       ],
     );
-    final head = Row(
+    final stacked =
+        phone && MediaQuery.textScalerOf(context).scale(13) > 13 * 1.5;
+    final title = Semantics(
+      header: true,
+      child: Text(
+        'Which is more important?',
+        style: phone
+            ? taskText(15, 20, ink.text, 500)
+            : taskText(15, 22, ink.text, 520),
+      ),
+    );
+    final progress = Stack(
+      alignment: stacked ? Alignment.centerLeft : Alignment.centerRight,
       children: [
-        Expanded(
-          child: Semantics(
-            header: true,
-            child: Text(
-              'Which is more important?',
-              style: phone
-                  ? taskText(15, 20, ink.text, 500)
-                  : taskText(15, 22, ink.text, 520),
-            ),
-          ),
+        Visibility(
+          visible: false,
+          maintainState: true,
+          maintainAnimation: true,
+          maintainSize: true,
+          child: count('${pair.total} of ${pair.total} seen', pie: true),
         ),
-        const SizedBox(width: 8),
-        Stack(
-          alignment: Alignment.centerRight,
-          children: [
-            Visibility(
-              visible: false,
-              maintainState: true,
-              maintainAnimation: true,
-              maintainSize: true,
-              child: count('${pair.total} of ${pair.total} seen', pie: true),
-            ),
-            count(
-              last
-                  ? 'Last one'
-                  : pair.joined
-                  ? '${pair.seen} of ${pair.total} new'
-                  : '${pair.seen} of ${pair.total} seen',
-              pie: !last,
-            ),
-          ],
+        count(
+          last
+              ? 'Last one'
+              : pair.joined
+              ? '${pair.seen} of ${pair.total} new'
+              : '${pair.seen} of ${pair.total} seen',
+          pie: !last,
         ),
       ],
     );
+    final head = stacked
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 2,
+            children: [title, progress],
+          )
+        : Row(
+            children: [
+              Expanded(child: title),
+              const SizedBox(width: 8),
+              progress,
+            ],
+          );
     final explain = widget.explain && !pair.chosen && !pair.joined;
     final or = ExcludeSemantics(
       child: Text(

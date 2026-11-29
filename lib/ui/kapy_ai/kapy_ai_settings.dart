@@ -395,17 +395,22 @@ class _KapyAccountRowState extends State<KapyAccountRow> {
                 horizontal: 12,
                 vertical: 11,
               ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppRadii.control),
-                borderSide: BorderSide(color: palette.separator),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(AppRadii.control),
-                borderSide: BorderSide(
-                  color: palette.selectedBorder,
-                  width: 1.5,
-                ),
-              ),
+              border: WidgetStateInputBorder.resolveWith((states) {
+                final focused =
+                    states.contains(WidgetState.focused) &&
+                    !FieldFocusRing.showing;
+                return OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(AppRadii.control),
+                  borderSide: states.contains(WidgetState.disabled)
+                      ? BorderSide.none
+                      : BorderSide(
+                          color: focused
+                              ? palette.selectedBorder
+                              : palette.separator,
+                          width: focused ? 1.5 : 1,
+                        ),
+                );
+              }),
             ),
             onSubmitted: (_) => unawaited(_save()),
           ),

@@ -418,8 +418,21 @@ class PhoneCardFace extends StatelessWidget {
     final scaler = MediaQuery.textScalerOf(context);
     double line(double size, double height) =>
         (scaler.scale(size) * height / size).ceilToDouble();
-    return 12 + line(15, 20) + 3 + line(13, 18) + 12 + line(12, 16) + 12;
+    return 12 +
+        titleLines(context) * line(15, 20) +
+        3 +
+        line(13, 18) +
+        12 +
+        line(12, 16) +
+        12;
   }
+
+  /// Whether the reader's text is large enough, 1.3 times or more, that a
+  /// title needs a second line before it is cut short (KAP-468).
+  static bool largeText(BuildContext context) =>
+      MediaQuery.textScalerOf(context).scale(15) >= 15 * 1.3;
+
+  static int titleLines(BuildContext context) => largeText(context) ? 2 : 1;
 
   final Note note;
   final NoteGlance glance;
@@ -441,12 +454,28 @@ class PhoneCardFace extends StatelessWidget {
     final palette = context.palette;
     final picking = this.picking;
     final marked = selected || picking == true;
-    final fill = marked ? palette.selectedBackground : palette.cardBackground;
+    // A phone's page is the card's own colour, so its cards step up from it:
+    // dark a shade lighter, light a hairline round it.
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final fill = marked
+        ? palette.selectedBackground
+        : dark
+        ? palette.controlBackground
+        : palette.cardBackground;
     final result = glance.amount ?? glance.result;
     final text = glance.line;
     final card = Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
       decoration: BoxDecoration(color: fill, borderRadius: _cardRadius),
+      foregroundDecoration: !dark && !marked
+          ? BoxDecoration(
+              borderRadius: _cardRadius,
+              border: Border.all(
+                color: palette.controlBorder,
+                width: AppHairline.of(context),
+              ),
+            )
+          : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -456,7 +485,7 @@ class PhoneCardFace extends StatelessWidget {
             ),
             child: Text(
               note.title,
-              maxLines: 1,
+              maxLines: titleLines(context),
               overflow: TextOverflow.ellipsis,
               style: uiStyle(15, 20, FontWeight.w500, palette.textPrimary),
             ),
@@ -1351,7 +1380,7 @@ class NotesListHeading extends StatelessWidget {
   const NotesListHeading({
     super.key,
     required this.label,
-    required this.count,
+    this.count,
     this.noun = 'note',
     this.height = 24,
     this.leading,
@@ -1360,7 +1389,9 @@ class NotesListHeading extends StatelessWidget {
   });
 
   final String label;
-  final int count;
+
+  /// Left out where something else says it, as Pinned's View all does.
+  final int? count;
 
   /// What the list holds, for the count's spoken form: "3 drawings".
   final String noun;
@@ -1386,7 +1417,11 @@ class NotesListHeading extends StatelessWidget {
               // The count waits in the tooltip, which is also what a screen
               // reader hears after the label.
               child: Tooltip(
-                message: count == 1 ? '1 $noun' : '$count ${noun}s',
+                message: switch (count) {
+                  null => label,
+                  1 => '1 $noun',
+                  final count => '$count ${noun}s',
+                },
                 child: Semantics(
                   header: true,
                   child: Text(
@@ -1406,27 +1441,53 @@ class NotesListHeading extends StatelessWidget {
   }
 }
 
-/// "View all", at the end of the Pinned heading, a phone's a little larger.
-class ViewAllLink extends StatelessWidget {
-  const ViewAllLink({super.key, required this.onPressed, this.phone = false});
+/// "View all", how many are pinned in a [CountBadge], and a chevron, at the
+/// end of the Pinned heading, a phone's a little larger. It takes Tab, with
+/// Enter or Space to open the list.
+class ViewAllLink extends StatefulWidget {
+  const ViewAllLink({
+    super.key,
+    required this.onPressed,
+    required this.count,
+    this.phone = false,
+  });
 
   final VoidCallback onPressed;
+  final int count;
   final bool phone;
+
+  @override
+  State<ViewAllLink> createState() => _ViewAllLinkState();
+}
+
+class _ViewAllLinkState extends State<ViewAllLink> {
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final ink = palette.textSecondary;
+    final phone = widget.phone;
+    final count = widget.count;
+    final ink = _focused ? palette.textPrimary : palette.textSecondary;
     return Semantics(
       container: true,
       button: true,
-      label: 'View all pinned notes',
+      label: 'View all $count pinned notes',
       excludeSemantics: true,
-      onTap: onPressed,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
+      onTap: widget.onPressed,
+      child: FocusableActionDetector(
+        mouseCursor: SystemMouseCursors.click,
+        onShowFocusHighlight: (focused) => setState(() => _focused = focused),
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onPressed();
+              return null;
+            },
+          ),
+        },
         child: GestureDetector(
-          onTap: onPressed,
+          onTap: widget.onPressed,
           behavior: HitTestBehavior.opaque,
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1437,7 +1498,10 @@ class ViewAllLink extends StatelessWidget {
                     ? uiStyle(13, 16, FontWeight.w400, ink)
                     : uiStyle(AppTypeScale.small, 16, FontWeight.w400, ink),
               ),
-              SizedBox(width: phone ? 2 : 1),
+              const SizedBox(width: 4),
+              // Its own size, whatever height the heading's row gives it.
+              UnconstrainedBox(child: CountBadge(count, phone: phone)),
+              SizedBox(width: phone ? 4 : 2),
               KapyIcon(
                 KapyIcons.chevronRightRounded,
                 size: phone ? 14 : 12,
@@ -1463,13 +1527,15 @@ class CountBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final extent = phone ? AppCountBadge.phone : AppCountBadge.desktop;
+    // As tall as its number draws, so large text keeps it round.
+    final scaled = MediaQuery.textScalerOf(context).scale(extent);
     return Container(
-      constraints: BoxConstraints(minWidth: extent, minHeight: extent),
+      constraints: BoxConstraints(minWidth: scaled, minHeight: scaled),
       padding: const EdgeInsets.symmetric(horizontal: AppCountBadge.padding),
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: palette.selectedBackground,
-        borderRadius: BorderRadius.circular(extent / 2),
+        borderRadius: BorderRadius.circular(scaled / 2),
       ),
       child: Text(
         '$count',

@@ -136,7 +136,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle(const Duration(seconds: 1));
-      final home = find.byKey(const ValueKey('page-home'));
+      final home = find.byKey(const ValueKey('note-back'));
       if (home.evaluate().isNotEmpty) {
         await tester.tap(home);
         await tester.pumpAndSettle();

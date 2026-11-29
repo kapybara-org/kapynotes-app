@@ -10,14 +10,14 @@ import 'context_menu.dart';
 import 'member_avatars.dart';
 import 'sidebar_timestamp.dart';
 
-/// A note's header on a phone, as M07 and M09 draw it: ⌂ Home, then the
+/// A note's header on a phone, as M07 and M09 draw it: ← Back, then the
 /// note's day, Kapy AI and More. Under them, while the day has it open, the
 /// note's week. The page under it draws the rest, the day's tasks line,
 /// tabs and hairline, as a [PhoneNoteHeaderEnd], so they turn with the note.
 class PhoneNoteHeader extends StatelessWidget {
   const PhoneNoteHeader({
     super.key,
-    required this.onHome,
+    required this.onBack,
     required this.menu,
     required this.onMenu,
     this.day,
@@ -33,7 +33,9 @@ class PhoneNoteHeader extends StatelessWidget {
     this.typing = false,
   });
 
-  final VoidCallback onHome;
+  /// Back to the list the note was opened from, as the phone's own back
+  /// goes.
+  final VoidCallback onBack;
 
   /// Everything the note offers, in its groups, under More.
   final KapyMenu menu;
@@ -99,7 +101,7 @@ class PhoneNoteHeader extends StatelessWidget {
                   padding: const EdgeInsets.only(left: 12, right: 6),
                   child: Row(
                     children: [
-                      _HomeButton(onPressed: onHome),
+                      _BackButton(onPressed: onBack),
                       const Spacer(),
                       if (members.isNotEmpty)
                         Flexible(
@@ -212,9 +214,10 @@ class PhoneNoteHeaderEnd extends StatelessWidget {
   );
 }
 
-/// ⌂ Home: back to the notes, whichever list the note was opened from.
-class _HomeButton extends StatelessWidget {
-  const _HomeButton({required this.onPressed});
+/// ← Back: to the list the note was opened from. It names no place, so it
+/// is true from any list, Hidden Notes' included.
+class _BackButton extends StatelessWidget {
+  const _BackButton({required this.onPressed});
 
   final VoidCallback onPressed;
 
@@ -223,11 +226,11 @@ class _HomeButton extends StatelessWidget {
     final palette = context.palette;
     return Semantics(
       button: true,
-      label: 'Home',
+      label: 'Back',
       excludeSemantics: true,
       onTap: onPressed,
       child: TextButton(
-        key: const ValueKey('page-home'),
+        key: const ValueKey('note-back'),
         onPressed: onPressed,
         style: TextButton.styleFrom(
           minimumSize: const Size(44, 44),
@@ -241,13 +244,13 @@ class _HomeButton extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             KapyIcon(
-              KapyIcons.homeOutlined,
+              KapyIcons.arrowBackRounded,
               size: AppControlMetrics.iconAction,
               color: palette.textSecondary,
             ),
             const SizedBox(width: 8),
             Text(
-              'Home',
+              'Back',
               maxLines: 1,
               style: chromeStyle(
                 size: AppTypeScale.control,

@@ -12,7 +12,7 @@ import '../core/theme.dart';
 import '../core/toast.dart';
 import '../calc/engine.dart';
 import '../data/folders.dart';
-import '../data/layout_prefs.dart' show NotesGrouping;
+import '../data/layout_prefs.dart' show LayoutPrefs, NotesGrouping;
 import '../data/note.dart';
 import '../data/shortcut_prefs.dart';
 import '../sync/presence.dart';
@@ -31,9 +31,12 @@ import 'keycap.dart';
 import 'member_avatars.dart';
 import 'note_picks.dart';
 import 'note_row_swipe.dart';
+import '../recaps/recap_period.dart';
+import '../recaps/recap_timeline.dart';
 import 'notes_grouping.dart';
 import 'notes_list.dart';
 import 'phone_home_header.dart' show PhoneTitleBar;
+import 'recaps/recap_rail.dart';
 import 'safety_dialogs.dart';
 import 'sharing_sheet.dart';
 import 'sidebar_timestamp.dart';
@@ -157,6 +160,8 @@ class Sidebar extends StatelessWidget {
     this.pinnedNoteIds = const {},
     this.lockedNoteIds = const {},
     required this.selectedId,
+    this.width = LayoutPrefs.defaultSidebarWidth,
+    this.textScaler = TextScaler.noScaling,
     required this.query,
     required this.displayTime,
     required this.onSearch,
@@ -213,6 +218,7 @@ class Sidebar extends StatelessWidget {
     this.onWhenChanged,
     this.folders,
     this.onAddNotes,
+    this.timeline,
   });
 
   /// The notes to list, already narrowed to [tab] while the tabs are shown.
@@ -327,6 +333,11 @@ class Sidebar extends StatelessWidget {
   /// in the Shared list. Null leaves the heading a label.
   final ValueChanged<String>? onOpenPerson;
 
+  /// Home's list by date on the timeline's rail: today and this week day by
+  /// day, then earlier weeks, months and years folded into cards. Null for
+  /// every other list, and while a search or a filter narrows this one.
+  final SidebarTimeline? timeline;
+
   /// Opens Settings → Sharing on Share with someone, from the empty Shared
   /// list. Null leaves the button out.
   final VoidCallback? onStartSharing;
@@ -393,6 +404,13 @@ class Sidebar extends StatelessWidget {
   /// Puts a phone's filter row away and brings it back. Null on a wide
   /// layout, where the row is always there and there is no button.
   final VoidCallback? onFiltersToggled;
+
+  /// The list's width, which sets how many pinned cards fit Home's one row on
+  /// a desktop.
+  final double width;
+
+  /// The reader's text size, which widens each of those cards.
+  final TextScaler textScaler;
 
   /// Whether the list is showing every pinned note, after View all, rather
   /// than the few most recent over the rest.
@@ -556,14 +574,25 @@ class Sidebar extends StatelessWidget {
                             delta,
                             open: _highlighted?.id,
                           ),
-                    onStopPicking: _picking ? picks!.clear : null,
+                    onEscape: _picking
+                        ? picks!.clear
+                        : pinnedOnly && !phone && onPinnedOnlyChanged != null
+                        ? () => onPinnedOnlyChanged!(false)
+                        : null,
                     archiveShortcut: archiveShortcut,
                     child: BackForwardSlide(
                       child: _foldersTab
                           ? _buildFolders(context)
                           : notes.isEmpty
                           ? _buildEmpty(context)
-                          : _sweeps(_buildBesideRail(context)),
+                          : _sweeps(switch (_timeline) {
+                              final timeline? => ListenableBuilder(
+                                listenable: timeline.folds,
+                                builder: (context, _) =>
+                                    _buildBesideRail(context),
+                              ),
+                              null => _buildBesideRail(context),
+                            }),
                     ),
                   ),
                 ),
@@ -1245,13 +1274,29 @@ extension on Sidebar {
     tab: _tabbed ? tab : null,
   );
 
-  /// The pinned notes the list beside the rail shows over the rest: the four
-  /// most recent, or five in a phone's scroller, unless View all or a search
-  /// asks for every one. A list with no View all shows them all.
+  /// The pinned notes the list beside the rail shows over the rest: as many
+  /// of the most recent as fit Home's one row of cards on a desktop (four as
+  /// rows), or five in a phone's scroller, unless View all or a search asks
+  /// for every one. A list with no View all shows them all.
   List<Note> _shownPinned(SidebarNoteGroups groups) =>
       pinnedOnly || query.trim().isNotEmpty || onPinnedOnlyChanged == null
       ? groups.pinned
-      : groups.pinned.take(phone ? 5 : 4).toList();
+      : groups.pinned
+            .take(
+              phone
+                  ? 5
+                  : _pinnedRow
+                  ? _pinnedFit
+                  : 4,
+            )
+            .toList();
+
+  /// Whether Home's pinned notes sit in a desktop's one row of cards.
+  bool get _pinnedRow =>
+      !phone && cards && !drawings && onPinnedOnlyChanged != null;
+
+  /// How many pinned cards fit Home's row inside the list's margins.
+  int get _pinnedFit => DesktopPinnedRow.fit(width - 2 * 16, textScaler);
 
   List<Note> get _railOrder {
     if (folders case final folders? when folders.shown) {
@@ -1262,11 +1307,59 @@ extension on Sidebar {
     }
     final groups = _noteGroups;
     if (pinnedOnly) return groups.pinned;
+    final timeline = _timeline;
     return [
       ..._shownPinned(groups),
       for (final key in groups.groupOrder) ...groups.byGroup[key]!,
-      ...groups.mine,
+      if (timeline == null)
+        ...groups.mine
+      else
+        for (final (_, notes) in _onRail(timeline, groups.mine).lines) ...notes,
     ];
+  }
+
+  /// [timeline], unless this list isn't one it lays out.
+  SidebarTimeline? get _timeline =>
+      _specialMode ||
+          pinnedOnly ||
+          drawings ||
+          query.trim().isNotEmpty ||
+          (!phone && grouping != NotesGrouping.byDate)
+      ? null
+      : timeline;
+
+  /// The timeline's rows, each with the notes of [mine] it shows in the
+  /// list's order: a day's, and none for a card or a heading. A day whose
+  /// every note sits elsewhere, such as under Pinned, has no row. The
+  /// timeline's [SidebarTimeline.reveal] note has its cards opened, once.
+  ({RecapTimeline rail, List<(RecapRow, List<Note>)> lines}) _onRail(
+    SidebarTimeline timeline,
+    List<Note> mine,
+  ) {
+    final rail = RecapTimeline(
+      notes: timeline.notes,
+      tasks: timeline.tasks,
+      displayTime: displayTime,
+      firstWeekday: timeline.firstWeekday,
+      now: now(),
+      ownDay: ownDay,
+      making: timeline.recaps?.maker.progressOf,
+    );
+    timeline.folds.reveal(timeline.reveal, rail.holding);
+    final order = {for (final (index, note) in mine.indexed) note.id: index};
+    final lines = <(RecapRow, List<Note>)>[];
+    for (final row in rail.rows(timeline.folds)) {
+      if (row is! RecapDayRow) {
+        lines.add((row, const []));
+        continue;
+      }
+      final shown = [
+        for (final note in row.notes)
+          if (order.containsKey(note.id)) note,
+      ]..sort((a, b) => order[a.id]!.compareTo(order[b.id]!));
+      if (shown.isNotEmpty) lines.add((row, shown));
+    }
+    return (rail: rail, lines: lines);
   }
 
   /// The heading over one group of the Shared list. A tap opens the page of
@@ -1317,6 +1410,8 @@ extension on Sidebar {
     final groups = _noteGroups;
     final pinned = _shownPinned(groups);
     final rows = <WidgetBuilder>[];
+    // The Pinned page is rows whatever the layout, as a folder's list.
+    final cards = this.cards && !pinnedOnly;
     // A phone's lists are rows only, a drawing's led by its thumbnail: its
     // list is never given cards, which are the Mac's choice.
     final style = switch ((cards, drawings)) {
@@ -1327,7 +1422,6 @@ extension on Sidebar {
       (false, false) => NoteRowStyle.row,
     };
     final margin = phone ? 20.0 : 16.0;
-    final noun = drawings ? 'drawing' : 'note';
     final onPinnedOnlyChanged = this.onPinnedOnlyChanged;
     final onOpenPinned = phone && !drawings && onPinnedOnlyChanged != null
         ? () => onPinnedOnlyChanged(true)
@@ -1365,15 +1459,21 @@ extension on Sidebar {
       );
     }
 
-    // Home's pinned notes are cards in a sideways row, whatever the list
-    // draws.
+    // A desktop's pinned cards are the list's own, with its hover and its
+    // open-elsewhere ring; a phone's are its sideways cards.
     Widget pinnedCard(Note note) => _row(
       note,
       shared: sharing != null && note.isShared,
-      style: NoteRowStyle.phoneCard,
+      style: phone ? NoteRowStyle.phoneCard : style,
     );
 
-    void section(Iterable<Note> notes, {bool clockOnly = false}) {
+    // [lead] moves the section off the margin, past the timeline's rail,
+    // where a desktop's rows sit in one card a section as a phone's do.
+    void section(
+      Iterable<Note> notes, {
+      bool clockOnly = false,
+      double lead = 0,
+    }) {
       final list = notes.toList();
       Widget note(Note note) => _row(
         note,
@@ -1390,22 +1490,25 @@ extension on Sidebar {
         endIndent: phone ? 0 : 10,
         color: list[index - 1].id == selectedId || list[index].id == selectedId
             ? Colors.transparent
+            : pinnedOnly
+            ? context.palette.controlBorder
             : context.palette.pageBorder,
       );
-      if (phone && !cards) {
+      if ((phone || lead > 0) && !cards) {
         // One card a section, built a row at a time so a long folder stays
         // lazy: the first row rounds its top, the last its foot.
+        final radius = phone ? AppRadii.phoneList : AppRadii.card;
         Widget carded(
           BuildContext context,
           Widget child, {
           bool first = false,
           bool last = false,
         }) => Padding(
-          padding: EdgeInsets.symmetric(horizontal: margin),
+          padding: EdgeInsets.only(left: margin + lead, right: margin),
           child: ClipRRect(
             borderRadius: BorderRadius.vertical(
-              top: Radius.circular(first ? AppRadii.phoneList : 0),
-              bottom: Radius.circular(last ? AppRadii.phoneList : 0),
+              top: Radius.circular(first ? radius : 0),
+              bottom: Radius.circular(last ? radius : 0),
             ),
             child: ColoredBox(
               color: context.palette.cardBackground,
@@ -1452,7 +1555,7 @@ extension on Sidebar {
         final pair = list.skip(index).take(2).toList();
         rows.add(
           (context) => Padding(
-            padding: EdgeInsets.symmetric(horizontal: margin),
+            padding: EdgeInsets.only(left: margin + lead, right: margin),
             child: SizedBox(
               height: AppControlMetrics.scaleBar(
                 context,
@@ -1470,6 +1573,141 @@ extension on Sidebar {
               ),
             ),
           ),
+        );
+      }
+    }
+
+    // Home by date on the timeline's rail. Each row carries the gap over
+    // it, so the rail runs unbroken from the first node to the list's foot.
+    void onRail(SidebarTimeline timeline) {
+      final (:rail, :lines) = _onRail(timeline, groups.mine);
+      if (lines.isEmpty) return;
+      final column = AppTimeline.column(phone: phone);
+      // Every heading and card on the rail starts on the note titles' edge.
+      final axis = cards && !phone
+          ? NoteCardFace.textStart
+          : NoteListRowFace.textStart(touch: phone);
+      final ground = phone ? palette.paperColor : palette.sidebarColor;
+      final recaps = timeline.recaps;
+      String keyOf(RecapPeriod period) =>
+          '${period.kind.name}-${period.first.year}-${period.first.month}-'
+          '${period.first.day}';
+      Widget? icon(RecapPeriod period, RecapState? state, Color on) =>
+          recaps == null || state == null
+          ? null
+          : RecapIcon(
+              key: ValueKey('recap-icon-${keyOf(period)}'),
+              period: period,
+              state: state,
+              maker: recaps.maker,
+              hooks: recaps.hooks,
+              phone: phone,
+              ground: on,
+            );
+      void onTheRail(Widget? node, Widget child) => rows.add(
+        (_) => Padding(
+          padding: EdgeInsets.symmetric(horizontal: margin),
+          child: RecapRailRow(phone: phone, node: node, child: child),
+        ),
+      );
+      Widget dayTitle(DateTime day, {required bool thisWeek}) {
+        final short = SidebarTimestamp.weekdayAndDay(day);
+        if (!phone) {
+          return RecapDayTitle(
+            label: thisWeek
+                ? SidebarTimestamp.dayHeading(day, today: rail.today).$1
+                : short,
+            phone: false,
+          );
+        }
+        final lead = thisWeek
+            ? SidebarTimestamp.phoneDay(day, now: rail.today).lead
+            : null;
+        return lead == null
+            ? RecapDayTitle(label: short, phone: true)
+            : RecapDayTitle(label: lead, date: short, phone: true);
+      }
+
+      if (rows.isNotEmpty || phone) gap(phone ? 12 : 8);
+      final start = rows.length;
+      for (final (index, (row, notes)) in lines.indexed) {
+        switch (row) {
+          case RecapDayRow(:final period, :final state, :final depth):
+            if (index > 0) gap(8);
+            onTheRail(
+              RecapNode(
+                kind: RecapKind.day,
+                ground: ground,
+                today: period.first == rail.today,
+              ),
+              RecapHeading(
+                key: ValueKey('recap-heading-${keyOf(period)}'),
+                phone: phone,
+                axis: axis,
+                title: dayTitle(period.first, thisWeek: depth == 0),
+                icon: icon(period, state, ground),
+              ),
+            );
+            gap(phone ? 4 : 0);
+            section(notes, clockOnly: true, lead: column);
+          case RecapGroupRow(
+            :final period,
+            :final counts,
+            :final state,
+            :final open,
+          ):
+            if (index > 0) gap(8);
+            onTheRail(
+              RecapNode(kind: period.kind, ground: ground),
+              RecapPeriodCard(
+                key: ValueKey('recap-card-${keyOf(period)}'),
+                period: period,
+                counts: counts,
+                open: open,
+                phone: phone,
+                axis: axis,
+                onToggle: () => timeline.folds.toggle(period),
+                icon: icon(
+                  period,
+                  state,
+                  open ? ground : palette.cardBackground,
+                ),
+              ),
+            );
+          case RecapSectionRow(:final period, :final state):
+            if (index > 0) gap(phone ? 24 : 20);
+            onTheRail(
+              period == null
+                  ? null
+                  : RecapNode(kind: period.kind, ground: ground),
+              RecapHeading(
+                key: ValueKey(
+                  'recap-heading-${period == null ? 'years' : keyOf(period)}',
+                ),
+                phone: phone,
+                axis: axis,
+                title: RecapSectionTitle(
+                  recapSectionLabel(period),
+                  phone: phone,
+                ),
+                icon: period == null ? null : icon(period, state, ground),
+              ),
+            );
+            gap(phone ? 4 : 0);
+        }
+      }
+      for (var index = start; index < rows.length; index++) {
+        final row = rows[index];
+        final first = index == start;
+        rows[index] = (context) => RecapRailLine(
+          x: margin + column / 2,
+          start: first
+              ? MediaQuery.textScalerOf(
+                      context,
+                    ).scale(recapHeadingHeight(phone: phone)) /
+                    2
+              : 0,
+          child: row(context),
         );
       }
     }
@@ -1501,29 +1739,8 @@ extension on Sidebar {
           ),
         );
       }
-    } else if (pinnedOnly && phone) {
-      // The Pinned page, under its own title: every pinned note as a row.
-      section(groups.pinned);
     } else if (pinnedOnly) {
-      heading(
-        NotesListHeading(
-          label: 'Pinned',
-          count: groups.pinned.length,
-          noun: noun,
-          height: 22,
-          leading: CompactIconButton(
-            key: const ValueKey('sidebar-pinned-back'),
-            tooltip: 'Back to all notes',
-            extent: 22,
-            foregroundColor: palette.textSecondary,
-            onPressed: onPinnedOnlyChanged == null
-                ? null
-                : () => onPinnedOnlyChanged(false),
-            icon: const KapyIcon(KapyIcons.arrowBackRounded, size: 16),
-          ),
-        ),
-        onAxis: false,
-      );
+      // The Pinned page, under its own title: every pinned note as a row.
       section(groups.pinned);
     } else if (phone) {
       // Home's Pinned, the one list with View all: up to five cards in a
@@ -1537,17 +1754,19 @@ extension on Sidebar {
             child: Row(
               key: const ValueKey('sidebar-pinned-heading'),
               children: [
-                Expanded(
-                  child: PhoneDayHeading(
-                    lead: 'Pinned',
-                    date: '${groups.pinned.length}',
-                    pin: true,
-                  ),
+                const Expanded(
+                  child: PhoneDayHeading(lead: 'Pinned', pin: true),
                 ),
-                ViewAllLink(
-                  key: const ValueKey('sidebar-view-all-pinned'),
-                  phone: true,
-                  onPressed: onOpenPinned,
+                // Grows no further than the header's own controls, so the
+                // heading keeps its word at the largest text (KAP-485).
+                MediaQuery.withClampedTextScaling(
+                  maxScaleFactor: 1.3,
+                  child: ViewAllLink(
+                    key: const ValueKey('sidebar-view-all-pinned'),
+                    phone: true,
+                    count: groups.pinned.length,
+                    onPressed: onOpenPinned,
+                  ),
                 ),
               ],
             ),
@@ -1581,6 +1800,8 @@ extension on Sidebar {
           heading(const _PhoneHeading('Recent'));
           section(groups.mine);
         }
+      } else if (_timeline case final timeline?) {
+        onRail(timeline);
       } else {
         // A day at a time, newest first, under the day the note was last
         // edited, each note giving its time alone, even while others have it
@@ -1597,34 +1818,67 @@ extension on Sidebar {
       }
     } else {
       if (pinned.isNotEmpty) {
+        const pin = 14.0, pinGap = 4.0;
+        // Over the rail, the word Pinned starts where the days' words do,
+        // past the rail's column, with its pin out to the left of it.
+        final railShift = _timeline == null
+            ? 0.0
+            : margin +
+                  AppTimeline.column(phone: false) +
+                  (cards
+                      ? NoteCardFace.textStart
+                      : NoteListRowFace.textStart(touch: false)) -
+                  axis -
+                  pin -
+                  pinGap;
         heading(
-          NotesListHeading(
-            key: const ValueKey('sidebar-pinned-heading'),
-            label: 'Pinned',
-            count: groups.pinned.length,
-            noun: noun,
-            height: 16,
-            leading: KapyIcon(
-              KapyIcons.pinOutlined,
-              size: 14,
-              color: palette.textPrimary,
+          Padding(
+            padding: EdgeInsets.only(left: railShift),
+            child: NotesListHeading(
+              key: const ValueKey('sidebar-pinned-heading'),
+              label: 'Pinned',
+              // Grows with the reader's text, so View all's count stays whole.
+              height: MediaQuery.textScalerOf(context).scale(16),
+              leading: KapyIcon(
+                KapyIcons.pinOutlined,
+                size: pin,
+                color: palette.textPrimary,
+              ),
+              leadingGap: pinGap,
+              trailing:
+                  pinned.length < groups.pinned.length &&
+                      onPinnedOnlyChanged != null
+                  ? ViewAllLink(
+                      key: const ValueKey('sidebar-view-all-pinned'),
+                      count: groups.pinned.length,
+                      onPressed: () => onPinnedOnlyChanged(true),
+                    )
+                  : null,
             ),
-            leadingGap: 4,
-            trailing:
-                pinned.length < groups.pinned.length &&
-                    onPinnedOnlyChanged != null
-                ? ViewAllLink(
-                    key: const ValueKey('sidebar-view-all-pinned'),
-                    onPressed: () => onPinnedOnlyChanged(true),
-                  )
-                : null,
           ),
         );
-        section(pinned);
+        if (_pinnedRow) {
+          rows.add(
+            (_) => Padding(
+              padding: EdgeInsets.symmetric(horizontal: margin),
+              child: DesktopPinnedRow(
+                key: const ValueKey('desktop-pinned-row'),
+                slots: _pinnedFit,
+                children: [for (final note in pinned) pinnedCard(note)],
+              ),
+            ),
+          );
+        } else {
+          section(pinned);
+        }
       }
       for (final key in groups.groupOrder) {
         heading(_groupHeading(groups, key));
         section(groups.byGroup[key]!);
+      }
+      if (_timeline case final timeline?) {
+        onRail(timeline);
+        return _fading(context, _list(rows));
       }
       final grouped = groupNotes(
         groups.mine,
@@ -1646,17 +1900,16 @@ extension on Sidebar {
       }
     }
 
-    return _fading(
-      context,
-      ListView.builder(
-        physics: phone ? const AlwaysScrollableScrollPhysics() : null,
-        // A phone's list clears the floating bar and its +.
-        padding: EdgeInsets.only(top: 4, bottom: phone ? 120 : 40),
-        itemCount: rows.length,
-        itemBuilder: (context, index) => rows[index](context),
-      ),
-    );
+    return _fading(context, _list(rows));
   }
+
+  Widget _list(List<WidgetBuilder> rows) => ListView.builder(
+    physics: phone ? const AlwaysScrollableScrollPhysics() : null,
+    // A phone's list clears the floating bar and its +.
+    padding: EdgeInsets.only(top: 4, bottom: phone ? 120 : 40),
+    itemCount: rows.length,
+    itemBuilder: (context, index) => rows[index](context),
+  );
 
   /// The day [note] was given, when that is a later one, for its row to name.
   DateTime? _laterDay(Note note) {
@@ -1739,7 +1992,7 @@ class _NoteListKeys extends StatefulWidget {
     required this.onDeleteSelected,
     required this.onPickAll,
     required this.onExtendPick,
-    required this.onStopPicking,
+    required this.onEscape,
     required this.archiveShortcut,
     required this.child,
   });
@@ -1754,9 +2007,9 @@ class _NoteListKeys extends StatefulWidget {
   /// Shift with ↑ or ↓: the picked range one row further that way.
   final ValueChanged<int>? onExtendPick;
 
-  /// Esc while notes are picked, which lets them go. Null otherwise, so Esc
-  /// goes on to whatever it closes.
-  final VoidCallback? onStopPicking;
+  /// Esc in the list: it lets picked notes go, or leaves the Pinned page for
+  /// Home. Null otherwise, so Esc goes on to whatever it closes.
+  final VoidCallback? onEscape;
 
   /// Moves focus from the selected row into its editor.
   final VoidCallback? onEnterSelected;
@@ -1923,11 +2176,11 @@ class _NoteListKeysState extends State<_NoteListKeys> {
       return KeyEventResult.handled;
     }
 
-    final stopPicking = widget.onStopPicking;
-    if (stopPicking != null &&
+    final escape = widget.onEscape;
+    if (escape != null &&
         event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.escape) {
-      stopPicking();
+      escape();
       return KeyEventResult.handled;
     }
 
@@ -2126,9 +2379,14 @@ class SidebarWindowBar extends StatelessWidget {
     this.countLabel,
     this.onAskKapy,
     this.askKapyShortcut,
+    this.onBack,
   });
 
   final String title;
+
+  /// Set on the Pinned list from View all: an arrow before the title goes
+  /// back to Home, as Esc does, and the count shows in a [CountBadge].
+  final VoidCallback? onBack;
 
   /// Said after the count in the title's tooltip, as Tasks says "10 tasks
   /// open".
@@ -2166,6 +2424,7 @@ class SidebarWindowBar extends StatelessWidget {
     final hideShortcut = this.hideShortcut;
     final onAskKapy = this.onAskKapy;
     final askKapyShortcut = this.askKapyShortcut;
+    final onBack = this.onBack;
     final desktop = AppPlatform.hasPointer;
     final titleStyle = handTitle(
       size: 22,
@@ -2174,7 +2433,7 @@ class SidebarWindowBar extends StatelessWidget {
     );
     Widget gap() => SizedBox(width: desktop ? 0 : 8);
 
-    return SizedBox(
+    final bar = SizedBox(
       height: AppControlMetrics.scaleBar(context, height),
       child: Stack(
         children: [
@@ -2186,6 +2445,23 @@ class SidebarWindowBar extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(
                 children: [
+                  // Outside the drag region, whose double click would hold
+                  // its tap.
+                  if (onBack != null) ...[
+                    CompactIconButton(
+                      key: const ValueKey('sidebar-pinned-back'),
+                      tooltip: 'Back to all notes',
+                      extent: 24,
+                      radius: AppRadii.control,
+                      foregroundColor: palette.textSecondary,
+                      onPressed: onBack,
+                      icon: const KapyIcon(
+                        KapyIcons.chevronLeftRounded,
+                        size: 16,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                  ],
                   Expanded(
                     // Its own drag region, because text takes the pointer
                     // before the bar's can.
@@ -2200,15 +2476,35 @@ class SidebarWindowBar extends StatelessWidget {
                             count == 1 ? '1 $noun' : '$count ${noun}s',
                             ?countLabel,
                           ].join(' '),
-                          child: Semantics(
-                            header: true,
-                            child: Text(
-                              title,
-                              key: const ValueKey('sidebar-space-title'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: titleStyle,
-                            ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Semantics(
+                                  header: true,
+                                  child: Text(
+                                    title,
+                                    key: const ValueKey('sidebar-space-title'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: titleStyle,
+                                  ),
+                                ),
+                              ),
+                              if (onBack != null) ...[
+                                const SizedBox(width: 6),
+                                ExcludeSemantics(
+                                  child: UnconstrainedBox(
+                                    child: CountBadge(
+                                      count,
+                                      key: const ValueKey(
+                                        'sidebar-space-count',
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                       ),
@@ -2264,7 +2560,45 @@ class SidebarWindowBar extends StatelessWidget {
         ],
       ),
     );
+    if (onBack == null) return bar;
+    return CallbackShortcuts(
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): onBack},
+      child: _TakesFocus(child: bar),
+    );
   }
+}
+
+/// Takes focus as it appears, so Esc on the Pinned list View all opened goes
+/// back to Home rather than to the note that had focus before.
+class _TakesFocus extends StatefulWidget {
+  const _TakesFocus({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_TakesFocus> createState() => _TakesFocusState();
+}
+
+class _TakesFocusState extends State<_TakesFocus> {
+  final _node = FocusNode(skipTraversal: true);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _node.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _node.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      Focus(focusNode: _node, child: widget.child);
 }
 
 /// Invitations waiting for an answer, just under the search field.
@@ -4313,11 +4647,17 @@ class PhoneDayHeading extends StatelessWidget {
           textBaseline: TextBaseline.alphabetic,
           spacing: 6,
           children: [
+            // Centred on the label's line, which large text makes taller.
             if (pin)
-              KapyIcon(
-                KapyIcons.pinOutlined,
-                size: 18,
-                color: palette.textPrimary,
+              SizedBox(
+                height: MediaQuery.textScalerOf(context).scale(17) * 22 / 17,
+                child: Center(
+                  child: KapyIcon(
+                    KapyIcons.pinOutlined,
+                    size: 18,
+                    color: palette.textPrimary,
+                  ),
+                ),
               ),
             if (lead case final lead?)
               Flexible(
@@ -4328,8 +4668,11 @@ class PhoneDayHeading extends StatelessWidget {
                   style: _phoneHeadingStyle(palette),
                 ),
               ),
+            // Only the lead gives way, so a short date or count never takes
+            // half the row from it at large text (KAP-485).
             if (date case final date?)
               Flexible(
+                flex: lead == null ? 1 : 0,
                 child: Text(
                   date,
                   maxLines: 1,
@@ -4352,6 +4695,44 @@ class PhoneDayHeading extends StatelessWidget {
   }
 }
 
+/// Home's pinned notes on a desktop: one row of cards, as many as fit the
+/// list's width ([fit]), never a second row and never a sideways scroll. The
+/// heading's View all opens the rest. Each card is the phone's pinned card,
+/// so it opens, takes the right-click menu and unpins as a row does.
+class DesktopPinnedRow extends StatelessWidget {
+  const DesktopPinnedRow({
+    super.key,
+    required this.slots,
+    required this.children,
+  });
+
+  /// How many cards the row has room for; fewer pinned notes leave the
+  /// rest of the row empty rather than stretching a card.
+  final int slots;
+  final List<Widget> children;
+
+  static const double gap = 12;
+  static const double minCard = 140;
+
+  /// How many cards fit a row [width] wide, each at least [minCard] at the
+  /// reader's text size: at least one.
+  static int fit(double width, TextScaler scaler) =>
+      math.max(1, ((width + gap) / (scaler.scale(minCard) + gap)).floor());
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: AppControlMetrics.scaleBar(context, NoteCardFace.height),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: gap,
+      children: [
+        for (var i = 0; i < slots; i++)
+          Expanded(child: i < children.length ? children[i] : const SizedBox()),
+      ],
+    ),
+  );
+}
+
 /// A phone Home's pinned notes: cards in a row that scrolls sideways, two in
 /// full on screen and a sliver of the next, saying there is more.
 class PhonePinnedCards extends StatelessWidget {
@@ -4372,14 +4753,31 @@ class PhonePinnedCards extends StatelessWidget {
   static const double peek = 34;
 
   /// A card's width in a row [width] wide: two cards and the next one's
-  /// sliver after the margin, 160 on a 390 phone.
-  static double cardWidth(double width, double margin) =>
-      (width - margin - 2 * gap - peek) / 2;
+  /// sliver after the margin, 160 on a 390 phone. With [large] text one card
+  /// takes the room of two, so its title keeps its words (KAP-468). When all
+  /// [count] cards fit, they share the row up to its far margin instead.
+  static double cardWidth(
+    double width,
+    double margin, {
+    required int count,
+    bool large = false,
+  }) {
+    final across = large ? 1 : 2;
+    if (count <= across) {
+      return (width - 2 * margin - (across - 1) * gap) / across;
+    }
+    return (width - margin - across * gap - peek) / across;
+  }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final width = cardWidth(constraints.maxWidth, margin);
+      final width = cardWidth(
+        constraints.maxWidth,
+        margin,
+        count: children.length,
+        large: PhoneCardFace.largeText(context),
+      );
       return SizedBox(
         height: PhoneCardFace.height(context),
         child: ListView.separated(

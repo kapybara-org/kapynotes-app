@@ -1356,8 +1356,10 @@ class _AddRow extends StatelessWidget {
       ),
       foregroundDecoration: taskContrastEdge(context, AppRadii.control),
       child: LayoutBuilder(
-        builder: (context, constraints) => Row(
-          children: [
+        builder: (context, constraints) {
+          final stacked =
+              phone && MediaQuery.textScalerOf(context).scale(13) > 13 * 1.5;
+          final entry = [
             KapyIcon(
               KapyIcons.addRounded,
               size: 16,
@@ -1394,36 +1396,56 @@ class _AddRow extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(width: 8),
-            _NotePicker(
-              target: target,
-              labelOf: labelOf,
-              choices: choices,
-              onChoose: onChoose,
-              chevron: !focused,
-              phone: phone,
-              maxWidth: math.min(200, constraints.maxWidth * taskMarkShare),
-            ),
-            if (!phone) ...[
-              const SizedBox(width: 10),
-              ExcludeSemantics(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 2),
-                  child: Text(
-                    focused ? '↵' : shortcut ?? '',
-                    style: TextStyle(
-                      fontFamily: AppFonts.ui,
-                      fontFamilyFallback: AppFonts.uiFallback,
-                      fontSize: 11,
-                      height: 14 / 11,
-                      color: ink.quiet,
+          ];
+          final picker = _NotePicker(
+            target: target,
+            labelOf: labelOf,
+            choices: choices,
+            onChoose: onChoose,
+            chevron: !focused,
+            phone: phone,
+            maxWidth: stacked
+                ? constraints.maxWidth - 26
+                : math.min(200, constraints.maxWidth * taskMarkShare),
+          );
+          if (stacked) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: entry),
+                Padding(
+                  padding: const EdgeInsets.only(left: 26, bottom: 8),
+                  child: picker,
+                ),
+              ],
+            );
+          }
+          return Row(
+            children: [
+              ...entry,
+              const SizedBox(width: 8),
+              picker,
+              if (!phone) ...[
+                const SizedBox(width: 10),
+                ExcludeSemantics(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: Text(
+                      focused ? '↵' : shortcut ?? '',
+                      style: TextStyle(
+                        fontFamily: AppFonts.ui,
+                        fontFamilyFallback: AppFonts.uiFallback,
+                        fontSize: 11,
+                        height: 14 / 11,
+                        color: ink.quiet,
+                      ),
                     ),
                   ),
                 ),
-              ),
+              ],
             ],
-          ],
-        ),
+          );
+        },
       ),
     );
   }

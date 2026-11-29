@@ -134,6 +134,7 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _menuBarTasksKey = 'menuBarOpensTasks.v1';
   static const String _lastSlashCommandKey = 'lastSlashCommand.v1';
   static const String _cameraVideoKey = 'cameraVideo.v1';
+  static const String _phoneNoteOpenKey = 'phoneNoteOpen.v1';
   static const String _cameraDeviceKey = 'cameraDevice.v1';
 
   /// The version whose "What's new" notice was closed. A later version shows
@@ -211,6 +212,7 @@ class LayoutPrefs extends ChangeNotifier {
   bool _menuBarOpensTasks = false;
   String? _lastSlashCommand;
   bool _cameraVideo = false;
+  bool _phoneNoteOpen = true;
   String? _cameraDevice;
   String? _dismissedWhatsNewVersion;
   bool _alwaysOnTop = false;
@@ -512,6 +514,7 @@ class LayoutPrefs extends ChangeNotifier {
     _menuBarOpensTasks = _store.read<bool>(_menuBarTasksKey) ?? false;
     _lastSlashCommand = _store.read<String>(_lastSlashCommandKey);
     _cameraVideo = _store.read<bool>(_cameraVideoKey) ?? false;
+    _phoneNoteOpen = _store.read<bool>(_phoneNoteOpenKey) ?? true;
     _cameraDevice = _store.read<String>(_cameraDeviceKey);
     final dismissed = _store.read<String>(_whatsNewDismissedKey)?.trim();
     _dismissedWhatsNewVersion = dismissed == null || dismissed.isEmpty
@@ -963,6 +966,16 @@ class LayoutPrefs extends ChangeNotifier {
     _lastSlashCommand = value;
     _store.put(_lastSlashCommandKey, value ?? '');
     notifyListeners();
+  }
+
+  /// Whether a phone last had a note's page open rather than its list, so
+  /// its next launch opens the note. Silent, as nothing on screen reads it.
+  bool get phoneNoteOpen => _phoneNoteOpen;
+
+  set phoneNoteOpen(bool value) {
+    if (value == _phoneNoteOpen) return;
+    _phoneNoteOpen = value;
+    _store.put(_phoneNoteOpenKey, value);
   }
 
   /// Whether the camera was last left in Video, which it opens in next time.
