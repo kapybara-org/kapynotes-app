@@ -2578,7 +2578,7 @@ void main() {
   });
 
   group('pasting', () {
-    testWidgets('Paste Text ignores a rich fragment and its image', (
+    testWidgets('Paste plain text ignores a rich fragment and its image', (
       tester,
     ) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
@@ -2629,7 +2629,7 @@ void main() {
         fragment.plainText,
       );
 
-      await tester.tap(find.text('Paste Text').hitTestable());
+      await tester.tap(find.text('Paste plain text').hitTestable());
       await tester.pumpAndSettle();
 
       expect(editable.widget.controller.value.text, expected);

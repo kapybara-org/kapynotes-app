@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/theme.dart';
 import 'compact_icon_button.dart';
 import 'control_surface.dart';
+import 'editor/editor_context_menu.dart';
 import 'settings_rows.dart';
 
 /// One setting a search can find: what it is called, what else somebody
@@ -207,6 +208,7 @@ class SettingsSearchField extends StatelessWidget {
           height: 28,
           child: TextField(
             key: const ValueKey('settings-search'),
+            contextMenuBuilder: kapyTextFieldMenu,
             controller: controller,
             focusNode: focusNode,
             autofocus: autofocus,

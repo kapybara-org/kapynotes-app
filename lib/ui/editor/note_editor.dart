@@ -464,7 +464,7 @@ class NoteEditor extends StatefulWidget {
 }
 
 class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
-  static const _pasteAsPlainTextLabel = 'Paste Text';
+  static const _pasteAsPlainTextLabel = 'Paste plain text';
 
   /// The first retry waits well past the 100 ms or so an IME that took the
   /// request needs to start moving the window; see
@@ -5351,8 +5351,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// The menu for selected text, on a phone's toolbar or behind a
   /// right-click.
   ///
-  /// Copy leads, followed by Cut and the paste actions, because copying is
-  /// what a selection is usually for. The rest follows in the order a phone's
+  /// Cut, Copy and the paste actions lead, in the order the desktop menu and
+  /// iOS itself use. The rest follows in the order a phone's
   /// toolbar tucks it away: corrections, the platform's other actions, the
   /// link, and the note's own formatting, which the bubble also carries where
   /// there is a pointer.
@@ -5377,8 +5377,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           },
         );
     return [
-      ...nativeItems.where(isCopy),
       ...nativeItems.where(isCut),
+      ...nativeItems.where(isCopy),
       ...nativeItems.where(_isPasteAction),
       ..._spellingContextMenuItems(selection),
       ...nativeItems.where((item) => !isPrimaryEdit(item)),
