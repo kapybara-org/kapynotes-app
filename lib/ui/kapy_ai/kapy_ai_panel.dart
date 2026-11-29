@@ -744,46 +744,48 @@ class _NoteChip extends StatelessWidget {
         color: palette.kapyHighlight,
         borderRadius: BorderRadius.circular(AppRadii.control),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          KapyIcon(
-            KapyIcons.noteOutlined,
-            size: 13,
-            color: palette.textSecondary,
-          ),
-          const SizedBox(width: 5),
-          Flexible(
-            child: Text(
-              'This note · $title',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: kapyText(
-                12,
-                16,
-                palette.textSubheading,
-                weight: FontWeight.w400,
-              ),
+      child: InkLayer(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            KapyIcon(
+              KapyIcons.noteOutlined,
+              size: 13,
+              color: palette.textSecondary,
             ),
-          ),
-          const SizedBox(width: 3),
-          Tooltip(
-            message: 'Search all notes',
-            child: InkWell(
-              key: const ValueKey('kapy-ai-chip-remove'),
-              borderRadius: BorderRadius.circular(AppRadii.small),
-              onTap: onRemove,
-              child: Padding(
-                padding: const EdgeInsets.all(2),
-                child: KapyIcon(
-                  KapyIcons.closeRounded,
-                  size: 12,
-                  color: palette.textTertiary,
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                'This note · $title',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: kapyText(
+                  12,
+                  16,
+                  palette.textSubheading,
+                  weight: FontWeight.w400,
                 ),
               ),
             ),
-          ),
-        ],
+            const SizedBox(width: 3),
+            Tooltip(
+              message: 'Search all notes',
+              child: InkWell(
+                key: const ValueKey('kapy-ai-chip-remove'),
+                borderRadius: BorderRadius.circular(AppRadii.small),
+                onTap: onRemove,
+                child: Padding(
+                  padding: const EdgeInsets.all(2),
+                  child: KapyIcon(
+                    KapyIcons.closeRounded,
+                    size: 12,
+                    color: palette.textTertiary,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

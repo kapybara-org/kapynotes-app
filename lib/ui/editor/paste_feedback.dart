@@ -243,15 +243,24 @@ TextStyle _type(double size, FontWeight weight, Color color) => TextStyle(
   color: color,
 );
 
-class _Chip extends StatelessWidget {
+class _Chip extends StatefulWidget {
   const _Chip({required this.open, required this.onTap});
 
   final bool open;
   final VoidCallback onTap;
 
   @override
+  State<_Chip> createState() => _ChipState();
+}
+
+class _ChipState extends State<_Chip> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final open = widget.open;
+    final onTap = widget.onTap;
     return Semantics(
       button: true,
       expanded: open,
@@ -261,6 +270,8 @@ class _Chip extends StatelessWidget {
       onTap: onTap,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
         child: GestureDetector(
           key: const ValueKey('paste-chip'),
           onTap: onTap,
@@ -269,7 +280,9 @@ class _Chip extends StatelessWidget {
             height: 24,
             padding: const EdgeInsets.only(left: 8, right: 7),
             decoration: BoxDecoration(
-              color: palette.controlBackground,
+              color: _hovered
+                  ? palette.highlightOn(palette.controlBackground)
+                  : palette.controlBackground,
               border: Border.all(color: palette.selectedBorder),
               borderRadius: BorderRadius.circular(AppRadii.control),
             ),

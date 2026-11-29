@@ -256,24 +256,33 @@ class _SpaceLinkPanelState extends State<SpaceLinkPanel> {
     final access = LinkAccess.of(link);
     final enabled = widget.enabled;
 
-    final picker = PopupMenuButton<LinkAccess>(
-      key: _menu,
-      enabled: enabled,
-      tooltip: 'Who the link lets in',
-      position: PopupMenuPosition.under,
-      onSelected: _choose,
-      itemBuilder: (context) => [
-        for (final option in LinkAccess.values)
-          PopupMenuItem<LinkAccess>(
-            key: ValueKey('link-access-${option.name}'),
-            value: option,
-            child: _AccessRow(access: option, chosen: option == access),
-          ),
-      ],
-      child: _AccessField(
-        key: const ValueKey('link-access'),
-        access: access,
+    final picker = Material(
+      color: context.palette.surfaceBackground,
+      textStyle: DefaultTextStyle.of(context).style,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: context.palette.controlBorder),
+        borderRadius: BorderRadius.circular(AppRadii.control),
+      ),
+      child: PopupMenuButton<LinkAccess>(
+        key: _menu,
         enabled: enabled,
+        tooltip: 'Who the link lets in',
+        position: PopupMenuPosition.under,
+        onSelected: _choose,
+        itemBuilder: (context) => [
+          for (final option in LinkAccess.values)
+            PopupMenuItem<LinkAccess>(
+              key: ValueKey('link-access-${option.name}'),
+              value: option,
+              child: _AccessRow(access: option, chosen: option == access),
+            ),
+        ],
+        child: _AccessField(
+          key: const ValueKey('link-access'),
+          access: access,
+          enabled: enabled,
+        ),
       ),
     );
     final copy = FilledButton.icon(
@@ -356,11 +365,6 @@ class _AccessField extends StatelessWidget {
     return Container(
       height: AppControlMetrics.buttonHeight,
       padding: const EdgeInsets.symmetric(horizontal: 11),
-      decoration: BoxDecoration(
-        color: palette.surfaceBackground,
-        borderRadius: BorderRadius.circular(AppRadii.control),
-        border: Border.all(color: palette.controlBorder),
-      ),
       child: Row(
         children: [
           KapyIcon(

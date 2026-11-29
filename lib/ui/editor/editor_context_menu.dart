@@ -82,7 +82,7 @@ class _EditorContextMenuButton extends StatelessWidget {
                 ContextMenuController.removeAny();
                 item.onPressed!();
               },
-        hoverColor: palette.hover,
+        hoverColor: palette.menuHighlight,
         splashColor: Colors.transparent,
         highlightColor: Colors.transparent,
         child: Container(

@@ -93,7 +93,7 @@ class CompactIconButton extends StatelessWidget {
                   return selectedBackground ?? palette.selectedBackground;
                 }
                 if (states.contains(WidgetState.hovered)) {
-                  return palette.hover;
+                  return palette.hoverWash;
                 }
                 return Colors.transparent;
               }),

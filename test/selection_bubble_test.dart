@@ -14,6 +14,7 @@ import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/editor/selection_bubble.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'support/hover.dart';
 import 'support/note_driver.dart';
 import 'test_fonts.dart';
 
@@ -382,6 +383,37 @@ void main() {
       expect(_pressed, ['Quote']);
       expect(menu, findsNothing);
     });
+
+    for (final brightness in Brightness.values) {
+      testWidgets('a block, a button and the chosen block each stand off the '
+          'bubble in ${brightness.name}', (tester) async {
+        window(tester);
+        await tester.pumpWidget(_app(brightness: brightness));
+        await _show(tester, markdown: false);
+        await tester.tap(find.byKey(const ValueKey('selection-block')));
+        await tester.pumpAndSettle();
+        final surface = _context.palette.controlBackground;
+        final current = find.byKey(const ValueKey('selection-block-Text'));
+        final chosen = tester.getRect(current);
+        expect(
+          await pixelAt(tester, Offset(chosen.left + 3, chosen.center.dy)),
+          apartFrom(surface),
+        );
+        final (rest, hovered) = await hoverOver(
+          tester,
+          find.byKey(const ValueKey('selection-block-Quote')),
+        );
+        expect(rest, surface);
+        expect(hovered, apartFrom(rest));
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        final (buttonRest, buttonHovered) = await hoverOver(
+          tester,
+          find.byTooltip('Italic'),
+        );
+        expect(buttonHovered, apartFrom(buttonRest));
+      });
+    }
 
     testWidgets('link becomes an address field: enter links, esc goes back', (
       tester,

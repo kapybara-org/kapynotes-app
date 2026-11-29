@@ -808,57 +808,60 @@ class SettingsSegmented<T> extends StatelessWidget {
             ? Border.all(color: palette.controlBorder)
             : null,
       ),
-      child: fitted
-          ? Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final option in options) ...[
-                  if (option != options.first) const SizedBox(width: 2),
-                  Flexible(child: segment(option)),
-                ],
-              ],
-            )
-          : LayoutBuilder(
-              builder: (context, constraints) {
-                // Options share the track equally, unless a phone's share is
-                // too narrow for a label: then each is as wide as its label.
-                final scaler = MediaQuery.textScalerOf(context);
-                final base = DefaultTextStyle.of(context).style;
-                int measure(T option) {
-                  final painter = TextPainter(
-                    text: TextSpan(
-                      text: labelFor(option),
-                      style: base.merge(labelStyle(option)),
-                    ),
-                    textDirection: TextDirection.ltr,
-                    textScaler: scaler,
-                    maxLines: 1,
-                  )..layout();
-                  final width = painter.width.ceil() + 16;
-                  painter.dispose();
-                  return width;
-                }
-
-                final widths = [
-                  for (final option in options) pointer ? 1 : measure(option),
-                ];
-                final share =
-                    (constraints.maxWidth - 2 * (options.length - 1)) /
-                    options.length;
-                final even = pointer || widths.every((width) => width <= share);
-                return Row(
-                  children: [
-                    for (final (index, option) in options.indexed) ...[
-                      if (index > 0) const SizedBox(width: 2),
-                      Expanded(
-                        flex: even ? 1 : widths[index],
-                        child: segment(option),
-                      ),
-                    ],
+      child: InkLayer(
+        child: fitted
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final option in options) ...[
+                    if (option != options.first) const SizedBox(width: 2),
+                    Flexible(child: segment(option)),
                   ],
-                );
-              },
-            ),
+                ],
+              )
+            : LayoutBuilder(
+                builder: (context, constraints) {
+                  // Options share the track equally, unless a phone's share is
+                  // too narrow for a label: then each is as wide as its label.
+                  final scaler = MediaQuery.textScalerOf(context);
+                  final base = DefaultTextStyle.of(context).style;
+                  int measure(T option) {
+                    final painter = TextPainter(
+                      text: TextSpan(
+                        text: labelFor(option),
+                        style: base.merge(labelStyle(option)),
+                      ),
+                      textDirection: TextDirection.ltr,
+                      textScaler: scaler,
+                      maxLines: 1,
+                    )..layout();
+                    final width = painter.width.ceil() + 16;
+                    painter.dispose();
+                    return width;
+                  }
+
+                  final widths = [
+                    for (final option in options) pointer ? 1 : measure(option),
+                  ];
+                  final share =
+                      (constraints.maxWidth - 2 * (options.length - 1)) /
+                      options.length;
+                  final even =
+                      pointer || widths.every((width) => width <= share);
+                  return Row(
+                    children: [
+                      for (final (index, option) in options.indexed) ...[
+                        if (index > 0) const SizedBox(width: 2),
+                        Expanded(
+                          flex: even ? 1 : widths[index],
+                          child: segment(option),
+                        ),
+                      ],
+                    ],
+                  );
+                },
+              ),
+      ),
     );
   }
 }
@@ -915,46 +918,48 @@ class SettingsStepper extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadii.control),
         border: Border.all(color: palette.controlBorder),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          step(
-            KapyIcons.removeRounded,
-            'Smaller',
-            const ValueKey('stepper-down'),
-            onDecrease,
-          ),
-          Container(
-            constraints: const BoxConstraints(minWidth: 44),
-            height: height - 2,
-            alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: BoxDecoration(
-              border: Border.symmetric(
-                vertical: BorderSide(color: palette.controlBorder),
+      child: InkLayer(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            step(
+              KapyIcons.removeRounded,
+              'Smaller',
+              const ValueKey('stepper-down'),
+              onDecrease,
+            ),
+            Container(
+              constraints: const BoxConstraints(minWidth: 44),
+              height: height - 2,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                border: Border.symmetric(
+                  vertical: BorderSide(color: palette.controlBorder),
+                ),
+              ),
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontFamily: AppFonts.ui,
+                  fontFamilyFallback: AppFonts.uiFallback,
+                  fontSize: 12,
+                  fontWeight: AppWeight.font(AppWeight.regular),
+                  fontVariations: AppWeight.wght(AppWeight.regular),
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  color: palette.textPrimary,
+                ),
               ),
             ),
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontFamily: AppFonts.ui,
-                fontFamilyFallback: AppFonts.uiFallback,
-                fontSize: 12,
-                fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(AppWeight.regular),
-                fontFeatures: const [FontFeature.tabularFigures()],
-                color: palette.textPrimary,
-              ),
+            step(
+              KapyIcons.addRounded,
+              'Larger',
+              const ValueKey('stepper-up'),
+              onIncrease,
             ),
-          ),
-          step(
-            KapyIcons.addRounded,
-            'Larger',
-            const ValueKey('stepper-up'),
-            onIncrease,
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

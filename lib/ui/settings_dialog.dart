@@ -3328,11 +3328,13 @@ class _SettingsDialogState extends State<SettingsDialog>
         ),
         // Line heights here are the design's, which centre a line's
         // leading the way CSS does.
-        child: DefaultTextHeightBehavior(
-          textHeightBehavior: const TextHeightBehavior(
-            leadingDistribution: TextLeadingDistribution.even,
+        child: InkLayer(
+          child: DefaultTextHeightBehavior(
+            textHeightBehavior: const TextHeightBehavior(
+              leadingDistribution: TextLeadingDistribution.even,
+            ),
+            child: paned ? _buildPaned(context) : _buildStacked(context),
           ),
-          child: paned ? _buildPaned(context) : _buildStacked(context),
         ),
       ),
     );
@@ -4314,7 +4316,6 @@ class _Keycap extends StatelessWidget {
       constraints: const BoxConstraints(minWidth: 28),
       padding: EdgeInsets.symmetric(horizontal: recording ? 9 : 8),
       decoration: BoxDecoration(
-        color: recording ? null : palette.surfaceBackground,
         borderRadius: BorderRadius.circular(AppRadii.control),
         border: Border.all(
           color: recording
@@ -5054,7 +5055,7 @@ class _RailItem extends StatelessWidget {
           child: InkWell(
             onTap: onTap,
             borderRadius: corners,
-            hoverColor: palette.hover,
+            hoverColor: palette.hoverWash,
             child: Container(
               height: 30,
               padding: const EdgeInsets.symmetric(horizontal: 9),

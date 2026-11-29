@@ -292,7 +292,10 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
           text.substring(caret.clamp(0, text.length)).contains('\n')) {
         return KeyEventResult.ignored;
       }
-      setState(() => _cursor = 0);
+      setState(() {
+        _hovered = null;
+        _cursor = 0;
+      });
       _list.requestFocus();
       return KeyEventResult.handled;
     }
@@ -307,13 +310,19 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
     if (cursor == null) return KeyEventResult.ignored;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.arrowDown) {
-      setState(() => _cursor = (cursor + 1).clamp(0, _rowCount - 1));
+      setState(() {
+        _hovered = null;
+        _cursor = (cursor + 1).clamp(0, _rowCount - 1);
+      });
     } else if (key == LogicalKeyboardKey.arrowUp) {
       if (cursor == 0) {
         setState(() => _cursor = null);
         _field.requestFocus();
       } else {
-        setState(() => _cursor = cursor - 1);
+        setState(() {
+          _hovered = null;
+          _cursor = cursor - 1;
+        });
       }
     } else if (key == LogicalKeyboardKey.space && _tab == _Tab.tasks) {
       final item = _taskRows()[cursor];
@@ -563,37 +572,47 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                             : palette.textPrimary.withAlpha(0x1A),
                       ),
                     ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-                          child: _Tabs(tab: _tab, onTab: _show),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-                          child: _captureField(context),
-                        ),
-                        _hintRow(context),
-                        Divider(height: 1, thickness: 1, color: palette.hover),
-                        Flexible(
-                          child: SingleChildScrollView(
-                            padding: const EdgeInsets.fromLTRB(6, 10, 6, 8),
-                            child: Focus(
-                              focusNode: _list,
-                              onKeyEvent: _onListKey,
-                              child: BackForwardSlide(
-                                child: _tab == _Tab.tasks
-                                    ? _tasksList(context)
-                                    : _notesList(context),
+                    child: InkLayer(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                            child: _Tabs(tab: _tab, onTab: _show),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                            child: _captureField(context),
+                          ),
+                          _hintRow(context),
+                          Divider(
+                            height: 1,
+                            thickness: 1,
+                            color: palette.hover,
+                          ),
+                          Flexible(
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.fromLTRB(6, 10, 6, 8),
+                              child: Focus(
+                                focusNode: _list,
+                                onKeyEvent: _onListKey,
+                                child: BackForwardSlide(
+                                  child: _tab == _Tab.tasks
+                                      ? _tasksList(context)
+                                      : _notesList(context),
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        Divider(height: 1, thickness: 1, color: palette.hover),
-                        _footer(context),
-                      ],
+                          Divider(
+                            height: 1,
+                            thickness: 1,
+                            color: palette.hover,
+                          ),
+                          _footer(context),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -999,7 +1018,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                 ? 'No note'
                 : item.note.title,
             editable: widget.canEdit(item.note),
-            highlighted: _cursor == index || _hovered == index,
+            highlighted: (_hovered ?? _cursor) == index,
             onHover: (hovering) =>
                 setState(() => _hovered = hovering ? index : null),
             onCheck: (done) => _check(item, done: done),
@@ -1065,7 +1084,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
       children.add(
         _Row(
           key: ValueKey('menu-bar-note-${note.id}'),
-          highlighted: _cursor == index || _hovered == index,
+          highlighted: (_hovered ?? _cursor) == index,
           onHover: (hovering) =>
               setState(() => _hovered = hovering ? index : null),
           onTap: () =>
@@ -1220,11 +1239,18 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
   }
 }
 
-class _Tabs extends StatelessWidget {
+class _Tabs extends StatefulWidget {
   const _Tabs({required this.tab, required this.onTab});
 
   final _Tab tab;
   final ValueChanged<_Tab> onTab;
+
+  @override
+  State<_Tabs> createState() => _TabsState();
+}
+
+class _TabsState extends State<_Tabs> {
+  _Tab? _hovered;
 
   @override
   Widget build(BuildContext context) {
@@ -1232,64 +1258,68 @@ class _Tabs extends StatelessWidget {
     final light = Theme.of(context).brightness == Brightness.light;
     final meta = AppPlatform.isMacOS;
     Widget segment(_Tab value, String label, String keys) {
-      final selected = value == tab;
+      final selected = value == widget.tab;
       return Expanded(
         child: Semantics(
           button: true,
           selected: selected,
           label: label,
-          child: GestureDetector(
-            key: ValueKey('menu-bar-tab-${value.name}'),
-            behavior: HitTestBehavior.opaque,
-            onTap: () => onTab(value),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 120),
-              height: 28,
-              decoration: BoxDecoration(
-                color: selected ? palette.segmentSelected : null,
-                borderRadius: BorderRadius.circular(6),
-                boxShadow: [
-                  if (selected && light)
-                    BoxShadow(
-                      color: palette.shadow,
-                      blurRadius: 2,
-                      offset: const Offset(0, 1),
-                    ),
-                ],
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 16 / 13,
-                      fontWeight: AppWeight.font(
-                        selected ? AppWeight.regular : AppWeight.regular,
+          child: MouseRegion(
+            onEnter: (_) => setState(() => _hovered = value),
+            onExit: (_) => setState(() => _hovered = null),
+            child: GestureDetector(
+              key: ValueKey('menu-bar-tab-${value.name}'),
+              behavior: HitTestBehavior.opaque,
+              onTap: () => widget.onTab(value),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
+                height: 28,
+                decoration: BoxDecoration(
+                  color: selected ? palette.segmentSelected : null,
+                  borderRadius: BorderRadius.circular(6),
+                  boxShadow: [
+                    if (selected && light)
+                      BoxShadow(
+                        color: palette.shadow,
+                        blurRadius: 2,
+                        offset: const Offset(0, 1),
                       ),
-                      fontVariations: AppWeight.wght(
-                        selected ? AppWeight.regular : AppWeight.regular,
-                      ),
-                      color: selected
-                          ? palette.textPrimary
-                          : palette.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(width: 7),
-                  ExcludeSemantics(
-                    child: Text(
-                      meta ? '⌘$keys' : 'Ctrl+$keys',
+                  ],
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      label,
                       style: TextStyle(
-                        fontFamily: AppFonts.ui,
-                        fontFamilyFallback: AppFonts.uiFallback,
-                        fontSize: 11,
-                        height: 14 / 11,
-                        color: palette.textTertiary,
+                        fontSize: 13,
+                        height: 16 / 13,
+                        fontWeight: AppWeight.font(
+                          selected ? AppWeight.regular : AppWeight.regular,
+                        ),
+                        fontVariations: AppWeight.wght(
+                          selected ? AppWeight.regular : AppWeight.regular,
+                        ),
+                        color: selected || value == _hovered
+                            ? palette.textPrimary
+                            : palette.textSecondary,
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 7),
+                    ExcludeSemantics(
+                      child: Text(
+                        meta ? '⌘$keys' : 'Ctrl+$keys',
+                        style: TextStyle(
+                          fontFamily: AppFonts.ui,
+                          fontFamilyFallback: AppFonts.uiFallback,
+                          fontSize: 11,
+                          height: 14 / 11,
+                          color: palette.textTertiary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1512,6 +1542,9 @@ class _NotePicker extends StatefulWidget {
 class _NotePickerState extends State<_NotePicker> {
   final TextEditingController _find = TextEditingController();
 
+  /// The option under the pointer, by its id, or '' for No note.
+  String? _hovered;
+
   @override
   void dispose() {
     _find.dispose();
@@ -1529,7 +1562,9 @@ class _NotePickerState extends State<_NotePicker> {
     Widget option(String? id, String label) => _Row(
       key: ValueKey('menu-bar-pick-${id ?? 'none'}'),
       height: 28,
-      highlighted: id == widget.chosen,
+      highlighted: id == widget.chosen || (id ?? '') == _hovered,
+      onHover: (hovering) =>
+          setState(() => _hovered = hovering ? id ?? '' : null),
       onTap: () => widget.onPick(id),
       child: Align(
         alignment: Alignment.centerLeft,

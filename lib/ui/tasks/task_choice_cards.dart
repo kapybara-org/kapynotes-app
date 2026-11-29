@@ -756,7 +756,7 @@ class _StopButtonState extends State<_StopButton> {
 }
 
 /// A plain filled button as the Tasks boards draw them.
-class TaskButton extends StatelessWidget {
+class TaskButton extends StatefulWidget {
   const TaskButton({
     super.key,
     required this.semantics,
@@ -785,36 +785,54 @@ class TaskButton extends StatelessWidget {
   final double padding;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: semantics,
-    excludeSemantics: true,
-    onTap: onPressed,
-    child: MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onPressed,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: height),
-          child: Center(
-            widthFactor: 1,
-            heightFactor: 1,
-            child: Container(
-              constraints: BoxConstraints(minHeight: innerHeight),
-              padding: EdgeInsets.symmetric(horizontal: padding, vertical: 2),
-              decoration: BoxDecoration(
-                color: fill,
-                borderRadius: BorderRadius.circular(radius),
+  State<TaskButton> createState() => _TaskButtonState();
+}
+
+class _TaskButtonState extends State<TaskButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = widget.fill ?? Colors.transparent;
+    return Semantics(
+      button: true,
+      label: widget.semantics,
+      excludeSemantics: true,
+      onTap: widget.onPressed,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onPressed,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: widget.height),
+            child: Center(
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Container(
+                constraints: BoxConstraints(minHeight: widget.innerHeight),
+                padding: EdgeInsets.symmetric(
+                  horizontal: widget.padding,
+                  vertical: 2,
+                ),
+                decoration: BoxDecoration(
+                  color: _hovered ? context.palette.highlightOn(fill) : fill,
+                  borderRadius: BorderRadius.circular(widget.radius),
+                ),
+                foregroundDecoration: widget.outline,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: widget.children,
+                ),
               ),
-              foregroundDecoration: outline,
-              child: Row(mainAxisSize: MainAxisSize.min, children: children),
             ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Do now: the task, its note and the first line of its details with its

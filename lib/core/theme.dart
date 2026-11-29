@@ -220,11 +220,22 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// from them in every theme and the writing on it still reads.
   Color get foundCurrent => accent.withValues(alpha: 0.55);
 
+  /// What the pointer lays over whatever it is on: the ink at a fraction,
+  /// so a row lifts off the page, a raised bar and a dark menu alike. [hover]
+  /// is the raised fill itself, which shows nothing on a surface that already
+  /// is the raised fill.
+  Color get hoverWash => textPrimary.withValues(
+    alpha: brightness == Brightness.dark ? 0.07 : 0.078,
+  );
+
+  /// What lifts a row, chip or cell off [surface]: [hoverWash] laid over it.
+  Color highlightOn(Color surface) => Color.alphaBlend(hoverWash, surface);
+
   /// What lifts a row, chip or cell off [menuBackground]: its hover, its
   /// chosen choice. In dark the raised fill is the menu itself, so this is a
   /// step above it; in light the raised fill already stands out on white.
   Color get menuHighlight => brightness == Brightness.dark
-      ? Color.alphaBlend(textPrimary.withValues(alpha: 0.07), controlBackground)
+      ? highlightOn(controlBackground)
       : controlBackground;
 
   /// How much of the desktop the window's chrome lets through: a multiplier on
@@ -1471,6 +1482,19 @@ class KapyTheme {
     return fill;
   });
 
+  /// An icon button's fill: [hover] under the pointer, a touch of the accent
+  /// while pressed, and nothing at rest.
+  static WidgetStateProperty<Color> _iconButtonFill(
+    Color accent,
+    Color hover,
+  ) => WidgetStateProperty.resolveWith((states) {
+    if (states.contains(WidgetState.pressed)) {
+      return accent.withValues(alpha: 0.11);
+    }
+    if (states.contains(WidgetState.hovered)) return hover;
+    return Colors.transparent;
+  });
+
   static ThemeData light({
     AppTheme theme = AppTheme.riverbank,
     bool increaseContrast = false,
@@ -1954,7 +1978,7 @@ class KapyTheme {
       cardColor: palette.surfaceBackground,
       dividerColor: palette.separator,
       focusColor: Colors.transparent,
-      hoverColor: palette.hover,
+      hoverColor: palette.hoverWash,
       highlightColor: Colors.transparent,
       splashColor: accent.withValues(alpha: 0.08),
       shadowColor: Colors.transparent,
@@ -2036,15 +2060,7 @@ class KapyTheme {
           visualDensity: VisualDensity.standard,
           tapTargetSize: AppControlMetrics.iconButtonTapTargetSize,
           foregroundColor: WidgetStatePropertyAll(palette.textSecondary),
-          backgroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.pressed)) {
-              return accent.withValues(alpha: 0.11);
-            }
-            if (states.contains(WidgetState.hovered)) {
-              return palette.hover;
-            }
-            return Colors.transparent;
-          }),
+          backgroundColor: _iconButtonFill(accent, palette.hoverWash),
           overlayColor: const WidgetStatePropertyAll(Colors.transparent),
           shape: WidgetStatePropertyAll(
             RoundedRectangleBorder(
@@ -2309,6 +2325,23 @@ class KapyTheme {
       ),
     );
   }
+}
+
+/// Somewhere for ink to land above an opaque fill. An InkWell paints its
+/// hover on the nearest Material, so one under a painted Container or
+/// ColoredBox shows nothing; this sits between them. It keeps the text style
+/// it is given, where a bare Material would reset it.
+class InkLayer extends StatelessWidget {
+  const InkLayer({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    type: MaterialType.transparency,
+    textStyle: DefaultTextStyle.of(context).style,
+    child: child,
+  );
 }
 
 /// Convenience accessor: `context.palette`.

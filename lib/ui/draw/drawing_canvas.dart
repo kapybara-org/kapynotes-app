@@ -1225,7 +1225,7 @@ class _DockSurface extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadii.surface),
         boxShadow: palette.menuShadow,
       ),
-      child: child,
+      child: InkLayer(child: child),
     );
   }
 }
