@@ -1071,6 +1071,47 @@ void main() {
       expect(priya.notes.byId(id)!.isTrashed, isTrue);
     });
 
+    testWidgets("a guest's picked notes in Recently deleted offer Remove for "
+        'one its owner deleted', (tester) async {
+      await openShared(tester);
+      final id = notes.allNotes
+          .firstWhere((note) => note.title == 'Packing list')
+          .id;
+      await tester.runAsync(() async {
+        priya.notes.trashAll([id]);
+        await priya.sync.syncNow();
+        await account.sync!.syncNow();
+        for (var i = 0; i < 200 && !(notes.byId(id)?.isTrashed ?? false); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+        }
+      });
+      await tester.pumpAndSettle();
+      await openTab(tester, SidebarTab.mine, phone: true);
+      await tester.tap(find.byKey(const ValueKey('phone-filters')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('sidebar-notes-filter')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(ValueKey('notes-filter-${NotesShow.trash.name}')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('trash-start-selecting')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(NoteRow, 'Packing list'));
+      await tester.pumpAndSettle();
+      await tester.longPress(find.widgetWithText(NoteRow, 'Packing list'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove note…'));
+      await tester.pumpAndSettle();
+      expect(find.text('Remove from your notes?'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('confirm-delete')));
+      await tester.pumpAndSettle();
+      Toast.debugTimeUp();
+      await tester.pumpAndSettle();
+      expect(notes.byId(id), isNull);
+      expect(priya.notes.byId(id)!.isTrashed, isTrue);
+    });
+
     testWidgets("a guest's row offers Remove, which only takes the note out "
         'of their notes', (tester) async {
       await openShared(tester);

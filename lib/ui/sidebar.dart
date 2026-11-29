@@ -812,7 +812,7 @@ extension on Sidebar {
         ),
       if (!_specialMode && onArchive != null)
         (PickedAction.archive, those(_mayEdit)),
-      if (!trashMode && onDelete != null)
+      if (onDelete != null && (!trashMode || picked.any(_theirs)))
         (
           PickedAction.delete,
           those((note) => _mayRemove(note) && !_deletesNow(note)),
