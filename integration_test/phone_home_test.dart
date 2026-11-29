@@ -8,7 +8,11 @@
 //
 // The list comes a day at a time (#203): Today, Yesterday, then the older
 // day, each row under its own day with its time, and a tagged row with its
-// dot after the time. Pinned (KAP-302) is a row of cards over the days,
+// dot after the time. Home is the timeline's rail, which gives only this
+// week its own day headings and folds earlier weeks into cards, so which of
+// Yesterday and the older day sit on it depends on the weekday of the run:
+// the list opens every card, and the test reads the days as the rail names
+// them. Pinned (KAP-302) is a row of cards over the days,
 // with View all and its count, which opens every pinned note as rows;
 // Back returns to Notes: the page's arrow and a swipe in from the left edge
 // on both phones, and Android's system back. Folders lists only folders, and
@@ -29,6 +33,7 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/tags.dart';
+import 'package:kapy_notes/ui/recaps/recap_rail.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/tag_colours.dart';
 import 'package:material_ui/material_ui.dart';
@@ -137,11 +142,35 @@ void main() {
       ),
     );
     await tester.pumpAndSettle(const Duration(seconds: 1));
-    final back = find.byKey(const ValueKey('page-home'));
+    final back = find.byKey(const ValueKey('note-back'));
     if (back.evaluate().isNotEmpty) {
       await tester.tap(back);
       await tester.pumpAndSettle();
     }
+    // Earlier weeks are folded into cards on the rail; open them all.
+    final folded = find.byWidgetPredicate(
+      (widget) => widget is RecapPeriodCard && !widget.open,
+    );
+    // At 2× text a card can sit under the bar, so each is brought up first,
+    // and Home goes back to its top once they are open.
+    if (folded.evaluate().isEmpty) return;
+    final position = tester
+        .state<ScrollableState>(
+          find
+              .ancestor(of: folded.first, matching: find.byType(Scrollable))
+              .first,
+        )
+        .position;
+    while (folded.evaluate().isNotEmpty) {
+      final left = folded.evaluate().length;
+      await tester.ensureVisible(folded.first);
+      await tester.pumpAndSettle();
+      await tester.tap(folded.first);
+      await tester.pumpAndSettle();
+      expect(folded.evaluate().length, lessThan(left));
+    }
+    position.jumpTo(position.minScrollExtent);
+    await tester.pumpAndSettle();
   }
 
   Future<void> shot(WidgetTester tester, String name) async {
@@ -153,7 +182,11 @@ void main() {
     }
   }
 
-  final headings = find.byKey(const ValueKey('phone-day-heading'));
+  final headings = find.byWidgetPredicate(
+    (widget) =>
+        widget.key == const ValueKey('phone-day-heading') ||
+        widget is RecapDayTitle,
+  );
   final pinnedCards = find.byKey(const ValueKey('phone-pinned-cards'));
   final viewAll = find.byKey(const ValueKey('sidebar-view-all-pinned'));
   final pinnedPage = find.byKey(const ValueKey('pinned-page'));
@@ -165,24 +198,40 @@ void main() {
     await launch(tester);
 
     final days = [
-      for (var i = 0; i < headings.evaluate().length; i++)
-        tester
-            .widgetList<Text>(
-              find.descendant(
-                of: headings.at(i),
-                matching: find.byType(Text),
-                matchRoot: true,
-              ),
-            )
-            .map((text) => text.data ?? text.textSpan!.toPlainText())
-            .join(' '),
+      for (final heading in tester.widgetList(headings))
+        if (heading is RecapDayTitle)
+          [heading.label, ?heading.date].join(' ')
+        else
+          tester
+              .widgetList<Text>(
+                find.descendant(
+                  of: find.byWidget(heading),
+                  matching: find.byType(Text),
+                  matchRoot: true,
+                ),
+              )
+              .map((text) => text.data ?? text.textSpan!.toPlainText())
+              .join(' '),
     ];
     expect(days, hasLength(4));
     // Pinned's count is View all's badge, not the heading's (KAP-418).
     expect(days[0], 'Pinned');
     expect(days[1], startsWith('Today '));
-    expect(days[2], startsWith('Yesterday '));
-    expect(days[3], contains(' ${older.day} '));
+    // Weeks start on Sunday, as the test locale's do. A day of an earlier
+    // week is under its card, named by its weekday and date alone.
+    final yesterday = DateTime(today.year, today.month, today.day - 1);
+    final weekStart = DateTime(
+      today.year,
+      today.month,
+      today.day - today.weekday % 7,
+    );
+    expect(
+      days[2],
+      yesterday.isBefore(weekStart)
+          ? endsWith(' ${yesterday.day}')
+          : startsWith('Yesterday '),
+    );
+    expect(days[3], endsWith(' ${older.day}'));
     final tops = [
       for (var i = 0; i < days.length; i++)
         tester.getTopLeft(headings.at(i)).dy,

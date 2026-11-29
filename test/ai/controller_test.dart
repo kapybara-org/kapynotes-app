@@ -398,6 +398,44 @@ void main() {
     });
   });
 
+  group('recaps', () {
+    test('Free: Kapy AI Cloud is locked for a recap too', () async {
+      final ai = await build(billing: await billingOn(pro: false));
+      final held = ai.recapHold(KapyModel.cloud)! as KapyCloudLocked;
+      expect(held.upgrade, isTrue);
+      expect(ai.onTrial, isFalse);
+    });
+
+    test('Pro: the drawer’s own privacy line is the consent', () async {
+      final ai = await build(billing: await billingOn(pro: true));
+      await ai.ask('Lisbon?');
+      expect(ai.pending, isA<KapyCloudConsent>());
+      expect(ai.recapHold(KapyModel.cloud), isNull);
+    });
+
+    test('a recap’s calls go through the same Kapy AI Cloud', () async {
+      final ai = await build(billing: await billingOn(pro: true));
+      final answer = await ai
+          .recapEngine(KapyModel.cloud)
+          .answer(
+            KapyModel.cloud,
+            AnswerRequest(question: 'Recap', notes: const [], today: testNow),
+          );
+      expect(answer, 'cloud answer');
+      expect(sent.last.url.path, endsWith('/ai/answer'));
+    });
+
+    test('an account of their own needs no consent of its own', () async {
+      final ai = await build(billing: await billingOn(pro: false));
+      final model = KapyModel(
+        kind: KapyModelKind.openRouter,
+        id: 'google/gemini-3.8-flash',
+        label: 'Gemini',
+      );
+      expect(ai.recapHold(model), isNull);
+    });
+  });
+
   group('pending states', () {
     test('cloud consent is asked once per device', () async {
       final ai = await build(billing: await billingOn(pro: true));
@@ -1711,6 +1749,25 @@ void main() {
           },
         );
 
+        test(
+          'a part that comes back changed is the cloud\'s to translate',
+          () async {
+            engine.translator = (texts) => [
+              for (final (i, text) in texts.indexed)
+                i == 0 ? '- ES $text' : 'ES $text',
+            ];
+            final ai = await build(
+              notes: notes(),
+              billing: await billingOn(pro: true),
+              translator: engine,
+            );
+            await ai.ask('Translate the summary to Spanish', recording: _link);
+            expect(engine.calls, ['translate en es']);
+            expect(ai.pending, isA<KapyCloudConsent>());
+            expect(ai.current!.messages, hasLength(1));
+          },
+        );
+
         test('into the language it was spoken in, it is never asked', () async {
           final ai = await build(
             notes: notes(),
@@ -1775,6 +1832,34 @@ void main() {
                 hasLength(2),
                 reason: 'the question and the one translation',
               );
+            },
+          );
+
+          test(
+            'one asked for while it translates is kept once, as asked',
+            () async {
+              final voice = _voice(minutes: 30);
+              late KapyAiController ai;
+              Future<void>? asking;
+              engine.translator = (texts) {
+                asking ??= ai.ask(
+                  'Translate the transcript to Spanish',
+                  recording: _link,
+                );
+                return [for (final text in texts) 'ES $text'];
+              };
+              ai = await build(
+                notes: notes(voice: voice),
+                translator: engine,
+              );
+              await ai.keepTranscriptTranslation('standup', _link.hash, 'es');
+              await asking;
+
+              final kept = ai.chats.where(
+                (chat) => chat.title == 'Transcript in Spanish',
+              );
+              expect(kept, hasLength(1));
+              expect(kept.single.id, ai.current!.id, reason: 'the one asked');
             },
           );
 
