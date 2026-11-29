@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note.dart';
@@ -33,7 +34,7 @@ void main() {
       MaterialApp(
         theme: KapyTheme.dark(),
         home: Scaffold(
-          body: Padding(
+          body: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
             child: Align(
               alignment: Alignment.topCenter,
@@ -76,10 +77,7 @@ void main() {
                   .decoration!
               as BoxDecoration;
       expect(decoration.color, KapyTheme.darkPalette.cardBackground);
-      expect(
-        decoration.borderRadius,
-        BorderRadius.circular(AppRadii.card),
-      );
+      expect(decoration.borderRadius, BorderRadius.circular(AppRadii.card));
       expect(decoration.border, isNull);
     }
   });
@@ -189,9 +187,38 @@ void main() {
   });
 
   for (final (scale, size) in [
+    (1.5, const Size(393, 852)),
     (2.0, const Size(412, 915)),
     (3.1, const Size(375, 667)),
   ]) {
+    testWidgets('the tiles at $scale× text show their line whole (KAP-468)', (
+      tester,
+    ) async {
+      await pumpTiles(tester, shared: const [], scale: scale, size: size);
+      final empty = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: drawingsTile,
+          matching: find.text('No drawings yet'),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      final shared = tester.getRect(sharedTile);
+      final drawings = tester.getRect(drawingsTile);
+      if (scale > 1.5) {
+        expect(shared.top, greaterThanOrEqualTo(drawings.bottom));
+        expect(drawings.width, size.width - 40);
+      } else {
+        expect(shared.left, greaterThanOrEqualTo(drawings.right));
+      }
+      final painter = TextPainter(
+        text: empty.text,
+        textDirection: TextDirection.ltr,
+        textScaler: empty.textScaler,
+      )..layout(maxWidth: empty.size.width);
+      expect(empty.size.height, painter.height, reason: 'every row is drawn');
+      painter.dispose();
+    });
+
     testWidgets('the tiles grow with $scale× text and cut nothing', (
       tester,
     ) async {
@@ -220,4 +247,30 @@ void main() {
       }
     });
   }
+
+  testWidgets('a long drawing title wraps to three lines at most at large '
+      'text, so the tile stays a tile', (tester) async {
+    final long = 'Sketches for the garden shed roof and the side gate ' * 6;
+    for (final scale in [1.3, 2.0, 3.1]) {
+      await pumpTiles(
+        tester,
+        drawings: [note('d', long)],
+        newest: '$long · Today',
+        shared: const [],
+        scale: scale,
+      );
+      final line = tester.renderObject<RenderParagraph>(
+        find.descendant(
+          of: drawingsTile,
+          matching: find.textContaining('Sketches for the garden'),
+        ),
+      );
+      expect(
+        line.size.height,
+        lessThanOrEqualTo(3 * (16 * scale).ceilToDouble()),
+        reason: '$scale',
+      );
+      expect(line.didExceedMaxLines, isTrue, reason: '$scale');
+    }
+  });
 }

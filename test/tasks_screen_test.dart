@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +12,7 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/task_board.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
+import 'package:kapy_notes/ui/checklist_pie.dart';
 import 'package:kapy_notes/ui/keycap.dart';
 import 'package:kapy_notes/ui/note_day_scope.dart';
 import 'package:kapy_notes/ui/tasks/task_choice.dart';
@@ -1428,6 +1430,54 @@ void main() {
     });
   });
 
+  group('over an empty list', () {
+    const bandCount = ValueKey('tasks-done-today');
+    const phoneCount = ValueKey('tasks-done-count');
+
+    testWidgets('the band has no count or pie, and the first task brings '
+        'them back', (tester) async {
+      await setUpTasks(tester, 'Errands\n☑ Done');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: TasksBandActions(
+              controller: tasks,
+              filter: const TaskFilter.all(),
+              onChooseAgain: () {},
+            ),
+          ),
+        ),
+      );
+      expect(find.byKey(bandCount), findsNothing);
+      expect(find.byType(ChecklistPie), findsNothing);
+
+      notes.create(body: 'Chores\n☐ One');
+      await tester.runAsync(tasks.reconcileNow);
+      await tester.pump();
+      expect(find.text('0 of 1 done today'), findsOneWidget);
+      expect(find.byType(ChecklistPie), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+    });
+
+    testWidgets("a phone's Today has no count, and the first task brings it "
+        'back', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await setUpTasks(tester, 'Errands\n☑ Done');
+      await pumpScreen(tester, phone: true);
+      expect(find.text('Today'), findsOneWidget);
+      expect(find.byKey(phoneCount), findsNothing);
+      expect(find.textContaining('of 0 done'), findsNothing);
+
+      notes.create(body: 'Chores\n☐ One');
+      await tester.runAsync(tasks.reconcileNow);
+      await settle(tester);
+      expect(find.text('0 of 1 done'), findsOneWidget);
+    });
+  });
+
   group('on a phone', () {
     setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS);
 
@@ -1539,33 +1589,36 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets('the card with First on your list is radius 12 on the raised fill, '
-        '14 in at the top and 16 at the sides and bottom', (tester) async {
-      await setUpTasks(tester, errands);
-      await pumpScreen(tester, phone: true);
+    testWidgets(
+      'the card with First on your list is radius 12 on the raised fill, '
+      '14 in at the top and 16 at the sides and bottom',
+      (tester) async {
+        await setUpTasks(tester, errands);
+        await pumpScreen(tester, phone: true);
 
-      final pair = find.byKey(const ValueKey('tasks-pair'));
-      expect(
-        find.descendant(of: pair, matching: find.text('First on your list')),
-        findsOneWidget,
-      );
-      final card = tester.widget<Container>(pair);
-      expect(
-        card.padding,
-        const EdgeInsets.fromLTRB(16, 14, 16, 3),
-        reason:
-            'Stop choosing\'s 44 pt target holds the other 13 at the bottom',
-      );
-      expect(
-        tester.getRect(pair).bottom -
-            tester.getRect(find.text('Stop choosing')).bottom,
-        16,
-      );
-      final fill = card.decoration! as BoxDecoration;
-      expect(fill.borderRadius, BorderRadius.circular(12));
-      expect(fill.color, KapyTheme.darkPalette.wellBackground);
-      await settle(tester);
-    });
+        final pair = find.byKey(const ValueKey('tasks-pair'));
+        expect(
+          find.descendant(of: pair, matching: find.text('First on your list')),
+          findsOneWidget,
+        );
+        final card = tester.widget<Container>(pair);
+        expect(
+          card.padding,
+          const EdgeInsets.fromLTRB(16, 14, 16, 3),
+          reason:
+              'Stop choosing\'s 44 pt target holds the other 13 at the bottom',
+        );
+        expect(
+          tester.getRect(pair).bottom -
+              tester.getRect(find.text('Stop choosing')).bottom,
+          16,
+        );
+        final fill = card.decoration! as BoxDecoration;
+        expect(fill.borderRadius, BorderRadius.circular(12));
+        expect(fill.color, KapyTheme.darkPalette.wellBackground);
+        await settle(tester);
+      },
+    );
 
     testWidgets('the note picker sits inside Add a task at its right end: a '
         '32 high, radius 7 control on the lifted fill, in a 44 high, radius 7, '
@@ -1600,6 +1653,105 @@ void main() {
       expect(outer.right - inner.right, lessThanOrEqualTo(8));
       await settle(tester);
     });
+
+    for (final scale in [2.0, 3.1]) {
+      testWidgets('at $scale× text the note picker keeps its whole name, under '
+          'the field inside the row (KAP-468)', (tester) async {
+        await setUpTasks(tester, errands);
+        await pumpScreen(
+          tester,
+          phone: true,
+          textScale: scale,
+          size: const Size(393, 2600),
+        );
+        addFocus.requestFocus();
+        await tester.pump();
+        await tester.pump();
+
+        final row = tester.getRect(find.byKey(const ValueKey('tasks-add-row')));
+        final field = tester.getRect(
+          find.byKey(const ValueKey('tasks-add-field')),
+        );
+        final picker = find.byKey(const ValueKey('tasks-note-picker'));
+        final label = tester.renderObject<RenderParagraph>(
+          find.descendant(of: picker, matching: find.byType(RichText)).first,
+        );
+        final whole = TextPainter(
+          text: label.text,
+          textDirection: TextDirection.ltr,
+          textScaler: label.textScaler,
+        )..layout();
+        expect(tester.takeException(), isNull);
+        expect(label.size.width, greaterThanOrEqualTo(whole.width - 0.5));
+        expect(tester.getRect(picker).top, greaterThanOrEqualTo(field.bottom));
+        expect(tester.getRect(picker).right, lessThanOrEqualTo(row.right));
+        expect(tester.getRect(picker).bottom, lessThanOrEqualTo(row.bottom));
+        final fill = find
+            .descendant(of: picker, matching: find.byType(Container))
+            .first;
+        expect(
+          row.bottom - tester.getRect(fill).bottom,
+          greaterThanOrEqualTo(6),
+          reason: 'the chip floats inside the row',
+        );
+        whole.dispose();
+        await settle(tester);
+      });
+    }
+
+    for (final scale in [1.0, 2.0, 3.1]) {
+      testWidgets('at $scale× text the pair heading wraps only between words, '
+          'with its count beside it up to 1.5× and under it above (KAP-478)', (
+        tester,
+      ) async {
+        await setUpTasks(tester, errands);
+        await pumpScreen(
+          tester,
+          phone: true,
+          textScale: scale,
+          size: const Size(393, 2600),
+        );
+
+        final pair = find.byKey(const ValueKey('tasks-pair'));
+        final card = tester.getRect(pair);
+        final title = find.descendant(
+          of: pair,
+          matching: find.text('Which is more important?'),
+        );
+        final heading = tester.renderObject<RenderParagraph>(title);
+        final count = tester.getRect(
+          find
+              .descendant(of: pair, matching: find.textContaining(' seen'))
+              .last,
+        );
+        final headingRect = tester.getRect(title);
+        final longest = TextPainter(
+          text: TextSpan(text: 'important?', style: heading.text.style),
+          textDirection: TextDirection.ltr,
+          textScaler: heading.textScaler,
+        )..layout();
+        expect(tester.takeException(), isNull);
+        expect(
+          heading.size.width,
+          greaterThanOrEqualTo(longest.width),
+          reason: 'the heading has room for its longest word',
+        );
+        expect(count.right, lessThanOrEqualTo(card.right));
+        if (scale <= 1.5) {
+          expect(count.left, greaterThanOrEqualTo(headingRect.right));
+          expect(count.top, lessThan(headingRect.bottom));
+        } else {
+          expect(count.top, greaterThanOrEqualTo(headingRect.bottom - 0.5));
+          expect(
+            count.left,
+            lessThan(headingRect.left + 24),
+            reason: 'the count starts under the heading, after its pie',
+          );
+        }
+        longest.dispose();
+        await settle(tester);
+      });
+    }
 
     testWidgets('at SE width a tap moves nothing on the card: the last pair '
         'keeps Stop choosing and its foot wraps like the one before; then a '

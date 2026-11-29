@@ -191,7 +191,7 @@ class HomePage extends StatefulWidget {
     this.liveTranslation,
     this.transcriber,
     this.imageAcquirer,
-    this.cameraAcquirer,
+    this.phoneCameraAcquirer,
     this.lostImageRetriever,
     required this.hiddenNotesGate,
     this.kapyAi,
@@ -280,7 +280,7 @@ class HomePage extends StatefulWidget {
   /// camera and let the real page remember which note owns an interrupted
   /// Android photo-library result.
   final ImageFileAcquirer? imageAcquirer;
-  final MediaFileAcquirer? cameraAcquirer;
+  final MediaFileAcquirer? phoneCameraAcquirer;
   final LostImageRetriever? lostImageRetriever;
   final HiddenNotesGate hiddenNotesGate;
 
@@ -890,7 +890,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final protectsHiddenSession = _hiddenMode && note.isHidden;
     if (protectsHiddenSession) _hiddenSystemUiDepth++;
     try {
-      final override = widget.cameraAcquirer;
+      final override = widget.phoneCameraAcquirer;
       if (override != null) return await override(context);
       return await showNoteCamera(
         context,
@@ -4456,7 +4456,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   : AppControlMetrics.iconButtonExtent,
               pageBar: true,
             );
-            final sidebar = Sidebar(
+            Sidebar sidebar(double width) => Sidebar(
+              width: width,
+              textScaler: MediaQuery.textScalerOf(context),
               notes: _foldersShown ? _folderNotes : _visibleNotes,
               pinnedNoteIds: widget.notes.pinnedNoteIds,
               lockedNoteIds: _noteLimit?.lockedIds ?? const {},
@@ -4555,8 +4557,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               onPinnedOnlyChanged: (value) =>
                   setState(() => _pinnedOnly = value),
               windowBar: SidebarWindowBar(
-                title: _listTitle,
-                count: _matchingCount(phone: false),
+                title: _showingPinnedOnly ? 'Pinned' : _listTitle,
+                count: _showingPinnedOnly
+                    ? _visibleNotes.length
+                    : _matchingCount(phone: false),
+                onBack: _showingPinnedOnly
+                    ? () => setState(() => _pinnedOnly = false)
+                    : null,
                 noun: createNoun,
                 onCreate: _createInSpace,
                 newNoteShortcut: newNoteShortcut,
@@ -4637,7 +4644,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                               ),
                             ),
                           )
-                        : BackForwardArea(onStep: _stepList, child: sidebar),
+                        : BackForwardArea(
+                            onStep: _stepList,
+                            child: LayoutBuilder(
+                              builder: (_, box) => sidebar(box.maxWidth),
+                            ),
+                          ),
                     // No bottom inset here: on a tablet the note's footer
                     // holds its own controls above the home indicator, and
                     // the empty state does the same with its paper.
@@ -4727,12 +4739,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                             tree: folders.tree,
                                             onOpenFolder: _openFolder,
                                             child: _buildWideWorkspace(
-                                              sidebar,
+                                              sidebar(
+                                                widget.prefs.sidebarWidth,
+                                              ),
                                               cramped: cramped,
                                             ),
                                           ),
                                           _ => _buildWideWorkspace(
-                                            sidebar,
+                                            sidebar(widget.prefs.sidebarWidth),
                                             cramped: cramped,
                                           ),
                                         },

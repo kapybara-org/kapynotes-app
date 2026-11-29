@@ -61,7 +61,7 @@ Future<void> pumpLaunch(
       prefs: prefs,
       shortcuts: shortcuts,
       recording: recording,
-      cameraAcquirer: (_) async {
+      phoneCameraAcquirer: (_) async {
         imageRequests.add('camera');
         return const [];
       },

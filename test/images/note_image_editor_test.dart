@@ -19,6 +19,7 @@ import 'package:kapy_notes/calc/highlight.dart';
 import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/attachment_limits.dart';
 import 'package:kapy_notes/data/note_format.dart';
@@ -1313,6 +1314,50 @@ void main() {
       expect(find.byType(CupertinoActionSheet), findsNothing);
       expect(find.byType(NoteImageView), findsOneWidget);
     });
+  }
+
+  for (final (what, pick) in <(String, Future<void> Function(NoteEditorState))>[
+    ('photo', (editor) => editor.pickAndInsertImages()),
+    ('photo or video', (editor) => editor.pickAndInsertMedia()),
+    ('video', (editor) => editor.pickAndInsertVideos()),
+  ]) {
+    for (final fails in [true, false]) {
+      testWidgets(
+        fails
+            ? 'choosing a $what that the library cannot hand over says so once '
+                  'and adds nothing'
+            : 'closing the library without choosing a $what says nothing',
+        (tester) async {
+          Future<List<XFile>> chosen() async =>
+              fails ? throw StateError('the copy failed') : const <XFile>[];
+          final editorKey = GlobalKey<NoteEditorState>();
+          await tester.pumpWidget(
+            harness(
+              'a note',
+              attachments: const [],
+              editorKey: editorKey,
+              imageAcquirer: (_) => chosen(),
+              mediaAcquirer: (_) => chosen(),
+              videoAcquirer: chosen,
+              imageIngestor: (files, _) async => fail('nothing to ingest'),
+              videoIngestor: (files, _) async => fail('nothing to ingest'),
+            ),
+          );
+          await tester.pump();
+
+          unawaited(pick(editorKey.currentState!));
+          await tester.pumpAndSettle();
+
+          expect(
+            find.text(libraryFailedMessage(what)),
+            fails ? findsOneWidget : findsNothing,
+          );
+          expect(find.byType(NoteImageView), findsNothing);
+          await tester.pump(Toast.longLifetime);
+          await tester.pumpAndSettle();
+        },
+      );
+    }
   }
 
   testWidgets('the image shortcut opens the same picker as the footer', (
