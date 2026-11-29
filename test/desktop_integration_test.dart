@@ -118,7 +118,10 @@ void main() {
 
   /// A 1440 by 900 display with the menu bar across its top.
   _NativeRecorder installDisplay() =>
-      _NativeRecorder('dev.leanflutter.plugins/screen_retriever', sequence: sequence)
+      _NativeRecorder(
+          'dev.leanflutter.plugins/screen_retriever',
+          sequence: sequence,
+        )
         ..answers['getAllDisplays'] = {
           'displays': [
             {
@@ -142,59 +145,64 @@ void main() {
     tray.calls.clear();
   }
 
-  test('the smallest window grows with the zoom, up to what the display '
-      'holds, and a window too small for it grows to it on its display', () async {
-    final screen = installDisplay();
-    window.answers['getBounds'] = {
-      'x': 800.0,
-      'y': 80.0,
-      'width': 600.0,
-      'height': 720.0,
-    };
-    Matcher size(double width, double height) => allOf(
-      containsPair('width', width),
-      containsPair('height', height),
-    );
+  test(
+    'the smallest window grows with the zoom, up to what the display '
+    'holds, and a window too small for it grows to it on its display',
+    () async {
+      final screen = installDisplay();
+      window.answers['getBounds'] = {
+        'x': 900.0,
+        'y': 80.0,
+        'width': 500.0,
+        'height': 720.0,
+      };
+      Matcher size(double width, double height) =>
+          allOf(containsPair('width', width), containsPair('height', height));
 
-    prefs.zoom = 1.5;
-    await settle();
-    await settle();
-    expect(window.lastArguments['setMinimumSize'], size(780, 780));
-    expect(
-      window.lastArguments['setBounds'],
-      allOf(containsPair('x', 660.0), containsPair('y', 80.0), size(780, 780)),
-      reason: 'it grows, and moves left rather than off the display',
-    );
-    expect(screen.calls, ['getAllDisplays']);
+      prefs.zoom = 1.5;
+      await settle();
+      await settle();
+      expect(window.lastArguments['setMinimumSize'], size(600, 780));
+      expect(
+        window.lastArguments['setBounds'],
+        allOf(
+          containsPair('x', 840.0),
+          containsPair('y', 80.0),
+          size(600, 780),
+        ),
+        reason: 'it grows, and moves left rather than off the display',
+      );
+      expect(screen.calls, ['getAllDisplays']);
 
-    prefs.zoom = 2;
-    await settle();
-    await settle();
-    expect(
-      window.lastArguments['setMinimumSize'],
-      size(1040, 876),
-      reason: 'never taller than the display',
-    );
+      prefs.zoom = 2;
+      await settle();
+      await settle();
+      expect(
+        window.lastArguments['setMinimumSize'],
+        size(800, 876),
+        reason: 'never taller than the display',
+      );
 
-    window.calls.clear();
-    window.answers['getBounds'] = {
-      'x': 400.0,
-      'y': 24.0,
-      'width': 1040.0,
-      'height': 876.0,
-    };
-    prefs.resetZoom();
-    await settle();
-    await settle();
-    expect(
-      window.lastArguments['setMinimumSize'],
-      size(
-        LayoutPrefs.minimumWindowSize.width,
-        LayoutPrefs.minimumWindowSize.height,
-      ),
-    );
-    expect(window.calls, isNot(contains('setBounds')));
-  });
+      window.calls.clear();
+      window.answers['getBounds'] = {
+        'x': 400.0,
+        'y': 24.0,
+        'width': 1040.0,
+        'height': 876.0,
+      };
+      prefs.resetZoom();
+      await settle();
+      await settle();
+      expect(
+        window.lastArguments['setMinimumSize'],
+        size(
+          LayoutPrefs.minimumWindowSize.width,
+          LayoutPrefs.minimumWindowSize.height,
+        ),
+      );
+      expect(window.calls, isNot(contains('setBounds')));
+    },
+  );
 
   test('a modal borrows its width at the zoom', () async {
     installDisplay();
@@ -204,7 +212,7 @@ void main() {
     window.answers['getBounds'] = {
       'x': 200.0,
       'y': 80.0,
-      'width': 780.0,
+      'width': 600.0,
       'height': 780.0,
     };
 
@@ -218,7 +226,7 @@ void main() {
 
     expect(
       window.lastArguments['setMinimumSize'],
-      allOf(containsPair('width', 780.0), containsPair('height', 780.0)),
+      allOf(containsPair('width', 600.0), containsPair('height', 780.0)),
       reason: 'the zoomed smallest window, not the one at 100%',
     );
   });
@@ -772,30 +780,30 @@ void main() {
           (call.arguments as Map)['identifier']! as String,
     ];
 
-    test('its shortcut is registered only while the menu bar icon is', () async {
-      await subject.initialize(ShortcutPrefs(_MemoryStore())..load());
-      expect(held('register'), contains('kapynotes.openMenuBarPanel'));
-      expect(
-        subject.isTaken(ShortcutAction.openMenuBarPanel),
-        isFalse,
-      );
+    test(
+      'its shortcut is registered only while the menu bar icon is',
+      () async {
+        await subject.initialize(ShortcutPrefs(_MemoryStore())..load());
+        expect(held('register'), contains('kapynotes.openMenuBarPanel'));
+        expect(subject.isTaken(ShortcutAction.openMenuBarPanel), isFalse);
 
-      prefs.keepRunningInBackground = false;
-      await settle();
-      await settle();
-      expect(held('unregister'), contains('kapynotes.openMenuBarPanel'));
+        prefs.keepRunningInBackground = false;
+        await settle();
+        await settle();
+        expect(held('unregister'), contains('kapynotes.openMenuBarPanel'));
 
-      hotKeys.log.clear();
-      await subject.trySystemShortcut(
-        ShortcutAction.openMenuBarPanel,
-        ShortcutPrefs.defaultFor(ShortcutAction.openMenuBarPanel),
-      );
-      expect(
-        held('register'),
-        isEmpty,
-        reason: 'changed in Settings while the icon is off, it waits for it',
-      );
-    });
+        hotKeys.log.clear();
+        await subject.trySystemShortcut(
+          ShortcutAction.openMenuBarPanel,
+          ShortcutPrefs.defaultFor(ShortcutAction.openMenuBarPanel),
+        );
+        expect(
+          held('register'),
+          isEmpty,
+          reason: 'changed in Settings while the icon is off, it waits for it',
+        );
+      },
+    );
 
     test('the chord saved for Open Kapy Notes is the one registered, which '
         "the panel's footer names", () async {

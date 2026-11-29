@@ -130,6 +130,8 @@ Map<String, Size> _windows(TargetPlatform platform) => {
 /// Every width from the smallest window up to 1200, at the smallest height:
 /// the least room a row has to fit its heading and its trailing control.
 const _sweptWidths = [
+  400.0,
+  460.0,
   520.0,
   580.0,
   640.0,

@@ -2652,6 +2652,84 @@ void main() {
       }
     });
 
+    testWidgets(
+      'the smallest window, 400 by 520, holds the rail, the list, the '
+      'bar, a note and Settings whole on every desktop, at Large text too',
+      (tester) async {
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        expect(LayoutPrefs.minimumWindowSize, const Size(400, 520));
+        const window = Rect.fromLTWH(0, 0, 400, 520);
+        bool inside(Rect rect) => rect == rect.intersect(window);
+        final bar = find.byKey(const ValueKey('page-toolbar'));
+        for (final platform in [
+          TargetPlatform.macOS,
+          TargetPlatform.windows,
+          TargetPlatform.linux,
+        ]) {
+          AppPlatform.debugTargetPlatformOverride = platform;
+          for (final scale in [1.0, 1.2]) {
+            final reason = '${platform.name}, ${scale}x';
+            await pumpApp(
+              tester,
+              size: LayoutPrefs.minimumWindowSize,
+              textScaler: TextScaler.linear(scale),
+            );
+            notes.create(body: 'Groceries\nMilk 2.40\nBread 3.10\nTotal');
+            await tester.pumpAndSettle();
+
+            // The list, then the note over it with the list put away.
+            for (final listShown in [true, false]) {
+              final show = find.byKey(const ValueKey('page-show-list'));
+              final list = find.byType(Sidebar);
+              if (listShown && list.evaluate().isEmpty) {
+                await tester.tap(show);
+                await tester.pumpAndSettle();
+              }
+              final where = '$reason, list ${listShown ? 'shown' : 'away'}';
+              expect(tester.takeException(), isNull, reason: where);
+              for (final key in [
+                'rail-notes',
+                'rail-drawings',
+                'rail-settings',
+              ]) {
+                final control = tester.getRect(find.byKey(ValueKey(key)));
+                expect(inside(control), isTrue, reason: '$key, $where');
+              }
+              if (list.evaluate().isNotEmpty) {
+                expect(inside(tester.getRect(list)), isTrue, reason: where);
+              }
+              if (!listShown) {
+                final more = tester.getRect(
+                  find.byKey(const ValueKey('page-more')),
+                );
+                expect(inside(tester.getRect(bar)), isTrue, reason: where);
+                expect(
+                  more,
+                  more.intersect(tester.getRect(bar)),
+                  reason: where,
+                );
+              }
+              if (listShown) {
+                await tester.tapAt(const Offset(390, 300));
+                await tester.pumpAndSettle();
+              }
+            }
+
+            await tester.tap(find.byKey(const ValueKey('rail-settings')));
+            await tester.pumpAndSettle();
+            expect(find.byType(SettingsDialog), findsOneWidget, reason: reason);
+            expect(tester.takeException(), isNull, reason: reason);
+            final done = tester.getRect(
+              find.byKey(const ValueKey('settings-done')),
+            );
+            expect(inside(done), isTrue, reason: 'Done, $reason');
+            await tester.tap(find.byKey(const ValueKey('settings-done')));
+            await tester.pumpAndSettle();
+          }
+        }
+      },
+    );
+
     testWidgets('its pin line draws the one pin, to pin and to unpin', (
       tester,
     ) async {
@@ -9208,7 +9286,7 @@ void main() {
         ];
 
         // The Windows frame consumes a few pixels of the native minimum
-        // width, so Flutter can receive a client area just below 520 px.
+        // width, so Flutter can receive a client area just below the minimum.
         await pumpApp(
           tester,
           size: Size(LayoutPrefs.minimumWindowSize.width - 12, 630),
