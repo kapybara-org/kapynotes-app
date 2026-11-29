@@ -86,8 +86,10 @@ class SettingsUpdateCard extends StatefulWidget {
 }
 
 class _SettingsUpdateCardState extends State<SettingsUpdateCard> {
-  /// How many lines of the entry the card shows.
-  static const int _lines = 3;
+  /// How many of the entry's highlights the card shows at most, each one
+  /// whole: enough to say what changed while the rail stays a rail. The
+  /// changelog link has the rest.
+  static const int _lines = 2;
 
   late final Listenable _listenable = Listenable.merge([
     widget.updates,

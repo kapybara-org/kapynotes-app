@@ -153,16 +153,17 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('says what the running version brought, three lines of it and '
+  testWidgets('says what the running version brought, two lines of it and '
       'a link to the rest', (tester) async {
     await pumpCard(tester, _checker(_MemoryStore()));
 
     expect(_whatsNew('1.0.0'), findsOneWidget);
     expect(find.text('Tasks keeps one list across every note.'), findsOne);
     expect(
-      find.text('Typing keeps up in notes of thousands of lines.'),
+      find.text('Press # in the command menu to filter by tag.'),
       findsOne,
     );
+    expect(find.textContaining('Typing keeps up'), findsNothing);
     expect(find.textContaining('A fourth line'), findsNothing);
     expect(find.textContaining('later release'), findsNothing);
     expect(find.byKey(const ValueKey('settings-update-changelog')), findsOne);
@@ -668,7 +669,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Tasks keeps one list across every note.'), findsOne);
-    expect(find.textContaining('Typing keeps up'), findsNothing);
+    expect(find.textContaining('Press #'), findsNothing);
     expect(tester.getSize(find.byKey(_card)).height, lessThanOrEqualTo(110));
     final texts = tester.widgetList<Text>(
       find.descendant(of: find.byKey(_card), matching: find.byType(Text)),
@@ -737,6 +738,34 @@ void main() {
         find.textContaining('Version 1.0.0'),
       ]) {
         expect(tester.getTopLeft(finder).dx, icon, reason: '$finder');
+      }
+    });
+
+    testWidgets('a release note starts its lead and its changes on one edge, '
+        'the bullets hanging to their left', (tester) async {
+      await pumpDialog(tester);
+      final lead = find.text('The build these tests are running.');
+      if (lead.evaluate().isEmpty) {
+        final row = find.byKey(const ValueKey('release-1.0.0'));
+        await tester.ensureVisible(row);
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+      }
+      final leadAt = tester.getTopLeft(lead);
+      final change = tester.getTopLeft(find.text('Everything, in long form.'));
+      final version = tester.getTopLeft(
+        find.descendant(
+          of: find.byKey(const ValueKey('release-1.0.0')),
+          matching: find.text('1.0.0'),
+        ),
+      );
+      expect(leadAt.dx, change.dx);
+      expect(leadAt.dx, version.dx);
+      for (final bullet in find.text('•').evaluate()) {
+        expect(
+          tester.getTopLeft(find.byElementPredicate((e) => e == bullet)).dx,
+          lessThan(change.dx),
+        );
       }
     });
 
