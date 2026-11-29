@@ -56,6 +56,11 @@
 # passed, with a warning that its Flutter screenshots are missing. A file with
 # a failing test is never run again. An emulator still offline 4 minutes after
 # adb restarts ends the run there, since no file after it can run.
+#
+# Once the tests are over, the script shuts the emulator down itself and
+# exits with the tests' result. An emulator whose processes are still running
+# PHONE_SHUTDOWN_SECONDS (60) after it was told to shut down is killed, since
+# the step that started it waits for them all to end.
 set -u
 
 device=$1
@@ -116,6 +121,34 @@ note() {
   echo "$(date -u +%H:%M:%S) $*" >> "$progress"
 }
 
+# The emulator's processes, the emulator itself and those it started: those
+# running a program from the Android SDK's emulator folder.
+emulator_pids() {
+  local sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+  [[ -n $sdk ]] && sdk=$(cd "$sdk" 2>/dev/null && pwd -P) || return 0
+  find /proc -mindepth 2 -maxdepth 2 -name exe -lname "$sdk/emulator/*" 2>/dev/null | cut -d/ -f3
+}
+
+# Shuts the emulator down, killing whatever of it still runs after the limit,
+# then ends the run with code $1.
+finish() {
+  local pids= waited=0
+  if $android && [[ -n $(emulator_pids) ]]; then
+    timeout 20 adb -s "$device" emu kill >/dev/null 2>&1
+    while pids=$(emulator_pids); [[ -n $pids ]] && (( waited < ${PHONE_SHUTDOWN_SECONDS:-60} )); do
+      sleep 1
+      waited=$(( waited + 1 ))
+    done
+    if [[ -n $pids ]]; then
+      echo "::warning::the emulator was still running ${PHONE_SHUTDOWN_SECONDS:-60} seconds after the tests, so it was killed"
+      note "the emulator didn't shut down, so it was killed"
+      kill -KILL $pids 2>/dev/null
+    fi
+  fi
+  note "done, exit $1"
+  exit "$1"
+}
+
 # Stops file $1's run, process group $2, with a screenshot of where it got to.
 # The shot is put off to one side, in a group of its own: a device stuck
 # enough to hang the app can hang the shot too.
@@ -154,7 +187,7 @@ reconnect() {
   until [[ $(adb -s "$device" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; do
     if (( waited >= 240 )); then
       echo "::error::the emulator was still offline 4 minutes after adb restarted at $1_test.dart, so the run stops there"
-      exit 1
+      finish 1
     fi
     sleep 5
     waited=$(( waited + 5 ))
@@ -282,7 +315,7 @@ drive() {
 }
 
 navbar() {
-  adb -s "$device" shell cmd overlay enable-exclusive --category \
+  timeout 30 adb -s "$device" shell cmd overlay enable-exclusive --category \
     "com.android.internal.systemui.navbar.$1"
   sleep 3
 }
@@ -305,7 +338,7 @@ for test in phone_remove_noise phone_recording_away; do
 done
 
 if adb -s "$device" get-state >/dev/null 2>&1 && wanted phone_bar_android; then
-  mode=$(adb -s "$device" shell settings get secure navigation_mode | tr -d '\r')
+  mode=$(timeout 30 adb -s "$device" shell settings get secure navigation_mode | tr -d '\r')
   navbar threebutton
   drive phone_bar_android
   case "$mode" in
@@ -313,5 +346,4 @@ if adb -s "$device" get-state >/dev/null 2>&1 && wanted phone_bar_android; then
     2) navbar gestural ;;
   esac
 fi
-note "done, exit $status"
-exit "$status"
+finish "$status"
