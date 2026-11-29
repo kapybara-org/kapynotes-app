@@ -2116,13 +2116,15 @@ class _PhoneTodayTitle extends StatelessWidget {
       padding: EdgeInsets.only(top: sheet ? 0 : 22, bottom: sheet ? 0 : 10),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final oneLine = _fitsOnOneLine(
-            context,
-            constraints.maxWidth,
-            ('Today', titleStyle),
-            ('$dayText  $countText', quiet),
-            8,
-          );
+          final oneLine =
+              total > 0 &&
+              _fitsOnOneLine(
+                context,
+                constraints.maxWidth,
+                ('Today', titleStyle),
+                ('$dayText  $countText', quiet),
+                8,
+              );
           final heading = Row(
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
@@ -2133,7 +2135,7 @@ class _PhoneTodayTitle extends StatelessWidget {
               if (oneLine) count,
             ],
           );
-          if (oneLine) return heading;
+          if (oneLine || total == 0) return heading;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: 2,
@@ -2375,24 +2377,26 @@ class TasksBandActions extends StatelessWidget {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ChecklistPie(
-            done: done,
-            total: total,
-            fill: context.palette.accentFill,
-            check: context.palette.onAccent,
-          ),
-          const SizedBox(width: 6),
-          ExcludeSemantics(
-            child: Text(
-              '$done of $total done today',
-              key: const ValueKey('tasks-done-today'),
-              style: taskText(
-                12,
-                16,
-                ink.quiet,
-              ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+          if (total > 0) ...[
+            ChecklistPie(
+              done: done,
+              total: total,
+              fill: context.palette.accentFill,
+              check: context.palette.onAccent,
             ),
-          ),
+            const SizedBox(width: 6),
+            ExcludeSemantics(
+              child: Text(
+                '$done of $total done today',
+                key: const ValueKey('tasks-done-today'),
+                style: taskText(
+                  12,
+                  16,
+                  ink.quiet,
+                ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+              ),
+            ),
+          ],
           if (chosen) ...[
             const SizedBox(width: 14),
             TaskButton(

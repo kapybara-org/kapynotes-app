@@ -418,14 +418,14 @@ class _AlignRow extends StatelessWidget {
                 key: ValueKey('table-menu-${command.name}'),
                 onTap: () => onPick(command),
                 borderRadius: BorderRadius.circular(AppRadii.control),
-                hoverColor: palette.hover,
+                hoverColor: palette.menuHighlight,
                 child: Container(
                   width: side,
                   height: side,
                   alignment: Alignment.center,
                   decoration: command.align == current
                       ? BoxDecoration(
-                          color: palette.selectedBackground,
+                          color: palette.menuHighlight,
                           borderRadius: BorderRadius.circular(AppRadii.control),
                         )
                       : null,

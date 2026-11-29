@@ -226,6 +226,38 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('the highlighted row, in the list and in the icon row, lifts '
+      'off the menu surface in both brightnesses', (tester) async {
+    window(tester);
+    final semantics = tester.ensureSemantics();
+    for (final side in Brightness.values) {
+      for (final type in [SlashCommandType.heading2, SlashCommandType.file]) {
+        await tester.pumpWidget(_app(brightness: side));
+        await _open(tester, last: type);
+        final palette = tester.element(_command(type)).palette;
+        final fill = tester
+            .widget<Material>(
+              find
+                  .descendant(
+                    of: _command(type),
+                    matching: find.byType(Material),
+                  )
+                  .first,
+            )
+            .color;
+        expect(
+          fill,
+          palette.menuHighlight,
+          reason: '${side.name} ${type.name}',
+        );
+        expect(fill, isNot(palette.menuBackground));
+        _menu.hide();
+        await tester.pumpAndSettle();
+      }
+    }
+    semantics.dispose();
+  });
+
   testWidgets('typing filters everything, aliases included, and Enter takes '
       'the top match', (tester) async {
     window(tester);

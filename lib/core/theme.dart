@@ -195,6 +195,38 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// strength so the dark values stay exact and light ones soften with it.
   Color shadowAt(int alpha) => shadow.withAlpha((shadow.a * alpha).round());
 
+  /// What every menu and popover stands on. In dark it is the raised fill: a
+  /// menu on the page's own colour reads as a hole cut in the card under it.
+  /// In light it is the page's white, which a menu's shadow already lifts.
+  Color get menuBackground =>
+      brightness == Brightness.dark ? controlBackground : surfaceBackground;
+
+  /// The soft shadow under a menu or popover, which is all that sets one off
+  /// from a card of the same fill behind it.
+  List<BoxShadow> get menuShadow => [
+    BoxShadow(
+      color: shadowAt(0x80),
+      offset: const Offset(0, 12),
+      blurRadius: 28,
+      spreadRadius: -14,
+    ),
+  ];
+
+  /// The line round a menu or popover, the same one pixel in both themes.
+  BorderSide get menuEdge => BorderSide(color: separator);
+
+  /// The find's match it is on, over the page. The others are [clay] at a
+  /// fifth; this is the accent at over half, so the one you are on stands out
+  /// from them in every theme and the writing on it still reads.
+  Color get foundCurrent => accent.withValues(alpha: 0.55);
+
+  /// What lifts a row, chip or cell off [menuBackground]: its hover, its
+  /// chosen choice. In dark the raised fill is the menu itself, so this is a
+  /// step above it; in light the raised fill already stands out on white.
+  Color get menuHighlight => brightness == Brightness.dark
+      ? Color.alphaBlend(textPrimary.withValues(alpha: 0.07), controlBackground)
+      : controlBackground;
+
   /// How much of the desktop the window's chrome lets through: a multiplier on
   /// the alpha of every [GlassSurface]. 1 is fully opaque.
   ///
@@ -1954,8 +1986,13 @@ class KapyTheme {
           side: BorderSide(color: palette.controlBorder),
         ),
       ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: palette.surfaceBackground,
+        modalBackgroundColor: palette.surfaceBackground,
+        surfaceTintColor: Colors.transparent,
+      ),
       popupMenuTheme: PopupMenuThemeData(
-        color: palette.surfaceBackground,
+        color: palette.menuBackground,
         surfaceTintColor: Colors.transparent,
         shadowColor: Colors.transparent,
         elevation: 0,
@@ -1967,7 +2004,7 @@ class KapyTheme {
         ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.surface),
-          side: BorderSide(color: palette.controlBorder),
+          side: palette.menuEdge,
         ),
       ),
       iconButtonTheme: IconButtonThemeData(

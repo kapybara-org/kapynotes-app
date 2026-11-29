@@ -1165,9 +1165,10 @@ class _CreateMenuRoute extends PopupRoute<String> {
             child: IntrinsicWidth(
               child: Material(
                 key: const ValueKey('phone-new-menu'),
-                color: palette.cardBackground,
+                color: palette.menuBackground,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(AppRadii.surface),
+                  side: palette.menuEdge,
                 ),
                 child: Padding(
                   padding: const EdgeInsets.all(4),

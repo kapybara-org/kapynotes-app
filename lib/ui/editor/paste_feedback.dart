@@ -332,17 +332,10 @@ class _MenuState extends State<_Menu> {
       width: 250,
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
-        color: palette.controlBackground,
-        border: Border.all(color: palette.separator),
+        color: palette.menuBackground,
+        border: Border.fromBorderSide(palette.menuEdge),
         borderRadius: BorderRadius.circular(AppRadii.surface),
-        boxShadow: [
-          BoxShadow(
-            color: palette.shadowAt(0x80),
-            offset: const Offset(0, 12),
-            blurRadius: 28,
-            spreadRadius: -14,
-          ),
-        ],
+        boxShadow: palette.menuShadow,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -429,7 +422,7 @@ class _MenuRow extends StatelessWidget {
             height: 32,
             padding: const EdgeInsets.symmetric(horizontal: 8),
             decoration: BoxDecoration(
-              color: lit ? palette.selectedBackground : null,
+              color: lit ? palette.menuHighlight : null,
               borderRadius: BorderRadius.circular(AppRadii.control),
             ),
             child: Row(
