@@ -950,6 +950,7 @@ void main() {
       brightness: Brightness.dark,
     );
     await fillAndOpenArchive(tester);
+    expect(find.text('Archived Notes'), findsNothing);
     await expectLater(
       find.byType(KapyNotesApp),
       matchesGoldenFile('goldens/desktop_dark_archive.png'),

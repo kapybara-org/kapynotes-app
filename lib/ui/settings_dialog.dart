@@ -2364,8 +2364,8 @@ class _SettingsDialogState extends State<SettingsDialog>
         _toggle(
           'ask-before-deleting-toggle',
           'Ask before deleting notes',
-          'Deleted notes wait 30 days in Recently deleted. Deleting several '
-          'at once always asks.',
+          'Deleted notes stay in Recently deleted for 30 days. Deleting several '
+              'at once always asks.',
           value: prefs.askBeforeDeleting,
           onChanged: (value) => prefs.askBeforeDeleting = value,
           byDefault: true,
