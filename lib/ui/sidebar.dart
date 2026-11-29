@@ -1295,8 +1295,15 @@ extension on Sidebar {
   bool get _pinnedRow =>
       !phone && cards && !drawings && onPinnedOnlyChanged != null;
 
-  /// How many pinned cards fit Home's row inside the list's margins.
+  /// How many pinned cards fit Home's row inside the list's margins. Past
+  /// the timeline's rail the row keeps that many, a little narrower, so its
+  /// cards stand as the days' cards under them do.
   int get _pinnedFit => DesktopPinnedRow.fit(width - 2 * 16, textScaler);
+
+  /// How far a desktop's pinned notes move in past the timeline's rail, so
+  /// they sit in the days' column under the word Pinned.
+  double get _pinnedLead =>
+      _timeline == null ? 0 : AppTimeline.column(phone: false);
 
   List<Note> get _railOrder {
     if (folders case final folders? when folders.shown) {
@@ -1860,7 +1867,10 @@ extension on Sidebar {
         if (_pinnedRow) {
           rows.add(
             (_) => Padding(
-              padding: EdgeInsets.symmetric(horizontal: margin),
+              padding: EdgeInsets.only(
+                left: margin + _pinnedLead,
+                right: margin,
+              ),
               child: DesktopPinnedRow(
                 key: const ValueKey('desktop-pinned-row'),
                 slots: _pinnedFit,
@@ -1869,7 +1879,7 @@ extension on Sidebar {
             ),
           );
         } else {
-          section(pinned);
+          section(pinned, lead: _pinnedLead);
         }
       }
       for (final key in groups.groupOrder) {
