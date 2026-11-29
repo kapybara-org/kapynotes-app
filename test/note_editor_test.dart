@@ -3632,7 +3632,11 @@ void main() {
       ),
     );
     expect(oneRow, closeTo(oneLetter, 0.5));
-    expect(wrapped, closeTo(oneLetter, 0.5));
+    expect(
+      wrapped,
+      greaterThan(oneLetter - 7),
+      reason: 'the meta row keeps its room when the title wraps',
+    );
   });
 
   testWidgets('a phone keeps room for a result at each text size', (

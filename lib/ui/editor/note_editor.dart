@@ -7663,12 +7663,30 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     }
     if (at != end) return _title = null;
 
-    final painter = TextPainter(
-      text: TextSpan(style: full.style, children: runs),
-      textDirection: TextDirection.ltr,
-      strutStyle: strut,
-      textScaler: scaler,
-    )..layout(maxWidth: width);
+    final measured = TextSpan(
+      style: full.style,
+      children: [
+        ...runs,
+        const WidgetSpan(
+          alignment: PlaceholderAlignment.top,
+          child: SizedBox.shrink(),
+        ),
+      ],
+    );
+    final painter =
+        TextPainter(
+            text: measured,
+            textDirection: TextDirection.ltr,
+            strutStyle: strut,
+            textScaler: scaler,
+          )
+          ..setPlaceholderDimensions(const [
+            PlaceholderDimensions(
+              size: Size.zero,
+              alignment: PlaceholderAlignment.top,
+            ),
+          ])
+          ..layout(maxWidth: width);
     final lines = painter.computeLineMetrics();
     final last = lines.last;
     final row = Rect.fromLTWH(
@@ -7677,15 +7695,23 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       width,
       last.height,
     );
-    final boxes = painter.getBoxesForSelection(
-      TextSelection(baseOffset: 0, extentOffset: end),
-    );
-    if (boxes.isEmpty) return _title = null;
-    final below =
-        boxes.map((box) => box.bottom).reduce(math.max) +
-        room -
-        (boxes.first.bottom - lines.first.height) -
-        painter.height;
+    final spacerTop = painter.inlinePlaceholderBoxes!.last.top - row.top;
+    final reaching =
+        TextPainter(
+            text: measured,
+            textDirection: TextDirection.ltr,
+            strutStyle: strut,
+            textScaler: scaler,
+          )
+          ..setPlaceholderDimensions([
+            PlaceholderDimensions(
+              size: Size(0, row.height - spacerTop + room),
+              alignment: PlaceholderAlignment.top,
+            ),
+          ])
+          ..layout(maxWidth: width);
+    final below = reaching.height - painter.height;
+    reaching.dispose();
     final trimmed = words.trimRight();
     final wordBoxes = painter
         .getBoxesForSelection(
