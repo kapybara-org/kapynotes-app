@@ -196,6 +196,93 @@ void main() {
     expect(window.calls, isNot(contains('setBounds')));
   });
 
+  group('the smallest window at launch', () {
+    _NativeRecorder linuxRunner() =>
+        _NativeRecorder('kapynotes/linux', sequence: sequence)..install();
+
+    Matcher size(double width, double height) =>
+        allOf(containsPair('width', width), containsPair('height', height));
+
+    final smallest = LayoutPrefs.minimumWindowSize;
+
+    test('Linux sets it once the window shows, at 100% with no zoom or '
+        'Settings to ask for it', () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+      installDisplay();
+      linuxRunner();
+
+      await integration.initialize(ShortcutPrefs(_MemoryStore())..load());
+      await settle();
+
+      expect(
+        window.lastArguments['setMinimumSize'],
+        size(smallest.width, smallest.height),
+      );
+      expect(window.calls, isNot(contains('setBounds')));
+    });
+
+    test(
+      'Linux grows a window saved smaller than it, on its display',
+      () async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+        installDisplay();
+        linuxRunner();
+        window.answers['getBounds'] = {
+          'x': 100.0,
+          'y': 80.0,
+          'width': smallest.width - 100,
+          'height': smallest.height - 100,
+        };
+
+        await integration.initialize(ShortcutPrefs(_MemoryStore())..load());
+        await settle();
+
+        expect(
+          window.lastArguments['setMinimumSize'],
+          size(smallest.width, smallest.height),
+        );
+        expect(
+          window.lastArguments['setBounds'],
+          size(smallest.width, smallest.height),
+        );
+      },
+    );
+
+    test('Linux keeps the zoom a saved window had', () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+      installDisplay();
+      linuxRunner();
+      prefs.zoom = 1.5;
+
+      await integration.initialize(ShortcutPrefs(_MemoryStore())..load());
+      await settle();
+
+      expect(
+        window.lastArguments['setMinimumSize'],
+        size(smallest.width * 1.5, smallest.height * 1.5),
+      );
+    });
+
+    test('macOS and Windows already have it from the window options, so '
+        'launch does not ask again at 100%', () async {
+      for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        window.calls.clear();
+        final subject = DesktopIntegration(layoutPrefs: prefs);
+        addTearDown(subject.dispose);
+
+        await subject.initialize(ShortcutPrefs(_MemoryStore())..load());
+        await settle();
+
+        expect(
+          window.calls,
+          isNot(contains('setMinimumSize')),
+          reason: '$platform',
+        );
+      }
+    });
+  });
+
   test('a modal borrows its width at the zoom', () async {
     installDisplay();
     prefs.zoom = 1.5;
