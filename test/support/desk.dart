@@ -16,6 +16,8 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/editor/slash_commands.dart';
 import 'package:kapy_notes/ui/tag_ui.dart';
+import 'package:kapy_notes/video/video_picker.dart';
+import 'package:kapy_notes/video/video_shrink.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_mac_text_input.dart';
@@ -81,6 +83,10 @@ class Desk {
     DateTime Function()? now,
     ValueChanged<SlashCommandType>? onSlashCommandChosen,
     Future<List<XFile>> Function(BuildContext context)? cameraAcquirer,
+    VideoFileAcquirer? videoAcquirer,
+    VideoBatchIngestor? videoIngestor,
+    int Function()? videoAttachmentMaxBytes,
+    VideoShrinkQueue? videoShrinks,
   }) async {
     attachments = initialAttachments;
     AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
@@ -97,7 +103,10 @@ class Desk {
       initialAttachments: initialAttachments,
       images: images,
       imageAcquirer: (_) async => [],
-      videoAcquirer: () async => [],
+      videoAcquirer: videoAcquirer ?? () async => [],
+      videoIngestor: videoIngestor,
+      videoAttachmentMaxBytes: videoAttachmentMaxBytes,
+      videoShrinks: videoShrinks,
       fileAcquirer: () async => [],
       cameraAcquirer: cameraAcquirer,
       onSlashCommandChosen: onSlashCommandChosen,

@@ -76,6 +76,7 @@ import '../images/camera_capture.dart';
 import '../images/desktop_camera.dart';
 import '../images/image_picker.dart';
 import '../video/video_picker.dart';
+import '../video/video_shrink.dart';
 import 'desktop_camera_window.dart';
 import 'editor/note_editor.dart';
 import 'editor/note_header.dart' show DateLineSaved, NoteFolders;
@@ -192,6 +193,7 @@ class HomePage extends StatefulWidget {
     this.transcriber,
     this.imageAcquirer,
     this.phoneCameraAcquirer,
+    this.videoShrinker,
     this.lostImageRetriever,
     required this.hiddenNotesGate,
     this.kapyAi,
@@ -281,6 +283,7 @@ class HomePage extends StatefulWidget {
   /// Android photo-library result.
   final ImageFileAcquirer? imageAcquirer;
   final MediaFileAcquirer? phoneCameraAcquirer;
+  final VideoShrinker? videoShrinker;
   final LostImageRetriever? lostImageRetriever;
   final HiddenNotesGate hiddenNotesGate;
 
@@ -313,6 +316,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// note that leaves the screen loses its key, and comes back fresh.
   final Map<String, GlobalKey<NoteEditorState>> _paneEditorKeys = {};
   late final EditorWorkspace _workspace;
+
+  /// The smaller copies of long videos, on a phone. Here rather than in the
+  /// editor, so a copy finished after its note was closed still lands in it.
+  late final VideoShrinkQueue? _videoShrinks = AppPlatform.isMobile
+      ? VideoShrinkQueue(
+          shrinker: widget.videoShrinker ?? PlatformVideoShrinker(),
+          publish: _publishSmallerCopy,
+        )
+      : null;
 
   String? _selectedId;
 
@@ -3359,6 +3371,25 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             )
           : current,
       key: staged.key,
+      touch: true,
+    );
+  }
+
+  void _publishSmallerCopy(
+    String noteId,
+    NoteVideoRef placeholder,
+    NoteVideoRef ready,
+  ) {
+    widget.notes.updateAttachment(
+      noteId,
+      placeholder.hash,
+      (current) => current is NoteVideoRef
+          ? ready.copyWith(
+              offset: current.offset,
+              widthFactor: current.widthFactor,
+            )
+          : current,
+      key: placeholder.key,
       touch: true,
     );
   }
@@ -6784,6 +6815,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               : null,
           fileAcquirer: () => _acquireFiles(note.id),
           videoAttachmentMaxBytes: () => _videoAttachmentMaxBytes(note),
+          videoShrinks: _videoShrinks,
           onImagePrepared: (staged, prepared) =>
               _publishPreparedImage(note.id, staged, prepared),
           noteId: note.id,
@@ -6888,6 +6920,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               : null,
           fileAcquirer: () => _acquireFiles(note.id),
           videoAttachmentMaxBytes: () => _videoAttachmentMaxBytes(note),
+          videoShrinks: _videoShrinks,
           onImagePrepared: (staged, prepared) =>
               _publishPreparedImage(note.id, staged, prepared),
           engine: widget.engines.engine,

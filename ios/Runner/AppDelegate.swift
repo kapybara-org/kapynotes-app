@@ -11,6 +11,7 @@ import UIKit
   private var systemRegionChannel: FlutterMethodChannel?
   private var fileExportChannel: FlutterMethodChannel?
   private var cameraSupportChannel: FlutterMethodChannel?
+  private var videoShrinkChannel: FlutterMethodChannel?
 
   override func application(
     _ application: UIApplication,
@@ -44,6 +45,9 @@ import UIKit
       with: engineBridge.applicationRegistrar.messenger()
     )
     cameraSupportChannel = CameraSupport.register(
+      with: engineBridge.applicationRegistrar.messenger()
+    )
+    videoShrinkChannel = VideoShrink.register(
       with: engineBridge.applicationRegistrar.messenger()
     )
     RecordingActivity.shared.register(with: engineBridge.applicationRegistrar.messenger())

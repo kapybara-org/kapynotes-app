@@ -1,0 +1,413 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/data/attachment_limits.dart';
+import 'package:kapy_notes/data/blob_store.dart';
+import 'package:kapy_notes/data/note_attachment.dart';
+import 'package:kapy_notes/video/video_ingest.dart';
+import 'package:kapy_notes/video/video_shrink.dart';
+
+const mb = 1024 * 1024;
+const minute = 60 * 1000;
+
+/// A phone encoder that does what each test tells it to, when it is told.
+class FakeShrinker implements VideoShrinker {
+  final calls = <String>[];
+  final cancelled = <String>[];
+  final pending = <String, Completer<void>>{};
+  final progress = <String, ValueChanged<double>>{};
+  int? free = 10 * 1024 * mb;
+
+  @override
+  Future<Uint8List?> thumbnail(String path) async => null;
+
+  @override
+  Future<void> shrink({
+    required String id,
+    required String source,
+    required String output,
+    required ShrinkPlan plan,
+    required ValueChanged<double> onProgress,
+  }) {
+    calls.add(id);
+    progress[id] = onProgress;
+    final done = Completer<void>();
+    pending[id] = done;
+    return done.future.then((_) => File(output).writeAsBytes([1, 2, 3]));
+  }
+
+  @override
+  Future<void> cancel(String id) async {
+    cancelled.add(id);
+    pending.remove(id)?.completeError(const ShrinkCancelled());
+  }
+
+  @override
+  Future<int?> freeBytes() async => free;
+}
+
+NoteVideoRef readyVideo(String hash) => NoteVideoRef(
+  offset: 0,
+  hash: hash,
+  key: Uint8List(32),
+  mime: 'video/mp4',
+  bytes: 80 * mb,
+  width: 1280,
+  height: 720,
+  durationMs: 5 * minute,
+);
+
+LongVideo longVideo(
+  String name, {
+  required int durationMs,
+  int bytes = 312 * mb,
+}) => LongVideo(
+  file: XFile('/nowhere/$name'),
+  name: name,
+  bytes: bytes,
+  metadata: VideoMetadata(width: 1920, height: 1080, durationMs: durationMs),
+  plan: planShrink(
+    durationMs: durationMs,
+    attachmentMaxBytes: proAttachmentMaxBytes,
+  ),
+);
+
+void main() {
+  group('the size of a smaller copy', () {
+    test(
+      'a 5-minute clip keeps the full bitrate and fits well under 100 MB',
+      () {
+        final plan = planShrink(
+          durationMs: 5 * minute + 12000,
+          attachmentMaxBytes: proAttachmentMaxBytes,
+        )!;
+        expect(plan.videoBitrate, shrinkVideoBitrate);
+        expect(plan.estimatedBytes, 82992000);
+        expect(describeShrinkEstimate(plan.estimatedBytes), 'about 80 MB');
+      },
+    );
+
+    test('a longer clip gets a lower bitrate, never below the floor', () {
+      final plan = planShrink(
+        durationMs: 9 * minute,
+        attachmentMaxBytes: proAttachmentMaxBytes,
+      )!;
+      expect(plan.videoBitrate, lessThan(shrinkVideoBitrate));
+      expect(plan.videoBitrate, greaterThanOrEqualTo(shrinkMinVideoBitrate));
+    });
+
+    test('ten minutes is the longest that fits in 100 MB', () {
+      final cutOff = maxShrinkDuration(proAttachmentMaxBytes);
+      expect(cutOff.inMinutes, 10);
+      expect(cutOff.inSeconds, 600);
+      expect(
+        planShrink(
+          durationMs: cutOff.inMilliseconds,
+          attachmentMaxBytes: proAttachmentMaxBytes,
+        ),
+        isNotNull,
+      );
+      expect(
+        planShrink(
+          durationMs: cutOff.inMilliseconds + 1000,
+          attachmentMaxBytes: proAttachmentMaxBytes,
+        ),
+        isNull,
+      );
+    });
+
+    test('every planned copy leaves room under the limit', () {
+      final room = maxVideoSourceBytesFor(proAttachmentMaxBytes);
+      for (var seconds = 1; seconds <= 600; seconds++) {
+        final plan = planShrink(
+          durationMs: seconds * 1000,
+          attachmentMaxBytes: proAttachmentMaxBytes,
+        )!;
+        expect(
+          plan.estimatedBytes,
+          lessThanOrEqualTo(room * 0.95),
+          reason: '$seconds s',
+        );
+      }
+    });
+
+    test('no length, no plan', () {
+      expect(
+        planShrink(durationMs: 0, attachmentMaxBytes: proAttachmentMaxBytes),
+        isNull,
+      );
+    });
+
+    test('the copy keeps its shape, with its short side at 720', () {
+      expect(
+        shrunkSize(
+          const VideoMetadata(width: 1920, height: 1080, durationMs: 1),
+        ),
+        (width: 1280, height: 720),
+      );
+      expect(
+        shrunkSize(
+          const VideoMetadata(width: 1080, height: 1920, durationMs: 1),
+        ),
+        (width: 720, height: 1280),
+      );
+      expect(
+        shrunkSize(
+          const VideoMetadata(width: 3840, height: 2160, durationMs: 1),
+        ),
+        (width: 1280, height: 720),
+      );
+      expect(
+        shrunkSize(const VideoMetadata(width: 640, height: 480, durationMs: 1)),
+        (width: 640, height: 480),
+      );
+    });
+  });
+
+  group('the words', () {
+    test('lengths', () {
+      expect(describeVideoLength(38 * minute + 20000), '38 minutes');
+      expect(describeVideoLength(minute), '1 minute');
+      expect(describeVideoLength(60 * minute), '1 hour');
+      expect(describeVideoLength(72 * minute), '1 hour 12 minutes');
+    });
+
+    test('a video too long to fit even made smaller', () {
+      expect(
+        tooLongToShrinkMessage(
+          longVideo('IMG_0043.MOV', durationMs: 38 * minute),
+          attachmentMaxBytes: proAttachmentMaxBytes,
+        ),
+        'IMG_0043.MOV is 38 minutes, which is too long to fit in 100 MB, even '
+        'made smaller. Try a shorter video.',
+      );
+      expect(
+        tooLongToShrinkMessage(
+          longVideo('image_picker_123.mov', durationMs: 38 * minute),
+          attachmentMaxBytes: proAttachmentMaxBytes,
+          others: 1,
+        ),
+        'This video is 38 minutes, which is too long to fit in 100 MB, even '
+        'made smaller. Try a shorter video. 1 more could not be added.',
+      );
+    });
+  });
+
+  group('sorting a pick', () {
+    late Directory folder;
+    setUp(
+      () async => folder = await Directory.systemTemp.createTemp('kapy-shrink'),
+    );
+    tearDown(() => folder.delete(recursive: true));
+
+    Future<XFile> sized(String name, int bytes) async {
+      final file = File('${folder.path}/$name');
+      final raf = await file.open(mode: FileMode.write);
+      await raf.setPosition(bytes - 1);
+      await raf.writeByte(0);
+      await raf.close();
+      return XFile(file.path);
+    }
+
+    test(
+      'long videos are planned, the rest pass, and an unreadable long one is refused as before',
+      () async {
+        final small = await sized('small.mp4', 10 * mb);
+        final long = await sized('long.mov', 312 * mb);
+        final hour = await sized('hour.mov', 900 * mb);
+        final broken = await sized('broken.mov', 200 * mb);
+        final sorted = await sortLongVideos(
+          [small, long, hour, broken],
+          attachmentMaxBytes: proAttachmentMaxBytes,
+          metadataReader: (file) async => switch (file.path.split('/').last) {
+            'long.mov' => const VideoMetadata(
+              width: 1920,
+              height: 1080,
+              durationMs: 312000,
+            ),
+            'hour.mov' => const VideoMetadata(
+              width: 1920,
+              height: 1080,
+              durationMs: 60 * minute,
+            ),
+            _ => null,
+          },
+        );
+        expect(
+          [for (final f in sorted.rest) f.name],
+          ['small.mp4', 'broken.mov'],
+        );
+        expect([for (final v in sorted.long) v.name], ['long.mov', 'hour.mov']);
+        expect(sorted.long.first.plan, isNotNull);
+        expect(sorted.long.last.plan, isNull);
+      },
+    );
+  });
+
+  group('the queue', () {
+    late FakeShrinker shrinker;
+    late List<(String, NoteVideoRef, NoteVideoRef)> published;
+    late VideoShrinkQueue queue;
+    late Directory folder;
+    late BlobStore store;
+
+    setUp(() async {
+      folder = await Directory.systemTemp.createTemp('kapy-queue');
+      store = BlobStore(directory: folder);
+      shrinker = FakeShrinker();
+      published = [];
+      queue = VideoShrinkQueue(
+        shrinker: shrinker,
+        publish: (note, placeholder, ready) =>
+            published.add((note, placeholder, ready)),
+        ingest: (files, _, _) async {
+          expect(files.single.name, endsWith('.mp4'));
+          return VideoBatch(
+            videos: [readyVideo('ready')],
+            rejections: const [],
+          );
+        },
+      );
+    });
+    tearDown(() => folder.delete(recursive: true));
+
+    Future<List<ShrinkJob>> prepare(List<LongVideo> videos) => queue.prepare(
+      videos,
+      noteId: 'note',
+      store: store,
+      attachmentMaxBytes: proAttachmentMaxBytes,
+    );
+
+    test(
+      'a place holds the copy\'s shape and never names a stored object',
+      () async {
+        final jobs = await prepare([
+          longVideo('a.mov', durationMs: 5 * minute),
+          longVideo('too-long.mov', durationMs: 38 * minute),
+        ]);
+        expect(jobs, hasLength(1));
+        final place = jobs.single.placeholder;
+        expect(isShrinkingHash(place.hash), isTrue);
+        expect((place.width, place.height), (1280, 720));
+        expect(place.durationMs, 5 * minute);
+        expect(shrinker.calls, isEmpty);
+      },
+    );
+
+    test(
+      'copies are made one after the other, then put in their note',
+      () async {
+        final jobs = await prepare([
+          longVideo('a.mov', durationMs: 5 * minute),
+          longVideo('b.mov', durationMs: 3 * minute),
+        ]);
+        queue.start(jobs);
+        await pumpEventQueue();
+        expect(shrinker.calls, [jobs[0].hash]);
+        expect(jobs[0].progress.value, 0);
+        expect(jobs[1].progress.value, isNull);
+
+        shrinker.progress[jobs[0].hash]!(0.42);
+        expect(jobs[0].progress.value, 0.42);
+
+        shrinker.pending[jobs[0].hash]!.complete();
+        await pumpEventQueue();
+        expect(published.single.$1, 'note');
+        expect(published.single.$2.hash, jobs[0].hash);
+        expect(published.single.$3.hash, 'ready');
+        expect(queue.jobFor(jobs[0].hash), isNull);
+        expect(shrinker.calls, [jobs[0].hash, jobs[1].hash]);
+      },
+    );
+
+    test('Cancel stops the copy and puts nothing in the note', () async {
+      final jobs = await prepare([
+        longVideo('a.mov', durationMs: 5 * minute),
+        longVideo('b.mov', durationMs: 3 * minute),
+      ]);
+      queue.start(jobs);
+      await pumpEventQueue();
+      queue.cancel(jobs[1].hash);
+      queue.cancel(jobs[0].hash);
+      await pumpEventQueue();
+      expect(shrinker.cancelled, contains(jobs[0].hash));
+      expect(published, isEmpty);
+      expect(shrinker.calls, [jobs[0].hash]);
+      expect(queue.jobFor(jobs[0].hash), isNull);
+      expect(jobs[0].failure.value, isNull);
+    });
+
+    test(
+      'no room on the phone fails before any work, and Try again starts over',
+      () async {
+        shrinker.free = 50 * mb;
+        final jobs = await prepare([
+          longVideo('a.mov', durationMs: 5 * minute),
+        ]);
+        queue.start(jobs);
+        await pumpEventQueue();
+        expect(jobs.single.failure.value, ShrinkFailure.noSpace);
+        expect(shrinker.calls, isEmpty);
+
+        shrinker.free = null;
+        queue.retry(jobs.single.hash);
+        await pumpEventQueue();
+        expect(jobs.single.failure.value, isNull);
+        expect(shrinker.calls, [jobs.single.hash]);
+      },
+    );
+
+    test(
+      'a copy the phone could not finish says so and can be tried again',
+      () async {
+        final jobs = await prepare([
+          longVideo('a.mov', durationMs: 5 * minute),
+        ]);
+        queue.start(jobs);
+        await pumpEventQueue();
+        shrinker.pending[jobs.single.hash]!.completeError(
+          const ShrinkFailed(ShrinkFailure.interrupted),
+        );
+        await pumpEventQueue();
+        expect(jobs.single.failure.value, ShrinkFailure.interrupted);
+        expect(queue.jobFor(jobs.single.hash), same(jobs.single));
+        expect(published, isEmpty);
+
+        queue.retry(jobs.single.hash);
+        await pumpEventQueue();
+        shrinker.pending[jobs.single.hash]!.complete();
+        await pumpEventQueue();
+        expect(published, hasLength(1));
+      },
+    );
+
+    test(
+      'a copy that will not open as a video fails rather than landing',
+      () async {
+        queue = VideoShrinkQueue(
+          shrinker: shrinker,
+          publish: (note, placeholder, ready) =>
+              published.add((note, placeholder, ready)),
+          ingest: (_, _, _) async => const VideoBatch(
+            videos: [],
+            rejections: [
+              (name: 'a.mp4', reason: VideoRejection.tooLarge, bytes: 101 * mb),
+            ],
+          ),
+        );
+        final jobs = await prepare([
+          longVideo('a.mov', durationMs: 5 * minute),
+        ]);
+        queue.start(jobs);
+        await pumpEventQueue();
+        shrinker.pending[jobs.single.hash]!.complete();
+        await pumpEventQueue();
+        expect(jobs.single.failure.value, ShrinkFailure.interrupted);
+        expect(published, isEmpty);
+      },
+    );
+  });
+}
