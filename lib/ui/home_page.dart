@@ -1991,17 +1991,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         final at = _tabIndex(tabId);
         final goes = at >= 0 && _goesWhenClosed(_workspace.tabs[at]);
         if (!_workspace.closeTab(at, remember: !goes)) return false;
-        Toast.show(
-          context,
-          goes
-              ? 'Closed the empty note'
-              : title == null
-              ? 'Closed the tab'
-              : 'Closed "$title"',
-          icon: KapyIcons.closeRounded,
-          action: goes ? null : 'Reopen',
-          onAction: goes ? null : _reopenTab,
-        );
+        if (!goes) {
+          Toast.show(
+            context,
+            title == null ? 'Closed the tab' : 'Closed "$title"',
+            icon: KapyIcons.closeRounded,
+            action: 'Reopen',
+            onAction: _reopenTab,
+          );
+        }
         return true;
       },
     );

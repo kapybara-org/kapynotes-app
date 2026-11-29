@@ -1313,8 +1313,11 @@ void main() {
         expect(notes.notes, hasLength(count + 1));
         await press(tester, ShortcutAction.closeTab);
         expect(notes.notes, hasLength(count), reason: 'nobody wrote in it');
-        expect(find.text('Closed the empty note'), findsOneWidget);
-        expect(find.text('Reopen'), findsNothing);
+        expect(
+          find.text('Closed "${Note.untitled}"'),
+          findsNothing,
+          reason: 'it simply closes, with nothing to offer back',
+        );
         expect(openNoteBody(tester), 'First note');
 
         await press(tester, ShortcutAction.reopenTab);
