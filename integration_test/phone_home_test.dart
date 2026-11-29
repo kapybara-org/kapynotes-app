@@ -151,10 +151,26 @@ void main() {
     final folded = find.byWidgetPredicate(
       (widget) => widget is RecapPeriodCard && !widget.open,
     );
+    // At 2× text a card can sit under the bar, so each is brought up first,
+    // and Home goes back to its top once they are open.
+    if (folded.evaluate().isEmpty) return;
+    final position = tester
+        .state<ScrollableState>(
+          find
+              .ancestor(of: folded.first, matching: find.byType(Scrollable))
+              .first,
+        )
+        .position;
     while (folded.evaluate().isNotEmpty) {
+      final left = folded.evaluate().length;
+      await tester.ensureVisible(folded.first);
+      await tester.pumpAndSettle();
       await tester.tap(folded.first);
       await tester.pumpAndSettle();
+      expect(folded.evaluate().length, lessThan(left));
     }
+    position.jumpTo(position.minScrollExtent);
+    await tester.pumpAndSettle();
   }
 
   Future<void> shot(WidgetTester tester, String name) async {
