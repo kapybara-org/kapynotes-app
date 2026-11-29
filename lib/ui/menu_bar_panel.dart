@@ -1019,8 +1019,10 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                 : item.note.title,
             editable: widget.canEdit(item.note),
             highlighted: (_hovered ?? _cursor) == index,
-            onHover: (hovering) =>
-                setState(() => _hovered = hovering ? index : null),
+            onHover: (hovering) => setState(() {
+              _hovered = hovering ? index : null;
+              if (hovering && _cursor != null) _cursor = index;
+            }),
             onCheck: (done) => _check(item, done: done),
             onOpen: () => _openTask(item),
           ),
@@ -1085,8 +1087,10 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
         _Row(
           key: ValueKey('menu-bar-note-${note.id}'),
           highlighted: (_hovered ?? _cursor) == index,
-          onHover: (hovering) =>
-              setState(() => _hovered = hovering ? index : null),
+          onHover: (hovering) => setState(() {
+            _hovered = hovering ? index : null;
+            if (hovering && _cursor != null) _cursor = index;
+          }),
           onTap: () =>
               unawaited(widget.inWindow((window) => window.openNote(note.id))),
           child: Row(
