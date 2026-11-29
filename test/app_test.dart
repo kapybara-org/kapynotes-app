@@ -10272,12 +10272,13 @@ void main() {
             'keep their words whole (KAP-485)', (tester) async {
           await pumpPinned(tester, 3, textScaler: TextScaler.linear(scale));
           expect(tester.takeException(), isNull);
-          for (final word in ['Pinned', 'Today']) {
+          // Today's heading is the rail's, as every day of this week is.
+          for (final (word, heading) in [
+            ('Pinned', find.byKey(const ValueKey('phone-day-heading'))),
+            ('Today', find.byType(RecapDayTitle)),
+          ]) {
             final paragraph = tester.renderObject<RenderParagraph>(
-              find.descendant(
-                of: find.byKey(const ValueKey('phone-day-heading')),
-                matching: find.text(word),
-              ),
+              find.descendant(of: heading, matching: find.text(word)),
             );
             expect(paragraph.didExceedMaxLines, isFalse, reason: word);
           }
@@ -13154,23 +13155,23 @@ void main() {
       await pumpApp(tester, size: const Size(393, 852));
       await showNotesList(tester);
 
-      // On the rail the label and the date are one line of text: the label
-      // in the heading's own style, then 6 on, the date in a quieter span.
+      // On the rail the label is in the heading's own style, then 6 on, the
+      // date in a quieter one, on the label's baseline.
       final heading = find.byType(RecapDayTitle);
       final palette = tester.element(heading).palette;
-      final line = tester.widget<Text>(
-        find.descendant(of: heading, matching: find.byType(Text)),
+      Finder text(String data) =>
+          find.descendant(of: heading, matching: find.text(data));
+      final label = tester.widget<Text>(text('Today'));
+      final date = tester.widget<Text>(text('Thu 19'));
+      expect(label.style?.fontFamily, AppFonts.ui);
+      expect(label.style?.fontSize, 17);
+      expect(label.style?.color, palette.textPrimary);
+      expect(
+        tester.getTopLeft(text('Thu 19')).dx -
+            tester.getTopRight(text('Today')).dx,
+        6,
+        reason: 'the date 6 after',
       );
-      final root = line.textSpan! as TextSpan;
-      final today = root.children![0] as TextSpan;
-      final gap = root.children![1] as WidgetSpan;
-      final date = root.children![2] as TextSpan;
-      expect(today.text, 'Today');
-      expect(line.style?.fontFamily, AppFonts.ui);
-      expect(line.style?.fontSize, 17);
-      expect(line.style?.color, palette.textPrimary);
-      expect((gap.child as SizedBox).width, 6, reason: 'the date 6 after');
-      expect(date.text, 'Thu 19');
       expect(date.style?.fontFamily, AppFonts.ui);
       expect(date.style?.fontSize, 15);
       expect(date.style?.height, 22 / 15);

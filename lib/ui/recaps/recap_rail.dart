@@ -328,34 +328,39 @@ class RecapDayTitle extends StatelessWidget {
       header: true,
       label: [label, ?date].join(', '),
       excludeSemantics: true,
-      child: Text.rich(
-        TextSpan(
-          children: [
-            TextSpan(text: label),
-            if (date != null) ...[
-              const WidgetSpan(child: SizedBox(width: 6)),
-              TextSpan(
-                text: date,
-                style: chromeStyle(
-                  size: 15,
-                  line: 22,
-                  weight: AppWeight.regular,
-                  color: palette.textTertiary,
-                  tabular: true,
-                ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        spacing: 6,
+        children: [
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: chromeStyle(
+                size: phone ? 17 : 13,
+                line: phone ? 22 : 16,
+                weight: AppWeight.semibold,
+                color: palette.textPrimary,
+                tabular: true,
               ),
-            ],
-          ],
-        ),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: chromeStyle(
-          size: phone ? 17 : 13,
-          line: phone ? 22 : 16,
-          weight: AppWeight.semibold,
-          color: palette.textPrimary,
-          tabular: true,
-        ),
+            ),
+          ),
+          // Only the label gives way, as Home's other headings do (KAP-485).
+          if (date != null)
+            Text(
+              date,
+              maxLines: 1,
+              style: chromeStyle(
+                size: 15,
+                line: 22,
+                weight: AppWeight.regular,
+                color: palette.textTertiary,
+                tabular: true,
+              ),
+            ),
+        ],
       ),
     );
   }
