@@ -7648,7 +7648,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       _titleKey = null;
       return _title = null;
     }
-    final key = (words, width, style, scaler, layoutKey);
+    final room = _titleRoom(scaler);
+    final key = (words, width, style, scaler, layoutKey, room);
     if (key == _titleKey) return _title;
     _titleKey = key;
     final full = _controller.spansIn(context, style)(0, end).span as TextSpan;
@@ -7676,6 +7677,15 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       width,
       last.height,
     );
+    final boxes = painter.getBoxesForSelection(
+      TextSelection(baseOffset: 0, extentOffset: end),
+    );
+    if (boxes.isEmpty) return _title = null;
+    final below =
+        boxes.map((box) => box.bottom).reduce(math.max) +
+        room -
+        (boxes.first.bottom - lines.first.height) -
+        painter.height;
     final trimmed = words.trimRight();
     final wordBoxes = painter
         .getBoxesForSelection(
@@ -7688,6 +7698,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     painter.dispose();
     return _title = (
       row: row,
+      below: below,
       word: wordBoxes.isEmpty
           ? null
           : Rect.fromLTRB(
@@ -8369,7 +8380,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 );
                 // The title's line keeps the room under it, so the line
                 // under the title starts below the room.
-                final titleRoom = title == null ? null : _titleRoom(textScaler);
+                final titleRoom = title?.below;
                 if (_editingCell != null) {
                   WidgetsBinding.instance.addPostFrameCallback((_) {
                     if (mounted) _syncTableCellEditorPosition();
@@ -9657,8 +9668,9 @@ class _UnknownChip extends StatelessWidget {
 }
 
 /// The note's title as laid out on the page: [row] is its last row and
-/// [word] its last word on that row.
-typedef _TitleLayout = ({Rect row, Rect? word});
+/// [word] its last word on that row. [below] is how far the title's line
+/// reaches past its last row to keep the room for the meta row.
+typedef _TitleLayout = ({Rect row, double below, Rect? word});
 
 /// An empty line with a "+" beside it: where it starts, its middle in the
 /// field, and whether the caret or the pointer is on it.

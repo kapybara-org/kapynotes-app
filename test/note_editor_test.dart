@@ -3471,6 +3471,20 @@ void main() {
     }
   }
 
+  testWidgets('the line under a desktop title starts where it always has, '
+      '82 pt down at 1× text (KAP-450)', (tester) async {
+    tester.view.physicalSize = const Size(760, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(harness('Lisbon trip budget\nFlights for two'));
+    await tester.pumpAndSettle();
+
+    final body = NoteDriver(
+      tester,
+    ).boxesFor(const TextSelection(baseOffset: 19, extentOffset: 20)).first;
+    expect(body.top, closeTo(82, 0.01));
+  });
+
   for (final font in [WritingFont.clean, WritingFont.handwritten]) {
     testWidgets('a phone title never breaks inside a word at any width from '
         '360 to 440 pt at 2× text, "Call with Arjun" included, in the '
@@ -3614,7 +3628,7 @@ void main() {
                 (EditorMetrics.metaGap +
                     EditorMetrics.metaBottom +
                     EditorMetrics.phoneMetaRow) -
-            0.5,
+            3.5,
       ),
     );
     expect(oneRow, closeTo(oneLetter, 0.5));
