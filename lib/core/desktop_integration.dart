@@ -61,7 +61,7 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   Timer? _windowGeometryDebounce;
   String? _registrationError;
   int _temporaryWindowResizeDepth = 0;
-  double _appliedZoom = 1;
+  double? _appliedZoom = 1;
   Size _minimumWindowSize = LayoutPrefs.minimumWindowSize;
 
   /// Called when the new-note shortcut or the tray's New Note fires, once the
@@ -188,6 +188,10 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   /// What this Linux session allows, which decides whether the summon
   /// shortcuts are registered and whether a close can hide to the tray.
   Future<void> _initializeLinux() async {
+    // GTK drops the minimum size asked for before the window shows, which is
+    // when the window options ask. Marking the zoom as not yet applied makes
+    // [_applyZoom] ask again at launch, now the window is up, even at 100%.
+    _appliedZoom = null;
     LinuxDesktop.listen(onNewNote: () => unawaited(_summonForNewNote()));
     _wayland = await LinuxDesktop.isWayland();
     _trayHost = await LinuxDesktop.hasTrayHost();
