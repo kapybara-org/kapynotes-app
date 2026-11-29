@@ -2403,31 +2403,33 @@ class _Chips extends StatelessWidget {
               borderRadius: BorderRadius.circular(AppRadii.pill),
               border: Border.all(color: palette.controlBorder),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  email,
-                  style: TextStyle(
-                    fontSize: AppTypeScale.caption,
-                    color: palette.textPrimary,
-                  ),
-                ),
-                const SizedBox(width: 2),
-                InkWell(
-                  key: ValueKey('share-chip-remove-$email'),
-                  onTap: onRemove == null ? null : () => onRemove!(email),
-                  borderRadius: BorderRadius.circular(AppRadii.pill),
-                  child: Padding(
-                    padding: const EdgeInsets.all(2),
-                    child: KapyIcon(
-                      KapyIcons.closeRounded,
-                      size: AppControlMetrics.iconInline,
-                      color: palette.textTertiary,
+            child: InkLayer(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    email,
+                    style: TextStyle(
+                      fontSize: AppTypeScale.caption,
+                      color: palette.textPrimary,
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 2),
+                  InkWell(
+                    key: ValueKey('share-chip-remove-$email'),
+                    onTap: onRemove == null ? null : () => onRemove!(email),
+                    borderRadius: BorderRadius.circular(AppRadii.pill),
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: KapyIcon(
+                        KapyIcons.closeRounded,
+                        size: AppControlMetrics.iconInline,
+                        color: palette.textTertiary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
       ],

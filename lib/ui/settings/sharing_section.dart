@@ -686,7 +686,12 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
     final error = _error;
     if (error == null || error.at != at) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(3, 8, 3, 0),
+      padding: EdgeInsets.fromLTRB(
+        SettingsMetrics.noteInset,
+        8,
+        SettingsMetrics.noteInset,
+        0,
+      ),
       child: Semantics(
         liveRegion: true,
         child: Text(

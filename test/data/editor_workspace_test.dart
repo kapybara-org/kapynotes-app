@@ -410,6 +410,33 @@ void main() {
       expect(workspace.reopen(), isFalse);
     });
 
+    test('a tab closed without being remembered never comes back, and '
+        'reopen brings the tab closed before it, or nothing (KAP-497)', () {
+      final workspace = _opened('alpha')
+        ..openInNewTab('bravo')
+        ..openInNewTab('blank')
+        ..closeTab(1);
+
+      expect(workspace.closeTab(1, remember: false), isTrue);
+      expect(_tabsOf(workspace), [
+        ['alpha'],
+      ]);
+      expect(workspace.recentlyClosed, [
+        ['bravo'],
+      ]);
+      expect(workspace.reopen(), isTrue);
+      expect(workspace.selectedNoteId, 'bravo');
+
+      workspace.openInNewTab('blank');
+      expect(workspace.closeTab(2, remember: false), isTrue);
+      expect(workspace.canReopen, isFalse);
+      expect(workspace.reopen(), isFalse);
+      expect(_tabsOf(workspace), [
+        ['alpha'],
+        ['bravo'],
+      ]);
+    });
+
     test('closed tabs come back newest first, each to its place on the row, '
         'after a restart too', () {
       final store = _MemoryStore();

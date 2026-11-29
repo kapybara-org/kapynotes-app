@@ -681,7 +681,7 @@ class _RailButton extends StatelessWidget {
   Widget build(BuildContext context) => InkWell(
     onTap: onPressed,
     borderRadius: BorderRadius.circular(AppRadii.control),
-    hoverColor: context.palette.hover,
+    hoverColor: context.palette.hoverWash,
     highlightColor: Colors.transparent,
     splashFactory: NoSplash.splashFactory,
     mouseCursor: SystemMouseCursors.click,

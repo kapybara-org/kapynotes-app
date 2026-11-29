@@ -802,10 +802,11 @@ class _Level extends StatelessWidget {
   }
 }
 
-/// The save status in the bar, 8 before Kapy AI or More. The slot is always
-/// the widest notice, so Saving and Saved coming and going never move the
-/// week or the avatars. The words sit on the right of that slot, which keeps
-/// them 8 before what follows.
+/// The save status in the bar, 12 before Kapy AI or More, so the tonal box
+/// Kapy AI takes while its panel is open, or on hover, never crowds the
+/// words. The slot is always the widest notice, so Saving and Saved coming
+/// and going never move the week or the avatars. The words sit on the right
+/// of that slot, which keeps them 12 before what follows.
 class _Saved extends StatelessWidget {
   const _Saved(this.save);
 
@@ -824,7 +825,7 @@ class _Saved extends StatelessWidget {
       MediaQuery.textScalerOf(context),
     );
     return Padding(
-      padding: const EdgeInsets.only(right: 8),
+      padding: const EdgeInsets.only(right: 12),
       child: ListenableBuilder(
         listenable: save.status,
         builder: (context, _) {

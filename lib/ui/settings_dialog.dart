@@ -2536,7 +2536,12 @@ class _SettingsDialogState extends State<SettingsDialog>
             ),
           if (_speechError case final error?)
             Padding(
-              padding: const EdgeInsets.fromLTRB(3, 8, 3, 0),
+              padding: EdgeInsets.fromLTRB(
+                SettingsMetrics.noteInset,
+                8,
+                SettingsMetrics.noteInset,
+                0,
+              ),
               child: Text(
                 error,
                 style: TextStyle(
@@ -2851,7 +2856,12 @@ class _SettingsDialogState extends State<SettingsDialog>
         after: [
           if (_loginItemError case final error?)
             Padding(
-              padding: const EdgeInsets.fromLTRB(3, 8, 3, 0),
+              padding: EdgeInsets.fromLTRB(
+                SettingsMetrics.noteInset,
+                8,
+                SettingsMetrics.noteInset,
+                0,
+              ),
               child: Text(
                 error,
                 key: const ValueKey('login-item-error'),
@@ -3329,11 +3339,13 @@ class _SettingsDialogState extends State<SettingsDialog>
         ),
         // Line heights here are the design's, which centre a line's
         // leading the way CSS does.
-        child: DefaultTextHeightBehavior(
-          textHeightBehavior: const TextHeightBehavior(
-            leadingDistribution: TextLeadingDistribution.even,
+        child: InkLayer(
+          child: DefaultTextHeightBehavior(
+            textHeightBehavior: const TextHeightBehavior(
+              leadingDistribution: TextLeadingDistribution.even,
+            ),
+            child: paned ? _buildPaned(context) : _buildStacked(context),
           ),
-          child: paned ? _buildPaned(context) : _buildStacked(context),
         ),
       ),
     );
@@ -3344,7 +3356,7 @@ class _SettingsDialogState extends State<SettingsDialog>
   Widget _paneHeader({required String title}) {
     final palette = context.palette;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(22, 12, 16, 0),
+      padding: const EdgeInsets.fromLTRB(21, 12, 16, 0),
       child: Row(
         children: [
           Expanded(
@@ -3354,8 +3366,8 @@ class _SettingsDialogState extends State<SettingsDialog>
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: chromeStyle(
-                size: AppTypeScale.title,
-                line: 20,
+                size: 16,
+                line: 22,
                 weight: AppWeight.semibold,
                 color: palette.textHeading,
               ),
@@ -3593,26 +3605,29 @@ class _SettingsDialogState extends State<SettingsDialog>
                             Expanded(
                               child: LayoutBuilder(
                                 builder: (context, box) {
-                                  final foot =
-                                      28.0 + (updates == null ? 0.0 : 26.0);
+                                  // The card sits at the foot, over the
+                                  // version line, in whatever room the
+                                  // categories leave.
+                                  if (updates == null) {
+                                    return const SizedBox.shrink();
+                                  }
                                   return Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.stretch,
                                     children: [
-                                      if (updates != null)
-                                        SettingsUpdateCard(
-                                          updates: updates,
-                                          layoutPrefs: widget.layoutPrefs,
-                                          maxHeight: box.maxHeight - foot - 6,
-                                        ),
                                       const Spacer(),
-                                      _ChangedCount(
-                                        count: _changedEntries.length,
+                                      SettingsUpdateCard(
+                                        updates: updates,
+                                        layoutPrefs: widget.layoutPrefs,
+                                        maxHeight:
+                                            box.maxHeight -
+                                            12 -
+                                            MediaQuery.textScalerOf(
+                                              context,
+                                            ).scale(16),
                                       ),
-                                      if (updates != null) ...[
-                                        const SizedBox(height: 10),
-                                        _VersionStatus(updates: updates),
-                                      ],
+                                      const SizedBox(height: 12),
+                                      _VersionStatus(updates: updates),
                                     ],
                                   );
                                 },
@@ -3768,7 +3783,12 @@ class _SettingsDialogState extends State<SettingsDialog>
         ..._fromGroups(groups),
       if (_shortcutError case final error?)
         Padding(
-          padding: const EdgeInsets.fromLTRB(3, 8, 3, 0),
+          padding: EdgeInsets.fromLTRB(
+            SettingsMetrics.noteInset,
+            8,
+            SettingsMetrics.noteInset,
+            0,
+          ),
           child: Text(
             error,
             key: const ValueKey('shortcut-error'),
@@ -4192,7 +4212,12 @@ class _ConsentNote extends StatelessWidget {
       color: context.palette.textTertiary,
     );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(3, 6, 3, 0),
+      padding: EdgeInsets.fromLTRB(
+        SettingsMetrics.noteInset,
+        6,
+        SettingsMetrics.noteInset,
+        0,
+      ),
       child: Wrap(
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
@@ -4219,7 +4244,12 @@ class _RatesCredit extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(3, 6, 3, 0),
+    padding: EdgeInsets.fromLTRB(
+      SettingsMetrics.noteInset,
+      6,
+      SettingsMetrics.noteInset,
+      0,
+    ),
     child: Align(
       alignment: Alignment.centerLeft,
       child: _NoteLink(
@@ -4315,7 +4345,6 @@ class _Keycap extends StatelessWidget {
       constraints: const BoxConstraints(minWidth: 28),
       padding: EdgeInsets.symmetric(horizontal: recording ? 9 : 8),
       decoration: BoxDecoration(
-        color: recording ? null : palette.surfaceBackground,
         borderRadius: BorderRadius.circular(AppRadii.control),
         border: Border.all(
           color: recording
@@ -5055,14 +5084,14 @@ class _RailItem extends StatelessWidget {
           child: InkWell(
             onTap: onTap,
             borderRadius: corners,
-            hoverColor: palette.hover,
+            hoverColor: palette.hoverWash,
             child: Container(
               height: 30,
-              padding: const EdgeInsets.symmetric(horizontal: 9),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Row(
                 children: [
                   KapyIcon(icon, size: 15, color: palette.textPrimary),
-                  const SizedBox(width: 9),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       label,
@@ -5291,44 +5320,6 @@ Widget _withFlash(
   );
 }
 
-/// How many settings are off their default, at the foot of the rail.
-class _ChangedCount extends StatelessWidget {
-  const _ChangedCount({required this.count});
-
-  final int count;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = TextStyle(
-      fontSize: 12,
-      height: 16 / 12,
-      color: context.palette.textQuiet,
-    );
-    return Padding(
-      key: const ValueKey('settings-changed-count'),
-      padding: const EdgeInsets.fromLTRB(0, 12, 0, 0),
-      child: Row(
-        children: [
-          Expanded(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Changed from default',
-                maxLines: 1,
-                softWrap: false,
-                style: style,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text('$count', style: style),
-        ],
-      ),
-    );
-  }
-}
-
 /// The installed version at the foot of the rail.
 class _VersionStatus extends StatelessWidget {
   const _VersionStatus({required this.updates});
@@ -5376,7 +5367,12 @@ class _ModelCredits extends StatelessWidget {
       color: palette.textSecondary,
     );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(3, 8, 3, 0),
+      padding: EdgeInsets.fromLTRB(
+        SettingsMetrics.noteInset,
+        8,
+        SettingsMetrics.noteInset,
+        0,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -5629,15 +5625,13 @@ class _UpdateRow extends StatelessWidget {
             : available != null
             ? 'Download'
             : 'Check';
-        return Padding(
-          padding: SettingsMetrics.padding,
-          child: Row(
+        return SettingsRow(
+          title: _title(),
+          subtitle: _subtitle(),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Expanded(
-                child: SettingsRowCopy(title: _title(), subtitle: _subtitle()),
-              ),
               if (available != null && available.notesUrl.isNotEmpty) ...[
-                const SizedBox(width: 4),
                 IconButton(
                   key: const ValueKey('update-release-notes'),
                   onPressed: () => _openLink(context, available.notesUrl),
@@ -5651,14 +5645,15 @@ class _UpdateRow extends StatelessWidget {
                   ),
                   padding: EdgeInsets.zero,
                 ),
+                const SizedBox(width: 8),
               ],
-              const SizedBox(width: 8),
               TextButton(
                 key: const ValueKey('update-action'),
                 onPressed: busy ? null : () => unawaited(_runAction(context)),
                 style: TextButton.styleFrom(
-                  minimumSize: const Size(78, 30),
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  minimumSize: Size(72, SettingsMetrics.controlHeight),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   backgroundColor: available != null || ready
                       ? palette.selectedBackground
                       : palette.controlBackground,
@@ -5669,7 +5664,11 @@ class _UpdateRow extends StatelessWidget {
                 ),
                 child: Text(
                   label,
-                  style: TextStyle(fontSize: AppTypeScale.caption),
+                  style: TextStyle(
+                    fontSize: SettingsMetrics.buttonLabelSize,
+                    fontWeight: AppWeight.font(AppWeight.regular),
+                    fontVariations: AppWeight.wght(AppWeight.regular),
+                  ),
                 ),
               ),
             ],
@@ -5839,6 +5838,10 @@ class _ReleaseRow extends StatelessWidget {
   final bool open;
   final VoidCallback onToggle;
 
+  /// A change's bullet and the space after it, which is also how far the
+  /// lead sentence is set in, so the two start on one edge.
+  static const double _bulletWidth = 12;
+
   /// The day, as the rest of the app writes one. Borrowed from the note list
   /// rather than counting out a ninth table of month names; a date the
   /// changelog wrote in some other shape is simply left out.
@@ -5865,7 +5868,10 @@ class _ReleaseRow extends StatelessWidget {
           child: InkWell(
             key: ValueKey('release-${release.version}'),
             onTap: onToggle,
-            child: Padding(
+            child: Container(
+              constraints: BoxConstraints(
+                minHeight: SettingsMetrics.describedRowHeight,
+              ),
               padding: SettingsMetrics.padding,
               child: Row(
                 children: [
@@ -5914,9 +5920,14 @@ class _ReleaseRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // The lead starts with the version above it and the words of
+                // each change, so the bullets hang to their left.
                 if (release.summary.isNotEmpty)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.only(
+                      left: _bulletWidth,
+                      bottom: 8,
+                    ),
                     child: Text(
                       release.summary,
                       style: body.copyWith(color: palette.textPrimary),
@@ -5928,8 +5939,10 @@ class _ReleaseRow extends StatelessWidget {
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('•', style: body),
-                        const SizedBox(width: 7),
+                        SizedBox(
+                          width: _bulletWidth,
+                          child: Text('•', style: body),
+                        ),
                         Expanded(child: Text(change, style: body)),
                       ],
                     ),

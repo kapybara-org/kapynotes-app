@@ -1754,29 +1754,29 @@ class _TaskRowState extends State<_TaskRow> {
                   const SizedBox(width: 8),
                   Tooltip(
                     message: 'More',
-                    child: InkWell(
-                      key: _more,
-                      onTap: () {
-                        final box =
-                            _more.currentContext!.findRenderObject()!
-                                as RenderBox;
-                        _openMenu(
-                          box.localToGlobal(Offset(0, box.size.height + 4)),
-                        );
-                      },
+                    child: Material(
+                      color: ink.chip,
                       borderRadius: BorderRadius.circular(4),
-                      child: Container(
-                        width: 24,
-                        height: 24,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: ink.chip,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: KapyIcon(
-                          KapyIcons.moreVerticalRounded,
-                          size: 14,
-                          color: ink.secondary,
+                      child: InkWell(
+                        key: _more,
+                        onTap: () {
+                          final box =
+                              _more.currentContext!.findRenderObject()!
+                                  as RenderBox;
+                          _openMenu(
+                            box.localToGlobal(Offset(0, box.size.height + 4)),
+                          );
+                        },
+                        borderRadius: BorderRadius.circular(4),
+                        child: Container(
+                          width: 24,
+                          height: 24,
+                          alignment: Alignment.center,
+                          child: KapyIcon(
+                            KapyIcons.moreVerticalRounded,
+                            size: 14,
+                            color: ink.secondary,
+                          ),
                         ),
                       ),
                     ),

@@ -1189,6 +1189,215 @@ void main() {
     variant: TargetPlatformVariant.desktop(),
   );
 
+  group('Reopen closed tab (KAP-497)', () {
+    Future<void> press(WidgetTester tester, ShortcutAction action) =>
+        pressShortcut(tester, shortcuts.bindingFor(action)!);
+    List<String> tabTitles(WidgetTester tester) => [
+      for (final tab in tester.widget<NoteTabRow>(find.byType(NoteTabRow)).tabs)
+        tab.title,
+    ];
+
+    /// Opens "Only note", then a new note in a new tab with [body] written
+    /// in it.
+    Future<void> writeInNewTab(WidgetTester tester, String body) async {
+      asDesktop();
+      await pumpApp(tester, size: const Size(1400, 800));
+      notes.create(body: 'Only note');
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(NoteRow, 'Only note'));
+      await tester.pumpAndSettle();
+      await press(tester, ShortcutAction.newNoteInNewTab);
+      expect(openNoteField(tester).focusNode.hasFocus, isTrue);
+      tester.testTextInput.enterText(body);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      'a closed tab of a written note comes back with the shortcut and with '
+      "the notice's Reopen",
+      (tester) async {
+        await writeInNewTab(tester, 'Groceries 12 + 4');
+        final count = notes.notes.length;
+
+        await press(tester, ShortcutAction.closeTab);
+        expect(openNoteBody(tester), 'Only note');
+        expect(find.byType(NoteTabRow), findsNothing);
+        expect(find.text('Reopen'), findsOneWidget);
+
+        await press(tester, ShortcutAction.reopenTab);
+        expect(openNoteBody(tester), 'Groceries 12 + 4');
+        expect(tabTitles(tester), hasLength(2));
+        expect(
+          find.text('Reopen'),
+          findsNothing,
+          reason: 'the notice offers back a tab that is back',
+        );
+
+        await press(tester, ShortcutAction.closeTab);
+        await tester.tap(find.text('Reopen'));
+        await tester.pumpAndSettle();
+        expect(openNoteBody(tester), 'Groceries 12 + 4');
+        expect(tabTitles(tester), hasLength(2));
+        expect(notes.notes, hasLength(count), reason: 'a tab closes no note');
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'on Linux, Ctrl+Shift+T as GTK delivers it reopens the tab: T lowered '
+      'to its logical key, typing a capital T',
+      (tester) async {
+        await writeInNewTab(tester, 'Groceries 12 + 4');
+        expect(
+          shortcuts.bindingFor(ShortcutAction.reopenTab),
+          isA<ShortcutBinding>()
+              .having((b) => b.control, 'control', isTrue)
+              .having((b) => b.shift, 'shift', isTrue)
+              .having((b) => b.meta, 'meta', isFalse)
+              .having((b) => b.logicalKey, 'key', LogicalKeyboardKey.keyT),
+        );
+        await press(tester, ShortcutAction.closeTab);
+        expect(openNoteBody(tester), 'Only note');
+
+        await tester.sendKeyDownEvent(
+          LogicalKeyboardKey.controlLeft,
+          platform: 'linux',
+        );
+        await tester.sendKeyDownEvent(
+          LogicalKeyboardKey.shiftLeft,
+          platform: 'linux',
+        );
+        await tester.sendKeyDownEvent(
+          LogicalKeyboardKey.keyT,
+          platform: 'linux',
+          physicalKey: PhysicalKeyboardKey.keyT,
+          character: 'T',
+        );
+        await tester.sendKeyUpEvent(
+          LogicalKeyboardKey.keyT,
+          platform: 'linux',
+          physicalKey: PhysicalKeyboardKey.keyT,
+        );
+        await tester.sendKeyUpEvent(
+          LogicalKeyboardKey.shiftLeft,
+          platform: 'linux',
+        );
+        await tester.sendKeyUpEvent(
+          LogicalKeyboardKey.controlLeft,
+          platform: 'linux',
+        );
+        await tester.pumpAndSettle();
+
+        expect(openNoteBody(tester), 'Groceries 12 + 4');
+        expect(tabTitles(tester), hasLength(2));
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    );
+
+    testWidgets(
+      'an empty new note dropped as its tab closes is never offered back, so '
+      'the shortcut brings back the tab closed before it, or nothing',
+      (tester) async {
+        asDesktop();
+        await pumpApp(tester, size: const Size(1400, 800));
+        notes.create(body: 'Second note');
+        notes.create(body: 'First note');
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(NoteRow, 'First note'));
+        await tester.pumpAndSettle();
+        final modifier = AppPlatform.isMacOS
+            ? LogicalKeyboardKey.metaLeft
+            : LogicalKeyboardKey.controlLeft;
+        await tester.sendKeyDownEvent(modifier);
+        await tester.tap(find.widgetWithText(NoteRow, 'Second note'));
+        await tester.sendKeyUpEvent(modifier);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.descendant(
+            of: find.byType(NoteTabRow),
+            matching: find.text('Second note'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await press(tester, ShortcutAction.closeTab);
+        expect(openNoteBody(tester), 'First note');
+        final count = notes.notes.length;
+
+        await press(tester, ShortcutAction.newNoteInNewTab);
+        expect(notes.notes, hasLength(count + 1));
+        await press(tester, ShortcutAction.closeTab);
+        expect(notes.notes, hasLength(count), reason: 'nobody wrote in it');
+        expect(
+          find.text('Closed "${Note.untitled}"'),
+          findsNothing,
+          reason: 'it simply closes, with nothing to offer back',
+        );
+        expect(openNoteBody(tester), 'First note');
+
+        await press(tester, ShortcutAction.reopenTab);
+        expect(openNoteBody(tester), 'Second note');
+        expect(tabTitles(tester), ['First note', 'Second note']);
+
+        // With no tab closed before it, the shortcut brings nothing back.
+        await press(tester, ShortcutAction.newNoteInNewTab);
+        await press(tester, ShortcutAction.closeTab);
+        expect(find.text('Reopen'), findsNothing);
+        await press(tester, ShortcutAction.reopenTab);
+        expect(tabTitles(tester), ['First note', 'Second note']);
+        expect(openNoteBody(tester), 'Second note');
+        expect(notes.notes, hasLength(count));
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+  });
+
+  testWidgets(
+    'a new note still being recorded into stays as its tab closes, so it is '
+    'offered back (KAP-497)',
+    (tester) async {
+      asDesktop();
+      final temp = Directory.systemTemp.createTempSync('kapy-reopen');
+      addTearDown(() => temp.deleteSync(recursive: true));
+      final recording = VoiceRecordingController(
+        recorder: FakeVoiceRecorder(writesFile: false),
+        tempDirectory: temp,
+      );
+      addTearDown(recording.dispose);
+      await pumpApp(tester, size: const Size(1400, 800), recording: recording);
+      notes.create(body: 'Only note');
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(NoteRow, 'Only note'));
+      await tester.pumpAndSettle();
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.newNoteInNewTab)!,
+      );
+      final blank = notes.notes.singleWhere((note) => note.isEmpty);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NoteTabRow),
+          matching: find.text('Only note'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // Into the new note in the tab behind, which closing that tab leaves
+      // running.
+      expect(await recording.start(noteId: blank.id), isTrue);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.byTooltip('Close tab'));
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(openNoteBody(tester), 'Only note');
+      expect(recording.isRecording, isTrue);
+      expect(notes.byId(blank.id), isNotNull);
+      expect(find.text('Reopen'), findsOneWidget);
+
+      await tester.runAsync(recording.cancel);
+      await tester.pump(const Duration(seconds: 10));
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
   group('Next tab and Previous tab (KAP-433)', () {
     Future<void> openTabs(WidgetTester tester, List<String> bodies) async {
       await tester.tap(find.widgetWithText(NoteRow, bodies.first));
@@ -2666,6 +2875,84 @@ void main() {
       }
     });
 
+    testWidgets(
+      'the smallest window, 400 by 520, holds the rail, the list, the '
+      'bar, a note and Settings whole on every desktop, at Large text too',
+      (tester) async {
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        expect(LayoutPrefs.minimumWindowSize, const Size(400, 520));
+        const window = Rect.fromLTWH(0, 0, 400, 520);
+        bool inside(Rect rect) => rect == rect.intersect(window);
+        final bar = find.byKey(const ValueKey('page-toolbar'));
+        for (final platform in [
+          TargetPlatform.macOS,
+          TargetPlatform.windows,
+          TargetPlatform.linux,
+        ]) {
+          AppPlatform.debugTargetPlatformOverride = platform;
+          for (final scale in [1.0, 1.2]) {
+            final reason = '${platform.name}, ${scale}x';
+            await pumpApp(
+              tester,
+              size: LayoutPrefs.minimumWindowSize,
+              textScaler: TextScaler.linear(scale),
+            );
+            notes.create(body: 'Groceries\nMilk 2.40\nBread 3.10\nTotal');
+            await tester.pumpAndSettle();
+
+            // The list, then the note over it with the list put away.
+            for (final listShown in [true, false]) {
+              final show = find.byKey(const ValueKey('page-show-list'));
+              final list = find.byType(Sidebar);
+              if (listShown && list.evaluate().isEmpty) {
+                await tester.tap(show);
+                await tester.pumpAndSettle();
+              }
+              final where = '$reason, list ${listShown ? 'shown' : 'away'}';
+              expect(tester.takeException(), isNull, reason: where);
+              for (final key in [
+                'rail-notes',
+                'rail-drawings',
+                'rail-settings',
+              ]) {
+                final control = tester.getRect(find.byKey(ValueKey(key)));
+                expect(inside(control), isTrue, reason: '$key, $where');
+              }
+              if (list.evaluate().isNotEmpty) {
+                expect(inside(tester.getRect(list)), isTrue, reason: where);
+              }
+              if (!listShown) {
+                final more = tester.getRect(
+                  find.byKey(const ValueKey('page-more')),
+                );
+                expect(inside(tester.getRect(bar)), isTrue, reason: where);
+                expect(
+                  more,
+                  more.intersect(tester.getRect(bar)),
+                  reason: where,
+                );
+              }
+              if (listShown) {
+                await tester.tapAt(const Offset(390, 300));
+                await tester.pumpAndSettle();
+              }
+            }
+
+            await tester.tap(find.byKey(const ValueKey('rail-settings')));
+            await tester.pumpAndSettle();
+            expect(find.byType(SettingsDialog), findsOneWidget, reason: reason);
+            expect(tester.takeException(), isNull, reason: reason);
+            final done = tester.getRect(
+              find.byKey(const ValueKey('settings-done')),
+            );
+            expect(inside(done), isTrue, reason: 'Done, $reason');
+            await tester.tap(find.byKey(const ValueKey('settings-done')));
+            await tester.pumpAndSettle();
+          }
+        }
+      },
+    );
+
     testWidgets('its pin line draws the one pin, to pin and to unpin', (
       tester,
     ) async {
@@ -3003,9 +3290,11 @@ void main() {
     }
 
     expect(styleOf('Opening').fontFamily, isNot('Shantell Sans'));
+    // Beside a pointer a group's heading is the one step set at medium, over
+    // regular row titles; a phone keeps it regular (KAP-493).
     expect(
       styleOf('Opening').fontVariations,
-      AppWeight.variations(AppWeight.regular),
+      AppWeight.variations(AppWeight.medium),
     );
     expect(styleOf('Daily separators').fontFamily, isNot('Shantell Sans'));
     expect(
@@ -9281,7 +9570,7 @@ void main() {
         ];
 
         // The Windows frame consumes a few pixels of the native minimum
-        // width, so Flutter can receive a client area just below 520 px.
+        // width, so Flutter can receive a client area just below the minimum.
         await pumpApp(
           tester,
           size: Size(LayoutPrefs.minimumWindowSize.width - 12, 630),

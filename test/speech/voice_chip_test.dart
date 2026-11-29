@@ -853,7 +853,10 @@ void main() {
       addTearDown(mouse.removePointer);
       await mouse.moveTo(tester.getCenter(find.text('Voice note')));
       await tester.pump();
-      expect(surface(tester).color, palette.hover);
+      expect(
+        surface(tester).color,
+        palette.highlightOn(palette.controlBackground),
+      );
       expect(
         (surface(tester).border! as Border).top.color,
         palette.keycapBorder,

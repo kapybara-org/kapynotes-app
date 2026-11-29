@@ -579,9 +579,7 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
         message: 'Summarising…',
         busy: true,
       ),
-      VoiceChipState.waiting => const _Empty(
-        message: 'Waiting to connect…',
-      ),
+      VoiceChipState.waiting => const _Empty(message: 'Waiting to connect…'),
       VoiceChipState.retrying => const _Empty(
         message: 'Transcription failed. Retrying soon…',
       ),
@@ -1323,11 +1321,17 @@ class _VoiceNotePlayerRowState extends State<VoiceNotePlayerRow> {
               ),
               padding: EdgeInsets.zero,
               constraints: BoxConstraints.tightFor(width: size, height: size),
-              style: IconButton.styleFrom(
-                backgroundColor: palette.tonalBackground,
-                shape: const CircleBorder(),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
+              style:
+                  IconButton.styleFrom(
+                    shape: const CircleBorder(),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ).copyWith(
+                    backgroundColor: KapyTheme.fillStates(
+                      palette.tonalBackground,
+                      ink: palette.tonalForeground,
+                      disabled: palette.tonalBackground,
+                    ),
+                  ),
               onPressed: _toggle,
             );
             final scrubber = _Scrubber(
