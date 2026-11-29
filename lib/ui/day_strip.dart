@@ -2,8 +2,8 @@ import 'back_forward.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show Drag;
 import 'package:flutter/physics.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/platform.dart';
@@ -109,18 +109,13 @@ class DayStrip extends StatefulWidget {
   /// [onPick], which opens its one note, its several as tabs, or with none a
   /// page to write on it. A swipe on it turns the weeks under the finger, a
   /// fling carries on for as many as its speed would, and it comes to rest on
-  /// a whole week; ‹ and › turn one.
+  /// a whole week. It has no arrows, which read as Back on a phone.
   final bool phone;
 
   /// Whether a day picked opens its notes as the page's tabs, as a screen
   /// reader is told, and a click on the [picked] day brings back the tabs
   /// from before, as its tooltip says.
   final bool opensTabs;
-
-  /// A phone's arrows: the strip's height to press, and this wide, or down
-  /// to the least where a narrower phone needs the room for its days.
-  static const double _phoneArrowWidth = 28;
-  static const double _phoneArrowMin = 20;
 
   /// The chip a day sits in, and the room the whole week needs at [days] of
   /// them: the chips, 2 between them, and an arrow with 2 clear at each end.
@@ -163,12 +158,8 @@ class _DayStripState extends State<DayStrip> {
   /// A phone's weeks, one a page, from the week that holds 1 January 1900.
   PageController? _weeks;
 
-  /// The page an arrow is turning the weeks to, until they are there.
+  /// The page [_turn] is turning the weeks to, until they are there.
   int? _turning;
-
-  /// A swipe begun on an arrow, which turns the weeks as one on the days
-  /// does.
-  Drag? _drag;
 
   /// The days on show, oldest first, with today in the middle and the whole
   /// window moved [_shift] days.
@@ -491,9 +482,9 @@ class _DayStripState extends State<DayStrip> {
     );
   }
 
-  /// A phone's week across the whole width: ‹, the seven days sharing what
-  /// is left, ›. The days are pages of weeks, which a swipe that starts
-  /// anywhere on the strip turns, on an arrow too.
+  /// A phone's week across the whole width, its seven days sharing it. The
+  /// days are pages of weeks, which a swipe turns. With no arrows to press, a
+  /// screen reader turns them with Previous week and Next week.
   Widget _phoneWeek() {
     final weeks = _weeks!;
     final today = widget.today;
@@ -501,29 +492,6 @@ class _DayStripState extends State<DayStrip> {
     final picked = widget.picked;
     final filled = picked ?? today;
     final height = _Day.stackedHeight(MediaQuery.textScalerOf(context));
-    // As narrow as M09 draws them, and narrower on a small phone, so each of
-    // the seven days keeps 44 to tap; the arrows keep the strip's whole
-    // height. Under 44 wide they are no target for a screen reader, which
-    // turns the week with a scroll over the days.
-    Widget arrow(String key, KapyIconData icon, int by, double width) =>
-        ExcludeSemantics(
-          child: InkResponse(
-            key: ValueKey(key),
-            onTap: () => _turn(by),
-            radius: width,
-            child: SizedBox(
-              width: width,
-              height: height,
-              child: Center(
-                child: KapyIcon(
-                  icon,
-                  size: 16,
-                  color: context.palette.textSecondary,
-                ),
-              ),
-            ),
-          ),
-        );
     // The fill is drawn once under the week's days, so it slides from the
     // day it left to the one picked.
     final still = MediaQuery.disableAnimationsOf(context);
@@ -574,51 +542,29 @@ class _DayStripState extends State<DayStrip> {
       );
     }
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = ((constraints.maxWidth - 7 * 44) / 2).clamp(
-          DayStrip._phoneArrowMin,
-          DayStrip._phoneArrowWidth,
-        );
-        return GestureDetector(
-          onHorizontalDragStart: (details) =>
-              _drag = weeks.position.drag(details, () => _drag = null),
-          onHorizontalDragUpdate: (details) => _drag?.update(details),
-          onHorizontalDragEnd: (details) => _drag?.end(details),
-          onHorizontalDragCancel: () => _drag?.cancel(),
-          child: SizedBox(
-            height: height,
-            child: Row(
-              children: [
-                arrow(
-                  'day-strip-back',
-                  KapyIcons.chevronLeftRounded,
-                  -1,
-                  width,
-                ),
-                Expanded(
-                  child: PageView.builder(
-                    controller: weeks,
-                    pageSnapping: false,
-                    physics: const _WeekScrollPhysics(),
-                    itemBuilder: week,
-                  ),
-                ),
-                arrow(
-                  'day-strip-forward',
-                  KapyIcons.chevronRightRounded,
-                  1,
-                  width,
-                ),
-              ],
-            ),
-          ),
-        );
+    return Semantics(
+      key: const ValueKey('day-strip-weeks'),
+      container: true,
+      customSemanticsActions: {
+        const CustomSemanticsAction(label: 'Previous week'): () => _turn(-1),
+        const CustomSemanticsAction(label: 'Next week'): () => _turn(1),
       },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: SizedBox(
+          height: height,
+          child: PageView.builder(
+            controller: weeks,
+            pageSnapping: false,
+            physics: const _WeekScrollPhysics(),
+            itemBuilder: week,
+          ),
+        ),
+      ),
     );
   }
 
-  /// An arrow's turn: [by] weeks on from the week the weeks are already
+  /// A week's turn, by a screen reader or to a day picked elsewhere: [by] weeks on from the week the weeks are already
   /// turning to, or else the one in view, sliding there unless animations
   /// are off.
   void _turn(int by) {

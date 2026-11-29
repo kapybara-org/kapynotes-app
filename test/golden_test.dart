@@ -1038,7 +1038,7 @@ void main() {
         platform: TargetPlatform.iOS,
         withPinnedNote: true,
       );
-      await tester.tap(find.byKey(const ValueKey('page-home')));
+      await tester.tap(find.byKey(const ValueKey('note-back')));
       await tester.pumpAndSettle();
 
       final face = find.byType(PhoneCardFace);
@@ -2059,7 +2059,7 @@ void main() {
 
       testWidgets('phone notes home, $name', (tester) async {
         await pumpPhone(tester);
-        await tapAndSettle(tester, 'page-home');
+        await tapAndSettle(tester, 'note-back');
         await matches('notes_home');
       });
 
@@ -2076,9 +2076,9 @@ void main() {
             withTasks: true,
             withTodayRows: true,
           );
-          final home = find.byKey(const ValueKey('page-home'));
+          final home = find.byKey(const ValueKey('note-back'));
           if (home.evaluate().isNotEmpty) {
-            await tapAndSettle(tester, 'page-home');
+            await tapAndSettle(tester, 'note-back');
           }
           expect(find.byType(NoteRow), findsNWidgets(3));
           expect(
@@ -2102,9 +2102,9 @@ void main() {
             withTodayRows: true,
             markdownTasks: true,
           );
-          final back = find.byKey(const ValueKey('page-home'));
+          final back = find.byKey(const ValueKey('note-back'));
           if (back.evaluate().isNotEmpty) {
-            await tapAndSettle(tester, 'page-home');
+            await tapAndSettle(tester, 'note-back');
           }
           final renewal = find.widgetWithText(NoteRow, 'Renewal notes');
           expect(
@@ -2124,7 +2124,7 @@ void main() {
 
       testWidgets('phone notes, two picked, $name', (tester) async {
         await pumpPhone(tester);
-        await tapAndSettle(tester, 'page-home');
+        await tapAndSettle(tester, 'note-back');
         final rows = find.byType(NoteRow);
         await tester.longPress(rows.last);
         await tester.pumpAndSettle();
@@ -2142,7 +2142,7 @@ void main() {
             goldenTags.create(tag)!.id,
           ]);
         }
-        await tapAndSettle(tester, 'page-home');
+        await tapAndSettle(tester, 'note-back');
         await tapAndSettle(tester, 'phone-filters');
         await tapAndSettle(tester, 'sidebar-notes-filter');
         await matches('notes_filter');
@@ -2150,7 +2150,7 @@ void main() {
 
       testWidgets('phone new menu, $name', (tester) async {
         await pumpPhone(tester);
-        await tapAndSettle(tester, 'page-home');
+        await tapAndSettle(tester, 'note-back');
         await tester.longPress(find.byKey(const ValueKey('phone-new')));
         await tester.pumpAndSettle();
         await matches('new_menu');
@@ -2158,7 +2158,7 @@ void main() {
 
       testWidgets('phone quick find, $name', (tester) async {
         await pumpPhone(tester);
-        await tapAndSettle(tester, 'page-home');
+        await tapAndSettle(tester, 'note-back');
         await tapAndSettle(tester, 'sidebar-search-field');
         await matches('quick_find');
       });
@@ -2175,7 +2175,7 @@ void main() {
         );
         await tester.runAsync(goldenTasks.reconcileNow);
         await tester.pumpAndSettle();
-        await tapAndSettle(tester, 'page-home');
+        await tapAndSettle(tester, 'note-back');
         await tapAndSettle(tester, 'home-title-tasks');
         await matches('tasks');
       });
@@ -2190,7 +2190,7 @@ void main() {
           final days = await boardDays();
           await pumpPhone(tester, days: days, withImageStore: withImageStore);
           await seedBoardTasks(tester, days);
-          await tapAndSettle(tester, 'page-home');
+          await tapAndSettle(tester, 'note-back');
           await tapAndSettle(tester, 'home-title-tasks');
         }
 
@@ -2263,7 +2263,7 @@ void main() {
 
       testWidgets('phone drawings, $name', (tester) async {
         await pumpPhone(tester);
-        await tapAndSettle(tester, 'page-home');
+        await tapAndSettle(tester, 'note-back');
         await tapAndSettle(tester, 'bar-folders');
         await tapAndSettle(tester, 'folders-drawings-tile');
         await matches('drawings');
@@ -2276,7 +2276,7 @@ void main() {
         goldenPrefs.appearance = brightness == Brightness.dark
             ? AppearanceMode.dark
             : AppearanceMode.light;
-        await tapAndSettle(tester, 'page-home');
+        await tapAndSettle(tester, 'note-back');
         await tapAndSettle(tester, 'phone-account');
         for (final text in [
           'Sam',
@@ -2292,7 +2292,7 @@ void main() {
 
       testWidgets('phone settings, a category opened, $name', (tester) async {
         await pumpPhone(tester);
-        await tapAndSettle(tester, 'page-home');
+        await tapAndSettle(tester, 'note-back');
         await tapAndSettle(tester, 'phone-account');
         await tapAndSettle(tester, 'settings-section-appearance');
         await matches('settings_appearance');
@@ -2315,7 +2315,7 @@ void main() {
                     : StoreOffer(version: waiting ? '1.35.5' : '1.35.4'),
               ),
             );
-            await tapAndSettle(tester, 'page-home');
+            await tapAndSettle(tester, 'note-back');
             await tapAndSettle(tester, 'phone-account');
             expect(
               find.descendant(
@@ -2354,7 +2354,7 @@ void main() {
               answer: () async => const StoreOffer(build: 47),
             ),
           );
-          await tapAndSettle(tester, 'page-home');
+          await tapAndSettle(tester, 'note-back');
           await tapAndSettle(tester, 'phone-account');
           final about = find.byKey(const ValueKey('settings-section-about'));
           await tester.ensureVisible(about);
@@ -2684,7 +2684,7 @@ void main() {
       goldenPrefs.nightTheme = const NightTheme(enabled: true);
       await tester.pumpAndSettle();
       for (final key in [
-        'page-home',
+        'note-back',
         'phone-account',
         'settings-section-appearance',
       ]) {

@@ -358,8 +358,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Whether a phone shows the note's page over the list. A launch opens the
   /// note the opening-note setting chooses, ready to type, with the list
-  /// under it; back shows the list.
-  bool _phonePageOpen = true;
+  /// under it, unless the app was left from the list with no note of its own
+  /// chosen to open, so Back from Home never brings the last note back; back
+  /// shows the list.
+  late bool _pageOpen =
+      widget.prefs.phoneNoteOpen || widget.prefs.defaultNoteId != null;
+
+  bool get _phonePageOpen => _pageOpen;
+
+  set _phonePageOpen(bool open) {
+    _pageOpen = open;
+    widget.prefs.phoneNoteOpen = open;
+  }
 
   /// The notes as [_reconcileSelection] last saw them, to tell what the note
   /// it had open was once it has gone.
@@ -471,16 +481,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Whether Back from the phone's page opens Quick find again, and whether
   /// it came from the list's search field.
   ({bool field})? _findOnBack;
-
-  /// The notes a phone had on its page before a note opened from it (its
-  /// week, Kapy AI, its tasks), latest last, each still on a page of its own
-  /// with its own editor under the one on top, which Back returns to in turn.
-  final List<_PhoneNotePage> _phonePagesUnder = [];
-
-  /// The page in [_phonePagesUnder] Back is returning to, on top until its note
-  /// is the one selected, when it takes its editor back; see
-  /// [_phoneEditorFor].
-  _PhoneNotePage? _phoneReturning;
 
   /// The day whose notes the page on top shows as tabs under its week, from
   /// a day of several picked there until a note from elsewhere takes the
@@ -790,7 +790,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted) return;
     }
-    if (!_phonePageOpen) setState(() => _phonePageOpen = true);
+    _showPageFromOutside();
     switch (intent) {
       case LaunchIntent.open:
       case LaunchIntent.continueWriting:
@@ -811,6 +811,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final note = id == null ? null : widget.notes.byId(id);
     if (id == null || note == null || (note.isHidden && !_hiddenMode)) return;
     if (id != _selectedId) _select(id, focusEditor: false);
+    _showPageFromOutside();
+  }
+
+  /// Shows the note open on its page, as a widget or a recording's
+  /// notification opens it from outside the lists. On a phone that page is
+  /// over Home, which Back goes to, unless only the list on screen holds the
+  /// note, as Hidden Notes holds a hidden one.
+  void _showPageFromOutside() {
+    if (_usesCompactLayout &&
+        _phoneLevel != null &&
+        _asPhoneRoot(() => _shownNote(_selectedId)) != null) {
+      _showSpace(LibrarySpace.notes);
+    }
     if (!_phonePageOpen) setState(() => _phonePageOpen = true);
   }
 
@@ -1515,8 +1528,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         )) {
       _phonePageOpen = false;
       _findOnBack = null;
-      _phonePagesUnder.clear();
-      _phoneReturning = null;
       _phoneDay = null;
       _phoneDayPage = null;
     }
@@ -4199,8 +4210,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     setState(() {
       _phonePageOpen = false;
       _findOnBack = null;
-      _phonePagesUnder.clear();
-      _phoneReturning = null;
       _phoneDay = null;
       _phoneDayPage = null;
       // A phone's Drawings and Shared are pages of Folders; the other spaces
@@ -5364,16 +5373,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Widget _buildPhone(BuildContext context) {
     final selected = _shownNote(_selectedId);
     final level = _phoneLevelPage;
-    final below = [
-      for (final page in _phonePagesUnder)
-        if (_shownNote(page.id) case final note?) (page: page, note: note),
-    ];
-    // Every level is a page, so Back, from Android's gesture or iOS's edge
-    // swipe, which follows the finger, goes up one: a note to the note it
-    // was opened from and then to its list, and a list opened from its tab's
-    // own page (Pinned, Archive, Hidden, Drawings, Shared, a folder) to that
-    // page. There, what the page has open goes next (see [_phoneRootBack]),
-    // and only then does the app itself leave.
+    // Every level is a page, so Back, from the page's own button, Android's
+    // gesture or iOS's edge swipe, which follows the finger, goes up one: a
+    // note to the list it was opened from, never to another note, and a list
+    // opened from its tab's own page (Pinned, Archive, Hidden, Drawings,
+    // Shared, a folder) to that page. There, what the page has open goes next
+    // (see [_phoneRootBack]), and only then does the app itself leave.
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: Theme.of(context).brightness == Brightness.dark
           ? SystemUiOverlayStyle.light
@@ -5390,31 +5395,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             pages: [
               MaterialPage(key: _phoneListPage, child: _phoneList(root: true)),
               if (level != null) MaterialPage(key: level, child: _phoneList()),
-              if (_phonePageOpen && selected != null) ...[
-                for (final (:page, :note) in below)
-                  MaterialPage(
-                    key: page.page,
-                    child: _phonePage(
-                      note,
-                      page.editor,
-                      day: page.day,
-                      kept: page.kept,
-                    ),
+              if (_phonePageOpen && selected != null)
+                MaterialPage(
+                  key: _phoneTopPage,
+                  child: _phonePage(
+                    selected,
+                    _phoneEditorKey,
+                    day: _phoneDay,
+                    kept: _phoneDayKept,
                   ),
-                // Until the note Back returns to is selected, its page is on
-                // top, and the note leaving has none.
-                if (_phoneReturning == null &&
-                    !below.any((below) => below.page.editor == _phoneEditorKey))
-                  MaterialPage(
-                    key: _phoneTopPage,
-                    child: _phonePage(
-                      selected,
-                      _phoneEditorKey,
-                      day: _phoneDay,
-                      kept: _phoneDayKept,
-                    ),
-                  ),
-              ],
+                ),
             ],
             onDidRemovePage: _popLevel,
           ),
@@ -5460,15 +5450,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Whether a phone's page is up, over the list.
   bool get _phonePageShown => _phonePageOpen && _shownNote(_selectedId) != null;
 
-  /// Back from the page to the list it was pushed over, past any notes
-  /// opened from it.
+  /// Back from the page to the list it was pushed over.
   void _closePhonePage() {
     if (!_phonePageOpen) return;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _phonePageOpen = false;
-      _phonePagesUnder.clear();
-      _phoneReturning = null;
       _phoneDay = null;
       _phoneDayPage = null;
     });
@@ -5506,20 +5493,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final level => ValueKey((level, _phoneFolderShown?.id)),
   };
 
-  /// The page Back took off the phone's navigator: the note on top goes back
-  /// to the one under it, and a level to its tab's own page. A page the
-  /// state let go of first, as opening a tab or a space does, changes
-  /// nothing more.
+  /// The page Back took off the phone's navigator: the note goes back to its
+  /// list, and a level to its tab's own page. A page the state let go of
+  /// first, as opening a tab, a space or another note does, changes nothing
+  /// more.
   void _popLevel(Page<Object?> page) {
-    // The page Back was returning to, still waiting for its note, as a
-    // recording into the note left finishes: that wait is over too.
-    if (_phoneReturning case final returning? when page.key == returning.page) {
-      _selectionRequest++;
-      _phoneReturning = null;
-      _phonePagesUnder.remove(returning);
-      return _phonePageBack();
-    }
-    if (page.key == _phoneTopPage) return _phonePageBack();
+    if (page.key == _phoneTopPage) return _closePhonePage();
     if (page.key != _phoneLevelPage) return;
     switch (_phoneLevel) {
       case _PhoneLevel.pinned:
@@ -5584,23 +5563,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  /// Opens [id] from the note on a phone's page, on a page of its own over
-  /// that note's, which Back comes back to with the tabs it keeps, unless
-  /// [leavingDay]. The page Back is returning to is already under it.
-  void _openFromPage(String id, {bool leavingDay = false}) {
-    final from = _shownNote(_selectedId)?.id;
-    if (_phoneReturning == null &&
-        _phonePageShown &&
-        from != null &&
-        from != id) {
+  /// Opens [id] from the note on a phone's page, on a page of its own in
+  /// that note's place: a phone's notes sit one level over their list, so
+  /// Back from it still goes to the list, never to the note it replaced.
+  void _openFromPage(String id) {
+    if (_phonePageShown && _selectedId != id) {
       setState(() {
-        _phonePagesUnder.add((
-          id: from,
-          editor: _phoneEditorKey,
-          page: _phoneTopPage,
-          day: _phoneDay,
-          kept: leavingDay ? const {} : _phoneDayKept,
-        ));
         _phoneDay = null;
         _phoneDayPage = null;
       });
@@ -5608,41 +5576,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _select(id);
   }
 
-  /// Back from the note on top of a phone's pages: to the note it was opened
-  /// from, whose page and editor are still there, else to the list.
-  void _phonePageBack() {
-    while (_phonePagesUnder.isNotEmpty) {
-      final page = _phonePagesUnder.last;
-      if (_shownNote(page.id) == null) {
-        _phonePagesUnder.removeLast();
-        continue;
-      }
-      setState(() => _phoneReturning = page);
-      _select(page.id, focusEditor: false);
-      return;
-    }
-    _closePhonePage();
-  }
-
-  /// The editor for [id] on a phone's page: the one its page already has
-  /// when Back is returning to it, else a new one. Either way Back is no
-  /// longer returning: a note chosen in the meantime goes on top, with the
-  /// page Back was returning to under it.
+  /// The editor for [id] on a phone's page: the one a day's turn drew it
+  /// with, else a new one.
   GlobalKey<NoteEditorState> _phoneEditorFor(String? id) {
-    final returning = _phoneReturning;
-    _phoneReturning = null;
     final turned = _phoneTurnEditors[id];
     _phoneTurnEditors.clear();
-    if (returning == null || returning.id != id) {
-      return turned ?? GlobalKey<NoteEditorState>();
-    }
-    _phonePagesUnder.remove(returning);
-    _phoneDay = returning.day;
-    _phoneDayPage = returning.day == null ? null : returning.page;
-    if (returning.day case final day?) {
-      _phoneDayKept = {...returning.kept, ..._phoneDayIds(day), returning.id};
-    }
-    return returning.editor;
+    return turned ?? GlobalKey<NoteEditorState>();
   }
 
   /// A phone's list: its tab's own page, or with [root] false the page of
@@ -6415,7 +6354,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ),
     );
     final header = PhoneNoteHeader(
-      onHome: _phoneGoHome,
+      onBack: () => unawaited(_phoneNavigator.currentState?.maybePop()),
       typing: typing,
       day: hasDays ? day : null,
       today: today,
@@ -6459,7 +6398,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final tabs = _phoneTabsOn(day).notes;
     if (tabs.isEmpty) return _writeOnDay(day);
     if (tabs.length == 1) {
-      return _openFromPage(tabs.single.id, leavingDay: true);
+      return _openFromPage(tabs.single.id);
     }
     final open = _shownNote(_selectedId)?.id;
     final onDay = tabs.any((note) => note.id == open);
@@ -6607,17 +6546,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       displayTime: widget.prefs.displayTime,
     );
     if (id != null && mounted) _select(id, focusEditor: false);
-  }
-
-  /// Home from a note's page: back to the notes it was opened over, or to
-  /// Notes from Shared, Drawings, the archive or Hidden Notes.
-  void _phoneGoHome() {
-    _findOnBack = null;
-    if (_phoneHome) {
-      _closePhonePage();
-    } else {
-      _showSpace(LibrarySpace.notes);
-    }
   }
 
   /// How many tasks the line under a phone note's week counts: today's list
@@ -7233,14 +7161,6 @@ class _DesktopShortcuts extends StatelessWidget {
 /// A note on a phone's page under the one on top: the note, its editor, the
 /// key of its page, the day whose tabs the page shows, if it shows any, and
 /// the notes it keeps tabs for there.
-typedef _PhoneNotePage = ({
-  String id,
-  GlobalKey<NoteEditorState> editor,
-  LocalKey page,
-  DateTime? day,
-  Set<String> kept,
-});
-
 /// A list a phone opens from its tab's own page, on a page of its own over
 /// it, which Back leaves for that page.
 enum _PhoneLevel { pinned, archive, hidden, drawings, shared, folder }

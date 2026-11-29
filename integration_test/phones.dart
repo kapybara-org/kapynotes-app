@@ -22,6 +22,7 @@ import 'kapy_ai_notice_test.dart' as kapy_ai_notice;
 import 'kapy_ai_page_test.dart' as kapy_ai_page;
 import 'kapy_ai_sheet_test.dart' as kapy_ai_sheet;
 import 'phone_about_test.dart' as phone_about;
+import 'phone_back_test.dart' as phone_back;
 import 'phone_bar_android_test.dart' as phone_bar_android;
 import 'phone_camera_test.dart' as phone_camera;
 import 'phone_format_bar_test.dart' as phone_format_bar;
@@ -47,6 +48,7 @@ const _tests = <String, void Function()>{
   'kapy_ai_page': kapy_ai_page.main,
   'kapy_ai_sheet': kapy_ai_sheet.main,
   'phone_about': phone_about.main,
+  'phone_back': phone_back.main,
   'phone_bar_android': phone_bar_android.main,
   'phone_camera': phone_camera.main,
   'phone_format_bar': phone_format_bar.main,

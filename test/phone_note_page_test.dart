@@ -6,7 +6,6 @@ import 'package:flutter/rendering.dart' show RenderAnimatedOpacity;
 import 'package:flutter/semantics.dart'
     show CustomSemanticsAction, SemanticsAction, SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hugeicons/hugeicons.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/audio/voice_recording_controller.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -26,7 +25,6 @@ import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/day_strip.dart' show DayPicker, DayStrip;
-import 'package:kapy_notes/ui/day_tabs_row.dart' show DayTabsRow;
 import 'package:kapy_notes/ui/editor/note_editor.dart'
     show NoteEditor, NoteEditorState;
 import 'package:kapy_notes/ui/editor/note_header.dart' show NoteMetaRow;
@@ -185,15 +183,15 @@ void main() {
   }
 
   group('the header', () {
-    testWidgets('has Home, the day, and More, with no Notes back and no '
-        'sage Share', (tester) async {
+    testWidgets('has Back, the day, and More, with no Home and no sage '
+        'Share', (tester) async {
       seed();
       await pump(tester);
       expect(openNoteBody(tester), startsWith('Call with Arjun'));
 
-      final home = find.byKey(const ValueKey('page-home'));
+      final back = find.byKey(const ValueKey('note-back'));
       expect(
-        find.descendant(of: home, matching: find.text('Home')),
+        find.descendant(of: back, matching: find.text('Back')),
         findsOneWidget,
       );
       expect(
@@ -204,31 +202,25 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('page-more')), findsOneWidget);
-      expect(find.byKey(const ValueKey('page-back')), findsNothing);
       expect(find.byKey(const ValueKey('page-share')), findsNothing);
+      expect(find.text('Home'), findsNothing);
       expect(find.text('Notes'), findsNothing);
-      for (final key in ['page-home', 'page-day', 'page-more']) {
+      for (final key in ['note-back', 'page-day', 'page-more']) {
         final size = tester.getSize(find.byKey(ValueKey(key)));
         expect(size.height, greaterThanOrEqualTo(44), reason: key);
         expect(size.width, greaterThanOrEqualTo(44), reason: key);
       }
 
-      // ⌂ is Hugeicons' house, on a code point of its own: #303's chat
-      // history took the one it had.
+      // ← is the app's own back arrow, as the phone's other pages draw it.
       expect(
         find.descendant(
-          of: home,
-          matching: findKapyIcon(KapyIcons.homeOutlined),
+          of: back,
+          matching: findKapyIcon(KapyIcons.arrowBackRounded),
         ),
         findsOneWidget,
       );
-      expect(KapyIcons.homeOutlined.paths, same(HugeIcons.strokeRoundedHome03));
-      expect(
-        KapyIcons.homeOutlined.codePoint,
-        isNot(KapyIcons.chatHistoryOutlined.codePoint),
-      );
 
-      await tester.tap(home);
+      await tester.tap(back);
       await tester.pumpAndSettle();
       expect(header, findsNothing);
       expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
@@ -284,7 +276,7 @@ void main() {
     });
 
     testWidgets(
-      'a screen reader hears Home and the day in plain words, and presses '
+      'a screen reader hears Back and the day in plain words, and presses '
       'each as a tap does (KAP-361)',
       (tester) async {
         final semantics = tester.ensureSemantics();
@@ -327,10 +319,10 @@ void main() {
         expect(tasksLine, findsOneWidget);
 
         expect(
-          node('page-home'),
-          isSemantics(label: 'Home', isButton: true, hasTapAction: true),
+          node('note-back'),
+          isSemantics(label: 'Back', isButton: true, hasTapAction: true),
         );
-        await press('page-home');
+        await press('note-back');
         expect(header, findsNothing);
         expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
         semantics.dispose();
@@ -504,7 +496,7 @@ void main() {
         'opens that page empty, with no second note (M11)', (tester) async {
       seed();
       await pump(tester);
-      await tester.tap(find.byKey(const ValueKey('page-home')));
+      await tester.tap(find.byKey(const ValueKey('note-back')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('phone-new')));
       await tester.pumpAndSettle();
@@ -518,28 +510,17 @@ void main() {
       expect(find.text('Start typing…'), findsOneWidget);
     });
 
-    testWidgets('at 360 every day keeps 44 to tap, the arrows narrower', (
-      tester,
-    ) async {
+    testWidgets('has no ‹ or ›, which read as Back, and at 360 every day '
+        'keeps 44 to tap (KAP-488)', (tester) async {
       seed();
       await pump(tester, width: 360);
       expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey('day-strip-back')), findsNothing);
+      expect(find.byKey(const ValueKey('day-strip-forward')), findsNothing);
+      expect(findKapyIcon(KapyIcons.chevronLeftRounded), findsNothing);
       for (var date = 16; date <= 22; date++) {
         expect(tester.getSize(day(date)).width, greaterThanOrEqualTo(44));
       }
-      expect(
-        tester.getSize(find.byKey(const ValueKey('day-strip-back'))).width,
-        lessThan(28),
-      );
-    });
-
-    testWidgets('the arrows move a week at a time', (tester) async {
-      seed();
-      await pump(tester);
-      await tester.tap(find.byKey(const ValueKey('day-strip-back')));
-      await tester.pumpAndSettle();
-      expect(day(9), findsOneWidget);
-      expect(day(16), findsNothing);
     });
 
     /// The days the week shows, by their keys' dates, oldest first.
@@ -665,23 +646,9 @@ void main() {
       expect(tester.getSemantics(day(14)), isSemantics(isSelected: true));
     });
 
-    testWidgets('a swipe that starts on an arrow turns the week too, and a '
-        'drag up or down leaves it', (tester) async {
+    testWidgets('a drag up or down leaves the week', (tester) async {
       seed();
       await pump(tester);
-      await tester.drag(
-        find.byKey(const ValueKey('day-strip-forward')),
-        const Offset(-220, 0),
-      );
-      await tester.pumpAndSettle();
-      expect(shown(), weekFrom(DateTime(2025, 11, 23)));
-      await tester.drag(
-        find.byKey(const ValueKey('day-strip-back')),
-        const Offset(220, 0),
-      );
-      await tester.pumpAndSettle();
-      expect(shown(), weekFrom(DateTime(2025, 11, 16)));
-
       await tester.drag(day(19), const Offset(0, 150));
       await tester.pumpAndSettle();
       expect(shown(), weekFrom(DateTime(2025, 11, 16)));
@@ -697,37 +664,46 @@ void main() {
       expect(openNoteBody(tester), startsWith('Standup notes'));
       final y = tester.getCenter(day(18)).dy;
 
-      // From the edge: back to the note the week opened it from.
-      await tester.dragFrom(Offset(4, y), const Offset(300, 0));
-      await tester.pumpAndSettle();
-      expect(openNoteBody(tester), startsWith('Call with Arjun'));
-      expect(shown(), weekFrom(DateTime(2025, 11, 16)));
-
-      // Just inside it, on ‹: the week before, on the same note.
+      // Just inside it: the week before, on the same note.
       await tester.dragFrom(Offset(24, y), const Offset(220, 0));
       await tester.pumpAndSettle();
       expect(shown(), weekFrom(DateTime(2025, 11, 9)));
-      expect(openNoteBody(tester), startsWith('Call with Arjun'));
+      expect(openNoteBody(tester), startsWith('Standup notes'));
 
-      // From the edge again: Home.
+      // From the edge: Home, not the note the week opened it from.
       await tester.dragFrom(Offset(4, y), const Offset(300, 0));
       await tester.pumpAndSettle();
       expect(header, findsNothing);
       expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-    testWidgets('quick taps on › turn a week each, and with animations off '
-        'a tap turns at once', (tester) async {
+    testWidgets('a screen reader turns the weeks with Previous week and Next '
+        'week, quickly a week each, and with animations off at once '
+        '(KAP-488)', (tester) async {
+      final semantics = tester.ensureSemantics();
       seed();
       await pump(tester);
-      final forward = find.byKey(const ValueKey('day-strip-forward'));
-      await tester.tap(forward);
+      final node = tester.getSemantics(
+        find.byKey(const ValueKey('day-strip-weeks')),
+      );
+      final weeks = find.semantics.byPredicate((each) => each.id == node.id);
+      const next = CustomSemanticsAction(label: 'Next week');
+      const previous = CustomSemanticsAction(label: 'Previous week');
+      expect(
+        node.getSemanticsData().customSemanticsActionIds,
+        containsAll([
+          CustomSemanticsAction.getIdentifier(previous),
+          CustomSemanticsAction.getIdentifier(next),
+        ]),
+      );
+      tester.semantics.customAction(weeks, next);
       await tester.pump(const Duration(milliseconds: 40));
-      await tester.tap(forward);
+      tester.semantics.customAction(weeks, next);
       await tester.pump(const Duration(milliseconds: 40));
-      await tester.tap(forward);
+      tester.semantics.customAction(weeks, next);
       await tester.pumpAndSettle();
       expect(shown(), weekFrom(DateTime(2025, 12, 7)));
+      expect(openNoteBody(tester), startsWith('Call with Arjun'));
 
       tester.platformDispatcher.accessibilityFeaturesTestValue =
           const FakeAccessibilityFeatures(disableAnimations: true);
@@ -735,23 +711,20 @@ void main() {
         tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
       );
       await tester.pump();
-      await tester.tap(find.byKey(const ValueKey('day-strip-back')));
+      tester.semantics.customAction(weeks, previous);
       await tester.pump();
       expect(shown(), weekFrom(DateTime(2025, 11, 30)));
+      semantics.dispose();
     });
 
-    testWidgets('a screen reader turns the weeks with a scroll over the days, '
-        'and finds no ‹ or › to press', (tester) async {
+    testWidgets('a screen reader also turns the weeks with a scroll over the '
+        'days', (tester) async {
       final semantics = tester.ensureSemantics();
       seed();
       await pump(tester);
-      for (final arrow in ['day-strip-back', 'day-strip-forward']) {
-        final node = tester.getSemantics(find.byKey(ValueKey(arrow)));
-        expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isFalse);
-      }
-
-      final strip = tester.getSemantics(find.byType(PageView));
-      final weeks = find.semantics.byPredicate((node) => node.id == strip.id);
+      final weeks = find.semantics.byPredicate(
+        (node) => node.getSemanticsData().hasAction(SemanticsAction.scrollLeft),
+      );
       tester.semantics.scrollLeft(scrollable: weeks);
       await tester.pumpAndSettle();
       expect(shown(), weekFrom(DateTime(2025, 11, 23)));
@@ -794,8 +767,8 @@ void main() {
       );
 
     testWidgets('open under the week, earliest first, on the first; a tab '
-        "opens its note in place, and Back leaves the day for the note it "
-        'was picked on (A1, A2)', (tester) async {
+        "opens its note in place, and Back leaves the day for Home, not the "
+        'note it was picked on (A1, A2, KAP-488)', (tester) async {
       seed();
       await pump(tester);
       expect(openNoteBody(tester), startsWith('Call with Arjun'));
@@ -822,9 +795,8 @@ void main() {
 
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(openNoteBody(tester), startsWith('Call with Arjun'));
-      expect(row, findsNothing);
-      expect(tasksLine, findsOneWidget);
+      expect(header, findsNothing);
+      expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
     });
 
     testWidgets("picked on one of the day's own notes, the tabs come in place, "
@@ -843,7 +815,7 @@ void main() {
     });
 
     testWidgets('picking another day of several swaps in its tabs, and Back '
-        'still goes to the note the first was picked on', (tester) async {
+        'goes Home (KAP-488)', (tester) async {
       await pump(tester);
       await open(tester, 17);
       expect(openNoteBody(tester), startsWith('Gym plan'));
@@ -854,8 +826,8 @@ void main() {
 
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(openNoteBody(tester), startsWith('Call with Arjun'));
-      expect(row, findsNothing);
+      expect(header, findsNothing);
+      expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
     });
 
     testWidgets('+ starts a note on the day as a tab at the end, ready to '
@@ -938,8 +910,7 @@ void main() {
         'mon-a',
       ]);
 
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
+      await open(tester, 18);
       await open(tester, 17);
       expect(openNoteBody(tester), startsWith('Budget'));
     });
@@ -962,7 +933,7 @@ void main() {
         dayTabs.pin(monday, wholeMonday, id);
       }
       await pump(tester);
-      await tester.tap(find.byKey(const ValueKey('page-home')));
+      await tester.tap(find.byKey(const ValueKey('note-back')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('phone-filters')));
       await tester.pumpAndSettle();
@@ -1058,31 +1029,6 @@ void main() {
       expect(shown(tester, ['mon-a', 'renewal']), ['mon-a', 'renewal']);
       expectMonday(wholeMonday, 0);
       expect(dayTabs.owed, isEmpty);
-    });
-
-    testWidgets("Back from a day's one note, picked over a day's tabs, comes "
-        'back to the tabs on the tab that was open', (tester) async {
-      seed();
-      await pump(tester);
-      await open(tester, 17);
-      await tester.tap(tab('mon-b'));
-      await tester.pumpAndSettle();
-      final tabs = tester.state(find.byType(DayTabsRow));
-
-      await open(tester, 18);
-      expect(openNoteBody(tester), startsWith('Standup notes'));
-      expect(row, findsNothing);
-
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(openNoteBody(tester), startsWith('Budget'));
-      expect(shown(tester, ['mon-a', 'mon-b']), ['mon-a', 'mon-b']);
-      expect(tester.getSemantics(tab('mon-b')), isSemantics(isSelected: true));
-      expect(
-        tester.state(find.byType(DayTabsRow)),
-        same(tabs),
-        reason: 'the same page, kept under the note picked over it',
-      );
     });
 
     testWidgets('a tab pinned from far along a crowded row comes to the '
@@ -1200,8 +1146,7 @@ void main() {
     });
 
     testWidgets("an earlier day's tab keeps its place, on the same page, as "
-        'its first words move its note to today, and the page keeps its '
-        "day's tabs as Back comes to it from another day", (tester) async {
+        'its first words move its note to today', (tester) async {
       seed();
       await pump(tester);
       await open(tester, 17);
@@ -1213,11 +1158,7 @@ void main() {
       tester.testTextInput.enterText('Gym plan\nLegs and arms');
       for (var frame = 0; frame < 25; frame++) {
         await tester.pump(const Duration(milliseconds: 20));
-        expect(
-          headers,
-          findsNWidgets(2),
-          reason: 'the page is not pushed again',
-        );
+        expect(headers, findsOneWidget, reason: 'the page is not pushed again');
       }
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -1225,12 +1166,6 @@ void main() {
       expect(tester.getSemantics(tab('mon-a')), isSemantics(isSelected: true));
       expect(tasksLine, findsNothing, reason: "today's tasks, not Mon 17's");
 
-      await open(tester, 21);
-      expect(openNoteBody(tester), startsWith('Renewal notes'));
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(openNoteBody(tester), 'Gym plan\nLegs and arms');
-      expect(shown(tester, ['mon-b', 'mon-a']), ['mon-a', 'mon-b']);
       await tester.tap(tab('mon-b'));
       await tester.pumpAndSettle();
       await tester.enterNote('Budget\nRent and bills');
@@ -1242,7 +1177,9 @@ void main() {
 
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(openNoteBody(tester), startsWith('Call with Arjun'));
+      expect(header, findsNothing);
+      await tester.tap(find.widgetWithText(NoteRow, 'Call with Arjun'));
+      await tester.pumpAndSettle();
       await open(tester, 19);
       expect(shown(tester, ['arjun', 'errands', 'mon-b', 'mon-a']), [
         'mon-a',
@@ -1278,18 +1215,16 @@ void main() {
       expect(openNoteBody(tester), startsWith('Gym plan'));
       expect(
         find.byKey(const ValueKey('phone-note-header'), skipOffstage: false),
-        findsNWidgets(2),
+        findsOneWidget,
       );
       await tester.tap(tab('mon-b'));
       await tester.pumpAndSettle();
 
       await open(tester, 21);
       expect(openNoteBody(tester), startsWith('Renewal notes'));
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
+      await open(tester, 17);
       expect(openNoteBody(tester), startsWith('Budget'));
       expect(tab('mon-a'), findsNothing);
-      expect(tab('mon-b'), findsOneWidget);
     });
 
     testWidgets('a note that came to the day after its tabs opened keeps its '
@@ -1309,8 +1244,8 @@ void main() {
       expect(tester.getSemantics(tab('tue')), isSemantics(isSelected: true));
     });
 
-    testWidgets('a note opened over the day from its tasks, and Back, keeps '
-        'a tab whose note has left the day', (tester) async {
+    testWidgets("a note opened from the day's tasks takes the page's place, "
+        'and Back goes Home (KAP-488)', (tester) async {
       seed();
       await pump(tester);
       await open(tester, 19);
@@ -1323,11 +1258,12 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('tasks-later')));
       await tester.pumpAndSettle();
       expect(openNoteBody(tester), isNot(startsWith('Call with Arjun')));
+      expect(header, findsOneWidget, reason: 'no note stacked under it');
 
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(openNoteBody(tester), startsWith('Call with Arjun'));
-      expect(shown(tester, ['arjun', 'errands']), ['errands', 'arjun']);
+      expect(header, findsNothing);
+      expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
     });
 
     /// Twelve more notes on Monday, more than its row shows at once.
@@ -1883,48 +1819,59 @@ void main() {
     });
   });
 
-  group('Home', () {
+  group('Back to the list (KAP-488)', () {
     Future<void> tap(WidgetTester tester, String key) async {
       await tester.tap(find.byKey(ValueKey(key)));
       await tester.pumpAndSettle();
     }
 
-    Future<void> homeFrom(WidgetTester tester, String title) async {
-      await tester.tap(find.widgetWithText(NoteRow, title));
+    /// Opens [title] from the list on screen and comes Back, to that list.
+    Future<void> backFrom(WidgetTester tester, String title) async {
+      final row = find.widgetWithText(NoteRow, title);
+      await tester.tap(row);
       await tester.pumpAndSettle();
       expect(header, findsOneWidget);
-      await tap(tester, 'page-home');
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('note-back')),
+          matching: find.text('Back'),
+        ),
+        findsOneWidget,
+      );
+      await tap(tester, 'note-back');
       expect(header, findsNothing);
-      expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
+      expect(row, findsOneWidget);
     }
 
     for (final filter in ['archive', 'hidden']) {
-      testWidgets('from a note in the $filter list goes to Home, not back to '
-          'that list', (tester) async {
+      testWidgets('from a note in the $filter list, Back says Back and goes '
+          'back to that list (KAP-442)', (tester) async {
         seed();
         await pump(tester);
         filter == 'archive' ? notes.archive('mon-a') : notes.hide('mon-a');
-        await tap(tester, 'page-home');
+        await tap(tester, 'note-back');
         await tap(tester, 'phone-filters');
         await tap(tester, 'sidebar-notes-filter');
         await tap(tester, 'notes-filter-$filter');
-        await homeFrom(tester, 'Gym plan');
+        await backFrom(tester, 'Gym plan');
+        expect(find.byKey(const ValueKey('home-title-notes')), findsNothing);
       });
     }
 
-    testWidgets("from a folder's note in Folders goes to Home, not back to "
-        'the folder', (tester) async {
+    testWidgets("from a folder's note in Folders goes back to the folder", (
+      tester,
+    ) async {
       seed(path: const ['Work']);
       await pump(tester);
       final work = folders.tree.top.single;
-      await tap(tester, 'page-home');
+      await tap(tester, 'note-back');
       await tap(tester, 'bar-folders');
       await tap(tester, 'folder-${work.id}');
-      await homeFrom(tester, 'Call with Arjun');
-      expect(find.byKey(ValueKey('phone-folder-${work.id}')), findsNothing);
+      await backFrom(tester, 'Call with Arjun');
+      expect(find.byKey(ValueKey('phone-folder-${work.id}')), findsOneWidget);
       expect(
         tester.widget<PhoneSpaces>(find.byType(PhoneSpaces)).tab,
-        PhoneTab.notes,
+        PhoneTab.folders,
       );
     });
 
@@ -1933,7 +1880,7 @@ void main() {
       seed();
       await pump(tester);
       final arjun = find.widgetWithText(NoteRow, 'Call with Arjun');
-      await tap(tester, 'page-home');
+      await tap(tester, 'note-back');
       expect(arjun, findsOneWidget);
       await tester.tap(arjun);
       await tester.pumpAndSettle();
@@ -1943,7 +1890,7 @@ void main() {
       await tap(tester, 'day-month-2025-11-25');
       expect(days.dayOf('arjun'), DateTime(2025, 11, 25));
 
-      await tap(tester, 'page-home');
+      await tap(tester, 'note-back');
       expect(arjun, findsNothing);
       await tap(tester, 'bar-folders');
       expect(find.byKey(const ValueKey('folders-upcoming-tile')), findsNothing);
@@ -1951,14 +1898,18 @@ void main() {
 
       await tester.tap(find.byType(NoteRow).first);
       await tester.pumpAndSettle();
-      if (day(25).evaluate().isEmpty) await tap(tester, 'day-strip-forward');
+      if (day(25).evaluate().isEmpty) {
+        await tester.drag(
+          find.byKey(const ValueKey('day-strip-weeks')),
+          const Offset(-220, 0),
+        );
+        await tester.pumpAndSettle();
+      }
       await open(tester, 25);
       expect(openNoteBody(tester), startsWith('Call with Arjun'));
     });
 
-    testWidgets('from a drawing goes to Home, not back to Drawings', (
-      tester,
-    ) async {
+    testWidgets('from a drawing goes back to Drawings', (tester) async {
       (store.data['notes.v1']! as List).add({
         'id': 'sketch',
         'body': 'Floor plan',
@@ -1968,10 +1919,11 @@ void main() {
       });
       seed();
       await pump(tester);
-      await tap(tester, 'page-home');
+      await tap(tester, 'note-back');
       await tap(tester, 'bar-folders');
       await tap(tester, 'folders-drawings-tile');
-      await homeFrom(tester, 'Floor plan');
+      await backFrom(tester, 'Floor plan');
+      expect(find.byKey(const ValueKey('home-title-notes')), findsNothing);
     });
   });
 
@@ -1984,8 +1936,8 @@ void main() {
         seed();
         await pump(tester, width: 375);
         expect(tester.takeException(), isNull);
-        final home = tester.getRect(find.text('Home'));
-        expect(home.height, lessThan(2 * 20 * 1.3));
+        final back = tester.getRect(find.text('Back'));
+        expect(back.height, lessThan(2 * 20 * 1.3));
         for (var date = 16; date <= 22; date++) {
           expect(day(date), findsOneWidget);
         }
@@ -2011,7 +1963,7 @@ void main() {
     expect(PhoneNoteHeader.tasksLine(6, wed, wed), '6 tasks today');
     expect(PhoneNoteHeader.tasksLine(2, fri, wed), '2 tasks on Fri 21');
   });
-  group('Back (KAP-305)', () {
+  group('Back (KAP-305, KAP-488)', () {
     Future<void> tap(WidgetTester tester, String key) async {
       await tester.tap(find.byKey(ValueKey(key)));
       await tester.pumpAndSettle();
@@ -2026,15 +1978,20 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    for (final swipe in [false, true]) {
-      final how = swipe ? "an iPhone's edge swipe" : "Android's Back";
+    for (final how in [
+      "the page's Back",
+      "Android's Back",
+      "an iPhone's edge "
+          'swipe',
+    ]) {
+      final swipe = how.contains('swipe');
       final TestVariant<Object?> variant = swipe
           ? TargetPlatformVariant.only(TargetPlatform.iOS)
           : const DefaultTestVariant();
 
-      testWidgets('$how from a note the week opened comes back to the note '
-          'it was opened from, one at a time, then Home', (tester) async {
-        if (!swipe) {
+      testWidgets('$how from notes the week opened, one in place of the '
+          'other, goes straight to Home', (tester) async {
+        if (how.startsWith('Android')) {
           AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
         }
         seed();
@@ -2043,34 +2000,19 @@ void main() {
         await open(tester, 18);
         await open(tester, 21);
         expect(openNoteBody(tester), startsWith('Renewal notes'));
+        expect(header, findsOneWidget, reason: 'no note stacked under it');
 
-        await back(tester, swipe: swipe);
-        expect(openNoteBody(tester), startsWith('Standup notes'));
-        await back(tester, swipe: swipe);
-        expect(openNoteBody(tester), startsWith('Call with Arjun'));
-        await back(tester, swipe: swipe);
+        if (how.startsWith('the page')) {
+          await tap(tester, 'note-back');
+        } else {
+          await back(tester, swipe: swipe);
+        }
         expect(header, findsNothing);
         expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
       }, variant: variant);
     }
 
-    testWidgets('Back to the note a note was opened from keeps its editor '
-        '(KAP-306)', (tester) async {
-      seed();
-      await pump(tester);
-      final arjun = tester.state<NoteEditorState>(find.byType(NoteEditor));
-      await open(tester, 18);
-      expect(openNoteBody(tester), startsWith('Standup notes'));
-
-      await back(tester, swipe: false);
-      expect(openNoteBody(tester), startsWith('Call with Arjun'));
-      expect(
-        tester.state<NoteEditorState>(find.byType(NoteEditor)),
-        same(arjun),
-      );
-    });
-
-    group('Back while a recording into the note left finishes (KAP-306)', () {
+    group('Back while a recording into the note finishes (KAP-306)', () {
       late _LateRecording recording;
 
       // The recording's bar keeps a frame waiting, so time goes on by hand.
@@ -2080,9 +2022,10 @@ void main() {
         }
       }
 
-      // Call with Arjun, then Standup notes from its week, recording into
-      // it, then Back, which waits for the recording to land.
-      Future<void> backWhileRecording(WidgetTester tester) async {
+      testWidgets('Back from Standup notes, opened from its week and '
+          'recording, goes Home, and stays there once the recording lands', (
+        tester,
+      ) async {
         seed();
         recording = _LateRecording('tue');
         addTearDown(recording.dispose);
@@ -2091,44 +2034,18 @@ void main() {
         expect(openNoteBody(tester), startsWith('Standup notes'));
         await tester.binding.handlePopRoute();
         await settle(tester);
-        expect(openNoteBody(tester), startsWith('Call with Arjun'));
-      }
+        expect(header, findsNothing);
 
-      Future<void> land(WidgetTester tester) async {
         recording.finish.complete();
         await tester.pumpAndSettle();
-      }
-
-      testWidgets('a note chosen meanwhile opens on top of the one Back went '
-          'to', (tester) async {
-        await backWhileRecording(tester);
-        await tester.tap(day(21));
-        await tester.pump();
-        await land(tester);
-        expect(openNoteBody(tester), startsWith('Renewal notes'));
-
-        await back(tester, swipe: false);
-        expect(openNoteBody(tester), startsWith('Call with Arjun'));
-        await back(tester, swipe: false);
-        expect(header, findsNothing);
-      });
-
-      testWidgets('a second Back leaves the page Back went to, and it stays '
-          'gone once the recording lands', (tester) async {
-        await backWhileRecording(tester);
-        await tester.binding.handlePopRoute();
-        await settle(tester);
-        expect(header, findsNothing);
-
-        await land(tester);
         expect(header, findsNothing);
         expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
       });
     });
 
     testWidgets('on an iPhone, a part swipe from the left edge of a note the '
-        'week opened follows the finger over the note it came from, and let '
-        'go early it stays (KAP-306)', (tester) async {
+        'week opened follows the finger over the list, and let go early it '
+        'stays (KAP-306)', (tester) async {
       seed();
       await pump(tester);
       await open(tester, 18);
@@ -2145,9 +2062,10 @@ void main() {
         timeStamp: const Duration(milliseconds: 900),
       );
       await tester.pump();
-      expect(header, findsNWidgets(2), reason: 'its own page is under it');
-      expect(tester.getTopLeft(header.last).dx, greaterThan(left + 80));
-      expect(tester.getTopLeft(header.last).dx, lessThan(left + 125));
+      expect(header, findsOneWidget, reason: 'the list is under it');
+      expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
+      expect(tester.getTopLeft(header).dx, greaterThan(left + 80));
+      expect(tester.getTopLeft(header).dx, lessThan(left + 125));
 
       await gesture.up(timeStamp: const Duration(milliseconds: 1700));
       await tester.pumpAndSettle();
@@ -2156,18 +2074,8 @@ void main() {
       expect(openNoteBody(tester), startsWith('Standup notes'));
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-    testWidgets("Home from a note the week opened goes Home, past the notes "
-        'behind it', (tester) async {
-      seed();
-      await pump(tester);
-      await open(tester, 18);
-      await tap(tester, 'page-home');
-      expect(header, findsNothing);
-      expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
-    });
-
     testWidgets('on an iPhone, a stroke in from the left edge of a drawing '
-        "draws rather than leaving, and Back and the page's Home still "
+        "draws rather than leaving, and Back and the page's Back still "
         'leave', (tester) async {
       (store.data['notes.v1']! as List).add({
         'id': 'sketch',
@@ -2178,7 +2086,7 @@ void main() {
       });
       seed();
       await pump(tester);
-      await tap(tester, 'page-home');
+      await tap(tester, 'note-back');
       await tap(tester, 'bar-folders');
       await tap(tester, 'folders-drawings-tile');
       await tester.tap(find.widgetWithText(NoteRow, 'Floor plan'));
@@ -2193,15 +2101,15 @@ void main() {
 
       await tester.tap(find.widgetWithText(NoteRow, 'Floor plan'));
       await tester.pumpAndSettle();
-      await tap(tester, 'page-home');
+      await tap(tester, 'note-back');
       expect(header, findsNothing);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
-    testWidgets('after Home, a note opened from the list has nothing behind '
+    testWidgets('after Back, a note opened from the list has nothing behind '
         'it', (tester) async {
       seed();
       await pump(tester);
       await open(tester, 18);
-      await tap(tester, 'page-home');
+      await tap(tester, 'note-back');
       await tester.tap(find.widgetWithText(NoteRow, 'Errands'));
       await tester.pumpAndSettle();
       expect(openNoteBody(tester), startsWith('Errands'));
@@ -2242,22 +2150,6 @@ void main() {
       expect(openNoteBody(tester), startsWith('Standup notes'));
     });
 
-    testWidgets('Back skips a note behind that has since been deleted', (
-      tester,
-    ) async {
-      seed();
-      await pump(tester);
-      await open(tester, 18);
-      await open(tester, 21);
-      notes.delete('tue');
-      await tester.pumpAndSettle();
-      expect(openNoteBody(tester), startsWith('Renewal notes'));
-
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(openNoteBody(tester), startsWith('Call with Arjun'));
-    });
-
     testWidgets('after a shared note goes from under its page, the next note '
         'from the list has nothing behind it', (tester) async {
       final data = store.data['notes.v1']! as List;
@@ -2295,7 +2187,7 @@ void main() {
       });
       seed();
       await pump(tester);
-      await tap(tester, 'page-home');
+      await tap(tester, 'note-back');
       await tester.tap(find.widgetWithText(NoteRow, 'Floor plan'));
       await tester.pumpAndSettle();
       expect(header, findsOneWidget);
