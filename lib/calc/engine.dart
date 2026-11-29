@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'ast.dart';
 import 'contribution.dart';
 import 'evaluator.dart';
@@ -22,6 +24,10 @@ class LineResult {
 
   final DigitGrouping grouping;
 
+  /// The most decimals a number on the line was written with, which a
+  /// measurement result never shows fewer of.
+  final int writtenDecimals;
+
   /// Whether the line reads the note's running total, `total` or `sum`, or
   /// converts it, as `total in eur` does: the figure a list of amounts
   /// builds up to.
@@ -35,7 +41,11 @@ class LineResult {
   /// chip needs them. Long notes should not spell every off-screen result on
   /// each keystroke.
   late final String tooltipText = [
-    ResultFormatter.tooltip(value, grouping: grouping),
+    ResultFormatter.tooltip(
+      value,
+      grouping: grouping,
+      writtenDecimals: writtenDecimals,
+    ),
     ?count?.text,
   ].join('\n');
 
@@ -45,6 +55,7 @@ class LineResult {
     required this.text,
     required this.copyText,
     this.grouping = DigitGrouping.international,
+    this.writtenDecimals = 0,
     this.isTotal = false,
     this.count,
   });
@@ -56,6 +67,7 @@ class LineResult {
     text: text,
     copyText: copyText,
     grouping: grouping,
+    writtenDecimals: writtenDecimals,
     isTotal: isTotal,
     count: count,
   );
@@ -149,6 +161,7 @@ class _EvaluatedLine {
       text: result.text,
       copyText: result.copyText,
       grouping: result.grouping,
+      writtenDecimals: result.writtenDecimals,
       isTotal: result.isTotal,
     ),
     isAggregateReadout: isAggregateReadout,
@@ -672,6 +685,14 @@ class CalcEngine {
       }
       final node = parse(source);
       final value = evaluator.evaluate(node);
+      final written = Lexer(source)
+          .tokenize()
+          .where((token) => token.type == TokenType.number)
+          .map(
+            (token) =>
+                RegExp(r'\.(\d+)').firstMatch(token.text)?[1]?.length ?? 0,
+          )
+          .fold(0, math.max);
       // Shown in the device's zone, a date reads the zone as it is written.
       if (value is DateTimeValue && value.timeZoneId == null) {
         scope.markUnrepeatable();
@@ -680,9 +701,14 @@ class CalcEngine {
         result: LineResult(
           line: index,
           value: value,
-          text: ResultFormatter.display(value, grouping: grouping),
+          text: ResultFormatter.display(
+            value,
+            grouping: grouping,
+            writtenDecimals: written,
+          ),
           copyText: ResultFormatter.copy(value),
           grouping: grouping,
+          writtenDecimals: written,
           isTotal: _isTotalReadout(node, scope),
         ),
         isAggregateReadout: _isAggregateReadout(node, scope),

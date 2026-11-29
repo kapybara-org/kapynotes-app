@@ -330,8 +330,23 @@ void main() {
       expect(line('1 mm in km'), '0.000001 km');
       expect(line('1 nm in km'), '1e-12 km');
       expect(line('2 / 3 km'), '0.667 1/km');
+      expect(line('1 mi + 1 km in km'), '2.61 km', reason: 'mixed units');
       expect(line('1 / 3'), '0.333333', reason: 'a plain number keeps six');
       expect(line('10 eur / 3'), '3.33 EUR', reason: 'money keeps exactly two');
+    });
+
+    test('never hides the decimals a number on the line was written with', () {
+      expect(line('2.345 kg + 1 kg'), '3.345 kg');
+      expect(line('1.375 kg'), '1.375 kg');
+      expect(line('Flour 1.375 kg'), '1.375 kg');
+      expect(line('1.375 mi + 1 km in km'), '3.213 km', reason: 'mixed units');
+      expect(line('1.5 mi + 1 km in km'), '3.41 km', reason: 'mixed units');
+      expect(line('9 km in miles'), '5.59 mi');
+      expect(line('1.1234567 kg'), '1.123457 kg', reason: 'six at most');
+      expect(
+        tooltip('1.375 kg'),
+        'One point three seven five kg\nClick to copy',
+      );
     });
 
     test(
