@@ -3283,7 +3283,7 @@ class _TagFilterRowState extends State<_TagFilterRow> {
             height: 30,
             padding: const EdgeInsets.symmetric(horizontal: 8),
             decoration: BoxDecoration(
-              color: _hovering ? palette.hover : null,
+              color: _hovering ? palette.menuHighlight : null,
               borderRadius: BorderRadius.circular(AppRadii.control),
             ),
             child: Row(
