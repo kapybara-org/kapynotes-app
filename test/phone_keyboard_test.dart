@@ -93,7 +93,7 @@ Future<void> _tapAt(WidgetTester tester, Offset spot) async {
 }
 
 Future<void> _home(WidgetTester tester) async {
-  final back = find.byKey(const ValueKey('page-home'));
+  final back = find.byKey(const ValueKey('note-back'));
   if (back.evaluate().isNotEmpty) await _tap(tester, back);
 }
 

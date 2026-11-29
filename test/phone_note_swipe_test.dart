@@ -141,7 +141,7 @@ void main() {
     await tester.runAsync(tasks.reconcileNow);
     await tester.pumpAndSettle();
     // A phone opens on a note's page; the lists are under it.
-    final home = find.byKey(const ValueKey('page-home'));
+    final home = find.byKey(const ValueKey('note-back'));
     if (home.evaluate().isNotEmpty) {
       await tester.tap(home);
       await tester.pumpAndSettle();
@@ -230,7 +230,7 @@ void main() {
       await tester.tap(_row('Groceries'));
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(_row('Groceries')).dx, _rest);
-      expect(find.byKey(const ValueKey('page-home')), findsNothing);
+      expect(find.byKey(const ValueKey('note-back')), findsNothing);
     });
 
     testWidgets('closes when its list scrolls', (tester) async {

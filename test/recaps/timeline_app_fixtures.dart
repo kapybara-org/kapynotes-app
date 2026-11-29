@@ -283,7 +283,7 @@ class TimelineApp {
 
   /// Back from a phone's note to Home, where the app opened on one.
   static Future<void> home(WidgetTester tester) async {
-    final back = find.byKey(const ValueKey('page-home'));
+    final back = find.byKey(const ValueKey('note-back'));
     if (back.evaluate().isEmpty) return;
     await tester.tap(back);
     await tester.pumpAndSettle();

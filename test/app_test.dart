@@ -373,7 +373,7 @@ Future<void> openEarlierCards(WidgetTester tester) async {
 
 Future<void> showNotesList(WidgetTester tester) async {
   // A phone's list is under the page it opened on.
-  final back = find.byKey(const ValueKey('page-home'));
+  final back = find.byKey(const ValueKey('note-back'));
   if (back.evaluate().isNotEmpty) {
     await tester.tap(back);
     await tester.pumpAndSettle();
@@ -9873,9 +9873,9 @@ void main() {
       expect(openNoteField(tester).focusNode.hasFocus, isTrue);
       expect(tester.testTextInput.isVisible, isTrue);
       expect(find.byKey(const ValueKey('phone-bar')), findsNothing);
-      expect(find.text('Home'), findsOneWidget);
+      expect(find.text('Back'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('page-home')));
+      await tester.tap(find.byKey(const ValueKey('note-back')));
       await tester.pumpAndSettle();
       expect(find.byType(NoteEditor), findsNothing);
       expect(tester.testTextInput.isVisible, isFalse);
@@ -9886,6 +9886,32 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(NoteEditor), findsOneWidget);
       expect(find.byKey(const ValueKey('phone-bar')), findsNothing);
+    });
+
+    testWidgets('left from its list, it opens on the list next time, and '
+        'left from a note, on that note (KAP-488)', (tester) async {
+      Future<void> relaunch() async {
+        await tester.pumpWidget(const SizedBox());
+        notes = NotesStore(store);
+        prefs = LayoutPrefs(store);
+        rates = RatesRepository(store);
+        shortcuts = ShortcutPrefs(store);
+        await pumpApp(tester, size: const Size(393, 852));
+      }
+
+      await pumpApp(tester, size: const Size(393, 852));
+      await tester.tap(find.byKey(const ValueKey('note-back')));
+      await tester.pumpAndSettle();
+      expect(find.byType(NoteEditor), findsNothing);
+
+      await relaunch();
+      expect(find.byType(NoteEditor), findsNothing);
+      expect(find.byKey(const ValueKey('phone-bar')), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(NoteRow, 'Lisbon trip'));
+      await tester.pumpAndSettle();
+      await relaunch();
+      expect(openNoteBody(tester), startsWith('Lisbon trip'));
     });
 
     testWidgets('names no desktop keys, and its result pills say Tap', (
@@ -9921,7 +9947,7 @@ void main() {
       expectNoKeys();
 
       tester.view.resetViewInsets();
-      await tester.tap(find.byKey(const ValueKey('page-home')));
+      await tester.tap(find.byKey(const ValueKey('note-back')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('phone-bar')), findsOneWidget);
       expectNoKeys();
@@ -10030,7 +10056,7 @@ void main() {
       await pumpApp(tester, size: const Size(412, 915));
 
       expect(find.text('Notes'), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('page-home')));
+      await tester.tap(find.byKey(const ValueKey('note-back')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('phone-bar')), findsOneWidget);
       expect(find.byType(NavigationBar), findsNothing);
@@ -10106,6 +10132,33 @@ void main() {
               row.note.title,
         ];
       }
+
+      testWidgets('Write from a widget, tapped over View all, opens the note '
+          'over Home, which Back goes to (KAP-488)', (tester) async {
+        await pumpPinned(tester, 7);
+        await tester.tap(viewAll);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('pinned-page')), findsOneWidget);
+
+        stubLaunchIntent('continueWriting');
+        for (final state in [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        await tester.pumpAndSettle();
+        expect(find.byType(NoteEditor), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('note-back')));
+        await tester.pumpAndSettle();
+        expect(find.byType(NoteEditor), findsNothing);
+        expect(find.byKey(const ValueKey('pinned-page')), findsNothing);
+      });
 
       testWidgets("the first heading keeps Pinned's gap under the search, "
           'whether it is Pinned, Today, or Drawings\' first', (tester) async {
@@ -11499,7 +11552,7 @@ void main() {
         expect(find.byType(NoteEditor), findsOneWidget);
         expect(openNoteBody(tester), startsWith('Acme brief'));
 
-        await tap(tester, find.byKey(const ValueKey('page-home')));
+        await tap(tester, find.byKey(const ValueKey('note-back')));
         await tap(tester, barNotes);
         expect(find.byType(TasksScreen), findsNothing);
         expect(groceries, findsOneWidget);
@@ -12349,7 +12402,7 @@ void main() {
         expect(notes.notes.length, before + 1);
         expect(find.byType(NoteField), findsOneWidget);
 
-        await tester.tap(find.byKey(const ValueKey('page-home')));
+        await tester.tap(find.byKey(const ValueKey('note-back')));
         await tester.pumpAndSettle();
         await open(tester);
         expect(menu, findsOneWidget);
@@ -12416,7 +12469,7 @@ void main() {
 
         // As after New voice note: the blank note goes once another is
         // opened.
-        await tester.tap(find.byKey(const ValueKey('page-home')));
+        await tester.tap(find.byKey(const ValueKey('note-back')));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Groceries').first);
         await tester.pumpAndSettle();
@@ -13442,7 +13495,7 @@ void main() {
 
         await tester.tap(find.text('Living room'));
         await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('page-home')), findsOneWidget);
+        expect(find.byKey(const ValueKey('note-back')), findsOneWidget);
       });
     }
 
@@ -16067,8 +16120,9 @@ void main() {
       expect(find.byKey(ValueKey('swipe-pin-${trip.id}')), findsOneWidget);
       expect(find.byKey(const ValueKey('pinned-page')), findsOneWidget);
     });
-    testWidgets("after a note Quick find opened, the page's Home brings no "
-        'Quick find back, and the next one starts empty', (tester) async {
+    testWidgets("after a note Quick find opened, the page's Back goes back "
+        'to Quick find as the phone\'s back does, and the next one starts '
+        'empty (KAP-488)', (tester) async {
       await notes.load();
       notes.create(body: 'Groceries\nOat milk');
       notes.create(body: 'Lisbon trip\nFour days in May');
@@ -16085,9 +16139,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(NoteEditor), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('page-home')));
+      await tester.tap(find.byKey(const ValueKey('note-back')));
       await tester.pumpAndSettle();
       expect(find.byType(NoteEditor), findsNothing);
+      expect(menuField, findsOneWidget);
+      expect(tester.widget<TextField>(menuField).controller!.text, 'Groc');
+      await tester.tap(find.byKey(const ValueKey('command-menu-cancel')));
+      await tester.pumpAndSettle();
       expect(menuField, findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
@@ -16372,7 +16430,7 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 
-    await tap(find.byKey(const ValueKey('page-home')));
+    await tap(find.byKey(const ValueKey('note-back')));
     expectNoKeys('Home');
 
     await tap(find.byKey(const ValueKey('sidebar-search-field')));
