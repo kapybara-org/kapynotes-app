@@ -282,13 +282,14 @@ void main() {
         ],
       );
       unawaited(key.currentState!.pickAndInsertVideos());
-      await tester.pumpAndSettle(const Duration(milliseconds: 400));
-      expect(
-        find.textContaining(
-          'With Pro, Kapy Notes can make this video smaller so it fits.',
-        ),
-        findsOneWidget,
+      final proLine = find.textContaining(
+        'With Pro, Kapy Notes can make this video smaller so it fits.',
       );
+      for (var i = 0; i < 30 && proLine.evaluate().isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(proLine, findsOneWidget);
       await screenshot('video-shrink-free-$look', device: true);
       await tester.pump(const Duration(seconds: 7));
     });
