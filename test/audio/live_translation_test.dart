@@ -287,16 +287,16 @@ void main() {
       await controller.start(noteId: 'n1');
       expect(controls.live, isTrue);
       expect(controls.phrase, isNull);
-      expect(controls.pair, 'Spanish → English');
+      expect(controls.pair, _spanishToEnglish);
 
       await controller.pause();
-      expect(controls.pair, 'Spanish → English');
+      expect(controls.pair, _spanishToEnglish);
 
       await controller.stop();
       final stopped = controls.calls.length;
       await controller.start(noteId: 'n2');
       expect(controls.calls.length, greaterThan(stopped));
-      expect(controls.pair, 'Spanish → English');
+      expect(controls.pair, _spanishToEnglish);
     });
 
     test('the words stay off the Lock Screen until it is turned on', () async {
@@ -497,3 +497,10 @@ void main() {
     });
   });
 }
+
+const LivePair _spanishToEnglish = (
+  from: 'es',
+  to: 'en',
+  fromName: 'Spanish',
+  toName: 'English',
+);

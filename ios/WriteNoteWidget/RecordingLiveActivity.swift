@@ -268,7 +268,14 @@ struct RecordingIslandFooter: View {
       HStack(spacing: 12) {
         Group {
           if let pair = state.pair {
-            Text(verbatim: pair)
+            // The full names while they fit, else the codes, so the
+            // language it goes into is never the part cut off.
+            ViewThatFits(in: .horizontal) {
+              Text(verbatim: "\(pair.fromName) → \(pair.toName)")
+              Text(verbatim: "\(pair.from.uppercased()) → \(pair.to.uppercased())")
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: "\(pair.fromName) to \(pair.toName)"))
           } else {
             Text("Kapy Notes")
           }

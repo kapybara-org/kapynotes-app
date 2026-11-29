@@ -453,7 +453,12 @@ class VoiceRecordingController extends ChangeNotifier {
         heard: phrase == null ? null : clipPhrase(phrase.heard, 200),
         pair: liveText == null
             ? null
-            : '${liveText.fromName} → ${liveText.toName}',
+            : (
+                from: liveText.from,
+                to: liveText.to,
+                fromName: liveText.fromName,
+                toName: liveText.toName,
+              ),
       ),
     );
   }
