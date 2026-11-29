@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -362,6 +363,22 @@ void main() {
         expect(glyph.color, isNot(Theme.of(context).colorScheme.error));
       },
     );
+
+    testWidgets('an error reads in full, up to four lines', (tester) async {
+      final context = await phone(tester);
+      const message =
+          'IMG_0042.MOV (312 MB) is too big to add. Videos can be up to 25 '
+          'MB. Try a shorter clip. With Pro, Kapy Notes can make this video '
+          'smaller so it fits.';
+      Toast.show(context, message, isError: true);
+      await tester.pumpAndSettle();
+
+      final words = tester.renderObject<RenderParagraph>(find.text(message));
+      expect(words.didExceedMaxLines, isFalse);
+      final card = tester.getRect(surface);
+      final box = tester.getRect(find.text(message));
+      expect(card.contains(box.bottomRight), isTrue);
+    });
 
     testWidgets('wraps long words to two lines inside the card, the action '
         'level with the first', (tester) async {
