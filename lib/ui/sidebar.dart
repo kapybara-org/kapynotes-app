@@ -479,7 +479,9 @@ class Sidebar extends StatelessWidget {
                 query: query,
                 onClear: onClearQuery,
                 shortcut: searchShortcut,
-                placeholder: searchPlaceholder,
+                placeholder: phone && PhoneCardFace.largeText(context)
+                    ? 'Search'
+                    : searchPlaceholder,
                 phone: phone,
                 trailing: switch ([
                   if (!phone && !_foldersTab) ?controls,

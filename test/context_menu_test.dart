@@ -70,6 +70,21 @@ void main() {
     });
   }
 
+  test('in a 400 px window a click near the middle still leaves a menu room '
+      'for its longest label, up to 280', () {
+    const narrow = Size(400, 600);
+    final layout = KapyMenuLayout(
+      position: const Offset(200, 100),
+      mediaPadding: EdgeInsets.zero,
+    );
+    final laid = layout
+        .getConstraintsForChild(BoxConstraints.tight(narrow))
+        .constrain(const Size(280, 300));
+    expect(laid.width, 280);
+    final placed = layout.getPositionForChild(narrow, laid) & laid;
+    expect(placed, (Offset.zero & narrow).deflate(8).intersect(placed));
+  });
+
   test('a menu that fits opens down and right from the pointer', () {
     expect(
       place(const Offset(100, 100)),

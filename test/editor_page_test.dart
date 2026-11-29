@@ -316,6 +316,28 @@ void main() {
     );
   });
 
+  testWidgets('in a narrow pane the "+" sits in the margin, not on the '
+      'divider', (tester) async {
+    tester.view.physicalSize = const Size(500, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final empty = _body.length + 1;
+    await tester.pumpWidget(_page('$_body\n\n', width: 500));
+    await tester.pumpAndSettle();
+    await tester.showNoteKeyboard();
+    final field = tester.widget<NoteField>(noteField);
+    field.controller.selection = TextSelection.collapsed(offset: empty);
+    await tester.pumpAndSettle();
+
+    final plus = tester.getRect(find.byKey(const ValueKey('line-commands')));
+    final editable = _editable(tester);
+    final text = editable.toGlobal(
+      editable.caretRect(TextPosition(offset: empty)).center,
+    );
+    expect(plus.left, greaterThanOrEqualTo(0));
+    expect(plus.center.dx, closeTo(text.dx / 2, 2));
+  });
+
   testWidgets('no bar: an empty line has the "+", which opens Commands, and '
       'no "Type / for commands" hint', (tester) async {
     window(tester);

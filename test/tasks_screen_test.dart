@@ -575,6 +575,38 @@ void main() {
       expect(find.byKey(const ValueKey('tasks-filters')), findsOneWidget);
     });
 
+    testWidgets('a done task keeps the rounded square of every other task, on '
+        'a phone and on the desktop', (tester) async {
+      await setUpTasks(tester, errands);
+      await tester.runAsync(
+        () => tasks.setDone(item('Pay the rent'), done: true),
+      );
+      for (final (phone, side) in [(true, 20.0), (false, 16.0)]) {
+        await pumpScreen(
+          tester,
+          phone: phone,
+          filter: const TaskFilter.done(),
+          onFilter: (_) {},
+        );
+        final tick = find.byWidgetPredicate(
+          (widget) =>
+              widget is KapyIcon && widget.icon == KapyIcons.checkRounded,
+        );
+        final box = tester.widget<Container>(
+          find.ancestor(of: tick, matching: find.byType(Container)).first,
+        );
+        final decoration = box.decoration! as BoxDecoration;
+        expect(decoration.shape, BoxShape.rectangle, reason: 'phone: $phone');
+        expect(decoration.borderRadius, isNotNull, reason: 'phone: $phone');
+        expect(
+          tester.getSize(
+            find.ancestor(of: tick, matching: find.byType(Container)).first,
+          ),
+          Size.square(side),
+        );
+      }
+    });
+
     testWidgets('Clear empties the search and keeps the keyboard up, from a '
         '32 pt button', (tester) async {
       await setUpTasks(tester, errands);

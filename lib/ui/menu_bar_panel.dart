@@ -706,7 +706,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                   tooltip: 'Record a voice note',
                   onPressed: () => unawaited(_record()),
                 ),
-              if (!notes) _noteChip(context),
+              if (!notes) ...[const SizedBox(width: 8), _noteChip(context)],
             ],
           ),
         );
@@ -1389,19 +1389,19 @@ class _TaskRow extends StatelessWidget {
         child: Opacity(
           opacity: editable ? 1 : 0.4,
           child: Container(
-            width: 15,
-            height: 15,
+            width: 16,
+            height: 16,
             decoration: BoxDecoration(
               color: done ? palette.accentFill : null,
-              shape: BoxShape.circle,
+              borderRadius: BorderRadius.circular(4),
               border: done
                   ? null
-                  : Border.all(color: palette.checkboxBorder, width: 1.5),
+                  : Border.all(color: palette.checkboxBorder, width: 1.25),
             ),
             child: done
                 ? const KapyIcon(
                     KapyIcons.checkRounded,
-                    size: 11,
+                    size: 12,
                     color: Colors.white,
                   )
                 : null,
