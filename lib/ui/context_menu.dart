@@ -118,19 +118,27 @@ class KapyContextMenuSurface extends StatelessWidget {
     return ConstrainedBox(
       constraints: constraints,
       child: IntrinsicWidth(
-        child: Material(
-          color: palette.surfaceBackground,
-          elevation: 0,
-          shadowColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(AppRadii.control),
-            side: BorderSide(
-              color: palette.controlBorder,
-              width: AppHairline.of(context),
+            boxShadow: palette.menuShadow,
+          ),
+          child: Material(
+            color: palette.menuBackground,
+            elevation: 0,
+            shadowColor: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadii.control),
+              side: palette.menuEdge,
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Theme(
+              data: Theme.of(
+                context,
+              ).copyWith(hoverColor: palette.menuHighlight),
+              child: Padding(padding: padding, child: child),
             ),
           ),
-          clipBehavior: Clip.antiAlias,
-          child: Padding(padding: padding, child: child),
         ),
       ),
     );

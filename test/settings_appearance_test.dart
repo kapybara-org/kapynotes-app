@@ -92,6 +92,70 @@ void main() {
     });
   });
 
+  for (final (platform, scale) in [
+    (TargetPlatform.macOS, 1.0),
+    (TargetPlatform.macOS, 1.5),
+    (TargetPlatform.macOS, 2.0),
+    (TargetPlatform.iOS, 1.0),
+    (TargetPlatform.iOS, 1.5),
+    (TargetPlatform.iOS, 2.0),
+  ]) {
+    for (final side in Brightness.values) {
+      testWidgets('the chosen mode ring sits inside its own bounds, '
+          '${platform.name} at ${scale}x, ${side.name}', (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        AppPlatform.debugTargetPlatformOverride = platform;
+        try {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: side == Brightness.dark
+                  ? KapyTheme.dark()
+                  : KapyTheme.light(),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(scale)),
+                child: child!,
+              ),
+              home: Scaffold(
+                body: Center(
+                  child: AppearanceModes(
+                    theme: AppTheme.riverbank,
+                    selected: AppearanceMode.light,
+                    onSelected: (_) {},
+                  ),
+                ),
+              ),
+            ),
+          );
+          final whole = tester.getRect(find.byType(AppearanceModes));
+          for (final mode in AppearanceMode.values) {
+            final window = tester.getRect(
+              find.byKey(ValueKey('appearance-window-${mode.name}')),
+            );
+            final ring = window.inflate(mode == AppearanceMode.light ? 2 : 1);
+            expect(
+              whole.expandToInclude(ring),
+              whole,
+              reason: "the ${mode.name} window's ring stays inside the control",
+            );
+            final hit = tester.getRect(
+              find.byKey(ValueKey('appearance-${mode.name}')),
+            );
+            expect(
+              hit.expandToInclude(window.inflate(2)),
+              hit,
+              reason: 'its hit area carries the ring room',
+            );
+          }
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+          AppPlatform.debugTargetPlatformOverride = null;
+        }
+      });
+    }
+  }
+
   testWidgets('Appearance shows mode windows, theme swatches and a capsule', (
     tester,
   ) async {

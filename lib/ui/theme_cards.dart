@@ -21,6 +21,10 @@ class AppearanceModes extends StatelessWidget {
   final AppearanceMode selected;
   final ValueChanged<AppearanceMode> onSelected;
 
+  /// The chosen window's ring is drawn outside it, so each window carries
+  /// this much room all round for the ring to sit inside its own bounds.
+  static const _ring = 2.0;
+
   @override
   Widget build(BuildContext context) {
     final ground = context.palette;
@@ -39,7 +43,12 @@ class AppearanceModes extends StatelessWidget {
       BoxDecoration fill(Color Function(CalcPalette p) tone) => BoxDecoration(
         gradient: LinearGradient(
           colors: switch (mode) {
-            AppearanceMode.system => [tone(light), tone(light), tone(dark), tone(dark)],
+            AppearanceMode.system => [
+              tone(light),
+              tone(light),
+              tone(dark),
+              tone(dark),
+            ],
             AppearanceMode.light => [tone(light), tone(light)],
             AppearanceMode.dark => [tone(dark), tone(dark)],
           },
@@ -48,6 +57,7 @@ class AppearanceModes extends StatelessWidget {
       );
 
       final preview = Container(
+        key: ValueKey('appearance-window-${mode.name}'),
         width: width,
         height: height,
         clipBehavior: Clip.antiAlias,
@@ -55,7 +65,7 @@ class AppearanceModes extends StatelessWidget {
           borderRadius: BorderRadius.circular(5),
           border: Border.all(
             color: chosen ? ground.accent : ground.switchTrackOff,
-            width: chosen ? 2 : 1,
+            width: chosen ? _ring : 1,
             strokeAlign: BorderSide.strokeAlignOutside,
           ),
         ),
@@ -94,28 +104,31 @@ class AppearanceModes extends StatelessWidget {
         child: InkWell(
           key: ValueKey('appearance-${mode.name}'),
           onTap: chosen ? null : () => onSelected(mode),
-          borderRadius: BorderRadius.circular(5),
-          child: pointer
-              ? preview
-              : Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    preview,
-                    const SizedBox(height: 6),
-                    ExcludeSemantics(
-                      child: Text(
-                        mode.label,
-                        style: TextStyle(
-                          fontSize: 12,
-                          height: 16 / 12,
-                          color: chosen
-                              ? ground.textPrimary
-                              : ground.textSecondary,
+          borderRadius: BorderRadius.circular(7),
+          child: Padding(
+            padding: const EdgeInsets.all(_ring),
+            child: pointer
+                ? preview
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      preview,
+                      const SizedBox(height: 6),
+                      ExcludeSemantics(
+                        child: Text(
+                          mode.label,
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 16 / 12,
+                            color: chosen
+                                ? ground.textPrimary
+                                : ground.textSecondary,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
+          ),
         ),
       );
       return pointer ? Tooltip(message: mode.label, child: button) : button;
@@ -127,7 +140,7 @@ class AppearanceModes extends StatelessWidget {
       children: [
         for (final mode in AppearanceMode.values) ...[
           if (mode != AppearanceMode.values.first)
-            SizedBox(width: pointer ? 8 : 14),
+            SizedBox(width: (pointer ? 8 : 14) - 2 * _ring),
           window(mode),
         ],
       ],

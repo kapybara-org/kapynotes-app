@@ -11,6 +11,7 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/task_board.dart';
 import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
+import 'package:kapy_notes/ui/checklist_pie.dart';
 import 'package:kapy_notes/ui/keycap.dart';
 import 'package:kapy_notes/ui/note_day_scope.dart';
 import 'package:kapy_notes/ui/tasks/task_choice.dart';
@@ -1428,6 +1429,54 @@ void main() {
     });
   });
 
+  group('over an empty list', () {
+    const bandCount = ValueKey('tasks-done-today');
+    const phoneCount = ValueKey('tasks-done-count');
+
+    testWidgets('the band has no count or pie, and the first task brings '
+        'them back', (tester) async {
+      await setUpTasks(tester, 'Errands\n☑ Done');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: TasksBandActions(
+              controller: tasks,
+              filter: const TaskFilter.all(),
+              onChooseAgain: () {},
+            ),
+          ),
+        ),
+      );
+      expect(find.byKey(bandCount), findsNothing);
+      expect(find.byType(ChecklistPie), findsNothing);
+
+      notes.create(body: 'Chores\n☐ One');
+      await tester.runAsync(tasks.reconcileNow);
+      await tester.pump();
+      expect(find.text('0 of 1 done today'), findsOneWidget);
+      expect(find.byType(ChecklistPie), findsOneWidget);
+      await tester.pump(const Duration(seconds: 1));
+      await settle(tester);
+    });
+
+    testWidgets("a phone's Today has no count, and the first task brings it "
+        'back', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await setUpTasks(tester, 'Errands\n☑ Done');
+      await pumpScreen(tester, phone: true);
+      expect(find.text('Today'), findsOneWidget);
+      expect(find.byKey(phoneCount), findsNothing);
+      expect(find.textContaining('of 0 done'), findsNothing);
+
+      notes.create(body: 'Chores\n☐ One');
+      await tester.runAsync(tasks.reconcileNow);
+      await settle(tester);
+      expect(find.text('0 of 1 done'), findsOneWidget);
+    });
+  });
+
   group('on a phone', () {
     setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS);
 
@@ -1539,33 +1588,36 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets('the card with First on your list is radius 12 on the raised fill, '
-        '14 in at the top and 16 at the sides and bottom', (tester) async {
-      await setUpTasks(tester, errands);
-      await pumpScreen(tester, phone: true);
+    testWidgets(
+      'the card with First on your list is radius 12 on the raised fill, '
+      '14 in at the top and 16 at the sides and bottom',
+      (tester) async {
+        await setUpTasks(tester, errands);
+        await pumpScreen(tester, phone: true);
 
-      final pair = find.byKey(const ValueKey('tasks-pair'));
-      expect(
-        find.descendant(of: pair, matching: find.text('First on your list')),
-        findsOneWidget,
-      );
-      final card = tester.widget<Container>(pair);
-      expect(
-        card.padding,
-        const EdgeInsets.fromLTRB(16, 14, 16, 3),
-        reason:
-            'Stop choosing\'s 44 pt target holds the other 13 at the bottom',
-      );
-      expect(
-        tester.getRect(pair).bottom -
-            tester.getRect(find.text('Stop choosing')).bottom,
-        16,
-      );
-      final fill = card.decoration! as BoxDecoration;
-      expect(fill.borderRadius, BorderRadius.circular(12));
-      expect(fill.color, KapyTheme.darkPalette.wellBackground);
-      await settle(tester);
-    });
+        final pair = find.byKey(const ValueKey('tasks-pair'));
+        expect(
+          find.descendant(of: pair, matching: find.text('First on your list')),
+          findsOneWidget,
+        );
+        final card = tester.widget<Container>(pair);
+        expect(
+          card.padding,
+          const EdgeInsets.fromLTRB(16, 14, 16, 3),
+          reason:
+              'Stop choosing\'s 44 pt target holds the other 13 at the bottom',
+        );
+        expect(
+          tester.getRect(pair).bottom -
+              tester.getRect(find.text('Stop choosing')).bottom,
+          16,
+        );
+        final fill = card.decoration! as BoxDecoration;
+        expect(fill.borderRadius, BorderRadius.circular(12));
+        expect(fill.color, KapyTheme.darkPalette.wellBackground);
+        await settle(tester);
+      },
+    );
 
     testWidgets('the note picker sits inside Add a task at its right end: a '
         '32 high, radius 7 control on the lifted fill, in a 44 high, radius 7, '

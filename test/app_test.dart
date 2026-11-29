@@ -1450,6 +1450,37 @@ void main() {
         )
         .data!;
 
+    testWidgets('in dark, a tag row in the View menu lifts off the menu '
+        'under the pointer (KAP-465)', (tester) async {
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      final note = notes.create(body: 'Call with Arjun');
+      final work = tags.create('Work')!;
+      tags.addTag(note.id, work.id);
+      await pumpApp(tester, tags: tags);
+      await openTagsFilter(tester);
+
+      final row = find.byKey(ValueKey('tag-filter-${work.id}'));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(tester.getCenter(row));
+      await tester.pumpAndSettle();
+
+      final palette = tester.element(row).palette;
+      final fill =
+          tester
+                  .widget<Container>(
+                    find
+                        .descendant(of: row, matching: find.byType(Container))
+                        .first,
+                  )
+                  .decoration!
+              as BoxDecoration;
+      expect(fill.color, palette.menuHighlight);
+      expect(fill.color, isNot(palette.menuBackground));
+    });
+
     testWidgets('+ Tag creates a tag, and its name in another case picks it', (
       tester,
     ) async {
@@ -10686,7 +10717,8 @@ void main() {
             of: tasksPage,
             matching: find.byKey(const ValueKey('tasks-done-count')),
           ),
-          findsOneWidget,
+          findsNothing,
+          reason: 'this home has no tasks, so nothing is counted (KAP-470)',
         );
       });
 

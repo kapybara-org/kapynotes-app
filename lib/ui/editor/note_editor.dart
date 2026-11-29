@@ -4096,8 +4096,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   }
 
   /// What the find found, for the field to fill, while its bar is open: the
-  /// match it is on as the selection is filled, which is what esc leaves of
-  /// it, and the rest in clay.
+  /// match it is on in a strong accent, and the rest in a light wash of clay.
   NoteFound? _found() {
     final find = _find;
     if (!_findOpen || find == null || find.matches.isEmpty) return null;
@@ -4106,8 +4105,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       ranges: find.matches,
       current: find.current,
       color: palette.clay.withValues(alpha: 0.2),
-      currentColor:
-          DefaultSelectionStyle.of(context).selectionColor ?? palette.selection,
+      currentColor: palette.foundCurrent,
+      currentInk: palette.textPrimary,
     );
   }
 

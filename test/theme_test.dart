@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:material_ui/material_ui.dart';
@@ -528,6 +529,105 @@ void main() {
           contrast(palette.textTertiary, surface),
           greaterThanOrEqualTo(4.5),
           reason: '${palette.textTertiary} on $surface',
+        );
+      }
+    }
+  });
+
+  test('every menu and popover stands on one surface: raised in dark, the page '
+      'in light, with the separator for its edge', () {
+    for (final theme in AppTheme.values) {
+      for (final side in Brightness.values) {
+        final p = KapyTheme.palette(theme, side);
+        expect(
+          p.menuBackground,
+          side == Brightness.dark ? p.controlBackground : p.surfaceBackground,
+          reason: '${theme.name} ${side.name}',
+        );
+        expect(p.menuEdge.color, p.separator);
+        if (side == Brightness.dark) {
+          expect(
+            p.menuHighlight.computeLuminance(),
+            greaterThan(p.menuBackground.computeLuminance()),
+            reason: 'a row lifts off the menu in ${theme.name}',
+          );
+        }
+        expect(p.menuEdge.width, 1);
+        final popup =
+            (side == Brightness.dark
+                    ? KapyTheme.dark(theme: theme)
+                    : KapyTheme.light(theme: theme))
+                .popupMenuTheme;
+        expect(popup.color, p.menuBackground);
+        expect((popup.shape as RoundedRectangleBorder).side, p.menuEdge);
+      }
+    }
+  });
+
+  testWidgets('a sheet with no colour of its own takes the surface, with no '
+      'seed tint, in every theme', (tester) async {
+    for (final theme in AppTheme.values) {
+      for (final side in Brightness.values) {
+        final p = KapyTheme.palette(theme, side);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: side == Brightness.dark
+                ? KapyTheme.dark(theme: theme)
+                : KapyTheme.light(theme: theme),
+            home: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showModalBottomSheet<void>(
+                  context: context,
+                  showDragHandle: true,
+                  builder: (_) => const SizedBox(height: 80),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+        final sheet = tester.widget<Material>(
+          find
+              .descendant(
+                of: find.byType(BottomSheet),
+                matching: find.byType(Material),
+              )
+              .first,
+        );
+        expect(
+          sheet.color,
+          p.surfaceBackground,
+          reason: '${theme.name} ${side.name}',
+        );
+        expect(sheet.surfaceTintColor, Colors.transparent);
+        Navigator.of(tester.element(find.byType(BottomSheet))).pop();
+        await tester.pumpAndSettle();
+      }
+    }
+  });
+
+  test('the find match you are on stands out from the rest and the writing on '
+      'it still reads, in every theme', () {
+    double over(Color top, Color ground) =>
+        Color.alphaBlend(top, ground).computeLuminance();
+    double ratio(double a, double b) => (max(a, b) + 0.05) / (min(a, b) + 0.05);
+    for (final theme in AppTheme.values) {
+      for (final side in Brightness.values) {
+        final p = KapyTheme.palette(theme, side);
+        final others = p.clay.withValues(alpha: 0.2);
+        final reason = '${theme.name} ${side.name}';
+        expect(
+          ratio(over(p.foundCurrent, p.paperColor), over(others, p.paperColor)),
+          greaterThanOrEqualTo(1.25),
+          reason: 'clearly stronger than the others, $reason',
+        );
+        final fill = Color.alphaBlend(p.foundCurrent, p.paperColor);
+        expect(
+          ratio(p.textPrimary.computeLuminance(), fill.computeLuminance()),
+          greaterThanOrEqualTo(4.5),
+          reason: 'the writing reads on it, $reason',
         );
       }
     }

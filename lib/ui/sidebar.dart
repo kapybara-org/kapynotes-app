@@ -1395,8 +1395,6 @@ extension on Sidebar {
       );
     }
 
-    // Home's pinned notes are cards in a sideways row, whatever the list
-    // draws.
     // A desktop's pinned cards are the list's own, with its hover and its
     // open-elsewhere ring; a phone's are its sideways cards.
     Widget pinnedCard(Note note) => _row(
