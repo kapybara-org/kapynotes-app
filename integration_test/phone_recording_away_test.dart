@@ -66,6 +66,7 @@ class _NoControls implements RecordingControls {
     bool live = false,
     String? phrase,
     String? heard,
+    String? pair,
   }) async {}
 
   @override

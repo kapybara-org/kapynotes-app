@@ -266,9 +266,16 @@ struct RecordingIslandFooter: View {
         RecordingPhrase(phrase: phrase, heard: state.heard, size: 16, ink: .white, quiet: islandGrey)
       }
       HStack(spacing: 12) {
-        Text("Kapy Notes")
-          .font(WidgetFace.regular(13))
-          .foregroundStyle(islandGrey)
+        Group {
+          if let pair = state.pair {
+            Text(verbatim: pair)
+          } else {
+            Text("Kapy Notes")
+          }
+        }
+        .font(WidgetFace.regular(13))
+        .foregroundStyle(islandGrey)
+        .lineLimit(1)
         Spacer(minLength: 8)
         if #available(iOS 17.0, *) {
           RecordingButtons(state: state, tonal: islandTonal, onTonal: .white, clay: islandClay, onClay: islandOnClay)

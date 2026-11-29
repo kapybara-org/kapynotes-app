@@ -27,6 +27,10 @@ struct RecordingAttributes: ActivityAttributes {
     /// card.
     var phrase: String?
     var heard: String?
+    /// While live translation is on, its two languages as Dart names them,
+    /// "Spanish → English", for the expanded island's footer. Nil draws
+    /// "Kapy Notes" there, as before.
+    var pair: String?
 
     var recording: Bool { !paused && !interrupted }
   }

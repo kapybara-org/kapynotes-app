@@ -105,6 +105,7 @@ class FakeRecordingControls implements RecordingControls {
   bool live = false;
   String? phrase;
   String? heard;
+  String? pair;
   Future<bool> Function(RecordingCommand command)? _onCommand;
 
   @override
@@ -126,11 +127,13 @@ class FakeRecordingControls implements RecordingControls {
     bool live = false,
     String? phrase,
     String? heard,
+    String? pair,
   }) async {
     this.elapsed = elapsed;
     this.live = live;
     this.phrase = phrase;
     this.heard = heard;
+    this.pair = pair;
     calls.add(
       paused
           ? 'show paused'

@@ -33,7 +33,8 @@ abstract class RecordingControls {
   /// [live] is set while the recording is heard and translated live, and
   /// [phrase] and [heard] are its latest translated phrase and what was said,
   /// when the person lets the words show on a locked phone. Without them the
-  /// phone shows exactly what it always has.
+  /// phone shows exactly what it always has. [pair] names the two languages
+  /// while [live], as "Spanish → English", for the Dynamic Island's footer.
   Future<void> show({
     required Duration elapsed,
     required bool paused,
@@ -41,6 +42,7 @@ abstract class RecordingControls {
     bool live = false,
     String? phrase,
     String? heard,
+    String? pair,
   });
 
   /// Takes them away, including any a run that ended without warning left
@@ -90,6 +92,7 @@ class PlatformRecordingControls implements RecordingControls {
     bool live = false,
     String? phrase,
     String? heard,
+    String? pair,
   }) => _call('show', {
     'elapsedMs': elapsed.inMilliseconds,
     'paused': paused,
@@ -97,6 +100,7 @@ class PlatformRecordingControls implements RecordingControls {
     if (live) 'live': true,
     'phrase': ?phrase,
     'heard': ?heard,
+    'pair': ?pair,
   });
 
   @override
