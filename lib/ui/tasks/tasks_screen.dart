@@ -14,6 +14,7 @@ import '../../data/task_board.dart';
 import '../back_forward.dart';
 import '../checklist_pie.dart';
 import '../context_menu.dart';
+import '../editor/editor_context_menu.dart';
 import '../sidebar.dart' show PhoneFiltersButton, SidebarSearchField;
 import '../note_day_scope.dart';
 import '../notes_grouping.dart' show dayShown;
@@ -480,6 +481,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               onSearch: _searchFocus.requestFocus,
               field: TextField(
                 key: const ValueKey('tasks-search-field'),
+                contextMenuBuilder: kapyTextFieldMenu,
                 controller: _search,
                 focusNode: _searchFocus,
                 textInputAction: TextInputAction.search,
@@ -1371,6 +1373,7 @@ class _AddRow extends StatelessWidget {
                 },
                 child: TextField(
                   key: const ValueKey('tasks-add-field'),
+                  contextMenuBuilder: kapyTextFieldMenu,
                   controller: controller,
                   focusNode: focus,
                   onSubmitted: (_) => onSubmit(),
@@ -1754,29 +1757,29 @@ class _TaskRowState extends State<_TaskRow> {
                   const SizedBox(width: 8),
                   Tooltip(
                     message: 'More',
-                    child: InkWell(
-                      key: _more,
-                      onTap: () {
-                        final box =
-                            _more.currentContext!.findRenderObject()!
-                                as RenderBox;
-                        _openMenu(
-                          box.localToGlobal(Offset(0, box.size.height + 4)),
-                        );
-                      },
+                    child: Material(
+                      color: ink.chip,
                       borderRadius: BorderRadius.circular(4),
-                      child: Container(
-                        width: 24,
-                        height: 24,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: ink.chip,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: KapyIcon(
-                          KapyIcons.moreVerticalRounded,
-                          size: 14,
-                          color: ink.secondary,
+                      child: InkWell(
+                        key: _more,
+                        onTap: () {
+                          final box =
+                              _more.currentContext!.findRenderObject()!
+                                  as RenderBox;
+                          _openMenu(
+                            box.localToGlobal(Offset(0, box.size.height + 4)),
+                          );
+                        },
+                        borderRadius: BorderRadius.circular(4),
+                        child: Container(
+                          width: 24,
+                          height: 24,
+                          alignment: Alignment.center,
+                          child: KapyIcon(
+                            KapyIcons.moreVerticalRounded,
+                            size: 14,
+                            color: ink.secondary,
+                          ),
                         ),
                       ),
                     ),

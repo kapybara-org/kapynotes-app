@@ -15,6 +15,7 @@ import '../../sync/sharing.dart';
 import '../../sync/spaces.dart';
 import '../../sync/sync_api.dart' show SyncRefusedException;
 import '../context_menu.dart';
+import '../editor/editor_context_menu.dart';
 import '../join/join_link_sheet.dart';
 import '../join/joining_ui.dart';
 import '../profile_avatar.dart';
@@ -686,7 +687,12 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
     final error = _error;
     if (error == null || error.at != at) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(3, 8, 3, 0),
+      padding: EdgeInsets.fromLTRB(
+        SettingsMetrics.noteInset,
+        8,
+        SettingsMetrics.noteInset,
+        0,
+      ),
       child: Semantics(
         liveRegion: true,
         child: Text(
@@ -1812,6 +1818,7 @@ class _Field extends StatelessWidget {
     );
     final onSubmitted = this.onSubmitted;
     final field = TextField(
+      contextMenuBuilder: kapyTextFieldMenu,
       controller: controller,
       enabled: enabled,
       autofocus: autofocus,

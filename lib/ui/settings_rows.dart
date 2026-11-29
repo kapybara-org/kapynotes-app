@@ -34,17 +34,37 @@ class SettingsMetrics {
       : const EdgeInsets.fromLTRB(iconInset, 0, iconInset, 0);
 
   /// A single line. A row with a description is [describedRowHeight].
-  static double get minRowHeight => _touch ? 48 : 44;
-  static double get describedRowHeight => _touch ? 64 : 63;
+  static double get minRowHeight => _touch ? 48 : 40;
+  static double get describedRowHeight => _touch ? 64 : 56;
   static double get gap => 12;
-  static double get titleSize => _touch ? AppTypeScale.row : 14;
-  static double get subtitleSize => _touch ? 13 : 11.5;
+
+  /// Beside a pointer the scale is three steps: the pane's title, then 13
+  /// (14 on Windows) for what a row is, then 12 for the heading over a group
+  /// and every line that explains. Weight stays at regular; the steps
+  /// read apart by size and by the grey each is set in.
+  static double get titleSize => _touch
+      ? AppTypeScale.row
+      : AppPlatform.isWindows
+      ? 14
+      : 13;
+  static double get titleWeight =>
+      _touch ? AppWeight.medium : AppWeight.regular;
+  static double get subtitleSize => _touch ? 13 : 12;
   static double get sectionLabelSize => 12;
-  static double get noteSize =>
-      AppPlatform.isWindows ? AppTypeScale.caption : 11;
+  static double get sectionLabelWeight =>
+      _touch ? AppWeight.regular : AppWeight.medium;
+  static double get noteSize => AppPlatform.isWindows
+      ? AppTypeScale.caption
+      : _touch
+      ? 11
+      : 12;
   static double get buttonLabelSize => _touch ? 12 : 13;
-  static FontWeight get titleWeight => AppWeight.named(AppWeight.regular);
   static double get chevronSize => _touch ? 21 : 13;
+
+  /// Where a group's heading, and a note under a card, start their words:
+  /// beside a pointer, in line with the words of the rows in the card.
+  static double get labelInset => _touch ? 10 : iconInset;
+  static double get noteInset => _touch ? 3 : iconInset;
 
   /// The height of a control at the end of a row: a button, a menu, a well.
   static double get controlHeight => _touch ? 32 : 24;
@@ -54,7 +74,8 @@ class SettingsMetrics {
 }
 
 /// The heading over a group, naming what the rows in it are about. Sentence
-/// case, regular, in the secondary grey, on a computer and a phone.
+/// case in the secondary grey; medium beside a pointer, where the rows under
+/// it are regular, and regular on a phone.
 class SettingsLabel extends StatelessWidget {
   const SettingsLabel(this.text, {super.key, this.detail, this.caption});
 
@@ -92,7 +113,7 @@ class SettingsLabel extends StatelessWidget {
               style: chromeStyle(
                 size: SettingsMetrics.sectionLabelSize,
                 line: 16,
-                weight: AppWeight.regular,
+                weight: SettingsMetrics.sectionLabelWeight,
                 color: palette.textSecondary,
               ),
             ),
@@ -116,7 +137,7 @@ class SettingsLabel extends StatelessWidget {
       ),
     );
     return Padding(
-      padding: const EdgeInsets.only(left: 10, bottom: 8),
+      padding: EdgeInsets.only(left: SettingsMetrics.labelInset, bottom: 8),
       child: caption == null
           ? heading
           : Column(
@@ -195,7 +216,12 @@ class SettingsNote extends StatelessWidget {
     );
     final icon = this.icon;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(3, 6, 3, 0),
+      padding: EdgeInsets.fromLTRB(
+        SettingsMetrics.noteInset,
+        6,
+        SettingsMetrics.noteInset,
+        0,
+      ),
       child: icon == null
           ? Text(text, style: style)
           : Row(
@@ -270,7 +296,7 @@ class SettingsRowCopy extends StatelessWidget {
                 style: chromeStyle(
                   size: SettingsMetrics.titleSize,
                   line: pointer ? 18 : null,
-                  weight: AppWeight.medium,
+                  weight: SettingsMetrics.titleWeight,
                   color: titleColor ?? palette.textPrimary,
                 ),
               ),
@@ -287,7 +313,10 @@ class SettingsRowCopy extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   softWrap: false,
-                  style: TextStyle(fontSize: 11, color: palette.textTertiary),
+                  style: TextStyle(
+                    fontSize: pointer ? 12 : 11,
+                    color: palette.textTertiary,
+                  ),
                 ),
               ),
             ],
@@ -301,8 +330,10 @@ class SettingsRowCopy extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: SettingsMetrics.subtitleSize,
-              height: 15 / SettingsMetrics.subtitleSize,
-              color: subtitleColor ?? palette.textSecondary,
+              height: (pointer ? 16 : 15) / SettingsMetrics.subtitleSize,
+              color:
+                  subtitleColor ??
+                  (pointer ? palette.textTertiary : palette.textSecondary),
             ),
           ),
         ],
@@ -391,6 +422,10 @@ class SettingsRow extends StatelessWidget {
     final below = this.below;
     final slot = icon != null || iconSlot;
     final described = subtitle != null;
+    // Something set under the words makes the row taller than its least
+    // height, so beside a pointer it takes the same air above and below that
+    // a described row has.
+    final stacked = below != null || (under && control != null);
     final row = Container(
       constraints: BoxConstraints(
         minHeight: flush
@@ -399,7 +434,14 @@ class SettingsRow extends StatelessWidget {
             ? SettingsMetrics.describedRowHeight
             : SettingsMetrics.minRowHeight,
       ),
-      padding: flush ? EdgeInsets.zero : SettingsMetrics.padding,
+      padding: flush
+          ? EdgeInsets.zero
+          : stacked && AppPlatform.hasPointer
+          ? const EdgeInsets.symmetric(
+              horizontal: SettingsMetrics.iconInset,
+              vertical: 10,
+            )
+          : SettingsMetrics.padding,
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -808,57 +850,60 @@ class SettingsSegmented<T> extends StatelessWidget {
             ? Border.all(color: palette.controlBorder)
             : null,
       ),
-      child: fitted
-          ? Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final option in options) ...[
-                  if (option != options.first) const SizedBox(width: 2),
-                  Flexible(child: segment(option)),
-                ],
-              ],
-            )
-          : LayoutBuilder(
-              builder: (context, constraints) {
-                // Options share the track equally, unless a phone's share is
-                // too narrow for a label: then each is as wide as its label.
-                final scaler = MediaQuery.textScalerOf(context);
-                final base = DefaultTextStyle.of(context).style;
-                int measure(T option) {
-                  final painter = TextPainter(
-                    text: TextSpan(
-                      text: labelFor(option),
-                      style: base.merge(labelStyle(option)),
-                    ),
-                    textDirection: TextDirection.ltr,
-                    textScaler: scaler,
-                    maxLines: 1,
-                  )..layout();
-                  final width = painter.width.ceil() + 16;
-                  painter.dispose();
-                  return width;
-                }
-
-                final widths = [
-                  for (final option in options) pointer ? 1 : measure(option),
-                ];
-                final share =
-                    (constraints.maxWidth - 2 * (options.length - 1)) /
-                    options.length;
-                final even = pointer || widths.every((width) => width <= share);
-                return Row(
-                  children: [
-                    for (final (index, option) in options.indexed) ...[
-                      if (index > 0) const SizedBox(width: 2),
-                      Expanded(
-                        flex: even ? 1 : widths[index],
-                        child: segment(option),
-                      ),
-                    ],
+      child: InkLayer(
+        child: fitted
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final option in options) ...[
+                    if (option != options.first) const SizedBox(width: 2),
+                    Flexible(child: segment(option)),
                   ],
-                );
-              },
-            ),
+                ],
+              )
+            : LayoutBuilder(
+                builder: (context, constraints) {
+                  // Options share the track equally, unless a phone's share is
+                  // too narrow for a label: then each is as wide as its label.
+                  final scaler = MediaQuery.textScalerOf(context);
+                  final base = DefaultTextStyle.of(context).style;
+                  int measure(T option) {
+                    final painter = TextPainter(
+                      text: TextSpan(
+                        text: labelFor(option),
+                        style: base.merge(labelStyle(option)),
+                      ),
+                      textDirection: TextDirection.ltr,
+                      textScaler: scaler,
+                      maxLines: 1,
+                    )..layout();
+                    final width = painter.width.ceil() + 16;
+                    painter.dispose();
+                    return width;
+                  }
+
+                  final widths = [
+                    for (final option in options) pointer ? 1 : measure(option),
+                  ];
+                  final share =
+                      (constraints.maxWidth - 2 * (options.length - 1)) /
+                      options.length;
+                  final even =
+                      pointer || widths.every((width) => width <= share);
+                  return Row(
+                    children: [
+                      for (final (index, option) in options.indexed) ...[
+                        if (index > 0) const SizedBox(width: 2),
+                        Expanded(
+                          flex: even ? 1 : widths[index],
+                          child: segment(option),
+                        ),
+                      ],
+                    ],
+                  );
+                },
+              ),
+      ),
     );
   }
 }
@@ -915,46 +960,48 @@ class SettingsStepper extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadii.control),
         border: Border.all(color: palette.controlBorder),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          step(
-            KapyIcons.removeRounded,
-            'Smaller',
-            const ValueKey('stepper-down'),
-            onDecrease,
-          ),
-          Container(
-            constraints: const BoxConstraints(minWidth: 44),
-            height: height - 2,
-            alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: BoxDecoration(
-              border: Border.symmetric(
-                vertical: BorderSide(color: palette.controlBorder),
+      child: InkLayer(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            step(
+              KapyIcons.removeRounded,
+              'Smaller',
+              const ValueKey('stepper-down'),
+              onDecrease,
+            ),
+            Container(
+              constraints: const BoxConstraints(minWidth: 44),
+              height: height - 2,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                border: Border.symmetric(
+                  vertical: BorderSide(color: palette.controlBorder),
+                ),
+              ),
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontFamily: AppFonts.ui,
+                  fontFamilyFallback: AppFonts.uiFallback,
+                  fontSize: 12,
+                  fontWeight: AppWeight.font(AppWeight.regular),
+                  fontVariations: AppWeight.wght(AppWeight.regular),
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  color: palette.textPrimary,
+                ),
               ),
             ),
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontFamily: AppFonts.ui,
-                fontFamilyFallback: AppFonts.uiFallback,
-                fontSize: 12,
-                fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(AppWeight.regular),
-                fontFeatures: const [FontFeature.tabularFigures()],
-                color: palette.textPrimary,
-              ),
+            step(
+              KapyIcons.addRounded,
+              'Larger',
+              const ValueKey('stepper-up'),
+              onIncrease,
             ),
-          ),
-          step(
-            KapyIcons.addRounded,
-            'Larger',
-            const ValueKey('stepper-up'),
-            onIncrease,
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

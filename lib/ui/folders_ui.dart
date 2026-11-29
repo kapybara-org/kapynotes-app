@@ -10,6 +10,7 @@ import '../data/folders.dart';
 import '../data/note.dart';
 import 'compact_icon_button.dart';
 import 'context_menu.dart';
+import 'editor/editor_context_menu.dart';
 import 'editor_panes.dart' show NoteDragData, NoteDraggable;
 import 'note_tabs.dart' show clickOpensTabBehind;
 import 'notes_grouping.dart' show NoteGroup;
@@ -132,7 +133,7 @@ List<FolderTreeLine> folderLines(
 /// The Notes | Folders switch at the foot of the Notes list beside the rail.
 /// A note dragged from the notes and held over Folders turns the list to the
 /// folders, to be dropped on one.
-class NotesFoldersSwitch extends StatelessWidget {
+class NotesFoldersSwitch extends StatefulWidget {
   const NotesFoldersSwitch({
     super.key,
     required this.folders,
@@ -143,11 +144,22 @@ class NotesFoldersSwitch extends StatelessWidget {
   final ValueChanged<bool> onChanged;
 
   @override
+  State<NotesFoldersSwitch> createState() => _NotesFoldersSwitchState();
+}
+
+class _NotesFoldersSwitchState extends State<NotesFoldersSwitch> {
+  bool? _hovered;
+
+  @override
   Widget build(BuildContext context) {
+    final folders = widget.folders;
+    final onChanged = widget.onChanged;
     final palette = context.palette;
     Widget segment(bool forFolders) {
       final on = forFolders == folders;
-      final colour = on ? palette.textPrimary : palette.textSecondary;
+      final colour = on || forFolders == _hovered
+          ? palette.textPrimary
+          : palette.textSecondary;
       final face = Semantics(
         button: true,
         selected: on,
@@ -155,6 +167,8 @@ class NotesFoldersSwitch extends StatelessWidget {
           cursor: on ? MouseCursor.defer : SystemMouseCursors.click,
           child: FocusableActionDetector(
             enabled: !on,
+            onShowHoverHighlight: (hovering) =>
+                setState(() => _hovered = hovering ? forFolders : null),
             actions: {
               ActivateIntent: CallbackAction<ActivateIntent>(
                 onInvoke: (_) => onChanged(forFolders),
@@ -657,7 +671,7 @@ class NewFolderButton extends StatelessWidget {
         child: InkWell(
           key: const ValueKey('folders-new'),
           borderRadius: radius,
-          hoverColor: palette.hover,
+          hoverColor: palette.hoverWash,
           onTap: onPressed,
           child: SizedBox(
             height: AppControlMetrics.scaleBar(context, 32),
@@ -763,6 +777,7 @@ class _FolderNameFieldState extends State<_FolderNameField> {
                     Expanded(
                       child: TextField(
                         key: const ValueKey('folder-name-field'),
+                        contextMenuBuilder: kapyTextFieldMenu,
                         controller: _name,
                         autofocus: true,
                         inputFormatters: [
@@ -1350,7 +1365,7 @@ class _FolderPickerState extends State<_FolderPicker> {
               height: _rowHeight,
               padding: EdgeInsets.only(left: 8 + (depth - 1) * 12.0, right: 8),
               decoration: BoxDecoration(
-                color: index == at && on ? palette.hover : null,
+                color: index == at && on ? palette.menuHighlight : null,
                 borderRadius: BorderRadius.circular(AppRadii.control),
               ),
               child: Row(
@@ -1473,6 +1488,7 @@ class _FolderPickerState extends State<_FolderPicker> {
                     Expanded(
                       child: TextField(
                         key: const ValueKey('folder-picker-field'),
+                        contextMenuBuilder: kapyTextFieldMenu,
                         controller: _query,
                         autofocus: true,
                         inputFormatters: [
@@ -1691,7 +1707,7 @@ class FolderPage extends StatelessWidget {
                     color: palette.surfaceBackground,
                     border: Border(left: BorderSide(color: palette.separator)),
                   ),
-                  child: panel,
+                  child: InkLayer(child: panel),
                 ),
               ),
             ],
@@ -1727,7 +1743,9 @@ class FolderPage extends StatelessWidget {
                       ),
                     ],
                   ),
-                  child: ClipRRect(borderRadius: radius, child: panel),
+                  child: InkLayer(
+                    child: ClipRRect(borderRadius: radius, child: panel),
+                  ),
                 ),
               ),
             ),
@@ -2321,6 +2339,7 @@ class _AddNotesPanelState extends State<_AddNotesPanel> {
           Expanded(
             child: TextField(
               key: const ValueKey('add-notes-field'),
+              contextMenuBuilder: kapyTextFieldMenu,
               controller: _query,
               onChanged: (_) => setState(() {}),
               style: words,
@@ -2421,7 +2440,7 @@ class _AddNotesPanelState extends State<_AddNotesPanel> {
             child: InkWell(
               key: ValueKey('add-note-${note.id}'),
               borderRadius: radius,
-              hoverColor: palette.hover,
+              hoverColor: palette.hoverWash,
               onTap: tick,
               child: Container(
                 height: AppControlMetrics.scaleBar(context, 48),

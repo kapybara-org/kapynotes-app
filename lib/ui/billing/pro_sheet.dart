@@ -603,14 +603,20 @@ class _Header extends StatelessWidget {
             end: 16,
             child: IconButton(
               tooltip: 'Close',
-              style: IconButton.styleFrom(
-                fixedSize: Size.square(closeExtent),
-                minimumSize: Size.square(closeExtent),
-                maximumSize: Size.square(closeExtent),
-                padding: EdgeInsets.zero,
-                backgroundColor: palette.selectedBackground,
-                shape: const CircleBorder(),
-              ),
+              style:
+                  IconButton.styleFrom(
+                    fixedSize: Size.square(closeExtent),
+                    minimumSize: Size.square(closeExtent),
+                    maximumSize: Size.square(closeExtent),
+                    padding: EdgeInsets.zero,
+                    shape: const CircleBorder(),
+                  ).copyWith(
+                    backgroundColor: KapyTheme.fillStates(
+                      palette.selectedBackground,
+                      ink: palette.textPrimary,
+                      disabled: palette.selectedBackground,
+                    ),
+                  ),
               onPressed: onClose,
               icon: KapyIcon(
                 KapyIcons.closeRounded,

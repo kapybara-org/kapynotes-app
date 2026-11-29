@@ -346,6 +346,7 @@ class _TabChip extends StatefulWidget {
 
 class _TabChipState extends State<_TabChip> {
   bool _closeHovered = false;
+  bool _hovered = false;
 
   Future<void> _showMenu(Offset position) async {
     final choice = await showKapyContextMenu<String>(
@@ -393,13 +394,14 @@ class _TabChipState extends State<_TabChip> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final active = widget.active;
+    final lit = active || _hovered;
     final title = Text(
       widget.tab.title,
       maxLines: 1,
       softWrap: false,
       overflow: TextOverflow.ellipsis,
       style: NoteTabRow._labelStyle(
-        active ? palette.textPrimary : palette.textSecondary,
+        lit ? palette.textPrimary : palette.textSecondary,
         active: active,
       ),
     );
@@ -433,6 +435,8 @@ class _TabChipState extends State<_TabChip> {
                 unawaited(_showMenu(details.globalPosition)),
             child: MouseRegion(
               cursor: SystemMouseCursors.click,
+              onEnter: (_) => setState(() => _hovered = true),
+              onExit: (_) => setState(() => _hovered = false),
               child: SizedBox(
                 width: _TabChip.widthFor(widget.labelWidth),
                 child: Stack(
@@ -449,13 +453,18 @@ class _TabChipState extends State<_TabChip> {
                             size: 16,
                             color: active
                                 ? palette.textPrimary
+                                : _hovered
+                                ? palette.textSecondary
                                 : palette.textTertiary,
                           ),
                           const SizedBox(width: 8),
                           SizedBox(
                             width: widget.labelWidth,
                             child: widget.cut
-                                ? Tooltip(message: widget.tab.title, child: title)
+                                ? Tooltip(
+                                    message: widget.tab.title,
+                                    child: title,
+                                  )
                                 : title,
                           ),
                           const SizedBox(width: 2),

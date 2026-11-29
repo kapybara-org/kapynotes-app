@@ -13,6 +13,7 @@ import '../../core/popup_keyboard.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
 import '../../recaps/recap_period.dart';
+import '../editor/editor_context_menu.dart';
 import 'kapy_ai_chats.dart';
 import 'kapy_ai_conversation.dart';
 import 'kapy_ai_parts.dart';
@@ -514,6 +515,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                     onKeyEvent: _onFieldKey,
                     child: TextField(
                       key: const ValueKey('kapy-ai-field'),
+                      contextMenuBuilder: kapyTextFieldMenu,
                       controller: _field,
                       focusNode: _fieldFocus,
                       minLines: 1,
@@ -744,6 +746,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                       onKeyEvent: _onFieldKey,
                       child: TextField(
                         key: const ValueKey('kapy-ai-field'),
+                        contextMenuBuilder: kapyTextFieldMenu,
                         controller: _field,
                         focusNode: _fieldFocus,
                         minLines: 1,
@@ -855,42 +858,44 @@ class _ScopeChip extends StatelessWidget {
         color: palette.kapyHighlight,
         borderRadius: BorderRadius.circular(AppRadii.control),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          KapyIcon(icon, size: 13, color: palette.textSecondary),
-          const SizedBox(width: 5),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: kapyText(
-                12,
-                16,
-                palette.textSubheading,
-                weight: FontWeight.w400,
-              ),
-            ),
-          ),
-          const SizedBox(width: 3),
-          Tooltip(
-            message: 'Search all notes',
-            child: InkWell(
-              key: removeKey,
-              borderRadius: BorderRadius.circular(AppRadii.small),
-              onTap: onRemove,
-              child: Padding(
-                padding: const EdgeInsets.all(2),
-                child: KapyIcon(
-                  KapyIcons.closeRounded,
-                  size: 12,
-                  color: palette.textTertiary,
+      child: InkLayer(
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            KapyIcon(icon, size: 13, color: palette.textSecondary),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: kapyText(
+                  12,
+                  16,
+                  palette.textSubheading,
+                  weight: FontWeight.w400,
                 ),
               ),
             ),
-          ),
-        ],
+            const SizedBox(width: 3),
+            Tooltip(
+              message: 'Search all notes',
+              child: InkWell(
+                key: removeKey,
+                borderRadius: BorderRadius.circular(AppRadii.small),
+                onTap: onRemove,
+                child: Padding(
+                  padding: const EdgeInsets.all(2),
+                  child: KapyIcon(
+                    KapyIcons.closeRounded,
+                    size: 12,
+                    color: palette.textTertiary,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

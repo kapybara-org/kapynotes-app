@@ -229,7 +229,7 @@ class _FilterRow extends StatelessWidget {
       child: InkWell(
         onTap: onPressed,
         borderRadius: BorderRadius.circular(6),
-        hoverColor: palette.hover,
+        hoverColor: palette.hoverWash,
         child: Ink(
           height: 32,
           padding: const EdgeInsets.only(left: 10, right: 14),
@@ -436,78 +436,83 @@ class HowTasksWorksCard extends StatelessWidget {
                 ]
               : null,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 6,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(bottom: 2),
-              child: Semantics(
-                header: true,
-                child: Text(
-                  'How Tasks works',
-                  style: taskText(13, 18, ink.text, 500),
+        child: InkLayer(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 6,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    'How Tasks works',
+                    style: taskText(13, 18, ink.text, 500),
+                  ),
                 ),
               ),
-            ),
-            for (final line in _lines)
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 4,
-                    height: 4,
-                    margin: const EdgeInsets.only(top: 7),
-                    decoration: BoxDecoration(
-                      color: ink.sage,
-                      borderRadius: BorderRadius.circular(2),
+              for (final line in _lines)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 4,
+                      height: 4,
+                      margin: const EdgeInsets.only(top: 7),
+                      decoration: BoxDecoration(
+                        color: ink.sage,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(line, style: taskText(12, 18, ink.secondary)),
-                  ),
-                ],
-              ),
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: InkWell(
-                        key: const ValueKey('tasks-read-fvp'),
-                        onTap: () => unawaited(
-                          launchUrl(
-                            fvpInstructions,
-                            mode: LaunchMode.externalApplication,
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(line, style: taskText(12, 18, ink.secondary)),
+                    ),
+                  ],
+                ),
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: InkWell(
+                          key: const ValueKey('tasks-read-fvp'),
+                          onTap: () => unawaited(
+                            launchUrl(
+                              fvpInstructions,
+                              mode: LaunchMode.externalApplication,
+                            ),
                           ),
-                        ),
-                        child: Text(
-                          'Read Mark Forster’s own steps',
-                          style: taskText(12, 16, ink.sage, 500),
+                          child: Text(
+                            'Read Mark Forster’s own steps',
+                            style: taskText(12, 16, ink.sage, 500),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  if (onGotIt != null)
-                    TaskButton(
-                      key: const ValueKey('tasks-got-it'),
-                      semantics: 'Got it',
-                      onPressed: onGotIt,
-                      fill: ink.chip,
-                      height: 24,
-                      radius: 5,
-                      children: [
-                        Text('Got it', style: taskText(12, 16, ink.text, 460)),
-                      ],
-                    ),
-                ],
+                    if (onGotIt != null)
+                      TaskButton(
+                        key: const ValueKey('tasks-got-it'),
+                        semantics: 'Got it',
+                        onPressed: onGotIt,
+                        fill: ink.chip,
+                        height: 24,
+                        radius: 5,
+                        children: [
+                          Text(
+                            'Got it',
+                            style: taskText(12, 16, ink.text, 460),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

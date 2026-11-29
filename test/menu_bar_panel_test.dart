@@ -8,6 +8,7 @@ import 'dart:ui'
         SemanticsActionEvent,
         SemanticsUpdate;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/audio/voice_recorder.dart';
@@ -683,6 +684,23 @@ void main() {
       expect(find.text('5m'), findsOneWidget);
       await tester.tap(find.text('Trip to Goa'));
       expect(window, ['note ${trip.id}']);
+    });
+
+    testWidgets('the pointer moves the arrow keys\' row, so Return opens the '
+        'row that is lit', (tester) async {
+      final alpha = notes.create(body: 'Alpha note');
+      later(const Duration(minutes: 5));
+      notes.create(body: 'Beta note');
+      await pumpPanel(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.text('Alpha note')));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(window, ['note ${alpha.id}']);
     });
 
     testWidgets("a pinned row's pin is the grey of a recent row's icon", (

@@ -15,6 +15,7 @@ import '../speech/speech_errors.dart';
 import '../speech/summarizer.dart';
 import '../speech/summary_instructions.dart';
 import '../sync/sync_api.dart';
+import 'editor/editor_context_menu.dart';
 import 'kapy_ai/kapy_ai_conversation.dart' show KapyAiNotice;
 import 'kapy_ai/kapy_ai_markdown.dart';
 import 'kapy_ai/kapy_ai_parts.dart';
@@ -477,18 +478,20 @@ class _VoiceAskState extends State<VoiceAsk> {
                 ? null
                 : Border(top: BorderSide(color: palette.separator)),
           ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (!showing) ...[
-                  _starters(palette, history),
-                  const SizedBox(height: 10),
+          child: InkLayer(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!showing) ...[
+                    _starters(palette, history),
+                    const SizedBox(height: 10),
+                  ],
+                  _bar(palette, following: showing && chat != null),
                 ],
-                _bar(palette, following: showing && chat != null),
-              ],
+              ),
             ),
           ),
         ),
@@ -615,6 +618,7 @@ class _VoiceAskState extends State<VoiceAsk> {
           Expanded(
             child: TextField(
               key: const ValueKey('voice-ask-field'),
+              contextMenuBuilder: kapyTextFieldMenu,
               controller: _field,
               focusNode: _focus,
               enabled: enabled,
@@ -1065,6 +1069,7 @@ class _VoiceAskState extends State<VoiceAsk> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SelectableText(
+            contextMenuBuilder: kapyTextFieldMenu,
             take.text,
             style: kapyText(14, 21, palette.textPrimary),
           ),
@@ -1298,7 +1303,7 @@ class _Drawer extends StatelessWidget {
             ),
           ],
         ),
-        child: child,
+        child: InkLayer(child: child),
       ),
     );
   }
@@ -1691,7 +1696,11 @@ class _TranslatedTranscript extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: switch (timeMarkPattern.matchAsPrefix(line)) {
-                null => SelectableText(line.trim(), style: style),
+                null => SelectableText(
+                  contextMenuBuilder: kapyTextFieldMenu,
+                  line.trim(),
+                  style: style,
+                ),
                 final mark => Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1704,6 +1713,7 @@ class _TranslatedTranscript extends StatelessWidget {
                       child: Padding(
                         padding: const EdgeInsets.only(top: 3),
                         child: SelectableText(
+                          contextMenuBuilder: kapyTextFieldMenu,
                           line.substring(mark.end).trim(),
                           style: style,
                         ),

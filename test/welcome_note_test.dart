@@ -137,7 +137,7 @@ void main() {
       expect(welcomeNoteBody, contains('20% of 60'));
       expect(welcomeNoteBody, contains('9 km in miles'));
       expect(engine.evaluateDocument('20% of 60')[0]!.text, '12');
-      expect(engine.evaluateDocument('9 km in miles')[0]!.text, '5.592341 mi');
+      expect(engine.evaluateDocument('9 km in miles')[0]!.text, '5.59 mi');
     });
   });
 

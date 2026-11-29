@@ -80,7 +80,7 @@ class RecapMaterial {
     final days = {for (final entry in held.entries) entry.key.id: entry.value};
     final visible = {
       for (final note in notes)
-        if (!note.isHidden && !note.isArchived) note.id,
+        if (!note.isHidden && !note.isArchived && !note.isTrashed) note.id,
     };
     final items = <RecapItem>[];
     for (final MapEntry(key: note, value: day) in held.entries) {
@@ -139,6 +139,8 @@ class RecapMaterial {
     final gone = <RecapGone>[
       for (final note in store.allNotes)
         if (note.hiddenAt case final at?) (id: note.id, at: at),
+      for (final note in store.allNotes)
+        if (note.trashedAt case final at?) (id: note.id, at: at),
       for (final stone in store.tombstones) (id: stone.id, at: stone.deletedAt),
     ];
     return RecapMaterial._(
@@ -160,8 +162,9 @@ class RecapMaterial {
   /// The period's notes, and when each was last edited.
   final Map<String, DateTime> edited;
 
-  /// Every hidden note and every deleted one whose tombstone is still kept,
-  /// which a recap of the period made before then may have read.
+  /// Every hidden note, every one in Recently deleted, and every deleted one
+  /// whose tombstone is still kept, which a recap of the period made before
+  /// then may have read.
   final List<RecapGone> gone;
 
   /// The colour of each tag the period's notes carry, by its name as a
@@ -234,7 +237,8 @@ List<ReadNote> recapNotesFor(
 }) {
   final archived = {
     for (final note in store.allNotes)
-      if (note.isArchived || store.isDeleting(note.id)) note.id,
+      if (note.isArchived || note.isTrashed || store.isDeleting(note.id))
+        note.id,
   };
   final readable = readableNotes(store, [
     for (final item in items)

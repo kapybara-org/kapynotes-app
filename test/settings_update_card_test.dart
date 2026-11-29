@@ -13,6 +13,7 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/update_checker.dart';
 import 'package:kapy_notes/data/update_installer.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
+import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:kapy_notes/ui/settings_update_card.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -101,6 +102,14 @@ Future<(UpdateChecker, FakeUpdateInstaller)> _readyChecker(
 
 const _card = ValueKey('settings-update-card');
 
+/// The card's heading, by the name it gives a screen reader: "What's new"
+/// and the version, which it sets as two words in different sizes and greys.
+Finder _whatsNew(String version) => find.byWidgetPredicate(
+  (widget) =>
+      widget is Semantics &&
+      widget.properties.label == "What's new in $version",
+);
+
 void main() {
   setUpAll(loadTestFonts);
   setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS);
@@ -144,17 +153,13 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('says what the running version brought, three lines of it and '
-      'a link to the rest', (tester) async {
+  testWidgets('names the running version and links to what it brought, '
+      'with none of its lines', (tester) async {
     await pumpCard(tester, _checker(_MemoryStore()));
 
-    expect(find.text("What's new in 1.0.0"), findsOneWidget);
-    expect(find.text('Tasks keeps one list across every note.'), findsOne);
-    expect(
-      find.text('Typing keeps up in notes of thousands of lines.'),
-      findsOne,
-    );
-    expect(find.textContaining('A fourth line'), findsNothing);
+    expect(_whatsNew('1.0.0'), findsOneWidget);
+    expect(find.textContaining('Tasks keeps one list'), findsNothing);
+    expect(find.textContaining('Everything, in long form'), findsNothing);
     expect(find.textContaining('later release'), findsNothing);
     expect(find.byKey(const ValueKey('settings-update-changelog')), findsOne);
     expect(find.byKey(const ValueKey('settings-update-restart')), findsNothing);
@@ -169,7 +174,7 @@ void main() {
   ) async {
     await pumpCard(tester, _checker(_MemoryStore(changelog: false)));
 
-    expect(find.text("What's new in 1.0.0"), findsOneWidget);
+    expect(_whatsNew('1.0.0'), findsOneWidget);
     expect(find.textContaining('Could not'), findsNothing);
     expect(find.byKey(const ValueKey('settings-update-changelog')), findsOne);
   });
@@ -195,7 +200,7 @@ void main() {
       final (updates, _) = await _readyChecker(_MemoryStore());
       await pumpCard(tester, updates);
 
-      expect(find.text("What's new in 1.0.0"), findsOneWidget);
+      expect(_whatsNew('1.0.0'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('settings-update-restart')),
         findsNothing,
@@ -230,7 +235,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(_card), findsOneWidget);
-    expect(find.text('Changed from default'), findsOneWidget);
+    expect(find.text('Changed from default'), findsNothing);
     expect(find.byKey(const ValueKey('settings-changed')), findsNothing);
   });
 
@@ -468,7 +473,7 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('settings-update-changelog')));
     await tester.pumpAndSettle();
     expect(launched, hasLength(1));
-    expect(find.text("What's new in 1.0.0"), findsOneWidget);
+    expect(_whatsNew('1.0.0'), findsOneWidget);
 
     launched.clear();
     await tester.tap(
@@ -479,7 +484,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(launched, isEmpty);
-    expect(find.text("What's new in 1.0.0"), findsNothing);
+    expect(_whatsNew('1.0.0'), findsNothing);
     expect(find.byKey(_card), findsNothing);
     expect(store.data['whatsNewDismissed.v1'], '1.0.0');
   });
@@ -527,7 +532,7 @@ void main() {
   });
 
   testWidgets('a closed notice stays closed, and comes back for a newer '
-      'version that has notes', (tester) async {
+      'version', (tester) async {
     final store = _MemoryStore();
     final prefs = LayoutPrefs(store)..load();
     await pumpCard(tester, _checker(store), prefs: prefs);
@@ -545,25 +550,9 @@ void main() {
     await pumpCard(tester, _checker(store), prefs: reloaded);
     expect(find.textContaining("What's new"), findsNothing);
 
-    store.put('changelog.v1', <String, Object?>{
-      'fetchedAt': DateTime.now().toIso8601String(),
-      'releases': [
-        <String, Object?>{
-          'version': '1.2.0',
-          'date': '2026-10-01',
-          'summary': 'A newer build.',
-          'highlights': ['Notes come back with the new version.'],
-          'changes': ['The rest of the notes.'],
-        },
-      ],
-    });
     final nextPrefs = LayoutPrefs(store)..load();
-    final next = _checker(store, version: '1.2.0');
-    await next.history.load();
-    expect(next.history.releases, isNotEmpty);
-    await pumpCard(tester, next, prefs: nextPrefs);
-    expect(find.text("What's new in 1.2.0"), findsOneWidget);
-    expect(find.text('Notes come back with the new version.'), findsOneWidget);
+    await pumpCard(tester, _checker(store, version: '1.2.0'), prefs: nextPrefs);
+    expect(_whatsNew('1.2.0'), findsOneWidget);
     expect(find.byKey(hideKey), findsOneWidget);
   });
 
@@ -627,6 +616,129 @@ void main() {
     }
   });
 
+  testWidgets("the heading keeps What's new and the version on one line", (
+    tester,
+  ) async {
+    await pumpCard(tester, _checker(_MemoryStore()));
+    final heading = tester.getTopLeft(find.text("What's new"));
+    final version = tester.getTopLeft(find.text('1.0.0'));
+    expect(version.dy, heading.dy);
+    expect(version.dx, greaterThan(heading.dx));
+  });
+
+  group('the Settings rail and About', () {
+    Future<LayoutPrefs> pumpDialog(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1100, 760);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final store = _MemoryStore();
+      final notes = NotesStore(store);
+      await notes.load();
+      final updates = _checker(store);
+      await updates.history.load();
+      final prefs = LayoutPrefs(store)..load();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: SettingsDialog(
+              layoutPrefs: prefs,
+              shortcuts: ShortcutPrefs(store)..load(),
+              rates: RatesRepository(store),
+              notes: notes,
+              updates: updates,
+              section: SettingsSection.about,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return prefs;
+    }
+
+    testWidgets('the card sits at the foot of the rail, over the version, '
+        'with no count of changed settings even once one changes', (
+      tester,
+    ) async {
+      final prefs = await pumpDialog(tester);
+      prefs.dailySeparatorsEnabled = false;
+      await tester.pumpAndSettle();
+
+      expect(find.text('Changed from default'), findsNothing);
+      final card = tester.getRect(find.byKey(_card));
+      final version = tester.getRect(find.textContaining('Version 1.0.0'));
+      final lowestItem = tester.getRect(
+        find.byKey(const ValueKey('settings-section-about')),
+      );
+      expect(version.top - card.bottom, 12);
+      expect(card.top - lowestItem.bottom, greaterThan(100));
+    });
+
+    testWidgets('the rail starts its labels, the card and its foot on one '
+        'edge, in line with its icons', (tester) async {
+      await pumpDialog(tester);
+      final icon = tester
+          .getTopLeft(
+            find.descendant(
+              of: find.byKey(const ValueKey('settings-section-appearance')),
+              matching: find.byType(KapyIcon),
+            ),
+          )
+          .dx;
+      for (final finder in [
+        find.text('General'),
+        find.text("What's new"),
+        find.text('Full changelog'),
+        find.textContaining('Version 1.0.0'),
+      ]) {
+        expect(tester.getTopLeft(finder).dx, icon, reason: '$finder');
+      }
+    });
+
+    testWidgets('a release note starts its lead and its changes on one edge, '
+        'the bullets hanging to their left', (tester) async {
+      await pumpDialog(tester);
+      final lead = find.text('The build these tests are running.');
+      if (lead.evaluate().isEmpty) {
+        final row = find.byKey(const ValueKey('release-1.0.0'));
+        await tester.ensureVisible(row);
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+      }
+      final leadAt = tester.getTopLeft(lead);
+      final change = tester.getTopLeft(find.text('Everything, in long form.'));
+      final version = tester.getTopLeft(
+        find.descendant(
+          of: find.byKey(const ValueKey('release-1.0.0')),
+          matching: find.text('1.0.0'),
+        ),
+      );
+      expect(leadAt.dx, change.dx);
+      expect(leadAt.dx, version.dx);
+      for (final bullet in find.text('•').evaluate()) {
+        expect(
+          tester.getTopLeft(find.byElementPredicate((e) => e == bullet)).dx,
+          lessThan(change.dx),
+        );
+      }
+    });
+
+    testWidgets('the rows of About are one height apart from one another', (
+      tester,
+    ) async {
+      await pumpDialog(tester);
+      final heights = [
+        for (final key in const [
+          'app-version',
+          'update-row',
+          'update-auto-download',
+        ])
+          tester.getSize(find.byKey(ValueKey(key))).height,
+      ];
+      expect(heights.toSet(), {SettingsMetrics.describedRowHeight});
+    });
+  });
+
   for (final (name, theme) in [
     ('dark', KapyTheme.dark()),
     ('light', KapyTheme.light()),
@@ -646,6 +758,45 @@ void main() {
         find.byKey(const ValueKey('rail')),
         matchesGoldenFile('goldens/settings_update_card_restart_$name.png'),
       );
+    });
+  }
+
+  // At Large text the card's heading and changelog line are taller than at
+  // the standard size, so its budget must measure them, not assume 18 and 16.
+  for (final height in [508.0, 640.0]) {
+    testWidgets('at Large text the card fits the rail of a window '
+        '${height.toInt()} px high', (tester) async {
+      tester.view.physicalSize = Size(1100, height);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final store = _MemoryStore();
+      final notes = NotesStore(store);
+      await notes.load();
+      final updates = _checker(store);
+      await updates.history.load();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: AppTextSize.large.applyTo(TextScaler.noScaling),
+            ),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: SettingsDialog(
+              layoutPrefs: LayoutPrefs(store)..load(),
+              shortcuts: ShortcutPrefs(store)..load(),
+              rates: RatesRepository(store),
+              notes: notes,
+              updates: updates,
+              section: SettingsSection.about,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     });
   }
 }
