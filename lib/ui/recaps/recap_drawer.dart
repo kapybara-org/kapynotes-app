@@ -405,6 +405,7 @@ class _RecapDrawerState extends State<RecapDrawer> {
             key: const ValueKey('recap-drawer-close'),
             onTap: _close,
             onHover: (hovered) => setState(() => _closeHovered = hovered),
+            hoverColor: Colors.transparent,
             radius: 18,
             child: Container(
               width: 32,
@@ -765,6 +766,7 @@ class _RecapDrawerState extends State<RecapDrawer> {
                       padding: const EdgeInsets.symmetric(horizontal: 4),
                       minimumSize: const Size(0, 32),
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      overlayColor: Colors.transparent,
                     ).copyWith(
                       backgroundColor: KapyTheme.fillStates(
                         Colors.transparent,
@@ -1115,6 +1117,7 @@ class _Button extends StatelessWidget {
               disabledForegroundColor: t.tertiary,
               shape: const StadiumBorder(),
               padding: const EdgeInsets.symmetric(horizontal: 16),
+              overlayColor: Colors.transparent,
             ).copyWith(
               backgroundColor: KapyTheme.fillStates(
                 background,

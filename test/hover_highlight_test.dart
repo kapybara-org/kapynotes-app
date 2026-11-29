@@ -4,6 +4,7 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/context_menu.dart';
 import 'package:kapy_notes/ui/editor/editor_context_menu.dart';
 import 'package:kapy_notes/ui/floating_surface.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -237,6 +238,31 @@ void main() {
         await tester.pumpAndSettle();
         final (openRest, openHovered) = await hoverOver(tester, card);
         expect(openHovered, apartFrom(openRest));
+      }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+      testWidgets('on a Kapy AI button, by its fill alone', (tester) async {
+        await pump(
+          tester,
+          brightness,
+          (context) => const Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                KapyAiButton('Keep', onPressed: _noop),
+                KapyAiButton('Turn on', onPressed: _noop, filled: true),
+                KapyAiButton('Delete', onPressed: _noop, destructive: true),
+              ],
+            ),
+          ),
+        );
+        for (final button in tester.widgetList<TextButton>(
+          find.byType(TextButton),
+        )) {
+          expect(
+            button.style!.overlayColor!.resolve({WidgetState.hovered}),
+            Colors.transparent,
+          );
+        }
       }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
       testWidgets('on View all by the Pinned heading', (tester) async {

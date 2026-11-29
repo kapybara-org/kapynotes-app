@@ -179,6 +179,7 @@ class KapyAiButton extends StatelessWidget {
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(AppRadii.control),
             ),
+            overlayColor: Colors.transparent,
           ).copyWith(
             backgroundColor: KapyTheme.fillStates(
               background,
