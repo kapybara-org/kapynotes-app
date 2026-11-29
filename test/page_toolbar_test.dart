@@ -145,10 +145,10 @@ void main() {
         expect(tester.getCenter(control).dy, rect.center.dy);
       }
       expect(tester.getSize(more), const Size.square(32));
-      // Saved, Kapy AI 8 after it, and More 4 after that at the bar's end.
+      // Saved, Kapy AI 12 after it, and More 4 after that at the bar's end.
       expect(
         tester.getTopLeft(find.byKey(ai)).dx - tester.getTopRight(saved).dx,
-        8,
+        12,
       );
       expect(
         tester.getTopLeft(more).dx - tester.getTopRight(find.byKey(ai)).dx,

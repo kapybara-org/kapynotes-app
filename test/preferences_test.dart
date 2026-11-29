@@ -88,6 +88,19 @@ void main() {
     expect(restored.transparencyEnabled, isTrue);
   });
 
+  test('the smallest window is 400 wide by 520, and a window saved smaller '
+      'comes back to it', () {
+    expect(LayoutPrefs.minimumWindowSize, const Size(400, 520));
+    final store = _MemoryStore();
+    final prefs = LayoutPrefs(store)..load();
+
+    prefs.rememberWindowBounds(const Rect.fromLTWH(10, 20, 320, 300));
+    expect(prefs.windowSize, const Size(400, 520));
+    prefs.rememberWindowBounds(const Rect.fromLTWH(10, 20, 401, 521));
+    expect(prefs.windowSize, const Size(401, 521));
+    expect((LayoutPrefs(store)..load()).windowSize, const Size(401, 521));
+  });
+
   test('a partial or invalid saved position is treated as a first launch', () {
     final missingY = _MemoryStore()
       ..data['windowX.v1'] = 320.0
@@ -321,32 +334,35 @@ void main() {
     expect(prefs.writingFont, WritingFont.clean);
   });
 
-  test('the zoom steps through its levels, stays within them, and persists', () {
-    final store = _MemoryStore();
-    final prefs = LayoutPrefs(store)..load();
-    expect(prefs.zoom, 1);
+  test(
+    'the zoom steps through its levels, stays within them, and persists',
+    () {
+      final store = _MemoryStore();
+      final prefs = LayoutPrefs(store)..load();
+      expect(prefs.zoom, 1);
 
-    final seen = <double>[];
-    for (var i = 0; i < 8; i++) {
-      prefs.zoomIn();
-      seen.add(prefs.zoom);
-    }
-    expect(seen, [1.1, 1.25, 1.5, 1.75, 2, 2, 2, 2]);
-    expect(store.data['zoom.v1'], 2);
+      final seen = <double>[];
+      for (var i = 0; i < 8; i++) {
+        prefs.zoomIn();
+        seen.add(prefs.zoom);
+      }
+      expect(seen, [1.1, 1.25, 1.5, 1.75, 2, 2, 2, 2]);
+      expect(store.data['zoom.v1'], 2);
 
-    prefs.zoomOut();
-    expect((LayoutPrefs(store)..load()).zoom, 1.75);
-
-    for (var i = 0; i < 10; i++) {
       prefs.zoomOut();
-    }
-    expect(prefs.zoom, 0.8);
+      expect((LayoutPrefs(store)..load()).zoom, 1.75);
 
-    prefs.resetZoom();
-    expect(prefs.zoom, 1);
-    expect((LayoutPrefs(store)..load()).zoom, 1);
-    expect(prefs.editorTextScale, LayoutPrefs.defaultEditorTextScale);
-  });
+      for (var i = 0; i < 10; i++) {
+        prefs.zoomOut();
+      }
+      expect(prefs.zoom, 0.8);
+
+      prefs.resetZoom();
+      expect(prefs.zoom, 1);
+      expect((LayoutPrefs(store)..load()).zoom, 1);
+      expect(prefs.editorTextScale, LayoutPrefs.defaultEditorTextScale);
+    },
+  );
 
   test('a stored zoom off the steps lands on the nearest one', () {
     for (final (stored, zoom) in [
