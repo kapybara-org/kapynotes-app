@@ -877,6 +877,12 @@ void main() {
         await looksLike(tester, 'access_off');
       });
 
+      testWidgets('with the camera busy, $tone', (tester) async {
+        camera.openTrouble = DesktopCameraTrouble.busy;
+        await opened(tester);
+        await looksLike(tester, 'busy');
+      });
+
       testWidgets('with no camera, $tone', (tester) async {
         camera.devices = const [];
         await opened(tester);
