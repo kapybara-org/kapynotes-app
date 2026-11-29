@@ -1695,19 +1695,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// being a candidate even if later emptied.
   void _discardAbandonedBlanks() {
     final open = {..._workspace.tabbedNoteIds, ..._workspace.keptNoteIds};
-    final recordingInto = widget.recording?.isRecording ?? false
-        ? widget.recording?.session?.noteId
-        : null;
     final abandoned = <String>[];
     for (final id in _freshNoteIds.toList()) {
-      if (id == _selectedId || open.contains(id) || id == recordingInto) {
+      if (id == _selectedId || open.contains(id) || id == _recordingIntoId) {
         continue;
       }
+      if (_isUnwrittenNote(id)) abandoned.add(id);
       _freshNoteIds.remove(id);
-      final note = widget.notes.byId(id);
-      // Filed away on purpose is not abandoned.
-      if (note == null || note.isShared || note.isArchived) continue;
-      if (note.isEmpty && note.attachments.isEmpty) abandoned.add(id);
     }
     if (abandoned.isEmpty) return;
     // Plain [NotesStore.deleteAll], not [_forget]: none of these is on screen,
@@ -1715,6 +1709,38 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // sweep.
     widget.notes.deleteAll(abandoned);
   }
+
+  /// Whether [id] is a new note nobody has written in, which
+  /// [_discardAbandonedBlanks] deletes once nothing shows it.
+  bool _isUnwrittenNote(String id) {
+    if (!_freshNoteIds.contains(id)) return false;
+    final note = widget.notes.byId(id);
+    // Filed away on purpose is not abandoned.
+    return note != null &&
+        !note.isShared &&
+        !note.isArchived &&
+        note.isEmpty &&
+        note.attachments.isEmpty;
+  }
+
+  /// Whether closing [tab] deletes every note it holds, as
+  /// [_discardAbandonedBlanks] does with new notes nobody wrote in, which
+  /// leaves nothing to reopen.
+  bool _goesWhenClosed(EditorTab tab) {
+    final kept = _workspace.keptNoteIds;
+    return tab.folderId == null &&
+        tab.noteIds.isNotEmpty &&
+        tab.noteIds.every(
+          (id) =>
+              _isUnwrittenNote(id) &&
+              !kept.contains(id) &&
+              id != _recordingIntoId,
+        );
+  }
+
+  String? get _recordingIntoId => widget.recording?.isRecording ?? false
+      ? widget.recording?.session?.noteId
+      : null;
 
   /// Drawings on or off. A phone's Drawings is a page of Folders, so its bar
   /// follows: Folders into Drawings, and Notes out of it.
@@ -1993,14 +2019,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _changeTabs(
       index == _workspace.frontTabIndex ? _workspace.openNoteIds : const {},
       () {
-        if (!_workspace.closeTab(_tabIndex(tabId))) return false;
-        Toast.show(
-          context,
-          title == null ? 'Closed the tab' : 'Closed "$title"',
-          icon: KapyIcons.closeRounded,
-          action: 'Reopen',
-          onAction: _reopenTab,
-        );
+        final at = _tabIndex(tabId);
+        final goes = at >= 0 && _goesWhenClosed(_workspace.tabs[at]);
+        if (!_workspace.closeTab(at, remember: !goes)) return false;
+        if (!goes) {
+          Toast.show(
+            context,
+            title == null ? 'Closed the tab' : 'Closed "$title"',
+            icon: KapyIcons.closeRounded,
+            action: 'Reopen',
+            onAction: _reopenTab,
+          );
+        }
         return true;
       },
     );
