@@ -1337,6 +1337,53 @@ void main() {
     );
   });
 
+  testWidgets(
+    'a new note still being recorded into stays as its tab closes, so it is '
+    'offered back (KAP-497)',
+    (tester) async {
+      asDesktop();
+      final temp = Directory.systemTemp.createTempSync('kapy-reopen');
+      addTearDown(() => temp.deleteSync(recursive: true));
+      final recording = VoiceRecordingController(
+        recorder: FakeVoiceRecorder(writesFile: false),
+        tempDirectory: temp,
+      );
+      addTearDown(recording.dispose);
+      await pumpApp(tester, size: const Size(1400, 800), recording: recording);
+      notes.create(body: 'Only note');
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(NoteRow, 'Only note'));
+      await tester.pumpAndSettle();
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.newNoteInNewTab)!,
+      );
+      final blank = notes.notes.singleWhere((note) => note.isEmpty);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NoteTabRow),
+          matching: find.text('Only note'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // Into the new note in the tab behind, which closing that tab leaves
+      // running.
+      expect(await recording.start(noteId: blank.id), isTrue);
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.byTooltip('Close tab'));
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(openNoteBody(tester), 'Only note');
+      expect(recording.isRecording, isTrue);
+      expect(notes.byId(blank.id), isNotNull);
+      expect(find.text('Reopen'), findsOneWidget);
+
+      await tester.runAsync(recording.cancel);
+      await tester.pump(const Duration(seconds: 10));
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
   group('Next tab and Previous tab (KAP-433)', () {
     Future<void> openTabs(WidgetTester tester, List<String> bodies) async {
       await tester.tap(find.widgetWithText(NoteRow, bodies.first));
