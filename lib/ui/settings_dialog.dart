@@ -59,6 +59,7 @@ import 'settings_rows.dart';
 import 'theme_cards.dart';
 import 'settings_search.dart';
 import 'settings_update_card.dart';
+import 'sheet_grabber.dart';
 import 'sidebar_timestamp.dart';
 import 'tag_ui.dart';
 import 'tasks/task_marks.dart';
@@ -3454,7 +3455,7 @@ class _SettingsDialogState extends State<SettingsDialog>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const _SheetGrabber(),
+                const SheetPill(),
                 Expanded(
                   // The pages below are their own stack, so a back gesture
                   // steps out of a category before it closes the sheet. The
@@ -4599,25 +4600,6 @@ class _ShortcutRow extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The handle that says the sheet can be pulled back down.
-class _SheetGrabber extends StatelessWidget {
-  const _SheetGrabber();
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 8),
-    child: Center(
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: context.palette.textPrimary.withValues(alpha: 0.2),
-          borderRadius: BorderRadius.circular(AppRadii.pill),
-        ),
-        child: const SizedBox(width: 36, height: 5),
-      ),
-    ),
-  );
 }
 
 /// The list the sheet opens on (M16): who is signed in, the categories as

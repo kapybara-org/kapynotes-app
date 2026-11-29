@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
 import '../kapy_ai/kapy_ai_parts.dart';
+import '../sheet_grabber.dart';
 import 'editor_context_menu.dart';
 
 /// One button on the [PhoneFormatBar].
@@ -214,11 +215,11 @@ Future<FormatBarAttachment?> chooseAttachment(
   required bool voice,
 }) => showModalBottomSheet<FormatBarAttachment>(
   context: context,
-  showDragHandle: true,
   builder: (context) => SafeArea(
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        const SheetGrabber(),
         for (final (choice, label, icon) in const [
           (FormatBarAttachment.camera, 'Camera', KapyIcons.cameraOutlined),
           (

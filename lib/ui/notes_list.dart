@@ -1581,17 +1581,10 @@ class _GroupHeadingLayout extends MultiChildLayoutDelegate {
 
 /// The ground of the View menu and its submenus.
 BoxDecoration _menuSurface(CalcPalette palette) => BoxDecoration(
-  color: palette.controlBackground,
-  border: Border.all(color: palette.separator),
+  color: palette.menuBackground,
+  border: Border.fromBorderSide(palette.menuEdge),
   borderRadius: BorderRadius.circular(AppRadii.surface),
-  boxShadow: [
-    BoxShadow(
-      color: palette.shadowAt(0x80),
-      offset: const Offset(0, 12),
-      blurRadius: 28,
-      spreadRadius: -14,
-    ),
-  ],
+  boxShadow: palette.menuShadow,
 );
 
 /// Which notes the list shows: the notes filter's first group. Hidden Notes
@@ -2840,7 +2833,7 @@ class _MenuRowFrameState extends State<_MenuRowFrame> {
           height: 30,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           decoration: BoxDecoration(
-            color: widget.fill ?? (lit ? palette.hover : null),
+            color: widget.fill ?? (lit ? palette.menuHighlight : null),
             border: _focused ? Border.all(color: palette.selectedBorder) : null,
             borderRadius: BorderRadius.circular(AppRadii.control),
           ),
@@ -2887,7 +2880,7 @@ class _ShowMenuRow extends StatelessWidget {
       onTap: onTap,
       child: _MenuRowFrame(
         onTap: onTap,
-        fill: chosen ? palette.separator : null,
+        fill: chosen ? palette.menuHighlight : null,
         builder: (_) => Row(
           children: [
             if (leading case final leading?) ...[
@@ -3292,7 +3285,7 @@ class _TagFilterRowState extends State<_TagFilterRow> {
             height: 30,
             padding: const EdgeInsets.symmetric(horizontal: 8),
             decoration: BoxDecoration(
-              color: _hovering ? palette.hover : null,
+              color: _hovering ? palette.menuHighlight : null,
               borderRadius: BorderRadius.circular(AppRadii.control),
             ),
             child: Row(
@@ -3559,10 +3552,8 @@ class _FilterPopoverState extends State<_FilterPopover> {
         height: 36,
         padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
-          color: on ? palette.tonalBackground : null,
-          border: Border.all(
-            color: on ? palette.tonalKeyBackground : palette.controlBorder,
-          ),
+          color: on ? palette.menuHighlight : null,
+          border: Border.all(color: palette.menuHighlight),
           borderRadius: BorderRadius.circular(AppRadii.surface),
         ),
         child: Center(
@@ -3832,12 +3823,12 @@ class _FilterPopoverState extends State<_FilterPopover> {
     );
     return Material(
       key: const ValueKey('notes-filter-popover'),
-      color: palette.surfaceBackground,
+      color: palette.menuBackground,
       elevation: 8,
       shadowColor: palette.shadowAt(0x55),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: BorderSide(color: palette.controlBorder, width: 0.5),
+        side: palette.menuEdge,
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(

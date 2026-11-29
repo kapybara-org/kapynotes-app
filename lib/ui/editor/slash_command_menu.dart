@@ -993,7 +993,7 @@ class _CommandRow extends StatelessWidget {
         onEnter: (_) => onHover(),
         cursor: SystemMouseCursors.click,
         child: Material(
-          color: selected ? palette.selectedBackground : Colors.transparent,
+          color: selected ? palette.menuHighlight : Colors.transparent,
           borderRadius: BorderRadius.circular(AppRadii.control),
           child: InkWell(
             borderRadius: BorderRadius.circular(AppRadii.control),
@@ -1130,9 +1130,7 @@ class _InsertButtonState extends State<_InsertButton> {
           onEnter: (_) => widget.onHover(),
           cursor: SystemMouseCursors.click,
           child: Material(
-            color: widget.selected
-                ? palette.selectedBackground
-                : Colors.transparent,
+            color: widget.selected ? palette.menuHighlight : Colors.transparent,
             borderRadius: BorderRadius.circular(AppRadii.control),
             child: InkWell(
               borderRadius: BorderRadius.circular(AppRadii.control),
@@ -1309,7 +1307,7 @@ class _TableSizePicker extends StatelessWidget {
                               decoration: BoxDecoration(
                                 color: selected
                                     ? Theme.of(context).colorScheme.primary
-                                    : palette.controlBackground,
+                                    : palette.menuHighlight,
                                 borderRadius: BorderRadius.circular(
                                   AppRadii.small,
                                 ),
