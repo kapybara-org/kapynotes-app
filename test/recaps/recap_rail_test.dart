@@ -90,6 +90,36 @@ void main() {
       );
     }
 
+    for (final phone in [true, false]) {
+      testWidgets(
+        "a day's words are only as wide as they are, so its line takes the "
+        "rest (${phone ? 'phone' : 'desktop'})",
+        (tester) async {
+          final app = TimelineApp()..sample();
+          await app.pump(tester, phone: phone);
+          for (final day in ['2026-11-19', '2026-11-18']) {
+            final title = find.descendant(
+              of: _key('recap-heading-day-$day'),
+              matching: find.byType(RecapDayTitle),
+            );
+            final words = find.descendant(
+              of: title,
+              matching: find.byType(RichText),
+            );
+            final right = [
+              for (final e in words.evaluate())
+                tester.getRect(find.byWidget(e.widget)).right,
+            ].reduce((a, b) => a > b ? a : b);
+            expect(
+              tester.getRect(title).right,
+              closeTo(right, 0.5),
+              reason: day,
+            );
+          }
+        },
+      );
+    }
+
     testWidgets('a card opens on a tap to what it holds, and folds again', (
       tester,
     ) async {

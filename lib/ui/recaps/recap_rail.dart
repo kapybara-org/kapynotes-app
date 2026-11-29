@@ -336,6 +336,7 @@ class RecapDayTitle extends StatelessWidget {
       label: [label, ?date].join(', '),
       excludeSemantics: true,
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.baseline,
         textBaseline: TextBaseline.alphabetic,
         spacing: 6,
