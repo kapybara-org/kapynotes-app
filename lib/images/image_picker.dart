@@ -69,12 +69,13 @@ Future<List<XFile>> pickImageFiles() async {
 Future<List<XFile>> pickNoteImages() =>
     AppPlatform.isMobile ? pickExistingImageFiles() : pickImageFiles();
 
-/// What a person is told when the photo library could not hand a file over,
-/// an iCloud download that fails, say. Closing the library without choosing
-/// is not a failure and says nothing.
-const libraryFailedMessage =
-    'Could not get that from your photos. If it is stored online, check '
-    'your connection and try again.';
+/// What a person is told when the photo library could not hand over what they
+/// picked, an iCloud download that fails, say. The library fails the whole
+/// pick at once. Closing it without choosing is not a failure and says
+/// nothing. [what] names the pick: 'photo', 'video' or 'photo or video'.
+String libraryFailedMessage(String what) =>
+    'Could not open that $what. If it is stored online, check your '
+    'connection and try again.';
 
 /// Opens the native photo library and allows a small gallery in one pass.
 /// Throws when the library cannot hand a file over; a cancel returns nothing.

@@ -542,7 +542,7 @@ class _ProfileEditorState extends State<_ProfileEditor> {
       if (mounted) {
         Toast.show(
           context,
-          libraryFailedMessage,
+          libraryFailedMessage('photo'),
           icon: KapyIcons.errorOutlined,
           isError: true,
           duration: Toast.longLifetime,

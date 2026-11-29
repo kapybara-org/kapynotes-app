@@ -1316,17 +1316,17 @@ void main() {
     });
   }
 
-  for (final (kind, pick) in <(String, Future<void> Function(NoteEditorState))>[
-    ('a photo', (editor) => editor.pickAndInsertImages()),
-    ('a photo or video', (editor) => editor.pickAndInsertMedia()),
-    ('a video', (editor) => editor.pickAndInsertVideos()),
+  for (final (what, pick) in <(String, Future<void> Function(NoteEditorState))>[
+    ('photo', (editor) => editor.pickAndInsertImages()),
+    ('photo or video', (editor) => editor.pickAndInsertMedia()),
+    ('video', (editor) => editor.pickAndInsertVideos()),
   ]) {
     for (final fails in [true, false]) {
       testWidgets(
         fails
-            ? 'choosing $kind that the library cannot hand over says so once '
+            ? 'choosing a $what that the library cannot hand over says so once '
                   'and adds nothing'
-            : 'closing the library without choosing $kind says nothing',
+            : 'closing the library without choosing a $what says nothing',
         (tester) async {
           Future<List<XFile>> chosen() async =>
               fails ? throw StateError('the copy failed') : const <XFile>[];
@@ -1349,7 +1349,7 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(
-            find.text(libraryFailedMessage),
+            find.text(libraryFailedMessage(what)),
             fails ? findsOneWidget : findsNothing,
           );
           expect(find.byType(NoteImageView), findsNothing);

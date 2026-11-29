@@ -601,7 +601,7 @@ class _CameraCapturePageState extends State<CameraCapturePage>
       if (!mounted || files.isEmpty) return;
       Navigator.of(context).pop(files);
     } catch (_) {
-      if (mounted) _showMessage(libraryFailedMessage);
+      if (mounted) _showMessage(libraryFailedMessage('photo or video'));
     } finally {
       if (mounted) setState(() => _openingLibrary = false);
     }

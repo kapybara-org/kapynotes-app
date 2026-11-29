@@ -2982,6 +2982,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (store == null || !_beginImageAction()) return;
     try {
       final files = await _chosen(
+        'photo',
         () async =>
             await widget.imageAcquirer?.call(context) ?? await pickNoteImages(),
       );
@@ -2998,6 +2999,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (widget.images == null || widget.readOnly) return;
     final pick = widget.mediaAcquirer;
     final files = await _chosen(
+      'photo or video',
       () => pick != null ? pick(context) : pickExistingMedia(),
     );
     if (files.isEmpty || !mounted) return;
@@ -3007,7 +3009,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// What the library handed over, or nothing after saying so when it could
   /// not. Closing the library without choosing returns nothing and says
   /// nothing.
-  Future<List<XFile>> _chosen(Future<List<XFile>> Function() pick) async {
+  Future<List<XFile>> _chosen(
+    String what,
+    Future<List<XFile>> Function() pick,
+  ) async {
     try {
       return await pick();
     } catch (error) {
@@ -3015,7 +3020,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       if (mounted) {
         Toast.show(
           context,
-          libraryFailedMessage,
+          libraryFailedMessage(what),
           icon: KapyIcons.errorOutlined,
           isError: true,
           duration: Toast.longLifetime,
@@ -3227,7 +3232,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final store = widget.images;
     if (store == null || !_beginVideoAction()) return;
     try {
-      final files = await _chosen(widget.videoAcquirer ?? acquireNoteVideos);
+      final files = await _chosen(
+        'video',
+        widget.videoAcquirer ?? acquireNoteVideos,
+      );
       if (files.isEmpty || !mounted) return;
       await _ingestAndInsertVideos(files, store);
     } finally {

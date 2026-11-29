@@ -136,7 +136,7 @@ void main() {
     await tester.tap(library);
     await tester.pumpAndSettle();
 
-    expect(find.text(libraryFailedMessage), findsOneWidget);
+    expect(find.text(libraryFailedMessage('photo or video')), findsOneWidget);
     expect(result(), isNull);
     expect(find.byType(CameraCapturePage), findsOneWidget);
   });
