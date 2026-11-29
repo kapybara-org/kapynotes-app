@@ -1718,10 +1718,16 @@ class NoteFieldState extends State<NoteField>
   /// does. A phone gives the note only the room above the keyboard, so a
   /// caret put near the bottom of the screen would otherwise stay under it
   /// until something else moved the note. A keyboard going down only gives
-  /// the room back, and a desktop has no keyboard, so neither scrolls.
+  /// the room back, and a desktop has no keyboard, so neither scrolls. A
+  /// keyboard reported taller than the window, both in physical pixels, as a
+  /// busy iOS simulator once did for a frame, is no keyboard there could be:
+  /// it is passed over before it is kept, so the next real one still counts
+  /// as growth from the last.
   @override
   void didChangeMetrics() {
-    final keyboard = View.of(context).viewInsets.bottom;
+    final view = View.of(context);
+    final keyboard = view.viewInsets.bottom;
+    if (keyboard > view.physicalSize.height) return;
     if (keyboard > _keyboard && widget.focusNode.hasFocus) _scheduleReveal();
     _keyboard = keyboard;
     if (_keyboardDown == null) return;

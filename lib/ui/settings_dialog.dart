@@ -1127,10 +1127,12 @@ class _SettingsDialogState extends State<SettingsDialog>
                 AppPlatform.isAndroid
                     ? 'Show on the lock screen'
                     : 'Show on the Lock Screen',
-                'Turn off to show the words only while your phone is unlocked.',
+                AppPlatform.isAndroid
+                    ? 'See what’s said, and its translation, on the lock screen.'
+                    : 'See what’s said, and its translation, on the Lock Screen.',
                 value: prefs.liveOnLockScreen,
                 onChanged: (value) => prefs.liveOnLockScreen = value,
-                byDefault: true,
+                byDefault: false,
                 keywords: [...keywords, 'lock screen', 'privacy'],
               ),
           ],
