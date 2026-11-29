@@ -108,7 +108,7 @@ void main() {
       expect(find.text('Add a smaller copy?'), findsOneWidget);
       expect(find.text('IMG_0042.MOV'), findsOneWidget);
       expect(find.textContaining('5:12 · 312 MB'), findsOneWidget);
-      expect(find.textContaining('about 80 MB'), findsOneWidget);
+      expect(find.textContaining('about 85 MB'), findsOneWidget);
       expect(
         find.text(
           'Videos can be up to 100 MB. Kapy Notes can add a smaller copy '

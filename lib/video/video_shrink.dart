@@ -21,7 +21,7 @@ const int shrinkAudioBitrate = 128000;
 /// The picture's bitrate: [shrinkVideoBitrate] when the video is short
 /// enough, lowered for a longer one down to [shrinkMinVideoBitrate], below
 /// which 720p no longer looks right.
-const int shrinkVideoBitrate = 2000000;
+const int shrinkVideoBitrate = 2200000;
 const int shrinkMinVideoBitrate = 1200000;
 
 /// The share of the limit the copy aims for. Encoders overshoot their

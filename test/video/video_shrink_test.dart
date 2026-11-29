@@ -85,8 +85,8 @@ void main() {
           attachmentMaxBytes: proAttachmentMaxBytes,
         )!;
         expect(plan.videoBitrate, shrinkVideoBitrate);
-        expect(plan.estimatedBytes, 82992000);
-        expect(describeShrinkEstimate(plan.estimatedBytes), 'about 80 MB');
+        expect(plan.estimatedBytes, 90792000);
+        expect(describeShrinkEstimate(plan.estimatedBytes), 'about 85 MB');
       },
     );
 
