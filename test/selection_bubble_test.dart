@@ -14,6 +14,7 @@ import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/editor/selection_bubble.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'support/hover.dart';
 import 'support/note_driver.dart';
 import 'test_fonts.dart';
 
@@ -382,6 +383,43 @@ void main() {
       expect(_pressed, ['Quote']);
       expect(menu, findsNothing);
     });
+
+    for (final brightness in Brightness.values) {
+      testWidgets('a block and a button under the pointer stand off the '
+          'bubble in ${brightness.name}', (tester) async {
+        window(tester);
+        await tester.pumpWidget(_app(brightness: brightness));
+        await _show(tester, markdown: false);
+        await tester.tap(find.byKey(const ValueKey('selection-block')));
+        await tester.pumpAndSettle();
+        final surface = _context.palette.controlBackground;
+        final (rest, hovered) = await hoverOver(
+          tester,
+          find.byKey(const ValueKey('selection-block-Quote')),
+        );
+        expect(rest, surface);
+        expect(hovered, apartFrom(rest));
+        await tester.tap(find.byKey(const ValueKey('selection-block')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('selection-block-menu')),
+          findsNothing,
+        );
+        final (buttonRest, buttonHovered) = await hoverOver(
+          tester,
+          find.byTooltip('Italic'),
+        );
+        expect(buttonHovered, apartFrom(buttonRest));
+        final bold = tester.getRect(find.byTooltip('Bold  ⌘B'));
+        expect(
+          buttonHovered,
+          apartFrom(
+            await pixelAt(tester, Offset(bold.left + 3, bold.center.dy)),
+          ),
+          reason: 'a button under the pointer never looks switched on',
+        );
+      });
+    }
 
     testWidgets('link becomes an address field: enter links, esc goes back', (
       tester,

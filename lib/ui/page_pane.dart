@@ -26,7 +26,7 @@ class PagePane extends StatelessWidget {
               border: Border(left: BorderSide(color: palette.pageBorder)),
             )
           : null,
-      child: child,
+      child: InkLayer(child: child),
     );
   }
 }

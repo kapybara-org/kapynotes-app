@@ -372,4 +372,23 @@ void main() {
     );
     expect(text('This week so far · 16 to 22 November'), findsOneWidget);
   });
+
+  testWidgets('on a desktop its buttons lift by their fill alone', (
+    tester,
+  ) async {
+    await start(tester);
+    await open(tester, w.week, desktop: true);
+    for (final button in ['recap-ask', 'recap-create']) {
+      final style = tester
+          .widget<TextButton>(
+            find.descendant(of: key(button), matching: find.byType(TextButton)),
+          )
+          .style!;
+      expect(
+        style.overlayColor!.resolve({WidgetState.hovered}),
+        Colors.transparent,
+        reason: button,
+      );
+    }
+  });
 }

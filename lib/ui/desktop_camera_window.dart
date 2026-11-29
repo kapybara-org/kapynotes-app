@@ -914,55 +914,59 @@ class _CameraList extends StatelessWidget {
     final palette = context.palette;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 272),
-      child: PopupMenuButton<DesktopCameraDevice>(
-        key: const ValueKey('camera-list'),
-        enabled: enabled,
-        tooltip: 'Camera',
-        initialValue: active,
-        position: PopupMenuPosition.over,
-        onSelected: onChosen,
-        itemBuilder: (_) => [
-          for (final camera in cameras)
-            PopupMenuItem(
-              key: ValueKey('camera-choice-${camera.id}'),
-              value: camera,
-              child: Text(camera.name, overflow: TextOverflow.ellipsis),
-            ),
-        ],
-        child: Container(
-          height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            color: palette.controlBackground,
-            border: Border.all(color: palette.controlBorder),
-            borderRadius: BorderRadius.circular(AppRadii.control),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 8,
-            children: [
-              KapyIcon(
-                KapyIcons.cameraOutlined,
-                size: 16,
-                color: palette.textSecondary,
+      child: Material(
+        color: palette.controlBackground,
+        textStyle: DefaultTextStyle.of(context).style,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          side: BorderSide(color: palette.controlBorder),
+          borderRadius: BorderRadius.circular(AppRadii.control),
+        ),
+        child: PopupMenuButton<DesktopCameraDevice>(
+          key: const ValueKey('camera-list'),
+          enabled: enabled,
+          tooltip: 'Camera',
+          initialValue: active,
+          position: PopupMenuPosition.over,
+          onSelected: onChosen,
+          itemBuilder: (_) => [
+            for (final camera in cameras)
+              PopupMenuItem(
+                key: ValueKey('camera-choice-${camera.id}'),
+                value: camera,
+                child: Text(camera.name, overflow: TextOverflow.ellipsis),
               ),
-              Flexible(
-                child: Text(
-                  active.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: palette.textSecondary,
-                    fontSize: AppTypeScale.body,
+          ],
+          child: Container(
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [
+                KapyIcon(
+                  KapyIcons.cameraOutlined,
+                  size: 16,
+                  color: palette.textSecondary,
+                ),
+                Flexible(
+                  child: Text(
+                    active.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: palette.textSecondary,
+                      fontSize: AppTypeScale.body,
+                    ),
                   ),
                 ),
-              ),
-              KapyIcon(
-                KapyIcons.chevronDownRounded,
-                size: 14,
-                color: palette.textTertiary,
-              ),
-            ],
+                KapyIcon(
+                  KapyIcons.chevronDownRounded,
+                  size: 14,
+                  color: palette.textTertiary,
+                ),
+              ],
+            ),
           ),
         ),
       ),

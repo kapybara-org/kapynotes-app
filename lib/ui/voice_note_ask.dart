@@ -477,18 +477,20 @@ class _VoiceAskState extends State<VoiceAsk> {
                 ? null
                 : Border(top: BorderSide(color: palette.separator)),
           ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (!showing) ...[
-                  _starters(palette, history),
-                  const SizedBox(height: 10),
+          child: InkLayer(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!showing) ...[
+                    _starters(palette, history),
+                    const SizedBox(height: 10),
+                  ],
+                  _bar(palette, following: showing && chat != null),
                 ],
-                _bar(palette, following: showing && chat != null),
-              ],
+              ),
             ),
           ),
         ),
@@ -1298,7 +1300,7 @@ class _Drawer extends StatelessWidget {
             ),
           ],
         ),
-        child: child,
+        child: InkLayer(child: child),
       ),
     );
   }

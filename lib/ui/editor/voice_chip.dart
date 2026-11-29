@@ -352,7 +352,7 @@ class _NoteVoiceChipState extends State<NoteVoiceChip> {
             ? palette.controlBackground
             : _pressed
             ? palette.selectedBackground
-            : palette.hover,
+            : palette.highlightOn(palette.controlBackground),
         borderRadius: BorderRadius.circular(_cardRadius),
         border: Border.all(
           color: lit ? palette.keycapBorder : palette.controlBorder,

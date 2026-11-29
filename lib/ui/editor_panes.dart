@@ -502,93 +502,95 @@ class _PaneHeaderState extends State<_PaneHeader> {
               ),
             ),
           ),
-          child: Stack(
-            children: [
-              // The focused pane is marked the way a selected tab is in most
-              // editors: a rule of accent along its top edge.
-              Positioned(
-                left: 0,
-                right: 0,
-                top: 0,
-                height: 2,
-                child: AnimatedOpacity(
-                  opacity: widget.active ? 1 : 0,
-                  duration: const Duration(milliseconds: 120),
-                  child: ColoredBox(color: accent),
+          child: InkLayer(
+            child: Stack(
+              children: [
+                // The focused pane is marked the way a selected tab is in most
+                // editors: a rule of accent along its top edge.
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  height: 2,
+                  child: AnimatedOpacity(
+                    opacity: widget.active ? 1 : 0,
+                    duration: const Duration(milliseconds: 120),
+                    child: ColoredBox(color: accent),
+                  ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(left: 6, right: 4),
-                child: Row(
-                  children: [
-                    // Held open while hidden, so the title does not shift
-                    // sideways every time the pointer crosses the bar.
-                    SizedBox(
-                      width: 14,
-                      child: AnimatedOpacity(
-                        opacity: dragData != null && _hovering ? 1 : 0,
-                        duration: const Duration(milliseconds: 100),
-                        child: KapyIcon(
-                          KapyIcons.dragRounded,
-                          size: 14,
-                          color: palette.textTertiary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    if (widget.shared) ...[
-                      KapyIcon(
-                        KapyIcons.groupOutlined,
-                        size: 14,
-                        color: palette.textTertiary,
-                      ),
-                      const SizedBox(width: 5),
-                    ],
-                    Expanded(
-                      child: Text(
-                        title ?? 'Empty pane',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: AppTypeScale.small,
-                          height: 1,
-                          fontWeight: AppWeight.font(AppWeight.regular),
-                          fontVariations: AppWeight.wght(AppWeight.regular),
-                          fontStyle: title == null ? FontStyle.italic : null,
-                          color: widget.active
-                              ? palette.textPrimary
-                              : palette.textSecondary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Tooltip(
-                      // The chord closes the focused pane, so only the focused
-                      // pane's button can promise it.
-                      message: [
-                        'Close pane',
-                        if (widget.active) ?widget.closeShortcut,
-                      ].join('  '),
-                      child: InkResponse(
-                        key: ValueKey('close-pane-${widget.index}'),
-                        onTap: widget.onClose,
-                        radius: 12,
-                        child: Padding(
-                          padding: const EdgeInsets.all(4),
+                Padding(
+                  padding: const EdgeInsets.only(left: 6, right: 4),
+                  child: Row(
+                    children: [
+                      // Held open while hidden, so the title does not shift
+                      // sideways every time the pointer crosses the bar.
+                      SizedBox(
+                        width: 14,
+                        child: AnimatedOpacity(
+                          opacity: dragData != null && _hovering ? 1 : 0,
+                          duration: const Duration(milliseconds: 100),
                           child: KapyIcon(
-                            KapyIcons.closeRounded,
+                            KapyIcons.dragRounded,
                             size: 14,
-                            color: _hovering || widget.active
-                                ? palette.textSecondary
-                                : palette.textTertiary,
+                            color: palette.textTertiary,
                           ),
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 4),
+                      if (widget.shared) ...[
+                        KapyIcon(
+                          KapyIcons.groupOutlined,
+                          size: 14,
+                          color: palette.textTertiary,
+                        ),
+                        const SizedBox(width: 5),
+                      ],
+                      Expanded(
+                        child: Text(
+                          title ?? 'Empty pane',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: AppTypeScale.small,
+                            height: 1,
+                            fontWeight: AppWeight.font(AppWeight.regular),
+                            fontVariations: AppWeight.wght(AppWeight.regular),
+                            fontStyle: title == null ? FontStyle.italic : null,
+                            color: widget.active
+                                ? palette.textPrimary
+                                : palette.textSecondary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Tooltip(
+                        // The chord closes the focused pane, so only the focused
+                        // pane's button can promise it.
+                        message: [
+                          'Close pane',
+                          if (widget.active) ?widget.closeShortcut,
+                        ].join('  '),
+                        child: InkResponse(
+                          key: ValueKey('close-pane-${widget.index}'),
+                          onTap: widget.onClose,
+                          radius: 12,
+                          child: Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: KapyIcon(
+                              KapyIcons.closeRounded,
+                              size: 14,
+                              color: _hovering || widget.active
+                                  ? palette.textSecondary
+                                  : palette.textTertiary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
