@@ -25,7 +25,8 @@ Future<Color> pixelAt(WidgetTester tester, Offset point) async {
 final _mice = Expando<TestGesture>();
 
 /// What a mouse resting on [row] does to its fill: the colour just inside
-/// its leading edge, clear of any label, before and with the pointer there.
+/// its leading edge, clear of any label, before and with the pointer there:
+/// once the hover has faded in and before a tooltip would open over it.
 Future<(Color, Color)> hoverOver(WidgetTester tester, Finder row) async {
   final rect = tester.getRect(row);
   final spot = Offset(rect.left + 3, rect.center.dy);
@@ -41,7 +42,8 @@ Future<(Color, Color)> hoverOver(WidgetTester tester, Finder row) async {
   await tester.pumpAndSettle();
   final before = await pixelAt(tester, spot);
   await mouse.moveTo(rect.center);
-  await tester.pumpAndSettle();
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
   return (before, await pixelAt(tester, spot));
 }
 

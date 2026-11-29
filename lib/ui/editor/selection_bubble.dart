@@ -435,7 +435,9 @@ class _BlockButton extends StatelessWidget {
       onTap: controller.toggleBlocks,
       child: Material(
         color: open
-            ? palette.highlightOn(palette.controlBackground)
+            ? palette.highlightOn(
+                palette.highlightOn(palette.controlBackground),
+              )
             : Colors.transparent,
         borderRadius: BorderRadius.circular(AppRadii.control),
         child: InkWell(
@@ -503,7 +505,9 @@ class _BubbleIconButton extends StatelessWidget {
         message: shortcut == null ? label : '$label  $shortcut',
         child: Material(
           color: active
-              ? palette.highlightOn(palette.controlBackground)
+              ? palette.highlightOn(
+                  palette.highlightOn(palette.controlBackground),
+                )
               : Colors.transparent,
           borderRadius: BorderRadius.circular(AppRadii.control),
           child: InkWell(

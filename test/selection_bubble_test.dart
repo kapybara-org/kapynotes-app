@@ -399,13 +399,25 @@ void main() {
         );
         expect(rest, surface);
         expect(hovered, apartFrom(rest));
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.tap(find.byKey(const ValueKey('selection-block')));
         await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('selection-block-menu')),
+          findsNothing,
+        );
         final (buttonRest, buttonHovered) = await hoverOver(
           tester,
           find.byTooltip('Italic'),
         );
         expect(buttonHovered, apartFrom(buttonRest));
+        final bold = tester.getRect(find.byTooltip('Bold  ⌘B'));
+        expect(
+          buttonHovered,
+          apartFrom(
+            await pixelAt(tester, Offset(bold.left + 3, bold.center.dy)),
+          ),
+          reason: 'a button under the pointer never looks switched on',
+        );
       });
     }
 
