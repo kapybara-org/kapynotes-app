@@ -721,10 +721,12 @@ class _PinField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final rest = WidgetStateProperty.resolveAs<InputBorder>(
-      InputDecorationTheme.of(context).border!,
-      const <WidgetState>{},
-    );
+    final rest = AppPlatform.hasPointer
+        ? WidgetStateProperty.resolveAs<InputBorder>(
+            InputDecorationTheme.of(context).border!,
+            const <WidgetState>{},
+          )
+        : null;
     return TextField(
       controller: controller,
       autofocus: autofocus,

@@ -544,15 +544,20 @@ void main() {
     expect(await store.read(_attemptsKey), isNull);
   });
 
-  for (final dark in [false, true]) {
+  for (final (platform, dark) in [
+    (TargetPlatform.linux, false),
+    (TargetPlatform.linux, true),
+    (TargetPlatform.android, false),
+  ]) {
+    final phone = platform == TargetPlatform.android;
     testWidgets(
-      'a PIN field a key focused shows one ring in ${dark ? 'dark' : 'light'}: '
-      'the focus ring, with no orange border inside it',
+      'a focused PIN field on ${phone ? 'a phone' : 'desktop in ${dark ? 'dark' : 'light'}'} '
+      '${phone ? 'keeps its orange border' : 'shows one ring: the focus ring, with no orange border inside it'}',
       (tester) async {
-        AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+        AppPlatform.debugTargetPlatformOverride = platform;
         addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
         tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(500, 400);
+        tester.view.physicalSize = const Size(500, 700);
         addTearDown(tester.view.reset);
         final theme = dark ? KapyTheme.dark() : KapyTheme.light();
         final shot = GlobalKey();
@@ -611,22 +616,31 @@ void main() {
 
         final palette = theme.extension<CalcPalette>()!;
         final middle = field.center.dy;
-        expect(
-          pixel(field.left - FocusRing.gap - 1, middle),
-          palette.focusRing.toARGB32(),
-          reason: 'the focus ring stands round the field',
-        );
-        expect(
-          pixel(field.left.ceilToDouble(), middle),
-          palette.controlBackground.toARGB32(),
-          reason: 'the field draws no border of its own inside the ring',
-        );
+        final edge = pixel(field.left.ceilToDouble(), middle);
+        if (phone) {
+          expect(
+            edge,
+            isNot(palette.controlBackground.toARGB32()),
+            reason: 'a touch user sees no ring, so the border marks the field',
+          );
+        } else {
+          expect(
+            pixel(field.left - FocusRing.gap - 1, middle),
+            palette.focusRing.toARGB32(),
+            reason: 'the focus ring stands round the field',
+          );
+          expect(
+            edge,
+            palette.controlBackground.toARGB32(),
+            reason: 'the field draws no border of its own inside the ring',
+          );
+        }
 
         await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();
         expect(await unlocked, isFalse);
       },
-      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+      variant: TargetPlatformVariant.only(platform),
     );
   }
 }
