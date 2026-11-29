@@ -188,8 +188,17 @@ private final class ShrinkJob {
     let short = min(size.width, size.height)
     let scale = min(1, CGFloat(shortSide) / max(short, 1))
     let even = { (value: CGFloat) in Int((value * scale / 2).rounded()) * 2 }
+    // An iPhone records HDR (HLG or Dolby Vision) by default. The copy is
+    // 8-bit H.264 in standard range, so the reader converts the picture's
+    // colours to it, and the writer tags the copy to match.
+    let standardColours = [
+      AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+      AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+      AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+    ]
     let videoOut = AVAssetReaderTrackOutput(track: video, outputSettings: [
-      kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+      kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+      AVVideoColorPropertiesKey: standardColours,
     ])
     videoOut.alwaysCopiesSampleData = false
     reader.add(videoOut)
@@ -198,6 +207,7 @@ private final class ShrinkJob {
       AVVideoWidthKey: even(size.width),
       AVVideoHeightKey: even(size.height),
       AVVideoScalingModeKey: AVVideoScalingModeResizeAspect,
+      AVVideoColorPropertiesKey: standardColours,
       AVVideoCompressionPropertiesKey: [
         AVVideoAverageBitRateKey: videoBitrate,
         AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,

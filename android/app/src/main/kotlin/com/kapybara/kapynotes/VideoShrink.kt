@@ -17,6 +17,7 @@ import androidx.media3.transformer.AudioEncoderSettings
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
@@ -166,10 +167,15 @@ object VideoShrink {
         val item = EditedMediaItem.Builder(MediaItem.fromUri(File(source).toURI().toString()))
             .setEffects(Effects(listOf(), effects))
             .build()
+        // Phones record HDR; the copy is 8-bit H.264, so its colours are
+        // brought down to standard range rather than kept.
+        val composition = Composition.Builder(EditedMediaItemSequence.withAudioAndVideoFrom(listOf(item)))
+            .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+            .build()
         jobs[id] = transformer
         results[id] = result to output
         try {
-            transformer.start(item, output)
+            transformer.start(composition, output)
         } catch (error: Exception) {
             finish(id, "failed")
             return

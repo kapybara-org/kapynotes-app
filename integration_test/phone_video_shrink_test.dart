@@ -97,7 +97,9 @@ void main() {
 
   /// A first frame's mean red, green and blue, and its mean saturation, each
   /// out of 255: enough to see a copy come out washed out or tinted.
-  Future<String> colours(Uint8List jpeg) async {
+  Future<({int r, int g, int b, int saturation})> colours(
+    Uint8List jpeg,
+  ) async {
     final codec = await ui.instantiateImageCodec(jpeg);
     final image = (await codec.getNextFrame()).image;
     final rgba = (await image.toByteData())!.buffer.asUint8List();
@@ -112,74 +114,91 @@ void main() {
       final low = [pr, pg, pb].reduce((x, y) => x < y ? x : y);
       s += high == 0 ? 0 : (high - low) * 255 ~/ high;
     }
-    return 'rgb(${r ~/ pixels}, ${g ~/ pixels}, ${b ~/ pixels}) '
-        'saturation ${s ~/ pixels}';
+    return (
+      r: r ~/ pixels,
+      g: g ~/ pixels,
+      b: b ~/ pixels,
+      saturation: s ~/ pixels,
+    );
   }
 
   for (final (kind, base64, judgeSize) in [
     ('an easy', sampleVideoBase64, true),
     ('a noisy', hardSampleVideoBase64, false),
-    ('an HDR', hlgSampleVideoBase64, true),
+    ('an HDR', hlgSampleVideoBase64, false),
   ]) {
-    testWidgets('the phone makes a 720p copy of $kind clip', (tester) async {
-      final source = await sample(base64);
-      final metadata = await readVideoMetadata(source);
-      expect(metadata, isNotNull);
-      final plan = planShrink(
-        durationMs: metadata!.durationMs,
-        attachmentMaxBytes: proAttachmentMaxBytes,
-      )!;
-      final output = '${source.parent.path}/copy.mp4';
-      final shrinker = PlatformVideoShrinker();
-      final thumbnail = await shrinker.thumbnail(source.path);
-      expect(thumbnail, isNotNull);
-      expect(thumbnail!.length, greaterThan(1000));
+    testWidgets(
+      'the phone makes a 720p copy of $kind clip',
+      (tester) async {
+        final source = await sample(base64);
+        final metadata = await readVideoMetadata(source);
+        expect(metadata, isNotNull);
+        final plan = planShrink(
+          durationMs: metadata!.durationMs,
+          attachmentMaxBytes: proAttachmentMaxBytes,
+        )!;
+        final output = '${source.parent.path}/copy.mp4';
+        final shrinker = PlatformVideoShrinker();
+        final thumbnail = await shrinker.thumbnail(source.path);
+        expect(thumbnail, isNotNull);
+        expect(thumbnail!.length, greaterThan(1000));
 
-      final limit = (plan.estimatedBytes / shrinkTargetShare).floor();
-      final copy = File(output);
-      var seen = <double>[];
-      var bytes = 0;
-      ShrinkPlan? next = plan;
-      for (var tries = 0; next != null && tries < 2; tries++) {
-        seen = <double>[];
-        final watch = Stopwatch()..start();
-        await shrinker.shrink(
-          id: 'sample',
-          source: source.path,
-          output: output,
-          plan: next,
-          onProgress: seen.add,
+        final limit = (plan.estimatedBytes / shrinkTargetShare).floor();
+        final copy = File(output);
+        var seen = <double>[];
+        var bytes = 0;
+        ShrinkPlan? next = plan;
+        for (var tries = 0; next != null && tries < 2; tries++) {
+          seen = <double>[];
+          final watch = Stopwatch()..start();
+          await shrinker.shrink(
+            id: 'sample',
+            source: source.path,
+            output: output,
+            plan: next,
+            onProgress: seen.add,
+          );
+          watch.stop();
+          bytes = await copy.length();
+          debugPrint(
+            'KAP-473 shrink, $kind clip, try ${tries + 1}: '
+            '${metadata.durationMs} ms of ${metadata.width}x'
+            '${metadata.height} in ${watch.elapsedMilliseconds} ms, '
+            '${source.lengthSync()} bytes to $bytes '
+            '(planned ${next.estimatedBytes} at ${next.videoBitrate} b/s, '
+            'limit $limit)',
+          );
+          if (bytes <= limit) break;
+          next = tries == 0
+              ? replanShrink(next, copyBytes: bytes, limitBytes: limit)
+              : null;
+          if (next != null) await copy.delete();
+        }
+        final before = await colours(thumbnail);
+        final after = await colours((await shrinker.thumbnail(output))!);
+        debugPrint('KAP-473 colours, $kind clip: source $before, copy $after');
+        expect((after.r - before.r).abs(), lessThanOrEqualTo(20));
+        expect((after.g - before.g).abs(), lessThanOrEqualTo(20));
+        expect((after.b - before.b).abs(), lessThanOrEqualTo(20));
+        expect(
+          (after.saturation - before.saturation).abs(),
+          lessThanOrEqualTo(25),
         );
-        watch.stop();
-        bytes = await copy.length();
-        debugPrint(
-          'KAP-473 shrink, $kind clip, try ${tries + 1}: '
-          '${metadata.durationMs} ms of ${metadata.width}x'
-          '${metadata.height} in ${watch.elapsedMilliseconds} ms, '
-          '${source.lengthSync()} bytes to $bytes '
-          '(planned ${next.estimatedBytes} at ${next.videoBitrate} b/s, '
-          'limit $limit)',
-        );
-        if (bytes <= limit) break;
-        next = tries == 0
-            ? replanShrink(next, copyBytes: bytes, limitBytes: limit)
-            : null;
-        if (next != null) await copy.delete();
-      }
-      final shrunk = await readVideoMetadata(copy);
-      expect(shrunk, isNotNull);
-      expect((shrunk!.width, shrunk.height), (1280, 720));
-      expect((shrunk.durationMs - metadata.durationMs).abs(), lessThan(300));
-      if (judgeSize) expect(bytes, lessThanOrEqualTo(limit));
-      final before = await colours(thumbnail);
-      final after = await colours((await shrinker.thumbnail(output))!);
-      debugPrint('KAP-473 colours, $kind clip: source $before, copy $after');
-      expect(seen, isNotEmpty);
-      expect(seen.last, 1);
-      for (var i = 1; i < seen.length; i++) {
-        expect(seen[i], greaterThanOrEqualTo(seen[i - 1]));
-      }
-    });
+        final shrunk = await readVideoMetadata(copy);
+        expect(shrunk, isNotNull);
+        expect((shrunk!.width, shrunk.height), (1280, 720));
+        expect((shrunk.durationMs - metadata.durationMs).abs(), lessThan(300));
+        if (judgeSize) expect(bytes, lessThanOrEqualTo(limit));
+        expect(seen, isNotEmpty);
+        expect(seen.last, 1);
+        for (var i = 1; i < seen.length; i++) {
+          expect(seen[i], greaterThanOrEqualTo(seen[i - 1]));
+        }
+      },
+      // The emulator has no 10-bit HEVC decoder, so it cannot read an HDR
+      // clip at all, so this is checked on the iPhone only.
+      skip: base64 == hlgSampleVideoBase64 && Platform.isAndroid,
+    );
   }
 
   testWidgets('Cancel stops the copy and leaves no file', (tester) async {
