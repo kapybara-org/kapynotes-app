@@ -182,17 +182,20 @@ void main() {
     await launch(tester);
 
     final days = [
-      for (var i = 0; i < headings.evaluate().length; i++)
-        tester
-            .widgetList<Text>(
-              find.descendant(
-                of: headings.at(i),
-                matching: find.byType(Text),
-                matchRoot: true,
-              ),
-            )
-            .map((text) => text.data ?? text.textSpan!.toPlainText())
-            .join(' '),
+      for (final heading in tester.widgetList(headings))
+        if (heading is RecapDayTitle)
+          [heading.label, ?heading.date].join(' ')
+        else
+          tester
+              .widgetList<Text>(
+                find.descendant(
+                  of: find.byWidget(heading),
+                  matching: find.byType(Text),
+                  matchRoot: true,
+                ),
+              )
+              .map((text) => text.data ?? text.textSpan!.toPlainText())
+              .join(' '),
     ];
     expect(days, hasLength(4));
     expect(days[0], startsWith('Pinned '));
