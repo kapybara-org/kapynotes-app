@@ -7,6 +7,7 @@ import '../../core/theme.dart';
 import '../../core/type_ahead.dart';
 import '../back_entry.dart';
 import '../keycap.dart';
+import 'editor_context_menu.dart';
 
 /// A block that Text ▾ turns the selection's line into.
 class SelectionBlock {
@@ -434,12 +435,16 @@ class _BlockButton extends StatelessWidget {
       excludeSemantics: true,
       onTap: controller.toggleBlocks,
       child: Material(
-        color: open ? palette.selectedBackground : Colors.transparent,
+        color: open
+            ? palette.highlightOn(
+                palette.highlightOn(palette.controlBackground),
+              )
+            : Colors.transparent,
         borderRadius: BorderRadius.circular(AppRadii.control),
         child: InkWell(
           key: const ValueKey('selection-block'),
           borderRadius: BorderRadius.circular(AppRadii.control),
-          hoverColor: palette.hover,
+          hoverColor: palette.hoverWash,
           onTap: controller.toggleBlocks,
           child: Container(
             height: 30,
@@ -500,11 +505,15 @@ class _BubbleIconButton extends StatelessWidget {
       child: Tooltip(
         message: shortcut == null ? label : '$label  $shortcut',
         child: Material(
-          color: active ? palette.selectedBackground : Colors.transparent,
+          color: active
+              ? palette.highlightOn(
+                  palette.highlightOn(palette.controlBackground),
+                )
+              : Colors.transparent,
           borderRadius: BorderRadius.circular(AppRadii.control),
           child: InkWell(
             borderRadius: BorderRadius.circular(AppRadii.control),
-            hoverColor: palette.hover,
+            hoverColor: palette.hoverWash,
             onTap: onPressed,
             child: SizedBox.square(
               dimension: 30,
@@ -567,6 +576,7 @@ class _LinkField extends StatelessWidget {
             type: MaterialType.transparency,
             child: TextField(
               key: const ValueKey('selection-link-field'),
+              contextMenuBuilder: kapyTextFieldMenu,
               controller: controller._link,
               focusNode: controller._linkFocus,
               style: style,
@@ -701,7 +711,7 @@ class _BlockMenu extends StatelessWidget {
                       child: InkWell(
                         key: ValueKey('selection-block-${block.label}'),
                         borderRadius: BorderRadius.circular(AppRadii.control),
-                        hoverColor: palette.hover,
+                        hoverColor: palette.hoverWash,
                         onTap: () => controller._choose(block),
                         child: Container(
                           height: 32,

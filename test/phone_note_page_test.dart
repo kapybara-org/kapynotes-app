@@ -1843,12 +1843,19 @@ void main() {
       expect(row, findsOneWidget);
     }
 
-    for (final filter in ['archive', 'hidden']) {
+    for (final filter in ['archive', 'hidden', 'trash']) {
       testWidgets('from a note in the $filter list, Back says Back and goes '
           'back to that list (KAP-442)', (tester) async {
         seed();
         await pump(tester);
-        filter == 'archive' ? notes.archive('mon-a') : notes.hide('mon-a');
+        switch (filter) {
+          case 'archive':
+            notes.archive('mon-a');
+          case 'hidden':
+            notes.hide('mon-a');
+          default:
+            notes.trashAll(['mon-a']);
+        }
         await tap(tester, 'note-back');
         await tap(tester, 'phone-filters');
         await tap(tester, 'sidebar-notes-filter');

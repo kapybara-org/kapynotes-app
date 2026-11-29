@@ -70,6 +70,7 @@ class NoteFileChip extends StatefulWidget {
 
 class _NoteFileChipState extends State<NoteFileChip> {
   bool _busy = false;
+  bool _hovered = false;
   bool _downloadFailed = false;
 
   bool get _canOpen =>
@@ -166,6 +167,8 @@ class _NoteFileChipState extends State<NoteFileChip> {
         padding: const EdgeInsets.only(bottom: noteImageGap),
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
           child: PlaceholderTooltip(
             message: hint,
             triggerMode: TooltipTriggerMode.manual,
@@ -181,7 +184,9 @@ class _NoteFileChipState extends State<NoteFileChip> {
                   Container(
                     height: noteFileChipHeight,
                     decoration: BoxDecoration(
-                      color: palette.controlBackground,
+                      color: _hovered
+                          ? palette.highlightOn(palette.controlBackground)
+                          : palette.controlBackground,
                       borderRadius: BorderRadius.circular(AppRadii.control),
                       border: Border.all(color: palette.controlBorder),
                     ),

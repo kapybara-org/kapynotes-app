@@ -57,7 +57,7 @@ class FloatingSurface extends StatelessWidget {
           borderRadius: BorderRadius.circular(radius),
           border: Border.fromBorderSide(palette.menuEdge),
         ),
-        child: child,
+        child: InkLayer(child: child),
       ),
     );
   }

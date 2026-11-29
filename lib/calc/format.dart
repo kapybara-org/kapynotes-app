@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../core/platform.dart';
 import '../data/time_zones.dart';
 import 'notation.dart';
@@ -110,11 +112,9 @@ class ResultFormatter {
       return _number(value.value, 6, group: true, grouping: grouping);
     }
     if (value is QuantityValue) {
-      // Money reads wrong without exactly two decimals.
-      final decimals = value.unit.isCurrency ? 2 : 6;
       final text = _number(
         value.value,
-        decimals,
+        _displayDecimals(value),
         group: true,
         grouping: grouping,
         fixed: value.unit.isCurrency,
@@ -264,8 +264,22 @@ class ResultFormatter {
     return '${negative ? '-' : ''}$prefix$digits';
   }
 
-  static int _displayDecimals(CalcValue value) =>
-      value is QuantityValue && value.unit.isCurrency ? 2 : 6;
+  /// Money reads wrong without exactly two decimals. A measurement reads
+  /// best with two at most, `5.59 mi`, and below one keeps three significant
+  /// digits, `0.00621 mi`, so a small amount never rounds away to nothing.
+  /// A plain number keeps six. A measurement never hides decimals someone
+  /// wrote, so it shows at least as many as the numbers it was worked out
+  /// from were written with, up to that same six: `2.345 kg + 1 kg` is
+  /// `3.345 kg`, and so is a total of those two lines.
+  static int _displayDecimals(CalcValue value) {
+    if (value is! QuantityValue) return 6;
+    if (value.unit.isCurrency) return 2;
+    final magnitude = _stripFloatNoise(value.value).abs();
+    final rounded = magnitude > 0 && magnitude < 1
+        ? math.min(9, 2 - (math.log(magnitude) / math.ln10).floor())
+        : 2;
+    return math.max(rounded, math.min(6, value.decimals));
+  }
 
   static String _numberInWords(
     double raw,

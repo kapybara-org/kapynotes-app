@@ -394,8 +394,12 @@ class CalcEngine {
     if (prepared == null) return null;
     final source = Phrases.spoken(prepared) ?? prepared;
 
-    return _evaluateExpression(source, index, evaluator, scope) ??
-        _labelledAssignment(source, index, evaluator, scope) ??
+    final whole = _evaluateExpression(source, index, evaluator, scope);
+    if (whole != null) {
+      _keepColonNameALabel(source, scope);
+      return whole;
+    }
+    return _labelledAssignment(source, index, evaluator, scope) ??
         _explicitLabel(source, index, evaluator, scope) ??
         _labelledArithmetic(source, index, evaluator, scope) ??
         _labelledAmount(source, index, evaluator, scope, cover: cover);
@@ -477,6 +481,7 @@ class CalcEngine {
     // number, not an amount. Unless one of them keeps its answer, the name
     // goes back to what it was.
     final before = scope[name.text];
+    final wasLabel = before != null && scope.labels(name.text);
     final read =
         _labelledArithmetic(value, index, evaluator, scope, head: head) ??
         _labelledAmount(value, index, evaluator, scope, head: head);
@@ -485,9 +490,32 @@ class CalcEngine {
         scope.remove(name.text);
       } else {
         scope[name.text] = before;
+        if (wasLabel) scope.markLabel(name.text);
       }
     }
     return read;
+  }
+
+  /// `rent: 1200` gives `rent` a value later lines can use, as `rent / 4`,
+  /// and is a label too: the colon only states the amount. So the word stays
+  /// free to label a later line, `rent 1200`, as it would be had the colon
+  /// line never been written. A value that works something out, `fee: $2 x 3`,
+  /// makes a definition, and its word means the variable from then on.
+  void _keepColonNameALabel(String source, CalcScope scope) {
+    if (!source.contains(':')) return;
+    final tokens = Lexer(source)
+        .tokenize()
+        .where((t) => t.isSignificant && t.type != TokenType.eof)
+        .toList();
+    if (tokens.length < 3 ||
+        tokens[0].type != TokenType.identifier ||
+        tokens[1].type != TokenType.operator ||
+        tokens[1].text != ':' ||
+        !isAssignableName(tokens[0].text, ':') ||
+        _computes(tokens.sublist(2), scope)) {
+      return;
+    }
+    scope.markLabel(tokens[0].text);
   }
 
   /// Whether [tokens], the value of an assignment, work something out rather
@@ -818,7 +846,7 @@ class CalcEngine {
       switch (token.type) {
         case TokenType.identifier:
           final name = token.text.toLowerCase();
-          if (scope.defines(token.text) ||
+          if ((scope.defines(token.text) && !scope.labels(token.text)) ||
               aggregateNames.contains(name) ||
               mathConstants.contains(name) ||
               temporalNames.contains(name) ||

@@ -318,14 +318,80 @@ void main() {
   });
 
   group('units', () {
+    // KAP-499: a measurement shows two decimals at most, as money does, and
+    // three significant digits below one, so nothing small reads as 0.
+    test('rounds a measurement to two decimals, or three digits below one', () {
+      expect(line('9 km in miles'), '5.59 mi');
+      expect(line('12400 km in miles'), '7,705 mi');
+      expect(line('0.01 km in miles'), '0.00621 mi');
+      expect(line('-9 km in miles'), '-5.59 mi');
+      expect(line('1 inch in cm'), '2.54 cm');
+      expect(line('0.5 km in m'), '500 m');
+      expect(line('1 mm in km'), '0.000001 km');
+      expect(line('1 nm in km'), '1e-12 km');
+      expect(line('2 / 3 km'), '0.667 1/km');
+      expect(line('1 mi + 1 km in km'), '2.61 km', reason: 'mixed units');
+      expect(line('1 / 3'), '0.333333', reason: 'a plain number keeps six');
+      expect(line('10 eur / 3'), '3.33 EUR', reason: 'money keeps exactly two');
+    });
+
+    test('never hides the decimals a number on the line was written with', () {
+      expect(line('2.345 kg + 1 kg'), '3.345 kg');
+      expect(line('1.375 kg'), '1.375 kg');
+      expect(line('Flour 1.375 kg'), '1.375 kg');
+      expect(line('1.375 mi + 1 km in km'), '3.213 km', reason: 'mixed units');
+      expect(line('1.5 mi + 1 km in km'), '3.41 km', reason: 'mixed units');
+      expect(line('9 km in miles'), '5.59 mi');
+      expect(line('1.1234567 kg'), '1.123457 kg', reason: 'six at most');
+      expect(
+        tooltip('1.375 kg'),
+        'One point three seven five kg\nClick to copy',
+      );
+    });
+
+    test(
+      'totals and reads a measurement in the decimals it was written with',
+      () {
+        const recipe = 'Flour 1.375 kg\nSugar 0.25 kg';
+        expect(doc('$recipe\ntotal')[2], '1.625 kg');
+        final summary = engine.evaluateDocumentWithSummary(recipe);
+        expect(summary.totalText, '1.625 kg');
+        expect(summary.totalDetail, contains('line 1 1.375 kg'));
+        expect(
+          engine.evaluateDocumentWithSummary('1.375 kg + 2 kg').totalText,
+          '3.375 kg',
+        );
+        expect(doc('w = 1.375 kg\nw\nw * 2'), {
+          0: '1.375 kg',
+          1: '1.375 kg',
+          2: '2.75 kg',
+        });
+        expect(doc('9 km in miles\n1 km in miles\ntotal')[2], '6.21 mi');
+      },
+    );
+
+    test(
+      'says and copies a rounded measurement as it is shown, and in full',
+      () {
+        expect(
+          tooltip('9 km in miles'),
+          'Five point five nine mi\nClick to copy',
+        );
+        expect(
+          engine.evaluateDocument('9 km in miles')[0]!.copyText,
+          '5.59234073014 mi',
+        );
+      },
+    );
+
     test('converts length', () {
-      expect(line('10 km to miles'), '6.213712 mi');
+      expect(line('10 km to miles'), '6.21 mi');
       expect(line('12 in to cm'), '30.48 cm');
       expect(line('2 ft + 6 in'), '2.5 ft');
     });
 
     test('converts mass and volume', () {
-      expect(line('5 kg to lb'), '11.023113 lb');
+      expect(line('5 kg to lb'), '11.02 lb');
       expect(line('2 l to ml'), '2,000 mL');
     });
 
@@ -340,7 +406,7 @@ void main() {
 
     test('builds compound units', () {
       expect(line('100 km / 2 h'), '50 km/h');
-      expect(line('120 km/h to mph'), '74.564543 mph');
+      expect(line('120 km/h to mph'), '74.56 mph');
     });
 
     test('cancels units that divide out', () {
@@ -385,7 +451,7 @@ void main() {
       expect(line('12 pt in px'), '16 px');
       expect(line('1 inch in px'), '96 px');
       expect(line('1 em in px'), '16 px');
-      expect(line('2 pints to ml'), '946.352946 mL');
+      expect(line('2 pints to ml'), '946.35 mL');
     });
 
     test('lets a note set its pixel density and em size', () {
@@ -398,11 +464,11 @@ void main() {
     });
 
     test('accepts multi-word and less common everyday units', () {
-      expect(line('1 nautical mile in km'), '1.852 km');
-      expect(line('1 furlong in meters'), '201.168 m');
+      expect(line('1 nautical mile in km'), '1.85 km');
+      expect(line('1 furlong in meters'), '201.17 m');
       expect(line('1 stone in pounds'), '14 lb');
       expect(line('1 carat in grams'), '0.2 g');
-      expect(line('1 acre in square meters'), '4,046.856422 m²');
+      expect(line('1 acre in square meters'), '4,046.86 m²');
       expect(line('1 line in pt'), '12 pt');
     });
 
@@ -1331,6 +1397,56 @@ void main() {
       expect(doc('rent 1200\ntotal spend\n5 + 5'), {
         2: '10',
       }, reason: 'total spend is prose');
+    });
+
+    // KAP-498: `rent: 1200` gives `rent` a value, and that used to stop a
+    // later `rent 1200` reading as a label, so it dropped out of the total.
+    test('reads a label after a colon line gave its word a value', () {
+      expect(doc('rent: 1200\nrent 1200\ntotal'), {
+        0: '1,200',
+        1: '1,200',
+        2: '2,400',
+      });
+      expect(doc('rent 1200\nrent: 1200\ntotal'), {
+        0: '1,200',
+        1: '1,200',
+        2: '2,400',
+      }, reason: 'the other order');
+      expect(doc('rent: 1200\nrent 1200\nrent 300\ntotal'), {
+        0: '1,200',
+        1: '1,200',
+        2: '300',
+        3: '2,700',
+      }, reason: 'a third line');
+      expect(doc('rent: \$1200\nrent \$1200\ntotal')[2], '2,400.00 USD');
+      expect(doc('rent: 1200\nrent 1200\nrent / 4'), {
+        0: '1,200',
+        2: '300',
+      }, reason: 'the colon still gives rent its value');
+    });
+
+    test('marks a total that leaves out a line beside a colon label', () {
+      final evaluation = engine.evaluateDocumentWithSummary(
+        '5 lakh INR\nrent: 1200\nrent 1200\nboxes = 4 kg\ntotal',
+      );
+      expect(evaluation.results[2]!.text, '1,200');
+      expect(evaluation.results[4]!.text, '502,400.00 INR');
+      expect(evaluation.results[4]!.count!.mark, isTrue, reason: '4 kg');
+    });
+
+    test('keeps a name a definition gave its value as the variable', () {
+      expect(doc('rent = 1200\nrent 1200\ntotal'), {0: '1,200', 2: '1,200'});
+      expect(doc('fee: 2 * 3\nfee 1200\ntotal'), {0: '6', 2: '6'});
+      expect(doc('rent: 1200\nrent = 1500\nrent 1200\ntotal'), {
+        0: '1,200',
+        1: '1,500',
+        3: '1,500',
+      }, reason: 'a later definition takes the word back');
+      expect(doc('rent: 1200\nrent = Room 12\nrent 1200\ntotal'), {
+        0: '1,200',
+        2: '1,200',
+        3: '2,400',
+      }, reason: 'a definition that is refused leaves the label as it was');
     });
 
     test('refuses a sentence, a date or a numbering even above a total', () {

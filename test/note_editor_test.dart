@@ -4892,7 +4892,7 @@ total to usd''';
     }
 
     testWidgets(
-      'a tap offers Paste and Paste Text when there is text to paste',
+      'a tap offers Paste and Paste plain text when there is text to paste',
       (tester) async {
         tester.view.physicalSize = const Size(360, 720);
         tester.view.devicePixelRatio = 1;
@@ -4912,9 +4912,9 @@ total to usd''';
         await tapAndWait(tester, besideLine(tester, 'First line', 'line'));
 
         final paste = find.text('Paste').hitTestable();
-        final pastePlainText = find.text('Paste Text').hitTestable();
+        final pastePlainText = find.text('Paste plain text').hitTestable();
         expect(paste, findsOneWidget);
-        expect(pastePlainText, findsOneWidget);
+        expect(pastePlainText, findsNothing, reason: 'it waits behind More');
         expect(
           find.descendant(
             of: find.byType(TextSelectionToolbarTextButton).first,
@@ -4924,6 +4924,9 @@ total to usd''';
           reason: 'Paste leads, where a phone always has room for it',
         );
 
+        await tester.tap(find.byTooltip('More'));
+        await tester.pumpAndSettle();
+        expect(pastePlainText, findsOneWidget);
         await tester.tap(pastePlainText);
         await tester.pumpAndSettle();
         expect(body, 'First linefrom elsewhere');
@@ -4998,10 +5001,10 @@ total to usd''';
       expect(
         find.descendant(
           of: find.byType(TextSelectionToolbarTextButton).first,
-          matching: find.text('Copy'),
+          matching: find.text('Cut'),
         ),
         findsOneWidget,
-        reason: 'Copy is the first action offered for selected text',
+        reason: 'Cut leads, as it does on the desktop and in iOS itself',
       );
 
       await tester.tap(find.text('Copy'));
@@ -5009,7 +5012,7 @@ total to usd''';
       expect(copied, ['Select']);
     });
 
-    testWidgets('a narrow iPhone menu keeps Copy first and visible', (
+    testWidgets('a narrow iPhone menu leads with Cut and keeps Copy visible', (
       tester,
     ) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
@@ -5032,11 +5035,12 @@ total to usd''';
       final menu = tester.widget<NoteEditorContextMenu>(
         find.byType(NoteEditorContextMenu),
       );
-      expect(menu.buttonItems.first.type, ContextMenuButtonType.copy);
+      expect(menu.buttonItems.first.type, ContextMenuButtonType.cut);
+      expect(menu.buttonItems[1].type, ContextMenuButtonType.copy);
       expect(find.text('Copy').hitTestable(), findsOneWidget);
     });
 
-    testWidgets('a compact iPhone menu shows both paste choices after a tap', (
+    testWidgets('a compact iPhone menu offers both paste choices after a tap', (
       tester,
     ) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
@@ -5060,9 +5064,42 @@ total to usd''';
         find.byType(NoteEditorContextMenu),
       );
       expect(menu.buttonItems.first.type, ContextMenuButtonType.paste);
-      expect(menu.buttonItems[1].label, 'Paste Text');
+      expect(menu.buttonItems[1].label, 'Paste plain text');
       expect(find.text('Paste').hitTestable(), findsOneWidget);
-      expect(find.text('Paste Text').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('selected text reads Cut, Copy, Paste, Paste plain text', (
+      tester,
+    ) async {
+      clipboardHolds(tester, 'from elsewhere');
+      tester.view.physicalSize = const Size(360, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        harness(
+          'Select this text',
+          autofocus: true,
+          resultsVisible: false,
+          platform: TargetPlatform.iOS,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await selectFirstWord(tester);
+
+      final menu = tester.widget<NoteEditorContextMenu>(
+        find.byType(NoteEditorContextMenu),
+      );
+      expect(
+        [for (final item in menu.buttonItems.take(4)) item.type],
+        [
+          ContextMenuButtonType.cut,
+          ContextMenuButtonType.copy,
+          ContextMenuButtonType.paste,
+          ContextMenuButtonType.custom,
+        ],
+      );
+      expect(menu.buttonItems[3].label, 'Paste plain text');
     });
 
     testWidgets('formatting a selection is still there, behind More', (

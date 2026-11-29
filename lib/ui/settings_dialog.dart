@@ -44,6 +44,7 @@ import '../sync/account.dart';
 import 'account/plan_group.dart';
 import 'account/sync_pane.dart';
 import 'control_surface.dart';
+import 'editor/editor_context_menu.dart';
 import 'export_import.dart';
 import 'hidden_notes_gate.dart';
 import 'kapy_ai/kapy_ai_parts.dart';
@@ -1773,7 +1774,7 @@ class _SettingsDialogState extends State<SettingsDialog>
   String get _defaultNoteLabel {
     final id = widget.layoutPrefs.defaultNoteId;
     final note = id == null ? null : widget.notes.byId(id);
-    return note == null || note.isArchived || note.isHidden
+    return note == null || note.isArchived || note.isHidden || note.isTrashed
         ? 'Last opened note'
         : note.title;
   }
@@ -2363,7 +2364,8 @@ class _SettingsDialogState extends State<SettingsDialog>
         _toggle(
           'ask-before-deleting-toggle',
           'Ask before deleting notes',
-          'Deleting several notes at once always asks',
+          'Deleted notes wait 30 days in Recently deleted. Deleting several '
+          'at once always asks.',
           value: prefs.askBeforeDeleting,
           onChanged: (value) => prefs.askBeforeDeleting = value,
           byDefault: true,
@@ -3338,11 +3340,13 @@ class _SettingsDialogState extends State<SettingsDialog>
         ),
         // Line heights here are the design's, which centre a line's
         // leading the way CSS does.
-        child: DefaultTextHeightBehavior(
-          textHeightBehavior: const TextHeightBehavior(
-            leadingDistribution: TextLeadingDistribution.even,
+        child: InkLayer(
+          child: DefaultTextHeightBehavior(
+            textHeightBehavior: const TextHeightBehavior(
+              leadingDistribution: TextLeadingDistribution.even,
+            ),
+            child: paned ? _buildPaned(context) : _buildStacked(context),
           ),
-          child: paned ? _buildPaned(context) : _buildStacked(context),
         ),
       ),
     );
@@ -4342,7 +4346,6 @@ class _Keycap extends StatelessWidget {
       constraints: const BoxConstraints(minWidth: 28),
       padding: EdgeInsets.symmetric(horizontal: recording ? 9 : 8),
       decoration: BoxDecoration(
-        color: recording ? null : palette.surfaceBackground,
         borderRadius: BorderRadius.circular(AppRadii.control),
         border: Border.all(
           color: recording
@@ -4402,6 +4405,7 @@ class _ShortcutFilter extends StatelessWidget {
               height: 34,
               child: TextField(
                 key: const ValueKey('shortcut-filter'),
+                contextMenuBuilder: kapyTextFieldMenu,
                 controller: controller,
                 focusNode: focusNode,
                 readOnly: pressing,
@@ -5082,7 +5086,7 @@ class _RailItem extends StatelessWidget {
           child: InkWell(
             onTap: onTap,
             borderRadius: corners,
-            hoverColor: palette.hover,
+            hoverColor: palette.hoverWash,
             child: Container(
               height: 30,
               padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -6558,6 +6562,7 @@ class _TimeZonePickerDialogState extends State<_TimeZonePickerDialog> {
           children: [
             TextField(
               key: const ValueKey('time-zone-search'),
+              contextMenuBuilder: kapyTextFieldMenu,
               style: TextStyle(
                 fontSize: AppPlatform.isWindows ? AppTypeScale.control : 13,
               ),

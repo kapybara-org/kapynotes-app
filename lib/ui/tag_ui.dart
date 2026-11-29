@@ -9,6 +9,7 @@ import '../core/theme.dart';
 import '../core/toast.dart';
 import '../data/tags.dart';
 import 'context_menu.dart';
+import 'editor/editor_context_menu.dart';
 import 'settings_rows.dart';
 import 'tag_colours.dart';
 
@@ -458,6 +459,7 @@ class _TagPickerState extends State<TagPicker> {
                     Expanded(
                       child: TextField(
                         key: const ValueKey('tag-picker-field'),
+                        contextMenuBuilder: kapyTextFieldMenu,
                         controller: _picker.query,
                         autofocus: true,
                         inputFormatters: [
@@ -614,6 +616,7 @@ class NoteAddTag extends StatefulWidget {
 }
 
 class _NoteAddTagState extends State<NoteAddTag> {
+  bool _hovered = false;
   final _picker = OverlayPortalController();
 
   /// Where the list opened: under + Tag, inside the window. It stays there
@@ -638,6 +641,7 @@ class _NoteAddTagState extends State<NoteAddTag> {
     final shelf = TagShelf.maybeOf(context);
     if (shelf == null) return const SizedBox.shrink();
     final palette = context.palette;
+    final ink = _hovered ? palette.textSecondary : palette.textTertiary;
     return TapRegion(
       groupId: _picker,
       onTapOutside: (_) => _close(),
@@ -656,6 +660,8 @@ class _NoteAddTagState extends State<NoteAddTag> {
         ),
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
           child: GestureDetector(
             key: const ValueKey('note-add-tag'),
             behavior: HitTestBehavior.opaque,
@@ -668,16 +674,9 @@ class _NoteAddTagState extends State<NoteAddTag> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  KapyIcon(
-                    KapyIcons.addRounded,
-                    size: 12,
-                    color: palette.textTertiary,
-                  ),
+                  KapyIcon(KapyIcons.addRounded, size: 12, color: ink),
                   const SizedBox(width: 4),
-                  Text(
-                    'Tag',
-                    style: _text(13, FontWeight.w400, palette.textTertiary),
-                  ),
+                  Text('Tag', style: _text(13, FontWeight.w400, ink)),
                 ],
               ),
             ),
@@ -829,6 +828,7 @@ class _TagNameFieldState extends State<TagNameField> {
               Expanded(
                 child: TextField(
                   key: const ValueKey('tag-name-field'),
+                  contextMenuBuilder: kapyTextFieldMenu,
                   controller: _name,
                   autofocus: true,
                   inputFormatters: [
@@ -1110,22 +1110,25 @@ class _TagSettingsState extends State<TagSettings> {
                     ),
                     const SizedBox(width: 6),
                     Builder(
-                      builder: (context) => GestureDetector(
-                        key: ValueKey('settings-tag-more-${entry.tag.id}'),
-                        onTapUp: (details) => showTagActions(
-                          context,
-                          store: _store,
-                          entry: entry,
-                          position: details.globalPosition,
-                          onRename: () =>
-                              setState(() => _renaming = entry.tag.id),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(4),
-                          child: KapyIcon(
-                            KapyIcons.moreVerticalRounded,
-                            size: 16,
-                            color: palette.textSecondary,
+                      builder: (context) => InkLayer(
+                        child: InkWell(
+                          key: ValueKey('settings-tag-more-${entry.tag.id}'),
+                          borderRadius: BorderRadius.circular(AppRadii.control),
+                          onTapUp: (details) => showTagActions(
+                            context,
+                            store: _store,
+                            entry: entry,
+                            position: details.globalPosition,
+                            onRename: () =>
+                                setState(() => _renaming = entry.tag.id),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: KapyIcon(
+                              KapyIcons.moreVerticalRounded,
+                              size: 16,
+                              color: palette.textSecondary,
+                            ),
                           ),
                         ),
                       ),

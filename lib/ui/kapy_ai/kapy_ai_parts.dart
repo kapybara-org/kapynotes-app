@@ -165,21 +165,28 @@ class KapyAiButton extends StatelessWidget {
         : (Colors.transparent, palette.textSubheading);
     return TextButton(
       onPressed: onPressed,
-      style: TextButton.styleFrom(
-        minimumSize: const Size(0, 28),
-        fixedSize: const Size.fromHeight(28),
-        padding: const EdgeInsets.symmetric(horizontal: 11),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        backgroundColor: background,
-        foregroundColor: foreground,
-        disabledForegroundColor: palette.textTertiary,
-        side: filled || destructive
-            ? null
-            : BorderSide(color: palette.separator),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.control),
-        ),
-      ),
+      style:
+          TextButton.styleFrom(
+            minimumSize: const Size(0, 28),
+            fixedSize: const Size.fromHeight(28),
+            padding: const EdgeInsets.symmetric(horizontal: 11),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            foregroundColor: foreground,
+            disabledForegroundColor: palette.textTertiary,
+            side: filled || destructive
+                ? null
+                : BorderSide(color: palette.separator),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadii.control),
+            ),
+            overlayColor: Colors.transparent,
+          ).copyWith(
+            backgroundColor: KapyTheme.fillStates(
+              background,
+              ink: foreground,
+              disabled: background,
+            ),
+          ),
       child: Text(
         label,
         maxLines: 1,

@@ -43,6 +43,10 @@ class CalcScope {
   /// Whether an amount has come off the total since it was last added up.
   bool _stale = false;
 
+  /// Names a colon gave a stated amount, as `rent: 1200` does. They work as
+  /// variables, and stay free to label a later line, as in `rent 1200`.
+  final Set<String> _labels = {};
+
   /// The defined names, sorted and joined, so that scopes defining the same
   /// names hold equal strings. Null once a name comes or goes, until asked
   /// for again.
@@ -68,12 +72,34 @@ class CalcScope {
     if (!_variables.containsKey(name)) _names = null;
     _variables[name] = value;
     _trace?._wrote[name] = value;
+    _setLabel(name, false);
   }
 
   /// Takes back the value the note gave [name], if it gave it one.
   void remove(String name) {
     if (_variables.remove(name) != null) _names = null;
     _trace?._wrote[name] = null;
+    _setLabel(name, false);
+  }
+
+  /// Whether [name] got its value from a colon before a stated amount, which
+  /// leaves it free to label a later line.
+  bool labels(String name) {
+    final labelled = _labels.contains(name);
+    _trace?._sawLabel(name, labelled);
+    return labelled;
+  }
+
+  /// Marks [name], which the line just gave a value, as a label's word.
+  void markLabel(String name) => _setLabel(name, true);
+
+  void _setLabel(String name, bool labelled) {
+    if (labelled) {
+      _labels.add(name);
+    } else {
+      _labels.remove(name);
+    }
+    _trace?._wroteLabels[name] = labelled;
   }
 
   CalcValue? get prev {
@@ -341,6 +367,12 @@ class CalcScope {
         if (!_same(_variables[name], value)) return false;
       }
     }
+    if (trace._labels.isNotEmpty) {
+      for (final MapEntry(key: name, value: labelled)
+          in trace._labels.entries) {
+        if (_labels.contains(name) != labelled) return false;
+      }
+    }
     if ((trace._readsPrev && !_same(_prev, trace._prevSeen)) ||
         (trace._readsSum && !_same(_total, trace._sumSeen)) ||
         (trace._readsCount && _totalCount != trace._countSeen)) {
@@ -351,6 +383,7 @@ class CalcScope {
         (name, value) => value == null ? remove(name) : this[name] = value,
       );
     }
+    trace._wroteLabels.forEach(_setLabel);
     if (sameNames) {
       _names = trace._namesAfter;
     } else {
@@ -373,12 +406,15 @@ class CalcScope {
   static bool _same(CalcValue? a, CalcValue? b) =>
       identical(a, b) ||
       switch ((a, b)) {
-        (NumberValue x, NumberValue y) => _sameNumber(x.value, y.value),
+        (NumberValue x, NumberValue y) =>
+          _sameNumber(x.value, y.value) && x.decimals == y.decimals,
         (FormattedNumberValue x, FormattedNumberValue y) =>
           x.notation == y.notation && _sameNumber(x.value, y.value),
         (PercentValue x, PercentValue y) => _sameNumber(x.fraction, y.fraction),
         (QuantityValue x, QuantityValue y) =>
-          _sameNumber(x.value, y.value) && _sameUnit(x.unit, y.unit),
+          _sameNumber(x.value, y.value) &&
+              _sameUnit(x.unit, y.unit) &&
+              x.decimals == y.decimals,
         (BooleanValue x, BooleanValue y) => x.value == y.value,
         (PhraseValue x, PhraseValue y) => x.text == y.text,
         (DateTimeValue x, DateTimeValue y) =>
@@ -428,6 +464,12 @@ class ScopeTrace {
   /// Names the line wrote, and what it left: null where it took a value away.
   final Map<String, CalcValue?> _wrote = {};
 
+  /// Names the line asked about as labels' words, and the answers.
+  final Map<String, bool> _labels = {};
+
+  /// Names the line made a label's word or stopped being one.
+  final Map<String, bool> _wroteLabels = {};
+
   bool _readsPrev = false;
   CalcValue? _prevSeen;
   bool _readsSum = false;
@@ -439,6 +481,11 @@ class ScopeTrace {
   void _sawDefined(String name, bool defined) {
     if (_wrote.containsKey(name) || _values.containsKey(name)) return;
     _defined[name] = defined;
+  }
+
+  void _sawLabel(String name, bool labelled) {
+    if (_wroteLabels.containsKey(name)) return;
+    _labels.putIfAbsent(name, () => labelled);
   }
 
   void _sawValue(String name, CalcValue? value) {
@@ -470,7 +517,7 @@ class Evaluator {
   CalcValue evaluate(Node node) {
     switch (node) {
       case NumberNode():
-        return NumberValue(node.value);
+        return NumberValue(node.value, node.decimals);
 
       case IdentifierNode():
         return _identifier(node.name);
@@ -480,9 +527,17 @@ class Evaluator {
         final unit = _contextualUnit(node.unit);
         if (magnitude is QuantityValue) {
           // e.g. `$5 km` — nonsensical, but combine rather than crash.
-          return QuantityValue(magnitude.value, magnitude.unit * unit);
+          return QuantityValue(
+            magnitude.value,
+            magnitude.unit * unit,
+            magnitude.decimals,
+          );
         }
-        return QuantityValue(Arith.scalar(magnitude), unit);
+        return QuantityValue(
+          Arith.scalar(magnitude),
+          unit,
+          Arith.decimals(magnitude),
+        );
 
       case PercentNode():
         return PercentValue(Arith.scalar(evaluate(node.operand)) / 100);
@@ -513,7 +568,7 @@ class Evaluator {
           _ => false,
         };
         if (readout && value is NumberValue && target.isCurrency) {
-          return QuantityValue(value.value, target);
+          return QuantityValue(value.value, target, value.decimals);
         }
         if (target.simple?.rated == false) {
           throw CalcError('no exchange rate for ${target.simple!.symbol}');
@@ -791,7 +846,9 @@ class Evaluator {
     /// dimension-safe, so `round(2.6 km)` stays `3 km`.
     CalcValue keepUnit(double result) {
       final first = args.isNotEmpty ? args.first : null;
-      if (first is QuantityValue) return QuantityValue(result, first.unit);
+      if (first is QuantityValue) {
+        return QuantityValue(result, first.unit, first.decimals);
+      }
       if (first is PercentValue) return PercentValue(result);
       return NumberValue(result);
     }

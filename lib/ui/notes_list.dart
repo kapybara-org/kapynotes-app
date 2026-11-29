@@ -21,8 +21,9 @@ import 'compact_icon_button.dart';
 import 'context_menu.dart';
 import 'draw/drawing_geometry.dart';
 import 'draw/drawing_painter.dart';
+import 'editor/editor_context_menu.dart';
 import 'notes_grouping.dart';
-import 'sidebar.dart' show archiveIcon, hiddenIcon;
+import 'sidebar.dart' show archiveIcon, hiddenIcon, trashIcon;
 import 'tag_colours.dart';
 import 'tag_ui.dart';
 import 'tasks/task_marks.dart' show metaStyle, uiStyle;
@@ -1471,13 +1472,16 @@ class ViewAllLink extends StatefulWidget {
 
 class _ViewAllLinkState extends State<ViewAllLink> {
   bool _focused = false;
+  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final phone = widget.phone;
     final count = widget.count;
-    final ink = _focused ? palette.textPrimary : palette.textSecondary;
+    final ink = _focused || _hovered
+        ? palette.textPrimary
+        : palette.textSecondary;
     return Semantics(
       container: true,
       button: true,
@@ -1487,6 +1491,7 @@ class _ViewAllLinkState extends State<ViewAllLink> {
       child: FocusableActionDetector(
         mouseCursor: SystemMouseCursors.click,
         onShowFocusHighlight: (focused) => setState(() => _focused = focused),
+        onShowHoverHighlight: (hovered) => setState(() => _hovered = hovered),
         actions: {
           ActivateIntent: CallbackAction<ActivateIntent>(
             onInvoke: (_) {
@@ -1668,12 +1673,14 @@ BoxDecoration _menuSurface(CalcPalette palette) => BoxDecoration(
 enum NotesShow {
   all,
   hidden,
-  archive;
+  archive,
+  trash;
 
   String get label => switch (this) {
     NotesShow.all => 'All notes',
     NotesShow.hidden => 'Hidden',
     NotesShow.archive => 'Archive',
+    NotesShow.trash => 'Recently deleted',
   };
 }
 
@@ -1703,6 +1710,7 @@ class NotesListControls extends StatelessWidget {
     required this.hiddenListed,
     this.hiddenShortcut,
     required this.archivedCount,
+    required this.trashedCount,
     this.media,
     this.onMediaChanged,
     this.cards = false,
@@ -1735,6 +1743,7 @@ class NotesListControls extends StatelessWidget {
   /// The chord that opens Hidden, named on its row.
   final String? hiddenShortcut;
   final int archivedCount;
+  final int trashedCount;
 
   /// The kinds the list is narrowed to, every kind when it is not. Null
   /// leaves the media group out, as in Drawings, where every item is a
@@ -1772,6 +1781,7 @@ class NotesListControls extends StatelessWidget {
       hiddenListed: hiddenListed,
       hiddenShortcut: hiddenShortcut,
       archivedCount: archivedCount,
+      trashedCount: trashedCount,
       media: media,
       onMediaChanged: onMediaChanged,
       tags: this.tags,
@@ -1970,6 +1980,7 @@ class _NotesFilter extends StatefulWidget {
     required this.hiddenListed,
     required this.hiddenShortcut,
     required this.archivedCount,
+    required this.trashedCount,
     required this.media,
     required this.onMediaChanged,
     required this.tags,
@@ -1992,6 +2003,7 @@ class _NotesFilter extends StatefulWidget {
   final bool hiddenListed;
   final String? hiddenShortcut;
   final int archivedCount;
+  final int trashedCount;
   final Set<NoteMedia>? media;
   final ValueChanged<Set<NoteMedia>>? onMediaChanged;
   final TagFilter? tags;
@@ -2214,6 +2226,7 @@ class _NotesFilterState extends State<_NotesFilter> {
                   onShowChanged: widget.onShowChanged,
                   hiddenListed: widget.hiddenListed,
                   archivedCount: widget.archivedCount,
+                  trashedCount: widget.trashedCount,
                   everything: widget.everything,
                   media: widget.media,
                   onMediaChanged: widget.onMediaChanged,
@@ -2377,6 +2390,7 @@ class _NotesFilterState extends State<_NotesFilter> {
             hiddenListed: widget.hiddenListed,
             hiddenShortcut: widget.hiddenShortcut,
             archivedCount: widget.archivedCount,
+            trashedCount: widget.trashedCount,
             everything: widget.everything,
             media: widget.media,
             onTick: _tick,
@@ -2581,6 +2595,7 @@ class _FilterMenu extends StatelessWidget {
     required this.hiddenListed,
     required this.hiddenShortcut,
     required this.archivedCount,
+    required this.trashedCount,
     required this.everything,
     required this.media,
     required this.onTick,
@@ -2603,6 +2618,7 @@ class _FilterMenu extends StatelessWidget {
   final bool hiddenListed;
   final String? hiddenShortcut;
   final int archivedCount;
+  final int trashedCount;
   final String everything;
   final Set<NoteMedia>? media;
 
@@ -2714,6 +2730,11 @@ class _FilterMenu extends StatelessWidget {
             choice(
               NotesShow.archive,
               trailing: Text('$archivedCount', style: quiet),
+            ),
+            const SizedBox(height: 1),
+            choice(
+              NotesShow.trash,
+              trailing: Text('$trashedCount', style: quiet),
             ),
           ],
           if (when != null) ...[
@@ -3239,6 +3260,7 @@ class _TagsMenuState extends State<_TagsMenu> {
                   Expanded(
                     child: TextField(
                       key: const ValueKey('tag-filter-find'),
+                      contextMenuBuilder: kapyTextFieldMenu,
                       controller: _query,
                       onChanged: (_) => setState(() {}),
                       style: uiStyle(
@@ -3441,6 +3463,7 @@ class _FilterPopover extends StatefulWidget {
     required this.onShowChanged,
     required this.hiddenListed,
     required this.archivedCount,
+    required this.trashedCount,
     required this.everything,
     required this.media,
     required this.onMediaChanged,
@@ -3460,6 +3483,7 @@ class _FilterPopover extends StatefulWidget {
   final ValueChanged<NotesShow> onShowChanged;
   final bool hiddenListed;
   final int archivedCount;
+  final int trashedCount;
   final String everything;
   final Set<NoteMedia>? media;
   final ValueChanged<Set<NoteMedia>>? onMediaChanged;
@@ -3669,6 +3693,11 @@ class _FilterPopoverState extends State<_FilterPopover> {
             NotesShow.archive,
             archiveIcon,
             trailing: _quiet('${widget.archivedCount}'),
+          ),
+          _showRow(
+            NotesShow.trash,
+            trashIcon,
+            trailing: _quiet('${widget.trashedCount}'),
           ),
         ],
         if (media != null) ...[

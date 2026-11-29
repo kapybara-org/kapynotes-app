@@ -18,6 +18,7 @@ import '../sync/sync_api.dart' show SyncRefusedException;
 import 'account/encryption_pane.dart' show changeDate;
 import 'billing/pro_sheet.dart';
 import 'control_surface.dart';
+import 'editor/editor_context_menu.dart';
 import 'join/join_requests_panel.dart';
 import 'join/joining_ui.dart';
 import 'join/space_link_panel.dart';
@@ -2216,6 +2217,7 @@ class _EmailField extends StatelessWidget {
         );
     return TextField(
       key: const ValueKey('share-email'),
+      contextMenuBuilder: kapyTextFieldMenu,
       controller: controller,
       focusNode: focus,
       enabled: enabled,
@@ -2403,31 +2405,33 @@ class _Chips extends StatelessWidget {
               borderRadius: BorderRadius.circular(AppRadii.pill),
               border: Border.all(color: palette.controlBorder),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  email,
-                  style: TextStyle(
-                    fontSize: AppTypeScale.caption,
-                    color: palette.textPrimary,
-                  ),
-                ),
-                const SizedBox(width: 2),
-                InkWell(
-                  key: ValueKey('share-chip-remove-$email'),
-                  onTap: onRemove == null ? null : () => onRemove!(email),
-                  borderRadius: BorderRadius.circular(AppRadii.pill),
-                  child: Padding(
-                    padding: const EdgeInsets.all(2),
-                    child: KapyIcon(
-                      KapyIcons.closeRounded,
-                      size: AppControlMetrics.iconInline,
-                      color: palette.textTertiary,
+            child: InkLayer(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    email,
+                    style: TextStyle(
+                      fontSize: AppTypeScale.caption,
+                      color: palette.textPrimary,
                     ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 2),
+                  InkWell(
+                    key: ValueKey('share-chip-remove-$email'),
+                    onTap: onRemove == null ? null : () => onRemove!(email),
+                    borderRadius: BorderRadius.circular(AppRadii.pill),
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: KapyIcon(
+                        KapyIcons.closeRounded,
+                        size: AppControlMetrics.iconInline,
+                        color: palette.textTertiary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
       ],
