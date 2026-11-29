@@ -806,4 +806,43 @@ void main() {
       );
     });
   }
+
+  // At Large text the card's heading and changelog line are taller than at
+  // the standard size, so its budget must measure them, not assume 18 and 16.
+  for (final height in [508.0, 640.0]) {
+    testWidgets('at Large text the card fits the rail of a window '
+        '${height.toInt()} px high', (tester) async {
+      tester.view.physicalSize = Size(1100, height);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final store = _MemoryStore();
+      final notes = NotesStore(store);
+      await notes.load();
+      final updates = _checker(store);
+      await updates.history.load();
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: AppTextSize.large.applyTo(TextScaler.noScaling),
+            ),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: SettingsDialog(
+              layoutPrefs: LayoutPrefs(store)..load(),
+              shortcuts: ShortcutPrefs(store)..load(),
+              rates: RatesRepository(store),
+              notes: notes,
+              updates: updates,
+              section: SettingsSection.about,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

@@ -5876,13 +5876,13 @@ class _ReleaseRow extends StatelessWidget {
   final bool open;
   final VoidCallback onToggle;
 
-  /// The day, as the rest of the app writes one. Borrowed from the note list
-  /// rather than counting out a ninth table of month names; a date the
-  /// changelog wrote in some other shape is simply left out.
   /// A change's bullet and the space after it, which is also how far the
   /// lead sentence is set in, so the two start on one edge.
   static const double _bulletWidth = 12;
 
+  /// The day, as the rest of the app writes one. Borrowed from the note list
+  /// rather than counting out a ninth table of month names; a date the
+  /// changelog wrote in some other shape is simply left out.
   static String? _day(String date) {
     final parsed = DateTime.tryParse(date);
     return parsed == null ? null : SidebarTimestamp.formatDay(parsed.toLocal());

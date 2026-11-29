@@ -287,17 +287,24 @@ class _SettingsUpdateCardState extends State<SettingsUpdateCard> {
     );
     final closeExtent = AppControlMetrics.iconButtonExtent;
     final headingWidth = inner + _textEnd - closeExtent;
-    final oneLine =
-        _textSize(context, "What's new", title, headingWidth).width +
-            6 +
-            _textSize(context, version, number, headingWidth).width <=
-        headingWidth;
-    final heading = math.max(closeExtent, oneLine ? 18.0 : 36.0);
+    final whatsNew = _textSize(context, "What's new", title, headingWidth);
+    final versionSize = _textSize(context, version, number, headingWidth);
+    final oneLine = whatsNew.width + 6 + versionSize.width <= headingWidth;
+    final heading = math.max(
+      closeExtent,
+      oneLine
+          ? math.max(whatsNew.height, versionSize.height)
+          : whatsNew.height + versionSize.height,
+    );
 
     // Each line whole or not at all: as many of the release's highlights as
     // the rail has room for, never one cut off partway.
     final notes = <String>[];
-    var height = _padding.vertical + heading + 8 + _lineHeight;
+    var height =
+        _padding.vertical +
+        heading +
+        8 +
+        _textSize(context, 'Full changelog', body, double.infinity).height;
     if (height > room) return const SizedBox.shrink();
     for (final line in [
       for (final release in updates.history.releases)
