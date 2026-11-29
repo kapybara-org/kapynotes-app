@@ -779,7 +779,7 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
-  testWidgets('on a phone, a view-only note shared with you has Home and '
+  testWidgets('on a phone, a view-only note shared with you has Back and '
       'More, no week, and More offers only what a viewer can do', (
     tester,
   ) async {
@@ -797,7 +797,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('page-home')), findsOneWidget);
+    expect(find.byKey(const ValueKey('note-back')), findsOneWidget);
     expect(find.byKey(const ValueKey('page-day')), findsNothing);
     expect(find.byKey(const ValueKey('page-tasks-line')), findsNothing);
     expect(find.byKey(const ValueKey('view-only-status')), findsWidgets);
@@ -819,12 +819,12 @@ void main() {
     await tester.tapAt(const Offset(8, 8));
     await tester.pumpAndSettle();
 
-    // Home goes to Home, not back to the Shared list it was opened from.
-    await tester.tap(find.byKey(const ValueKey('page-home')));
+    // Back goes back to the Shared list it was opened from (KAP-488).
+    await tester.tap(find.byKey(const ValueKey('note-back')));
     await tester.pumpAndSettle();
     expect(find.byType(PhoneNoteHeader), findsNothing);
-    expect(find.byKey(const ValueKey('shared-page')), findsNothing);
-    expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
+    expect(find.byKey(const ValueKey('shared-page')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-title-notes')), findsNothing);
     await tester.pump(const Duration(seconds: 2));
   });
 

@@ -20,6 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/audio/audio_decode.dart';
+import 'package:kapy_notes/audio/live_text.dart';
 import 'package:kapy_notes/audio/recording_controls.dart';
 import 'package:kapy_notes/audio/voice_player.dart';
 import 'package:kapy_notes/audio/voice_recording_controller.dart';
@@ -66,6 +67,7 @@ class _NoControls implements RecordingControls {
     bool live = false,
     String? phrase,
     String? heard,
+    LivePair? pair,
   }) async {}
 
   @override

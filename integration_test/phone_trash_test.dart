@@ -126,8 +126,8 @@ void main() {
 
     Finder row(String title) => find.widgetWithText(NoteRow, title);
 
-    // A phone opens on a note's page; Home is under it.
-    final home = find.byKey(const ValueKey('page-home'));
+    // A phone opens on a note's page; Back leads to its list.
+    final home = find.byKey(const ValueKey('note-back'));
     if (home.evaluate().isNotEmpty) await tap(home);
     expect(row('Call with Arjun'), findsOneWidget);
     expect(row('Grocery list'), findsNothing);

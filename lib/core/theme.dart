@@ -140,6 +140,10 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   final Color pageBorder;
   final Color textDivider;
 
+  /// The timeline's dotted rail and the dotted line along each of its
+  /// headings, at [AppTimeline.rail] and [AppTimeline.rowLine].
+  final Color timelineLine;
+
   /// A switch's thumb while it is on, standing on the sage track.
   final Color switchThumb;
 
@@ -194,6 +198,38 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// The shadow a black at [alpha] casts in dark, scaled by [shadow]'s own
   /// strength so the dark values stay exact and light ones soften with it.
   Color shadowAt(int alpha) => shadow.withAlpha((shadow.a * alpha).round());
+
+  /// What every menu and popover stands on. In dark it is the raised fill: a
+  /// menu on the page's own colour reads as a hole cut in the card under it.
+  /// In light it is the page's white, which a menu's shadow already lifts.
+  Color get menuBackground =>
+      brightness == Brightness.dark ? controlBackground : surfaceBackground;
+
+  /// The soft shadow under a menu or popover, which is all that sets one off
+  /// from a card of the same fill behind it.
+  List<BoxShadow> get menuShadow => [
+    BoxShadow(
+      color: shadowAt(0x80),
+      offset: const Offset(0, 12),
+      blurRadius: 28,
+      spreadRadius: -14,
+    ),
+  ];
+
+  /// The line round a menu or popover, the same one pixel in both themes.
+  BorderSide get menuEdge => BorderSide(color: separator);
+
+  /// The find's match it is on, over the page. The others are [clay] at a
+  /// fifth; this is the accent at over half, so the one you are on stands out
+  /// from them in every theme and the writing on it still reads.
+  Color get foundCurrent => accent.withValues(alpha: 0.55);
+
+  /// What lifts a row, chip or cell off [menuBackground]: its hover, its
+  /// chosen choice. In dark the raised fill is the menu itself, so this is a
+  /// step above it; in light the raised fill already stands out on white.
+  Color get menuHighlight => brightness == Brightness.dark
+      ? Color.alphaBlend(textPrimary.withValues(alpha: 0.07), controlBackground)
+      : controlBackground;
 
   /// How much of the desktop the window's chrome lets through: a multiplier on
   /// the alpha of every [GlassSurface]. 1 is fully opaque.
@@ -313,6 +349,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
       pageBorder: hairline,
       paperRuling: hairline,
       textDivider: _mix(editorBackground, ink, 0.45),
+      timelineLine: hairline,
       checkboxBorder: outline,
       quoteBar: outline,
       accent: strongAccent,
@@ -389,6 +426,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     required this.accentText,
     required this.pageBorder,
     required this.textDivider,
+    required this.timelineLine,
     required this.switchThumb,
     required this.wellBackground,
     required this.segmentSelected,
@@ -473,6 +511,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     Color? accentText,
     Color? pageBorder,
     Color? textDivider,
+    Color? timelineLine,
     Color? switchThumb,
     Color? wellBackground,
     Color? segmentSelected,
@@ -554,6 +593,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     accentText: accentText ?? this.accentText,
     pageBorder: pageBorder ?? this.pageBorder,
     textDivider: textDivider ?? this.textDivider,
+    timelineLine: timelineLine ?? this.timelineLine,
     switchThumb: switchThumb ?? this.switchThumb,
     wellBackground: wellBackground ?? this.wellBackground,
     segmentSelected: segmentSelected ?? this.segmentSelected,
@@ -644,6 +684,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
       accentText: mix(accentText, other.accentText),
       pageBorder: mix(pageBorder, other.pageBorder),
       textDivider: mix(textDivider, other.textDivider),
+      timelineLine: mix(timelineLine, other.timelineLine),
       switchThumb: mix(switchThumb, other.switchThumb),
       wellBackground: mix(wellBackground, other.wellBackground),
       segmentSelected: mix(segmentSelected, other.segmentSelected),
@@ -907,6 +948,22 @@ class AppHairline {
   /// 2x and blurs to grey at 1x, 125% and 150%.
   static double of(BuildContext context) =>
       1 / MediaQuery.devicePixelRatioOf(context);
+}
+
+/// The notes list's timeline: a dotted rail down the list, with a node
+/// where each day, week, month and year sits, and a dotted line from each
+/// heading to its recap icon. Both in [CalcPalette.timelineLine].
+class AppTimeline {
+  const AppTimeline._();
+
+  /// The rail's width, and the size and gap of its dots.
+  static const double rail = 1.5;
+
+  /// A heading's line.
+  static const double rowLine = 1;
+
+  /// The column the rail and its nodes take at the start of each row.
+  static double column({required bool phone}) => phone ? 24 : 20;
 }
 
 /// Control geometry shared by every app surface, resolved per input device.
@@ -1398,6 +1455,25 @@ TextStyle? ladder(TextStyle? style, double weight) {
   );
 }
 
+/// Whether the keyboard focus ring is showing round the text field that has
+/// focus. The ring is then the one mark of focus, and the field's own focused
+/// border steps aside; a field focused by a click or a tap has no ring, so it
+/// keeps its border. The ring sets this and rebuilds the field it moves to
+/// and from, so a border that reads it while it is resolved follows the ring.
+abstract final class FieldFocusRing {
+  static bool showing = false;
+
+  /// [rest] until the field has focus, and [focused] while it has focus and no
+  /// ring is round it.
+  static InputBorder border({
+    required InputBorder rest,
+    required InputBorder focused,
+  }) => WidgetStateInputBorder.resolveWith(
+    (states) =>
+        states.contains(WidgetState.focused) && !showing ? focused : rest,
+  );
+}
+
 class KapyTheme {
   const KapyTheme._();
 
@@ -1591,6 +1667,7 @@ class KapyTheme {
     tertiary: Color(0xFF8F8F8F),
     quiet: Color(0xFF8F8F8F),
     mark: Color(0xFF4A4A4A),
+    timeline: Color(0xFF2A2A2A),
     accent: Color(0xFFE8772E),
     onAccent: Color(0xFFFFFFFF),
     accentFill: Color(0xFFC05815),
@@ -1626,6 +1703,7 @@ class KapyTheme {
     tertiary: Color(0xFF6B6B6B),
     quiet: Color(0xFF6B6B6B),
     mark: Color(0xFFB5B5B5),
+    timeline: Color(0xFFDEDEDE),
     accent: Color(0xFFD9692A),
     onAccent: Color(0xFFFFFFFF),
     accentFill: Color(0xFFBD5A22),
@@ -1888,11 +1966,13 @@ class KapyTheme {
         );
     final fieldBorders = WidgetStateInputBorder.resolveWith((states) {
       final focused = states.contains(WidgetState.focused);
-      final width = focused ? 1.25 : 1.0;
       if (states.contains(WidgetState.error)) {
-        return fieldBorder(scheme.error, width: width);
+        return fieldBorder(scheme.error, width: focused ? 1.25 : 1.0);
       }
-      return fieldBorder(focused ? accent : Colors.transparent, width: width);
+      if (!focused || FieldFocusRing.showing) {
+        return fieldBorder(Colors.transparent);
+      }
+      return fieldBorder(accent, width: 1.25);
     });
 
     return base.copyWith(
@@ -1954,8 +2034,13 @@ class KapyTheme {
           side: BorderSide(color: palette.controlBorder),
         ),
       ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: palette.surfaceBackground,
+        modalBackgroundColor: palette.surfaceBackground,
+        surfaceTintColor: Colors.transparent,
+      ),
       popupMenuTheme: PopupMenuThemeData(
-        color: palette.surfaceBackground,
+        color: palette.menuBackground,
         surfaceTintColor: Colors.transparent,
         shadowColor: Colors.transparent,
         elevation: 0,
@@ -1967,7 +2052,7 @@ class KapyTheme {
         ),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.surface),
-          side: BorderSide(color: palette.controlBorder),
+          side: palette.menuEdge,
         ),
       ),
       iconButtonTheme: IconButtonThemeData(
@@ -2287,6 +2372,7 @@ class _Tones {
     required this.tertiary,
     required this.quiet,
     required this.mark,
+    required this.timeline,
     required this.accent,
     required this.onAccent,
     required this.accentFill,
@@ -2331,6 +2417,10 @@ class _Tones {
   /// Dots and chevrons between words, never words themselves.
   final Color mark;
 
+  /// The timeline's dotted rail and heading lines (tokens.md, replacing
+  /// #E5E5E5 there).
+  final Color timeline;
+
   final Color accent;
   final Color onAccent;
   final Color accentFill;
@@ -2357,6 +2447,7 @@ class _Tones {
         tertiary: tertiary,
         quiet: quiet,
         mark: mark,
+        timeline: move(timeline),
         accent: accent,
         onAccent: onAccent,
         accentFill: accentFill,
@@ -2448,6 +2539,7 @@ CalcPalette _fromTones(_Tones t) {
     accentText: accentText,
     pageBorder: t.hairline,
     textDivider: t.mark,
+    timelineLine: t.timeline,
     switchThumb: const Color(0xFFFFFFFF),
     wellBackground: t.raised,
     segmentSelected: t.raised,

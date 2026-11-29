@@ -111,7 +111,7 @@ class DesktopCameraWindow extends StatefulWidget {
 enum _Problem { accessOff, busy, noCamera }
 
 const _recordRed = Color(0xFFF2675C);
-const _picture = Color(0xFF0E0D0B);
+const _picture = Color(0xFF0E0E0E);
 const _tick = Duration(milliseconds: 100);
 
 /// Ticks between two looks at how big the recording has grown.
@@ -601,7 +601,7 @@ class _DesktopCameraWindowState extends State<DesktopCameraWindow>
               spacing: 10,
               children: [
                 if (action case final label?)
-                  TonalButton(label: label, onPressed: onAction),
+                  FilledButton(onPressed: onAction, child: Text(label)),
                 TonalButton(
                   label: 'Choose files',
                   neutral: action != null,

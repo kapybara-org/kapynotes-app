@@ -104,7 +104,9 @@ void main() {
         .widget<TextField>(find.byKey(const ValueKey('settings-search')))
         .decoration!;
     expect(
-      decoration.focusedBorder!.borderSide.color,
+      WidgetStateProperty.resolveAs<InputBorder>(decoration.border!, const {
+        WidgetState.focused,
+      }).borderSide.color,
       KapyTheme.darkPalette.controlBorder,
     );
   });

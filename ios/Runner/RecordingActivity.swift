@@ -39,7 +39,8 @@ final class RecordingActivity {
           paused: arguments["paused"] as? Bool ?? false,
           interrupted: arguments["interrupted"] as? Bool ?? false,
           phrase: arguments["phrase"] as? String,
-          heard: arguments["heard"] as? String
+          heard: arguments["heard"] as? String,
+          pair: RecordingLanguages(arguments["pair"] as? [String: String])
         ) { refusal in
           result(refusal.map { FlutterError(code: "unavailable", message: $0, details: nil) })
         }
@@ -65,7 +66,7 @@ final class RecordingActivity {
   /// itself for a new phrase.
   private func show(
     elapsed: TimeInterval, paused: Bool, interrupted: Bool, phrase: String?, heard: String?,
-    answer: @escaping (String?) -> Void
+    pair: RecordingLanguages?, answer: @escaping (String?) -> Void
   ) {
     guard #available(iOS 16.1, *) else { return answer(nil) }
     let state = RecordingAttributes.ContentState(
@@ -74,7 +75,8 @@ final class RecordingActivity {
       paused: paused,
       interrupted: interrupted,
       phrase: phrase,
-      heard: heard)
+      heard: heard,
+      pair: pair)
     enqueue {
       if let activity = Activity<RecordingAttributes>.activities.first {
         await RecordingActivity.update(activity, to: state)

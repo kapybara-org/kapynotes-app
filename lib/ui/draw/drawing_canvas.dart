@@ -1045,7 +1045,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
       extent: extent,
       radius: 9,
       foregroundColor: selected ? palette.tonalForeground : null,
-      selectedBackground: palette.tonalBackground,
+      selectedBackground: palette.menuHighlight,
       // Each button is already a 44pt target on touch; the padding around
       // it is what pushed the last tool off a phone.
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -1078,7 +1078,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 decoration: _styleOpen
                     ? BoxDecoration(
-                        color: palette.selectedBackground,
+                        color: palette.menuHighlight,
                         borderRadius: BorderRadius.circular(AppRadii.control),
                       )
                     : null,
@@ -1220,17 +1220,10 @@ class _DockSurface extends StatelessWidget {
       width: width,
       padding: const EdgeInsets.all(5),
       decoration: BoxDecoration(
-        color: palette.controlBackground,
-        border: Border.all(color: palette.controlBorder, width: 1.5),
+        color: palette.menuBackground,
+        border: Border.fromBorderSide(palette.menuEdge),
         borderRadius: BorderRadius.circular(AppRadii.surface),
-        boxShadow: [
-          BoxShadow(
-            color: palette.shadowAt(0x80),
-            offset: const Offset(0, 12),
-            blurRadius: 28,
-            spreadRadius: -14,
-          ),
-        ],
+        boxShadow: palette.menuShadow,
       ),
       child: child,
     );
@@ -1342,7 +1335,7 @@ class _StylePanel extends StatelessWidget {
                           height: 30,
                           decoration: option == width
                               ? BoxDecoration(
-                                  color: palette.tonalBackground,
+                                  color: palette.menuHighlight,
                                   borderRadius: BorderRadius.circular(
                                     AppRadii.control,
                                   ),

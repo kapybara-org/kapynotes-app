@@ -364,8 +364,8 @@ void main() {
     testWidgets('Home lists Recently deleted with its count, and a row swipes '
         'to Put back, or to Delete now, which asks', (tester) async {
       await _pump(tester, platform: TargetPlatform.iOS);
-      // The phone opens on the latest note; Home is its list.
-      await tester.tap(find.text('Home'));
+      // The phone opens on the latest note; Back leads to its list.
+      await tester.tap(find.byKey(const ValueKey('note-back')));
       await tester.pumpAndSettle();
       final first = _note('First');
       final second = _note('Second');

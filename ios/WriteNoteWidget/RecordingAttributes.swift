@@ -27,8 +27,31 @@ struct RecordingAttributes: ActivityAttributes {
     /// card.
     var phrase: String?
     var heard: String?
+    /// While live translation is on, its two languages, for the expanded
+    /// island's footer. Nil draws "Kapy Notes" there, as before.
+    var pair: RecordingLanguages?
 
     var recording: Bool { !paused && !interrupted }
+  }
+}
+
+/// Live translation's languages, ISO 639-1 codes and their names, as Dart
+/// sends them. Outside RecordingAttributes, which needs iOS 16.1, because the
+/// app reads it from the channel on any iOS it runs on.
+struct RecordingLanguages: Codable, Hashable {
+  var from: String
+  var to: String
+  var fromName: String
+  var toName: String
+
+  init?(_ map: [String: String]?) {
+    guard let map, let from = map["from"], let to = map["to"],
+      let fromName = map["fromName"], let toName = map["toName"]
+    else { return nil }
+    self.from = from
+    self.to = to
+    self.fromName = fromName
+    self.toName = toName
   }
 }
 

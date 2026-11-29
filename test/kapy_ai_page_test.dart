@@ -198,6 +198,12 @@ void main() {
       ]),
     );
     expect(find.byKey(const ValueKey('phone-day-heading')), findsNWidgets(5));
+    final firstTitle = find.text('What is left on Call with Arjun');
+    expect(
+      tester.getTopLeft(find.text('Today')).dx,
+      tester.getTopLeft(firstTitle).dx,
+      reason: 'a heading starts where the chat titles under it do',
+    );
     // A chat with no answer yet has no second line.
     final row = find.byKey(const ValueKey('kapy-ai-page-chat-b'));
     expect(

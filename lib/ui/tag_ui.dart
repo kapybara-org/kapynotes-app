@@ -144,17 +144,10 @@ class TagPopover extends StatelessWidget {
         width: width,
         padding: const EdgeInsets.all(6),
         decoration: BoxDecoration(
-          color: palette.controlBackground,
-          border: Border.all(color: palette.separator),
+          color: palette.menuBackground,
+          border: Border.fromBorderSide(palette.menuEdge),
           borderRadius: BorderRadius.circular(AppRadii.surface),
-          boxShadow: [
-            BoxShadow(
-              color: palette.shadowAt(0x80),
-              offset: const Offset(0, 12),
-              blurRadius: 28,
-              spreadRadius: -14,
-            ),
-          ],
+          boxShadow: palette.menuShadow,
         ),
         child: child,
       ),
@@ -350,7 +343,7 @@ class _TagPickerState extends State<TagPicker> {
             height: 30,
             padding: const EdgeInsets.symmetric(horizontal: 8),
             decoration: BoxDecoration(
-              color: index == _picker.at ? palette.hover : null,
+              color: index == _picker.at ? palette.menuHighlight : null,
               borderRadius: BorderRadius.circular(AppRadii.control),
             ),
             child: Row(

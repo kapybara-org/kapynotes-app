@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/context_menu.dart';
@@ -20,6 +21,53 @@ void main() {
         .getConstraintsForChild(BoxConstraints.tight(window))
         .constrain(size);
     return layout.getPositionForChild(window, laid) & laid;
+  }
+
+  for (final side in Brightness.values) {
+    testWidgets('a menu stands on the shared surface and lights a hovered '
+        'row a step above it, ${side.name}', (tester) async {
+      late BuildContext inside;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: side == Brightness.dark ? KapyTheme.dark() : KapyTheme.light(),
+          home: KapyContextMenuSurface(
+            child: Builder(
+              builder: (context) {
+                inside = context;
+                return const SizedBox();
+              },
+            ),
+          ),
+        ),
+      );
+      final palette = inside.palette;
+      final surface = tester.widget<Material>(
+        find
+            .descendant(
+              of: find.byType(KapyContextMenuSurface),
+              matching: find.byType(Material),
+            )
+            .first,
+      );
+      expect(surface.color, palette.menuBackground);
+      expect(
+        find.descendant(
+          of: find.byType(KapyContextMenuSurface),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is DecoratedBox &&
+                widget.decoration is BoxDecoration &&
+                listEquals(
+                  (widget.decoration as BoxDecoration).boxShadow,
+                  palette.menuShadow,
+                ),
+          ),
+        ),
+        findsOneWidget,
+        reason: 'a menu over a card of its own fill has its shadow',
+      );
+      expect(Theme.of(inside).hoverColor, palette.menuHighlight);
+    });
   }
 
   test('a menu that fits opens down and right from the pointer', () {
