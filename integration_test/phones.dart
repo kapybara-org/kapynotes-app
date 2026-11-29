@@ -37,6 +37,7 @@ import 'phone_remove_noise_test.dart' as phone_remove_noise;
 import 'phone_sharing_test.dart' as phone_sharing;
 import 'phone_tasks_test.dart' as phone_tasks;
 import 'phone_time_line_test.dart' as phone_time_line;
+import 'phone_trash_test.dart' as phone_trash;
 import 'phone_v2_test.dart' as phone_v2;
 import 'phone_video_test.dart' as phone_video;
 import 'phone_voice_chip_test.dart' as phone_voice_chip;
@@ -62,6 +63,7 @@ const _tests = <String, void Function()>{
   'phone_sharing': phone_sharing.main,
   'phone_tasks': phone_tasks.main,
   'phone_time_line': phone_time_line.main,
+  'phone_trash': phone_trash.main,
   'phone_v2': phone_v2.main,
   'phone_video': phone_video.main,
   'phone_voice_chip': phone_voice_chip.main,
