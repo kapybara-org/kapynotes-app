@@ -117,15 +117,23 @@ class TableGeometry {
       for (var c = 0; c < count; c++)
         c < dashes.length ? markdownTableColumnWidth(dashes[c]) : null,
     ];
+    final wanted = [
+      for (var c = 0; c < count; c++)
+        (set[c] == null ? natural[c] : set[c]! * charWidth) + padding * 2,
+    ];
+    minimums = [
+      for (var c = 0; c < count; c++)
+        math.min(
+          natural[c] + padding * 2,
+          math.max(minColumnWidth, longestWord[c] + padding * 2),
+        ),
+    ];
     columns = fitting && set.any((width) => width != null)
-        ? _preferred([
-            for (var c = 0; c < count; c++)
-              (set[c] == null ? natural[c] : set[c]! * charWidth) + padding * 2,
-          ], fitToWidth!)
+        ? _preferred(wanted, minimums, fitToWidth!)
         : fitting
         ? _fitted(
             [for (final width in natural) width + padding * 2],
-            [for (final width in longestWord) width + padding * 2],
+            minimums,
             fitToWidth!,
             minColumnWidth,
           )
@@ -162,6 +170,7 @@ class TableGeometry {
       fill = measured.fill,
       minRowHeight = measured.minRowHeight {
     columns = measured.columns;
+    minimums = measured.minimums;
     charWidth = measured.charWidth;
     for (var i = 0; i < table.rows.length; i++) {
       final row = measured.table.rows[i];
@@ -209,16 +218,51 @@ class TableGeometry {
     return width;
   }
 
-  /// Widths someone set, kept while they fit in [available], and all scaled
-  /// down together when they do not: a set width is a preference, and a table
-  /// never runs out of the column it is written in.
-  static List<double> _preferred(List<double> wanted, double available) {
-    final total = wanted.fold<double>(0, (sum, width) => sum + width);
-    if (total <= available) return wanted;
-    return [
-      for (final width in wanted)
-        math.max(minColumnWidth, width * available / total),
+  /// Widths someone set, kept while they fit in [available]. When they do not,
+  /// each column gives up its room above its [minimum] in proportion to how
+  /// much it has, so a column someone widened takes the loss and the others keep
+  /// their words whole. Only when the minimums alone do not fit are they shrunk
+  /// together: a set width is a preference, and a table never runs out of the
+  /// column it is written in.
+  static List<double> _preferred(
+    List<double> wanted,
+    List<double> minimum,
+    double available,
+  ) {
+    final floored = [
+      for (var c = 0; c < wanted.length; c++) math.max(wanted[c], minimum[c]),
     ];
+    final total = floored.fold<double>(0, (sum, width) => sum + width);
+    if (total <= available) return floored;
+    final needed = minimum.fold<double>(0, (sum, width) => sum + width);
+    if (needed >= available) {
+      return [
+        for (final width in minimum)
+          math.max(minColumnWidth, width * available / needed),
+      ];
+    }
+    final share = (available - needed) / (total - needed);
+    return [
+      for (var c = 0; c < floored.length; c++)
+        minimum[c] + (floored[c] - minimum[c]) * share,
+    ];
+  }
+
+  /// The narrowest each column may be and keep its longest word whole, the
+  /// padding included: where a dragged border stops, and the floor a fitted
+  /// table shrinks a column to while every column's can still fit.
+  late final List<double> minimums;
+
+  /// The widest column [column] may be dragged to inside [fitToWidth], with
+  /// every other column at its minimum, or null when no width is given.
+  double? maximumWidth(int column) {
+    final available = fitToWidth;
+    if (available == null) return null;
+    var others = 0.0;
+    for (var c = 0; c < minimums.length; c++) {
+      if (c != column) others += minimums[c];
+    }
+    return math.max(minimums[column], available - others);
   }
 
   /// The width the table is fitted into, or null to let it be its natural size.
@@ -565,7 +609,7 @@ class TableGeometry {
   /// column.
   static List<double> _fitted(
     List<double> natural,
-    List<double> longestWord,
+    List<double> minimum,
     double available,
     double floor,
   ) {
@@ -573,10 +617,6 @@ class TableGeometry {
     double sum(Iterable<double> widths) =>
         widths.fold<double>(0, (sum, width) => sum + width);
     if (sum(natural) <= available) return natural;
-    final minimum = [
-      for (var i = 0; i < natural.length; i++)
-        math.min(natural[i], math.max(floor, longestWord[i])),
-    ];
     final needed = sum(minimum);
     if (needed > available) {
       if (available <= floor * natural.length) {

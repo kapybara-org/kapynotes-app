@@ -40,6 +40,7 @@ import 'package:material_ui/material_ui.dart';
 import 'billing/billing_fakes.dart';
 import 'fake_kapy_ai.dart';
 import 'sync/fake_server.dart';
+import 'support/confirm_buttons.dart';
 import 'test_fonts.dart';
 
 /// Where Kapy AI sits in the app: the button, the shortcut, the panel beside
@@ -277,10 +278,10 @@ void main() {
     testWidgets('Ask Kapy, left of New note in the list, opens the panel', (
       tester,
     ) async {
-      notes.create(body: 'Trip budget');
       await _pump(tester, sidebar: true);
 
       expect(_ask, findsOneWidget);
+      expect(_button, findsNothing, reason: 'one Ask Kapy at a time');
       final newNote = find.byKey(const ValueKey('sidebar-new-note'));
       expect(tester.getRect(_ask).right, tester.getRect(newNote).left);
       expect(
@@ -295,13 +296,34 @@ void main() {
       await tester.tap(_ask);
       await tester.pumpAndSettle();
       expect(_panel, findsOneWidget);
-      expect(find.text('This note · Trip budget'), findsOneWidget);
 
       // Asking again keeps the panel open, where the page's button would
       // close it.
       await tester.tap(_ask);
       await tester.pumpAndSettle();
       expect(_panel, findsOneWidget);
+    });
+
+    testWidgets('the page asks once a note is open, and the list stops', (
+      tester,
+    ) async {
+      notes.create(body: 'Trip budget');
+      await _pump(tester, sidebar: true);
+
+      expect(_button, findsOneWidget);
+      expect(_ask, findsNothing, reason: 'one Ask Kapy at a time');
+      await tester.tap(_button);
+      await tester.pumpAndSettle();
+      expect(find.text('This note · Trip budget'), findsOneWidget);
+    });
+
+    testWidgets('with the list hidden the page asks, note or no note', (
+      tester,
+    ) async {
+      await _pump(tester);
+
+      expect(_ask, findsNothing);
+      expect(_button, findsOneWidget);
     });
 
     testWidgets('Ask Kapy stays in the Notes views, out of Drawings', (
@@ -1811,6 +1833,10 @@ void main() {
         findsOneWidget,
       );
 
+      expectDestructive(
+        tester,
+        find.byKey(const ValueKey('kapy-ai-clear-confirm')),
+      );
       await tester.tap(find.text('Clear').last);
       await tester.pumpAndSettle();
       expect(ai.calls, contains('clearHistory'));

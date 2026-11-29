@@ -3030,9 +3030,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           FilledButton(
             key: const ValueKey('confirm-delete'),
             onPressed: () => Navigator.of(context).pop(true),
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-            ),
+            style: KapyTheme.destructiveButton(context),
             child: Text(action),
           ),
         ],
@@ -4611,12 +4609,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               tooltip: SidebarWindowBar.newTooltip(createNoun, newNoteShortcut),
               onPressed: _createInSpace,
             );
-            final assistant = _kapyAiButton(
-              extent: AppPlatform.hasPointer
-                  ? 32
-                  : AppControlMetrics.iconButtonExtent,
-              pageBar: true,
-            );
+            // One Ask Kapy at a time: the list's while no note is open, the
+            // page's once one is, and the page's whenever the list is out of
+            // sight.
+            final listAsksKapy =
+                _kapyAiOn &&
+                space != LibrarySpace.drawings &&
+                listShown &&
+                selected == null;
+            final assistant = listAsksKapy
+                ? null
+                : _kapyAiButton(
+                    extent: AppPlatform.hasPointer
+                        ? 32
+                        : AppControlMetrics.iconButtonExtent,
+                    pageBar: true,
+                  );
             Sidebar sidebar(double width) => Sidebar(
               width: width,
               textScaler: MediaQuery.textScalerOf(context),
@@ -4741,9 +4749,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 hideShortcut: widget.shortcuts.hintFor(
                   ShortcutAction.toggleSidebar,
                 ),
-                onAskKapy: _kapyAiOn && space != LibrarySpace.drawings
-                    ? _openKapyAi
-                    : null,
+                onAskKapy: listAsksKapy ? _openKapyAi : null,
                 askKapyShortcut: widget.shortcuts.hintFor(
                   ShortcutAction.toggleKapyAi,
                 ),

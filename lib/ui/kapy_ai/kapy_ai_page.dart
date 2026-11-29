@@ -9,6 +9,7 @@ import '../sidebar.dart';
 import '../sidebar_timestamp.dart';
 import '../tag_colours.dart';
 import '../tasks/task_marks.dart';
+import 'kapy_ai_conversation.dart' show KapySuggestion;
 import 'kapy_ai_parts.dart';
 
 /// Kapy AI on a phone, its own page from the bar (M04), drawn as Notes and
@@ -247,57 +248,23 @@ class _KapyAiPageState extends State<KapyAiPage> {
                 : null,
             action: searching
                 ? null
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 8,
-                    children: [
-                      for (final (i, question) in kapyAiExamples.indexed)
-                        _Example(
-                          key: ValueKey('kapy-ai-page-example-$i'),
-                          question: question,
-                          onTap: () => _ask(question),
-                        ),
-                    ],
+                : ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      spacing: 6,
+                      children: [
+                        for (final (i, question) in kapyAiExamples.indexed)
+                          KapySuggestion(
+                            question,
+                            key: ValueKey('kapy-ai-page-example-$i'),
+                            minHeight: 44,
+                            onTap: () => _ask(question),
+                          ),
+                      ],
+                    ),
                   ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A question to start from: a tap asks it in a new chat.
-class _Example extends StatelessWidget {
-  const _Example({super.key, required this.question, required this.onTap});
-
-  final String question;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final shape = BorderRadius.circular(AppRadii.control);
-    return Semantics(
-      button: true,
-      label: question,
-      excludeSemantics: true,
-      onTap: onTap,
-      child: Material(
-        color: palette.fillRest,
-        borderRadius: shape,
-        child: InkWell(
-          borderRadius: shape,
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              child: Text(
-                question,
-                textAlign: TextAlign.center,
-                style: uiStyle(15, 20, FontWeight.w400, palette.textSecondary),
-              ),
-            ),
           ),
         ),
       ),

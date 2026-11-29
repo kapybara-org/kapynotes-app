@@ -140,7 +140,8 @@ String kapyAccountName(KapyAccountKind kind) => switch (kind) {
 };
 
 /// The 28 px button of a notice, a confirmation and the key field: sage when
-/// it is the one thing to do, a red tint for Delete, an outline otherwise.
+/// it is the one thing to do, a red tint for Delete, an outline otherwise, and
+/// plain words when it is one way among several beside the main one.
 class KapyAiButton extends StatelessWidget {
   const KapyAiButton(
     this.label, {
@@ -148,12 +149,14 @@ class KapyAiButton extends StatelessWidget {
     required this.onPressed,
     this.filled = false,
     this.destructive = false,
+    this.quiet = false,
   });
 
   final String label;
   final VoidCallback? onPressed;
   final bool filled;
   final bool destructive;
+  final bool quiet;
 
   @override
   Widget build(BuildContext context) {
@@ -173,7 +176,7 @@ class KapyAiButton extends StatelessWidget {
         backgroundColor: background,
         foregroundColor: foreground,
         disabledForegroundColor: palette.textTertiary,
-        side: filled || destructive
+        side: filled || destructive || quiet
             ? null
             : BorderSide(color: palette.separator),
         shape: RoundedRectangleBorder(

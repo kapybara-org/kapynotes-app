@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_page.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -267,6 +268,28 @@ void main() {
           'Find my notes about Lisbon',
           'Summarise what I wrote yesterday',
         ]),
+      );
+    });
+
+    testWidgets('the questions are the full-width rows the panel and the sheet '
+        'use', (tester) async {
+      await _pump(tester, _ai(chats: const []));
+      final rows = find.byType(KapySuggestion);
+      expect(rows, findsNWidgets(3));
+      final widths = {
+        for (final row in rows.evaluate())
+          tester.getSize(find.byWidget(row.widget)).width,
+      };
+      expect(widths, hasLength(1), reason: 'every row is as wide as the next');
+      expect(
+        find.descendant(
+          of: rows.first,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is KapyIcon && widget.icon == KapyIcons.sparklesOutlined,
+          ),
+        ),
+        findsOneWidget,
       );
     });
 

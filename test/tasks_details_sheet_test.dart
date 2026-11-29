@@ -18,6 +18,7 @@ import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
 import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'support/confirm_buttons.dart';
 import 'test_fonts.dart';
 
 class _MemoryStore extends LocalStore {
@@ -749,12 +750,15 @@ void main() {
         ),
         findsOneWidget,
       );
-      await tester.tap(
-        find.descendant(
-          of: find.byType(AlertDialog),
-          matching: find.text('Remove'),
-        ),
+      final remove = find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.text('Remove'),
       );
+      expectDestructive(
+        tester,
+        find.ancestor(of: remove, matching: find.byType(FilledButton)),
+      );
+      await tester.tap(remove);
       await tester.pumpAndSettle();
       expect(find.text('Removed from your list'), findsOneWidget);
       expect(noteBody(), 'Errands\n☐ Hide the menu\n☐ Book flights');

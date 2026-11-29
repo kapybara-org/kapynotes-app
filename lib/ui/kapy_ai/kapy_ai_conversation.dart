@@ -78,7 +78,10 @@ class KapyAiEmpty extends StatelessWidget {
                     for (final suggestion in suggestions) ...[
                       if (suggestion != suggestions.first)
                         const SizedBox(height: 6),
-                      _Suggestion(suggestion, onTap: () => onAsk(suggestion)),
+                      KapySuggestion(
+                        suggestion,
+                        onTap: () => onAsk(suggestion),
+                      ),
                     ],
                   ],
                 ),
@@ -161,7 +164,7 @@ class KapyAiPeriodEmpty extends StatelessWidget {
           const SizedBox(height: 16),
           for (final suggestion in suggestions) ...[
             if (suggestion != suggestions.first) const SizedBox(height: 6),
-            _Suggestion(suggestion, onTap: () => onAsk(suggestion)),
+            KapySuggestion(suggestion, onTap: () => onAsk(suggestion)),
           ],
         ],
       ),
@@ -210,11 +213,20 @@ class _RenderClearOfMenu extends RenderProxyBox {
   }
 }
 
-class _Suggestion extends StatelessWidget {
-  const _Suggestion(this.text, {required this.onTap});
+/// A question to start from, as a full-width row with the sparkle: the one way
+/// every Kapy AI surface offers them. A tap asks it in a new chat. A phone's
+/// page asks for a [minHeight] that is a touch target.
+class KapySuggestion extends StatelessWidget {
+  const KapySuggestion(
+    this.text, {
+    super.key,
+    required this.onTap,
+    this.minHeight = 34,
+  });
 
   final String text;
   final VoidCallback onTap;
+  final double minHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -223,40 +235,46 @@ class _Suggestion extends StatelessWidget {
       borderRadius: BorderRadius.circular(AppRadii.control),
       side: BorderSide(color: palette.separator),
     );
-    return KeepsKeyboard(
-      child: Material(
-        type: MaterialType.transparency,
-        shape: shape,
-        child: InkWell(
-          customBorder: shape,
-          hoverColor: palette.kapyMenu,
-          onTap: onTap,
-          child: SizedBox(
-            height: 34,
-            child: Padding(
-              padding: const EdgeInsets.only(left: 10, right: 12),
-              child: Row(
-                children: [
-                  KapyIcon(
-                    KapyIcons.sparklesOutlined,
-                    size: 14,
-                    color: palette.textSecondary,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      text,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: kapyText(
-                        13,
-                        16,
-                        palette.textSubheading,
-                        weight: FontWeight.w400,
+    return Semantics(
+      button: true,
+      label: text,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: KeepsKeyboard(
+        child: Material(
+          type: MaterialType.transparency,
+          shape: shape,
+          child: InkWell(
+            customBorder: shape,
+            hoverColor: palette.kapyMenu,
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: minHeight),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 9, 12, 9),
+                child: Row(
+                  children: [
+                    KapyIcon(
+                      KapyIcons.sparklesOutlined,
+                      size: 14,
+                      color: palette.textSecondary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        text,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: kapyText(
+                          13,
+                          16,
+                          palette.textSubheading,
+                          weight: FontWeight.w400,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -735,13 +753,14 @@ class KapyAiNotice extends StatelessWidget {
       DeviceModelStatus.needsSystemFeature => null,
       _ => device,
     };
-    KapyAiButton use(KapyModel model) => KapyAiButton(
+    KapyAiButton use(KapyModel model, {bool quiet = false}) => KapyAiButton(
       // "On this device" is a description that cannot follow "Use"; Apple
       // Intelligence is the name the sentence above uses, and the row the
       // person would otherwise have picked from.
       model.kind == KapyModelKind.device && model.id != 'apple'
           ? 'Use this device'
           : 'Use ${model.plainLabel}',
+      quiet: quiet,
       onPressed: () => unawaited(ai.answerWith(model)),
     );
     // "On this device" is a description, not a name to put in a sentence.
@@ -912,7 +931,7 @@ class KapyAiNotice extends StatelessWidget {
         ],
       ),
       final KapyCloudLocked locked => _locked(locked, [
-        for (final other in locked.fallbacks.take(1)) use(other),
+        for (final other in locked.fallbacks.take(1)) use(other, quiet: true),
       ]),
       KapyFailed(:final message, :final fallbacks, :final retry) => (
         KapyIcons.warningRounded,
@@ -984,8 +1003,9 @@ class KapyAiNotice extends StatelessWidget {
   }
 
   /// Kapy AI Cloud won't answer yet: what the person can do about it, and
-  /// [offers] of what answers instead. Signing in and upgrading come first,
-  /// then their own AI account, which works on any plan.
+  /// [offers] of what answers instead. Signing in comes first, or upgrading
+  /// when there is nothing to sign in to, as the one filled button. Every other
+  /// way, their own AI account (which works on any plan) included, is quiet.
   (KapyIconData, String, List<String>, List<KapyAiButton>) _locked(
     KapyCloudLocked locked,
     List<KapyAiButton> offers,
@@ -1021,8 +1041,17 @@ class KapyAiNotice extends StatelessWidget {
         if (signIn != null)
           KapyAiButton('Sign in', filled: true, onPressed: signIn),
         if (upgrade != null)
-          KapyAiButton('Upgrade', filled: signIn == null, onPressed: upgrade),
-        KapyAiButton('Use your own account', onPressed: onManageAccounts),
+          KapyAiButton(
+            'Upgrade',
+            filled: signIn == null,
+            quiet: signIn != null,
+            onPressed: upgrade,
+          ),
+        KapyAiButton(
+          'Use your own account',
+          quiet: true,
+          onPressed: onManageAccounts,
+        ),
         ...offers,
       ],
     );

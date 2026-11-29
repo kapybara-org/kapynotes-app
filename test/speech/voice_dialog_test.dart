@@ -14,6 +14,7 @@ import 'package:kapy_notes/ui/editor/voice_chip.dart';
 import 'package:kapy_notes/ui/voice_note_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../support/confirm_buttons.dart';
 import '../test_fonts.dart';
 
 /// Hands the player a file without touching the disk: real file I/O awaited
@@ -863,6 +864,16 @@ void main() {
       await openMore(tester);
       await tester.tap(find.text('Delete voice note'));
       await tester.pumpAndSettle();
+      expectDestructive(
+        tester,
+        find.ancestor(
+          of: find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Delete'),
+          ),
+          matching: find.byType(FilledButton),
+        ),
+      );
       await tester.tap(find.text('Delete'));
       await tester.pumpAndSettle();
       expect(deleted, 1);

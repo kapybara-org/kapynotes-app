@@ -6656,6 +6656,13 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           table: table.start,
           rowEdges: rowEdges,
           columnEdges: columnEdges,
+          columnLimits: [
+            for (var c = 0; c < geometry.columns.length; c++)
+              (
+                min: geometry.minimums[c],
+                max: geometry.maximumWidth(c) ?? double.infinity,
+              ),
+          ],
         ),
       );
     }
