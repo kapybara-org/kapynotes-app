@@ -942,7 +942,10 @@ class Parser {
     if (token.type == TokenType.number) {
       _advance();
       if (token.number == null) throw const CalcError('bad number');
-      return NumberNode(token.number!);
+      return NumberNode(
+        token.number!,
+        RegExp(r'\.(\d+)').firstMatch(token.text)?[1]!.length ?? 0,
+      );
     }
 
     // `$100` — symbol before the amount.

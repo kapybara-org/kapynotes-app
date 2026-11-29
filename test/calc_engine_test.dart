@@ -350,6 +350,27 @@ void main() {
     });
 
     test(
+      'totals and reads a measurement in the decimals it was written with',
+      () {
+        const recipe = 'Flour 1.375 kg\nSugar 0.25 kg';
+        expect(doc('$recipe\ntotal')[2], '1.625 kg');
+        final summary = engine.evaluateDocumentWithSummary(recipe);
+        expect(summary.totalText, '1.625 kg');
+        expect(summary.totalDetail, contains('line 1 1.375 kg'));
+        expect(
+          engine.evaluateDocumentWithSummary('1.375 kg + 2 kg').totalText,
+          '3.375 kg',
+        );
+        expect(doc('w = 1.375 kg\nw\nw * 2'), {
+          0: '1.375 kg',
+          1: '1.375 kg',
+          2: '2.75 kg',
+        });
+        expect(doc('9 km in miles\n1 km in miles\ntotal')[2], '6.21 mi');
+      },
+    );
+
+    test(
       'says and copies a rounded measurement as it is shown, and in full',
       () {
         expect(

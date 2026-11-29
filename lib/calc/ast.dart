@@ -7,7 +7,10 @@ sealed class Node {
 
 class NumberNode extends Node {
   final double value;
-  const NumberNode(this.value);
+
+  /// How many decimals the number was written with.
+  final int decimals;
+  const NumberNode(this.value, [this.decimals = 0]);
 }
 
 /// A bare name: a variable, a running aggregate, a constant, or a unit used

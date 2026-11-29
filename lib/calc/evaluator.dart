@@ -406,12 +406,15 @@ class CalcScope {
   static bool _same(CalcValue? a, CalcValue? b) =>
       identical(a, b) ||
       switch ((a, b)) {
-        (NumberValue x, NumberValue y) => _sameNumber(x.value, y.value),
+        (NumberValue x, NumberValue y) =>
+          _sameNumber(x.value, y.value) && x.decimals == y.decimals,
         (FormattedNumberValue x, FormattedNumberValue y) =>
           x.notation == y.notation && _sameNumber(x.value, y.value),
         (PercentValue x, PercentValue y) => _sameNumber(x.fraction, y.fraction),
         (QuantityValue x, QuantityValue y) =>
-          _sameNumber(x.value, y.value) && _sameUnit(x.unit, y.unit),
+          _sameNumber(x.value, y.value) &&
+              _sameUnit(x.unit, y.unit) &&
+              x.decimals == y.decimals,
         (BooleanValue x, BooleanValue y) => x.value == y.value,
         (PhraseValue x, PhraseValue y) => x.text == y.text,
         (DateTimeValue x, DateTimeValue y) =>
@@ -514,7 +517,7 @@ class Evaluator {
   CalcValue evaluate(Node node) {
     switch (node) {
       case NumberNode():
-        return NumberValue(node.value);
+        return NumberValue(node.value, node.decimals);
 
       case IdentifierNode():
         return _identifier(node.name);
@@ -524,9 +527,17 @@ class Evaluator {
         final unit = _contextualUnit(node.unit);
         if (magnitude is QuantityValue) {
           // e.g. `$5 km` — nonsensical, but combine rather than crash.
-          return QuantityValue(magnitude.value, magnitude.unit * unit);
+          return QuantityValue(
+            magnitude.value,
+            magnitude.unit * unit,
+            magnitude.decimals,
+          );
         }
-        return QuantityValue(Arith.scalar(magnitude), unit);
+        return QuantityValue(
+          Arith.scalar(magnitude),
+          unit,
+          Arith.decimals(magnitude),
+        );
 
       case PercentNode():
         return PercentValue(Arith.scalar(evaluate(node.operand)) / 100);
@@ -557,7 +568,7 @@ class Evaluator {
           _ => false,
         };
         if (readout && value is NumberValue && target.isCurrency) {
-          return QuantityValue(value.value, target);
+          return QuantityValue(value.value, target, value.decimals);
         }
         if (target.simple?.rated == false) {
           throw CalcError('no exchange rate for ${target.simple!.symbol}');
@@ -835,7 +846,9 @@ class Evaluator {
     /// dimension-safe, so `round(2.6 km)` stays `3 km`.
     CalcValue keepUnit(double result) {
       final first = args.isNotEmpty ? args.first : null;
-      if (first is QuantityValue) return QuantityValue(result, first.unit);
+      if (first is QuantityValue) {
+        return QuantityValue(result, first.unit, first.decimals);
+      }
       if (first is PercentValue) return PercentValue(result);
       return NumberValue(result);
     }

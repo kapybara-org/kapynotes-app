@@ -404,6 +404,10 @@ void main() {
       ('rent = 1200\nrent 1200\ntotal', {0: '1,200', 2: '1,200'}),
       ('rent: 1200\nrent 1200\ntotal', {0: '1,200', 1: '1,200', 2: '2,400'}),
       ('rent = 1200\nrent 1200\ntotal', {0: '1,200', 2: '1,200'}),
+      ('w = 1.375 kg\nw', {0: '1.375 kg', 1: '1.375 kg'}),
+      ('w = 10 kg\nw / 3', {0: '10 kg', 1: '3.33 kg'}),
+      ('w = 10.0000 kg\nw / 3', {0: '10 kg', 1: '3.3333 kg'}),
+      ('w = 10 kg\nw / 3', {0: '10 kg', 1: '3.33 kg'}),
     ]) {
       expect(_texts(engine, body), texts, reason: body);
     }

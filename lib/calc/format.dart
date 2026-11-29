@@ -100,7 +100,6 @@ class ResultFormatter {
   static String display(
     CalcValue value, {
     DigitGrouping grouping = DigitGrouping.international,
-    int writtenDecimals = 0,
   }) {
     if (value is BooleanValue) return value.value ? 'true' : 'false';
     if (value is PhraseValue) return value.text;
@@ -115,7 +114,7 @@ class ResultFormatter {
     if (value is QuantityValue) {
       final text = _number(
         value.value,
-        _displayDecimals(value, writtenDecimals),
+        _displayDecimals(value),
         group: true,
         grouping: grouping,
         fixed: value.unit.isCurrency,
@@ -159,7 +158,6 @@ class ResultFormatter {
   static String tooltip(
     CalcValue value, {
     DigitGrouping grouping = DigitGrouping.international,
-    int writtenDecimals = 0,
   }) {
     if (value is BooleanValue || value is PhraseValue) return 'Copy result';
 
@@ -168,7 +166,7 @@ class ResultFormatter {
 
     final suffix = value is QuantityValue ? value.unit.format() : '';
     final spoken = _capitalize(
-      '${_numberInWords(raw, _displayDecimals(value, writtenDecimals), grouping)}'
+      '${_numberInWords(raw, _displayDecimals(value), grouping)}'
       '${suffix.isEmpty ? '' : ' $suffix'}',
     );
     final scaled = _scaledValue(raw, grouping, suffix);
@@ -270,16 +268,17 @@ class ResultFormatter {
   /// best with two at most, `5.59 mi`, and below one keeps three significant
   /// digits, `0.00621 mi`, so a small amount never rounds away to nothing.
   /// A plain number keeps six. A measurement never hides decimals someone
-  /// wrote, so it shows at least [written] of them, up to that same six:
-  /// `2.345 kg + 1 kg` is `3.345 kg`.
-  static int _displayDecimals(CalcValue value, [int written = 0]) {
+  /// wrote, so it shows at least as many as the numbers it was worked out
+  /// from were written with, up to that same six: `2.345 kg + 1 kg` is
+  /// `3.345 kg`, and so is a total of those two lines.
+  static int _displayDecimals(CalcValue value) {
     if (value is! QuantityValue) return 6;
     if (value.unit.isCurrency) return 2;
     final magnitude = _stripFloatNoise(value.value).abs();
     final rounded = magnitude > 0 && magnitude < 1
         ? math.min(9, 2 - (math.log(magnitude) / math.ln10).floor())
         : 2;
-    return math.max(rounded, math.min(6, written));
+    return math.max(rounded, math.min(6, value.decimals));
   }
 
   static String _numberInWords(
