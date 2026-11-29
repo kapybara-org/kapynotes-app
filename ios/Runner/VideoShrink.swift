@@ -97,8 +97,6 @@ private final class ShrinkJob {
   private let lock = NSLock()
   private var cancelled = false
   private var expired = false
-  private var reader: AVAssetReader?
-  private var writer: AVAssetWriter?
   private var background = UIBackgroundTaskIdentifier.invalid
 
   init(source: URL, output: URL, videoBitrate: Int, audioBitrate: Int, shortSide: Int, frameRate: Int) {
@@ -110,14 +108,13 @@ private final class ShrinkJob {
     self.frameRate = frameRate
   }
 
+  /// Only marks the job: the reader and writer are stopped on their own
+  /// queues, because AVAssetWriter raises when it is cancelled while an input
+  /// is still being fed or before it has started.
   func cancel() {
     lock.lock()
     cancelled = true
-    let reader = self.reader
-    let writer = self.writer
     lock.unlock()
-    reader?.cancelReading()
-    writer?.cancelWriting()
   }
 
   private var isCancelled: Bool {
@@ -135,6 +132,8 @@ private final class ShrinkJob {
       self.expired = true
       self.lock.unlock()
       self.cancel()
+      UIApplication.shared.endBackgroundTask(self.background)
+      self.background = .invalid
     }
     let finish: (String?) -> Void = { [weak self] code in
       DispatchQueue.main.async {
@@ -184,12 +183,7 @@ private final class ShrinkJob {
     let reader = try AVAssetReader(asset: asset)
     let writer = try AVAssetWriter(outputURL: output, fileType: .mp4)
     writer.shouldOptimizeForNetworkUse = true
-    lock.lock()
-    self.reader = reader
-    self.writer = writer
-    let stopped = cancelled
-    lock.unlock()
-    if stopped { throw CancellationError() }
+    if isCancelled { throw CancellationError() }
 
     let short = min(size.width, size.height)
     let scale = min(1, CGFloat(shortSide) / max(short, 1))
@@ -241,6 +235,7 @@ private final class ShrinkJob {
       }
     }
 
+    if isCancelled { throw CancellationError() }
     guard reader.startReading(), writer.startWriting() else {
       throw writer.error ?? reader.error ?? NSError(domain: "VideoShrink", code: 2)
     }
@@ -256,7 +251,9 @@ private final class ShrinkJob {
     var lastReported = -1.0
     videoIn.requestMediaDataWhenReady(on: DispatchQueue(label: "kapynotes.shrink.video")) {
       while videoIn.isReadyForMoreMediaData {
-        guard reader.status == .reading, let sample = videoOut.copyNextSampleBuffer() else {
+        guard !self.isCancelled, reader.status == .reading,
+          let sample = videoOut.copyNextSampleBuffer()
+        else {
           videoIn.markAsFinished()
           group.leave()
           return
@@ -284,7 +281,8 @@ private final class ShrinkJob {
       group.enter()
       audioIn.requestMediaDataWhenReady(on: DispatchQueue(label: "kapynotes.shrink.audio")) {
         while audioIn.isReadyForMoreMediaData {
-          guard reader.status == .reading, let sample = audioOut.copyNextSampleBuffer(),
+          guard !self.isCancelled, reader.status == .reading,
+            let sample = audioOut.copyNextSampleBuffer(),
             audioIn.append(sample)
           else {
             audioIn.markAsFinished()
@@ -298,7 +296,11 @@ private final class ShrinkJob {
     await withCheckedContinuation { continuation in
       group.notify(queue: .global()) { continuation.resume() }
     }
-    if isCancelled { throw CancellationError() }
+    if isCancelled {
+      reader.cancelReading()
+      writer.cancelWriting()
+      throw CancellationError()
+    }
     if reader.status == .failed || writer.status == .failed {
       writer.cancelWriting()
       throw writer.error ?? reader.error ?? NSError(domain: "VideoShrink", code: 3)
