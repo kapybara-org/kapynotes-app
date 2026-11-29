@@ -2964,7 +2964,13 @@ void main() {
         12,
       );
       expect(decoration.fillColor, palette.textPrimary.withValues(alpha: 0.04));
-      expect(decoration.enabledBorder!.borderSide, BorderSide.none);
+      expect(
+        WidgetStateProperty.resolveAs<InputBorder>(
+          decoration.border!,
+          const {},
+        ).borderSide,
+        BorderSide.none,
+      );
 
       Color? fill(String key) => tester
           .widget<TextButton>(find.byKey(ValueKey(key)))
