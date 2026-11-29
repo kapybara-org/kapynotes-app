@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/audio/adts.dart';
 import 'package:kapy_notes/audio/audio_decode.dart';
 import 'package:kapy_notes/audio/mp4_duration.dart';
+import 'package:kapy_notes/audio/live_text.dart';
 import 'package:kapy_notes/audio/recording_controls.dart';
 import 'package:kapy_notes/audio/voice_recorder.dart';
 import 'package:kapy_notes/audio/voice_recording_controller.dart';
@@ -105,6 +106,7 @@ class FakeRecordingControls implements RecordingControls {
   bool live = false;
   String? phrase;
   String? heard;
+  LivePair? pair;
   Future<bool> Function(RecordingCommand command)? _onCommand;
 
   @override
@@ -126,11 +128,13 @@ class FakeRecordingControls implements RecordingControls {
     bool live = false,
     String? phrase,
     String? heard,
+    LivePair? pair,
   }) async {
     this.elapsed = elapsed;
     this.live = live;
     this.phrase = phrase;
     this.heard = heard;
+    this.pair = pair;
     calls.add(
       paused
           ? 'show paused'
@@ -785,6 +789,39 @@ void main() {
         RecordingCommand.resume,
         RecordingCommand.stop,
       ]);
+    });
+
+    test('the pair goes over the channel only while live', () async {
+      const channel = MethodChannel(PlatformRecordingControls.channelName);
+      final shown = <Object?>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        shown.add(call.arguments);
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final controls = PlatformRecordingControls();
+
+      await controls.show(
+        elapsed: Duration.zero,
+        paused: false,
+        interrupted: false,
+      );
+      await controls.show(
+        elapsed: Duration.zero,
+        paused: false,
+        interrupted: false,
+        live: true,
+        pair: (from: 'es', to: 'en', fromName: 'Spanish', toName: 'English'),
+      );
+      expect((shown[0]! as Map).containsKey('pair'), isFalse);
+      expect((shown[1]! as Map)['pair'], {
+        'from': 'es',
+        'to': 'en',
+        'fromName': 'Spanish',
+        'toName': 'English',
+      });
     });
 
     test('a recording in progress notes its note beside it', () async {

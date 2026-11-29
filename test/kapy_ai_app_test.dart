@@ -798,7 +798,7 @@ void main() {
         reason: 'M10 keeps Kapy AI a bare icon while its sheet is up',
       );
       for (final above in [
-        find.byKey(const ValueKey('page-home')),
+        find.byKey(const ValueKey('note-back')),
         _button,
         find.byType(NoteField),
       ]) {
@@ -924,7 +924,7 @@ void main() {
       notes.create(body: 'Call with Arjun');
       ai = FakeKapyAi(pro: true)..set(model: KapyModel.cloud);
       await _pump(tester, size: screen, platform: TargetPlatform.iOS);
-      final back = find.byKey(const ValueKey('page-home'));
+      final back = find.byKey(const ValueKey('note-back'));
       if (back.evaluate().isNotEmpty) {
         await tester.tap(back);
         await tester.pumpAndSettle();
@@ -1220,7 +1220,7 @@ void main() {
         size: const Size(402, 874),
         platform: TargetPlatform.iOS,
       );
-      final back = find.byKey(const ValueKey('page-home'));
+      final back = find.byKey(const ValueKey('note-back'));
       if (back.evaluate().isNotEmpty) {
         await tester.tap(back);
         await tester.pumpAndSettle();
@@ -2090,7 +2090,7 @@ void main() {
         platform: TargetPlatform.iOS,
         folders: folders,
       );
-      final back = find.byKey(const ValueKey('page-home'));
+      final back = find.byKey(const ValueKey('note-back'));
       if (back.evaluate().isNotEmpty) {
         await tester.tap(back);
         await tester.pumpAndSettle();
@@ -2140,7 +2140,7 @@ void main() {
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
 
-        final back = find.byKey(const ValueKey('page-home'));
+        final back = find.byKey(const ValueKey('note-back'));
         if (back.evaluate().isNotEmpty) await tap(tester, back);
         await tap(tester, tab);
         expect(page, findsOneWidget);
@@ -2195,7 +2195,7 @@ void main() {
         size: const Size(412, 915),
         platform: TargetPlatform.android,
       );
-      final back = find.byKey(const ValueKey('page-home'));
+      final back = find.byKey(const ValueKey('note-back'));
       if (back.evaluate().isNotEmpty) await tap(tester, back);
       await tap(tester, tab);
 
@@ -2421,7 +2421,7 @@ void main() {
           platform: platform,
           folders: FolderStore(store),
         );
-        final back = find.byKey(const ValueKey('page-home'));
+        final back = find.byKey(const ValueKey('note-back'));
         if (back.evaluate().isNotEmpty) await tap(tester, back);
       }
 

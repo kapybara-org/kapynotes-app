@@ -451,6 +451,14 @@ class VoiceRecordingController extends ChangeNotifier {
         live: liveText != null,
         phrase: phrase == null ? null : clipPhrase(phrase.translation!, 300),
         heard: phrase == null ? null : clipPhrase(phrase.heard, 200),
+        pair: liveText == null
+            ? null
+            : (
+                from: liveText.from,
+                to: liveText.to,
+                fromName: liveText.fromName,
+                toName: liveText.toName,
+              ),
       ),
     );
   }
