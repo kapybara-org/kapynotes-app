@@ -324,6 +324,13 @@ class RecapDayTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final date = this.date;
+    final labelStyle = chromeStyle(
+      size: phone ? 17 : 13,
+      line: phone ? 22 : 16,
+      weight: AppWeight.semibold,
+      color: palette.textPrimary,
+      tabular: true,
+    );
     return Semantics(
       header: true,
       label: [label, ?date].join(', '),
@@ -338,20 +345,19 @@ class RecapDayTitle extends StatelessWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: chromeStyle(
-                size: phone ? 17 : 13,
-                line: phone ? 22 : 16,
-                weight: AppWeight.semibold,
-                color: palette.textPrimary,
-                tabular: true,
-              ),
+              style: labelStyle,
             ),
           ),
           // Only the label gives way, as Home's other headings do (KAP-485).
+          // On a phone the date keeps the label's line, so the two share a
+          // whole-pixel baseline as they did as one line of text.
           if (date != null)
             Text(
               date,
               maxLines: 1,
+              strutStyle: phone
+                  ? StrutStyle.fromTextStyle(labelStyle, forceStrutHeight: true)
+                  : null,
               style: chromeStyle(
                 size: 15,
                 line: 22,
