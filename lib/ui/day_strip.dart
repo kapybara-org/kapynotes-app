@@ -564,9 +564,9 @@ class _DayStripState extends State<DayStrip> {
     );
   }
 
-  /// A week's turn, by a screen reader or to a day picked elsewhere: [by] weeks on from the week the weeks are already
-  /// turning to, or else the one in view, sliding there unless animations
-  /// are off.
+  /// A week's turn, by a screen reader or to a day picked elsewhere: [by]
+  /// weeks on from the week the weeks are already turning to, or else the
+  /// one in view, sliding there unless animations are off.
   void _turn(int by) {
     final weeks = _weeks!;
     final to = (_turning ?? weeks.page!.round()) + by;

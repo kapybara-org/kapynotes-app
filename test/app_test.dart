@@ -10032,6 +10032,33 @@ void main() {
         ];
       }
 
+      testWidgets('Write from a widget, tapped over View all, opens the note '
+          'over Home, which Back goes to (KAP-488)', (tester) async {
+        await pumpPinned(tester, 7);
+        await tester.tap(viewAll);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('pinned-page')), findsOneWidget);
+
+        stubLaunchIntent('continueWriting');
+        for (final state in [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        await tester.pumpAndSettle();
+        expect(find.byType(NoteEditor), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('note-back')));
+        await tester.pumpAndSettle();
+        expect(find.byType(NoteEditor), findsNothing);
+        expect(find.byKey(const ValueKey('pinned-page')), findsNothing);
+      });
+
       testWidgets("the first heading keeps Pinned's gap under the search, "
           'whether it is Pinned, Today, or Drawings\' first', (tester) async {
         final search = find.byKey(const ValueKey('sidebar-search-field'));

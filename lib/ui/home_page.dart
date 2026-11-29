@@ -7158,9 +7158,6 @@ class _DesktopShortcuts extends StatelessWidget {
   }
 }
 
-/// A note on a phone's page under the one on top: the note, its editor, the
-/// key of its page, the day whose tabs the page shows, if it shows any, and
-/// the notes it keeps tabs for there.
 /// A list a phone opens from its tab's own page, on a page of its own over
 /// it, which Back leaves for that page.
 enum _PhoneLevel { pinned, archive, hidden, drawings, shared, folder }
