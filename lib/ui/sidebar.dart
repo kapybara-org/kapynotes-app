@@ -1397,10 +1397,12 @@ extension on Sidebar {
 
     // Home's pinned notes are cards in a sideways row, whatever the list
     // draws.
+    // A desktop's pinned cards are the list's own, with its hover and its
+    // open-elsewhere ring; a phone's are its sideways cards.
     Widget pinnedCard(Note note) => _row(
       note,
       shared: sharing != null && note.isShared,
-      style: NoteRowStyle.phoneCard,
+      style: phone ? NoteRowStyle.phoneCard : style,
     );
 
     void section(Iterable<Note> notes, {bool clockOnly = false}) {
@@ -4494,7 +4496,7 @@ class DesktopPinnedRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: PhoneCardFace.height(context),
+    height: AppControlMetrics.scaleBar(context, NoteCardFace.height),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: gap,

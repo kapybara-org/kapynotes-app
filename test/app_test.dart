@@ -5642,18 +5642,10 @@ void main() {
           ),
         );
 
-        // Pinned, it moves to the row of pinned cards over the list.
         notes.togglePinned('Call with Arjun');
         await tester.pumpAndSettle();
-        final pinnedCard = find.byWidgetPredicate(
-          (widget) =>
-              widget is PhoneCardFace && widget.note.title == 'Call with Arjun',
-        );
-        expect(tester.widget<PhoneCardFace>(pinnedCard).date, 'Today, 12:00');
-        expect(
-          find.descendant(of: pinnedCard, matching: find.byType(ChecklistPie)),
-          findsOneWidget,
-        );
+        expect(cardDate('Call with Arjun'), 'Today, 12:00');
+        expect(ring, findsOneWidget);
 
         prefs.noteCards = false;
         await tester.pumpAndSettle();
@@ -13942,7 +13934,7 @@ void main() {
       expect(row, findsOneWidget);
       expect(rowTitles(tester), hasLength(2));
       final cards = tester.widgetList<NoteRow>(find.byType(NoteRow)).toList();
-      expect(cards.map((card) => card.style).toSet(), {NoteRowStyle.phoneCard});
+      expect(cards.map((card) => card.style).toSet(), {NoteRowStyle.card});
       final first = tester.getRect(find.byType(NoteRow).first);
       final second = tester.getRect(find.byType(NoteRow).last);
       expect(second.top, first.top);
@@ -14058,8 +14050,8 @@ void main() {
       expect(
         tester
             .widgetList<NoteRow>(find.byType(NoteRow))
-            .where((row) => row.style == NoteRowStyle.phoneCard),
-        hasLength(2),
+            .where((row) => row.style == NoteRowStyle.card),
+        hasLength(3),
       );
       expect(rowTitles(tester), contains('Loose'));
       expect(
@@ -14138,8 +14130,7 @@ void main() {
           .map((row) => row.style)
           .toList();
 
-      // Cards: Pinned's own row of cards over the rest.
-      expect(styles(), [NoteRowStyle.phoneCard, NoteRowStyle.card]);
+      expect(styles(), [NoteRowStyle.card, NoteRowStyle.card]);
       await tester.tap(find.byKey(const ValueKey('notes-view')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('notes-layout-list')));

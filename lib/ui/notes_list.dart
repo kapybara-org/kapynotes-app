@@ -455,11 +455,10 @@ class PhoneCardFace extends StatelessWidget {
     final marked = selected || picking == true;
     // A phone's page is the card's own colour, so its cards step up from it:
     // dark a shade lighter, light a hairline round it.
-    final phone = !AppPlatform.hasPointer;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final fill = marked
         ? palette.selectedBackground
-        : phone && dark
+        : dark
         ? palette.controlBackground
         : palette.cardBackground;
     final result = glance.amount ?? glance.result;
@@ -467,7 +466,7 @@ class PhoneCardFace extends StatelessWidget {
     final card = Container(
       padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
       decoration: BoxDecoration(color: fill, borderRadius: _cardRadius),
-      foregroundDecoration: phone && !dark && !marked
+      foregroundDecoration: !dark && !marked
           ? BoxDecoration(
               borderRadius: _cardRadius,
               border: Border.all(
