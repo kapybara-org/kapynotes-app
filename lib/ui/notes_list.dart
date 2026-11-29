@@ -1461,13 +1461,16 @@ class ViewAllLink extends StatefulWidget {
 
 class _ViewAllLinkState extends State<ViewAllLink> {
   bool _focused = false;
+  bool _hovered = false;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final phone = widget.phone;
     final count = widget.count;
-    final ink = _focused ? palette.textPrimary : palette.textSecondary;
+    final ink = _focused || _hovered
+        ? palette.textPrimary
+        : palette.textSecondary;
     return Semantics(
       container: true,
       button: true,
@@ -1477,6 +1480,7 @@ class _ViewAllLinkState extends State<ViewAllLink> {
       child: FocusableActionDetector(
         mouseCursor: SystemMouseCursors.click,
         onShowFocusHighlight: (focused) => setState(() => _focused = focused),
+        onShowHoverHighlight: (hovered) => setState(() => _hovered = hovered),
         actions: {
           ActivateIntent: CallbackAction<ActivateIntent>(
             onInvoke: (_) {

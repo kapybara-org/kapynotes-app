@@ -4,8 +4,8 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../../ai/kapy_ai.dart';
-import '../../core/iconography.dart';
 import '../../core/platform.dart';
+import '../../core/theme.dart';
 import '../../recaps/recap_lines.dart';
 import '../../recaps/recap_maker.dart';
 import '../../recaps/recap_period.dart';
@@ -236,6 +236,8 @@ class RecapDrawer extends StatefulWidget {
 
 class _RecapDrawerState extends State<RecapDrawer> {
   late RecapPeriod _period = widget.period;
+  RecapPeriod? _hoveredPeriod;
+  bool _closeHovered = false;
 
   /// The day, week, month and year around the period it opened on.
   late final List<RecapPeriod> _periods = () {
@@ -254,6 +256,10 @@ class _RecapDrawerState extends State<RecapDrawer> {
   }();
 
   void _close() => Navigator.of(context).pop();
+
+  /// [fill] under the pointer: the drawer's ink laid over it at 7%.
+  static Color _lift(RecapTones t, Color fill) =>
+      Color.alphaBlend(t.text.withValues(alpha: 0.07), fill);
 
   void _then(VoidCallback action) {
     _close();
@@ -398,12 +404,16 @@ class _RecapDrawerState extends State<RecapDrawer> {
           child: InkResponse(
             key: const ValueKey('recap-drawer-close'),
             onTap: _close,
+            onHover: (hovered) => setState(() => _closeHovered = hovered),
             radius: 18,
             child: Container(
               width: 32,
               height: 32,
               alignment: Alignment.center,
-              decoration: BoxDecoration(color: s.box, shape: BoxShape.circle),
+              decoration: BoxDecoration(
+                color: _closeHovered ? _lift(t, s.box) : s.box,
+                shape: BoxShape.circle,
+              ),
               child: KapyIcon(
                 KapyIcons.closeRounded,
                 size: 16,
@@ -429,36 +439,45 @@ class _RecapDrawerState extends State<RecapDrawer> {
             child: Semantics(
               button: true,
               selected: period == _period,
-              child: GestureDetector(
-                key: ValueKey('recap-period-${period.kind.name}'),
-                behavior: HitTestBehavior.opaque,
-                onTap: () => setState(() => _period = period),
-                child: Container(
-                  height: 34,
-                  alignment: Alignment.center,
-                  decoration: period == _period
-                      ? BoxDecoration(
-                          color: s.chosen,
-                          borderRadius: BorderRadius.circular(9),
-                          boxShadow: [
-                            const BoxShadow(
-                              color: Color(0x1A000000),
-                              blurRadius: 2,
-                              offset: Offset(0, 1),
-                            ),
-                            BoxShadow(color: t.cardEdge, spreadRadius: 0.5),
-                          ],
-                        )
-                      : null,
-                  child: Text(
-                    period.label,
-                    maxLines: 1,
-                    style: recapText(
-                      13.5,
-                      18,
-                      period == _period ? 500 : 400,
-                      period == _period ? t.text : t.tertiary,
-                      tabular: true,
+              child: MouseRegion(
+                onEnter: (_) => setState(() => _hoveredPeriod = period),
+                onExit: (_) => setState(() => _hoveredPeriod = null),
+                child: GestureDetector(
+                  key: ValueKey('recap-period-${period.kind.name}'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => setState(() => _period = period),
+                  child: Container(
+                    height: 34,
+                    alignment: Alignment.center,
+                    decoration: period == _period
+                        ? BoxDecoration(
+                            color: s.chosen,
+                            borderRadius: BorderRadius.circular(9),
+                            boxShadow: [
+                              const BoxShadow(
+                                color: Color(0x1A000000),
+                                blurRadius: 2,
+                                offset: Offset(0, 1),
+                              ),
+                              BoxShadow(color: t.cardEdge, spreadRadius: 0.5),
+                            ],
+                          )
+                        : period == _hoveredPeriod
+                        ? BoxDecoration(
+                            color: _lift(t, s.box),
+                            borderRadius: BorderRadius.circular(9),
+                          )
+                        : null,
+                    child: Text(
+                      period.label,
+                      maxLines: 1,
+                      style: recapText(
+                        13.5,
+                        18,
+                        period == _period ? 500 : 400,
+                        period == _period ? t.text : t.tertiary,
+                        tabular: true,
+                      ),
                     ),
                   ),
                 ),
@@ -739,13 +758,20 @@ class _RecapDrawerState extends State<RecapDrawer> {
               TextButton(
                 key: const ValueKey('recap-again'),
                 onPressed: busy == null && !quote.tooLittle ? make : null,
-                style: TextButton.styleFrom(
-                  foregroundColor: t.text,
-                  disabledForegroundColor: t.tertiary,
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  minimumSize: const Size(0, 32),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
+                style:
+                    TextButton.styleFrom(
+                      foregroundColor: t.text,
+                      disabledForegroundColor: t.tertiary,
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      minimumSize: const Size(0, 32),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ).copyWith(
+                      backgroundColor: KapyTheme.fillStates(
+                        Colors.transparent,
+                        ink: t.text,
+                        disabled: Colors.transparent,
+                      ),
+                    ),
                 child: Text(
                   cloud
                       ? 'Make it again · ${credits(quote.credits)}'
@@ -1083,13 +1109,19 @@ class _Button extends StatelessWidget {
       height: 48,
       child: TextButton(
         onPressed: onPressed,
-        style: TextButton.styleFrom(
-          backgroundColor: background,
-          foregroundColor: ink,
-          disabledForegroundColor: t.tertiary,
-          shape: const StadiumBorder(),
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-        ),
+        style:
+            TextButton.styleFrom(
+              foregroundColor: ink,
+              disabledForegroundColor: t.tertiary,
+              shape: const StadiumBorder(),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+            ).copyWith(
+              backgroundColor: KapyTheme.fillStates(
+                background,
+                ink: ink,
+                disabled: background,
+              ),
+            ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [

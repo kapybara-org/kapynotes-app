@@ -4,8 +4,10 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/context_menu.dart';
 import 'package:kapy_notes/ui/editor/editor_context_menu.dart';
 import 'package:kapy_notes/ui/floating_surface.dart';
+import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'recaps/timeline_app_fixtures.dart';
 import 'support/hover.dart';
 
 void _noop() {}
@@ -215,6 +217,57 @@ void main() {
           find.byKey(const ValueKey('button')),
         );
         expect(buttonHovered, apartFrom(buttonRest));
+      }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+      testWidgets('on the recap rail, for a period folded and open and for a '
+          'recap icon', (tester) async {
+        final app = TimelineApp()..sample();
+        await app.pump(tester, phone: false, brightness: brightness);
+        tester.view.physicalSize = const Size(1440, 2400);
+        await tester.pumpAndSettle();
+        final (iconRest, iconHovered) = await hoverOver(
+          tester,
+          find.byKey(const ValueKey('recap-icon-day-2026-11-18')),
+        );
+        expect(iconHovered, apartFrom(iconRest));
+        final card = find.byKey(const ValueKey('recap-card-week-2026-11-8'));
+        final (foldedRest, foldedHovered) = await hoverOver(tester, card);
+        expect(foldedHovered, apartFrom(foldedRest));
+        await tester.tap(card);
+        await tester.pumpAndSettle();
+        final (openRest, openHovered) = await hoverOver(tester, card);
+        expect(openHovered, apartFrom(openRest));
+      }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+      testWidgets('on View all by the Pinned heading', (tester) async {
+        await pump(
+          tester,
+          brightness,
+          (context) => ColoredBox(
+            color: context.palette.sidebarColor,
+            child: Center(
+              child: ViewAllLink(
+                key: const ValueKey('view-all'),
+                count: 9,
+                onPressed: _noop,
+              ),
+            ),
+          ),
+        );
+        final link = find.byKey(const ValueKey('view-all'));
+        Color ink() => tester
+            .widget<Text>(
+              find.descendant(of: link, matching: find.text('View all')),
+            )
+            .style!
+            .color!;
+        final rest = ink();
+        await hoverOver(tester, link);
+        expect(ink(), apartFrom(rest));
+        expect(
+          ink(),
+          sameAs(tester.element(find.byType(Scaffold)).palette.textPrimary),
+        );
       }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
     });
   }

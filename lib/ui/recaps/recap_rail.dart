@@ -508,22 +508,24 @@ class RecapPeriodCard extends StatelessWidget {
           '${open ? 'open' : 'folded'}',
       hint: open ? 'Double-tap to fold.' : 'Double-tap to open.',
       onTap: onToggle,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
+      child: _Hover(
+        builder: (hovered) => GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onToggle,
-          child: open
-              ? face
-              : DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: palette.cardBackground,
-                    borderRadius: BorderRadius.circular(
-                      phone ? AppRadii.phoneList : AppRadii.card,
-                    ),
-                  ),
-                  child: face,
-                ),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: switch ((open, hovered)) {
+                (true, false) => null,
+                (true, true) => palette.hoverWash,
+                (false, false) => palette.cardBackground,
+                (false, true) => palette.highlightOn(palette.cardBackground),
+              },
+              borderRadius: BorderRadius.circular(
+                phone ? AppRadii.phoneList : AppRadii.card,
+              ),
+            ),
+            child: face,
+          ),
         ),
       ),
     );
@@ -624,12 +626,18 @@ class RecapIcon extends StatelessWidget {
         button: true,
         label: words,
         onTap: () => _open(context),
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          child: GestureDetector(
+        child: _Hover(
+          builder: (hovered) => GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () => _open(context),
-            child: target,
+            child: DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                color: hovered ? context.palette.hoverWash : null,
+                shape: BoxShape.circle,
+              ),
+              child: target,
+            ),
           ),
         ),
       );
@@ -758,4 +766,26 @@ class _PiePainter extends CustomPainter {
   @override
   bool shouldRepaint(_PiePainter old) =>
       old.share != share || old.color != color;
+}
+
+/// [builder]'s target, a click away, told whether the pointer is over it.
+class _Hover extends StatefulWidget {
+  const _Hover({required this.builder});
+
+  final Widget Function(bool hovered) builder;
+
+  @override
+  State<_Hover> createState() => _HoverState();
+}
+
+class _HoverState extends State<_Hover> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    cursor: SystemMouseCursors.click,
+    onEnter: (_) => setState(() => _hovered = true),
+    onExit: (_) => setState(() => _hovered = false),
+    child: widget.builder(_hovered),
+  );
 }
