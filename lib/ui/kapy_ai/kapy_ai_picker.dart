@@ -144,8 +144,8 @@ class KapyAiPicker extends StatelessWidget {
       child: Container(
         key: const ValueKey('kapy-ai-picker'),
         decoration: BoxDecoration(
-          color: palette.kapyMenu,
-          border: Border.all(color: palette.separator),
+          color: palette.menuBackground,
+          border: Border.fromBorderSide(palette.menuEdge),
           borderRadius: BorderRadius.circular(AppRadii.surface),
           boxShadow: [
             BoxShadow(
@@ -232,11 +232,11 @@ class _Row extends StatelessWidget {
     final subline = this.subline;
     final trailing = this.trailing;
     return Material(
-      color: selected ? palette.kapyHighlight : Colors.transparent,
+      color: selected ? palette.menuHighlight : Colors.transparent,
       borderRadius: BorderRadius.circular(AppRadii.control),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        hoverColor: palette.kapyHighlight,
+        hoverColor: palette.menuHighlight,
         onTap: onTap,
         child: ConstrainedBox(
           constraints: BoxConstraints(minHeight: compact ? 32 : 40),
@@ -340,12 +340,12 @@ class KapyAiModelButton extends StatelessWidget {
     final spent =
         model.kind == KapyModelKind.cloud && kapyAi.cloudUsage?.remaining == 0;
     return Material(
-      color: open ? palette.kapyHighlight : Colors.transparent,
+      color: open ? palette.menuHighlight : Colors.transparent,
       borderRadius: BorderRadius.circular(AppRadii.control),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         key: const ValueKey('kapy-ai-model-button'),
-        hoverColor: palette.kapyHighlight,
+        hoverColor: palette.menuHighlight,
         onTap: onPressed,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 26),

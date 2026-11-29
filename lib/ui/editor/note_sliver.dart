@@ -1,6 +1,6 @@
 import 'dart:collection';
 import 'dart:math' as math;
-import 'dart:ui' show BoxHeightStyle, BoxWidthStyle, LineMetrics;
+import 'dart:ui' show BoxHeightStyle, BoxWidthStyle, ClipOp, LineMetrics;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
@@ -54,12 +54,14 @@ typedef NoteMarks = ({
 });
 
 /// What a find in the note found: [ranges], sorted and apart, each filled
-/// in [color] under the writing, and the one at [current] in [currentColor].
+/// in [color] under the writing, and the one at [current] in [currentColor],
+/// with its writing redrawn in [currentInk] whatever colour that writing was.
 typedef NoteFound = ({
   List<TextRange> ranges,
   int current,
   Color color,
   Color currentColor,
+  Color currentInk,
 });
 
 /// What a line shows past its writing, such as a calculation's result:
@@ -1058,8 +1060,9 @@ class RenderNoteLine extends RenderBox
     final start = layout.lines.startOf(_line);
     final end = start + layout.lines[_line].length;
     final selection = marks.selection;
+    final inked = <Rect>[];
     if (marks.found case final found?) {
-      _paintFound(context.canvas, offset, found, start, end);
+      _paintFound(context.canvas, offset, found, start, end, inked);
     }
     final selectionColor = marks.selectionColor;
     final fill =
@@ -1096,7 +1099,33 @@ class RenderNoteLine extends RenderBox
     if (caret != null && !marks.caret.aboveText) {
       _paintCaret(context.canvas, caret, offset, marks.caret, caretColor!);
     }
-    paragraph.paint(context.canvas, offset);
+    if (inked.isEmpty) {
+      paragraph.paint(context.canvas, offset);
+    } else {
+      // The match being looked at is set in one ink on its strong fill, so a
+      // unit or a keyword in a quieter ink still reads on it: the writing is
+      // drawn around it as usual, then again inside it in that ink.
+      final canvas = context.canvas;
+      canvas.save();
+      for (final rect in inked) {
+        canvas.clipRect(rect, clipOp: ClipOp.difference);
+      }
+      paragraph.paint(canvas, offset);
+      canvas.restore();
+      canvas.save();
+      canvas.clipPath(inked.fold(Path(), (path, rect) => path..addRect(rect)));
+      canvas.saveLayer(
+        inked.reduce((a, b) => a.expandToInclude(b)),
+        Paint()
+          ..colorFilter = ColorFilter.mode(
+            marks.found!.currentInk,
+            BlendMode.srcATop,
+          ),
+      );
+      paragraph.paint(canvas, offset);
+      canvas.restore();
+      canvas.restore();
+    }
     paintInlineChildren(context, offset);
     // A widget draws over whatever is under it, so the selection over one
     // is drawn after it, as far as the widget reaches: no taller than its
@@ -1173,6 +1202,7 @@ class RenderNoteLine extends RenderBox
     NoteFound found,
     int start,
     int end,
+    List<Rect> inked,
   ) {
     final ranges = found.ranges;
     var first = 0;
@@ -1195,6 +1225,7 @@ class RenderNoteLine extends RenderBox
         from,
         to,
         Paint()..color = i == found.current ? found.currentColor : found.color,
+        i == found.current ? inked : null,
       );
     }
   }
@@ -1208,8 +1239,14 @@ class RenderNoteLine extends RenderBox
     Offset offset,
     int from,
     int to,
-    Paint fill,
-  ) {
+    Paint fill, [
+    List<Rect>? drawnInto,
+  ]) {
+    void fillRect(Rect rect) {
+      canvas.drawRect(rect, fill);
+      drawnInto?.add(rect);
+    }
+
     final layout = _noteLayout;
     final paragraph = _paragraph!;
     final length = layout.lines[_line].length;
@@ -1221,7 +1258,7 @@ class RenderNoteLine extends RenderBox
           const TextSelection(baseOffset: 0, extentOffset: 1),
           boxHeightStyle: BoxHeightStyle.strut,
         )) {
-          canvas.drawRect(box.toRect().shift(offset), fill);
+          fillRect(box.toRect().shift(offset));
         }
       }
       return const [];
@@ -1232,7 +1269,7 @@ class RenderNoteLine extends RenderBox
     );
     if (drawn != null) {
       for (final rect in drawn) {
-        canvas.drawRect(rect.shift(offset), fill);
+        fillRect(rect.shift(offset));
       }
       return const [];
     }
@@ -1249,7 +1286,7 @@ class RenderNoteLine extends RenderBox
       )) {
         final rect = box.toRect();
         shown |= rect.width >= 1;
-        canvas.drawRect(rect.shift(offset), fill);
+        fillRect(rect.shift(offset));
       }
     }
 
@@ -1279,10 +1316,7 @@ class RenderNoteLine extends RenderBox
     // A line whose writing is all hidden, such as a rule drawn in its place,
     // shows selected across the column once the whole of it is.
     if (!shown && held.isEmpty && from == 0 && to == length) {
-      canvas.drawRect(
-        Rect.fromLTWH(0, 0, layout.width!, size.height).shift(offset),
-        fill,
-      );
+      fillRect(Rect.fromLTWH(0, 0, layout.width!, size.height).shift(offset));
     }
     return held;
   }

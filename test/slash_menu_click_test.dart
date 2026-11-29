@@ -172,6 +172,27 @@ void main() {
       expect(desk.text, '');
     }, variant: cameras);
 
+    for (final brightness in Brightness.values) {
+      testWidgets('the open Media row, ${brightness.name}', (tester) async {
+        final desk = Desk(tester);
+        await desk.open(
+          '',
+          images: store,
+          window: const Size(560, 520),
+          brightness: brightness,
+          showDebugBanner: false,
+          cameraAcquirer: (_) async => const [],
+        );
+        await desk.type('/');
+        await desk.clickKey('slash-command-media');
+
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/slash_menu_media_${brightness.name}.png'),
+        );
+      }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+    }
+
     testWidgets('/cam and Enter open the camera', (tester) async {
       var opened = 0;
       final desk = Desk(tester);

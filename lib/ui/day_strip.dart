@@ -12,6 +12,7 @@ import '../data/note.dart';
 import 'compact_icon_button.dart';
 import 'context_menu.dart';
 import 'notes_grouping.dart';
+import 'sheet_grabber.dart';
 import 'sidebar_timestamp.dart';
 import 'tag_ui.dart' show PopoverAtPoint;
 
@@ -1228,7 +1229,6 @@ Future<DateTime?> showDayPicker(
   }
   return showModalBottomSheet<DateTime>(
     context: context,
-    showDragHandle: true,
     isScrollControlled: true,
     builder: (context) => SafeArea(
       top: false,
@@ -1239,6 +1239,7 @@ Future<DateTime?> showDayPicker(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            const SheetGrabber(),
             Text(
               'Move to another day',
               style: _chrome(
