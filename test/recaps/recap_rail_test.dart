@@ -120,6 +120,28 @@ void main() {
       );
     }
 
+    for (final rows in [true, false]) {
+      testWidgets(
+        "on a desktop the word Pinned starts where the days' words do "
+        "(${rows ? 'rows' : 'cards'})",
+        (tester) async {
+          final app = TimelineApp()..sample();
+          await app.pump(tester, phone: false, rows: rows);
+          app.notes.pinAll(['arjun'], pinned: true);
+          await tester.pumpAndSettle();
+          final pinned = find.descendant(
+            of: _key('sidebar-pinned-heading'),
+            matching: find.text('Pinned'),
+          );
+          final today = find.descendant(
+            of: _key('recap-heading-day-2026-11-19'),
+            matching: find.text('Today'),
+          );
+          expect(tester.getTopLeft(pinned).dx, tester.getTopLeft(today).dx);
+        },
+      );
+    }
+
     testWidgets('a card opens on a tap to what it holds, and folds again', (
       tester,
     ) async {

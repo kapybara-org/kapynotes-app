@@ -585,16 +585,14 @@ class Sidebar extends StatelessWidget {
                           ? _buildFolders(context)
                           : notes.isEmpty
                           ? _buildEmpty(context)
-                          : _sweeps(
-                              switch (_timeline) {
-                                final timeline? => ListenableBuilder(
-                                  listenable: timeline.folds,
-                                  builder: (context, _) =>
-                                      _buildBesideRail(context),
-                                ),
-                                null => _buildBesideRail(context),
-                              },
-                            ),
+                          : _sweeps(switch (_timeline) {
+                              final timeline? => ListenableBuilder(
+                                listenable: timeline.folds,
+                                builder: (context, _) =>
+                                    _buildBesideRail(context),
+                              ),
+                              null => _buildBesideRail(context),
+                            }),
                     ),
                   ),
                 ),
@@ -1316,8 +1314,7 @@ extension on Sidebar {
       if (timeline == null)
         ...groups.mine
       else
-        for (final (_, notes) in _onRail(timeline, groups.mine).lines)
-          ...notes,
+        for (final (_, notes) in _onRail(timeline, groups.mine).lines) ...notes,
     ];
   }
 
@@ -1821,27 +1818,43 @@ extension on Sidebar {
       }
     } else {
       if (pinned.isNotEmpty) {
+        const pin = 14.0, pinGap = 4.0;
+        // Over the rail, the word Pinned starts where the days' words do,
+        // past the rail's column, with its pin out to the left of it.
+        final railShift = _timeline == null
+            ? 0.0
+            : margin +
+                  AppTimeline.column(phone: false) +
+                  (cards
+                      ? NoteCardFace.textStart
+                      : NoteListRowFace.textStart(touch: false)) -
+                  axis -
+                  pin -
+                  pinGap;
         heading(
-          NotesListHeading(
-            key: const ValueKey('sidebar-pinned-heading'),
-            label: 'Pinned',
-            // Grows with the reader's text, so View all's count stays whole.
-            height: MediaQuery.textScalerOf(context).scale(16),
-            leading: KapyIcon(
-              KapyIcons.pinOutlined,
-              size: 14,
-              color: palette.textPrimary,
+          Padding(
+            padding: EdgeInsets.only(left: railShift),
+            child: NotesListHeading(
+              key: const ValueKey('sidebar-pinned-heading'),
+              label: 'Pinned',
+              // Grows with the reader's text, so View all's count stays whole.
+              height: MediaQuery.textScalerOf(context).scale(16),
+              leading: KapyIcon(
+                KapyIcons.pinOutlined,
+                size: pin,
+                color: palette.textPrimary,
+              ),
+              leadingGap: pinGap,
+              trailing:
+                  pinned.length < groups.pinned.length &&
+                      onPinnedOnlyChanged != null
+                  ? ViewAllLink(
+                      key: const ValueKey('sidebar-view-all-pinned'),
+                      count: groups.pinned.length,
+                      onPressed: () => onPinnedOnlyChanged(true),
+                    )
+                  : null,
             ),
-            leadingGap: 4,
-            trailing:
-                pinned.length < groups.pinned.length &&
-                    onPinnedOnlyChanged != null
-                ? ViewAllLink(
-                    key: const ValueKey('sidebar-view-all-pinned'),
-                    count: groups.pinned.length,
-                    onPressed: () => onPinnedOnlyChanged(true),
-                  )
-                : null,
           ),
         );
         if (_pinnedRow) {
