@@ -1430,6 +1430,25 @@ TextStyle? ladder(TextStyle? style, double weight) {
   );
 }
 
+/// Whether the keyboard focus ring is showing round the text field that has
+/// focus. The ring is then the one mark of focus, and the field's own focused
+/// border steps aside; a field focused by a click or a tap has no ring, so it
+/// keeps its border. The ring sets this and rebuilds the field it moves to
+/// and from, so a border that reads it while it is resolved follows the ring.
+abstract final class FieldFocusRing {
+  static bool showing = false;
+
+  /// [rest] until the field has focus, and [focused] while it has focus and no
+  /// ring is round it.
+  static InputBorder border({
+    required InputBorder rest,
+    required InputBorder focused,
+  }) => WidgetStateInputBorder.resolveWith(
+    (states) =>
+        states.contains(WidgetState.focused) && !showing ? focused : rest,
+  );
+}
+
 class KapyTheme {
   const KapyTheme._();
 
@@ -1920,11 +1939,13 @@ class KapyTheme {
         );
     final fieldBorders = WidgetStateInputBorder.resolveWith((states) {
       final focused = states.contains(WidgetState.focused);
-      final width = focused ? 1.25 : 1.0;
       if (states.contains(WidgetState.error)) {
-        return fieldBorder(scheme.error, width: width);
+        return fieldBorder(scheme.error, width: focused ? 1.25 : 1.0);
       }
-      return fieldBorder(focused ? accent : Colors.transparent, width: width);
+      if (!focused || FieldFocusRing.showing) {
+        return fieldBorder(Colors.transparent);
+      }
+      return fieldBorder(accent, width: 1.25);
     });
 
     return base.copyWith(
