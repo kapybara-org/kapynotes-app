@@ -89,7 +89,7 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('rail-settings')));
     await shot('150-narrow-settings');
-    expect(find.text('Done'), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-done')), findsOneWidget);
 
     await tester.ensureVisible(find.byKey(const ValueKey('zoom-setting')));
     await shot('150-narrow-settings-zoom-row');
