@@ -33,6 +33,13 @@ import 'package:flutter/foundation.dart';
 /// client that dropped an unknown ref instead would delete a newer device's
 /// attachment on its next push, which is the one failure this design exists to
 /// prevent.
+/// What marks the place a smaller copy is being made in. It never names a
+/// stored object, so sync leaves it alone, and a note that kept one after the
+/// app closed mid-copy knows it for what it is.
+const String shrinkingHashPrefix = 'shrinking-';
+
+bool isShrinkingHash(String hash) => hash.startsWith(shrinkingHashPrefix);
+
 sealed class NoteAttachmentRef {
   /// Index of the U+FFFC character this attachment renders at.
   final int offset;

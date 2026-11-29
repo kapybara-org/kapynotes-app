@@ -117,6 +117,9 @@ class ImageSync {
     // The preview is visible, but compression has not produced the durable
     // object yet. Uploading this temporary source would race the replacement.
     if (ref case NoteImageRef(isPreparing: true)) return null;
+    // A smaller copy is still being made in this place. It never names a
+    // stored object; the finished video replaces it.
+    if (isShrinkingHash(ref.hash)) return null;
 
     var current = ref;
     try {

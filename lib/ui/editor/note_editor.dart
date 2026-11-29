@@ -88,6 +88,8 @@ import '../../files/file_ingest.dart';
 import '../../files/file_picker.dart';
 import '../../video/video_ingest.dart';
 import '../../video/video_picker.dart';
+import '../../video/video_shrink.dart';
+import '../video_shrink_sheet.dart';
 import 'image_drop_target.dart';
 import 'field_scroll_controller.dart';
 import 'file_chip.dart';
@@ -100,6 +102,7 @@ import 'voice_recording_bar.dart';
 import 'voice_insertion.dart';
 import 'note_image_view.dart';
 import 'note_video_view.dart';
+import 'video_shrink_card.dart';
 import 'paste_feedback.dart';
 import 'remote_carets.dart';
 import 'note_field.dart';
@@ -185,6 +188,7 @@ class NoteEditor extends StatefulWidget {
     this.cameraAcquirer,
     this.videoIngestor,
     this.videoAttachmentMaxBytes,
+    this.videoShrinks,
     this.fileAcquirer,
     this.fileIngestor,
     this.uploadProgressFor,
@@ -313,6 +317,11 @@ class NoteEditor extends StatefulWidget {
   /// an in-app upgrade or a refreshed shared-space owner limit applies without
   /// remounting the note.
   final int Function()? videoAttachmentMaxBytes;
+
+  /// Makes a smaller copy of a video over the limit (KAP-473). Given on a
+  /// phone only; it offers the copy on Pro, and on Free tells the person
+  /// when Pro could have added the video.
+  final VideoShrinkQueue? videoShrinks;
 
   /// Opens the system's file chooser. Replaced by tests.
   final AttachmentFileAcquirer? fileAcquirer;
@@ -3278,13 +3287,106 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     List<XFile> files,
     BlobStore store,
   ) async {
+    final attachmentMaxBytes =
+        widget.videoAttachmentMaxBytes?.call() ?? freeAttachmentMaxBytes;
+    final shrinks = widget.videoShrinks;
+    var add = files;
+    var long = const <LongVideo>[];
+    var proCopies = const <String>{};
+    if (shrinks != null) {
+      final sorted = await sortLongVideos(
+        files,
+        attachmentMaxBytes: attachmentMaxBytes,
+        metadataReader: shrinks.metadataReader,
+      );
+      if (!mounted) return;
+      if (attachmentMaxBytes >= proAttachmentMaxBytes) {
+        add = sorted.rest;
+        long = sorted.long;
+      } else {
+        const pro = proAttachmentMaxBytes;
+        proCopies = {
+          for (final video in sorted.long)
+            if (video.bytes > maxVideoSourceBytesFor(pro) &&
+                planShrink(
+                      durationMs: video.metadata.durationMs,
+                      attachmentMaxBytes: pro,
+                    ) !=
+                    null)
+              video.name,
+        };
+      }
+    }
+    if (add.isNotEmpty) {
+      await _addVideos(add, store, attachmentMaxBytes, proCopies);
+    }
+    if (long.isNotEmpty && mounted) {
+      await _offerSmallerCopies(long, store, attachmentMaxBytes);
+    }
+  }
+
+  /// A long video on Pro: refused at once when it would not fit even made
+  /// smaller, otherwise offered as a smaller copy, made in its place in the
+  /// note. One question covers every long video in the pick.
+  Future<void> _offerSmallerCopies(
+    List<LongVideo> long,
+    BlobStore store,
+    int attachmentMaxBytes,
+  ) async {
+    final shrinks = widget.videoShrinks!;
+    final tooLong = [
+      for (final video in long)
+        if (video.plan == null) video,
+    ];
+    if (tooLong.isNotEmpty) {
+      Toast.show(
+        context,
+        tooLongToShrinkMessage(
+          tooLong.first,
+          attachmentMaxBytes: attachmentMaxBytes,
+          others: tooLong.length - 1,
+        ),
+        icon: KapyIcons.errorOutlined,
+        isError: true,
+        duration: Toast.longLifetime,
+      );
+    }
+    final jobs = await shrinks.prepare(
+      [
+        for (final video in long)
+          if (video.plan != null) video,
+      ],
+      noteId: widget.noteId,
+      store: store,
+      attachmentMaxBytes: attachmentMaxBytes,
+    );
+    if (jobs.isEmpty || !mounted) return;
+    if (!await showVideoShrinkSheet(context, jobs) || !mounted) return;
+    insertVideos([for (final job in jobs) job.placeholder]);
+    shrinks.start(jobs);
+  }
+
+  void _cancelSmallerCopy(NoteVideoRef ref) {
+    widget.videoShrinks?.cancel(ref.hash);
+    removeAttachment(ref.offset);
+    Toast.show(
+      context,
+      'Stopped. Nothing was added.',
+      icon: KapyIcons.infoOutlined,
+    );
+  }
+
+  Future<void> _addVideos(
+    List<XFile> files,
+    BlobStore store,
+    int attachmentMaxBytes,
+    Set<String> proCopies,
+  ) async {
     final count = files.length;
     final progress = Toast.showProgress(
       context,
       count == 1 ? 'Adding video…' : 'Adding $count videos…',
     );
-    final attachmentMaxBytes =
-        widget.videoAttachmentMaxBytes?.call() ?? freeAttachmentMaxBytes;
     try {
       final batch = widget.videoIngestor == null
           ? await ingestVideoFiles(
@@ -3304,15 +3406,28 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       final sameReason =
           first != null &&
           batch.rejections.every((r) => r.reason == first.reason);
+      // Free, on a phone: only when Pro would have added every one of them
+      // as a smaller copy.
+      final withPro =
+          sameReason &&
+          first.reason == VideoRejection.tooLarge &&
+          batch.rejections.every((r) => proCopies.contains(r.name));
       final why = first == null
           ? null
           : describeVideoRejection(
-              first.reason,
-              name: first.name,
-              others: sameReason ? rejected - 1 : 0,
-              bytes: first.bytes,
-              attachmentMaxBytes: attachmentMaxBytes,
-            );
+                  first.reason,
+                  name: first.name,
+                  others: sameReason ? rejected - 1 : 0,
+                  bytes: first.bytes,
+                  attachmentMaxBytes: attachmentMaxBytes,
+                ) +
+                (!withPro
+                    ? ''
+                    : rejected == 1
+                    ? ' With Pro, Kapy Notes can make this video smaller so '
+                          'it fits.'
+                    : ' With Pro, Kapy Notes can make these videos smaller '
+                          'so they fit.');
       final rest = sameReason || first == null
           ? ''
           : ' ${rejected - 1} more could not be added.';
@@ -8140,19 +8255,37 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         spans[ref.offset] = (
           width: box.width,
           height: box.height + noteImageGap,
-          child: NoteVideoView(
-            key: ValueKey('note-video-${ref.hash}-${ref.offset}'),
-            ref: ref,
-            box: box,
-            store: store,
-            fetch: widget.imageFetch,
-            uploadProgress: ref.isUploaded
-                ? null
-                : widget.uploadProgressFor?.call(ref.hash),
-            onRemove: widget.readOnly
-                ? null
-                : () => removeAttachment(ref.offset),
-          ),
+          child: isShrinkingHash(ref.hash)
+              ? VideoShrinkCard(
+                  key: ValueKey('note-video-shrink-${ref.hash}'),
+                  job: widget.videoShrinks?.jobFor(ref.hash),
+                  box: box,
+                  onCancel: widget.readOnly
+                      ? null
+                      : () => _cancelSmallerCopy(ref),
+                  onRetry: widget.readOnly
+                      ? null
+                      : () => widget.videoShrinks?.retry(ref.hash),
+                  onRemove: widget.readOnly
+                      ? null
+                      : () {
+                          widget.videoShrinks?.cancel(ref.hash);
+                          removeAttachment(ref.offset);
+                        },
+                )
+              : NoteVideoView(
+                  key: ValueKey('note-video-${ref.hash}-${ref.offset}'),
+                  ref: ref,
+                  box: box,
+                  store: store,
+                  fetch: widget.imageFetch,
+                  uploadProgress: ref.isUploaded
+                      ? null
+                      : widget.uploadProgressFor?.call(ref.hash),
+                  onRemove: widget.readOnly
+                      ? null
+                      : () => removeAttachment(ref.offset),
+                ),
         );
         continue;
       }

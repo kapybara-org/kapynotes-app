@@ -144,6 +144,11 @@ dependencies {
         exclude(group = "com.google.android.play", module = "core")
     }
 
+    // The smaller copy of a long video (VideoShrink.kt). Pinned to the Media3
+    // that video_player_android already brings, so the app carries one.
+    implementation("androidx.media3:media3-transformer:1.9.2")
+    implementation("androidx.media3:media3-effect:1.9.2")
+
     // The version integration_test already puts in every debug build, so
     // the widget renders run against the same runner the app carries.
     androidTestImplementation("androidx.test:runner:1.2.0")
