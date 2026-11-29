@@ -124,7 +124,7 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      final back = find.byKey(const ValueKey('page-home'));
+      final back = find.byKey(const ValueKey('note-back'));
       if (back.evaluate().isNotEmpty) {
         await tester.tap(back);
         await tester.pumpAndSettle();

@@ -191,7 +191,7 @@ void main() {
       expect(_dayShown(tester), contains('19'));
 
       // Home, turned to Tasks and back to Notes from its header.
-      await tester.tap(find.byKey(const ValueKey('page-home')));
+      await tester.tap(find.byKey(const ValueKey('note-back')));
       await tester.pumpAndSettle();
       await Future<void>.delayed(const Duration(milliseconds: 600));
       final title = find.byKey(const ValueKey('home-title-notes'));

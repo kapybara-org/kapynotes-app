@@ -1711,6 +1711,25 @@ void main() {
           },
         );
 
+        test(
+          'a part that comes back changed is the cloud\'s to translate',
+          () async {
+            engine.translator = (texts) => [
+              for (final (i, text) in texts.indexed)
+                i == 0 ? '- ES $text' : 'ES $text',
+            ];
+            final ai = await build(
+              notes: notes(),
+              billing: await billingOn(pro: true),
+              translator: engine,
+            );
+            await ai.ask('Translate the summary to Spanish', recording: _link);
+            expect(engine.calls, ['translate en es']);
+            expect(ai.pending, isA<KapyCloudConsent>());
+            expect(ai.current!.messages, hasLength(1));
+          },
+        );
+
         test('into the language it was spoken in, it is never asked', () async {
           final ai = await build(
             notes: notes(),
@@ -1775,6 +1794,34 @@ void main() {
                 hasLength(2),
                 reason: 'the question and the one translation',
               );
+            },
+          );
+
+          test(
+            'one asked for while it translates is kept once, as asked',
+            () async {
+              final voice = _voice(minutes: 30);
+              late KapyAiController ai;
+              Future<void>? asking;
+              engine.translator = (texts) {
+                asking ??= ai.ask(
+                  'Translate the transcript to Spanish',
+                  recording: _link,
+                );
+                return [for (final text in texts) 'ES $text'];
+              };
+              ai = await build(
+                notes: notes(voice: voice),
+                translator: engine,
+              );
+              await ai.keepTranscriptTranslation('standup', _link.hash, 'es');
+              await asking;
+
+              final kept = ai.chats.where(
+                (chat) => chat.title == 'Transcript in Spanish',
+              );
+              expect(kept, hasLength(1));
+              expect(kept.single.id, ai.current!.id, reason: 'the one asked');
             },
           );
 
