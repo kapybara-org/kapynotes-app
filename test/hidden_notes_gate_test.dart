@@ -1,9 +1,13 @@
 import 'dart:convert';
-import 'dart:typed_data';
+import 'dart:ui' show ImageByteFormat;
 
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/sync/key_store.dart';
+import 'package:kapy_notes/ui/focus_ring.dart';
 import 'package:kapy_notes/ui/hidden_notes_gate.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -539,6 +543,92 @@ void main() {
     );
     expect(await store.read(_attemptsKey), isNull);
   });
+
+  for (final dark in [false, true]) {
+    testWidgets(
+      'a PIN field a key focused shows one ring in ${dark ? 'dark' : 'light'}: '
+      'the focus ring, with no orange border inside it',
+      (tester) async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(500, 400);
+        addTearDown(tester.view.reset);
+        final theme = dark ? KapyTheme.dark() : KapyTheme.light();
+        final shot = GlobalKey();
+        late BuildContext context;
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: shot,
+            child: MaterialApp(
+              theme: theme,
+              builder: (context, child) => FocusRing(child: child!),
+              home: Builder(
+                builder: (value) {
+                  context = value;
+                  return const SizedBox();
+                },
+              ),
+            ),
+          ),
+        );
+        final gate = DefaultHiddenNotesGate(
+          store: InMemorySecureStore(),
+          deviceAuthenticator: _DeviceAuthenticator(const []),
+          useSystemAuthentication: false,
+          pinDeriver: _testPinDeriver,
+        );
+        final configured = gate.ensureConfigured(context);
+        await tester.pumpAndSettle();
+        await _enterNewPin(tester, '1357', '1357', 'Create PIN');
+        expect(await configured, isTrue);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+        final unlocked = gate.unlock(context);
+        await tester.pumpAndSettle();
+
+        final field = tester.getRect(
+          find.byKey(const ValueKey('hidden-pin-unlock')),
+        );
+        final image = (await tester.runAsync(
+          () =>
+              (shot.currentContext!.findRenderObject()!
+                      as RenderRepaintBoundary)
+                  .toImage(),
+        ))!;
+        final bytes = (await tester.runAsync(
+          () => image.toByteData(format: ImageByteFormat.rawRgba),
+        ))!;
+        int pixel(double x, double y) {
+          final at = (y.floor() * image.width + x.floor()) * 4;
+          return Color.fromARGB(
+            bytes.getUint8(at + 3),
+            bytes.getUint8(at),
+            bytes.getUint8(at + 1),
+            bytes.getUint8(at + 2),
+          ).toARGB32();
+        }
+
+        final palette = theme.extension<CalcPalette>()!;
+        final middle = field.center.dy;
+        expect(
+          pixel(field.left - FocusRing.gap - 1, middle),
+          palette.focusRing.toARGB32(),
+          reason: 'the focus ring stands round the field',
+        );
+        expect(
+          pixel(field.left.ceilToDouble(), middle),
+          palette.controlBackground.toARGB32(),
+          reason: 'the field draws no border of its own inside the ring',
+        );
+
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+        expect(await unlocked, isFalse);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    );
+  }
 }
 
 const _attemptsKey = 'kapynotes.hiddenNotesAttempts';

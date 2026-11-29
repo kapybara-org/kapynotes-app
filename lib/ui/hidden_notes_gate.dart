@@ -720,18 +720,28 @@ class _PinField extends StatelessWidget {
   final ValueChanged<String>? onSubmitted;
 
   @override
-  Widget build(BuildContext context) => TextField(
-    controller: controller,
-    autofocus: autofocus,
-    enabled: enabled,
-    obscureText: true,
-    keyboardType: TextInputType.number,
-    textInputAction: onSubmitted == null
-        ? TextInputAction.next
-        : TextInputAction.done,
-    maxLength: 4,
-    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-    onSubmitted: onSubmitted,
-    decoration: InputDecoration(labelText: label, counterText: ''),
-  );
+  Widget build(BuildContext context) {
+    final rest = WidgetStateProperty.resolveAs<InputBorder>(
+      InputDecorationTheme.of(context).border!,
+      const <WidgetState>{},
+    );
+    return TextField(
+      controller: controller,
+      autofocus: autofocus,
+      enabled: enabled,
+      obscureText: true,
+      keyboardType: TextInputType.number,
+      textInputAction: onSubmitted == null
+          ? TextInputAction.next
+          : TextInputAction.done,
+      maxLength: 4,
+      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+      onSubmitted: onSubmitted,
+      decoration: InputDecoration(
+        labelText: label,
+        counterText: '',
+        focusedBorder: rest,
+      ),
+    );
+  }
 }
