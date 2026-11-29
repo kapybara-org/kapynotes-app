@@ -14,7 +14,7 @@ import 'task_details_sheet.dart';
 
 /// The Tasks boards' colours (KAPY-62, row D), each the nearest of the
 /// palette's own. In dark, the few the palette has no role for are steps off
-/// the card, worked out so Riverbank dark keeps the colours it was drawn in.
+/// the card, worked out from the neutral ladder's steps.
 class TaskInk {
   const TaskInk._({
     required this.card,
@@ -28,6 +28,8 @@ class TaskInk {
     required this.quiet,
     required this.sage,
     required this.doneFill,
+    required this.doneInk,
+    required this.quietOnLift,
     required this.edge,
     required this.keyEdge,
     required this.hairline,
@@ -36,24 +38,44 @@ class TaskInk {
   factory TaskInk.of(BuildContext context) {
     final palette = context.palette;
     if (palette.brightness == Brightness.dark) {
-      final card = palette.cardBackground;
+      final card = palette.wellBackground;
       final text = palette.textPrimary;
       Color step(Color toward, double amount) => Color(
         Color.alphaBlend(toward.withValues(alpha: amount), card).toARGB32(),
       );
+      final chip = step(text, 0.0817);
+      final doneFill = step(palette.accentText, 0.09);
+      Color legible(Color ink, Color ground) {
+        double luminance(Color c) => c.computeLuminance() + 0.05;
+        var shown = ink;
+        for (
+          var step = 0;
+          step < 20 &&
+              luminance(text) > luminance(shown) &&
+              luminance(shown) / luminance(ground) < 4.5;
+          step++
+        ) {
+          shown = Color.lerp(shown, text, 0.1)!;
+        }
+        return shown;
+      }
+
+      final secondary = legible(palette.textSecondary, chip);
       final contrast = palette.increasedContrast;
       return TaskInk._(
         card: card,
-        raised: palette.selectedBackground,
+        raised: step(text, 0.05),
         lifted: step(text, 0.06),
         rowHover: palette.hover,
         button: step(text, 0.07),
-        chip: step(text, 0.0817),
+        chip: chip,
         text: text,
-        secondary: palette.textSecondary,
+        secondary: secondary,
         quiet: palette.textTertiary,
-        sage: palette.accentText,
-        doneFill: step(palette.accentText, 0.16),
+        sage: legible(palette.accentText, card),
+        doneFill: doneFill,
+        doneInk: legible(palette.accentText, doneFill),
+        quietOnLift: secondary,
         edge: contrast ? palette.controlBorder : text.withAlpha(0x14),
         keyEdge: contrast ? palette.checkboxBorder : text.withAlpha(0x24),
         hairline: palette.separator,
@@ -62,7 +84,7 @@ class TaskInk {
     return TaskInk._(
       card: palette.wellBackground,
       raised: palette.cardBackground,
-      lifted: palette.surfaceBackground,
+      lifted: palette.sidebarBackground,
       rowHover: palette.hover,
       button: palette.controlBackground,
       chip: palette.selectedBackground,
@@ -70,7 +92,9 @@ class TaskInk {
       secondary: palette.textSecondary,
       quiet: palette.textTertiary,
       sage: palette.accentText,
-      doneFill: palette.tonalBackground,
+      doneFill: palette.accentFill,
+      doneInk: palette.onAccent,
+      quietOnLift: palette.textTertiary,
       edge: palette.controlBorder,
       keyEdge: palette.keycapBorder,
       hairline: palette.separator,
@@ -88,6 +112,15 @@ class TaskInk {
   final Color quiet;
   final Color sage;
   final Color doneFill;
+
+  /// The phone's Done on [doneFill]: the accent on its wash in dark, white on
+  /// the filled orange in light, where no wash keeps the accent at 4.5 : 1.
+  final Color doneInk;
+
+  /// Quiet words on a lift (a button, a chip, a choice): the quiet ink in
+  /// light, the secondary in dark, where the quiet ink on a lift reads under
+  /// 4.5 : 1.
+  final Color quietOnLift;
   final Color edge;
   final Color keyEdge;
   final Color hairline;
@@ -111,8 +144,8 @@ TextStyle taskText(
 ]) => uiStyle(size, line, FontWeight.w400, color, axis: weight);
 
 TextStyle _mono(Color color) => TextStyle(
-  fontFamily: AppFonts.mono,
-  fontFamilyFallback: AppFonts.monoFallback,
+  fontFamily: AppFonts.ui,
+  fontFamilyFallback: AppFonts.uiFallback,
   fontSize: 11,
   height: 14 / 11,
   color: color,
@@ -251,7 +284,7 @@ class _TaskPairCardState extends State<TaskPairCard> {
         phone: phone,
       ),
       keyLabel: '←',
-      marked: _startLit && !last,
+      marked: _startLit,
       onPressed: widget.onKeep,
       phone: phone,
     );
@@ -273,6 +306,30 @@ class _TaskPairCardState extends State<TaskPairCard> {
     final quiet = phone
         ? taskText(13, 18, ink.quiet)
         : taskText(12, 16, ink.quiet);
+    Widget count(String label, {required bool pie}) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (pie) ...[
+          ExcludeSemantics(
+            child: ChecklistPie(
+              done: pair.seen,
+              total: pair.total,
+              fill: ink.quiet,
+              check: ink.card,
+            ),
+          ),
+          const SizedBox(width: 6),
+        ],
+        Text(
+          label,
+          style: taskText(
+            12,
+            16,
+            ink.quiet,
+          ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+        ),
+      ],
+    );
     final head = Row(
       children: [
         Expanded(
@@ -287,28 +344,25 @@ class _TaskPairCardState extends State<TaskPairCard> {
           ),
         ),
         const SizedBox(width: 8),
-        if (!last) ...[
-          ExcludeSemantics(
-            child: ChecklistPie(
-              done: pair.seen,
-              total: pair.total,
-              fill: ink.quiet,
-              check: ink.card,
+        Stack(
+          alignment: Alignment.centerRight,
+          children: [
+            Visibility(
+              visible: false,
+              maintainState: true,
+              maintainAnimation: true,
+              maintainSize: true,
+              child: count('${pair.total} of ${pair.total} seen', pie: true),
             ),
-          ),
-          const SizedBox(width: 6),
-        ],
-        Text(
-          last
-              ? 'Last one'
-              : pair.joined
-              ? '${pair.seen} of ${pair.total} new'
-              : '${pair.seen} of ${pair.total} seen',
-          style: taskText(
-            12,
-            16,
-            ink.quiet,
-          ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+            count(
+              last
+                  ? 'Last one'
+                  : pair.joined
+                  ? '${pair.seen} of ${pair.total} new'
+                  : '${pair.seen} of ${pair.total} seen',
+              pie: !last,
+            ),
+          ],
         ),
       ],
     );
@@ -322,28 +376,26 @@ class _TaskPairCardState extends State<TaskPairCard> {
     );
     final foot = Text(
       last
-          ? 'Your pick becomes Do now.'
+          ? 'Nothing comes off your list. Your pick becomes Do now.'
           : explain
           ? 'Nothing comes off your list.'
           : 'Nothing comes off your list. Earlier picks wait in Up next.',
       style: quiet,
     );
-    final start = last
-        ? null
-        : _StopButton(
-            task: pair.left.words,
-            onPressed: widget.onStart,
-            onLit: (lit) {
-              if (lit != _startLit) setState(() => _startLit = lit);
-            },
-            phone: phone,
-          );
+    final start = _StopButton(
+      task: pair.left.words,
+      onPressed: widget.onStart,
+      onLit: (lit) {
+        if (lit != _startLit) setState(() => _startLit = lit);
+      },
+      phone: phone,
+    );
     final done = widget.justDone;
     return Container(
       key: const ValueKey('tasks-pair'),
       padding: phone
-          ? const EdgeInsets.fromLTRB(16, 14, 16, 16)
-          : const EdgeInsets.all(16),
+          ? const EdgeInsets.fromLTRB(16, 14, 16, 3)
+          : const EdgeInsets.fromLTRB(16, 16, 16, 10),
       decoration: BoxDecoration(
         color: ink.card,
         borderRadius: BorderRadius.circular(phone ? 12 : 10),
@@ -425,30 +477,11 @@ class _TaskPairCardState extends State<TaskPairCard> {
                   spacing: phone ? 0 : 4,
                   children: [left, or, right],
                 ),
-              if (beside)
-                Row(
-                  children: [
-                    Expanded(child: foot),
-                    if (start != null) ...[
-                      const SizedBox(width: 12),
-                      Flexible(
-                        child: Align(
-                          alignment: Alignment.centerRight,
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 340),
-                            child: start,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                )
-              else
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: phone ? 8 : 10,
-                  children: [foot, ?start],
-                ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: phone ? 0 : 4,
+                children: [foot, start],
+              ),
             ],
           );
         },
@@ -545,7 +578,7 @@ class _PairOptionState extends State<_PairOption> {
                   style: taskText(
                     12,
                     16,
-                    phone ? ink.secondary : ink.quiet,
+                    phone ? ink.secondary : ink.quietOnLift,
                     520,
                   ),
                 ),
@@ -601,9 +634,9 @@ class TaskKey extends StatelessWidget {
   }
 }
 
-/// "Stop choosing and start" and the task's name: your pick so far becomes
-/// Do now. The whole name wraps to a second line before anything is cut,
-/// and with larger text it is never cut.
+/// "Stop choosing", a quiet line under the foot: your pick so far becomes Do
+/// now. Screen readers hear the task it starts. On a phone it keeps a 44 pt
+/// target around its one small line.
 /// While it is hovered or focused, [onLit] has the pair outline that task.
 class _StopButton extends StatefulWidget {
   const _StopButton({
@@ -638,11 +671,10 @@ class _StopButtonState extends State<_StopButton> {
   Widget build(BuildContext context) {
     final ink = TaskInk.of(context);
     final phone = widget.phone;
-    final label = 'Stop choosing and start ${widget.task}';
-    final radius = phone ? 8.0 : 6.0;
+    final color = _hovered || _focused ? ink.secondary : ink.quiet;
     return Semantics(
       button: true,
-      label: label,
+      label: 'Stop choosing and start ${widget.task}',
       excludeSemantics: true,
       onTap: widget.onPressed,
       child: Actions(
@@ -665,47 +697,45 @@ class _StopButtonState extends State<_StopButton> {
               behavior: HitTestBehavior.opaque,
               onTap: widget.onPressed,
               child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: phone ? 44 : 32),
-                child: Center(
+                constraints: BoxConstraints(minHeight: phone ? 44 : 28),
+                child: Align(
+                  alignment: Alignment.centerLeft,
                   widthFactor: 1,
                   heightFactor: 1,
-                  child: Container(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: phone ? 14 : 12,
-                      vertical: phone ? 8 : 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: ink.lifted,
-                      borderRadius: BorderRadius.circular(radius),
-                    ),
-                    foregroundDecoration: _focused
-                        ? BoxDecoration(
-                            border: Border.all(color: ink.sage),
-                            borderRadius: BorderRadius.circular(radius),
-                          )
-                        : taskContrastEdge(context, radius),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            label,
-                            maxLines:
-                                MediaQuery.textScalerOf(context).scale(1) > 1
-                                ? null
-                                : 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: phone
-                                ? taskText(15, 20, ink.text, 500)
-                                : taskText(13, 18, ink.text, 460),
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      if (_focused)
+                        Positioned(
+                          left: -6,
+                          right: -6,
+                          top: -3,
+                          bottom: -3,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              border: Border.all(color: ink.sage),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
                           ),
                         ),
-                        if (!phone && AppPlatform.hasPointer) ...[
-                          const SizedBox(width: 8),
-                          const TaskKey('↵'),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              'Stop choosing',
+                              style: phone
+                                  ? taskText(13, 18, color)
+                                  : taskText(12, 16, color),
+                            ),
+                          ),
+                          if (!phone && AppPlatform.hasPointer) ...[
+                            const SizedBox(width: 8),
+                            const TaskKey('↵'),
+                          ],
                         ],
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -852,21 +882,21 @@ class TaskDoNowCard extends StatelessWidget {
               KapyIcon(
                 KapyIcons.checkRounded,
                 size: phone ? 16 : 14,
-                color: phone ? ink.sage : ink.text,
+                color: phone ? ink.doneInk : ink.text,
               ),
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
                   'Done',
                   style: phone
-                      ? taskText(15, 20, ink.sage, 500)
+                      ? taskText(15, 20, ink.doneInk, 500)
                       : taskText(13, 18, ink.text, 500),
                 ),
               ),
               if (!phone && doneShortcut != null) ...[
                 const SizedBox(width: 6),
                 ExcludeSemantics(
-                  child: Text(doneShortcut!, style: _mono(ink.quiet)),
+                  child: Text(doneShortcut!, style: _mono(ink.quietOnLift)),
                 ),
               ],
             ],
@@ -1087,21 +1117,22 @@ class TaskEveningCard extends StatelessWidget {
   }
 }
 
-/// "5 finished today" and their names, under the evening card; opens Done.
+/// "5 finished today" under the evening card; opens Done. The tasks
+/// themselves are the done rows at the end of Today.
 class TaskFinishedLine extends StatelessWidget {
   const TaskFinishedLine({
     super.key,
-    required this.finished,
+    required this.count,
     required this.onPressed,
   });
 
-  final List<TaskItem> finished;
+  final int count;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
     final ink = TaskInk.of(context);
-    final title = '${finished.length} finished today';
+    final title = '$count finished today';
     return Semantics(
       button: true,
       label: title,
@@ -1121,16 +1152,7 @@ class TaskFinishedLine extends StatelessWidget {
               KapyIcon(KapyIcons.checkRounded, size: 16, color: ink.quiet),
               const SizedBox(width: 10),
               Text(title, style: taskText(13, 18, ink.secondary, 460)),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  [for (final item in finished) item.words].join(', '),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: taskText(12, 16, ink.quiet),
-                ),
-              ),
-              const SizedBox(width: 10),
+              const Spacer(),
               KapyIcon(
                 KapyIcons.chevronRightRounded,
                 size: 14,

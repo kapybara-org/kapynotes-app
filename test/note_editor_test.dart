@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/calc/contribution.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/calc/highlight.dart';
 import 'package:kapy_notes/core/editor_font.dart';
@@ -79,6 +80,7 @@ Widget harness(
   bool ensureKeyboardVisible = false,
   bool readOnly = false,
   TargetPlatform? platform,
+  bool phone = false,
   ValueChanged<String>? onBodyChanged,
   ValueChanged<List<NoteFormatRange>>? onFormatsChanged,
   ValueChanged<TextEdit?>? onEdit,
@@ -109,6 +111,7 @@ Widget harness(
     autofocus: autofocus,
     ensureKeyboardVisible: ensureKeyboardVisible,
     readOnly: readOnly,
+    phone: phone,
     onDocumentChanged: (body, formats, attachments, edit) {
       onBodyChanged?.call(body);
       onFormatsChanged?.call(formats);
@@ -408,10 +411,8 @@ void main() {
       harness('first line\nsecond line', autofocus: true),
     );
     await tester.pumpAndSettle();
-    final topLeft = tester.getTopLeft(noteField);
-
     await tester.pump(const Duration(seconds: 4));
-    await tester.tapAt(topLeft + const Offset(40, 43));
+    await tester.tapAt(lineRect(tester, 'first line\nsecond line', 0).center);
     await tester.pump();
 
     await tester.pump(const Duration(seconds: 4));
@@ -1314,11 +1315,12 @@ void main() {
     final address = runs.firstWhere(
       (span) => span.text == 'example.com/docs?q=notes',
     );
-    expect(address.style!.fontFamily, AppFonts.mono);
+    expect(address.style!.fontFamily, AppFonts.ui);
+    expect(address.style!.fontSize, 12.5);
     expect(address.style!.decoration, TextDecoration.none);
     // The full stop after it is the sentence's, not the address's.
     final period = runs.firstWhere((span) => span.text == '.');
-    expect(period.style?.fontFamily, isNot(AppFonts.mono));
+    expect(period.style?.fontSize, isNot(12.5));
     expect(
       period.style?.decoration?.contains(TextDecoration.underline) ?? false,
       isFalse,
@@ -1371,7 +1373,7 @@ void main() {
       'https://example.com/docs',
     ]) {
       for (final run in runsOf(link)) {
-        expect(run.style!.fontFamily, AppFonts.mono, reason: link);
+        expect(run.style!.fontFamily, AppFonts.ui, reason: link);
       }
     }
 
@@ -2818,15 +2820,15 @@ void main() {
             .color!;
     TextStyle styleOf(String text) =>
         tester.widget<Text>(find.text(text)).style!;
-    const palette = KapyTheme.darkPalette;
+    final palette = KapyTheme.darkPalette;
 
     expect(fillOf('42'), palette.totalPillBackground);
     expect(styleOf('42').color, palette.totalPillText);
-    expect(styleOf('42').fontWeight, FontWeight.w600);
+    expect(styleOf('42').fontWeight, AppWeight.font(AppWeight.regular));
     for (final text in ['12', '30']) {
       expect(fillOf(text), palette.resultPillBackground);
       expect(styleOf(text).color, palette.resultPillText);
-      expect(styleOf(text).fontWeight, FontWeight.w500);
+      expect(styleOf(text).fontWeight, AppWeight.font(AppWeight.regular));
     }
   });
 
@@ -3036,16 +3038,17 @@ void main() {
               as BoxDecoration;
       TextStyle styleOf(String text) =>
           tester.widget<Text>(find.text(text)).style!;
-      const palette = KapyTheme.darkPalette;
+      final palette = KapyTheme.darkPalette;
 
       expect(find.byType(ResultLeader), findsNothing);
       expect(decorationOf('42').color, palette.totalPillBackground);
       expect(styleOf('42').color, palette.totalPillText);
-      expect(styleOf('42').fontWeight, FontWeight.w600);
       for (final text in ['12', '30']) {
         expect(decorationOf(text).color, palette.resultPillBackground);
         expect(styleOf(text).color, palette.resultPillText);
-        expect(styleOf(text).fontWeight, FontWeight.w500);
+      }
+      for (final text in ['12', '30', '42']) {
+        expect(styleOf(text).fontWeight, FontWeight.w400);
       }
       for (final (line, text) in [(1, '12'), (2, '30'), (3, '42')]) {
         final style = styleOf(text);
@@ -3611,6 +3614,97 @@ total to usd''';
       'Total: 46',
     );
   });
+
+  for (final (device, size, platform) in const [
+    ('desktop', Size(1000, 700), TargetPlatform.macOS),
+    ('phone', Size(390, 844), TargetPlatform.iOS),
+  ]) {
+    Future<void> pumpAt(WidgetTester tester, String body) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await tester.pumpWidget(
+        harness(body, platform: platform, phone: device == 'phone'),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    String headerTotal(WidgetTester tester) => tester
+        .widget<Text>(find.byKey(const ValueKey('note-total')))
+        .textSpan!
+        .toPlainText();
+
+    Decoration headerMark(WidgetTester tester) => tester
+        .widget<DecoratedBox>(
+          find
+              .ancestor(
+                of: find.byKey(const ValueKey('note-total')),
+                matching: find.byType(DecoratedBox),
+              )
+              .first,
+        )
+        .decoration;
+
+    CountNote? countOn(WidgetTester tester, String text) =>
+        tester.widget<ResultChip>(chipWithText(text)).result.count;
+
+    testWidgets('counts plain numbers in a money total, on a $device', (
+      tester,
+    ) async {
+      await pumpAt(tester, 'Flat\n5000 eur\nrent: 1200\nfood: 300');
+      expect(headerTotal(tester), 'Total: 6,500.00 EUR');
+      expect(headerMark(tester), isNot(isA<DashedOutline>()));
+      expect(countOn(tester, '1,200'), isNull, reason: 'rent is counted');
+      expect(countOn(tester, '300'), isNull, reason: 'food is counted');
+
+      await tester.enterNote('Flat\n5000 eur\nrent 1200\nfood 300\ntotal');
+      await tester.pumpAndSettle();
+      expect(chipWithText('1,200'), findsOneWidget, reason: 'rent 1200');
+      expect(chipWithText('300'), findsOneWidget, reason: 'food 300');
+      expect(chipWithText('6,500.00 EUR'), findsOneWidget);
+      expect(countOn(tester, '6,500.00 EUR')!.mark, isFalse);
+      expect(find.byKey(const ValueKey('note-total')), findsNothing);
+    });
+
+    testWidgets('marks a total that leaves a line out, on a $device', (
+      tester,
+    ) async {
+      await pumpAt(tester, 'Flat\n5000 eur\nrent: 1200\nboxes = 4 kg');
+      expect(headerTotal(tester), 'Total: 6,200.00 EUR');
+      expect(headerMark(tester), isA<DashedOutline>());
+      expect(countOn(tester, '4 kg')!.mark, isTrue);
+
+      await tester.enterNote('Flat\n5000 eur\nrent: 1200\nboxes = 4 kg\ntotal');
+      await tester.pumpAndSettle();
+      expect(countOn(tester, '6,200.00 EUR')!.mark, isTrue);
+      final box = tester.widget<AnimatedContainer>(
+        find.descendant(
+          of: chipWithText('6,200.00 EUR'),
+          matching: find.byType(AnimatedContainer),
+        ),
+      );
+      final fill = (box.decoration! as BoxDecoration).borderRadius!;
+      final dash = box.foregroundDecoration! as DashedOutline;
+      expect(dash.outset, 3);
+      expect(
+        dash.radius,
+        (fill as BorderRadius).topLeft.x + 3,
+        reason: 'the dash rings the fill',
+      );
+    });
+
+    testWidgets('leaves sentences above a total without a result, on a '
+        '$device', (tester) async {
+      await pumpAt(
+        tester,
+        'Plan\nMeeting at 3\nChapter 12\nNov 27\nrent 100\ntotal',
+      );
+      expect(find.byType(ResultChip), findsNWidgets(2));
+      expect(chipWithText('100'), findsNWidgets(2));
+    });
+  }
 
   testWidgets('writes the total hover only once the total is hovered', (
     tester,

@@ -231,8 +231,9 @@ dev_dependencies:
   # a platform for. Both come in with path_provider itself; named here because
   # the export tests use them directly.
   path_provider_platform_interface: ^2.1.2
-  # Lets a test stand in for the camera and Android's lost-result store. It
-  # comes in with image_picker; named here because a test uses it directly.
+  # Lets a test stand in for the photo library and Android's lost-result
+  # store. It comes in with image_picker; named here because a test uses it
+  # directly.
   image_picker_platform_interface: ^2.11.1
   plugin_platform_interface: ^2.1.8
   # Lets a test stand in for the video player, so a video in a note can be
@@ -267,9 +268,9 @@ flutter:
     - assets/branding/kapynotes_tray_macos.png
     - assets/branding/kapynotes_tray_linux.png
     - assets/fonts/ShantellSans-OFL.txt
-    - assets/fonts/Figtree-OFL.txt
+    - assets/fonts/Geist-OFL.txt
     - assets/fonts/GeistMono-OFL.txt
-    - assets/fonts/Newsreader-OFL.txt
+    - assets/fonts/GeistPixel-OFL.txt
     # The notice KaTeX's fonts come with, which flutter_math_fork bundles
     # without: its own LICENSE is the package's, not the fonts'.
     - packages/flutter_math_fork/katex_fonts/LICENSE
@@ -290,14 +291,14 @@ flutter:
         - asset: assets/fonts/ShantellSans-Variable.ttf
         - asset: assets/fonts/ShantellSans-Italic-Variable.ttf
           style: italic
-    - family: Figtree
+    - family: Geist
       fonts:
-        - asset: assets/fonts/Figtree-Variable.ttf
-        - asset: assets/fonts/Figtree-Italic-Variable.ttf
+        - asset: assets/fonts/Geist-Variable.ttf
+        - asset: assets/fonts/Geist-Italic-Variable.ttf
           style: italic
+    - family: Geist Pixel
+      fonts:
+        - asset: assets/fonts/GeistPixel-Square.ttf
     - family: Geist Mono
       fonts:
         - asset: assets/fonts/GeistMono-Variable.ttf
-    - family: Newsreader
-      fonts:
-        - asset: assets/fonts/Newsreader-Title.ttf
