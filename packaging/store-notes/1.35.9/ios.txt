@@ -1,0 +1,14 @@
+Kapy Notes 1.35.9
+
+- Recaps: with Kapy AI on, look back on a day, week, month or year as a short story you tap through, and ask Kapy AI about that time. You see the cost before anything is made.
+- Deleted notes go to Recently deleted, where you can put them back for 30 days.
+- A note's top bar now says Back, and Back or swiping back always takes you to the list you came from.
+- Go back to Home before leaving, and the app opens on your list next time instead of the last note.
+- Pinned is one row of cards, with View all to see every pinned note.
+- With Pro, a large video can go in as a smaller copy, made on your iPhone while Kapy Notes is open. The original stays on your iPhone.
+- On iPhone, while live translation runs, the Dynamic Island shows the two languages, like "Spanish → English".
+- If a photo or video can't be opened from your library, the app now tells you.
+- Write "rent: 1200" and later "rent 1200", and both count in the total. Measurements show at most two decimals.
+- Menus and Find in note are clearer, in light and dark.
+- "Kapy", currencies and units are no longer marked as spelling mistakes.
+- Large text fits better: note titles, totals, Folders, Tasks and the storage-full message.

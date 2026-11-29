@@ -1,0 +1,10 @@
+Recaps, Recently deleted and a clearer Back.
+
+- With Kapy AI on, Recaps tell the story of a day, week, month or year.
+- Deleted notes can be put back for 30 days.
+- Back returns you to the list you came from.
+- Pinned is one row, with View all.
+- With Pro, large videos go in as smaller copies.
+- "rent: 1200" then "rent 1200" both count.
+- "Kapy", currencies and units aren't marked as spelling mistakes.
+- Large text fits better.
