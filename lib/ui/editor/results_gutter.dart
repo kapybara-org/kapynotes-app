@@ -83,7 +83,7 @@ class ResultChip extends StatefulWidget {
         text: result.text,
         style: DefaultTextStyle.of(
           context,
-        ).style.merge(_textStyle(total: result.isTotal)),
+        ).style.merge(_textStyle()),
       ),
       textDirection: TextDirection.ltr,
       textScaler: scaler,
@@ -120,7 +120,7 @@ class ResultChip extends StatefulWidget {
         text: result.text,
         style: DefaultTextStyle.of(
           context,
-        ).style.merge(_textStyle(total: result.isTotal)),
+        ).style.merge(_textStyle()),
       ),
       textDirection: TextDirection.ltr,
       textScaler: scaler,
@@ -150,14 +150,13 @@ class ResultChip extends StatefulWidget {
   /// line takes a tap, so the lines above and below keep theirs.
   static const double _railTarget = 44;
 
-  static TextStyle _textStyle({bool total = false, Color? color}) {
-    final step = total ? AppWeight.section : AppWeight.button;
+  static TextStyle _textStyle({Color? color}) {
     return TextStyle(
-      fontFamily: AppFonts.mono,
-      fontFamilyFallback: AppFonts.monoFallback,
+      fontFamily: AppFonts.ui,
+      fontFamilyFallback: AppFonts.uiFallback,
       fontSize: AppTypeScale.result,
-      fontWeight: AppWeight.font(step),
-      fontVariations: AppWeight.wght(step),
+      fontWeight: AppWeight.font(AppWeight.regular),
+      fontVariations: AppWeight.wght(AppWeight.regular),
       height: _pillHeight,
       leadingDistribution: TextLeadingDistribution.even,
       color: color,
@@ -224,7 +223,7 @@ class _ResultChipState extends State<ResultChip> {
       textAlign: TextAlign.right,
       // A wrapped result's pill hugs its longest row.
       textWidthBasis: TextWidthBasis.longestLine,
-      style: ResultChip._textStyle(total: total, color: ink),
+      style: ResultChip._textStyle(color: ink),
     );
     final check = KapyIcon(
       KapyIcons.checkRounded,
@@ -242,8 +241,13 @@ class _ResultChipState extends State<ResultChip> {
         color: fill,
         borderRadius: BorderRadius.circular(radius),
       ),
+      // A total's dash sits on the page around its fill, where it shows.
       foregroundDecoration: widget.result.count?.mark == true
-          ? _DashedOutline(ink.withValues(alpha: 0.45), radius)
+          ? DashedOutline(
+              (total ? palette.resultPillText : ink).withValues(alpha: 0.45),
+              total ? radius + 3 : radius,
+              outset: total ? 3 : 0,
+            )
           : null,
       child: pill
           ? Row(
@@ -303,23 +307,26 @@ class _ResultChipState extends State<ResultChip> {
 }
 
 /// A thin dashed outline: the quietest way to say that a result is not in the
-/// note's total.
-class _DashedOutline extends Decoration {
-  const _DashedOutline(this.color, this.radius);
+/// note's total, or that a total left a line out. [outset] draws it that far
+/// outside the box, so marking text moves nothing.
+class DashedOutline extends Decoration {
+  const DashedOutline(this.color, this.radius, {this.outset = 0});
 
   final Color color;
   final double radius;
+  final double outset;
 
   @override
   BoxPainter createBoxPainter([VoidCallback? onChanged]) =>
-      _DashedOutlinePainter(color, radius);
+      _DashedOutlinePainter(color, radius, outset);
 }
 
 class _DashedOutlinePainter extends BoxPainter {
-  _DashedOutlinePainter(this.color, this.radius);
+  _DashedOutlinePainter(this.color, this.radius, this.outset);
 
   final Color color;
   final double radius;
+  final double outset;
 
   @override
   void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {
@@ -328,7 +335,7 @@ class _DashedOutlinePainter extends BoxPainter {
     final outline = Path()
       ..addRRect(
         RRect.fromRectAndRadius(
-          (offset & size).deflate(0.5),
+          (offset & size).inflate(outset).deflate(0.5),
           Radius.circular(radius),
         ),
       );
