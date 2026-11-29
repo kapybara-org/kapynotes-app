@@ -168,8 +168,8 @@ void main() {
       return labels;
     }
 
-    step = 'page-home';
-    await tap('page-home');
+    step = 'note-back';
+    await tap('note-back');
     expect(tester.takeException(), isNull, reason: step);
     step = 'Tasks';
     await tap('home-title-tasks');
@@ -334,8 +334,8 @@ void main() {
       await screenshot('tasks-$name-dark', device: true);
     }
 
-    if (find.byKey(const ValueKey('page-home')).evaluate().isNotEmpty) {
-      await tap('page-home');
+    if (find.byKey(const ValueKey('note-back')).evaluate().isNotEmpty) {
+      await tap('note-back');
     }
     await tap('home-title-tasks');
     expect(find.text('Search tasks'), findsOneWidget);

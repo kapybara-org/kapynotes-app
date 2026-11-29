@@ -181,7 +181,8 @@ void main() {
     await shot('m07-a-note');
 
     // KAP-340: a swipe on the week turns it, and it comes to rest on the
-    // whole next week; ‹ turns it back. Then the same light, with text at the
+    // whole next week; a swipe the other way turns it back, as the week has
+    // no ‹ or › (KAP-488). Then the same light, with text at the
     // most the header takes, 1.3×.
     Future<void> swipeWeek(String name) async {
       await shot('week-swipe-${name}before');
@@ -196,7 +197,11 @@ void main() {
         findsOneWidget,
       );
       await shot('week-swipe-${name}after');
-      await tap(find.byKey(const ValueKey('day-strip-back')));
+      await tester.drag(
+        find.byKey(const ValueKey('day-strip-2025-11-26')),
+        const Offset(220, 0),
+      );
+      await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('day-strip-2025-11-19')),
         findsOneWidget,
@@ -320,7 +325,11 @@ void main() {
     await tap(find.widgetWithText(NoteRow, 'Call with Arjun'));
     expect(find.byKey(const ValueKey('day-strip-2025-11-19')), findsOneWidget);
     for (var week = 0; week < 5; week++) {
-      await tap(find.byKey(const ValueKey('day-strip-back')));
+      await tester.drag(
+        find.byKey(const ValueKey('day-strip-weeks')),
+        const Offset(220, 0),
+      );
+      await tester.pumpAndSettle();
     }
     await tap(find.byKey(const ValueKey('day-strip-2025-10-17')));
     Finder tab(String id) => find.byKey(ValueKey('day-tab-$id'));

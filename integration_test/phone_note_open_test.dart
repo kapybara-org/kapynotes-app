@@ -97,7 +97,7 @@ void main() {
     Future<void> home() async {
       FocusManager.instance.primaryFocus?.unfocus();
       await settleKeyboard(tester, up: false);
-      final button = find.byKey(const ValueKey('page-home'));
+      final button = find.byKey(const ValueKey('note-back'));
       if (button.evaluate().isNotEmpty) {
         await tester.tap(button);
         await tester.pumpAndSettle();

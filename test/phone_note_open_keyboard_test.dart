@@ -78,7 +78,7 @@ Future<void> _pump(WidgetTester tester, {int? caret}) async {
 Future<void> _home(WidgetTester tester) async {
   tester.view.viewInsets = FakeViewPadding.zero;
   await tester.pumpAndSettle();
-  final home = find.byKey(const ValueKey('page-home'));
+  final home = find.byKey(const ValueKey('note-back'));
   if (home.evaluate().isEmpty) return;
   await tester.tap(home);
   await tester.pumpAndSettle();
