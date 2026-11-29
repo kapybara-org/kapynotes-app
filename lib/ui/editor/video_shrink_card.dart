@@ -52,12 +52,7 @@ class VideoShrinkCard extends StatelessWidget {
               Image.memory(thumbnail, fit: BoxFit.cover, gaplessPlayback: true),
             const ColoredBox(color: Color(0x9E080807)),
             if (job == null)
-              _failed(
-                body:
-                    'Kapy Notes closed before it was done. Add the video '
-                    'again to try once more.',
-                retry: false,
-              )
+              _elsewhere()
             else
               ValueListenableBuilder<ShrinkFailure?>(
                 valueListenable: job.failure,
@@ -71,8 +66,12 @@ class VideoShrinkCard extends StatelessWidget {
                           ShrinkFailure.interrupted =>
                             'Keep Kapy Notes open while it works, then try '
                                 'again.',
+                          ShrinkFailure.tooBig =>
+                            'Even made smaller, it does not fit in '
+                                '${job.attachmentMaxBytes ~/ (1024 * 1024)} '
+                                'MB. Try a shorter video.',
                         },
-                        retry: true,
+                        retry: failure != ShrinkFailure.tooBig,
                       ),
               ),
           ],
@@ -124,6 +123,26 @@ class VideoShrinkCard extends StatelessWidget {
         ),
       ],
     ),
+  );
+
+  /// A place whose copy this device is not making: on another device, the
+  /// phone may still be at work on it, or may have been closed before it was
+  /// done, and nothing here can tell which.
+  Widget _elsewhere() => _Column(
+    children: [
+      _title('Making a smaller copy'),
+      const SizedBox(height: 8),
+      _body(
+        'This happens on the phone the video was added from. If Kapy Notes '
+        'closed there before it was done, remove this and add the video again.',
+      ),
+      const SizedBox(height: 18),
+      _button(
+        key: const ValueKey('video-shrink-remove'),
+        label: 'Remove',
+        onPressed: onRemove,
+      ),
+    ],
   );
 
   Widget _failed({required String body, required bool retry}) => _Column(

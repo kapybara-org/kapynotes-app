@@ -4,11 +4,15 @@ import 'dart:io';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/attachment_limits.dart';
 import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
+import 'package:kapy_notes/ui/editor/note_image_layout.dart';
+import 'package:kapy_notes/ui/editor/video_shrink_card.dart';
 import 'package:kapy_notes/video/video_ingest.dart';
 import 'package:kapy_notes/video/video_shrink.dart';
+import 'package:material_ui/material_ui.dart';
 
 const mb = 1024 * 1024;
 const minute = 60 * 1000;
@@ -58,6 +62,16 @@ class FakeShrinker implements VideoShrinker {
 
   @override
   Future<int?> freeBytes() async => free;
+}
+
+/// Lets the queue finish what it does between two of the fake's steps. Its
+/// temporary folder, the copy's size and the deletes are real disk work,
+/// which comes back on the event loop only when the disk answers, so
+/// [pumpEventQueue]'s fixed turns are not enough on a busy machine.
+Future<void> settle() async {
+  for (var i = 0; i < 50; i++) {
+    await Future<void>.delayed(const Duration(milliseconds: 2));
+  }
 }
 
 NoteVideoRef readyVideo(String hash) => NoteVideoRef(
@@ -335,7 +349,7 @@ void main() {
           longVideo('b.mov', durationMs: 3 * minute),
         ]);
         queue.start(jobs);
-        await pumpEventQueue();
+        await settle();
         expect(shrinker.calls, [jobs[0].hash]);
         expect(jobs[0].progress.value, 0);
         expect(jobs[1].progress.value, isNull);
@@ -344,7 +358,7 @@ void main() {
         expect(jobs[0].progress.value, 0.42);
 
         shrinker.pending[jobs[0].hash]!.complete();
-        await pumpEventQueue();
+        await settle();
         expect(published.single.$1, 'note');
         expect(published.single.$2.hash, jobs[0].hash);
         expect(published.single.$3.hash, 'ready');
@@ -359,10 +373,10 @@ void main() {
         longVideo('b.mov', durationMs: 3 * minute),
       ]);
       queue.start(jobs);
-      await pumpEventQueue();
+      await settle();
       queue.cancel(jobs[1].hash);
       queue.cancel(jobs[0].hash);
-      await pumpEventQueue();
+      await settle();
       expect(shrinker.cancelled, contains(jobs[0].hash));
       expect(published, isEmpty);
       expect(shrinker.calls, [jobs[0].hash]);
@@ -378,15 +392,29 @@ void main() {
           longVideo('a.mov', durationMs: 5 * minute),
         ]);
         queue.start(jobs);
-        await pumpEventQueue();
+        await settle();
         expect(jobs.single.failure.value, ShrinkFailure.noSpace);
         expect(shrinker.calls, isEmpty);
 
         shrinker.free = null;
         queue.retry(jobs.single.hash);
-        await pumpEventQueue();
+        await settle();
         expect(jobs.single.failure.value, isNull);
         expect(shrinker.calls, [jobs.single.hash]);
+      },
+    );
+
+    test(
+      'room for the copy alone is not enough: it is stored a second time',
+      () async {
+        final jobs = await prepare([
+          longVideo('a.mov', durationMs: 5 * minute),
+        ]);
+        shrinker.free = (jobs.single.video.plan!.estimatedBytes * 1.5).round();
+        queue.start(jobs);
+        await settle();
+        expect(jobs.single.failure.value, ShrinkFailure.noSpace);
+        expect(shrinker.calls, isEmpty);
       },
     );
 
@@ -397,19 +425,19 @@ void main() {
           longVideo('a.mov', durationMs: 5 * minute),
         ]);
         queue.start(jobs);
-        await pumpEventQueue();
+        await settle();
         shrinker.pending[jobs.single.hash]!.completeError(
           const ShrinkFailed(ShrinkFailure.interrupted),
         );
-        await pumpEventQueue();
+        await settle();
         expect(jobs.single.failure.value, ShrinkFailure.interrupted);
         expect(queue.jobFor(jobs.single.hash), same(jobs.single));
         expect(published, isEmpty);
 
         queue.retry(jobs.single.hash);
-        await pumpEventQueue();
+        await settle();
         shrinker.pending[jobs.single.hash]!.complete();
-        await pumpEventQueue();
+        await settle();
         expect(published, hasLength(1));
       },
     );
@@ -423,10 +451,10 @@ void main() {
           longVideo('a.mov', durationMs: 9 * minute),
         ]);
         queue.start(jobs);
-        await pumpEventQueue();
+        await settle();
         shrinker.progress[jobs.single.hash]!(1);
         shrinker.pending[jobs.single.hash]!.complete();
-        await pumpEventQueue();
+        await settle();
         expect(shrinker.calls, hasLength(2));
         expect(
           shrinker.plans.last.videoBitrate,
@@ -436,7 +464,7 @@ void main() {
         expect(published, isEmpty);
 
         shrinker.pending[jobs.single.hash]!.complete();
-        await pumpEventQueue();
+        await settle();
         expect(published, hasLength(1));
         expect(jobs.single.failure.value, isNull);
       },
@@ -447,13 +475,13 @@ void main() {
       shrinker.sizes.addAll([limit + mb, limit + mb]);
       final jobs = await prepare([longVideo('a.mov', durationMs: 9 * minute)]);
       queue.start(jobs);
-      await pumpEventQueue();
+      await settle();
       shrinker.pending[jobs.single.hash]!.complete();
-      await pumpEventQueue();
+      await settle();
       shrinker.pending[jobs.single.hash]!.complete();
-      await pumpEventQueue();
+      await settle();
       expect(shrinker.calls, hasLength(2));
-      expect(jobs.single.failure.value, ShrinkFailure.interrupted);
+      expect(jobs.single.failure.value, ShrinkFailure.tooBig);
       expect(published, isEmpty);
     });
 
@@ -475,11 +503,64 @@ void main() {
           longVideo('a.mov', durationMs: 5 * minute),
         ]);
         queue.start(jobs);
-        await pumpEventQueue();
+        await settle();
         shrinker.pending[jobs.single.hash]!.complete();
-        await pumpEventQueue();
+        await settle();
         expect(jobs.single.failure.value, ShrinkFailure.interrupted);
         expect(published, isEmpty);
+      },
+    );
+  });
+
+  group('the card', () {
+    Future<void> show(WidgetTester tester, ShrinkJob? job) => tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.dark(),
+        home: Scaffold(
+          body: VideoShrinkCard(
+            job: job,
+            box: imageBoxFor(
+              countOnLine: 1,
+              columnWidth: 358,
+              aspectRatio: 16 / 9,
+              maxHeight: 600,
+            ),
+            onCancel: () {},
+            onRetry: () {},
+            onRemove: () {},
+          ),
+        ),
+      ),
+    );
+
+    testWidgets(
+      'a copy that will not fit even made smaller offers no Try again',
+      (tester) async {
+        final jobs = await tester.runAsync(() async {
+          final folder = await Directory.systemTemp.createTemp('kapy-card');
+          addTearDown(() => folder.delete(recursive: true));
+          return VideoShrinkQueue(
+            shrinker: FakeShrinker(),
+            publish: (_, _, _) {},
+          ).prepare(
+            [longVideo('a.mov', durationMs: 9 * minute)],
+            noteId: 'note',
+            store: BlobStore(directory: folder),
+            attachmentMaxBytes: proAttachmentMaxBytes,
+          );
+        });
+        jobs!.single.failure.value = ShrinkFailure.tooBig;
+        await show(tester, jobs.single);
+        expect(find.text('Could not make a smaller copy'), findsOneWidget);
+        expect(
+          find.text(
+            'Even made smaller, it does not fit in 100 MB. Try a shorter '
+            'video.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Try again'), findsNothing);
+        expect(find.text('Remove'), findsOneWidget);
       },
     );
   });

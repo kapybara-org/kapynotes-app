@@ -121,6 +121,9 @@ enum ShrinkFailure {
 
   /// Not enough room on the phone for the copy.
   noSpace,
+
+  /// The copy came out over the limit twice, so trying again would too.
+  tooBig,
 }
 
 class ShrinkCancelled implements Exception {
@@ -457,7 +460,9 @@ class VideoShrinkQueue {
     final plan = job.video.plan!;
     final free = await shrinker.freeBytes();
     if (job._cancelled) return;
-    if (free != null && free < plan.estimatedBytes * 1.2) {
+    // The copy and the note's own stored copy of it are on the phone
+    // together until the first is deleted, so both need the room.
+    if (free != null && free < plan.estimatedBytes * 2.2) {
       job.failure.value = ShrinkFailure.noSpace;
       return;
     }
@@ -485,7 +490,7 @@ class VideoShrinkQueue {
             : null;
       }
       if (next == null) {
-        job.failure.value = ShrinkFailure.interrupted;
+        job.failure.value = ShrinkFailure.tooBig;
         return;
       }
       final batch = await _ingest(

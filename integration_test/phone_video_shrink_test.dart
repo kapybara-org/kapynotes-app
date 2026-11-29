@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
@@ -23,6 +24,7 @@ import 'package:material_ui/material_ui.dart';
 import 'keyboard_support.dart';
 import 'sample_video.dart';
 import 'sample_video_hard.dart';
+import 'sample_video_hlg.dart';
 import 'screenshot.dart';
 
 class _MemoryStore extends LocalStore {
@@ -93,9 +95,31 @@ void main() {
     return file;
   }
 
+  /// A first frame's mean red, green and blue, and its mean saturation, each
+  /// out of 255: enough to see a copy come out washed out or tinted.
+  Future<String> colours(Uint8List jpeg) async {
+    final codec = await ui.instantiateImageCodec(jpeg);
+    final image = (await codec.getNextFrame()).image;
+    final rgba = (await image.toByteData())!.buffer.asUint8List();
+    var (r, g, b, s) = (0, 0, 0, 0);
+    final pixels = rgba.length ~/ 4;
+    for (var i = 0; i < rgba.length; i += 4) {
+      final (pr, pg, pb) = (rgba[i], rgba[i + 1], rgba[i + 2]);
+      r += pr;
+      g += pg;
+      b += pb;
+      final high = [pr, pg, pb].reduce((x, y) => x > y ? x : y);
+      final low = [pr, pg, pb].reduce((x, y) => x < y ? x : y);
+      s += high == 0 ? 0 : (high - low) * 255 ~/ high;
+    }
+    return 'rgb(${r ~/ pixels}, ${g ~/ pixels}, ${b ~/ pixels}) '
+        'saturation ${s ~/ pixels}';
+  }
+
   for (final (kind, base64, judgeSize) in [
     ('an easy', sampleVideoBase64, true),
     ('a noisy', hardSampleVideoBase64, false),
+    ('an HDR', hlgSampleVideoBase64, true),
   ]) {
     testWidgets('the phone makes a 720p copy of $kind clip', (tester) async {
       final source = await sample(base64);
@@ -147,6 +171,9 @@ void main() {
       expect((shrunk!.width, shrunk.height), (1280, 720));
       expect((shrunk.durationMs - metadata.durationMs).abs(), lessThan(300));
       if (judgeSize) expect(bytes, lessThanOrEqualTo(limit));
+      final before = await colours(thumbnail);
+      final after = await colours((await shrinker.thumbnail(output))!);
+      debugPrint('KAP-473 colours, $kind clip: source $before, copy $after');
       expect(seen, isNotEmpty);
       expect(seen.last, 1);
       for (var i = 1; i < seen.length; i++) {

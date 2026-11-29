@@ -364,31 +364,39 @@ void main() {
     });
   });
 
-  testWidgets('a place left by a copy the app closed on can only be removed', (
-    tester,
-  ) async {
-    final orphan = NoteVideoRef(
-      offset: 34,
-      hash: 'shrinking-left',
-      key: Uint8List(32),
-      mime: 'video/mp4',
-      bytes: 80 * mb,
-      width: 1280,
-      height: 720,
-      durationMs: 5 * minute,
-    );
-    final desk = Desk(tester);
-    await desk.open(
-      'The leak under the sink, for Ravi:${NoteAttachmentRef.placeholder}',
-      images: store,
-      window: const Size(390, 844),
-      initialAttachments: [orphan],
-      videoShrinks: queue,
-    );
-    expect(find.text('Could not make a smaller copy'), findsOneWidget);
-    expect(find.byKey(const ValueKey('video-shrink-retry')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('video-shrink-remove')));
-    await tester.pump();
-    expect(desk.attachments, isEmpty);
-  });
+  testWidgets(
+    'a place whose copy this device is not making can only be removed',
+    (tester) async {
+      final orphan = NoteVideoRef(
+        offset: 34,
+        hash: 'shrinking-left',
+        key: Uint8List(32),
+        mime: 'video/mp4',
+        bytes: 80 * mb,
+        width: 1280,
+        height: 720,
+        durationMs: 5 * minute,
+      );
+      final desk = Desk(tester);
+      await desk.open(
+        'The leak under the sink, for Ravi:${NoteAttachmentRef.placeholder}',
+        images: store,
+        window: const Size(390, 844),
+        initialAttachments: [orphan],
+        videoShrinks: queue,
+      );
+      expect(find.text('Making a smaller copy'), findsOneWidget);
+      expect(
+        find.textContaining(
+          'This happens on the phone the video was added from',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('video-shrink-retry')), findsNothing);
+      expect(find.byKey(const ValueKey('video-shrink-cancel')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('video-shrink-remove')));
+      await tester.pump();
+      expect(desk.attachments, isEmpty);
+    },
+  );
 }
