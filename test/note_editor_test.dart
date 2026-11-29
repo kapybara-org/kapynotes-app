@@ -3485,6 +3485,42 @@ void main() {
     expect(body.top, closeTo(82, 0.01));
   });
 
+  for (final (phone, scale, width, title) in [
+    (true, 1.0, 452.0, 'Lisbon trip budget for October'),
+    (false, 1.0, 468.0, 'Lisbon trip budget for October'),
+    (true, 2.0, 448.0, 'Call with Arjun'),
+    (false, 2.0, 464.0, 'Call with Arjun'),
+  ]) {
+    testWidgets('a space typed at the end of a title keeps the room under it '
+        '(${phone ? 'phone' : 'desktop'}, $scale× text, $width pt)', (
+      tester,
+    ) async {
+      if (phone) AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      tester.view.physicalSize = Size(width, 1200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(harness('', phone: phone, autofocus: true));
+      await tester.pumpAndSettle();
+
+      Future<double> bodyTop(String first) async {
+        await tester.enterNote('$first\nBody');
+        await tester.pumpAndSettle();
+        final start = first.length + 1;
+        return NoteDriver(tester)
+            .boxesFor(TextSelection(baseOffset: start, extentOffset: start + 4))
+            .first
+            .top;
+      }
+
+      final bare = await bodyTop(title);
+      final spaced = await bodyTop('$title ');
+      expect(spaced, closeTo(bare, 0.5));
+    });
+  }
+
   for (final font in [WritingFont.clean, WritingFont.handwritten]) {
     testWidgets('a phone title never breaks inside a word at any width from '
         '360 to 440 pt at 2× text, "Call with Arjun" included, in the '

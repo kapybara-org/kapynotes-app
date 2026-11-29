@@ -7652,16 +7652,18 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final key = (words, width, style, scaler, layoutKey, room);
     if (key == _titleKey) return _title;
     _titleKey = key;
-    final full = _controller.spansIn(context, style)(0, end).span as TextSpan;
+    final trimmed = words.trimRight();
+    final full =
+        _controller.spansIn(context, style)(0, trimmed.length).span as TextSpan;
     final runs = <TextSpan>[];
     var at = 0;
     for (final run in full.children ?? const <InlineSpan>[]) {
-      if (at >= end) break;
+      if (at >= trimmed.length) break;
       if (run is! TextSpan || run.children != null) return _title = null;
       runs.add(run);
       at += run.text?.length ?? 0;
     }
-    if (at != end) return _title = null;
+    if (at != trimmed.length) return _title = null;
 
     final measured = TextSpan(
       style: full.style,
@@ -7712,7 +7714,6 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           ..layout(maxWidth: width);
     final below = reaching.height - painter.height;
     reaching.dispose();
-    final trimmed = words.trimRight();
     final wordBoxes = painter
         .getBoxesForSelection(
           TextSelection(
