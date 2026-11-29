@@ -69,32 +69,22 @@ Future<List<XFile>> pickImageFiles() async {
 Future<List<XFile>> pickNoteImages() =>
     AppPlatform.isMobile ? pickExistingImageFiles() : pickImageFiles();
 
+/// What a person is told when the photo library could not hand a file over,
+/// an iCloud download that fails, say. Closing the library without choosing
+/// is not a failure and says nothing.
+const libraryFailedMessage =
+    'Could not get that from your photos. If it is stored online, check '
+    'your connection and try again.';
+
 /// Opens the native photo library and allows a small gallery in one pass.
-Future<List<XFile>> pickExistingImageFiles() async {
-  try {
-    return await platform_picker.ImagePicker().pickMultiImage(
-      limit: 20,
-      requestFullMetadata: false,
-    );
-  } catch (error) {
-    debugPrint('KapyNotes: photo library failed: $error');
-    return const [];
-  }
-}
+/// Throws when the library cannot hand a file over; a cancel returns nothing.
+Future<List<XFile>> pickExistingImageFiles() => platform_picker.ImagePicker()
+    .pickMultiImage(limit: 20, requestFullMetadata: false);
 
 /// Opens the native photo library with photos and videos together, for the
-/// camera's Photos button.
-Future<List<XFile>> pickExistingMedia() async {
-  try {
-    return await platform_picker.ImagePicker().pickMultipleMedia(
-      limit: 20,
-      requestFullMetadata: false,
-    );
-  } catch (error) {
-    debugPrint('KapyNotes: photo library failed: $error');
-    return const [];
-  }
-}
+/// camera's Photos button. Throws and cancels as [pickExistingImageFiles] does.
+Future<List<XFile>> pickExistingMedia() => platform_picker.ImagePicker()
+    .pickMultipleMedia(limit: 20, requestFullMetadata: false);
 
 /// Reads one picker/drop result only far enough for the editor to display it.
 /// Compression and durable storage continue after this returns.

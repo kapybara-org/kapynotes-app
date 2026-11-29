@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/images/camera_capture.dart';
+import 'package:kapy_notes/images/image_picker.dart' show libraryFailedMessage;
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
@@ -122,6 +123,22 @@ void main() {
 
     expect(result(), picked);
     expect(find.byType(CameraCapturePage), findsNothing);
+  });
+
+  testWidgets('a library that cannot hand a file over says so and stays', (
+    tester,
+  ) async {
+    final result = await open(
+      tester,
+      chooseFromLibrary: () async => throw StateError('the copy failed'),
+    );
+
+    await tester.tap(library);
+    await tester.pumpAndSettle();
+
+    expect(find.text(libraryFailedMessage), findsOneWidget);
+    expect(result(), isNull);
+    expect(find.byType(CameraCapturePage), findsOneWidget);
   });
 
   testWidgets('Photo is the camera it was: flash, flip, then Use photo', (

@@ -12,6 +12,7 @@ import 'package:kapy_notes/ui/tonal_button.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
+import '../test_fonts.dart';
 import 'fake_camera.dart';
 
 const _megabyte = 1024 * 1024;
@@ -52,14 +53,16 @@ void main() {
     ValueChanged<String>? onCameraChosen,
     Future<List<XFile>> Function()? chooseFiles,
     Brightness brightness = Brightness.dark,
+    Size window = const Size(1200, 900),
   }) async {
-    tester.view.physicalSize = const Size(1200, 900);
+    tester.view.physicalSize = window;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     List<XFile>? result;
     var closed = false;
     await tester.pumpWidget(
       MaterialApp(
+        debugShowCheckedModeBanner: false,
         theme: brightness == Brightness.dark
             ? KapyTheme.dark()
             : KapyTheme.light(),
@@ -829,6 +832,56 @@ void main() {
         reason: platform.name,
       );
       expect(AppPlatform.hasDesktopCamera, kind != null, reason: platform.name);
+    }
+  });
+
+  group('the window on a Mac, light and dark', () {
+    setUpAll(loadTestFonts);
+
+    for (final brightness in Brightness.values) {
+      final tone = brightness.name;
+      Future<void> opened(WidgetTester tester, {bool startInVideo = false}) =>
+          open(
+            tester,
+            startInVideo: startInVideo,
+            brightness: brightness,
+            window: const Size(900, 720),
+          );
+      Future<void> looksLike(WidgetTester tester, String state) => expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/desktop_camera_${state}_$tone.png'),
+      );
+
+      testWidgets('ready to take a photo, $tone', (tester) async {
+        await opened(tester);
+        await looksLike(tester, 'ready');
+      });
+
+      testWidgets('recording a video, $tone', (tester) async {
+        await opened(tester, startInVideo: true);
+        await space(tester);
+        await tester.pump(const Duration(seconds: 12));
+        await looksLike(tester, 'recording');
+      });
+
+      testWidgets('a photo waiting in review, $tone', (tester) async {
+        await opened(tester);
+        await space(tester);
+        await tester.pumpAndSettle();
+        await looksLike(tester, 'review');
+      });
+
+      testWidgets('with camera access off, $tone', (tester) async {
+        camera.listTrouble = DesktopCameraTrouble.accessOff;
+        await opened(tester);
+        await looksLike(tester, 'access_off');
+      });
+
+      testWidgets('with no camera, $tone', (tester) async {
+        camera.devices = const [];
+        await opened(tester);
+        await looksLike(tester, 'no_camera');
+      });
     }
   });
 }
