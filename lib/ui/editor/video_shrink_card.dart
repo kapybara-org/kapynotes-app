@@ -213,11 +213,21 @@ class _Column extends StatelessWidget {
 
   final List<Widget> children;
 
+  /// A wide video's card is short, so what does not fit it is drawn smaller
+  /// rather than cut off.
   @override
-  Widget build(BuildContext context) => Center(
-    child: SingleChildScrollView(
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-      child: Column(mainAxisSize: MainAxisSize.min, children: children),
+      child: Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: SizedBox(
+            width: math.max(constraints.maxWidth - 36, 0),
+            child: Column(mainAxisSize: MainAxisSize.min, children: children),
+          ),
+        ),
+      ),
     ),
   );
 }

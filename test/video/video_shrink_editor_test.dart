@@ -135,6 +135,13 @@ void main() {
       shrinker.progress.values.single(0.42);
       await tester.pump();
       expect(find.text('42%'), findsOneWidget);
+
+      final card = tester.getRect(find.byType(VideoShrinkCard));
+      final cancel = tester.getRect(
+        find.byKey(const ValueKey('video-shrink-cancel')),
+      );
+      expect(card.contains(cancel.topLeft), isTrue);
+      expect(card.contains(cancel.bottomRight), isTrue);
     },
   );
 

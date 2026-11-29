@@ -44,6 +44,10 @@ class _HeldShrinker implements VideoShrinker {
 
   final int? free;
   final progress = <ValueChanged<double>>[];
+  final _copies = <Completer<void>>[];
+
+  void fail(ShrinkFailure reason) =>
+      _copies.last.completeError(ShrinkFailed(reason));
 
   @override
   Future<Uint8List?> thumbnail(String path) async => null;
@@ -57,7 +61,9 @@ class _HeldShrinker implements VideoShrinker {
     required ValueChanged<double> onProgress,
   }) {
     progress.add(onProgress);
-    return Completer<void>().future;
+    final copy = Completer<void>();
+    _copies.add(copy);
+    return copy.future;
   }
 
   @override
@@ -269,7 +275,72 @@ void main() {
       expect(find.byType(VideoShrinkCard), findsOneWidget);
       expect(find.text('42%'), findsOneWidget);
       expect(tester.takeException(), isNull);
+      final card = tester.getRect(find.byType(VideoShrinkCard));
+      final cancel = tester.getRect(
+        find.byKey(const ValueKey('video-shrink-cancel')),
+      );
+      expect(card.contains(cancel.topLeft), isTrue);
+      expect(card.contains(cancel.bottomRight), isTrue);
       await screenshot('video-shrink-making-$look', device: true);
+
+      await tester.tap(find.byKey(const ValueKey('video-shrink-cancel')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(VideoShrinkCard), findsNothing);
+      expect(find.text('Stopped. Nothing was added.'), findsOneWidget);
+      await screenshot('video-shrink-stopped-$look', device: true);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('two long videos, one question, $look', (tester) async {
+      final key = await open(tester, queueFor(_HeldShrinker(), 312000), [
+        clip('IMG_0042.MOV', 312 * _mb),
+        clip('IMG_0049.MOV', 221 * _mb),
+      ]);
+      unawaited(key.currentState!.pickAndInsertVideos());
+      await tester.pumpAndSettle();
+      expect(find.text('Add smaller copies of 2 videos?'), findsOneWidget);
+      await screenshot('video-shrink-two-$look', device: true);
+    });
+
+    testWidgets('too long even made smaller, $look', (tester) async {
+      final key = await open(tester, queueFor(_HeldShrinker(), 38 * 60000), [
+        clip('IMG_0043.MOV', 900 * _mb),
+      ]);
+      unawaited(key.currentState!.pickAndInsertVideos());
+      final refusal = find.textContaining('which is too long to fit in 100 MB');
+      for (var i = 0; i < 30 && refusal.evaluate().isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(refusal, findsOneWidget);
+      expect(find.text('Add a smaller copy?'), findsNothing);
+      await screenshot('video-shrink-too-long-$look', device: true);
+      await tester.pump(const Duration(seconds: 7));
+    });
+
+    testWidgets('a copy that could not be finished, $look', (tester) async {
+      final shrinker = _HeldShrinker();
+      final key = await open(tester, queueFor(shrinker, 312000), [
+        clip('IMG_0042.MOV', 312 * _mb),
+      ]);
+      unawaited(key.currentState!.pickAndInsertVideos());
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add smaller copy'));
+      await tester.pumpAndSettle();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+      );
+      shrinker.fail(ShrinkFailure.interrupted);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Keep Kapy Notes open while it works, then try again.'),
+        findsOneWidget,
+      );
+      await screenshot('video-shrink-interrupted-$look', device: true);
     });
 
     testWidgets('no room on the phone, $look', (tester) async {

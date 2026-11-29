@@ -489,7 +489,7 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
     );
     final text = Text(
       widget.message,
-      maxLines: 2,
+      maxLines: 4,
       overflow: TextOverflow.ellipsis,
       style: textStyle,
     );
