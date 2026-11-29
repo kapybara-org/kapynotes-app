@@ -336,6 +336,27 @@ void main() {
       expectPruned('a');
     });
 
+    test('a note in Recently deleted is left out where it is read, and taken '
+        'out for good only once it is deleted for good', () {
+      String read() => w.maker.story(w.day)!.lines.text;
+      final before = w.world.store.trashAll(['a']);
+      expect(read(), isNot(contains('Beta call')));
+      expect(answer(w.day), contains('Alpha plan'));
+      expect(w.maker.handled, isEmpty);
+      w.world.store.undoTrash(before);
+      expect(read(), contains('Alpha plan'));
+
+      w.world.store.trashAll(['a']);
+      w.world.store.putBackAll(['a']);
+      expect(read(), contains('Beta call'));
+      expect(read(), isNot(contains('Alpha plan')), reason: 'edited today');
+      expect(w.maker.handled, isEmpty);
+
+      w.world.store.trashAll(['a']);
+      w.world.store.deleteAll(['a']);
+      expectPruned('a');
+    });
+
     test('when a delete arrives by sync', () {
       w.world.store.applyRemote(
         tombstones: [
