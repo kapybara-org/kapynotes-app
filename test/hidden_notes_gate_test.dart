@@ -544,15 +544,22 @@ void main() {
     expect(await store.read(_attemptsKey), isNull);
   });
 
-  for (final (platform, dark) in [
-    (TargetPlatform.linux, false),
-    (TargetPlatform.linux, true),
-    (TargetPlatform.android, false),
+  for (final (platform, dark, byKey) in [
+    (TargetPlatform.linux, false, true),
+    (TargetPlatform.linux, true, true),
+    (TargetPlatform.linux, false, false),
+    (TargetPlatform.linux, true, false),
+    (TargetPlatform.android, false, false),
   ]) {
     final phone = platform == TargetPlatform.android;
     testWidgets(
-      'a focused PIN field on ${phone ? 'a phone' : 'desktop in ${dark ? 'dark' : 'light'}'} '
-      '${phone ? 'keeps its orange border' : 'shows one ring: the focus ring, with no orange border inside it'}',
+      'a PIN field focused by ${byKey
+          ? 'a key'
+          : phone
+          ? 'a touch'
+          : 'a click'} '
+      'on ${phone ? 'a phone' : 'desktop in ${dark ? 'dark' : 'light'}'} shows '
+      '${byKey ? 'the focus ring alone' : 'its orange border alone'}',
       (tester) async {
         AppPlatform.debugTargetPlatformOverride = platform;
         addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -588,13 +595,17 @@ void main() {
         await _enterNewPin(tester, '1357', '1357', 'Create PIN');
         expect(await configured, isTrue);
 
-        await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+        if (byKey) await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
         final unlocked = gate.unlock(context);
         await tester.pumpAndSettle();
+        final pin = find.byKey(const ValueKey('hidden-pin-unlock'));
+        if (!byKey) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+          await tester.tap(pin);
+          await tester.pumpAndSettle();
+        }
 
-        final field = tester.getRect(
-          find.byKey(const ValueKey('hidden-pin-unlock')),
-        );
+        final field = tester.getRect(pin);
         final image = (await tester.runAsync(
           () =>
               (shot.currentContext!.findRenderObject()!
@@ -616,23 +627,26 @@ void main() {
 
         final palette = theme.extension<CalcPalette>()!;
         final middle = field.center.dy;
+        final ring = pixel(field.left - FocusRing.gap - 1, middle);
         final edge = pixel(field.left.ceilToDouble(), middle);
-        if (phone) {
-          expect(
-            edge,
-            isNot(palette.controlBackground.toARGB32()),
-            reason: 'a touch user sees no ring, so the border marks the field',
-          );
-        } else {
-          expect(
-            pixel(field.left - FocusRing.gap - 1, middle),
-            palette.focusRing.toARGB32(),
-            reason: 'the focus ring stands round the field',
-          );
+        if (byKey) {
+          expect(ring, palette.focusRing.toARGB32(), reason: 'the ring');
           expect(
             edge,
             palette.controlBackground.toARGB32(),
-            reason: 'the field draws no border of its own inside the ring',
+            reason: 'no border of its own inside the ring',
+          );
+        } else {
+          expect(ring, isNot(palette.focusRing.toARGB32()), reason: 'no ring');
+          expect(
+            edge,
+            isNot(
+              anyOf(
+                palette.controlBackground.toARGB32(),
+                palette.controlBorder.toARGB32(),
+              ),
+            ),
+            reason: 'the orange border marks the field',
           );
         }
 
