@@ -98,13 +98,16 @@ Future<void> _home(WidgetTester tester) async {
 /// Opens the long note from the list and brings the keyboard up as a phone
 /// does: asked for once the page has focused the note, then, [late] frames
 /// later, sliding in over 18 frames while the page turns. A phone too busy
-/// to move it stops it a third of the way up for [stall] frames. Returns
+/// to move it stops it a third of the way up for [stall] frames. With
+/// [spike], the first frame the keyboard moves reports it taller than the
+/// window, as a busy iOS simulator did once. Returns
 /// what each painted frame showed, from the first one with the note in it.
 Future<List<({Rect caret, double offset})>> _open(
   WidgetTester tester, {
   double keyboard = _keyboard,
   int late = 0,
   int stall = 0,
+  bool spike = false,
 }) async {
   await tester.tap(find.widgetWithText(NoteRow, _title));
   final frames = <({Rect caret, double offset})>[];
@@ -115,7 +118,9 @@ Future<List<({Rect caret, double offset})>> _open(
       var moved = frame - asked - late;
       if (moved > 6) moved = math.max(6, moved - stall);
       final t = (moved / 18).clamp(0.0, 1.0);
-      final inset = keyboard * Curves.easeOutCubic.transform(t);
+      final inset = spike && moved == 1
+          ? 1791928.0
+          : keyboard * Curves.easeOutCubic.transform(t);
       // Only a keyboard that moves tells the app so.
       if (inset != tester.view.viewInsets.bottom) {
         tester.view.viewInsets = FakeViewPadding(bottom: inset);
@@ -232,6 +237,24 @@ void main() {
     }
     _expectAboveTheBar(tester);
     expect(prefs.keyboardRoom(_phone.width), room);
+  }, variant: phones);
+
+  testWidgets('a keyboard reported taller than the window for a frame, as '
+      'a busy iOS simulator once did, moves nothing', (tester) async {
+    await _pump(tester, caret: _lowCaret);
+    await _open(tester);
+    await _home(tester);
+
+    final frames = await _open(tester, spike: true);
+    final settled = _seen(tester);
+    for (final (index, frame) in frames.indexed) {
+      expect(
+        frame.offset,
+        settled.offset,
+        reason: 'frame ${index + 1} scrolled the note',
+      );
+    }
+    _expectAboveTheBar(tester);
   }, variant: phones);
 
   testWidgets('a smaller keyboard than last time still ends with the caret '

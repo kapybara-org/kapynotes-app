@@ -192,8 +192,19 @@ void main() {
       });
     }
 
-    test('it is off until turned on', () {
-      expect((VoicePrefs(_MemoryStore())..load()).liveTranslation, isFalse);
+    test('it is off until turned on, and so is the Lock Screen', () {
+      final fresh = VoicePrefs(_MemoryStore())..load();
+      expect(fresh.liveTranslation, isFalse);
+      expect(fresh.liveOnLockScreen, isFalse);
+
+      fresh.liveTranslation = true;
+      expect(fresh.liveOnLockScreen, isFalse);
+    });
+
+    test('a Lock Screen choice outlasts a restart', () {
+      final store = _MemoryStore();
+      (VoicePrefs(store)..load()).liveOnLockScreen = true;
+      expect((VoicePrefs(store)..load()).liveOnLockScreen, isTrue);
     });
 
     test('a pair the device doesn\'t have records exactly as before', () async {
@@ -248,6 +259,7 @@ void main() {
 
     test('the latest translated phrase goes to the Lock Screen', () async {
       turnOn();
+      prefs.liveOnLockScreen = true;
       await controller.start(noteId: 'n1');
       engine.phraseEvents.add(
         const LivePhrase(id: 1, heard: 'Llegamos el martes', finished: true),
@@ -269,9 +281,8 @@ void main() {
       expect(controls.heard, 'Llegamos el martes');
     });
 
-    test('the Lock Screen switch keeps the words off it', () async {
+    test('the words stay off the Lock Screen until it is turned on', () async {
       turnOn();
-      prefs.liveOnLockScreen = false;
       await controller.start(noteId: 'n1');
       engine.phraseEvents.add(
         const LivePhrase(id: 1, heard: 'Hola', translation: 'Hello'),
