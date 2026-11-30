@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:timezone/timezone.dart' as tz;
 
 import '../ai/kapy_ai.dart';
 import '../data/note.dart';
@@ -177,7 +178,10 @@ class RecapTimeline {
        _making = making {
     _Kept.keepFor((
       displayTime,
-      _now.timeZoneName,
+      switch (_now) {
+        tz.TZDateTime(:final location) => location.name,
+        _ => _now.timeZoneName,
+      },
       _now.timeZoneOffset,
       now.timeZoneOffset,
       firstWeekday,

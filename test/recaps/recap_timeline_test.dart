@@ -328,6 +328,24 @@ void main() {
       ]);
     });
 
+    test('starts over when the zone changes but keeps its name and offset', () {
+      world.note('summer', '2026-07-01T06:30:00Z');
+      List<String> summer() {
+        final rail = timeline('2027-01-10T18:00:00Z');
+        final folds = RecapFolds();
+        openAll(rail, folds);
+        return [
+          for (final line in _lay(rail.rows(folds)))
+            if (line.contains('summer')) line.trim(),
+        ];
+      }
+
+      zone = 'America/Denver';
+      expect(summer(), ['day 2026-07-01 summer']);
+      zone = 'America/Phoenix';
+      expect(summer(), ['day 2026-06-30 summer']);
+    });
+
     test('keeps a day whole when the clocks go back', () {
       zone = 'America/New_York';
       world
