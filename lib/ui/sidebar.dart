@@ -1464,17 +1464,18 @@ extension on Sidebar {
     final groups = _noteGroups;
     final pinned = _shownPinned(groups);
     final rows = <WidgetBuilder>[];
-    // A phone's rows swipe; a desktop's sit in a card a group. A drawing's
-    // row is led by its thumbnail.
-    final style = phone
-        ? NoteRowStyle.touch
-        : drawings
-        ? NoteRowStyle.drawingRow
-        : NoteRowStyle.row;
-    final margin = phone ? 20.0 : 16.0;
+    // A phone's rows swipe; a desktop's sit in a card a group, except in
+    // Drawings and Shared, whose notes are cards two to a row.
+    final style = phone ? NoteRowStyle.touch : NoteRowStyle.row;
+    final gridded = !phone && (drawings || _onSharedTab);
+    final margin = phone
+        ? 20.0
+        : gridded
+        ? 8.0
+        : 16.0;
     // A desktop's column keeps its hairline edge inside its width, as the
-    // board draws it, so everything in it stops 17 short of its right side.
-    final end = phone ? margin : 17.0;
+    // board draws it, so a list of rows stops 17 short of its right side.
+    final end = phone || gridded ? margin : 17.0;
     final onPinnedOnlyChanged = this.onPinnedOnlyChanged;
     final onOpenPinned = phone && !drawings && onPinnedOnlyChanged != null
         ? () => onPinnedOnlyChanged(true)
@@ -1482,9 +1483,9 @@ extension on Sidebar {
 
     void gap(double height) => rows.add((_) => SizedBox(height: height));
 
-    // A desktop heading starts where the words in the card under it do. A
-    // phone's heading insets itself inside the margin.
-    final axis = phone ? margin : margin + NoteListRowFace.textStart;
+    // A desktop heading starts where the words in the card under it do, or
+    // on a grid's edge. A phone's heading insets itself inside the margin.
+    final axis = phone || gridded ? margin : margin + NoteListRowFace.textStart;
 
     void heading(Widget heading, {bool onAxis = true, double below = 8}) {
       if (rows.isNotEmpty) {
@@ -1519,6 +1520,45 @@ extension on Sidebar {
       double lead = 0,
     }) {
       final list = notes.toList();
+      if (gridded) {
+        final face = drawings
+            ? NoteRowStyle.drawingCard
+            : NoteRowStyle.gridCard;
+        final height = drawings
+            ? DrawingCardFace.height
+            : NoteCardFace.smallHeight;
+        Widget card(Note note) => _row(
+          note,
+          shared: sharing != null && note.isShared,
+          style: face,
+          clockOnly: clockOnly,
+        );
+        for (var index = 0; index < list.length; index += 2) {
+          if (index > 0) gap(8);
+          final pair = list.skip(index).take(2).toList();
+          rows.add(
+            (context) => Padding(
+              padding: EdgeInsets.only(left: margin + lead, right: end),
+              child: SizedBox(
+                height: AppControlMetrics.scaleBar(context, height),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: card(pair.first)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: pair.length > 1
+                          ? card(pair.last)
+                          : const SizedBox(),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }
+        return;
+      }
       Widget note(Note note) => _row(
         note,
         shared: sharing != null && note.isShared,
@@ -3327,7 +3367,7 @@ class PhoneFiltersButton extends StatelessWidget {
 /// How a [NoteRow] draws its note: the desktop list's row or sticky card
 /// beside the spaces rail, a phone's row, or the Folders tab's note in an
 /// open folder ([filed]).
-enum NoteRowStyle { row, card, phoneCard, drawingRow, touch, filed }
+enum NoteRowStyle { row, card, gridCard, drawingCard, phoneCard, touch, filed }
 
 /// One row in the note list.
 class NoteRow extends StatefulWidget {
@@ -3882,8 +3922,17 @@ class _NoteRowState extends State<NoteRow> {
         ? live
         : ends != null
         ? SidebarTimestamp.daysLeft(ends, now: widget.now())
+        : widget.style == NoteRowStyle.gridCard
+        ? dayShown(note.updatedAt, widget.displayTime) ==
+                  dayShown(widget.now(), widget.displayTime)
+              ? SidebarTimestamp.clock(widget.displayTime(note.updatedAt))
+              : SidebarTimestamp.briefDay(
+                  dayShown(note.updatedAt, widget.displayTime),
+                  today: dayShown(widget.now(), widget.displayTime),
+                )
         : widget.clockOnly
         ? touch ||
+                  widget.style == NoteRowStyle.drawingCard ||
                   dayShown(note.updatedAt, widget.displayTime) ==
                       dayShown(widget.now(), widget.displayTime)
               ? SidebarTimestamp.clock(widget.displayTime(note.updatedAt))
@@ -3924,7 +3973,20 @@ class _NoteRowState extends State<NoteRow> {
         shared: widget.shared,
         picking: picking,
       ),
-      NoteRowStyle.drawingRow => DrawingListRowFace(
+      NoteRowStyle.gridCard => NoteCardFace(
+        note: note,
+        glance: glance,
+        date: date,
+        snippet: snippet,
+        selected: selected,
+        hovering: lit,
+        ringed: ringed,
+        locked: widget.locked,
+        viewOnly: widget.viewOnly,
+        small: true,
+        picking: picking,
+      ),
+      NoteRowStyle.drawingCard => DrawingCardFace(
         note: note,
         date: date,
         selected: selected,

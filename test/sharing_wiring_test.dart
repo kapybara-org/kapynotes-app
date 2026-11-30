@@ -19,7 +19,8 @@ import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/spaces.dart';
 import 'package:kapy_notes/sync/sync_api.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
-import 'package:kapy_notes/ui/notes_list.dart' show NoteCardFace, NotesShow;
+import 'package:kapy_notes/ui/notes_list.dart'
+    show NoteCardFace, NoteListRowFace, NotesShow;
 import 'package:kapy_notes/ui/phone_home_header.dart';
 import 'package:kapy_notes/ui/phone_note_header.dart';
 import 'package:kapy_notes/ui/settings/sharing_section.dart';
@@ -192,6 +193,38 @@ void main() {
       .descendant(of: find.byType(Sidebar), matching: find.text(title))
       .evaluate()
       .isNotEmpty;
+
+  testWidgets('beside a window, Shared is cards two to a row, 8 apart and 8 '
+      "in from the list's edges, as board 1WZ9-0 draws them (KAP-526)", (
+    tester,
+  ) async {
+    await signIn(tester);
+    await shareWithPriya(tester);
+    await pumpApp(tester, phone: false);
+    await openTab(tester, SidebarTab.shared, phone: false);
+
+    final cards = find.descendant(
+      of: find.byType(Sidebar),
+      matching: find.byType(NoteCardFace),
+    );
+    expect(cards, findsWidgets);
+    expect(
+      tester.widgetList<NoteCardFace>(cards).every((card) => card.small),
+      isTrue,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(Sidebar),
+        matching: find.byType(NoteListRowFace),
+      ),
+      findsNothing,
+    );
+    final list = tester.getRect(find.byType(Sidebar));
+    final first = tester.getRect(cards.first);
+    expect(first.left, list.left + 8);
+    expect(first.width, (list.width - 3 * 8) / 2);
+    expect(first.height, NoteCardFace.smallHeight);
+  });
 
   testWidgets("a phone's Shared is rows between hairlines", (tester) async {
     await signIn(tester);

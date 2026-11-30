@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/iconography.dart';
+import 'package:kapy_notes/data/note_drawing.dart' show NoteDrawing;
 import 'package:kapy_notes/data/tags.dart' show TagStore;
 import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
@@ -55,6 +56,41 @@ void main() {
     await tester.pumpAndSettle();
     return app;
   }
+
+  testWidgets(
+    "Drawings is cards two to a row, 160 by 140 in a 344 list, 8 apart and 8 "
+    "in from its edges, as board 1UHJ-0 draws them (KAP-526)",
+    (tester) async {
+      final app = await home(tester);
+      for (final title in ['Deck flow', 'Shelf plan', 'Logo ideas']) {
+        final drawing = app.notes.create(drawing: true);
+        app.notes.updateDrawing(drawing.id, NoteDrawing.empty, title: title);
+      }
+      await tester.tap(key('rail-drawings'));
+      await tester.pumpAndSettle();
+
+      final cards = inside(find.byType(Sidebar), find.byType(DrawingCardFace));
+      expect(cards, findsNWidgets(3));
+      final list = tester.getRect(find.byType(Sidebar));
+      final rects =
+          [
+            for (final each in cards.evaluate())
+              tester.getRect(find.byWidget(each.widget)),
+          ]..sort(
+            (a, b) => a.top == b.top
+                ? a.left.compareTo(b.left)
+                : a.top.compareTo(b.top),
+          );
+      expect(list.width, 344);
+      expect(rects[0].size, const Size(160, 140));
+      expect(rects[0].left, list.left + 8);
+      expect(rects[1].left - rects[0].right, 8);
+      expect(rects[1].top, rects[0].top);
+      expect(rects[2].left, rects[0].left);
+      expect(rects[2].top - rects[0].bottom, 8);
+    },
+    variant: macOS,
+  );
 
   for (final pinned in [1, 2, 3, 4]) {
     testWidgets('with $pinned pinned, Home shows ${pinned > 2 ? 2 : pinned} '
