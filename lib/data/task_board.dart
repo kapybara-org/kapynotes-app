@@ -107,8 +107,7 @@ class TaskBoard {
           note.isTrashed) {
         continue;
       }
-      if (!note.isShared &&
-          note.title == homeTitle &&
+      if (_mayBeHome(note) &&
           (home == null || note.createdAt.isBefore(home.createdAt))) {
         home = note;
       }
@@ -201,13 +200,31 @@ class TaskBoard {
   /// Whether [item] lives in the note for tasks with no note.
   bool isHome(TaskItem item) => item.note.id == home?.id;
 
-  /// Whether [home] holds only its title line, tasks with the lines indented
+  static bool _mayBeHome(Note note) =>
+      !note.isShared &&
+      !note.isDrawing &&
+      !note.isArchived &&
+      !note.isHidden &&
+      !note.isTrashed &&
+      note.title == homeTitle;
+
+  /// The note among [notes] that [home] is, by the same rule, worked out from
+  /// titles alone so a list can ask without reading every note's tasks.
+  static Note? homeIn(Iterable<Note> notes) {
+    Note? home;
+    for (final note in notes) {
+      if (_mayBeHome(note) &&
+          (home == null || note.createdAt.isBefore(home.createdAt))) {
+        home = note;
+      }
+    }
+    return home;
+  }
+
+  /// Whether [note] holds only its title line, tasks with the lines indented
   /// under them, and blank lines, so the person has written nothing there
   /// that they would look for as a note.
-  late final bool homeHoldsOnlyTasks = switch (home) {
-    final note? => _onlyTasks(note.body),
-    null => false,
-  };
+  static bool holdsOnlyTasks(Note note) => _onlyTasks(note.body);
 
   static bool _onlyTasks(String text) {
     final blocks = taskBlocks(text);

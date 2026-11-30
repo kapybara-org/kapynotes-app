@@ -4653,10 +4653,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// no note while it holds only tasks, which Tasks and search still open.
   /// Pinned or filed, it was put on show on purpose, so it stays.
   List<Note> _withoutTasksNote(List<Note> notes) {
-    final board = _taskController?.read();
-    final home = board?.home;
+    final home = _taskController == null
+        ? null
+        : TaskBoard.homeIn(widget.notes.notes);
     if (home == null ||
-        !board!.homeHoldsOnlyTasks ||
+        !TaskBoard.holdsOnlyTasks(home) ||
         widget.notes.isPinned(home.id) ||
         widget.folders?.tree.folderOf(home.id) != null) {
       return notes;
