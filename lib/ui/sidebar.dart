@@ -1487,9 +1487,14 @@ extension on Sidebar {
     // on a grid's edge. A phone's heading insets itself inside the margin.
     final axis = phone || gridded ? margin : margin + NoteListRowFace.textStart;
 
-    void heading(Widget heading, {bool onAxis = true, double below = 8}) {
+    void heading(
+      Widget heading, {
+      bool onAxis = true,
+      double? above,
+      double below = 8,
+    }) {
       if (rows.isNotEmpty) {
-        gap(phone ? 22 : 24);
+        gap(above ?? (phone ? 22 : 24));
       } else if (phone) {
         // The first heading sits as far under search as Home's Pinned does.
         gap(12);
@@ -1932,7 +1937,12 @@ extension on Sidebar {
         }
       }
       for (final key in groups.groupOrder) {
-        heading(_groupHeading(groups, key));
+        // A grid's people heading carries its own room over and under it.
+        heading(
+          _groupHeading(groups, key),
+          above: gridded ? 0 : null,
+          below: gridded ? 0 : 8,
+        );
         section(groups.byGroup[key]!);
       }
       if (_timeline case final timeline?) {
@@ -2865,6 +2875,7 @@ class _InvitationCard extends StatelessWidget {
       fontFamilyFallback: AppFonts.uiFallback,
       fontSize: touch ? 15 : 13,
       height: touch ? 20 / 15 : 18 / 13,
+      letterSpacing: touch ? null : 0.1,
       fontWeight: AppWeight.font(AppWeight.regular),
       fontVariations: AppWeight.wght(AppWeight.regular),
     );
@@ -2885,7 +2896,7 @@ class _InvitationCard extends StatelessWidget {
     return Padding(
       padding: touch
           ? const EdgeInsets.fromLTRB(16, 0, 16, 8)
-          : const EdgeInsets.fromLTRB(12, 0, 12, 8),
+          : const EdgeInsets.fromLTRB(8, 0, 8, 8),
       child: Container(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
         decoration: BoxDecoration(
@@ -2911,6 +2922,7 @@ class _InvitationCard extends StatelessWidget {
                     style: TextStyle(
                       fontSize: touch ? 14 : 12,
                       height: touch ? 18 / 14 : 16 / 12,
+                      letterSpacing: touch ? null : 0.15,
                       fontWeight: AppWeight.font(AppWeight.regular),
                       fontVariations: AppWeight.wght(AppWeight.regular),
                       color: palette.textPrimary,
@@ -2934,6 +2946,7 @@ class _InvitationCard extends StatelessWidget {
                         style: TextStyle(
                           fontSize: touch ? 13 : 12,
                           height: touch ? 18 / 13 : 16 / 12,
+                          letterSpacing: touch ? null : 0.15,
                           color: palette.textSecondary,
                         ),
                       ),
@@ -3638,7 +3651,7 @@ class _NoteRowState extends State<NoteRow> {
               value: 'open-side',
               label: 'Open to the side',
               icon: KapyIcons.viewColumnOutlined,
-              hint: AppPlatform.isMacOS ? '⌥ Click' : 'Alt+Click',
+              hint: AppPlatform.isMacOS ? '⌥ click' : 'Alt+Click',
             ),
         ],
         [
@@ -4279,34 +4292,19 @@ class _ShareGroupHeader extends StatelessWidget {
               color: Theme.of(context).colorScheme.error,
             ),
           ),
-          const SizedBox(width: 5),
+          const SizedBox(width: 6),
         ] else if (people.isEmpty) ...[
           KapyIcon(
             KapyIcons.groupOutlined,
             size: AppControlMetrics.iconInline,
             color: palette.textTertiary,
           ),
-          const SizedBox(width: 5),
+          const SizedBox(width: 6),
         ],
-        Expanded(
-          child: Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: AppTypeScale.caption,
-              fontWeight: AppWeight.font(AppWeight.regular),
-              fontVariations: AppWeight.wght(AppWeight.regular),
-              letterSpacing: 0.3,
-              color: palette.textTertiary,
-            ),
-          ),
-        ),
         if (people.isNotEmpty) ...[
-          const SizedBox(width: 8),
           AvatarStack(
             keyPrefix: 'share-group-avatar-${group!.key}',
-            extent: SpacePeopleAvatars.headingExtent,
+            extent: 20,
             avatars: [
               for (final person in people)
                 StackedAvatar(
@@ -4323,6 +4321,23 @@ class _ShareGroupHeader extends StatelessWidget {
                 ),
             ],
           ),
+          const SizedBox(width: 6),
+        ],
+        Flexible(
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: uiStyle(12, 16, FontWeight.w400, palette.textTertiary),
+          ),
+        ),
+        if (onTap != null) ...[
+          const SizedBox(width: 6),
+          KapyIcon(
+            KapyIcons.chevronRightRounded,
+            size: 12,
+            color: palette.textTertiary,
+          ),
         ],
       ],
     );
@@ -4332,9 +4347,9 @@ class _ShareGroupHeader extends StatelessWidget {
     ];
 
     return Padding(
-      // As much room under it as a section heading has, outside the part a
-      // tap lights up.
-      padding: const EdgeInsets.fromLTRB(4, 8, 4, 7),
+      // 14 over its faces and 6 under them, as board 1WZ9-0 draws it, part
+      // of that inside what a tap lights up.
+      padding: const EdgeInsets.fromLTRB(0, 10, 0, 2),
       child: Semantics(
         header: true,
         button: onTap != null,
@@ -4349,7 +4364,7 @@ class _ShareGroupHeader extends StatelessWidget {
             onTap: onTap,
             borderRadius: BorderRadius.circular(AppRadii.control),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 4, 6, 3),
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
               child: heading,
             ),
           ),

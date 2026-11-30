@@ -4712,7 +4712,7 @@ void main() {
       await tester.pumpAndSettle();
       // Hints are keycaps, and a modifier-click is its keycap and Click.
       expect(find.text('⌘↵'), findsOneWidget);
-      expect(find.text('⌥ Click'), findsOneWidget);
+      expect(find.text('⌥ click'), findsOneWidget);
       await tester.tap(find.text('Open in new tab'));
       await tester.pumpAndSettle();
       expect(tabTitles(tester), ['First note', 'Second note', 'Third note']);

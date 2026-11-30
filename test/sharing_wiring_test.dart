@@ -19,6 +19,7 @@ import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/spaces.dart';
 import 'package:kapy_notes/sync/sync_api.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
+import 'package:kapy_notes/ui/member_avatars.dart' show AvatarStack;
 import 'package:kapy_notes/ui/notes_list.dart'
     show NoteCardFace, NoteListRowFace, NotesShow;
 import 'package:kapy_notes/ui/phone_home_header.dart';
@@ -224,6 +225,33 @@ void main() {
     expect(first.left, list.left + 8);
     expect(first.width, (list.width - 3 * 8) / 2);
     expect(first.height, NoteCardFace.smallHeight);
+
+    final heading = find
+        .descendant(
+          of: find.byType(Sidebar),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget.key is ValueKey<String> &&
+                (widget.key! as ValueKey<String>).value.startsWith(
+                  'share-group-',
+                ) &&
+                !(widget.key! as ValueKey<String>).value.startsWith(
+                  'share-group-avatar-',
+                ),
+          ),
+        )
+        .first;
+    final faces = find.descendant(
+      of: heading,
+      matching: find.byType(AvatarStack),
+    );
+    final words = find.descendant(of: heading, matching: find.byType(Text));
+    expect(tester.getSize(faces).height, 20);
+    expect(
+      tester.getRect(faces).right,
+      lessThan(tester.getRect(words.last).left),
+      reason: 'the faces lead the heading (L6)',
+    );
   });
 
   testWidgets("a phone's Shared is rows between hairlines", (tester) async {
