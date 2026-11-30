@@ -7535,6 +7535,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     });
   }
 
+  /// What the page is written on: the pane on a desktop, and on a phone the
+  /// window's canvas, as the phone boards draw the note page.
+  Color _ground(CalcPalette palette) =>
+      widget.phone ? palette.sidebarColor : palette.paperColor;
+
   /// Paper's cells are 15px words on 20px lines in rows of 36 against Clean's
   /// writing, and a number in one is set in the mono face at 14. A cell being
   /// typed in is set the same, so it wraps where the grid does.
@@ -7586,7 +7591,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       },
       padding: TableGeometry.padding,
       cursorColor: accent,
-      background: header ? palette.controlBackground : palette.paperColor,
+      background: header ? palette.controlBackground : _ground(palette),
       border: accent,
       onChanged: _commitCellText,
       onDone: _closeCellEditor,
@@ -8431,7 +8436,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     // picture over a note and having to aim at the caret would be worse than
     // useless. Where it goes is decided by the caret already in the note.
     final page = Container(
-      color: palette.paperColor,
+      color: _ground(palette),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -8634,6 +8639,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                               width: textPaneWidth,
                               child: NotebookPaper(
                                 style: widget.paperStyle,
+                                canvas: widget.phone,
                                 lineHeight: rowHeight,
                                 topInset:
                                     padding.top +

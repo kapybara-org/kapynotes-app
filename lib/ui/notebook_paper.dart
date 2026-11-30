@@ -21,10 +21,17 @@ class NotebookPaper extends StatelessWidget {
     this.lineHeight = 0,
     this.topInset = 0,
     this.scroll,
+    this.canvas = false,
   });
 
   final Widget child;
   final PaperStyle style;
+
+  /// Whether the sheet lies on the window's canvas, as a phone's note page
+  /// does, rather than on the pane. Ruling is drawn one step off whichever
+  /// ground is under it: on the canvas that step is the pane in dark and the
+  /// divider in light, where the pane's own hairline would vanish.
+  final bool canvas;
 
   /// One visual row, as the editor lays it out. Uniform, because the field
   /// forces its strut — which is the only reason ruling can be drawn without
@@ -50,7 +57,11 @@ class NotebookPaper extends StatelessWidget {
       child: CustomPaint(
         painter: _PaperTexturePainter(
           fiber: palette.paperFiber,
-          ruling: palette.paperRuling,
+          ruling: !canvas
+              ? palette.paperRuling
+              : palette.brightness == Brightness.dark
+              ? palette.editorBackground
+              : palette.separator,
           style: style,
           lineHeight: lineHeight,
           topInset: topInset,

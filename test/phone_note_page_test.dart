@@ -30,6 +30,7 @@ import 'package:kapy_notes/ui/editor/note_editor.dart'
 import 'package:kapy_notes/ui/editor/note_header.dart' show NoteMetaRow;
 import 'package:kapy_notes/ui/hidden_notes_gate.dart';
 import 'package:kapy_notes/ui/home_page.dart' show HomePage;
+import 'package:kapy_notes/ui/notebook_paper.dart';
 import 'package:kapy_notes/ui/page_turn.dart' show PageTurn;
 import 'package:kapy_notes/ui/phone_note_header.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
@@ -224,6 +225,37 @@ void main() {
       await tester.pumpAndSettle();
       expect(header, findsNothing);
       expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
+    });
+
+    testWidgets('the page lies on the canvas, not the pane, and its paper '
+        'is told so (N1, 2IW2-0 / 2J0E-0)', (tester) async {
+      seed();
+      await pump(tester);
+      final editor = find.byType(NoteEditor);
+      final palette = tester.element(editor).palette;
+      expect(palette.sidebarColor, isNot(palette.paperColor));
+      expect(
+        find.descendant(
+          of: editor,
+          matching: find.byWidgetPredicate(
+            (w) => w is Container && w.color == palette.sidebarColor,
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: editor,
+          matching: find.byWidgetPredicate(
+            (w) => w is Container && w.color == palette.paperColor,
+          ),
+        ),
+        findsNothing,
+      );
+      expect(
+        tester.widget<NotebookPaper>(find.byType(NotebookPaper)).canvas,
+        isTrue,
+      );
     });
 
     testWidgets('the day is a 30 chip on the control fill, its figure in '
