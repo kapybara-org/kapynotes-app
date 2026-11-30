@@ -19,7 +19,7 @@ CalcPalette paletteAt(WidgetTester tester, Finder finder) =>
     Theme.of(tester.element(finder)).extension<CalcPalette>()!;
 
 void main() {
-  group("the can't-remind line", () {
+  group('the can’t-remind line', () {
     CantRemindLine line(
       ReminderDevice device, {
       bool hasAsked = true,
@@ -39,8 +39,8 @@ void main() {
       await pumpIn(tester, line(ReminderDevice.phone));
       expect(
         find.text(
-          "Notifications are off for Kapy Notes, so this phone won't show the "
-          'reminder. Your other devices still will.',
+          'Notifications are off for Kapy Notes, so this phone won’t show the '
+          'reminder. Your other devices still\u00A0will.',
         ),
         findsOneWidget,
       );
@@ -49,7 +49,7 @@ void main() {
       await pumpIn(tester, line(ReminderDevice.phone, syncOn: false));
       expect(
         find.text(
-          "Notifications are off for Kapy Notes, so this phone won't show the "
+          'Notifications are off for Kapy Notes, so this phone won’t show the '
           'reminder.',
         ),
         findsOneWidget,
@@ -60,8 +60,8 @@ void main() {
       await pumpIn(tester, line(ReminderDevice.mac));
       expect(
         find.text(
-          "Notifications are off for Kapy Notes on this Mac, so it won't show "
-          'this reminder. Your other devices still will.',
+          'Notifications are off for Kapy Notes on this Mac, so it won’t show '
+          'this reminder. Your other devices still\u00A0will.',
         ),
         findsOneWidget,
       );
@@ -69,27 +69,65 @@ void main() {
       await pumpIn(tester, line(ReminderDevice.pc));
       expect(
         find.text(
-          "Notifications are off for Kapy Notes on this PC, so it won't show "
-          'this reminder. Your other devices still will.',
+          'Notifications are off for Kapy Notes on this PC, so it won’t show '
+          'this reminder. Your other devices still\u00A0will.',
         ),
         findsOneWidget,
       );
       expect(find.text('Open Windows Settings'), findsOneWidget);
     });
 
-    testWidgets('the link asks while the app never has, then opens settings', (
+    for (final device in [
+      ReminderDevice.phone,
+      ReminderDevice.mac,
+      ReminderDevice.pc,
+    ]) {
+      testWidgets('before the first ask, ${device.words} asks for the OK', (
+        tester,
+      ) async {
+        final calls = <String>[];
+        await pumpIn(tester, line(device, hasAsked: false, calls: calls));
+        expect(
+          find.text(
+            'Kapy Notes needs your OK to show reminders on ${device.words}.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Notifications are off'), findsNothing);
+        expect(find.textContaining('Settings'), findsNothing);
+        await tester.tap(find.text('Allow notifications'));
+        expect(calls, ['ask']);
+      });
+    }
+
+    testWidgets('after a no, the link opens settings and never asks', (
       tester,
     ) async {
       final calls = <String>[];
-      await pumpIn(
-        tester,
-        line(ReminderDevice.phone, hasAsked: false, calls: calls),
-      );
+      await pumpIn(tester, line(ReminderDevice.phone, calls: calls));
       await tester.tap(find.text('Turn on in Settings'));
-      expect(calls, ['ask']);
       await pumpIn(tester, line(ReminderDevice.mac, calls: calls));
       await tester.tap(find.text('Open System Settings'));
-      expect(calls, ['ask', 'settings']);
+      await pumpIn(tester, line(ReminderDevice.pc, calls: calls));
+      await tester.tap(find.text('Open Windows Settings'));
+      expect(calls, ['settings', 'settings', 'settings']);
+    });
+
+    testWidgets('Linux says so on this computer, with no link to follow', (
+      tester,
+    ) async {
+      for (final asked in [false, true]) {
+        await pumpIn(tester, line(ReminderDevice.linux, hasAsked: asked));
+        expect(
+          find.text(
+            'Notifications are off for Kapy Notes on this computer, so it '
+            'won’t show this reminder. Your other devices still\u00A0will.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.byType(TextButton), findsNothing);
+        expect(findKapyIcon(ReminderIcons.bellOff), findsOneWidget);
+      }
     });
 
     for (final dark in [true, false]) {
@@ -193,6 +231,26 @@ void main() {
         expect(tapped, 2);
       });
     }
+
+    testWidgets('on Linux the crossed bell says the app must be running', (
+      tester,
+    ) async {
+      await pumpIn(
+        tester,
+        ReminderMark(
+          time: '10:00',
+          phone: false,
+          off: true,
+          device: ReminderDevice.linux,
+          onTap: () {},
+        ),
+      );
+      expect(
+        find.byTooltip('Kapy Notes needs to be running to remind you.'),
+        findsOneWidget,
+      );
+      expect(findKapyIcon(ReminderIcons.bellOff), findsOneWidget);
+    });
 
     testWidgets('a phone shows the bell and time in accent, no chip', (
       tester,

@@ -17,26 +17,43 @@ class ReminderIcons {
     0xE1A1,
     HugeIcons.strokeRoundedNotificationOff01,
   );
+
+  /// The boards' plain calendar, with no dates drawn in it.
+  static const calendar = KapyIconData(
+    0xE1A2,
+    HugeIcons.strokeRoundedCalendar04,
+  );
 }
 
-/// The device a line speaks of: "this phone", "this Mac" or "this PC".
-enum ReminderDevice { phone, mac, pc }
+/// The device a line speaks of: "this phone", "this Mac", "this PC" or, on
+/// Linux, "this computer".
+enum ReminderDevice {
+  phone('this phone'),
+  mac('this Mac'),
+  pc('this PC'),
+  linux('this computer');
+
+  const ReminderDevice(this.words);
+
+  final String words;
+}
 
 /// The quiet box a picker holds above its button when this device can't
-/// keep a reminder as asked: an icon, a sentence and one link.
+/// keep a reminder as asked: an icon, a sentence and, where something can
+/// be done about it, one link.
 class ReminderNotice extends StatelessWidget {
   const ReminderNotice({
     super.key,
     required this.icon,
     required this.text,
-    required this.action,
-    required this.onAction,
+    this.action,
+    this.onAction,
   });
 
   final KapyIconData icon;
   final String text;
-  final String action;
-  final VoidCallback onAction;
+  final String? action;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
@@ -65,26 +82,28 @@ class ReminderNotice extends StatelessWidget {
                   text,
                   style: words(palette.textSecondary, AppWeight.regular),
                 ),
-                const SizedBox(height: 2),
-                Semantics(
-                  link: true,
-                  child: TextButton(
-                    onPressed: onAction,
-                    style: TextButton.styleFrom(
-                      padding: EdgeInsets.zero,
-                      minimumSize: const Size(0, 20),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      visualDensity: VisualDensity.standard,
-                      alignment: Alignment.centerLeft,
-                      overlayColor: Colors.transparent,
-                      foregroundColor: palette.accentText,
-                    ),
-                    child: Text(
-                      action,
-                      style: words(palette.accentText, AppWeight.medium),
+                if (action case final action?) ...[
+                  const SizedBox(height: 2),
+                  Semantics(
+                    link: true,
+                    child: TextButton(
+                      onPressed: onAction,
+                      style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: const Size(0, 20),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.standard,
+                        alignment: Alignment.centerLeft,
+                        overlayColor: Colors.transparent,
+                        foregroundColor: palette.accentText,
+                      ),
+                      child: Text(
+                        action,
+                        style: words(palette.accentText, AppWeight.medium),
+                      ),
                     ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
@@ -94,11 +113,12 @@ class ReminderNotice extends StatelessWidget {
   }
 }
 
-/// P10 and D5: notifications are off for the app on this device, so the
-/// reminder saves and syncs but this device won't show it. Its link asks
-/// the system's question when the app has never asked ([hasAsked] false),
-/// since that is the only way the question appears, and opens the system's
-/// settings after that.
+/// P10 and D5: this device won't show the reminder, which still saves and
+/// syncs. Until the app has asked ([hasAsked] false), the line asks for the
+/// OK and its link shows the system's question, the only way that question
+/// appears. After a no, it says notifications are off and its link opens the
+/// system's settings. Linux has no question and no page to open, so its line
+/// only says so.
 class CantRemindLine extends StatelessWidget {
   const CantRemindLine({
     super.key,
@@ -113,36 +133,38 @@ class CantRemindLine extends StatelessWidget {
   final bool hasAsked;
 
   /// Whether another device can still remind: "Your other devices still
-  /// will." shows only then.
+  /// will." shows only then, its last two words held together so "will."
+  /// never ends the box alone.
   final bool syncOn;
   final VoidCallback onAskPermission;
   final VoidCallback onOpenSettings;
 
   @override
   Widget build(BuildContext context) {
-    final others = syncOn ? ' Your other devices still will.' : '';
-    final (text, action) = switch (device) {
-      ReminderDevice.phone => (
-        "Notifications are off for Kapy Notes, so this phone won't show the "
-            'reminder.$others',
-        'Turn on in Settings',
-      ),
-      ReminderDevice.mac => (
-        "Notifications are off for Kapy Notes on this Mac, so it won't show "
-            'this reminder.$others',
-        'Open System Settings',
-      ),
-      ReminderDevice.pc => (
-        "Notifications are off for Kapy Notes on this PC, so it won't show "
-            'this reminder.$others',
-        'Open Windows Settings',
-      ),
-    };
+    final others = syncOn ? ' Your other devices still\u00A0will.' : '';
+    if (!hasAsked && device != ReminderDevice.linux) {
+      return ReminderNotice(
+        icon: ReminderIcons.bell,
+        text: 'Kapy Notes needs your OK to show reminders on ${device.words}.',
+        action: 'Allow notifications',
+        onAction: onAskPermission,
+      );
+    }
+    final text = device == ReminderDevice.phone
+        ? 'Notifications are off for Kapy Notes, so this phone won’t show '
+              'the reminder.$others'
+        : 'Notifications are off for Kapy Notes on ${device.words}, so it '
+              'won’t show this reminder.$others';
     return ReminderNotice(
       icon: ReminderIcons.bellOff,
       text: text,
-      action: action,
-      onAction: hasAsked ? onOpenSettings : onAskPermission,
+      action: switch (device) {
+        ReminderDevice.phone => 'Turn on in Settings',
+        ReminderDevice.mac => 'Open System Settings',
+        ReminderDevice.pc => 'Open Windows Settings',
+        ReminderDevice.linux => null,
+      },
+      onAction: onOpenSettings,
     );
   }
 }
@@ -236,11 +258,6 @@ class ReminderMark extends StatelessWidget {
               ],
             ),
           );
-    final where = switch (device) {
-      ReminderDevice.phone => 'this phone',
-      ReminderDevice.mac => 'this Mac',
-      ReminderDevice.pc => 'this PC',
-    };
     final tappable = Semantics(
       button: true,
       child: GestureDetector(
@@ -251,7 +268,9 @@ class ReminderMark extends StatelessWidget {
     );
     if (!off) return tappable;
     return Tooltip(
-      message: 'Notifications are off on $where.',
+      message: device == ReminderDevice.linux
+          ? 'Kapy Notes needs to be running to remind you.'
+          : 'Notifications are off on ${device.words}.',
       child: tappable,
     );
   }
