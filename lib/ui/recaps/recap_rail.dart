@@ -307,8 +307,7 @@ class RecapHeading extends StatelessWidget {
 
 /// A day's words on the rail, sized to themselves so the heading's line
 /// takes the rest: on a phone "Today" at 17/600 with "Thu 19" quieter at 15
-/// 6 after it, and on a desktop "Today" at 13/600 in the tertiary grey, as
-/// Refine D v2 sets the list's section labels.
+/// 6 after it, and on a desktop "Today" at 13/600.
 class RecapDayTitle extends StatelessWidget {
   const RecapDayTitle({
     super.key,
@@ -329,7 +328,7 @@ class RecapDayTitle extends StatelessWidget {
       size: phone ? 17 : 13,
       line: phone ? 22 : 16,
       weight: AppWeight.semibold,
-      color: phone ? palette.textPrimary : palette.textTertiary,
+      color: palette.textPrimary,
       tabular: true,
     );
     return Semantics(
@@ -374,8 +373,8 @@ class RecapDayTitle extends StatelessWidget {
   }
 }
 
-/// A section's words over its folded cards: a group heading
-/// ([groupHeadingStyle]), tracked open, in a quiet grey.
+/// A section's words over its folded cards: Geist 13/600 on a phone and
+/// 12/600 on a desktop, tracked open, in a quiet grey.
 class RecapSectionTitle extends StatelessWidget {
   const RecapSectionTitle(this.label, {super.key, required this.phone});
 
@@ -392,7 +391,10 @@ class RecapSectionTitle extends StatelessWidget {
         label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: groupHeadingStyle(palette).copyWith(
+        style: chromeStyle(
+          size: phone ? 13 : 12,
+          line: 16,
+          weight: AppWeight.semibold,
           color: phone || !dark ? palette.textSecondary : palette.textTertiary,
           letterSpacing: phone ? 0.2 : 0.25,
         ),
@@ -447,7 +449,7 @@ class RecapPeriodCard extends StatelessWidget {
           style: chromeStyle(
             size: phone ? 15 : 13,
             line: phone ? 20 : 16,
-            weight: open ? AppWeight.medium : AppWeight.regular,
+            weight: open ? AppWeight.semibold : AppWeight.medium,
             color: palette.textPrimary,
             tabular: true,
           ),

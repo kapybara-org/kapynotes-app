@@ -1929,7 +1929,7 @@ extension on Sidebar {
               leading: KapyIcon(
                 KapyIcons.pinOutlined,
                 size: pin,
-                color: palette.textTertiary,
+                color: palette.textPrimary,
               ),
               leadingGap: pinGap,
               trailing:

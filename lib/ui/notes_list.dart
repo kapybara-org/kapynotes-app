@@ -1567,18 +1567,18 @@ class CountBadge extends StatelessWidget {
   }
 }
 
-/// A section label over the notes list: small and in sentence case, set
-/// apart by its weight and the space round it rather than by size or a rule,
-/// in the tertiary grey Refine D v2 sets it in.
+/// A section label over the notes list: small, quiet and in sentence case,
+/// set apart by the space round it rather than by size or a rule.
 TextStyle _sectionLabel(CalcPalette palette) => chromeStyle(
   size: 13,
   line: 16,
   weight: AppWeight.semibold,
-  color: palette.textTertiary,
+  color: palette.textPrimary,
   tabular: true,
 );
 
-/// A count or a date after a section label: a step smaller and quieter.
+/// A count or a date after a section label: the label's size, a grey
+/// quieter.
 TextStyle _sectionDetail(CalcPalette palette) => chromeStyle(
   size: 12,
   line: 16,
