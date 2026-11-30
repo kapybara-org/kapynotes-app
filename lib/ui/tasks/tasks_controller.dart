@@ -74,7 +74,13 @@ class TasksController extends ChangeNotifier {
     entries: index.entries,
     notes: notes.notes,
     docOf: docOf,
+    memo: _memo,
   );
+
+  late final TaskBoardMemo _memo = TaskBoardMemo((noteId) {
+    final record = library.isLoaded ? library.docs.get(noteId) : null;
+    return record == null ? null : (record, record.revision);
+  });
 
   int _stamp() => now().millisecondsSinceEpoch;
 

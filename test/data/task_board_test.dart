@@ -239,4 +239,78 @@ void main() {
           'eight times the tasks took ${fastLarge / fastSmall} times as long',
     );
   });
+
+  group('with a memo (KAP-518)', () {
+    late Map<String, int> versions;
+    late List<String> asked;
+    late TaskBoardMemo memo;
+
+    setUp(() {
+      versions = {};
+      asked = [];
+      memo = TaskBoardMemo((id) => versions[id] ?? 0);
+    });
+
+    TaskBoard readKept() => TaskBoard.read(
+      entries: index.entries,
+      notes: notes,
+      docOf: (id) {
+        asked.add(id);
+        return docs[id];
+      },
+      memo: memo,
+    );
+
+    List<String> readAgain() {
+      asked.clear();
+      return words(readKept().open);
+    }
+
+    test('typing in one note reads that note alone', () {
+      note('a', 'Trip\n☐ Book flights\n☐ Pack');
+      note('b', 'Car\n☐ Call the garage');
+      note('c', 'No tasks here');
+      expect(readAgain(), ['Book flights', 'Pack', 'Call the garage']);
+      expect(asked, unorderedEquals(['a', 'b']));
+
+      expect(readAgain(), ['Book flights', 'Pack', 'Call the garage']);
+      expect(asked, isEmpty);
+
+      note('a', 'Trip\n☐ Book flights now\n☐ Pack');
+      expect(readAgain(), ['Book flights now', 'Pack', 'Call the garage']);
+      expect(asked, ['a']);
+    });
+
+    test('reads a note again when its document or its tasks change', () {
+      note('a', 'Trip\n☐ Book flights');
+      note('b', 'Car\n☐ Call the garage');
+      readAgain();
+
+      docs['b']!.reconcile(
+        body: 'Car\n☐ Call the garage today',
+        formats: const [],
+        attachments: const [],
+        createdAt: notes.last.createdAt,
+      );
+      versions['b'] = 1;
+      expect(readAgain(), ['Book flights', 'Call the garage today']);
+      expect(asked, ['b']);
+
+      final entry = index.entries.firstWhere((e) => e.noteId == 'a');
+      index.update(entry.copyWith(dot: Stamped(true, 1)));
+      asked.clear();
+      expect(readKept().open.first.dotted, isTrue);
+      expect(asked, ['a']);
+    });
+
+    test('forgets a note that is gone or archived', () {
+      note('a', 'Trip\n☐ Book flights');
+      note('b', 'Car\n☐ Call the garage');
+      readAgain();
+      note('b', 'Car\n☐ Call the garage', archivedAt: DateTime(2026, 11, 2));
+      expect(readAgain(), ['Book flights']);
+      notes.removeWhere((n) => n.id == 'a');
+      expect(readAgain(), isEmpty);
+    });
+  });
 }

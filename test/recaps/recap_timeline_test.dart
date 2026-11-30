@@ -277,6 +277,34 @@ void main() {
     });
   });
 
+  group('from one build to the next (KAP-518)', () {
+    test('an edit moves its note to the day it was made on', () {
+      world
+        ..note('a', '2026-11-10T05:00:00Z')
+        ..note('b', '2026-11-10T06:00:00Z');
+      final day10 = _of(2026, 11, 10, RecapKind.day);
+      final day19 = _of(2026, 11, 19, RecapKind.day);
+      expect(timeline(now).countsOf(day10), const RecapCounts(notes: 2));
+      world.note('a', '2026-11-19T05:00:00Z');
+      final after = timeline(now);
+      expect(after.countsOf(day10), const RecapCounts(notes: 1));
+      expect(after.countsOf(day19), const RecapCounts(notes: 1));
+      expect(_lay(after.rows(RecapFolds())).first, 'day 2026-11-19 a');
+    });
+
+    test('a task ticked counts on the day it was ticked', () {
+      world.tick('2026-11-12T05:00:00Z', () {
+        world.note('list', '2026-11-12T05:00:00Z', body: 'List\n☐ Call');
+      });
+      final day = _of(2026, 11, 19, RecapKind.day);
+      expect(timeline(now).countsOf(day).tasksDone, 0);
+      world.tick('2026-11-19T05:00:00Z', () {
+        world.note('list', '2026-11-19T05:00:00Z', body: 'List\n☑ Call');
+      });
+      expect(timeline(now).countsOf(day).tasksDone, 1);
+    });
+  });
+
   group('time zones', () {
     test('puts a note on the day it was in the person\'s own time', () {
       world
@@ -298,6 +326,24 @@ void main() {
         'earlier month 2026-11-01',
         '+ week 2026-11-09',
       ]);
+    });
+
+    test('starts over when the zone changes but keeps its name and offset', () {
+      world.note('summer', '2026-07-01T06:30:00Z');
+      List<String> summer() {
+        final rail = timeline('2027-01-10T18:00:00Z');
+        final folds = RecapFolds();
+        openAll(rail, folds);
+        return [
+          for (final line in _lay(rail.rows(folds)))
+            if (line.contains('summer')) line.trim(),
+        ];
+      }
+
+      zone = 'America/Denver';
+      expect(summer(), ['day 2026-07-01 summer']);
+      zone = 'America/Phoenix';
+      expect(summer(), ['day 2026-06-30 summer']);
     });
 
     test('keeps a day whole when the clocks go back', () {
