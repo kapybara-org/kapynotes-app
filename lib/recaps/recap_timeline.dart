@@ -175,6 +175,13 @@ class RecapTimeline {
     RecapProgress? Function(RecapPeriod period)? making,
   }) : _now = displayTime(now),
        _making = making {
+    _Kept.keepFor((
+      displayTime,
+      _now.timeZoneName,
+      _now.timeZoneOffset,
+      now.timeZoneOffset,
+      firstWeekday,
+    ));
     today = DateTime(_now.year, _now.month, _now.day);
     week = _period(today, RecapKind.week);
     month = _period(today, RecapKind.month);
@@ -185,7 +192,7 @@ class RecapTimeline {
       final own = ownDay?.call(note);
       if (waitsForLaterDay(own, today)) continue;
       visible.add(note.id);
-      final shown = noteDay(note, displayTime, ownDay: own);
+      final shown = own ?? _Kept.shownDay(note, note.updatedAt, displayTime);
       // An edit from a clock ahead of this one counts as today's, as the
       // notes list shows it.
       final day = shown.isAfter(today) ? today : shown;
@@ -206,7 +213,8 @@ class RecapTimeline {
     for (final item in tasks.done) {
       final at = item.doneAt;
       if (at == null || !visible.contains(item.note.id)) continue;
-      (_days[_number(dayShown(at, displayTime))] ??= _Day()).tasksDone++;
+      (_days[_number(_Kept.shownDay(item, at, displayTime))] ??= _Day())
+          .tasksDone++;
     }
     for (final chat in chats) {
       final record = recapOf(chat);
@@ -409,12 +417,54 @@ class RecapTimeline {
   }
 
   RecapPeriod _period(DateTime day, RecapKind kind) =>
-      RecapPeriod.containing(day, kind, firstWeekday: firstWeekday);
+      _Kept.periods[(day, kind)] ??= RecapPeriod.containing(
+        day,
+        kind,
+        firstWeekday: firstWeekday,
+      );
 
   /// [date]'s calendar day as a number, whole days since 1 January 1970.
-  static int _number(DateTime date) =>
+  static int _number(DateTime date) => _Kept.numbers[date] ??=
       DateTime.utc(date.year, date.month, date.day).millisecondsSinceEpoch ~/
       Duration.millisecondsPerDay;
+}
+
+/// What every timeline works out the same way, kept from one to the next
+/// while the zones and the first weekday stay as they were (KAP-518).
+///
+/// The rail builds a new timeline on every keystroke, and turning each note's
+/// edit time into a day, and each day into its periods, asks the time zone
+/// again for every one of them.
+abstract final class _Kept {
+  static Object? _key;
+  static Expando<(DateTime, DateTime)> _days = Expando();
+  static final Map<DateTime, int> numbers = {};
+  static final Map<(DateTime, RecapKind), RecapPeriod> periods = {};
+
+  /// Starts over unless [key] names the zones and first weekday of the last
+  /// timeline.
+  static void keepFor(Object key) {
+    if (key == _key) return;
+    _key = key;
+    _days = Expando();
+    numbers.clear();
+    periods.clear();
+  }
+
+  /// The day [instant] shows on, as [dayShown] gives it, kept on [holder]: a
+  /// note or a task, which never change.
+  static DateTime shownDay(
+    Object holder,
+    DateTime instant,
+    DateTime Function(DateTime) displayTime,
+  ) {
+    if (_days[holder] case (final at, final day) when at == instant) {
+      return day;
+    }
+    final day = dayShown(instant, displayTime);
+    _days[holder] = (instant, day);
+    return day;
+  }
 }
 
 /// What one day holds, counted once so that every period sums its days.
