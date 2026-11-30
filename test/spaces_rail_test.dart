@@ -302,25 +302,46 @@ void main() {
       expect(face().border, isNull);
     });
 
-    testWidgets('its dot says how sync is doing', (tester) async {
+    testWidgets('carries no dot while sync is fine, and a dot for every '
+        'problem', (tester) async {
       Future<void> pumpWith(SyncStatus? status) => tester.pumpWidget(
         harness(rail(onAccountPressed: () {}, user: user, syncStatus: status)),
       );
+      const fine = [SyncStatus.idle, SyncStatus.syncing];
+      const waiting = [SyncStatus.offline, SyncStatus.keysChanged];
+      const problems = [
+        SyncStatus.signedOut,
+        SyncStatus.locked,
+        SyncStatus.outdated,
+        SyncStatus.failed,
+      ];
+      expect([
+        ...fine,
+        ...waiting,
+        ...problems,
+      ], unorderedEquals(SyncStatus.values));
 
       await pumpWith(null);
       expect(dot(tester), isNull);
-
-      await pumpWith(SyncStatus.idle);
-      final scheme = Theme.of(
+      for (final status in fine) {
+        await pumpWith(status);
+        expect(dot(tester), isNull, reason: status.name);
+      }
+      for (final status in waiting) {
+        await pumpWith(status);
+        expect(
+          dot(tester),
+          KapyTheme.darkPalette.textTertiary,
+          reason: status.name,
+        );
+      }
+      final error = Theme.of(
         tester.element(find.byKey(const ValueKey('rail-account'))),
-      ).colorScheme;
-      expect(dot(tester), scheme.primary);
-
-      await pumpWith(SyncStatus.offline);
-      expect(dot(tester), isNot(anyOf(scheme.primary, scheme.error)));
-
-      await pumpWith(SyncStatus.failed);
-      expect(dot(tester), scheme.error);
+      ).colorScheme.error;
+      for (final status in problems) {
+        await pumpWith(status);
+        expect(dot(tester), error, reason: status.name);
+      }
     });
   });
 

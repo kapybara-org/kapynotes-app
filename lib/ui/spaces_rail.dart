@@ -101,8 +101,9 @@ class SpacesRail extends StatelessWidget {
   /// Who is signed in, for the avatar. Null while nobody is.
   final AccountUser? user;
 
-  /// How sync is doing, for the dot on the avatar. Null while nothing syncs:
-  /// signed out, or not unlocked yet.
+  /// How sync is doing, for the avatar's tooltip and the dot it carries
+  /// while sync needs a look. Null while nothing syncs: signed out, or not
+  /// unlocked yet.
   final SyncStatus? syncStatus;
 
   static const double width = 76;
@@ -542,8 +543,8 @@ class _RailSettings extends StatelessWidget {
   }
 }
 
-/// Who is signed in, with a dot that says how sync is doing: the rail's way
-/// to Account & sync, and a phone Home's way to Settings.
+/// Who is signed in, with a dot while sync needs a look: the rail's way to
+/// Account & sync, and a phone Home's way to Settings.
 class AccountAvatar extends StatelessWidget {
   const AccountAvatar({
     super.key,
@@ -590,12 +591,11 @@ class AccountAvatar extends StatelessWidget {
         ? user.name
         : user.email;
     final status = _status;
-    // Sage while notes are going where they should, grey while the network
-    // is away, and the theme's error once it needs the reader.
+    // Nothing while notes are going where they should, grey while sync
+    // waits on the network or a new passphrase, and the theme's error once
+    // it needs the reader.
     final dot = switch (syncStatus) {
-      null => null,
-      SyncStatus.idle ||
-      SyncStatus.syncing => Theme.of(context).colorScheme.primary,
+      null || SyncStatus.idle || SyncStatus.syncing => null,
       SyncStatus.offline || SyncStatus.keysChanged => palette.textTertiary,
       _ => Theme.of(context).colorScheme.error,
     };
