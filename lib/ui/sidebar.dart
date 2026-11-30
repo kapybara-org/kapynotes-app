@@ -275,9 +275,9 @@ class Sidebar extends StatelessWidget {
   /// one. Asked only of the rows built.
   final bool Function(Note note)? ofPickedDay;
 
-  /// Opens a note in a tab of its own behind the one in front: ⌘-click or
-  /// Ctrl-click, a middle click, or the menu. Null in the compact and archive
-  /// layouts, which have no tabs.
+  /// Opens a note in a tab of its own behind the one in front: a middle click,
+  /// ⌘↵ or Ctrl+Enter, or the menu. Null in the compact and archive layouts,
+  /// which have no tabs.
   final ValueChanged<String>? onOpenInNewTab;
 
   /// ⌘↵ or Ctrl+Enter while the list holds the keyboard: the highlighted note
@@ -1151,19 +1151,6 @@ extension on Sidebar {
         ),
       );
 
-  /// A ⌘-click, or a Ctrl-click off a Mac, on a note while nothing is
-  /// picked: the one place that decides what it does. Where notes open in
-  /// tabs it opens the note in a tab behind, as a browser does, and a note
-  /// with a tab already stays where it is. Elsewhere, as in the archive, it
-  /// starts picking with the open note and this one, as Finder does.
-  void _commandClick(Note note) {
-    if (onOpenInNewTab case final openInNewTab?) {
-      if (!tabbedIds.contains(note.id)) openInNewTab(note.id);
-      return;
-    }
-    picks!.toggle(note.id, open: _highlighted?.id);
-  }
-
   /// Lets a mouse press dragged down the rows pick every note it crosses.
   Widget _sweeps(Widget list) {
     final picks = this.picks;
@@ -1325,9 +1312,9 @@ extension on Sidebar {
     selecting: _picking,
     checked: picks?.contains(note.id) ?? false,
     onToggleChecked: picks == null ? null : () => picks!.toggle(note.id),
-    onCommandClick: picks == null && onOpenInNewTab == null
+    onCommandClick: picks == null
         ? null
-        : () => _commandClick(note),
+        : () => picks!.toggle(note.id, open: _highlighted?.id),
     onPickTo: picks == null || !AppPlatform.hasPointer
         ? null
         : () => picks!.extendTo(_order, note.id, open: _highlighted?.id),
@@ -3495,8 +3482,7 @@ class NoteRow extends StatefulWidget {
   final bool ofPickedDay;
 
   /// Opens the note in a tab of its own behind the one in front: a middle
-  /// click and the menu. A ⌘-click asks [onCommandClick]. Null where there
-  /// are no tabs.
+  /// click and the menu. Null where there are no tabs.
   final VoidCallback? onOpenInNewTab;
 
   /// Whether the note is open in a tab already, in front or behind.
@@ -3534,7 +3520,8 @@ class NoteRow extends StatefulWidget {
   /// Select starts picking with it.
   final VoidCallback? onToggleChecked;
 
-  /// A click with ⌘ (Ctrl off a Mac) while nothing is picked.
+  /// A click with ⌘ (Ctrl off a Mac) while nothing is picked: adds the note
+  /// to the picks, with the open note, as Finder does.
   final VoidCallback? onCommandClick;
 
   /// A click with Shift: picks every note from the last one picked, or the
@@ -3614,7 +3601,7 @@ class _NoteRowState extends State<NoteRow> {
   /// beside that instead, the way a code editor's file list does. Shift picks
   /// the range from the open note, as a file list does, and while notes are
   /// picked any other click picks too. A click with ⌘ or Ctrl while nothing
-  /// is picked goes to [NoteRow.onCommandClick].
+  /// is picked starts picking, through [NoteRow.onCommandClick].
   void _open() {
     final keyboard = HardwareKeyboard.instance;
     final pickTo = widget.onPickTo;
