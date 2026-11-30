@@ -4479,4 +4479,30 @@ void main() {
     expect(find.text('My notes'), findsNothing);
     expect(find.text('Only mine'), findsOneWidget);
   });
+
+  testWidgets('the email field stays one line and drops a pasted newline', (
+    tester,
+  ) async {
+    late Note note;
+    await tester.runAsync(() async {
+      await alice.boot();
+      note = alice.notes.create(body: 'Holiday budget');
+      await alice.sync.syncNow();
+    });
+    await openSheet(tester, note, alice);
+    final field = find.byKey(const ValueKey('share-email'));
+    await tester.enterText(
+      field,
+      'priya.ramanathan@example.com, arjun.mehta@example.com, '
+      'luca.bianchi@example.com',
+    );
+    await tester.pumpAndSettle();
+    final editable = tester.widget<EditableText>(
+      find.descendant(of: field, matching: find.byType(EditableText)),
+    );
+    expect(editable.maxLines, 1);
+    await tester.enterText(field, 'bob@example.com\n');
+    await tester.pumpAndSettle();
+    expect(editable.controller.text.contains('\n'), isFalse);
+  });
 }

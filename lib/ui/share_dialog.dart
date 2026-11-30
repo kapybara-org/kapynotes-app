@@ -2219,48 +2219,44 @@ class _EmailField extends StatelessWidget {
           borderRadius: BorderRadius.circular(phone ? 9 : 6),
           borderSide: side,
         );
-    return SizedBox(
-      height: phone ? 44 : 32,
-      child: TextField(
-        key: const ValueKey('share-email'),
-        contextMenuBuilder: kapyTextFieldMenu,
-        controller: controller,
-        focusNode: focus,
-        enabled: enabled,
-        keyboardType: TextInputType.emailAddress,
-        autocorrect: false,
-        enableSuggestions: false,
-        onChanged: onChanged,
-        onSubmitted: (_) => onSubmit?.call(),
-        style: text,
-        textAlignVertical: TextAlignVertical.center,
-        expands: true,
-        maxLines: null,
-        cursorColor: palette.accentText,
-        cursorWidth: 1.5,
-        decoration: InputDecoration(
-          hintText: hint,
-          hintStyle: text.copyWith(color: palette.textTertiary),
-          isCollapsed: true,
-          filled: true,
-          fillColor: palette.textPrimary.withValues(alpha: 0.04),
-          contentPadding: EdgeInsets.fromLTRB(0, 0, phone ? 12 : 10, 0),
-          prefixIcon: Padding(
-            padding: EdgeInsets.only(left: phone ? 12 : 10, right: 8),
-            child: KapyIcon(
-              KapyIcons.mailOutlined,
-              size: phone ? 16 : AppControlMetrics.iconAdornment,
-              color: palette.textTertiary,
-            ),
+    return TextField(
+      key: const ValueKey('share-email'),
+      contextMenuBuilder: kapyTextFieldMenu,
+      controller: controller,
+      focusNode: focus,
+      enabled: enabled,
+      keyboardType: TextInputType.emailAddress,
+      autocorrect: false,
+      enableSuggestions: false,
+      onChanged: onChanged,
+      onSubmitted: (_) => onSubmit?.call(),
+      style: text,
+      textAlignVertical: TextAlignVertical.center,
+      cursorColor: palette.accentText,
+      cursorWidth: 1.5,
+      decoration: InputDecoration(
+        hintText: hint,
+        hintStyle: text.copyWith(color: palette.textTertiary),
+        isCollapsed: true,
+        constraints: BoxConstraints.tightFor(height: phone ? 44 : 32),
+        filled: true,
+        fillColor: palette.textPrimary.withValues(alpha: 0.04),
+        contentPadding: EdgeInsets.fromLTRB(0, 0, phone ? 12 : 10, 0),
+        prefixIcon: Padding(
+          padding: EdgeInsets.only(left: phone ? 12 : 10, right: 8),
+          child: KapyIcon(
+            KapyIcons.mailOutlined,
+            size: phone ? 16 : AppControlMetrics.iconAdornment,
+            color: palette.textTertiary,
           ),
-          prefixIconConstraints: const BoxConstraints(),
-          border: FieldFocusRing.border(
-            rest: border(),
-            focused: border(
-              BorderSide(
-                color: palette.selectedBorder,
-                width: palette.increasedContrast ? 2 : 1.25,
-              ),
+        ),
+        prefixIconConstraints: const BoxConstraints(),
+        border: FieldFocusRing.border(
+          rest: border(),
+          focused: border(
+            BorderSide(
+              color: palette.selectedBorder,
+              width: palette.increasedContrast ? 2 : 1.25,
             ),
           ),
         ),

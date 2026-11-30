@@ -2541,7 +2541,7 @@ class _AddNotesPanelState extends State<_AddNotesPanel> {
                       style: _chrome(
                         AppTypeScale.row,
                         22,
-                        FontWeight.w500,
+                        FontWeight.w400,
                         palette.textPrimary,
                       ),
                     ),
