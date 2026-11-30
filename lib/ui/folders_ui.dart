@@ -233,7 +233,7 @@ class _NotesFoldersSwitchState extends State<NotesFoldersSwitch> {
       );
     }
 
-    // A sunken track, the card's colour in dark and the chip's in light,
+    // A sunken track, the card's colour in dark and the well's in light,
     // with the chosen side raised in it.
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 17, 16),
