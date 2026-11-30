@@ -558,7 +558,7 @@ class _PathState extends State<_Path> {
     var line = 0.0;
 
     Widget icon(KapyIconData data) =>
-        KapyIcon(data, size: 14, color: palette.textSecondary);
+        KapyIcon(data, size: 14, color: palette.textTertiary);
     Widget chevron() {
       fixed += 24;
       return Padding(

@@ -189,6 +189,10 @@ void main() {
     final root = tester.getRect(onPath('Drawings'));
     final page = tester.getRect(onPath('Shelf plan'));
     expect(icon.size, const Size.square(14));
+    expect(
+      tester.widget<KapyIcon>(icons.first).color,
+      KapyTheme.darkPalette.textTertiary,
+    );
     expect(icon.left, left + 18);
     expect(root.left, icon.right + 6);
     expect(chevron.size, const Size.square(12));
