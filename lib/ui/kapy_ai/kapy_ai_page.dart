@@ -175,41 +175,47 @@ class KapyAiPageState extends State<KapyAiPage> {
 
   /// The sparkle and the handwritten title, then New chat and the account.
   Widget _title(CalcPalette palette) => PhoneTitleBar(
-    // In Home's 44 tall title box, its words at the top, so the name sits
-    // on Notes' and Folders' line.
+    // In Home's 44 tall title box, its words a quarter of the way down the
+    // room that leaves them, as Notes' are, so the name sits on Notes' and
+    // Folders' line.
     title: Semantics(
       header: true,
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 44),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: 26,
-              height: 36,
-              child: Center(
-                child: KapyIcon(
-                  KapyIcons.sparklesOutlined,
-                  size: 22,
-                  color: palette.textHeading,
+        child: Align(
+          alignment: const Alignment(-1, -0.5),
+          widthFactor: 1,
+          heightFactor: 1,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 26,
+                height: 36,
+                child: Center(
+                  child: KapyIcon(
+                    KapyIcons.sparklesOutlined,
+                    size: 22,
+                    color: palette.textHeading,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Flexible(
-              child: Text(
-                'Kapy AI',
-                key: const ValueKey('phone-list-title'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: handTitle(
-                  size: 30,
-                  line: 36,
-                  color: palette.textHeading,
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  'Kapy AI',
+                  key: const ValueKey('phone-list-title'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: handTitle(
+                    size: 30,
+                    line: 36,
+                    color: palette.textHeading,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     ),
