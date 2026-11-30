@@ -659,7 +659,7 @@ class _TimeWheelState extends State<_TimeWheel> {
     initialItem: _clock24 ? _hour : (_hour + 11) % 12,
   );
   late final FixedExtentScrollController _minutes = FixedExtentScrollController(
-    initialItem: ((_past + 2) ~/ 5) % 12,
+    initialItem: math.min((_past + 2) ~/ 5, 11),
   );
   late final FixedExtentScrollController _half = FixedExtentScrollController(
     initialItem: _hour < 12 ? 0 : 1,

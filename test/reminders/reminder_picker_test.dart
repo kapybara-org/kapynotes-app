@@ -320,6 +320,26 @@ void main() {
       expect(find.text('10:10'), findsOneWidget);
     });
 
+    testWidgets('a minute near the hour opens the wheel on :55, not :00', (
+      tester,
+    ) async {
+      await pumpPicker(tester, current: (day: friday, minute: 9 * 60 + 58));
+      await tester.tap(find.byKey(other));
+      await tester.pump();
+      final wheel = tester.widget<ListWheelScrollView>(
+        find.descendant(
+          of: find.byKey(const ValueKey('reminder-wheel-minute')),
+          matching: find.byType(ListWheelScrollView),
+          matchRoot: true,
+        ),
+      );
+      expect(
+        (wheel.controller! as FixedExtentScrollController).selectedItem,
+        11,
+      );
+      expect(find.text('9:58'), findsOneWidget);
+    });
+
     testWidgets('the calendar chip draws the plain calendar', (tester) async {
       await pumpPicker(tester);
       expect(
