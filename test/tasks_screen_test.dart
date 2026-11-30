@@ -1612,8 +1612,10 @@ void main() {
           (tester.getRect(title).top + tester.getRect(hint).bottom) / 2;
       expect(
         middle,
-        closeTo(screen.center.dy, 0.5),
-        reason: 'they sit in the middle of the page itself',
+        closeTo(852 / 2 - 100, 1),
+        reason:
+            'a 752 tall page under a 100 tall header puts them at the '
+            'middle of the 852 tall screen',
       );
 
       notes.create(body: 'Chores\n☐ One');

@@ -547,13 +547,21 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             ),
           );
           if (!_blank(board)) return scroll;
+          final screen = MediaQueryData.fromView(View.of(context));
           return Stack(
             fit: StackFit.expand,
             children: [
               scroll,
-              const Positioned.fill(
+              Positioned.fill(
                 child: IgnorePointer(
-                  child: Center(child: _NoTasks('No tasks yet', blank: true)),
+                  child: CustomSingleChildLayout(
+                    delegate: _ScreenCentre(
+                      constraints.maxHeight -
+                          screen.size.height / 2 +
+                          screen.viewInsets.bottom,
+                    ),
+                    child: const _NoTasks('No tasks yet', blank: true),
+                  ),
                 ),
               ),
             ],
@@ -1217,6 +1225,32 @@ class _NoTasks extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Puts a phone's blank page at the screen's middle, [middle] down the page,
+/// as 2O5P-0 does, or at the page's own middle when the screen's would leave
+/// it partly off the page, as with the keyboard up.
+class _ScreenCentre extends SingleChildLayoutDelegate {
+  const _ScreenCentre(this.middle);
+
+  final double middle;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      constraints.loosen();
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    final top = middle - childSize.height / 2;
+    final fits = top >= 0 && top + childSize.height <= size.height;
+    return Offset(
+      (size.width - childSize.width) / 2,
+      fits ? top : (size.height - childSize.height) / 2,
+    );
+  }
+
+  @override
+  bool shouldRelayout(_ScreenCentre old) => old.middle != middle;
 }
 
 /// A phone's rows in a card, as Refine D v2 draws Up next (2MND-0); on a
