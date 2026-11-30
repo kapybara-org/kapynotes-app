@@ -1358,19 +1358,47 @@ class _SharePickerState extends State<SharePicker> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      'Share with ${who ?? 'someone'}',
-                      style: chromeStyle(
-                        size: 15,
-                        line: 20,
-                        weight: AppWeight.semibold,
-                        color: palette.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 1),
-                    Text(
-                      'Choose the notes and what ${who ?? 'they'} can do',
-                      style: small.copyWith(color: palette.textSecondary),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Share with ${who ?? 'someone'}',
+                                style: chromeStyle(
+                                  size: 15,
+                                  line: 20,
+                                  weight: AppWeight.semibold,
+                                  color: palette.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 1),
+                              Text(
+                                'Choose the notes and what ${who ?? 'they'} can do',
+                                style: small.copyWith(
+                                  color: palette.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        SizedBox.square(
+                          dimension: 28,
+                          child: IconButton(
+                            key: const ValueKey('picker-close'),
+                            tooltip: 'Close',
+                            padding: EdgeInsets.zero,
+                            onPressed: () => Navigator.of(context).pop(),
+                            icon: KapyIcon(
+                              KapyIcons.closeRounded,
+                              size: 16,
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 4),
                     if (person == null) ...[
@@ -1378,6 +1406,7 @@ class _SharePickerState extends State<SharePicker> {
                         key: const ValueKey('picker-email'),
                         controller: _email,
                         hint: 'name@example.com',
+                        icon: KapyIcons.mailOutlined,
                         label: 'Email',
                         autofocus: true,
                         keyboardType: TextInputType.emailAddress,
@@ -1387,6 +1416,7 @@ class _SharePickerState extends State<SharePicker> {
                       key: const ValueKey('picker-find'),
                       controller: _find,
                       hint: 'Find a note…',
+                      icon: KapyIcons.searchRounded,
                       label: 'Notes',
                       autofocus: person != null,
                     ),
@@ -1587,7 +1617,7 @@ class _Card extends StatelessWidget {
     final palette = context.palette;
     final hairline = AppHairline.of(context);
     return KapyControlSurface(
-      color: palette.cardBackground,
+      color: _Size.pointer ? palette.trackBackground : palette.cardBackground,
       radius: AppRadii.group,
       borderColor: palette.increasedContrast
           ? palette.controlBorder
@@ -2141,6 +2171,7 @@ class _Field extends StatelessWidget {
     required this.controller,
     required this.hint,
     this.label,
+    this.icon,
     this.enabled = true,
     this.autofocus = false,
     this.keyboardType,
@@ -2150,6 +2181,7 @@ class _Field extends StatelessWidget {
   final TextEditingController controller;
   final String hint;
   final String? label;
+  final KapyIconData? icon;
   final bool enabled;
   final bool autofocus;
   final TextInputType? keyboardType;
@@ -2159,12 +2191,10 @@ class _Field extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(AppRadii.control),
-      borderSide: BorderSide(
-        color: palette.controlBorder,
-        width: AppHairline.of(context),
-      ),
+      borderRadius: BorderRadius.circular(6),
+      borderSide: BorderSide.none,
     );
+    final icon = this.icon;
     final onSubmitted = this.onSubmitted;
     final field = TextField(
       contextMenuBuilder: kapyTextFieldMenu,
@@ -2190,9 +2220,16 @@ class _Field extends StatelessWidget {
           color: palette.textTertiary,
         ),
         isDense: true,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        contentPadding: EdgeInsets.fromLTRB(icon == null ? 10 : 0, 7, 10, 7),
+        prefixIcon: icon == null
+            ? null
+            : Padding(
+                padding: const EdgeInsets.only(left: 10, right: 8),
+                child: KapyIcon(icon, size: 14, color: palette.textTertiary),
+              ),
+        prefixIconConstraints: const BoxConstraints(),
         filled: true,
-        fillColor: palette.surfaceBackground,
+        fillColor: palette.textPrimary.withValues(alpha: 0.04),
         border: FieldFocusRing.border(
           rest: border,
           focused: border.copyWith(

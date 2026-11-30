@@ -933,4 +933,44 @@ void main() {
     expect(tick, findsOneWidget);
     expect(tester.getSize(tick), const Size(16, 16));
   });
+
+  testWidgets('the picker draws its fields as filled wells with an icon, and '
+      'has a close button', (tester) async {
+    await tester.runAsync(() => sam.boot());
+    await pump(tester, sam, start: const SharingStart.picking());
+
+    for (final key in ['picker-email', 'picker-find']) {
+      final field = tester.widget<TextField>(
+        find.descendant(
+          of: find.byKey(ValueKey(key)),
+          matching: find.byType(TextField),
+        ),
+      );
+      final decoration = field.decoration!;
+      expect(decoration.filled, isTrue, reason: key);
+      expect(decoration.prefixIcon, isNotNull, reason: key);
+      final border = (decoration.border! as WidgetStateInputBorder)
+          .resolve({})
+          .borderSide;
+      expect(border, BorderSide.none, reason: key);
+    }
+    await tester.tap(find.byKey(const ValueKey('picker-close')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('share-picker')), findsNothing);
+  });
+
+  testWidgets('on a Mac the section cards sit one step above the pane', (
+    tester,
+  ) async {
+    await tester.runAsync(() => sam.boot());
+    await pump(tester, sam);
+    final card = tester.widget<KapyControlSurface>(
+      find.byType(KapyControlSurface).first,
+    );
+    final palette = tester
+        .element(find.byType(KapyControlSurface).first)
+        .palette;
+    expect(card.color, palette.trackBackground);
+    expect(card.color, isNot(palette.cardBackground));
+  });
 }
