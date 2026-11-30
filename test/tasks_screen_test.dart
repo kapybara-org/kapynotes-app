@@ -1612,10 +1612,8 @@ void main() {
           (tester.getRect(title).top + tester.getRect(hint).bottom) / 2;
       expect(
         middle,
-        closeTo(852 / 2 - 100, 1),
-        reason:
-            'a 752 tall page under a 100 tall header puts them at the '
-            'middle of the 852 tall screen',
+        closeTo(screen.center.dy - 20, 1),
+        reason: 'centred in the page above 40 of padding at its foot (2O9L-0)',
       );
 
       notes.create(body: 'Chores\n☐ One');
@@ -1644,7 +1642,7 @@ void main() {
       final hint = tester.getRect(find.text('Tap + to add a task.'));
       expect(title.top, greaterThanOrEqualTo(page.top));
       expect(hint.bottom, lessThanOrEqualTo(page.bottom));
-      expect((title.top + hint.bottom) / 2, closeTo(page.center.dy, 0.5));
+      expect((title.top + hint.bottom) / 2, closeTo(page.center.dy - 20, 0.5));
       expect(title.center.dx, closeTo(page.center.dx, 0.5));
 
       final scrollable = find
