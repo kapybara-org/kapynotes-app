@@ -1,0 +1,258 @@
+import 'package:hugeicons/hugeicons.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/platform.dart';
+import '../../core/theme.dart';
+
+/// Hugeicons' bell, plain and crossed out: a reminder, and one this device
+/// can't show.
+class ReminderIcons {
+  const ReminderIcons._();
+
+  static const bell = KapyIconData(
+    0xE1A0,
+    HugeIcons.strokeRoundedNotification01,
+  );
+  static const bellOff = KapyIconData(
+    0xE1A1,
+    HugeIcons.strokeRoundedNotificationOff01,
+  );
+}
+
+/// The device a line speaks of: "this phone", "this Mac" or "this PC".
+enum ReminderDevice { phone, mac, pc }
+
+/// The quiet box a picker holds above its button when this device can't
+/// keep a reminder as asked: an icon, a sentence and one link.
+class ReminderNotice extends StatelessWidget {
+  const ReminderNotice({
+    super.key,
+    required this.icon,
+    required this.text,
+    required this.action,
+    required this.onAction,
+  });
+
+  final KapyIconData icon;
+  final String text;
+  final String action;
+  final VoidCallback onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    TextStyle words(Color color, double weight) =>
+        chromeStyle(size: 14, line: 20, weight: weight, color: color);
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: palette.controlBackground,
+        borderRadius: BorderRadius.circular(AppRadii.control),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: KapyIcon(icon, size: 18, color: palette.textSecondary),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  text,
+                  style: words(palette.textSecondary, AppWeight.regular),
+                ),
+                const SizedBox(height: 2),
+                Semantics(
+                  link: true,
+                  child: TextButton(
+                    onPressed: onAction,
+                    style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      minimumSize: const Size(0, 20),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.standard,
+                      alignment: Alignment.centerLeft,
+                      overlayColor: Colors.transparent,
+                      foregroundColor: palette.accentText,
+                    ),
+                    child: Text(
+                      action,
+                      style: words(palette.accentText, AppWeight.medium),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// P10 and D5: notifications are off for the app on this device, so the
+/// reminder saves and syncs but this device won't show it. Its link asks
+/// the system's question when the app has never asked ([hasAsked] false),
+/// since that is the only way the question appears, and opens the system's
+/// settings after that.
+class CantRemindLine extends StatelessWidget {
+  const CantRemindLine({
+    super.key,
+    required this.device,
+    required this.hasAsked,
+    required this.syncOn,
+    required this.onAskPermission,
+    required this.onOpenSettings,
+  });
+
+  final ReminderDevice device;
+  final bool hasAsked;
+
+  /// Whether another device can still remind: "Your other devices still
+  /// will." shows only then.
+  final bool syncOn;
+  final VoidCallback onAskPermission;
+  final VoidCallback onOpenSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    final others = syncOn ? ' Your other devices still will.' : '';
+    final (text, action) = switch (device) {
+      ReminderDevice.phone => (
+        "Notifications are off for Kapy Notes, so this phone won't show the "
+            'reminder.$others',
+        'Turn on in Settings',
+      ),
+      ReminderDevice.mac => (
+        "Notifications are off for Kapy Notes on this Mac, so it won't show "
+            'this reminder.$others',
+        'Open System Settings',
+      ),
+      ReminderDevice.pc => (
+        "Notifications are off for Kapy Notes on this PC, so it won't show "
+            'this reminder.$others',
+        'Open Windows Settings',
+      ),
+    };
+    return ReminderNotice(
+      icon: ReminderIcons.bellOff,
+      text: text,
+      action: action,
+      onAction: hasAsked ? onOpenSettings : onAskPermission,
+    );
+  }
+}
+
+/// P9: Android without alarm access may run a reminder late. Its link opens
+/// Android's Alarms and reminders page for the app.
+class MayComeLateLine extends StatelessWidget {
+  const MayComeLateLine({super.key, required this.onAllow});
+
+  final VoidCallback onAllow;
+
+  @override
+  Widget build(BuildContext context) => ReminderNotice(
+    icon: ReminderIcons.bell,
+    text: 'Reminders may come late on this phone.',
+    action: 'Allow on-time reminders',
+    onAction: onAllow,
+  );
+}
+
+/// The reminder in a note's info line: a bell and its time, which open the
+/// picker. On a phone the two in the accent (P2); on a desktop a tinted chip
+/// with an accent bell and the time in the text's ink (D2). While this device
+/// can't show reminders ([off]), the bell is crossed out and grey, and
+/// hovering or a long press says why (D5).
+class ReminderMark extends StatelessWidget {
+  const ReminderMark({
+    super.key,
+    required this.time,
+    required this.onTap,
+    this.off = false,
+    this.device = ReminderDevice.phone,
+    this.phone,
+  });
+
+  /// The time as a list shows it: "10:00", or "Fri 10:00" on another day.
+  final String time;
+  final VoidCallback onTap;
+  final bool off;
+
+  /// Which device [off] speaks of.
+  final ReminderDevice device;
+
+  /// Lays out for a finger rather than a pointer. Defaults to the platform.
+  final bool? phone;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final phone = this.phone ?? !AppPlatform.hasPointer;
+    final scheme = Theme.of(context).colorScheme;
+    final bell = off ? palette.textTertiary : palette.accent;
+    final ink = off
+        ? palette.textTertiary
+        : phone
+        ? palette.accentText
+        : palette.textPrimary;
+    final icon = off ? ReminderIcons.bellOff : ReminderIcons.bell;
+    final words = Text(
+      time,
+      style: chromeStyle(
+        size: phone ? 13 : 10.5,
+        line: phone ? 16 : 12,
+        weight: AppWeight.regular,
+        color: ink,
+        tabular: true,
+      ),
+    );
+    final Widget mark = phone
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              KapyIcon(icon, size: 14, color: bell),
+              const SizedBox(width: 5),
+              words,
+            ],
+          )
+        : Container(
+            height: 17.5,
+            padding: const EdgeInsets.only(left: 6, right: 7),
+            decoration: BoxDecoration(
+              color: off ? palette.controlBackground : scheme.primaryContainer,
+              borderRadius: BorderRadius.circular(AppRadii.pill),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                KapyIcon(icon, size: 11, color: bell),
+                const SizedBox(width: 4),
+                words,
+              ],
+            ),
+          );
+    final where = switch (device) {
+      ReminderDevice.phone => 'this phone',
+      ReminderDevice.mac => 'this Mac',
+      ReminderDevice.pc => 'this PC',
+    };
+    final tappable = Semantics(
+      button: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: MouseRegion(cursor: SystemMouseCursors.click, child: mark),
+      ),
+    );
+    if (!off) return tappable;
+    return Tooltip(
+      message: 'Notifications are off on $where.',
+      child: tappable,
+    );
+  }
+}
