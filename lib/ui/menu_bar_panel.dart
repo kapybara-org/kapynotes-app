@@ -728,7 +728,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                   tooltip: 'Record a voice note',
                   onPressed: () => unawaited(_record()),
                 ),
-              if (!notes) _noteChip(context),
+              if (!notes) ...[const SizedBox(width: 8), _noteChip(context)],
             ],
           ),
         );

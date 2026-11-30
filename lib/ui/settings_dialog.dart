@@ -1602,7 +1602,7 @@ class _SettingsDialogState extends State<SettingsDialog>
     final binding = _chordFrom(event);
     if (binding == null) return KeyEventResult.handled;
     setState(() => _pressingKeys = false);
-    _shortcutFilter.text = binding.displayLabel;
+    _shortcutFilter.text = binding.keycapLabel;
     return KeyEventResult.handled;
   }
 
@@ -1779,10 +1779,9 @@ class _SettingsDialogState extends State<SettingsDialog>
         : note.title;
   }
 
+  /// A shortcut as a keycap prints it, here as in the menus: ⌘⌥⇧L on a Mac,
+  /// Ctrl+Alt+Shift+L elsewhere.
   String _keys(ShortcutAction action) =>
-      widget.shortcuts.hintFor(action)?.displayLabel ?? '';
-
-  String _keycaps(ShortcutAction action) =>
       widget.shortcuts.hintFor(action)?.keycapLabel ?? '';
 
   // ---------------------------------------------------------------------------
@@ -2174,7 +2173,7 @@ class _SettingsDialogState extends State<SettingsDialog>
   List<_Group> _notesGroups() {
     final prefs = widget.layoutPrefs;
     final rates = widget.rates;
-    final hiddenKeys = _keycaps(ShortcutAction.toggleHiddenFolder);
+    final hiddenKeys = _keys(ShortcutAction.toggleHiddenFolder);
     final zone =
         '${AppTimeZones.displayName(prefs.timeZoneId)} · '
         '${AppTimeZones.offsetLabel(prefs.timeZoneId)}';
@@ -2364,8 +2363,8 @@ class _SettingsDialogState extends State<SettingsDialog>
         _toggle(
           'ask-before-deleting-toggle',
           'Ask before deleting notes',
-          'Deleted notes wait 30 days in Recently deleted. Deleting several '
-          'at once always asks.',
+          'Deleted notes stay in Recently deleted for 30 days. Deleting several '
+              'at once always asks.',
           value: prefs.askBeforeDeleting,
           onChanged: (value) => prefs.askBeforeDeleting = value,
           byDefault: true,
@@ -2766,6 +2765,7 @@ class _SettingsDialogState extends State<SettingsDialog>
           FilledButton(
             key: const ValueKey('kapy-ai-clear-confirm'),
             onPressed: () => Navigator.of(context).pop(true),
+            style: KapyTheme.destructiveButton(context),
             child: const Text('Clear'),
           ),
         ],
@@ -2778,7 +2778,7 @@ class _SettingsDialogState extends State<SettingsDialog>
     final prefs = widget.layoutPrefs;
     final integration = widget.desktopIntegration;
     String withKeys(String line, ShortcutAction action) {
-      final keys = _keycaps(action);
+      final keys = _keys(action);
       return keys.isEmpty ? line : '$line · $keys';
     }
 
@@ -2961,8 +2961,9 @@ class _SettingsDialogState extends State<SettingsDialog>
             action == ShortcutAction.resetZoom)
           'text size',
         ?binding?.displayLabel,
+        ?binding?.keycapLabel,
       ],
-      value: binding?.displayLabel ?? 'None',
+      value: binding?.keycapLabel ?? 'None',
       changed: changed,
       onReset: reset,
       row: _ShortcutRow(
@@ -2988,9 +2989,9 @@ class _SettingsDialogState extends State<SettingsDialog>
         swap: swap == null
             ? null
             : (
-                keys: swap.binding.displayLabel,
+                keys: swap.binding.keycapLabel,
                 holder: _shortcutLabel(swap.holder),
-                given: binding?.displayLabel,
+                given: binding?.keycapLabel,
               ),
         error: recording ? _recordError : null,
       ),
@@ -3366,12 +3367,7 @@ class _SettingsDialogState extends State<SettingsDialog>
               key: const ValueKey('settings-pane-title'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: chromeStyle(
-                size: 16,
-                line: 22,
-                weight: AppWeight.semibold,
-                color: palette.textHeading,
-              ),
+              style: surfaceTitleStyle(palette),
             ),
           ),
           const SizedBox(width: 12),
@@ -3674,7 +3670,7 @@ class _SettingsDialogState extends State<SettingsDialog>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(28, 0, 24, 12),
+            padding: const EdgeInsets.fromLTRB(28, 12, 24, 12),
             child: _searchField(autofocus: widget.section == null),
           ),
           Expanded(
@@ -4236,7 +4232,9 @@ class _ConsentNote extends StatelessWidget {
 }
 
 /// Who supplies the exchange rates, which their terms ask to be named and
-/// linked.
+/// linked. ExchangeRate-API gives its own words for the link and leaves its
+/// look to us, so it reads as the quiet line under the number format it
+/// belongs to, and only the pointer says it opens something.
 class _RatesCredit extends StatelessWidget {
   const _RatesCredit({required this.label, required this.onTap});
 
@@ -4256,6 +4254,7 @@ class _RatesCredit extends StatelessWidget {
       child: _NoteLink(
         key: const ValueKey('rate-attribution'),
         label: label,
+        quiet: true,
         style: TextStyle(
           fontSize: SettingsMetrics.noteSize,
           height: 1.4,
@@ -4268,18 +4267,23 @@ class _RatesCredit extends StatelessWidget {
 }
 
 /// A few words in a note that open something, in the sage a link in a note
-/// is drawn in. Nothing in this app is underlined.
+/// is drawn in, or [quiet] in the note's own colour. Nothing in this app is
+/// underlined.
 class _NoteLink extends StatelessWidget {
   const _NoteLink({
     super.key,
     required this.label,
     required this.style,
     required this.onTap,
+    this.quiet = false,
   });
 
   final String label;
   final TextStyle style;
   final VoidCallback? onTap;
+
+  /// Keeps the colour of [style] instead of the link's accent.
+  final bool quiet;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -4290,7 +4294,9 @@ class _NoteLink extends StatelessWidget {
         onTap: onTap,
         child: Text(
           label,
-          style: style.copyWith(color: context.palette.accentText),
+          style: quiet
+              ? style
+              : style.copyWith(color: context.palette.accentText),
         ),
       ),
     ),
@@ -4525,7 +4531,7 @@ class _ShortcutRow extends StatelessWidget {
         child: Opacity(
           opacity: onPressed == null ? 0.45 : 1,
           child: _Keycap(
-            binding?.displayLabel ?? (recording ? 'Press keys' : 'None'),
+            binding?.keycapLabel ?? (recording ? 'Press keys' : 'None'),
             recording: recording,
           ),
         ),
@@ -4922,11 +4928,10 @@ class _IndexRow extends StatelessWidget {
                   children: [
                     Text(
                       section.label,
-                      style: TextStyle(
-                        fontSize: 15,
-                        height: 20 / 15,
-                        fontWeight: AppWeight.font(AppWeight.medium),
-                        fontVariations: AppWeight.wght(AppWeight.medium),
+                      style: chromeStyle(
+                        size: 15,
+                        line: 20,
+                        weight: AppWeight.regular,
                         color: palette.textPrimary,
                       ),
                     ),
@@ -5200,13 +5205,7 @@ class _SheetPage extends StatelessWidget {
                   child: back == null
                       ? Text(
                           title,
-                          style: TextStyle(
-                            fontSize: 17,
-                            height: 22 / 17,
-                            fontWeight: AppWeight.font(AppWeight.semibold),
-                            fontVariations: AppWeight.wght(AppWeight.semibold),
-                            color: palette.textPrimary,
-                          ),
+                          style: surfaceTitleStyle(palette),
                           overflow: TextOverflow.ellipsis,
                         )
                       : MediaQuery.withClampedTextScaling(
@@ -5233,9 +5232,7 @@ class _SheetPage extends StatelessWidget {
                     textStyle: chromeStyle(
                       size: 15,
                       line: 20,
-                      weight: back == null
-                          ? AppWeight.regular
-                          : AppWeight.semibold,
+                      weight: AppWeight.regular,
                       color: done,
                     ),
                   ),
@@ -5332,18 +5329,27 @@ class _VersionStatus extends StatelessWidget {
   Widget build(BuildContext context) {
     final version = updates.currentVersion;
     if (version.isEmpty) return const SizedBox.shrink();
-    final pending = updates.hasUpdate;
+    // The longer status drops the word "Version", so the line fits the
+    // narrowest rail whole, and shrinks a little rather than ever being cut
+    // at a larger text size.
+    final line = updates.hasUpdate
+        ? '$version · Update available'
+        : 'Version $version · Up to date';
     return Padding(
       key: const ValueKey('settings-version-status'),
       padding: const EdgeInsets.only(left: 8),
-      child: Text(
-        'Version $version · ${pending ? 'Update available' : 'Up to date'}',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: 11,
-          height: 16 / 11,
-          color: context.palette.textQuiet,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(
+          line,
+          maxLines: 1,
+          softWrap: false,
+          style: TextStyle(
+            fontSize: 11,
+            height: 16 / 11,
+            color: context.palette.textQuiet,
+          ),
         ),
       ),
     );

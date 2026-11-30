@@ -2946,7 +2946,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     );
     final field = _field;
     if (field != null) {
-      field.userUpdateTextEditingValue(value, SelectionChangedCause.toolbar);
+      // A keyboard cause, not the toolbar's: it puts the caret where the
+      // picture was without the teardrop handle Android draws for any other
+      // cause. The focus is asked for just below.
+      field.userUpdateTextEditingValue(value, SelectionChangedCause.keyboard);
     } else {
       _controller.value = value;
     }
@@ -3298,6 +3301,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         files,
         attachmentMaxBytes: attachmentMaxBytes,
         metadataReader: shrinks.metadataReader,
+        canShrink: shrinks.shrinker.canShrink,
       );
       if (!mounted) return;
       if (attachmentMaxBytes >= proAttachmentMaxBytes) {
@@ -3308,6 +3312,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         proCopies = {
           for (final video in sorted.long)
             if (video.bytes > maxVideoSourceBytesFor(pro) &&
+                video.phoneCanShrink &&
                 planShrink(
                       durationMs: video.metadata.durationMs,
                       attachmentMaxBytes: pro,
@@ -3334,17 +3339,21 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     int attachmentMaxBytes,
   ) async {
     final shrinks = widget.videoShrinks!;
-    final tooLong = [
+    final refused = [
       for (final video in long)
-        if (video.plan == null) video,
+        if (!video.canOffer) video,
     ];
-    if (tooLong.isNotEmpty) {
+    if (refused.isNotEmpty) {
+      final first = refused.first;
+      final words = first.plan == null
+          ? tooLongToShrinkMessage
+          : cannotShrinkMessage;
       Toast.show(
         context,
-        tooLongToShrinkMessage(
-          tooLong.first,
+        words(
+          first,
           attachmentMaxBytes: attachmentMaxBytes,
-          others: tooLong.length - 1,
+          others: refused.length - 1,
         ),
         icon: KapyIcons.errorOutlined,
         isError: true,
@@ -3354,7 +3363,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final jobs = await shrinks.prepare(
       [
         for (final video in long)
-          if (video.plan != null) video,
+          if (video.canOffer) video,
       ],
       noteId: widget.noteId,
       store: store,
@@ -6772,6 +6781,13 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           table: table.start,
           rowEdges: rowEdges,
           columnEdges: columnEdges,
+          columnLimits: [
+            for (var c = 0; c < geometry.columns.length; c++)
+              (
+                min: geometry.minimums[c],
+                max: geometry.maximumWidth(c) ?? double.infinity,
+              ),
+          ],
         ),
       );
     }
@@ -8006,7 +8022,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
             for (final mark in _lineMarks.value) ...[
               if (AppPlatform.hasPointer)
                 Positioned(
-                  left: padding.left - _lineCommandsExtent - 12,
+                  left: math.max(
+                    padding.left - _lineCommandsExtent - 12,
+                    (padding.left - _lineCommandsExtent) / 2,
+                  ),
                   top: y + mark.middle - _lineCommandsExtent / 2,
                   child: Semantics(
                     button: true,

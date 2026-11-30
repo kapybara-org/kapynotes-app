@@ -184,7 +184,7 @@ class _AskFirstState extends State<_AskFirst> {
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('Cancel'),
           ),
-          TextButton(
+          FilledButton(
             key: const ValueKey('sharing-ask-ok'),
             onPressed: _answer,
             child: Text(widget.action),

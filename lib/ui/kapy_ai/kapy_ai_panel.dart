@@ -418,12 +418,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                     'Kapy AI',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: kapyText(
-                      AppTypeScale.title,
-                      20,
-                      palette.textHeading,
-                      weight: FontWeight.w600,
-                    ),
+                    style: surfaceTitleStyle(palette),
                   ),
                 ),
                 InkWell(
@@ -590,12 +585,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                           line: 22,
                           color: palette.textPrimary,
                         )
-                      : kapyText(
-                          AppTypeScale.title,
-                          20,
-                          palette.textHeading,
-                          weight: FontWeight.w600,
-                        ),
+                      : surfaceTitleStyle(palette),
                 ),
               ),
               KapyAiIconButton(

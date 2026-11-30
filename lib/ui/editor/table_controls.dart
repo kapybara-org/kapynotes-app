@@ -20,12 +20,17 @@ class TableFrame {
     required this.table,
     required this.rowEdges,
     required this.columnEdges,
+    required this.columnLimits,
   });
 
   /// Where the table's source starts, which is how the editor finds it again.
   final int table;
   final List<double> rowEdges;
   final List<double> columnEdges;
+
+  /// How narrow and how wide each column may be dragged: its longest word
+  /// whole, and the room the other columns' longest words leave.
+  final List<({double min, double max})> columnLimits;
 
   int get rows => rowEdges.length - 1;
   int get columns => columnEdges.length - 1;
@@ -536,7 +541,14 @@ class TableControlsLayer extends StatefulWidget {
 }
 
 typedef _Drag = ({int table, TableAxis axis, int from, Offset pointer});
-typedef _Resize = ({int table, int column, double start, double width});
+typedef _Resize = ({
+  int table,
+  int column,
+  double start,
+  double width,
+  double min,
+  double max,
+});
 
 class _TableControlsLayerState extends State<TableControlsLayer> {
   Offset? _pointer;
@@ -681,6 +693,8 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
         column: column,
         start: x,
         width: frame.columnEdges[column + 1] - frame.columnEdges[column],
+        min: frame.columnLimits[column].min,
+        max: frame.columnLimits[column].max,
       );
       _resizeDelta = 0;
     });
@@ -703,7 +717,7 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
   }
 
   static double _resizedWidth(_Resize resize, double delta) =>
-      (resize.width + delta).clamp(48, double.infinity);
+      (resize.width + delta).clamp(resize.min, resize.max);
 
   /// Escape lets go of a drag or a resize, leaving the table as it was.
   bool _escape(KeyEvent event) {

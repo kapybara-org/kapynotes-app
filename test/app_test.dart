@@ -108,6 +108,7 @@ import 'images/fake_camera.dart';
 import 'note_editor_test.dart' show sendShortcut;
 import 'quick_capture_test.dart' show stubLaunchIntent;
 import 'support/back_forward.dart';
+import 'support/confirm_buttons.dart';
 import 'support/note_driver.dart';
 import 'sync/fake_server.dart';
 import 'test_fonts.dart';
@@ -2104,6 +2105,10 @@ void main() {
         find.textContaining("It's on 1 note. The notes stay as they are"),
         findsOneWidget,
       );
+      expectDestructive(
+        tester,
+        find.byKey(const ValueKey('tag-delete-confirm')),
+      );
       await tester.tap(find.byKey(const ValueKey('tag-delete-confirm')));
       await tester.pumpAndSettle();
       expect(namesOn(note.id), ['Work']);
@@ -3429,6 +3434,42 @@ void main() {
     expect(launched, ['https://frankfurter.dev']);
   });
 
+  testWidgets('the ExchangeRate-API credit keeps the provider\'s words and '
+      'reads as a quiet line, not a link in the accent', (tester) async {
+    store.data['rates.v1'] = RateSnapshot(
+      base: 'USD',
+      date: '01 Sep 2026',
+      fetchedAt: DateTime(2026, 9, 1, 12),
+      rates: const {'EUR': 0.86},
+      provider: RateProvider.exchangeRateApi,
+    ).toJson();
+
+    await pumpApp(tester);
+    await tester.tap(emptyStateNewNote());
+    await tester.pumpAndSettle();
+    await openSettings(tester, section: SettingsSection.notes);
+
+    final credit = find.byKey(const ValueKey('rate-attribution'));
+    await tester.ensureVisible(credit);
+    final text = tester.widget<Text>(
+      find.descendant(of: credit, matching: find.byType(Text)),
+    );
+    expect(text.data, 'Rates By Exchange Rate API');
+    final palette = tester.element(credit).palette;
+    expect(text.style!.color, palette.textTertiary);
+    expect(text.style!.color, isNot(palette.accentText));
+    expect(
+      tester
+          .widget<MouseRegion>(
+            find
+                .descendant(of: credit, matching: find.byType(MouseRegion))
+                .first,
+          )
+          .cursor,
+      SystemMouseCursors.click,
+    );
+  });
+
   testWidgets('switches the number system and reformats live', (tester) async {
     await pumpApp(tester);
     await tester.tap(emptyStateNewNote());
@@ -4193,6 +4234,32 @@ void main() {
     expect(rebound.keycapLabel, isNot(pin.keycapLabel));
     expect(onTopHint(rebound.keycapLabel), findsOneWidget);
   });
+
+  for (final (platform, glyphs) in [
+    (TargetPlatform.macOS, true),
+    (TargetPlatform.windows, false),
+  ]) {
+    testWidgets('Settings spells a shortcut as the menus do on '
+        '${platform.name}: ${glyphs ? 'glyph keycaps' : 'Ctrl+ words'}', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await pumpApp(tester);
+      await openSettings(tester, section: SettingsSection.shortcuts);
+
+      final binding = shortcuts.bindingFor(ShortcutAction.toggleResults)!;
+      final keys = find.byKey(const ValueKey('shortcut-toggleResults'));
+      await tester.ensureVisible(keys);
+      expect(
+        find.descendant(of: keys, matching: find.text(binding.keycapLabel)),
+        findsOneWidget,
+      );
+      expect(binding.keycapLabel, glyphs ? contains('⌘') : startsWith('Ctrl'));
+      expect(find.textContaining(' + '), findsNothing);
+      expect(find.textContaining('Option'), findsNothing);
+    });
+  }
 
   testWidgets('a shortcut can be removed, and then answers nothing', (
     tester,

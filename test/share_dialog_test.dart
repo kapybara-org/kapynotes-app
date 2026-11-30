@@ -33,6 +33,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'billing/billing_fakes.dart';
 import 'kapy_icon_finder.dart';
+import 'support/confirm_buttons.dart';
 import 'support/sharing_devices.dart';
 import 'sync/fake_server.dart';
 import 'test_fonts.dart';
@@ -2094,8 +2095,9 @@ void main() {
         await tester.tap(menuItem('Block…'));
         await tester.pumpAndSettle();
         final ok = find.byKey(const ValueKey('sharing-ask-ok'));
+        expect(tester.widget(ok), isA<FilledButton>());
         expect(
-          tester.widget<TextButton>(ok).style?.foregroundColor?.resolve({}),
+          fillOf(ok),
           isNot(Theme.of(tester.element(ok)).colorScheme.error),
         );
         await tester.tap(find.byKey(const ValueKey('sharing-ask-cancel')));

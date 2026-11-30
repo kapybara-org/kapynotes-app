@@ -496,7 +496,9 @@ class Sidebar extends StatelessWidget {
                   query: query,
                   onClear: onClearQuery,
                   shortcut: searchShortcut,
-                  placeholder: searchPlaceholder,
+                  placeholder: phone && PhoneCardFace.largeText(context)
+                      ? 'Search'
+                      : searchPlaceholder,
                   phone: phone,
                   trailing: switch ([
                     if (!phone && !_foldersTab) ?controls,
@@ -1376,6 +1378,12 @@ extension on Sidebar {
   /// How many pinned cards fit Home's row inside the list's margins.
   int get _pinnedFit => DesktopPinnedRow.fit(width - 2 * 16, textScaler);
 
+  /// How far a desktop's pinned rows move in past the timeline's rail, so
+  /// they sit in the days' column under the word Pinned. The pinned cards
+  /// keep the list's edge, as Refine D v2 draws them.
+  double get _pinnedLead =>
+      _timeline == null ? 0 : AppTimeline.column(phone: false);
+
   List<Note> get _railOrder {
     if (folders case final folders? when folders.shown) {
       return [
@@ -1947,7 +1955,7 @@ extension on Sidebar {
             ),
           );
         } else {
-          section(pinned);
+          section(pinned, lead: _pinnedLead);
         }
       }
       for (final key in groups.groupOrder) {

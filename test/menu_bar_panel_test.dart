@@ -523,6 +523,23 @@ void main() {
       expect(controller.taskNoteId, budget.id);
     });
 
+    testWidgets('what is typed ends 8 px before the note chip', (tester) async {
+      final budget = await withTasks('Home budget', [
+        'Pay the electricity bill',
+      ]);
+      controller.taskNoteId = budget.id;
+      await pumpPanel(tester);
+      await type(tester, 'Call the bank about the card and the standing order');
+
+      final field = tester.getRect(
+        find.byKey(const ValueKey('menu-bar-field')),
+      );
+      final chip = tester.getRect(
+        find.byKey(const ValueKey('menu-bar-note-chip')),
+      );
+      expect(chip.left - field.right, greaterThanOrEqualTo(8));
+    });
+
     testWidgets('⌘Return adds and opens its note, or Tasks', (tester) async {
       final budget = await withTasks('Home budget', [
         'Pay the electricity bill',

@@ -404,6 +404,17 @@ void main() {
     );
   });
 
+  testWidgets('at 1.3× text the search field reads just Search, so it is not '
+      'cut short', (tester) async {
+    await shareAround(tester);
+    await pumpPage(tester, onOpenPerson: (_) {});
+    expect(find.text('Search shared notes'), findsOneWidget);
+
+    await pumpPage(tester, onOpenPerson: (_) {}, textScale: 1.3);
+    expect(find.text('Search shared notes'), findsNothing);
+    expect(find.text('Search'), findsOneWidget);
+  });
+
   testWidgets('an invitation’s Decline and Accept are set in Figtree, as the '
       'card around them is', (tester) async {
     await shareAround(tester, invitation: true);

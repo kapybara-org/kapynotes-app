@@ -3190,9 +3190,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           FilledButton(
             key: const ValueKey('confirm-delete'),
             onPressed: () => Navigator.of(context).pop(true),
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-            ),
+            style: KapyTheme.destructiveButton(context),
             child: Text(action),
           ),
         ],
@@ -3896,8 +3894,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // The drawer has closed itself by now, so the chat opens over Home.
     onAsk: _askAbout,
     openNote: _openTaskNote,
-    play: (quote) =>
-        unawaited(widget.player?.play(quote.hash, from: quote.at)),
+    play: (quote) => unawaited(widget.player?.play(quote.hash, from: quote.at)),
     saveAsNote: (note) => _createNote(body: note.body),
     shareImage: (png, name) async {
       final outcome = await TextFileExport.savePng(
@@ -4813,12 +4810,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               tooltip: SidebarWindowBar.newTooltip(createNoun, newNoteShortcut),
               onPressed: _createInSpace,
             );
-            final assistant = _kapyAiButton(
-              extent: AppPlatform.hasPointer
-                  ? 32
-                  : AppControlMetrics.iconButtonExtent,
-              pageBar: true,
-            );
+            // The list header always asks, as the board draws it. The page bar
+            // asks beside it once a note is open, as the board draws it too,
+            // and says nothing while the page is empty, where two would
+            // stand side by side.
+            final listAsksKapy = _kapyAiOn && space != LibrarySpace.drawings;
+            final assistant = listAsksKapy && listShown && selected == null
+                ? null
+                : _kapyAiButton(
+                    extent: AppPlatform.hasPointer
+                        ? 32
+                        : AppControlMetrics.iconButtonExtent,
+                    pageBar: true,
+                  );
             Sidebar sidebar(double width) => Sidebar(
               width: width,
               textScaler: MediaQuery.textScalerOf(context),
@@ -4949,9 +4953,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 hideShortcut: widget.shortcuts.hintFor(
                   ShortcutAction.toggleSidebar,
                 ),
-                onAskKapy: _kapyAiOn && space != LibrarySpace.drawings
-                    ? _openKapyAi
-                    : null,
+                onAskKapy: listAsksKapy ? _openKapyAi : null,
                 askKapyShortcut: widget.shortcuts.hintFor(
                   ShortcutAction.toggleKapyAi,
                 ),

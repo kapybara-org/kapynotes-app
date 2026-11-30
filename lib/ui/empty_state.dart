@@ -95,7 +95,7 @@ class EmptyState extends StatelessWidget {
           ),
           const SizedBox(height: 7),
           Text(
-            'Start writing. Calculations resolve as you type.',
+            'Start writing.\nCalculations resolve as you type.',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: AppTypeScale.body,

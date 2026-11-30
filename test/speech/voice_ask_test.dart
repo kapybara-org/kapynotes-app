@@ -191,6 +191,32 @@ void main() {
     await loadTestFonts();
   });
 
+  testWidgets('the row of starters fades out over its right edge, and its last '
+      'one clears the fade', (tester) async {
+    await _show(
+      tester,
+      _window(FakeKapyAi(pro: true), onRewrite: (_) async => ''),
+    );
+    final starters = find.byKey(const ValueKey('voice-ask-starters'));
+    expect(
+      find.ancestor(of: starters, matching: find.byType(ShaderMask)),
+      findsOneWidget,
+    );
+    final shown = tester.getRect(starters);
+    await tester.dragUntilVisible(
+      find.text('Your own words…'),
+      starters,
+      const Offset(-120, 0),
+    );
+    await tester.drag(starters, const Offset(-3000, 0));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getRect(find.text('Your own words…')).right,
+      lessThanOrEqualTo(shown.right - 44),
+      reason: 'at the end of the row no chip is left half faded',
+    );
+  });
+
   testWidgets('a starter asks about this recording in a chat of its own', (
     tester,
   ) async {

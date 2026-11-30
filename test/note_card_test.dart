@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -142,10 +143,23 @@ void main() {
         await fill(theme, hovering: true),
         Color.alphaBlend(palette.fillRest, palette.cardBackground).toARGB32(),
       );
+      final dark = palette.brightness == Brightness.dark;
+      final selected = await fill(theme, selected: true);
       expect(
-        await fill(theme, selected: true),
-        palette.selectedBackground.toARGB32(),
+        selected,
+        (dark
+                ? palette.selectedBackground
+                : Color.alphaBlend(
+                    palette.textPrimary.withValues(alpha: 0.12),
+                    palette.cardBackground,
+                  ))
+            .toARGB32(),
       );
+      if (dark) continue;
+      // In light, the open card stands out from both the white it rests on
+      // and the sidebar beside it, instead of nearly matching the sidebar.
+      expect(Color(selected).r * 255, inInclusiveRange(224, 232));
+      expect(selected, isNot(palette.sidebarBackground.toARGB32()));
     }
   });
 
@@ -238,6 +252,51 @@ void main() {
     expect(title.height, 22 / AppTypeScale.row);
   });
 
+  testWidgets("a phone's row keeps its time beside the title, and at large "
+      'text drops it under the title so the title has the whole line', (
+    tester,
+  ) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    final row = note('Welcome to Kapy Notes\nThis note is also a calculator');
+    for (final scale in [1.0, 1.6]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: MediaQuery(
+            data: MediaQueryData(
+              size: const Size(360, 640),
+              textScaler: TextScaler.linear(scale),
+            ),
+            child: Material(
+              child: NoteListRowFace(
+                note: row,
+                glance: NoteGlance.of(row, null),
+                date: '14:30',
+                selected: false,
+                hovering: false,
+                touch: true,
+              ),
+            ),
+          ),
+        ),
+      );
+      final title = tester.getRect(find.text('Welcome to Kapy Notes'));
+      final time = tester.getRect(find.text('14:30'));
+      if (scale == 1.0) {
+        expect(time.top, lessThan(title.bottom), reason: 'beside at 1x');
+        expect(time.left, greaterThan(title.right));
+        continue;
+      }
+      expect(time.top, greaterThanOrEqualTo(title.bottom - 1));
+      expect(time.left, title.left);
+      final words = tester.renderObject<RenderParagraph>(
+        find.text('Welcome to Kapy Notes'),
+      );
+      expect(words.didExceedMaxLines, isFalse);
+    }
+  });
+
   testWidgets('on a phone the dots stay 8 px and 4 apart', (tester) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -320,6 +379,42 @@ void main() {
     expect(card(tester).border, isNull);
     expect(styleOf(tester, 'Today, 11:15').color, palette.textSecondary);
     expect(styleOf(tester, 'Travel').color, palette.textSecondary);
+  });
+
+  testWidgets('a pinned card on a phone puts its pick box in front of the '
+      'title, as the rows do, and keeps the title clear of it', (tester) async {
+    for (final picking in [null, true]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Material(
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 300,
+                child: PhoneCardFace(
+                  note: note('Lisbon trip budget\nFlights for two'),
+                  glance: NoteGlance.of(note('Lisbon trip budget'), null),
+                  date: 'Today, 15:38',
+                  selected: false,
+                  picking: picking,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final title = tester.getRect(find.text('Lisbon trip budget').first);
+      final box = find.byType(PickBox);
+      if (picking == null) {
+        expect(box, findsNothing);
+        continue;
+      }
+      final pick = tester.getRect(box);
+      expect(pick.right, lessThan(title.left));
+      expect(pick.center.dy, closeTo(title.center.dy, 2));
+      expect(title.right, lessThanOrEqualTo(300 - 12));
+    }
   });
 
   testWidgets('a section label is 12/16 at 400 in T2, its count in the '

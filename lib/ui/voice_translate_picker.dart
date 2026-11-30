@@ -118,15 +118,7 @@ class _TranslatePickerState extends State<TranslatePicker> {
           child: Row(
             children: [
               Expanded(
-                child: Text(
-                  'Translate to…',
-                  style: kapyText(
-                    15,
-                    20,
-                    palette.textPrimary,
-                    weight: FontWeight.w600,
-                  ),
-                ),
+                child: Text('Translate to…', style: surfaceTitleStyle(palette)),
               ),
               SizedBox(
                 width: 176,

@@ -559,18 +559,21 @@ class _VoiceAskState extends State<VoiceAsk> {
       if (posting && _asking) post(VoiceTakeKind.custom),
     ];
     if (starters.isEmpty && history.isEmpty) return const SizedBox.shrink();
+    // As wide as the tab strip's, so a chip running past the edge reads as
+    // scrolling away rather than as cut off.
+    const fade = 44.0;
     return SizedBox(
       height: widget.compact ? 44 : 34,
       child: ShaderMask(
         shaderCallback: (bounds) => LinearGradient(
           colors: const [Colors.white, Colors.white, Colors.transparent],
-          stops: [0, 1 - 28 / bounds.width, 1],
+          stops: [0, 1 - fade / bounds.width, 1],
         ).createShader(bounds),
         blendMode: BlendMode.dstIn,
         child: ListView(
           key: const ValueKey('voice-ask-starters'),
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.only(right: 28),
+          padding: const EdgeInsets.only(right: fade),
           children: [
             if (history.isNotEmpty) ...[
               _EarlierButton(compact: widget.compact, onPressed: _showEarlier),
@@ -772,7 +775,7 @@ class _VoiceAskState extends State<VoiceAsk> {
                     13.5,
                     19,
                     palette.textSecondary,
-                    weight: FontWeight.w600,
+                    weight: FontWeight.w500,
                   ),
                 )
               : Row(
@@ -795,7 +798,7 @@ class _VoiceAskState extends State<VoiceAsk> {
                           13.5,
                           19,
                           palette.textSecondary,
-                          weight: FontWeight.w600,
+                          weight: FontWeight.w500,
                         ),
                       ),
                     ),
@@ -1164,7 +1167,7 @@ class _VoiceAskState extends State<VoiceAsk> {
                     13.5,
                     19,
                     palette.textSecondary,
-                    weight: FontWeight.w600,
+                    weight: FontWeight.w500,
                   ),
                 ),
               ),
@@ -1215,15 +1218,7 @@ class _VoiceAskState extends State<VoiceAsk> {
               color: palette.textSecondary,
             ),
             const SizedBox(width: 8),
-            Text(
-              'Earlier',
-              style: kapyText(
-                13.5,
-                19,
-                palette.textSecondary,
-                weight: FontWeight.w600,
-              ),
-            ),
+            Text('Earlier', style: groupHeadingStyle(palette, line: 19)),
           ],
         ),
       ),
@@ -1489,7 +1484,7 @@ class _Moment extends StatelessWidget {
                         13,
                         18,
                         palette.accentText,
-                        weight: FontWeight.w600,
+                        weight: FontWeight.w500,
                       ).copyWith(
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),

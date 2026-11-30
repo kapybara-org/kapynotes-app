@@ -131,6 +131,12 @@ void main() {
     expect(find.text('Folders open where you left them.'), findsNothing);
     expect(find.textContaining('latest version'), findsNothing);
 
+    // The Paper board ends the card with the action, under the folded changes.
+    expect(
+      tester.getTopLeft(_storeButton).dy,
+      greaterThan(tester.getTopLeft(_allChanges).dy),
+    );
+
     await _tap(tester, _allChanges);
     expect(find.text('Folders open where you left them.'), findsOneWidget);
 

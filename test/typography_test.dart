@@ -159,7 +159,6 @@ void main() {
       AppTypeScale.result,
       AppTypeScale.control,
       AppTypeScale.title,
-      AppTypeScale.heading,
       AppTypeScale.spaceTitle,
       AppTypeScale.wordmark,
       AppTypeScale.display,

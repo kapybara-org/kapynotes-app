@@ -423,8 +423,9 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             onPressed: () => Navigator.of(context).pop(false),
             child: const Text('Cancel'),
           ),
-          TextButton(
+          FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
+            style: KapyTheme.destructiveButton(context),
             child: const Text('Remove'),
           ),
         ],
@@ -1045,13 +1046,13 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                   final titleStyle = uiStyle(
                     32,
                     40,
-                    FontWeight.w700,
+                    FontWeight.w600,
                     palette.textPrimary,
                   );
                   final countStyle = uiStyle(
                     13,
                     16,
-                    FontWeight.w600,
+                    FontWeight.w400,
                     palette.textTertiary,
                   );
                   final countText = '${board.done.length} completed';
@@ -1109,7 +1110,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                 const SizedBox(width: 8),
                 Text(
                   '${items.length}',
-                  style: uiStyle(12, 16, FontWeight.w600, palette.textTertiary),
+                  style: uiStyle(12, 16, FontWeight.w400, palette.textTertiary),
                 ),
               ],
             ),

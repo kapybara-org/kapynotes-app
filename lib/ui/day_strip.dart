@@ -739,7 +739,7 @@ class _DayState extends State<_Day> {
                   style: _chrome(
                     13,
                     16,
-                    widget.today ? FontWeight.w600 : FontWeight.w400,
+                    widget.today ? FontWeight.w500 : FontWeight.w400,
                     widget.today ? sage : palette.textSecondary,
                   ),
                 ),
@@ -749,7 +749,7 @@ class _DayState extends State<_Day> {
                   style: _chrome(
                     17,
                     22,
-                    widget.today ? FontWeight.w600 : FontWeight.w400,
+                    widget.today ? FontWeight.w500 : FontWeight.w400,
                     widget.today ? sage : palette.textPrimary,
                   ).copyWith(fontFeatures: _figures),
                 ),
@@ -781,9 +781,7 @@ class _DayState extends State<_Day> {
                     style: _chrome(
                       13,
                       16,
-                      widget.today || filled
-                          ? FontWeight.w600
-                          : FontWeight.w400,
+                      FontWeight.w400,
                       filled
                           ? palette.tonalForeground
                           : widget.today
@@ -954,9 +952,9 @@ class _DayPickerState extends State<DayPicker> {
       final filled = day == widget.filled;
       final notes = counts[day] ?? 0;
       final (weight, color) = filled
-          ? (FontWeight.w600, palette.tonalForeground)
+          ? (FontWeight.w500, palette.tonalForeground)
           : day == today
-          ? (FontWeight.w600, sage)
+          ? (FontWeight.w500, sage)
           : notes > 0
           ? (FontWeight.w400, palette.textPrimary)
           : (FontWeight.w400, palette.textTertiary);
@@ -1019,7 +1017,7 @@ class _DayPickerState extends State<DayPicker> {
                       ? monthName
                       : '$monthName ${month.year}',
                   key: const ValueKey('day-month-name'),
-                  style: _chrome(15, 20, FontWeight.w600, palette.textPrimary),
+                  style: _chrome(15, 20, FontWeight.w500, palette.textPrimary),
                 ),
               ),
               TextButton(
@@ -1188,12 +1186,7 @@ Future<DateTime?> showDayPicker(
             const SheetGrabber(),
             Text(
               'Move to another day',
-              style: _chrome(
-                17,
-                22,
-                FontWeight.w600,
-                context.palette.textPrimary,
-              ),
+              style: surfaceTitleStyle(context.palette),
             ),
             const SizedBox(height: 20),
             picker(context),

@@ -381,7 +381,8 @@ void main() {
     test('typing in one cell measures only that row again', () {
       final cache = TableGeometryCache();
       addTearDown(cache.dispose);
-      const before = '| Item | Cost |\n| --- | --- |\n| Tea | 4 |\n| Cake | 5 |';
+      const before =
+          '| Item | Cost |\n| --- | --- |\n| Tea | 4 |\n| Cake | 5 |';
       final first = ask(cache, MarkdownAnalyzer.analyzeWhole(before));
       final tea = first.cell(first.table.rows[1], 0);
       final cake = first.cell(first.table.rows[2], 0);
@@ -419,7 +420,7 @@ void main() {
       expect(
         identical(
           ask(cache, analysis, fitToWidth: 600),
-          ask(cache, analysis, fitToWidth: 300),
+          ask(cache, analysis, fitToWidth: 400),
         ),
         isFalse,
         reason: 'a narrower column cannot reuse a wider answer',
@@ -519,6 +520,52 @@ void main() {
     test('too narrow even for that, it still fits the width it is given', () {
       final fitted = geometryFor(budget, fitToWidth: 120);
       expect(fitted.width, closeTo(120, 0.5));
+    });
+  });
+
+  group('a column someone widened', () {
+    final dashes = '-' * 60;
+    final widened =
+        '| Item | Who | Cost |\n'
+        '| $dashes | --- | --- |\n'
+        '| Tickets | Sanjay | 896 |';
+
+    test('leaves every other column room for its longest word', () {
+      final natural = geometryFor(widened.replaceFirst(dashes, '---'));
+      final fitted = geometryFor(widened, fitToWidth: 400);
+      expect(fitted.width, lessThanOrEqualTo(400.001));
+      expect(
+        fitted.columns[1],
+        greaterThanOrEqualTo(natural.columns[1] - 0.001),
+      );
+      expect(
+        fitted.columns[2],
+        greaterThanOrEqualTo(natural.columns[2] - 0.001),
+      );
+      expect(fitted.columns[0], greaterThan(natural.columns[0]));
+    });
+
+    test('is brought up to its own longest word, whatever was set', () {
+      final narrow = widened.replaceFirst(dashes, '----');
+      final fitted = geometryFor(narrow, fitToWidth: 400);
+      expect(
+        fitted.columns[0],
+        greaterThanOrEqualTo(fitted.minimums[0] - 0.001),
+      );
+    });
+
+    test('has a drag limit that keeps the others at their minimum', () {
+      final fitted = geometryFor(widened, fitToWidth: 400);
+      expect(
+        fitted.maximumWidth(0),
+        closeTo(400 - fitted.minimums[1] - fitted.minimums[2], 0.001),
+      );
+      expect(geometryFor(widened).maximumWidth(0), isNull);
+    });
+
+    test('is limited by its own minimum when the table cannot fit', () {
+      final fitted = geometryFor(widened, fitToWidth: 120);
+      expect(fitted.maximumWidth(0), fitted.minimums[0]);
     });
   });
 

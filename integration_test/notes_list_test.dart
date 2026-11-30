@@ -190,10 +190,11 @@ void main() {
 
   Finder row(String title) => find.widgetWithText(NoteRow, title);
 
-  testWidgets('Ask Kapy sits left of New note, names itself, and opens '
-      'Kapy AI on the note shown', (tester) async {
-    await launch(tester, bodies: ['Trip budget\nFlights for two']);
+  testWidgets('Ask Kapy sits left of New note while no note is open, names '
+      'itself, and opens Kapy AI', (tester) async {
+    await launch(tester, bodies: []);
     final ask = find.byKey(const ValueKey('sidebar-ask-kapy'));
+    expect(find.byKey(const ValueKey('page-kapy-ai')), findsNothing);
     final newNote = find.byKey(const ValueKey('sidebar-new-note'));
     expect(ask, findsOneWidget);
     expect(tester.getRect(ask).right, tester.getRect(newNote).left);
@@ -216,7 +217,6 @@ void main() {
     final panel = find.byKey(const ValueKey('kapy-ai-panel'));
     await click(tester, ask);
     expect(panel, findsOneWidget);
-    expect(find.text('This note · Trip budget'), findsOneWidget);
     await shot(tester, 'ask-kapy-panel');
 
     await click(tester, ask);

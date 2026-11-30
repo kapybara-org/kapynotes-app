@@ -1225,14 +1225,6 @@ class AppTypeScale {
       ? 15.5
       : 14.5;
 
-  /// A dialog's title: the same step as [title] on a desktop, where the
-  /// references set "Preferences" at 14.5, and larger on a phone.
-  static double get heading => _touch
-      ? 20
-      : _windows
-      ? 15.5
-      : 14.5;
-
   /// The name of the space the notes list is showing, over the list. On a
   /// phone it is the screen's large title, the same 26 as an open note's.
   static double get spaceTitle => _touch
@@ -1453,6 +1445,27 @@ TextStyle handTitle({
   extra: WritingFont.handwritten.faceVariations,
 );
 
+/// A surface's own title: a dialog's, a sheet's or a Settings pane's, and the
+/// only semibold line on it. 16/22 beside a pointer, on every desktop, and
+/// 17/22 on a phone, in the heading ink.
+TextStyle surfaceTitleStyle(CalcPalette palette) => chromeStyle(
+  size: AppPlatform.hasPointer ? 16 : 17,
+  line: 22,
+  weight: AppWeight.semibold,
+  color: palette.textHeading,
+);
+
+/// The heading over a group of rows: 12/16 medium beside a pointer, where
+/// the rows under it are regular, and 13/16 regular on a phone, as Refine D
+/// v2 draws Settings there; in the secondary grey either way.
+TextStyle groupHeadingStyle(CalcPalette palette, {double line = 16}) =>
+    chromeStyle(
+      size: AppPlatform.hasPointer ? 12 : 13,
+      line: line,
+      weight: AppPlatform.hasPointer ? AppWeight.medium : AppWeight.regular,
+      color: palette.textSecondary,
+    );
+
 /// The same ladder, applied to a style the theme already built.
 TextStyle? ladder(TextStyle? style, double weight) {
   if (style == null) return null;
@@ -1519,6 +1532,20 @@ class KapyTheme {
     if (states.contains(WidgetState.hovered)) return hover;
     return Colors.transparent;
   });
+
+  /// The filled button for the answer of a confirmation that deletes or clears:
+  /// the accent button in the danger colour, so it never looks like the Cancel
+  /// beside it. Any other confirmation's answer is the plain filled button.
+  static ButtonStyle destructiveButton(BuildContext context) {
+    final palette = context.palette;
+    return ButtonStyle(
+      backgroundColor: fillStates(
+        Theme.of(context).colorScheme.error,
+        ink: palette.onAccent,
+        disabled: palette.controlBackground,
+      ),
+    );
+  }
 
   static ThemeData light({
     AppTheme theme = AppTheme.riverbank,
@@ -2027,7 +2054,7 @@ class KapyTheme {
         foregroundColor: palette.textPrimary,
         titleTextStyle: ladder(
           base.textTheme.titleMedium!.copyWith(
-            color: palette.textPrimary,
+            color: palette.textHeading,
             fontSize: AppTypeScale.title,
             letterSpacing: 0,
           ),
@@ -2046,13 +2073,7 @@ class KapyTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         shadowColor: Colors.transparent,
-        titleTextStyle: ladder(
-          base.textTheme.titleMedium!.copyWith(
-            color: palette.textPrimary,
-            fontSize: AppTypeScale.heading,
-          ),
-          AppWeight.semibold,
-        ),
+        titleTextStyle: surfaceTitleStyle(palette),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.surface),
           side: BorderSide(color: palette.controlBorder),

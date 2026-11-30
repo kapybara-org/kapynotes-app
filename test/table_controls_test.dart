@@ -522,6 +522,36 @@ void main() {
       await desk.settle();
       expect(desk.text, _body);
     }, variant: _mac);
+
+    testWidgets('a column border stops where the other columns keep their '
+        'longest word whole', (tester) async {
+      final (desk, frame) = await open(tester);
+      final before = [
+        for (var c = 0; c < frame.columns; c++)
+          frame.columnEdges[c + 1] - frame.columnEdges[c],
+      ];
+      await hover(tester, cell(frame, 1, 0));
+      final edge = Offset(frame.columnEdges[1], cell(frame, 2, 0).dy);
+      await drag(tester, edge, edge.translate(-200, 0));
+      final narrowed = frameOf(desk);
+      expect(narrowed.columnEdges[1], lessThan(frame.columnEdges[1]));
+      await hover(tester, Offset(narrowed.columnEdges[1], edge.dy));
+      final grip = Offset(narrowed.columnEdges[1], edge.dy);
+      await drag(tester, grip, grip.translate(1000, 0));
+      final after = frameOf(desk);
+      expect(
+        after.columnEdges.last,
+        lessThanOrEqualTo(frame.columnEdges.last + 0.5),
+      );
+      expect(after.columnEdges[1], greaterThan(narrowed.columnEdges[1]));
+      for (var c = 1; c < after.columns; c++) {
+        expect(
+          after.columnEdges[c + 1] - after.columnEdges[c],
+          greaterThanOrEqualTo(before[c] - 0.5),
+          reason: 'column $c keeps room for "${['Who', 'Cost'][c - 1]}"',
+        );
+      }
+    }, variant: _mac);
   });
 
   group('right-click on a cell', () {
