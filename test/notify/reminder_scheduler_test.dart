@@ -184,29 +184,42 @@ void main() {
       expect(host.pending.keys, [reminderId(ReminderKind.note, 'b')]);
     });
 
-    test('asks for permission when the first reminder is set, not at start, '
-        'and only once', () async {
+    test('never asks for permission at start or for a reminder that '
+        'arrives by sync', () async {
       reminders = [note('a', today, 600)];
       final s = scheduler();
       await s.start();
       expect(host.asked, 0);
 
+      // Set on another device and pulled in: the passes see a new reminder.
       reminders = [...reminders, note('b', today, 660)];
       await s.refresh();
-      expect(host.asked, 1);
-
       reminders = [...reminders, note('c', today, 720)];
       await s.refresh();
       s.dispose();
-      expect(host.asked, 1);
-
-      final again = scheduler();
-      await again.start();
-      reminders = [...reminders, note('d', today, 780)];
-      await again.refresh();
-      again.dispose();
-      expect(host.asked, 1);
+      expect(host.asked, 0);
+      expect(s.hasAsked, isFalse);
+      expect(host.pending, hasLength(3), reason: 'still kept and handed over');
     });
+
+    test(
+      'asks when the person sets a reminder here, once per install',
+      () async {
+        final s = scheduler();
+        await s.start();
+        await s.askPermission();
+        await s.askPermission();
+        expect(host.asked, 1);
+        expect(s.hasAsked, isTrue);
+        s.dispose();
+
+        final again = scheduler();
+        await again.start();
+        await again.askPermission();
+        again.dispose();
+        expect(host.asked, 1);
+      },
+    );
 
     test('the saved plan is handed over again in a new zone with the app '
         'closed', () async {

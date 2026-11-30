@@ -92,10 +92,6 @@ class ReminderScheduler {
   bool _started = false;
   bool _disposed = false;
 
-  /// The reminders the last pass found, by [Reminder.key], or null before
-  /// the first pass: a new one after that is a reminder just set.
-  Set<String>? _known;
-
   /// Every reminder from [lateReminderReach] ago on, with its instant, where
   /// the app keeps the schedule.
   List<({Reminder reminder, DateTime at})> _kept = const [];
@@ -175,7 +171,6 @@ class ReminderScheduler {
           return byAt != 0 ? byAt : a.reminder.id.compareTo(b.reminder.id);
         });
     final ahead = all.where((p) => p.at.isAfter(now)).toList();
-    _askOnFirstReminder(ahead);
     if (host.holdsSchedule) {
       await _hand(ahead.take(reminderWindow).toList());
       _lookEachMinute();
@@ -189,18 +184,20 @@ class ReminderScheduler {
     }
   }
 
-  /// Asks for permission the first time a pass finds a reminder that was not
-  /// there before: when the person sets one, or one set on another device
-  /// arrives, since every device rings. Never on the first pass, which is the
-  /// app starting.
-  void _askOnFirstReminder(List<({Reminder reminder, DateTime at})> ahead) {
-    final keys = {for (final p in ahead) p.reminder.key};
-    final known = _known;
-    _known = keys;
-    if (known == null || _store.data[_askedKey] == true) return;
-    if (keys.every(known.contains)) return;
+  /// Whether this install has asked the system for permission yet.
+  bool get hasAsked => _store.data[_askedKey] == true;
+
+  /// Asks the system for permission, once per install, and only from the
+  /// person's own action on this device: setting or changing a reminder here,
+  /// or the picker's can't-remind link before the app has ever asked. A
+  /// reminder that arrives by sync never asks, and neither does anything at
+  /// launch: iOS gives one question per install and a decline is final, so
+  /// it is not spent on something the person did on another device. Until
+  /// then such a reminder is kept and this device shows it can't remind.
+  Future<void> askPermission() async {
+    if (hasAsked) return;
     _store.put(_askedKey, true);
-    unawaited(_quietly('ask for permission', host.askPermission));
+    await _quietly('ask for permission', host.askPermission);
   }
 
   /// Makes what the system holds match [wanted].
