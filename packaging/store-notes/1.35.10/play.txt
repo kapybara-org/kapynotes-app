@@ -1,0 +1,9 @@
+A calmer look and many small fixes.
+
+- Dialogs and sheets share one quiet title style.
+- With large text, Today and Yesterday show in full, and note titles have more room.
+- Tables keep words whole when you widen a column.
+- Delete and leave buttons look different from Cancel.
+- Kapy AI notices show one main button.
+- Removing an attachment no longer leaves a stray handle.
+- Phones that can't shrink a video now say so plainly.

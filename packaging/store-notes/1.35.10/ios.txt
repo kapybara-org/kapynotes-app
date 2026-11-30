@@ -1,0 +1,9 @@
+Kapy Notes 1.35.10
+
+- A calmer look: every dialog and sheet has one title in the same quiet style.
+- With large text, Today and Yesterday keep their names whole, and a note's time moves under its title so the title has room.
+- In a table, widening one column no longer breaks the words in the others.
+- Buttons that delete or leave something now look different from Cancel.
+- Kapy AI's notices show one main button, and its suggestions look the same everywhere.
+- When you pick notes, each pinned card's checkbox sits at the front, like the rows.
+- Settings is tidier.
