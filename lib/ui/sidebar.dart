@@ -212,7 +212,6 @@ class Sidebar extends StatelessWidget {
     this.onNewDrawing,
     this.engine,
     this.now = DateTime.now,
-    this.cards = false,
     this.phone = false,
     this.phoneTiles,
     this.filtersOpen = true,
@@ -387,9 +386,6 @@ class Sidebar extends StatelessWidget {
 
   /// The clock a note's "Today" and "Sat" are told by.
   final DateTime Function() now;
-
-  /// Whether the list beside the rail draws sticky cards rather than rows.
-  final bool cards;
 
   /// A phone's home: a large title over the list, the rest as rows that
   /// swipe, and a pull down for Quick find. Only beside a [windowBar], which
@@ -638,7 +634,7 @@ class Sidebar extends StatelessWidget {
   Widget noteTile(Note note, {bool clockOnly = false}) => _row(
     note,
     shared: sharing != null && note.isShared,
-    style: cards ? NoteRowStyle.card : NoteRowStyle.row,
+    style: NoteRowStyle.row,
     clockOnly: clockOnly,
   );
 }
@@ -1355,35 +1351,19 @@ extension on Sidebar {
   );
 
   /// The pinned notes the list beside the rail shows over the rest: as many
-  /// of the most recent as fit Home's one row of cards on a desktop (four as
-  /// rows), or five in a phone's scroller, unless View all or a search asks
-  /// for every one. A list with no View all shows them all.
+  /// of the most recent as fit Home's one row of cards on a desktop, or five
+  /// in a phone's scroller, unless View all or a search asks for every one.
+  /// A list with no View all shows them all.
   List<Note> _shownPinned(SidebarNoteGroups groups) =>
       pinnedOnly || query.trim().isNotEmpty || onPinnedOnlyChanged == null
       ? groups.pinned
-      : groups.pinned
-            .take(
-              phone
-                  ? 5
-                  : _pinnedRow
-                  ? _pinnedFit
-                  : 4,
-            )
-            .toList();
+      : groups.pinned.take(phone ? 5 : _pinnedFit).toList();
 
   /// Whether Home's pinned notes sit in a desktop's one row of cards.
-  bool get _pinnedRow =>
-      !phone && cards && !drawings && onPinnedOnlyChanged != null;
+  bool get _pinnedRow => !phone && !drawings && onPinnedOnlyChanged != null;
 
-  /// How many pinned cards fit Home's row inside the list's margins. Past
-  /// the timeline's rail the row keeps that many, a little narrower, so its
-  /// cards stand as the days' cards under them do.
+  /// How many pinned cards fit Home's row inside the list's margins.
   int get _pinnedFit => DesktopPinnedRow.fit(width - 2 * 16, textScaler);
-
-  /// How far a desktop's pinned notes move in past the timeline's rail, so
-  /// they sit in the days' column under the word Pinned.
-  double get _pinnedLead =>
-      _timeline == null ? 0 : AppTimeline.column(phone: false);
 
   List<Note> get _railOrder {
     if (folders case final folders? when folders.shown) {
@@ -1491,24 +1471,23 @@ extension on Sidebar {
   }
 
   /// The list beside the spaces rail: Pinned, then each shared space, then
-  /// Notes, as sticky cards two to a row or as rows, fading out at the foot.
+  /// Notes, as rows in a card a group, fading out at the foot.
   Widget _buildBesideRail(BuildContext context) {
     final palette = context.palette;
     final groups = _noteGroups;
     final pinned = _shownPinned(groups);
     final rows = <WidgetBuilder>[];
-    // The Pinned page is rows whatever the layout, as a folder's list.
-    final cards = this.cards && !pinnedOnly;
-    // A phone's lists are rows only, a drawing's led by its thumbnail: its
-    // list is never given cards, which are the Mac's choice.
-    final style = switch ((cards, drawings)) {
-      _ when phone => NoteRowStyle.touch,
-      (true, true) => NoteRowStyle.drawingCard,
-      (true, false) => NoteRowStyle.card,
-      (false, true) => NoteRowStyle.drawingRow,
-      (false, false) => NoteRowStyle.row,
-    };
+    // A phone's rows swipe; a desktop's sit in a card a group. A drawing's
+    // row is led by its thumbnail.
+    final style = phone
+        ? NoteRowStyle.touch
+        : drawings
+        ? NoteRowStyle.drawingRow
+        : NoteRowStyle.row;
     final margin = phone ? 20.0 : 16.0;
+    // A desktop's column keeps its hairline edge inside its width, as the
+    // board draws it, so everything in it stops 17 short of its right side.
+    final end = phone ? margin : 17.0;
     final onPinnedOnlyChanged = this.onPinnedOnlyChanged;
     final onOpenPinned = phone && !drawings && onPinnedOnlyChanged != null
         ? () => onPinnedOnlyChanged(true)
@@ -1516,15 +1495,11 @@ extension on Sidebar {
 
     void gap(double height) => rows.add((_) => SizedBox(height: height));
 
-    // A desktop heading starts where the words under it do. A phone's
-    // heading insets itself inside the margin.
-    final axis = phone || drawings
-        ? margin
-        : cards
-        ? margin + NoteCardFace.textStart
-        : 10 + NoteListRowFace.textStart(touch: false);
+    // A desktop heading starts where the words in the card under it do. A
+    // phone's heading insets itself inside the margin.
+    final axis = phone ? margin : margin + NoteListRowFace.textStart;
 
-    void heading(Widget heading, {bool onAxis = true}) {
+    void heading(Widget heading, {bool onAxis = true, double below = 8}) {
       if (rows.isNotEmpty) {
         gap(phone ? 22 : 24);
       } else if (phone) {
@@ -1533,17 +1508,11 @@ extension on Sidebar {
       }
       rows.add(
         (_) => Padding(
-          padding: EdgeInsets.only(left: onAxis ? axis : margin, right: margin),
+          padding: EdgeInsets.only(left: onAxis ? axis : margin, right: end),
           child: heading,
         ),
       );
-      gap(
-        phone
-            ? 12
-            : cards
-            ? 8
-            : 4,
-      );
+      gap(phone ? 12 : below);
     }
 
     // A desktop's pinned cards are the list's own, with its hover and its
@@ -1551,11 +1520,12 @@ extension on Sidebar {
     Widget pinnedCard(Note note) => _row(
       note,
       shared: sharing != null && note.isShared,
-      style: phone ? NoteRowStyle.phoneCard : style,
+      style: phone ? NoteRowStyle.phoneCard : NoteRowStyle.card,
     );
 
-    // [lead] moves the section off the margin, past the timeline's rail,
-    // where a desktop's rows sit in one card a section as a phone's do.
+    // One card a section, [lead] in past the timeline's rail, built a row at
+    // a time so a long folder stays lazy: the first row rounds its top, the
+    // last its foot.
     void section(
       Iterable<Note> notes, {
       bool clockOnly = false,
@@ -1568,97 +1538,85 @@ extension on Sidebar {
         style: style,
         clockOnly: clockOnly,
       );
-      // A hairline between two rows, from the text to the edge, left out
-      // beside the open row, whose fill is edge enough.
-      Widget hairline(BuildContext context, int index) => Divider(
-        height: AppHairline.of(context),
-        thickness: AppHairline.of(context),
-        indent: NoteListRowFace.textStart(touch: phone),
-        endIndent: phone ? 0 : 10,
-        color: list[index - 1].id == selectedId || list[index].id == selectedId
-            ? Colors.transparent
-            : pinnedOnly
-            ? context.palette.controlBorder
-            : context.palette.pageBorder,
-      );
-      if ((phone || lead > 0) && !cards) {
-        // One card a section, built a row at a time so a long folder stays
-        // lazy: the first row rounds its top, the last its foot.
-        final radius = phone ? AppRadii.phoneList : AppRadii.card;
-        Widget carded(
-          BuildContext context,
-          Widget child, {
-          bool first = false,
-          bool last = false,
-        }) => Padding(
-          padding: EdgeInsets.only(left: margin + lead, right: margin),
-          child: ClipRRect(
-            borderRadius: BorderRadius.vertical(
-              top: Radius.circular(first ? radius : 0),
-              bottom: Radius.circular(last ? radius : 0),
-            ),
-            child: ColoredBox(
-              color: context.palette.cardBackground,
-              child: child,
-            ),
+      // A hairline between two rows, from the text to the card's edge, left
+      // out beside the open row, whose fill is edge enough. A phone's is a
+      // line of its own; a desktop's lies over the top of the row under it.
+      final indent = NoteListRowFace.textStart;
+      Color hairline(BuildContext context, int index) =>
+          list[index - 1].id == selectedId || list[index].id == selectedId
+          ? Colors.transparent
+          : pinnedOnly
+          ? context.palette.controlBorder
+          : context.palette.pageBorder;
+      final radius = phone ? AppRadii.phoneList : AppRadii.card;
+      Widget carded(
+        BuildContext context,
+        Widget child, {
+        bool first = false,
+        bool last = false,
+      }) {
+        final slice = ClipRRect(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(first ? radius : 0),
+            bottom: Radius.circular(last ? radius : 0),
+          ),
+          child: ColoredBox(
+            color: context.palette.cardBackground,
+            child: child,
           ),
         );
-        for (final (index, each) in list.indexed) {
-          if (index > 0) {
-            rows.add((context) => carded(context, hairline(context, index)));
-          }
+        return Padding(
+          padding: EdgeInsets.only(left: margin + lead, right: end),
+          child: phone
+              ? slice
+              : CustomPaint(
+                  foregroundPainter: _CardEdge(
+                    listCardEdge(context.palette).last.color,
+                    radius: radius,
+                    first: first,
+                    last: last,
+                  ),
+                  child: slice,
+                ),
+        );
+      }
+
+      for (final (index, each) in list.indexed) {
+        if (index > 0 && phone) {
           rows.add(
             (context) => carded(
               context,
-              note(each),
-              first: index == 0,
-              last: index == list.length - 1,
-            ),
-          );
-        }
-        return;
-      }
-      if (!cards) {
-        for (final (index, each) in list.indexed) {
-          if (index > 0) {
-            rows.add(
-              (context) => Padding(
-                padding: const EdgeInsets.only(left: 10),
-                child: hairline(context, index),
+              Divider(
+                height: AppHairline.of(context),
+                thickness: AppHairline.of(context),
+                indent: indent,
+                color: hairline(context, index),
               ),
-            );
-          }
-          rows.add(
-            (_) => Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: note(each),
             ),
           );
         }
-        return;
-      }
-      for (var index = 0; index < list.length; index += 2) {
-        if (index > 0) gap(12);
-        final pair = list.skip(index).take(2).toList();
         rows.add(
-          (context) => Padding(
-            padding: EdgeInsets.only(left: margin + lead, right: margin),
-            child: SizedBox(
-              height: AppControlMetrics.scaleBar(
-                context,
-                drawings ? DrawingCardFace.height : NoteCardFace.height,
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(child: note(pair.first)),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: pair.length > 1 ? note(pair.last) : const SizedBox(),
+          (context) => carded(
+            context,
+            phone
+                ? note(each)
+                : Stack(
+                    children: [
+                      note(each),
+                      if (index > 0)
+                        Positioned(
+                          top: 0,
+                          left: indent,
+                          right: 0,
+                          child: ColoredBox(
+                            color: hairline(context, index),
+                            child: SizedBox(height: AppHairline.of(context)),
+                          ),
+                        ),
+                    ],
                   ),
-                ],
-              ),
-            ),
+            first: index == 0,
+            last: index == list.length - 1,
           ),
         );
       }
@@ -1671,9 +1629,7 @@ extension on Sidebar {
       if (lines.isEmpty) return;
       final column = AppTimeline.column(phone: phone);
       // Every heading and card on the rail starts on the note titles' edge.
-      final axis = cards && !phone
-          ? NoteCardFace.textStart
-          : NoteListRowFace.textStart(touch: phone);
+      final axis = NoteListRowFace.textStart;
       final ground = phone ? palette.paperColor : palette.sidebarColor;
       final recaps = timeline.recaps;
       String keyOf(RecapPeriod period) =>
@@ -1693,7 +1649,7 @@ extension on Sidebar {
             );
       void onTheRail(Widget? node, Widget child) => rows.add(
         (_) => Padding(
-          padding: EdgeInsets.symmetric(horizontal: margin),
+          padding: EdgeInsets.only(left: margin, right: end),
           child: RecapRailRow(phone: phone, node: node, child: child),
         ),
       );
@@ -1715,12 +1671,12 @@ extension on Sidebar {
             : RecapDayTitle(label: lead, date: short, phone: true);
       }
 
-      if (rows.isNotEmpty || phone) gap(phone ? 12 : 8);
+      if (rows.isNotEmpty || phone) gap(phone ? 12 : 11);
       final start = rows.length;
       for (final (index, (row, notes)) in lines.indexed) {
         switch (row) {
           case RecapDayRow(:final period, :final state, :final depth):
-            if (index > 0) gap(8);
+            if (index > 0) gap(phone ? 8 : 16);
             onTheRail(
               RecapNode(
                 kind: RecapKind.day,
@@ -1735,7 +1691,7 @@ extension on Sidebar {
                 icon: icon(period, state, ground),
               ),
             );
-            gap(phone ? 4 : 0);
+            gap(4);
             section(notes, clockOnly: true, lead: column);
           case RecapGroupRow(
             :final period,
@@ -1905,52 +1861,38 @@ extension on Sidebar {
       }
     } else {
       if (pinned.isNotEmpty) {
-        const pin = 14.0, pinGap = 4.0;
-        // Over the rail, the word Pinned starts where the days' words do,
-        // past the rail's column, with its pin out to the left of it.
-        final railShift = _timeline == null
-            ? 0.0
-            : margin +
-                  AppTimeline.column(phone: false) +
-                  (cards
-                      ? NoteCardFace.textStart
-                      : NoteListRowFace.textStart(touch: false)) -
-                  axis -
-                  pin -
-                  pinGap;
         heading(
-          Padding(
-            padding: EdgeInsets.only(left: railShift),
-            child: NotesListHeading(
-              key: const ValueKey('sidebar-pinned-heading'),
-              label: 'Pinned',
-              // Grows with the reader's text, so View all's count stays whole.
-              height: MediaQuery.textScalerOf(context).scale(16),
-              leading: KapyIcon(
-                KapyIcons.pinOutlined,
-                size: pin,
-                color: palette.textPrimary,
-              ),
-              leadingGap: pinGap,
-              trailing:
-                  pinned.length < groups.pinned.length &&
-                      onPinnedOnlyChanged != null
-                  ? ViewAllLink(
+          NotesListHeading(
+            key: const ValueKey('sidebar-pinned-heading'),
+            label: 'Pinned',
+            // Grows with the reader's text, so View all's count stays whole.
+            height: MediaQuery.textScalerOf(context).scale(16),
+            leading: KapyIcon(
+              KapyIcons.pinOutlined,
+              size: 14,
+              color: palette.textPrimary,
+            ),
+            leadingGap: 4,
+            trailing:
+                pinned.length < groups.pinned.length &&
+                    onPinnedOnlyChanged != null
+                ? Padding(
+                    padding: const EdgeInsets.only(right: 4),
+                    child: ViewAllLink(
                       key: const ValueKey('sidebar-view-all-pinned'),
                       count: groups.pinned.length,
                       onPressed: () => onPinnedOnlyChanged(true),
-                    )
-                  : null,
-            ),
+                    ),
+                  )
+                : null,
           ),
+          // Its cards start 21 under the word's 14-high line, as drawn.
+          below: 6,
         );
         if (_pinnedRow) {
           rows.add(
             (_) => Padding(
-              padding: EdgeInsets.only(
-                left: margin + _pinnedLead,
-                right: margin,
-              ),
+              padding: EdgeInsets.only(left: margin, right: end),
               child: DesktopPinnedRow(
                 key: const ValueKey('desktop-pinned-row'),
                 slots: _pinnedFit,
@@ -1959,7 +1901,7 @@ extension on Sidebar {
             ),
           );
         } else {
-          section(pinned, lead: _pinnedLead);
+          section(pinned);
         }
       }
       for (final key in groups.groupOrder) {
@@ -1996,7 +1938,7 @@ extension on Sidebar {
   Widget _list(List<WidgetBuilder> rows) => ListView.builder(
     physics: phone ? const AlwaysScrollableScrollPhysics() : null,
     // A phone's list clears the floating bar and its +.
-    padding: EdgeInsets.only(top: 4, bottom: phone ? 120 : 40),
+    padding: EdgeInsets.only(top: phone ? 4 : 3, bottom: phone ? 120 : 40),
     itemCount: rows.length,
     itemBuilder: (context, index) => rows[index](context),
   );
@@ -2530,6 +2472,9 @@ class SidebarWindowBar extends StatelessWidget {
       color: palette.textHeading,
     );
     Widget gap() => SizedBox(width: desktop ? 0 : 8);
+    // A desktop's three buttons sit 30 apart, the last 13 in from the edge
+    // its glyph, as the board sets them.
+    final extent = desktop ? 30.0 : 32.0;
 
     final bar = SizedBox(
       height: AppControlMetrics.scaleBar(context, height),
@@ -2540,7 +2485,10 @@ class SidebarWindowBar extends StatelessWidget {
           ),
           Positioned.fill(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: EdgeInsetsDirectional.only(
+                start: 16,
+                end: desktop ? 6 : 16,
+              ),
               child: Row(
                 children: [
                   // Outside the drag region, whose double click would hold
@@ -2564,7 +2512,8 @@ class SidebarWindowBar extends StatelessWidget {
                     // Its own drag region, because text takes the pointer
                     // before the bar's can.
                     child: WindowDragArea(
-                      child: Align(
+                      child: Container(
+                        padding: EdgeInsets.only(top: desktop ? 4 : 0),
                         alignment: AlignmentDirectional.centerStart,
                         // How many the space holds waits in the tooltip,
                         // which is also what a screen reader hears after the
@@ -2615,7 +2564,7 @@ class SidebarWindowBar extends StatelessWidget {
                       tooltip: askKapyShortcut == null
                           ? 'Ask Kapy'
                           : 'Ask Kapy  ${askKapyShortcut.displayLabel}',
-                      extent: 32,
+                      extent: extent,
                       radius: AppRadii.control,
                       onPressed: onAskKapy,
                       icon: const KapyIcon(
@@ -2629,7 +2578,7 @@ class SidebarWindowBar extends StatelessWidget {
                     key: const ValueKey('sidebar-new-note'),
                     tooltip: newTooltip(noun, newNoteShortcut),
                     semanticLabel: 'New $noun',
-                    extent: 32,
+                    extent: extent,
                     radius: AppRadii.control,
                     onPressed: onCreate,
                     icon: KapyIcon(
@@ -2643,7 +2592,7 @@ class SidebarWindowBar extends StatelessWidget {
                     tooltip: hideShortcut == null
                         ? 'Hide notes'
                         : 'Hide notes  ${hideShortcut.displayLabel}',
-                    extent: 32,
+                    extent: extent,
                     radius: AppRadii.control,
                     onPressed: onHide,
                     icon: KapyIcon(
@@ -3207,8 +3156,11 @@ class _SidebarSearchFieldState extends State<SidebarSearchField> {
               height: 30,
               padding: const EdgeInsets.symmetric(horizontal: 10),
               decoration: BoxDecoration(
-                color: palette.controlBackground,
-                borderRadius: BorderRadius.circular(AppRadii.control),
+                color: palette.cardBackground,
+                borderRadius: BorderRadius.circular(AppRadii.group),
+                boxShadow: palette.brightness == Brightness.dark
+                    ? null
+                    : listCardEdge(palette),
               ),
               child: LayoutBuilder(
                 builder: (context, constraints) => Row(
@@ -3226,7 +3178,7 @@ class _SidebarSearchFieldState extends State<SidebarSearchField> {
                         overflow: TextOverflow.ellipsis,
                         style: uiStyle(
                           AppTypeScale.control,
-                          16,
+                          15,
                           FontWeight.w400,
                           searching
                               ? palette.textPrimary
@@ -3248,11 +3200,11 @@ class _SidebarSearchFieldState extends State<SidebarSearchField> {
         ),
       );
       return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        padding: EdgeInsets.fromLTRB(16, 0, trailing == null ? 16 : 11, 14),
         child: Row(
           children: [
             Expanded(child: field),
-            if (trailing != null) ...[const SizedBox(width: 6), trailing],
+            if (trailing != null) ...[const SizedBox(width: 4), trailing],
           ],
         ),
       );
@@ -3388,15 +3340,7 @@ class PhoneFiltersButton extends StatelessWidget {
 /// How a [NoteRow] draws its note: the desktop list's row or sticky card
 /// beside the spaces rail, a phone's row, or the Folders tab's note in an
 /// open folder ([filed]).
-enum NoteRowStyle {
-  row,
-  card,
-  phoneCard,
-  drawingRow,
-  drawingCard,
-  touch,
-  filed,
-}
+enum NoteRowStyle { row, card, phoneCard, drawingRow, touch, filed }
 
 /// One row in the note list.
 class NoteRow extends StatefulWidget {
@@ -3919,8 +3863,7 @@ class _NoteRowState extends State<NoteRow> {
     final drawingRow = widget.style == NoteRowStyle.touch && note.isDrawing;
     final card =
         widget.style == NoteRowStyle.card ||
-        widget.style == NoteRowStyle.phoneCard ||
-        widget.style == NoteRowStyle.drawingCard;
+        widget.style == NoteRowStyle.phoneCard;
     String stamp({bool clock = true}) => switch (widget.laterDay) {
       final day? => SidebarTimestamp.briefDay(
         day,
@@ -3953,7 +3896,15 @@ class _NoteRowState extends State<NoteRow> {
         : ends != null
         ? SidebarTimestamp.daysLeft(ends, now: widget.now())
         : widget.clockOnly
-        ? SidebarTimestamp.clock(widget.displayTime(note.updatedAt))
+        ? touch ||
+                  dayShown(note.updatedAt, widget.displayTime) ==
+                      dayShown(widget.now(), widget.displayTime)
+              ? SidebarTimestamp.clock(widget.displayTime(note.updatedAt))
+              // Under any day but today's heading a desktop's row names its
+              // weekday, as the heading names the day.
+              : SidebarTimestamp.shortWeekday(
+                  widget.displayTime(note.updatedAt),
+                )
         : stamp();
     final glance = NoteGlance.of(note, widget.engine);
     final picking = widget.selecting ? widget.checked : null;
@@ -3979,17 +3930,6 @@ class _NoteRowState extends State<NoteRow> {
         date: date,
         day: day,
         snippet: snippet,
-        selected: selected,
-        hovering: lit,
-        ringed: ringed,
-        locked: widget.locked,
-        shared: widget.shared,
-        picking: picking,
-      ),
-      NoteRowStyle.drawingCard => DrawingCardFace(
-        note: note,
-        date: date,
-        day: day,
         selected: selected,
         hovering: lit,
         ringed: ringed,
@@ -4825,6 +4765,62 @@ class PhoneDayHeading extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The ring round one slice of a desktop group's card: its sides, and its
+/// rounded top or foot where the slice is the card's first or last row.
+class _CardEdge extends CustomPainter {
+  const _CardEdge(
+    this.color, {
+    required this.radius,
+    required this.first,
+    required this.last,
+  });
+
+  final Color color;
+  final double radius;
+  final bool first;
+  final bool last;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const ring = 0.5;
+    canvas.clipRect(
+      Rect.fromLTRB(
+        -ring,
+        first ? -ring : 0,
+        size.width + ring,
+        last ? size.height + ring : size.height,
+      ),
+    );
+    final top = Radius.circular(first ? radius + ring / 2 : 0);
+    final foot = Radius.circular(last ? radius + ring / 2 : 0);
+    canvas.drawRRect(
+      RRect.fromRectAndCorners(
+        Rect.fromLTRB(
+          0,
+          first ? 0 : -radius,
+          size.width,
+          last ? size.height : size.height + radius,
+        ).inflate(ring / 2),
+        topLeft: top,
+        topRight: top,
+        bottomLeft: foot,
+        bottomRight: foot,
+      ),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = ring
+        ..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CardEdge old) =>
+      old.color != color ||
+      old.radius != radius ||
+      old.first != first ||
+      old.last != last;
 }
 
 /// Home's pinned notes on a desktop: one row of cards, as many as fit the

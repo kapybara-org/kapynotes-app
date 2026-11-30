@@ -281,15 +281,11 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// them off a wallpaper. Thinned with the rest of the chrome it also came
   /// out further through than the paper beside it — [translucency] sits a
   /// step below [paperTranslucency] — which read as the list being the more
-  /// transparent of the two rather than the steadier one.
-  ///
-  /// The 0.96 is not translucency. It is the shade the sidebar has always sat
-  /// at against the paper, resolved to a colour here rather than left as an
-  /// alpha for whatever happens to be behind the window.
-  Color get sidebarColor => Color.alphaBlend(
-    sidebarBackground.withMultipliedAlpha(0.96),
-    editorBackground,
-  );
+  /// transparent of the two rather than the steadier one. So it is the
+  /// window's own colour, as the rail beside it is, laid on the paper only to
+  /// stay solid.
+  Color get sidebarColor =>
+      Color.alphaBlend(sidebarBackground, editorBackground);
 
   /// The glass rim: a hairline of light along the top edge of a translucent
   /// surface, the way a real pane catches the light. Nothing in an opaque

@@ -4189,8 +4189,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     when: _when,
     onWhenChanged: _setWhen,
     today: dayShown(widget.notes.now(), widget.prefs.displayTime),
-    cards: widget.prefs.noteCards,
-    onCardsChanged: phone ? null : (cards) => widget.prefs.noteCards = cards,
     grouping: sort ? widget.prefs.notesGrouping : null,
     onGroupingChanged: sort
         ? (grouping) => widget.prefs.notesGrouping = grouping
@@ -4890,7 +4888,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               onNewDrawing: () => _createNote(drawing: true),
               engine: widget.engines.engine,
               now: widget.notes.now,
-              cards: widget.prefs.noteCards,
               controls: _notesControls(
                 space,
                 sort: !_specialMode && !_showingPinnedOnly,
@@ -5687,7 +5684,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           _notesControls(LibrarySpace.notes, onFolder: true),
         ],
       ),
-      cards: widget.prefs.noteCards,
       group: (context, notes) => groupNotes(
         notes,
         widget.prefs.notesGrouping,

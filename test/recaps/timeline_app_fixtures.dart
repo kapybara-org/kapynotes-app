@@ -194,12 +194,11 @@ class TimelineApp {
 
   /// The app over the notes given, in [appearance], with recaps of [made]
   /// already made. [opened] is the note open at launch. On a desktop the
-  /// list beside the rail is shown, as rows unless [rows] is false.
+  /// list beside the rail is shown.
   Future<KapyNotesApp> app({
     required bool phone,
     AppearanceMode appearance = AppearanceMode.system,
     List<RecapPeriod> made = const [],
-    bool rows = true,
     String? opened,
     RatesRepository? rates,
   }) async {
@@ -215,7 +214,6 @@ class TimelineApp {
     final prefs = LayoutPrefs(store)..load();
     prefs.appearance = appearance;
     if (!phone && !prefs.sidebarVisible) prefs.toggleSidebar();
-    prefs.noteCards = !rows;
     if (opened != null) prefs.lastOpenedNoteId = opened;
     return KapyNotesApp(
       store: store,
@@ -242,7 +240,6 @@ class TimelineApp {
     required bool phone,
     Brightness brightness = Brightness.light,
     bool kapyAi = true,
-    bool rows = true,
     List<RecapPeriod> made = const [],
     String? opened,
   }) async {
@@ -272,7 +269,6 @@ class TimelineApp {
     final app = await this.app(
       phone: phone,
       made: made,
-      rows: rows,
       opened: opened,
     );
     addTearDown(ai.dispose);

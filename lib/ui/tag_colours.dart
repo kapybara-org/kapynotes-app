@@ -45,9 +45,12 @@ class TagMarks extends InheritedWidget {
 /// the desktops, 8 px and 4 apart on phones. A tag with no colour is a
 /// hollow dot.
 class TagDots extends StatelessWidget {
-  const TagDots({super.key, required this.tags});
+  const TagDots({super.key, required this.tags, this.spacing});
 
   final List<TagMark> tags;
+
+  /// Between two dots, where the list spaces them wider than [gap].
+  final double? spacing;
 
   static double get size => AppPlatform.hasPointer ? 6 : 8;
   static double get gap => AppPlatform.hasPointer ? 2 : 4;
@@ -65,7 +68,7 @@ class TagDots extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       mainAxisSize: MainAxisSize.min,
-      spacing: gap,
+      spacing: spacing ?? gap,
       children: [
         for (final tag in tags.take(most)) TagDot(tag.colour, size: size),
       ],

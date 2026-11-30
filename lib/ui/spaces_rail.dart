@@ -181,14 +181,14 @@ class SpacesRail extends StatelessWidget {
                                 const SizedBox(height: 8),
                                 destination(
                                   LibrarySpace.tasks,
-                                  icon: KapyIcons.tasksOutlined,
+                                  icon: KapyIcons.checklistRounded,
                                   label: 'Tasks',
                                 ),
                               ],
                               const SizedBox(height: 8),
                               destination(
                                 LibrarySpace.drawings,
-                                icon: KapyIcons.penRounded,
+                                icon: KapyIcons.drawingsOutlined,
                                 label: 'Drawings',
                               ),
                               if (invitations != null) ...[
@@ -305,7 +305,7 @@ class _RailItemState extends State<_RailItem> {
             : lit
             ? palette.hover
             : null,
-        borderRadius: BorderRadius.circular(AppRadii.control),
+        borderRadius: BorderRadius.circular(AppRadii.surface),
       ),
       child: Stack(
         clipBehavior: Clip.none,
@@ -456,7 +456,13 @@ class StreakMark extends StatelessWidget {
                         color: ink,
                         tabular: true,
                       )
-                    : _railLabel(ink),
+                    : chromeStyle(
+                        size: 11,
+                        line: 12.5,
+                        weight: AppWeight.regular,
+                        color: ink,
+                        tabular: true,
+                      ),
               );
               return inline
                   ? Row(

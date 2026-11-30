@@ -242,6 +242,12 @@ class KapyIcons {
     HugeIcons.strokeRoundedAlertCircle,
   );
   static const fireOutlined = KapyIconData(0xE091, HugeIcons.strokeRoundedFire);
+
+  /// The rail's Drawings: a circle and a square overlapping.
+  static const drawingsOutlined = KapyIconData(
+    0xE0F6,
+    HugeIcons.strokeRoundedDrawingMode,
+  );
   static const flagOutlined = KapyIconData(
     0xE025,
     HugeIcons.strokeRoundedFlag02,
