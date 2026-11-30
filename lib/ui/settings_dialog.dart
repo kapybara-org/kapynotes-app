@@ -379,6 +379,8 @@ class _Setting {
     this.below,
     this.onTap,
     this.row,
+    this.icon,
+    this.iconSlot = false,
   });
 
   /// The row's key, and how a search result finds it.
@@ -398,6 +400,10 @@ class _Setting {
   final bool wide;
   final Widget? below;
   final VoidCallback? onTap;
+  final KapyIconData? icon;
+
+  /// Keeps the icon column even when [icon] is null, so a sub-row lines up.
+  final bool iconSlot;
 
   /// A row of its own making, for the few that are more than words and a
   /// control: a switch, which flips from anywhere on it, or an update.
@@ -419,6 +425,8 @@ class _Setting {
           onReset: onReset,
           onTap: onTap,
           flush: bare,
+          icon: icon,
+          iconSlot: iconSlot,
         ),
   );
 }
@@ -1788,6 +1796,8 @@ class _SettingsDialogState extends State<SettingsDialog>
     bool? byDefault,
     String? tag,
     List<String> keywords = const [],
+    KapyIconData? icon,
+    bool iconSlot = false,
   }) {
     final changed = byDefault != null && value != byDefault;
     final reset = onChanged == null || byDefault == null
@@ -1810,6 +1820,8 @@ class _SettingsDialogState extends State<SettingsDialog>
         onChanged: onChanged,
         changed: changed,
         onReset: reset,
+        icon: icon,
+        iconSlot: iconSlot,
       ),
     );
   }
@@ -1888,6 +1900,8 @@ class _SettingsDialogState extends State<SettingsDialog>
         _Setting(
           'mode-setting',
           'Mode',
+          icon: KapyIcons.sunOutlined,
+          iconSlot: true,
           keywords: ['dark mode', 'light mode', 'night', 'colour', 'color'],
           value: prefs.appearance.label,
           changed: prefs.appearance != AppearanceMode.system,
@@ -1902,6 +1916,8 @@ class _SettingsDialogState extends State<SettingsDialog>
         _Setting(
           'theme-setting',
           'Theme',
+          icon: KapyIcons.paintBoardOutlined,
+          iconSlot: true,
           keywords: [
             'colour',
             'color',
@@ -1925,6 +1941,8 @@ class _SettingsDialogState extends State<SettingsDialog>
               ? 'Stronger text and borders in any theme.'
               : 'Stronger text, borders and tag labels in any theme. Turns '
                     'on with your system setting.',
+          icon: KapyIcons.visibilityOutlined,
+          iconSlot: true,
           value: prefs.increaseContrast ?? systemAsks,
           onChanged: (on) => prefs.setIncreaseContrast(on, asks: systemAsks),
           byDefault: systemAsks,
@@ -1944,6 +1962,8 @@ class _SettingsDialogState extends State<SettingsDialog>
           touch
               ? 'Switches back in the morning.'
               : 'It switches by itself, and back again in the morning.',
+          icon: KapyIcons.moonOutlined,
+          iconSlot: true,
           value: night.enabled,
           onChanged: (on) => prefs.nightTheme = night.copyWith(enabled: on),
           byDefault: false,
@@ -1953,6 +1973,7 @@ class _SettingsDialogState extends State<SettingsDialog>
           _Setting(
             'night-theme-choice-setting',
             'Night theme',
+            iconSlot: true,
             keywords: ['bedtime', 'evening'],
             value: night.theme.label,
             changed: night.theme != const NightTheme().theme,
@@ -1969,6 +1990,7 @@ class _SettingsDialogState extends State<SettingsDialog>
           _Setting(
             'night-hours-setting',
             'From',
+            iconSlot: true,
             keywords: ['bedtime', 'hours', 'time', 'until'],
             value:
                 '${NightTheme.clock(night.from)} to '
