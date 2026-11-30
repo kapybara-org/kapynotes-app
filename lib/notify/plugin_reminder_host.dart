@@ -21,9 +21,11 @@ class PluginReminderHost implements ReminderHost {
   /// time-zone receiver once a reschedule with the app closed is through.
   static const MethodChannel channel = MethodChannel('kapynotes/reminders');
 
-  /// Who the app is to Windows: the Start menu shortcut's AppUserModelID and
-  /// toast activator, which packaging/windows/kapynotes.iss and the runner's
-  /// main.cpp give the same values.
+  /// Who the reminders' toasts come from on Windows: an AppUserModelID the
+  /// plugin registers itself, and the toast activator whose COM server
+  /// packaging/windows/kapynotes.iss writes. Change them together. The
+  /// shortcuts and the process keep their own ID, so taskbar pins made
+  /// before reminders still group with the window.
   static const String windowsAppId = 'Kapybara.KapyNotes';
   static const String windowsActivator = 'A4642D92-2F13-480D-8B6D-A325504AF5CB';
 

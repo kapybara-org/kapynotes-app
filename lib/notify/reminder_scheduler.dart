@@ -190,8 +190,9 @@ class ReminderScheduler {
   }
 
   /// Asks for permission the first time a pass finds a reminder that was not
-  /// there before: when the person sets one. Never on the first pass, which
-  /// is the app starting.
+  /// there before: when the person sets one, or one set on another device
+  /// arrives, since every device rings. Never on the first pass, which is the
+  /// app starting.
   void _askOnFirstReminder(List<({Reminder reminder, DateTime at})> ahead) {
     final keys = {for (final p in ahead) p.reminder.key};
     final known = _known;

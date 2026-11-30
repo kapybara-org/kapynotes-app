@@ -1,6 +1,5 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
-#include <shobjidl.h>
 #include <windows.h>
 
 #include "app_links/app_links_plugin_c_api.h"
@@ -70,12 +69,6 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   if (!::AttachConsole(ATTACH_PARENT_PROCESS) && ::IsDebuggerPresent()) {
     CreateAndAttachConsole();
   }
-
-  // The same AppUserModelID as the Start menu shortcut
-  // (packaging/windows/kapynotes.iss) and the reminders' toasts
-  // (lib/notify/plugin_reminder_host.dart), so Windows takes the window, the
-  // shortcut and a toast for one app.
-  ::SetCurrentProcessExplicitAppUserModelID(L"Kapybara.KapyNotes");
 
   // Initialize COM, so that it is available for use in the library and/or
   // plugins.

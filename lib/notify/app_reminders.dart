@@ -25,6 +25,9 @@ ReminderScheduler appReminders({
   ready: () async {
     await notes.load();
     await days.load();
+    // Every task time too, so none of them looks new on the next pass and
+    // asks for permission at launch.
+    await tasks?.load();
   },
   changes: Listenable.merge([notes, days, ?tasks]),
   read: () {
