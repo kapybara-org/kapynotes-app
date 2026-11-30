@@ -1773,6 +1773,7 @@ void main() {
         '${target.name}',
         (tester) async {
           debugDefaultTargetPlatformOverride = target;
+          addTearDown(() => debugDefaultTargetPlatformOverride = null);
           final editorKey = GlobalKey<NoteEditorState>();
           await tester.pumpWidget(
             harness(
