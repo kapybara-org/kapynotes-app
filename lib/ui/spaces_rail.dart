@@ -606,7 +606,7 @@ class AccountAvatar extends StatelessWidget {
       SyncStatus.offline || SyncStatus.keysChanged => palette.textTertiary,
       _ => Theme.of(context).colorScheme.error,
     };
-    final letter = extent == railExtent ? 12.0 : AppTypeScale.control;
+    final letter = (extent * 0.43).roundToDouble();
     final photo = user?.image;
 
     final Widget face;
