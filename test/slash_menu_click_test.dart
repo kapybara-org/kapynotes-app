@@ -185,6 +185,9 @@ void main() {
           brightness: brightness,
           showDebugBanner: false,
           cameraAcquirer: (_) async => const [],
+          // The note's day shows beside the menu, so it is a fixed one: the
+          // Sunday the image was made.
+          now: () => DateTime(2026, 11, 29, 12),
         );
         await desk.type('/');
         await desk.clickKey('slash-command-media');
