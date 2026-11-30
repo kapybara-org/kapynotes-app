@@ -226,8 +226,10 @@ void main() {
       expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
     });
 
-    testWidgets("the day is a small chip on the control fill, today's "
-        'figure sage, in a 44 pt target', (tester) async {
+    testWidgets('the day is a 30 chip on the control fill, its figure in '
+        'the text colour on today too (2IW2-0), in a 44 pt target', (
+      tester,
+    ) async {
       seed();
       await pump(tester);
       final palette = tester.element(header).palette;
@@ -238,8 +240,8 @@ void main() {
           .color!;
 
       final size = tester.getSize(chip);
-      expect(size.width, inInclusiveRange(28, 34));
-      expect(size.height, inInclusiveRange(26, 30));
+      expect(size.width, inInclusiveRange(30, 34));
+      expect(size.height, 30);
       expect(
         tester.getSize(find.byKey(const ValueKey('page-day'))),
         const Size(44, 44),
@@ -248,7 +250,7 @@ void main() {
         (tester.widget<Container>(chip).decoration! as BoxDecoration).color,
         palette.controlBackground,
       );
-      expect(figure('19'), palette.accentText);
+      expect(figure('19'), palette.textPrimary);
 
       await open(tester, 21);
       expect(

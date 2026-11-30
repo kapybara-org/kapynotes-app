@@ -117,24 +117,30 @@ class DayStrip extends StatefulWidget {
   /// from before, as its tooltip says.
   final bool opensTabs;
 
-  /// The chip a day sits in, and the room the whole week needs at [days] of
-  /// them: the chips, 2 between them, and an arrow with 2 clear at each end.
-  /// With the Mac's 24 arrows, seven days need 540, five 400, three 260, and
-  /// today alone 120; a touch screen's arrows keep their 48 to press.
-  static const double _dayWidth = 68;
-  static const double _dayGap = 2;
-  static const double _arrowGap = 2;
+  /// The room the whole week is given at [days] days: 68 a day, 2 between
+  /// them, and an arrow with 2 clear at each end. With the Mac's 24 arrows,
+  /// seven days need 540, five 400, three 260, and today alone 120; a touch
+  /// screen's arrows keep their 48 to press. Each day hugs its label inside
+  /// that room, 4 from the next, as Refine D v2 (2KEM-0) draws the week.
+  static const double _dayRoom = 68;
+  static const double _roomGap = 2;
+  static const double _dayGap = 4;
 
   /// How wide an arrow is: 24 under a pointer, and the 48 a finger needs.
   static double get _arrowWidth =>
       AppPlatform.hasPointer ? 24 : kMinInteractiveDimension;
+
+  /// An arrow as the week draws it: its 14 glyph 4 clear of the days under a
+  /// pointer, inside the room [_arrowWidth] gives it.
+  static double get _arrowDrawn =>
+      AppPlatform.hasPointer ? 22 : kMinInteractiveDimension;
 
   /// How many days [room] holds with arrows [arrow] wide, on the widths
   /// Sanjay fixed: 7 days from 980 of header, then 5 from 840, 3 from 700,
   /// and today alone below that.
   static int daysIn(double room, {double arrow = 24}) {
     double week(int days) =>
-        days * _dayWidth + (days - 1) * _dayGap + 2 * (arrow + _arrowGap);
+        days * _dayRoom + (days - 1) * _roomGap + 2 * (arrow + _roomGap);
     for (final days in const [7, 5, 3, 1]) {
       if (room >= week(days)) return days;
     }
@@ -431,15 +437,14 @@ class _DayStripState extends State<DayStrip> {
                         key: const ValueKey('day-strip-back'),
                         tooltip: 'The week before',
                         extent: 32,
-                        width: DayStrip._arrowWidth,
+                        width: DayStrip._arrowDrawn,
                         radius: 8,
                         onPressed: () => setState(() => _shift -= 7),
                         icon: const KapyIcon(
                           KapyIcons.chevronLeftRounded,
-                          size: 16,
+                          size: 14,
                         ),
                       ),
-                      const SizedBox(width: DayStrip._arrowGap),
                       BackForwardSlide(
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -461,17 +466,16 @@ class _DayStripState extends State<DayStrip> {
                           ],
                         ),
                       ),
-                      const SizedBox(width: DayStrip._arrowGap),
                       CompactIconButton(
                         key: const ValueKey('day-strip-forward'),
                         tooltip: 'The week after',
                         extent: 32,
-                        width: DayStrip._arrowWidth,
+                        width: DayStrip._arrowDrawn,
                         radius: 8,
                         onPressed: () => setState(() => _shift += 7),
                         icon: const KapyIcon(
                           KapyIcons.chevronRightRounded,
-                          size: 16,
+                          size: 14,
                         ),
                       ),
                     ],
@@ -515,7 +519,7 @@ class _DayStripState extends State<DayStrip> {
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       color: context.palette.controlBackground,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(7),
                     ),
                   ),
                 ),
@@ -624,7 +628,7 @@ class _DayStripState extends State<DayStrip> {
                   ? BorderSide(color: palette.controlBorder)
                   : BorderSide.none,
             ),
-            textStyle: _chrome(13, 18, FontWeight.w400, palette.textPrimary),
+            textStyle: _chrome(13, 15, FontWeight.w400, palette.textPrimary),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -660,6 +664,10 @@ class _Day extends StatefulWidget {
     this.opensTabs = false,
   });
 
+  /// How tall a day is on the page's bar: its label in the middle and its
+  /// dots 2 above the foot.
+  static const double height = 26;
+
   /// How tall a phone's day is: its weekday, its date and its dots.
   static const double phoneHeight = 52;
 
@@ -669,7 +677,7 @@ class _Day extends StatefulWidget {
   /// fraction of the text's own rounding overflows it.
   static double stackedHeight(TextScaler scaler) => math.max(
     phoneHeight,
-    (scaler.scale(13) * 16 / 13 + scaler.scale(17) * 22 / 17 + 6)
+    (scaler.scale(12) * 16 / 12 + scaler.scale(16) * 22 / 16 + 6)
         .ceilToDouble(),
   );
 
@@ -704,7 +712,6 @@ class _DayState extends State<_Day> {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final sage = Theme.of(context).colorScheme.primary;
     final day = widget.day;
     final filled = widget.filled;
     final dots = math.min(widget.count, 3);
@@ -719,7 +726,7 @@ class _DayState extends State<_Day> {
               width: 3,
               height: 3,
               decoration: BoxDecoration(
-                color: widget.today ? sage : palette.textTertiary,
+                color: filled ? palette.textSecondary : palette.textDivider,
                 shape: BoxShape.circle,
               ),
             ),
@@ -737,20 +744,20 @@ class _DayState extends State<_Day> {
                   SidebarTimestamp.shortWeekday(day),
                   maxLines: 1,
                   style: _chrome(
-                    13,
+                    12,
                     16,
-                    widget.today ? FontWeight.w500 : FontWeight.w400,
-                    widget.today ? sage : palette.textSecondary,
+                    FontWeight.w400,
+                    filled ? palette.textPrimary : palette.textTertiary,
                   ),
                 ),
                 Text(
                   '${day.day}',
                   maxLines: 1,
                   style: _chrome(
-                    17,
+                    16,
                     22,
-                    widget.today ? FontWeight.w500 : FontWeight.w400,
-                    widget.today ? sage : palette.textPrimary,
+                    FontWeight.w500,
+                    palette.textPrimary,
                   ).copyWith(fontFeatures: _figures),
                 ),
                 const SizedBox(height: 3),
@@ -758,40 +765,31 @@ class _DayState extends State<_Day> {
               ],
             ),
           )
-        : SizedBox(
-            width: DayStrip._dayWidth,
-            height: 40,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+        : Container(
+            height: _Day.height,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: filled
+                  ? palette.tonalBackground
+                  : _hovered
+                  ? palette.controlBackground
+                  : null,
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: Stack(
+              alignment: Alignment.center,
               children: [
-                Container(
-                  height: 30,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: filled
-                        ? palette.tonalBackground
-                        : _hovered
-                        ? palette.controlBackground
-                        : null,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    SidebarTimestamp.weekdayAndDay(day),
-                    maxLines: 1,
-                    style: _chrome(
-                      13,
-                      16,
-                      FontWeight.w400,
-                      filled
-                          ? palette.tonalForeground
-                          : widget.today
-                          ? sage
-                          : palette.textPrimary,
-                    ).copyWith(fontFeatures: _figures),
-                  ),
+                Text(
+                  SidebarTimestamp.weekdayAndDay(day),
+                  maxLines: 1,
+                  style: _chrome(
+                    13,
+                    15,
+                    FontWeight.w400,
+                    filled ? palette.tonalForeground : palette.textSecondary,
+                  ).copyWith(fontFeatures: _figures),
                 ),
-                const SizedBox(height: 4),
-                dotRow,
+                Positioned(left: 0, right: 0, bottom: 2, child: dotRow),
               ],
             ),
           );

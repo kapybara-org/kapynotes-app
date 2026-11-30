@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart'
     show Color, FontStyle, FontWeight, TextLeadingDistribution, TextStyle;
 
 import '../../core/editor_font.dart';
+import '../../core/platform.dart';
 import '../../core/theme.dart' show EditorMetrics;
 import '../../data/note_format.dart';
 
@@ -108,15 +109,15 @@ TextStyle paragraphTextStyle(
 
 /// The note's first line, its title, at [EditorMetrics.titleFontSize] and
 /// semibold, in the writing face: the interface face for Clean, and the
-/// handwritten one when the writing font is mixed. Italic in it stays; bold
-/// has nowhere further to go.
+/// handwritten one when the writing font is mixed. Geist Pixel has one
+/// weight, so its title is a size up at that weight and 0.26 tighter on the
+/// page, as 2LQO-0 and 2K4F-0 draw it. Italic in it stays; bold has nowhere
+/// further to go.
 TextStyle noteTitleStyle(TextStyle base, {WritingFont? writingFont}) {
-  final size = base.fontSize == null
-      ? null
-      : _pageScale(base) * EditorMetrics.titleFontSize;
-  final height = size == null
-      ? null
-      : EditorMetrics.titleRow / EditorMetrics.titleFontSize;
+  final pixel = writingFont == WritingFont.pixel;
+  final titleSize = EditorMetrics.titleFontSize + (pixel ? 1 : 0);
+  final size = base.fontSize == null ? null : _pageScale(base) * titleSize;
+  final height = size == null ? null : EditorMetrics.titleRow / titleSize;
   final face = writingFont == WritingFont.mixed
       ? WritingFont.handwritten
       : null;
@@ -127,7 +128,10 @@ TextStyle noteTitleStyle(TextStyle base, {WritingFont? writingFont}) {
     fontSize: size,
     height: height,
     leadingDistribution: TextLeadingDistribution.even,
-    fontWeight: EditorMetrics.titleWeight,
+    letterSpacing: pixel && !AppPlatform.isMobile
+        ? -0.26
+        : EditorMetrics.titleTracking,
+    fontWeight: pixel ? FontWeight.w400 : EditorMetrics.titleWeight,
   );
 }
 
@@ -137,12 +141,14 @@ double _pageScale(TextStyle base) =>
     ? 1
     : base.fontSize! * base.height! / EditorMetrics.lineHeight;
 
-/// A heading's size against 16px writing.
-double _headingScale(int level) => EditorMetrics.headingFontSize(level) / 16;
+/// A heading's size against Clean's writing, so another face's headings
+/// keep the same steps above its own size.
+double _headingScale(int level) =>
+    EditorMetrics.headingFontSize(level) / WritingFont.clean.editorSize;
 
-/// The same on the page: Paper's 20px box and the 12 between it and the
+/// The same on the page: 2KEM-0's 16px ring and the 11 between it and the
 /// words.
-const double markdownMarkerPageRoom = 32;
+const double markdownMarkerPageRoom = 27;
 
 /// A markdown heading at [level], 1 to 6.
 ///
