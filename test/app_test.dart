@@ -11952,7 +11952,7 @@ void main() {
 
       testWidgets(
         "Drawings' title is in the hand face, its count small beside "
-        'it, and its Pinned and Recent labels are group headings (M03)',
+        'it, and its Pinned and Recent labels are D\'s 17 pt section headings (M03)',
         (tester) async {
           await pumpFolders(tester);
           final shelf = notes.create(drawing: true);
@@ -11982,14 +11982,9 @@ void main() {
           for (final label in ['Pinned', 'Recent']) {
             final style = tester.widget<Text>(find.text(label)).style!;
             expect(style.fontFamily, AppFonts.ui, reason: label);
-            expect(style.fontSize, 13, reason: label);
-            expect(style.height, 22 / 13, reason: label);
-            expect(
-              style.fontVariations,
-              AppWeight.variations(AppWeight.medium),
-              reason: label,
-            );
-            expect(style.color, palette.textSecondary, reason: label);
+            expect(style.fontSize, 17, reason: label);
+            expect(style.height, 22 / 17, reason: label);
+            expect(style.color, palette.textPrimary, reason: label);
           }
         },
       );
@@ -13585,12 +13580,8 @@ void main() {
       final label = tester.widget<Text>(text('Today'));
       final date = tester.widget<Text>(text('Thu 19'));
       expect(label.style?.fontFamily, AppFonts.ui);
-      expect(label.style?.fontSize, 13);
-      expect(
-        label.style?.fontVariations,
-        AppWeight.variations(AppWeight.medium),
-      );
-      expect(label.style?.color, palette.textSecondary);
+      expect(label.style?.fontSize, 17);
+      expect(label.style?.color, palette.textPrimary);
       expect(
         tester.getTopLeft(text('Thu 19')).dx -
             tester.getTopRight(text('Today')).dx,
@@ -13598,8 +13589,8 @@ void main() {
         reason: 'the date 6 after',
       );
       expect(date.style?.fontFamily, AppFonts.ui);
-      expect(date.style?.fontSize, 13);
-      expect(date.style?.height, 22 / 13);
+      expect(date.style?.fontSize, 15);
+      expect(date.style?.height, 22 / 15);
       expect(date.style?.color, palette.textTertiary);
       expect(
         find.bySemanticsLabel('Today, Thu 19'),

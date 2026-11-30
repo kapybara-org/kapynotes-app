@@ -306,8 +306,9 @@ class RecapHeading extends StatelessWidget {
 }
 
 /// A day's words on the rail, sized to themselves so the heading's line
-/// takes the rest: a group heading ([groupHeadingStyle]), with the date at
-/// the same size in the tertiary grey 6 after it.
+/// takes the rest: on a phone "Today" at 17/600 with "Thu 19" quieter at 15
+/// 6 after it, and on a desktop "Today" at 13/600 in the tertiary grey, as
+/// Refine D v2 sets the list's section labels.
 class RecapDayTitle extends StatelessWidget {
   const RecapDayTitle({
     super.key,
@@ -324,9 +325,11 @@ class RecapDayTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final date = this.date;
-    final labelStyle = groupHeadingStyle(
-      palette,
+    final labelStyle = chromeStyle(
+      size: phone ? 17 : 13,
       line: phone ? 22 : 16,
+      weight: AppWeight.semibold,
+      color: phone ? palette.textPrimary : palette.textTertiary,
       tabular: true,
     );
     return Semantics(
@@ -358,8 +361,8 @@ class RecapDayTitle extends StatelessWidget {
                   ? StrutStyle.fromTextStyle(labelStyle, forceStrutHeight: true)
                   : null,
               style: chromeStyle(
-                size: labelStyle.fontSize!,
-                line: phone ? 22 : 16,
+                size: 15,
+                line: 22,
                 weight: AppWeight.regular,
                 color: palette.textTertiary,
                 tabular: true,

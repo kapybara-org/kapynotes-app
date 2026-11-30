@@ -1929,7 +1929,7 @@ extension on Sidebar {
               leading: KapyIcon(
                 KapyIcons.pinOutlined,
                 size: pin,
-                color: palette.textSecondary,
+                color: palette.textTertiary,
               ),
               leadingGap: pinGap,
               trailing:
@@ -4782,12 +4782,12 @@ class PhoneDayHeading extends StatelessWidget {
             // Centred on the label's line, which large text makes taller.
             if (pin)
               SizedBox(
-                height: MediaQuery.textScalerOf(context).scale(13) * 22 / 13,
+                height: MediaQuery.textScalerOf(context).scale(17) * 22 / 17,
                 child: Center(
                   child: KapyIcon(
                     KapyIcons.pinOutlined,
-                    size: 14,
-                    color: palette.textSecondary,
+                    size: 18,
+                    color: palette.textPrimary,
                   ),
                 ),
               ),
@@ -4797,7 +4797,7 @@ class PhoneDayHeading extends StatelessWidget {
                   lead,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: groupHeadingStyle(palette, line: 22, tabular: true),
+                  style: _phoneHeadingStyle(palette),
                 ),
               ),
             // Only the lead gives way, so a short date or count never takes
@@ -4810,9 +4810,9 @@ class PhoneDayHeading extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: lead == null
-                      ? groupHeadingStyle(palette, line: 22, tabular: true)
+                      ? _phoneHeadingStyle(palette)
                       : chromeStyle(
-                          size: 13,
+                          size: 15,
                           line: 22,
                           weight: AppWeight.regular,
                           color: palette.textTertiary,
@@ -4946,19 +4946,25 @@ class _PhoneHeading extends StatelessWidget {
             if (pin)
               KapyIcon(
                 KapyIcons.pinOutlined,
-                size: 14,
-                color: palette.textSecondary,
+                size: 18,
+                color: palette.textPrimary,
               ),
-            Text(
-              label,
-              style: groupHeadingStyle(palette, line: 22, tabular: true),
-            ),
+            Text(label, style: _phoneHeadingStyle(palette)),
           ],
         ),
       ),
     );
   }
 }
+
+/// A section heading on a phone's list: Pinned, Today, a day, Recent.
+TextStyle _phoneHeadingStyle(CalcPalette palette) => chromeStyle(
+  size: 17,
+  line: 22,
+  weight: AppWeight.semibold,
+  color: palette.textPrimary,
+  tabular: true,
+);
 
 /// A phone list's title: the space's name large, its count small and quiet
 /// beside it (M02, M03), in Home's header frame ([PhoneTitleBar]) so a tab

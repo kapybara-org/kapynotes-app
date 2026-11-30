@@ -5210,7 +5210,7 @@ class _SheetPage extends StatelessWidget {
                     textStyle: chromeStyle(
                       size: 15,
                       line: 20,
-                      weight: AppWeight.medium,
+                      weight: AppWeight.regular,
                       color: done,
                     ),
                   ),

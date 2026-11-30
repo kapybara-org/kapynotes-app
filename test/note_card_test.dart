@@ -417,7 +417,7 @@ void main() {
     }
   });
 
-  testWidgets('a section label is 12/16 medium in the secondary grey, its '
+  testWidgets('a section label is 13/16 semibold in the tertiary grey, its '
       'count in the quiet grey, with no rule after it', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -432,10 +432,10 @@ void main() {
     );
 
     final label = styleOf(tester, 'Yesterday');
-    expect(label.fontSize, 12);
-    expect(label.height, 16 / 12);
-    expect(label.fontVariations, AppWeight.variations(AppWeight.medium));
-    expect(label.color, palette.textSecondary);
+    expect(label.fontSize, 13);
+    expect(label.height, 16 / 13);
+    expect(label.fontVariations, AppWeight.variations(AppWeight.semibold));
+    expect(label.color, palette.textTertiary);
     final count = styleOf(tester, '2');
     expect(count.fontSize, 12);
     expect(count.fontVariations, AppWeight.variations(AppWeight.regular));
