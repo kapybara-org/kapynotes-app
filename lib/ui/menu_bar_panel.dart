@@ -525,7 +525,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final hairline = AppHairline.of(context);
     final meta = AppPlatform.isMacOS;
     return CallbackShortcuts(
       bindings: {
@@ -566,13 +566,8 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                     key: const ValueKey('menu-bar-panel'),
                     clipBehavior: Clip.antiAlias,
                     decoration: BoxDecoration(
-                      color: palette.editorBackground,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: dark
-                            ? palette.textPrimary.withAlpha(0x17)
-                            : palette.textPrimary.withAlpha(0x1A),
-                      ),
+                      color: palette.sidebarBackground,
+                      borderRadius: BorderRadius.circular(20),
                     ),
                     child: InkLayer(
                       child: Column(
@@ -580,7 +575,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Padding(
-                            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
                             child: _Tabs(tab: _tab, onTab: _show),
                           ),
                           Padding(
@@ -589,13 +584,13 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                           ),
                           _hintRow(context),
                           Divider(
-                            height: 1,
-                            thickness: 1,
-                            color: palette.hover,
+                            height: hairline,
+                            thickness: hairline,
+                            color: palette.pageBorder,
                           ),
                           Flexible(
                             child: SingleChildScrollView(
-                              padding: const EdgeInsets.fromLTRB(6, 10, 6, 8),
+                              padding: const EdgeInsets.fromLTRB(6, 13, 6, 8),
                               child: Focus(
                                 focusNode: _list,
                                 onKeyEvent: _onListKey,
@@ -608,9 +603,9 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                             ),
                           ),
                           Divider(
-                            height: 1,
-                            thickness: 1,
-                            color: palette.hover,
+                            height: hairline,
+                            thickness: hairline,
+                            color: palette.pageBorder,
                           ),
                           _footer(context),
                         ],
@@ -638,7 +633,6 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
   Widget _captureField(BuildContext context) {
     final palette = context.palette;
     final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark;
     final sage = theme.colorScheme.primary;
     final notes = _tab == _Tab.notes;
     if (_isRecording) {
@@ -652,9 +646,8 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
             key: const ValueKey('menu-bar-live-text'),
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
             decoration: BoxDecoration(
-              color: palette.wellBackground,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: palette.controlBorder),
+              color: palette.cardBackground,
+              borderRadius: BorderRadius.circular(AppRadii.control),
             ),
             child: ListenableBuilder(
               listenable: text,
@@ -675,15 +668,16 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
         final focused = _field.hasFocus && _cursor == null;
         return AnimatedContainer(
           duration: const Duration(milliseconds: 120),
-          constraints: const BoxConstraints(minHeight: 37),
-          padding: const EdgeInsets.fromLTRB(12, 4, 6, 4),
+          constraints: const BoxConstraints(minHeight: 38),
+          padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
           decoration: BoxDecoration(
-            color: dark ? palette.wellBackground : palette.sidebarBackground,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: focused ? sage : palette.controlBorder),
+            color: palette.cardBackground,
+            borderRadius: BorderRadius.circular(AppRadii.control),
             boxShadow: [
-              if (focused)
+              if (focused) ...[
                 BoxShadow(color: sage.withValues(alpha: 0.2), spreadRadius: 3),
+                BoxShadow(color: sage, spreadRadius: 1),
+              ],
             ],
           ),
           child: Row(
@@ -708,6 +702,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                     fontFamily: AppFonts.ui,
                     fontSize: 14,
                     height: 20 / 14,
+                    letterSpacing: AppTracking.of(14),
                     color: palette.textPrimary,
                   ),
                   decoration: InputDecoration.collapsed(
@@ -716,6 +711,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                       fontFamily: AppFonts.ui,
                       fontSize: 14,
                       height: 20 / 14,
+                      letterSpacing: AppTracking.of(14),
                       color: palette.textTertiary,
                     ),
                   ),
@@ -961,7 +957,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
     return Padding(
       padding: EdgeInsets.fromLTRB(
         12,
-        line == null ? 13 : 8,
+        line == null ? 12 : 8,
         12,
         line == null ? 0 : 10,
       ),
@@ -1121,6 +1117,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                 style: TextStyle(
                   fontSize: 12,
                   height: 16 / 12,
+                  letterSpacing: AppTracking.of(12),
                   color: palette.textTertiary,
                 ),
               ),
@@ -1211,7 +1208,12 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                   const SizedBox(width: 8),
                   Text(
                     'Open Kapy Notes',
-                    style: TextStyle(color: palette.textSecondary),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 16 / 12.5,
+                      letterSpacing: AppTracking.of(12.5),
+                      color: palette.textSecondary,
+                    ),
                   ),
                   if (open != null) ...[
                     const SizedBox(width: 8),
@@ -1301,12 +1303,9 @@ class _TabsState extends State<_Tabs> {
                       style: TextStyle(
                         fontSize: 13,
                         height: 16 / 13,
-                        fontWeight: AppWeight.font(
-                          selected ? AppWeight.regular : AppWeight.regular,
-                        ),
-                        fontVariations: AppWeight.wght(
-                          selected ? AppWeight.regular : AppWeight.regular,
-                        ),
+                        letterSpacing: AppTracking.of(13),
+                        fontWeight: AppWeight.font(AppWeight.regular),
+                        fontVariations: AppWeight.wght(AppWeight.regular),
                         color: selected || value == _hovered
                             ? palette.textPrimary
                             : palette.textSecondary,
@@ -1319,8 +1318,8 @@ class _TabsState extends State<_Tabs> {
                         style: TextStyle(
                           fontFamily: AppFonts.ui,
                           fontFamilyFallback: AppFonts.uiFallback,
-                          fontSize: 11,
-                          height: 14 / 11,
+                          fontSize: 11.5,
+                          height: 14 / 11.5,
                           color: palette.textTertiary,
                         ),
                       ),
@@ -1338,7 +1337,7 @@ class _TabsState extends State<_Tabs> {
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         color: palette.trackBackground,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(AppRadii.control),
       ),
       child: Row(
         children: [
@@ -1379,7 +1378,7 @@ class _Row extends StatelessWidget {
         height: height,
         padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
-          color: highlighted ? context.palette.hover : null,
+          color: highlighted ? context.palette.cardBackground : null,
           borderRadius: BorderRadius.circular(7),
         ),
         child: child,
@@ -1424,25 +1423,8 @@ class _TaskRow extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: editable ? () => onCheck(!done) : null,
         child: Opacity(
-          opacity: editable ? 1 : 0.4,
-          child: Container(
-            width: 15,
-            height: 15,
-            decoration: BoxDecoration(
-              color: done ? palette.accentFill : null,
-              shape: BoxShape.circle,
-              border: done
-                  ? null
-                  : Border.all(color: palette.checkboxBorder, width: 1.5),
-            ),
-            child: done
-                ? const KapyIcon(
-                    KapyIcons.checkRounded,
-                    size: 11,
-                    color: Colors.white,
-                  )
-                : null,
-          ),
+          opacity: editable ? 1 : lockedBoxOpacity,
+          child: TaskTick(done: done),
         ),
       ),
     );
@@ -1482,6 +1464,7 @@ class _TaskRow extends StatelessWidget {
               style: TextStyle(
                 fontSize: 12,
                 height: 16 / 12,
+                letterSpacing: AppTracking.of(12),
                 color: palette.textTertiary,
               ),
             ),

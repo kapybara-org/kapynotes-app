@@ -25,9 +25,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('All tasks wears the Tasks glyph, under a 14 px search glyph', (
-    tester,
-  ) async {
+  testWidgets("Today wears Refine D v2's list with ticks (2L9H-0), under a "
+      '14 px search glyph', (tester) async {
     await pump(
       tester,
       TasksSidebar(
@@ -48,11 +47,11 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('tasks-filter-all')),
-        matching: findKapyIcon(KapyIcons.tasksOutlined),
+        matching: findKapyIcon(KapyIcons.checklistRounded),
       ),
       findsOneWidget,
     );
-    expect(findKapyIcon(KapyIcons.checklistRounded), findsNothing);
+    expect(findKapyIcon(KapyIcons.tasksOutlined), findsNothing);
     expect(
       tester.getSize(
         find.descendant(

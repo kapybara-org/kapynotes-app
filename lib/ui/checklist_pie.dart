@@ -21,13 +21,12 @@ class ChecklistPie extends StatelessWidget {
   final int done;
   final int total;
 
-  /// The wedge and the full disc, and the check drawn on that disc. The ring
-  /// is the switch's off track, which still shows on the page.
+  /// The wedge and the full disc, and the check drawn on that disc.
   final Color fill;
   final Color check;
 
-  /// The ring's colour where it should not be the switch's off track, such
-  /// as a phone row's tile, which draws the ring in the wedge's ink.
+  /// The ring. Without one it is the switch's off track, which still shows on
+  /// the page.
   final Color? track;
 
   /// Its width and height. Drawn at 14; anything else scales the ring, the

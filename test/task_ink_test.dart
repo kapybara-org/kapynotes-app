@@ -30,6 +30,7 @@ void main() {
           KapyTheme.light(theme: theme, increaseContrast: increaseContrast),
         );
         final reason = '${theme.name}, increaseContrast: $increaseContrast';
+        expect(ink.fill, isNot(ink.card), reason: reason);
         expect(ink.lifted, isNot(ink.card), reason: reason);
         expect(ink.lifted, isNot(ink.raised), reason: reason);
       }
@@ -52,8 +53,8 @@ void main() {
         final palette = themed.extension<CalcPalette>()!;
         final ink = await inkUnder(tester, themed);
         final reason = '${theme.name}, increaseContrast: $increaseContrast';
-        expect(ink.card, palette.wellBackground, reason: reason);
-        expect(ink.card, isNot(palette.cardBackground), reason: reason);
+        expect(ink.card, palette.cardBackground, reason: reason);
+        expect(ink.fill, palette.controlBackground, reason: reason);
         expect(ink.rowHover, palette.hover, reason: reason);
         expect(ink.text, palette.textPrimary, reason: reason);
         expect(ink.quiet, palette.textTertiary, reason: reason);
@@ -65,7 +66,7 @@ void main() {
         for (final derived in [
           ink.raised,
           ink.lifted,
-          ink.button,
+          ink.fill,
           ink.chip,
           ink.doneFill,
           ink.edge,
@@ -139,7 +140,7 @@ void main() {
               reason: reason,
             );
           }
-          for (final lift in [ink.raised, ink.lifted, ink.button, ink.chip]) {
+          for (final lift in [ink.raised, ink.lifted, ink.fill, ink.chip]) {
             for (final words in [ink.text, ink.secondary, ink.quietOnLift]) {
               expect(
                 contrast(words, lift),
@@ -196,11 +197,12 @@ void main() {
   ) async {
     final palette = KapyTheme.darkPalette;
     final ink = await inkUnder(tester, KapyTheme.dark());
-    expect(ink.card, palette.wellBackground);
+    expect(ink.card, const Color(0xFF1A1A1A));
+    expect(ink.ring, const Color(0x12FFFFFF));
+    expect(ink.fill, const Color(0xFF262626));
     expect(ink.raised, const Color(0xFF303030));
     expect(ink.lifted, const Color(0xFF323232));
     expect(ink.rowHover, palette.hover);
-    expect(ink.button, const Color(0xFF343434));
     expect(ink.chip, const Color(0xFF363636));
     expect(ink.text, palette.textPrimary);
     expect(ink.secondary, palette.textSecondary);
@@ -216,15 +218,14 @@ void main() {
   testWidgets('Midnight dark keeps the colours it was drawn in', (
     tester,
   ) async {
-    final ink = await inkUnder(
-      tester,
-      KapyTheme.dark(theme: AppTheme.midnight),
-    );
-    expect(ink.card, const Color(0xFF191919));
+    final themed = KapyTheme.dark(theme: AppTheme.midnight);
+    final palette = themed.extension<CalcPalette>()!;
+    final ink = await inkUnder(tester, themed);
+    expect(ink.card, palette.cardBackground);
+    expect(ink.fill, palette.controlBackground);
     expect(ink.raised, const Color(0xFF242424));
     expect(ink.lifted, const Color(0xFF262626));
     expect(ink.rowHover, const Color(0xFF121212));
-    expect(ink.button, const Color(0xFF282828));
     expect(ink.chip, const Color(0xFF2A2A2A));
     expect(ink.text, const Color(0xFFEDEDED));
     expect(ink.secondary, const Color(0xFFA3A3A3));
