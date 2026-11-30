@@ -28,6 +28,7 @@ void main() {
     String? activeId = 't0',
     VoidCallback? onNew,
     void Function(String id, int to)? onMove,
+    ValueChanged<String>? onSelect,
     bool ring = false,
     Brightness brightness = Brightness.dark,
   }) async {
@@ -50,7 +51,7 @@ void main() {
                 tabs: tabs,
                 activeId: activeId,
                 recentIds: [for (final tab in tabs) tab.id],
-                onSelect: (_) {},
+                onSelect: onSelect ?? (_) {},
                 onClose: (_) {},
                 onCloseOthers: (_) {},
                 onNew: onNew ?? () {},
@@ -616,6 +617,44 @@ void main() {
       expect(titleColor('t2'), titleColor('t3'));
       await gesture.up();
       await tester.pumpAndSettle();
+    });
+
+    for (final dx in [0.0, 1.5, 3.0, 6.0]) {
+      testWidgets('a click that moves the mouse $dx px still picks the tab '
+          'and moves nothing', (tester) async {
+        final picked = <String>[];
+        final moves = <(String, int)>[];
+        await pumpRow(
+          tester,
+          tabsOf(['One', 'Two', 'Three']),
+          onSelect: picked.add,
+          onMove: (id, to) => moves.add((id, to)),
+        );
+        final gesture = await tester.startGesture(
+          tester.getCenter(tab('t1')),
+          kind: PointerDeviceKind.mouse,
+        );
+        await gesture.moveBy(Offset(dx, 0));
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(picked, ['t1']);
+        expect(moves, isEmpty);
+      });
+    }
+
+    testWidgets('a drag carries on when the page builds its tabs anew', (
+      tester,
+    ) async {
+      final moves = <(String, int)>[];
+      void onMove(String id, int to) => moves.add((id, to));
+      await pumpRow(tester, tabsOf(['One', 'Two', 'Three']), onMove: onMove);
+      final gesture = await grab(tester, 't0');
+      await pumpRow(tester, tabsOf(['One', 'Two', 'Three']), onMove: onMove);
+      await dragTo(tester, gesture, tester.getCenter(tab('t2')).dx + 6);
+      expect(mark, findsOneWidget);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(moves, [('t0', 2)]);
     });
 
     testWidgets('without onMove a tab has nothing to drag', (tester) async {

@@ -289,12 +289,21 @@ class _NoteTabRowState extends State<NoteTabRow> {
           return left;
         }
 
+        // The tab being dragged as the row shows it now, found by its id: the
+        // page builds its tabs anew whenever it rebuilds, a drag or not.
+        NoteTab? held(DragTargetDetails<_TabDrag> details) {
+          for (final tab in shown) {
+            if (tab.id == details.data.tab.id) return tab;
+          }
+          return null;
+        }
+
         // The place the tab being dragged would take: after as many of the
         // other tabs as have their middle before its own. Null where it
         // would stay put.
         int? placeAt(DragTargetDetails<_TabDrag> details) {
-          final tab = details.data.tab;
-          if (!shown.contains(tab)) return null;
+          final tab = held(details);
+          if (tab == null) return null;
           final (:others, :at, :low, :high) = placeOf(tab);
           final box = this.context.findRenderObject() as RenderBox;
           final middle =
@@ -317,7 +326,7 @@ class _NoteTabRowState extends State<NoteTabRow> {
         double? markAt(DragTargetDetails<_TabDrag> details) {
           final place = placeAt(details);
           if (place == null) return null;
-          final others = placeOf(details.data.tab).others;
+          final others = placeOf(held(details)!).others;
           return place < others.length
               ? leftOf(others[place]) - NoteTabRow._gap / 2
               : leftOf(others.last) +
@@ -352,8 +361,12 @@ class _NoteTabRowState extends State<NoteTabRow> {
               onLeave: (_) => setState(() => _mark = null),
               onAcceptWithDetails: (details) {
                 setState(() => _mark = null);
+                final tab = held(details);
+                if (tab == null) return;
                 if (placeAt(details) case final place?) {
-                  moveTo(details.data.tab, place);
+                  moveTo(tab, place);
+                } else {
+                  widget.onSelect(tab.id);
                 }
               },
               builder: (context, _, _) => Stack(
