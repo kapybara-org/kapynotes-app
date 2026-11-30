@@ -103,7 +103,7 @@ Widget taskFilterMark(TaskFilterChoice choice, Color ink, {double size = 16}) =>
         size: size,
         color: ink,
       ),
-      _ => KapyIcon(KapyIcons.tasksOutlined, size: size, color: ink),
+      _ => KapyIcon(KapyIcons.checklistRounded, size: size, color: ink),
     };
 
 /// The list beside Tasks: a filter, not a second list. Today, Done, then
@@ -170,7 +170,7 @@ class TasksSidebar extends StatelessWidget {
               child: Material(
                 type: MaterialType.transparency,
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
                   children: [
                     for (final (index, choice) in choices.indexed) ...[
                       if (index == 2)
@@ -180,7 +180,7 @@ class TasksSidebar extends StatelessWidget {
                           padding: const EdgeInsets.only(left: 10, bottom: 6),
                           child: Text(
                             'From notes',
-                            style: taskText(12, 16, palette.textTertiary, 520),
+                            style: taskText(12, 16, palette.textTertiary),
                           ),
                         ),
                       _FilterRow(
@@ -254,12 +254,7 @@ class _FilterRow extends StatelessWidget {
                   choice.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: taskText(
-                    13,
-                    18,
-                    palette.textPrimary,
-                    selected ? 460 : 400,
-                  ),
+                  style: taskText(13, 18, palette.textPrimary),
                 ),
               ),
               Text(
@@ -372,7 +367,7 @@ class _MethodLineState extends State<_MethodLine> {
                     style: taskText(
                       12,
                       16,
-                      open ? palette.textPrimary : palette.textSecondary,
+                      open ? palette.textSecondary : palette.textTertiary,
                     ),
                   ),
                   const SizedBox(width: 6),

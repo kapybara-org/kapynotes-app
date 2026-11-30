@@ -134,17 +134,26 @@ TextStyle metaStyle(
 
 /// A note's quiet mark: its first tag's dot colour, as a small square, or a
 /// plain one when it has no coloured tag. A dashed one stands for no note.
+/// [round] draws it as a circle, as a phone's add bar does (2NTB-0).
 class NoteSwatch extends StatelessWidget {
-  const NoteSwatch({super.key, required this.note, this.size = 10});
+  const NoteSwatch({
+    super.key,
+    required this.note,
+    this.size = 10,
+    this.round = false,
+  });
 
   final Note? note;
   final double size;
+  final bool round;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final note = this.note;
-    final radius = size >= 14
+    final radius = round
+        ? size / 2
+        : size >= 14
         ? 4.0
         : size <= 8
         ? 2.0
@@ -152,7 +161,9 @@ class NoteSwatch extends StatelessWidget {
     if (note == null) {
       return CustomPaint(
         size: Size.square(size),
-        painter: _DashedSquare(palette.checkboxBorder, radius),
+        painter: round
+            ? _DashedSquare(palette.textTertiary, radius, width: 1.5)
+            : _DashedSquare(palette.checkboxBorder, radius),
       );
     }
     return Container(
@@ -172,21 +183,22 @@ class NoteSwatch extends StatelessWidget {
 }
 
 class _DashedSquare extends CustomPainter {
-  _DashedSquare(this.color, this.radius);
+  _DashedSquare(this.color, this.radius, {this.width = 1});
 
   final Color color;
   final double radius;
+  final double width;
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
+      ..strokeWidth = width;
     final outline = Path()
       ..addRRect(
         RRect.fromRectAndRadius(
-          (Offset.zero & size).deflate(0.5),
+          (Offset.zero & size).deflate(width / 2),
           Radius.circular(radius),
         ),
       );
@@ -199,7 +211,7 @@ class _DashedSquare extends CustomPainter {
 
   @override
   bool shouldRepaint(_DashedSquare old) =>
-      old.color != color || old.radius != radius;
+      old.color != color || old.radius != radius || old.width != width;
 }
 
 /// The note a task lives in, at the end of its row: its swatch and its name.
@@ -237,7 +249,7 @@ class NoteMark extends StatelessWidget {
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: metaStyle(12.5, 16, palette.textSecondary),
+                    style: metaStyle(12, 16, palette.textSecondary),
                   ),
                 ),
               ],

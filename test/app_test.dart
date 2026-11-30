@@ -11180,8 +11180,10 @@ void main() {
         expect(selectedOf(notesTitle), findsOneWidget);
       });
 
-      testWidgets("Tasks marks only the header's title, over Today as a "
-          'plain label', (tester) async {
+      testWidgets("Tasks marks only the header's title, and a home with no "
+          'tasks shows No tasks yet with no Today line (2O5P-0)', (
+        tester,
+      ) async {
         await pumpHome(tester);
         await tester.tap(tasksTitle);
         await tester.pumpAndSettle();
@@ -11198,11 +11200,14 @@ void main() {
           ),
           findsNothing,
         );
-        final today = find.descendant(
-          of: tasksPage,
-          matching: find.text('Today'),
+        expect(
+          find.descendant(of: tasksPage, matching: find.text('Today')),
+          findsNothing,
         );
-        expect(tester.widget<Text>(today).style?.fontSize, 19);
+        expect(
+          find.descendant(of: tasksPage, matching: find.text('No tasks yet')),
+          findsOneWidget,
+        );
         expect(
           find.descendant(
             of: tasksPage,

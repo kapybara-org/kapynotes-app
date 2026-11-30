@@ -330,7 +330,7 @@ class _TaskDetailsSheetState extends State<TaskDetailsSheet> {
           ),
           Expanded(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
+              padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -338,12 +338,12 @@ class _TaskDetailsSheetState extends State<TaskDetailsSheet> {
                     item.words,
                     style: uiStyle(
                       15,
-                      24,
+                      20,
                       FontWeight.w400,
                       palette.textPrimary,
                     ),
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 8),
                   ?picture,
                   ?words,
                   ?hint,
@@ -543,8 +543,8 @@ class PhoneTaskPage extends StatelessWidget {
                                     item.words,
                                     style:
                                         uiStyle(
-                                          18,
-                                          26,
+                                          17,
+                                          22,
                                           FontWeight.w400,
                                           done
                                               ? palette.textTertiary
@@ -559,10 +559,11 @@ class PhoneTaskPage extends StatelessWidget {
                                 Text(
                                   '$label · ${_added(tasks.now())}',
                                   style: uiStyle(
-                                    14,
-                                    20,
+                                    13,
+                                    16,
                                     FontWeight.w400,
                                     palette.textTertiary,
+                                    tabular: true,
                                   ),
                                 ),
                               ],
