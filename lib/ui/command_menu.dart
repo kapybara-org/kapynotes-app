@@ -696,6 +696,13 @@ class _CommandMenuState extends State<CommandMenu> {
       if (!make || _shows(_Scope.notes))
         _Line.row(
           icon: KapyIcons.noteOutlined,
+          leading: make
+              ? KapyIcon(
+                  KapyIcons.addRounded,
+                  size: 18,
+                  color: context.palette.accent,
+                )
+              : null,
           title: make ? 'New note “$text”' : 'New note: $text',
           keycap: _newNoteKey,
           choice: NewNoteChoice(text),

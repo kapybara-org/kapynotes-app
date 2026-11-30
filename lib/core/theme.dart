@@ -48,7 +48,14 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// 3:1 on a surface a ring can sit on.
   final Color focusRing;
   final Color selection;
+
+  /// A row, tile or cell under the pointer on a card or the page: a step
+  /// below [selectedBackground], so what is hovered never reads as chosen.
   final Color hover;
+
+  /// The same on the window, the rail's and sidebar's ground, which in light
+  /// sits a step darker than a card.
+  final Color windowHover;
   final Color paperFiber;
 
   /// The hairline under each row when the paper is ruled.
@@ -396,6 +403,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     required this.focusRing,
     required this.selection,
     required this.hover,
+    required this.windowHover,
     required this.paperFiber,
     required this.paperRuling,
     required this.railBackground,
@@ -481,6 +489,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     Color? focusRing,
     Color? selection,
     Color? hover,
+    Color? windowHover,
     Color? paperFiber,
     Color? paperRuling,
     Color? railBackground,
@@ -563,6 +572,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     focusRing: focusRing ?? this.focusRing,
     selection: selection ?? this.selection,
     hover: hover ?? this.hover,
+    windowHover: windowHover ?? this.windowHover,
     paperFiber: paperFiber ?? this.paperFiber,
     paperRuling: paperRuling ?? this.paperRuling,
     railBackground: railBackground ?? this.railBackground,
@@ -651,6 +661,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
       focusRing: mix(focusRing, other.focusRing),
       selection: mix(selection, other.selection),
       hover: mix(hover, other.hover),
+      windowHover: mix(windowHover, other.windowHover),
       paperFiber: mix(paperFiber, other.paperFiber),
       paperRuling: mix(paperRuling, other.paperRuling),
       railBackground: mix(railBackground, other.railBackground),
@@ -1708,6 +1719,7 @@ class KapyTheme {
     chip: Color(0xFF262626),
     switchOff: Color(0xFF2A2A2A),
     hover: Color(0xFF1F1F1F),
+    windowHover: Color(0xFF1F1F1F),
     well: Color(0xFF1E1E1E),
     segment: Color(0xFF2A2A2A),
     ring: Color(0xFF5C5C5C),
@@ -1747,6 +1759,7 @@ class KapyTheme {
     chip: Color(0xFFF1F1F1),
     switchOff: Color(0xFFEDEDED),
     hover: Color(0xFFF2F2F2),
+    windowHover: Color(0xFFEFEFEF),
     well: Color(0xFFF1F1F1),
     segment: Color(0xFFFFFFFF),
     ring: Color(0xFFA3A3A3),
@@ -2422,6 +2435,7 @@ class _Tones {
     required this.chip,
     required this.switchOff,
     required this.hover,
+    required this.windowHover,
     required this.well,
     required this.segment,
     required this.ring,
@@ -2462,9 +2476,10 @@ class _Tones {
   final Color chip;
   final Color switchOff;
 
-  /// A row, tile or cell under the pointer: half a step from [window]
-  /// toward [selected], so what is hovered never reads as chosen.
+  /// A row, tile or cell under the pointer, on a card and on the window: a
+  /// step short of [selected], so what is hovered never reads as chosen.
   final Color hover;
+  final Color windowHover;
 
   /// The sunken track a segmented choice sits in, and the segment chosen
   /// inside it.
@@ -2509,6 +2524,7 @@ class _Tones {
         chip: move(chip),
         switchOff: move(switchOff),
         hover: move(hover),
+        windowHover: move(windowHover),
         well: move(well),
         segment: move(segment),
         ring: move(ring),
@@ -2578,6 +2594,7 @@ CalcPalette _fromTones(_Tones t) {
     focusRing: _legible(accent, grounds, toward: t.text, ratio: 3),
     selection: accent.withAlpha(dark ? 0x4D : 0x40),
     hover: t.hover,
+    windowHover: t.windowHover,
     paperFiber: dark ? const Color(0x00000000) : t.tertiary.withAlpha(0x08),
     paperRuling: t.hairline,
     railBackground: t.window,
