@@ -30,6 +30,7 @@ import 'package:kapy_notes/ui/editor/note_editor.dart'
 import 'package:kapy_notes/ui/editor/note_header.dart' show NoteMetaRow;
 import 'package:kapy_notes/ui/hidden_notes_gate.dart';
 import 'package:kapy_notes/ui/home_page.dart' show HomePage;
+import 'package:kapy_notes/ui/notebook_paper.dart';
 import 'package:kapy_notes/ui/page_turn.dart' show PageTurn;
 import 'package:kapy_notes/ui/phone_note_header.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
@@ -226,8 +227,67 @@ void main() {
       expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
     });
 
-    testWidgets("the day is a small chip on the control fill, today's "
-        'figure sage, in a 44 pt target', (tester) async {
+    testWidgets('the whole page lies on the canvas, not the pane, the header '
+        'with it, and its paper is told so (N1, 2IW2-0 / 2J0E-0)', (
+      tester,
+    ) async {
+      seed();
+      await pump(tester);
+      final editor = find.byType(NoteEditor);
+      final palette = tester.element(editor).palette;
+      expect(palette.sidebarColor, isNot(palette.paperColor));
+      expect(
+        find.descendant(
+          of: editor,
+          matching: find.byWidgetPredicate(
+            (w) => w is Container && w.color == palette.sidebarColor,
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: editor,
+          matching: find.byWidgetPredicate(
+            (w) => w is Container && w.color == palette.paperColor,
+          ),
+        ),
+        findsNothing,
+      );
+      expect(
+        tester.widget<NotebookPaper>(find.byType(NotebookPaper)).canvas,
+        isTrue,
+      );
+
+      // The header, the week and the tasks line are on the same ground: the
+      // page's Scaffold, and nothing between it and the note in pane grey.
+      final scaffold = find.ancestor(
+        of: header,
+        matching: find.byType(Scaffold),
+      );
+      expect(
+        tester.widget<Scaffold>(scaffold.first).backgroundColor,
+        palette.sidebarColor,
+      );
+      for (final of in [header, editor]) {
+        expect(
+          find.ancestor(
+            of: of,
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  (w is ColoredBox && w.color == palette.paperColor) ||
+                  (w is Scaffold && w.backgroundColor == palette.paperColor),
+            ),
+          ),
+          findsNothing,
+        );
+      }
+    });
+
+    testWidgets('the day is a 30 chip on the control fill, its figure in '
+        'the text colour on today too (2IW2-0), in a 44 pt target', (
+      tester,
+    ) async {
       seed();
       await pump(tester);
       final palette = tester.element(header).palette;
@@ -238,8 +298,8 @@ void main() {
           .color!;
 
       final size = tester.getSize(chip);
-      expect(size.width, inInclusiveRange(28, 34));
-      expect(size.height, inInclusiveRange(26, 30));
+      expect(size.width, inInclusiveRange(30, 34));
+      expect(size.height, 30);
       expect(
         tester.getSize(find.byKey(const ValueKey('page-day'))),
         const Size(44, 44),
@@ -248,7 +308,7 @@ void main() {
         (tester.widget<Container>(chip).decoration! as BoxDecoration).color,
         palette.controlBackground,
       );
-      expect(figure('19'), palette.accentText);
+      expect(figure('19'), palette.textPrimary);
 
       await open(tester, 21);
       expect(
@@ -1567,7 +1627,7 @@ void main() {
       expect(line, isNot(contains('8:55')));
     });
 
-    for (final (width, count) in [(360.0, 4), (390.0, 6)]) {
+    for (final (width, count) in [(360.0, 5), (390.0, 6)]) {
       testWidgets('$count tags at $width wrap onto a line of their own, and '
           'the writing starts under them', (tester) async {
         seed();

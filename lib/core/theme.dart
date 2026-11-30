@@ -772,41 +772,47 @@ class EditorMetrics {
   /// 14px after it.
   static const double quoteIndent = 17;
 
-  /// One row of writing: Paper's 28px line, and 27pt on a phone.
-  static double get lineHeight => AppPlatform.isMobile ? 27 : 28;
+  /// One row of writing: Refine D v2's 24px line (2KEM-0), and 29pt on a
+  /// phone (2IW2-0).
+  static double get lineHeight => AppPlatform.isMobile ? 29 : 24;
 
   /// The writing column on the page. A window narrower than this plus
   /// [padding] gives the column what it has.
   static const double columnWidth = 680;
 
   /// The note's first line, its title: 28 semibold, the one title on the
-  /// page, so it names the note without shouting over it. The meta row sits under it, 10 below the title and 24
-  /// above the body. On a tablet it keeps a second line's room for the tags;
-  /// a phone's facts and tags share one line, as M07 draws them.
+  /// page, so it names the note without shouting over it, on a 30 line drawn
+  /// 0.3 tighter (2KEM-0), and on a phone's 36 (2IW2-0). The meta row sits
+  /// under it, 10 below the title and 29 above the body on the page, 22 on a
+  /// phone. On a tablet it keeps a second line's room for the tags; a phone's
+  /// facts and tags share one line, as 2IW2-0 draws them.
   static const double titleFontSize = 28;
-  static const double titleRow = 32;
+  static double get titleRow => AppPlatform.isMobile ? 36 : 30;
+  static double get titleTracking => AppPlatform.isMobile ? 0 : -0.3;
   static const FontWeight titleWeight = FontWeight.w600;
   static const double metaGap = 10;
-  static double get metaRow => AppPlatform.isMobile ? 16 + 8 + 22 : 16;
-  static const double metaBottom = 24;
+  static double get metaRow => AppPlatform.isMobile ? 16 + 8 + 22 : 17.5;
+  static double get metaBottom => AppPlatform.isMobile ? 22 : 29;
   static double get titleReserve => metaGap + metaRow + metaBottom;
-  static const double phoneMetaRow = 22;
+  static const double phoneMetaRow = 16;
 
   /// While the page's days have the bar's top left, a filed note's folders
-  /// sit in a line of their own [pathGap] above its title.
+  /// sit in a line of their own [pathGap] above its title: 9 on the page,
+  /// where the board's 14 line sits in the middle of this 16 and 10 above the
+  /// title, and 6 on a phone.
   static const double pathRow = 16;
-  static const double pathGap = 8;
+  static double get pathGap => AppPlatform.isMobile ? 6 : 9;
 
-  /// A heading against 16px writing: on the page 22, 19 and 17, each in a
-  /// 28px line at the bottom of a row of 40 for the first level and 36 below
-  /// it, and a step smaller on a phone. Set with proportional leading, nearly
-  /// all of what the row adds goes above the words. Deeper levels are the
-  /// writing's own size. Every level stays well under the title.
+  /// A heading against Clean's writing: on the page 22, 19 and 17, each at
+  /// the bottom of a row of 40 for the first level and 36 below it, and a
+  /// step smaller on a phone. Set with proportional leading, nearly all of
+  /// what the row adds goes above the words. Deeper levels are the writing's
+  /// own size. Every level stays well under the title.
   static double headingFontSize(int level) => switch (level) {
     <= 1 => AppPlatform.isMobile ? 20 : 22,
     2 => AppPlatform.isMobile ? 18 : 19,
     3 => 17,
-    _ => 16,
+    _ => WritingFont.clean.editorSize,
   };
   static double headingRow(int level) => level <= 1 ? 40 : 36;
 
@@ -840,14 +846,11 @@ class EditorMetrics {
   static const double linkChipIcon = 14;
   static const double codeChipReach = 6;
 
-  static const EdgeInsets padding = EdgeInsets.symmetric(
-    horizontal: 28,
-    vertical: 20,
-  );
-  static const EdgeInsets phonePadding = EdgeInsets.symmetric(
-    horizontal: 20,
-    vertical: 14,
-  );
+  /// Round the writing column: a filed note's folders start 48 under the
+  /// bar on the page (2KEM-0), 47 for [pathRow]'s extra line above them, and
+  /// 22 under the tasks line on a phone (2IW2-0).
+  static const EdgeInsets padding = EdgeInsets.fromLTRB(28, 47, 28, 20);
+  static const EdgeInsets phonePadding = EdgeInsets.fromLTRB(20, 22, 20, 14);
 
   /// The editor's text style.
   ///
@@ -874,10 +877,7 @@ class EditorMetrics {
       wordSpacing: 0,
       fontWeight: FontWeight.w400,
       fontStyle: FontStyle.normal,
-      fontVariations: [
-        ...font.faceVariations,
-        if (color.computeLuminance() > 0.5) const FontVariation('wght', 370),
-      ],
+      fontVariations: font.faceVariations,
       textBaseline: TextBaseline.alphabetic,
       // A calculator column only lines up with tabular figures.
       fontFeatures: const [FontFeature.tabularFigures()],

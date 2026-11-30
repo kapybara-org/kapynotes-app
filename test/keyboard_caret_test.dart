@@ -199,7 +199,8 @@ void main() {
   }
 
   testWidgets('a cell low in a note stays above the keyboard as it is typed '
-      'in', (tester) async {
+      'in, set in the 15 on 20 its row is drawn in, so it wraps where the '
+      'row does', (tester) async {
     final body = [
       _lines(14),
       '',
@@ -226,6 +227,13 @@ void main() {
     await _keyboardTo(tester, _keyboard);
     final cell = find.byKey(_cell);
     expect(cell, findsOneWidget);
+    final typed = tester
+        .widget<EditableText>(
+          find.descendant(of: cell, matching: find.byType(EditableText)),
+        )
+        .style;
+    expect(typed.fontSize, 15);
+    expect(typed.fontSize! * typed.height!, closeTo(20, 0.01));
     expect(
       tester.getRect(cell).bottom,
       lessThanOrEqualTo(_shownBottom(tester)),
@@ -233,7 +241,8 @@ void main() {
 
     await tester.enterText(
       cell,
-      'A long cell that wraps onto a second row, and then onto a third',
+      'A long cell that wraps onto a second row, then a third, and on '
+      'past that to a fourth row and a fifth one too, so it keeps growing',
     );
     await tester.pumpAndSettle();
     expect(tester.getRect(cell).height, greaterThan(60));

@@ -1357,7 +1357,7 @@ void main() {
       (span) => span.text == 'example.com/docs?q=notes',
     );
     expect(address.style!.fontFamily, AppFonts.ui);
-    expect(address.style!.fontSize, 12.5);
+    expect(address.style!.fontSize, 15 * 12.5 / 16);
     expect(address.style!.decoration, TextDecoration.none);
     // The full stop after it is the sentence's, not the address's.
     final period = runs.firstWhere((span) => span.text == '.');
@@ -3471,8 +3471,8 @@ void main() {
     }
   }
 
-  testWidgets('the line under a desktop title starts where it always has, '
-      '82 pt down at 1× text (KAP-450)', (tester) async {
+  testWidgets('the line under a desktop title starts where 2KEM-0 puts it, '
+      '86.5 pt down at 1× text (KAP-450, KAP-515)', (tester) async {
     tester.view.physicalSize = const Size(760, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -3482,7 +3482,7 @@ void main() {
     final body = NoteDriver(
       tester,
     ).boxesFor(const TextSelection(baseOffset: 19, extentOffset: 20)).first;
-    expect(body.top, closeTo(82, 0.01));
+    expect(body.top, closeTo(86.5, 0.5));
   });
 
   for (final (phone, scale, width, title) in [
@@ -3562,7 +3562,8 @@ void main() {
     for (final scale in [1.0, 1.5, 2.0]) {
       testWidgets(
         'a phone header Total at ${width.round()} pt and $scale× text '
-        'fits the line or wraps, and the other facts stay (KAP-449)',
+        'fits the line or wraps, and the other facts stay, with no tally of '
+        'the ticks, which 2IW2-0 leaves off (KAP-449, KAP-515)',
         (tester) async {
           AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
           addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -3583,7 +3584,8 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(tester.takeException(), isNull);
-          for (final key in ['note-edited', 'note-progress', 'note-total']) {
+          expect(find.byKey(const ValueKey('note-progress')), findsNothing);
+          for (final key in ['note-edited', 'note-total']) {
             final rect = tester.getRect(find.byKey(ValueKey(key)));
             expect(rect.width, greaterThan(0), reason: '$key is shown');
             expect(rect.left, greaterThanOrEqualTo(0), reason: key);
