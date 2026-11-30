@@ -10,6 +10,7 @@ import '../day_strip.dart';
 import '../floating_surface.dart';
 import '../notes_grouping.dart';
 import '../sheet_grabber.dart';
+import 'reminder_notices.dart';
 import 'reminder_time.dart';
 
 /// What a [ReminderPicker] gives a time to.
@@ -41,8 +42,9 @@ class ReminderPicker extends StatefulWidget {
 
   final ReminderFor kind;
 
-  /// The time it is, which decides today and what has passed.
-  final DateTime now;
+  /// The clock: what today is, and whether a time has passed, both when the
+  /// picker opens and again when Set or Save is pressed.
+  final DateTime Function() now;
 
   /// The reminder or time there is, which makes this Change reminder with
   /// Remove and Save; null to set a new one.
@@ -84,7 +86,7 @@ class _ReminderPickerState extends State<ReminderPicker> {
   late final TextEditingController _typed;
   final FocusNode _fieldFocus = FocusNode();
 
-  DateTime get _today => dateOnly(widget.now);
+  DateTime get _today => dateOnly(widget.now());
 
   bool get _phone => widget.phone ?? !AppPlatform.hasPointer;
 
@@ -93,17 +95,23 @@ class _ReminderPickerState extends State<ReminderPicker> {
     super.initState();
     final current = widget.current;
     final noteDay = widget.noteDay;
-    _day = current != null
-        ? dateOnly(current.day)
-        : noteDay != null && !dateOnly(noteDay).isBefore(_today)
-        ? dateOnly(noteDay)
-        : _today;
-    _minute =
-        current?.minute ??
-        reminderPresets.firstWhere(
-          (minute) => atMinute(_day, minute).isAfter(widget.now),
-          orElse: () => reminderPresets.first,
-        );
+    final now = widget.now();
+    final today = dateOnly(now);
+    if (current != null) {
+      _day = dateOnly(current.day);
+      _minute = current.minute;
+    } else {
+      _day = noteDay != null && !dateOnly(noteDay).isBefore(today)
+          ? dateOnly(noteDay)
+          : today;
+      final ahead = reminderPresets.where(
+        (minute) => atMinute(_day, minute).isAfter(now),
+      );
+      if (ahead.isEmpty) {
+        _day = DateTime(today.year, today.month, today.day + 1);
+      }
+      _minute = ahead.firstOrNull ?? reminderPresets.first;
+    }
     _typed = TextEditingController(text: minuteTime(_minute));
     _typed.selection = TextSelection(
       baseOffset: 0,
@@ -124,14 +132,18 @@ class _ReminderPickerState extends State<ReminderPicker> {
 
   bool get _past {
     final minute = _picked;
-    return minute != null && !atMinute(_day, minute).isAfter(widget.now);
+    return minute != null && !atMinute(_day, minute).isAfter(widget.now());
   }
 
   bool get _ready => _picked != null && !_past;
 
   void _set() {
     final minute = _picked;
-    if (minute == null || _past) return;
+    if (minute == null) return;
+    if (_past) {
+      setState(() {});
+      return;
+    }
     widget.askPermission();
     widget.onSet(_day, minute);
   }
@@ -193,9 +205,9 @@ class _ReminderPickerState extends State<ReminderPicker> {
       case ReminderFor.task:
         if (_picked == null) return null;
         return _day.isAfter(_today)
-            ? "You'll get a reminder at this time. A later day keeps the task "
+            ? 'You’ll get a reminder at this time. A later day keeps the task '
                   'under Later until then.'
-            : "You'll get a reminder at this time.";
+            : 'You’ll get a reminder at this time.';
     }
   }
 
@@ -295,7 +307,7 @@ class _ReminderPickerState extends State<ReminderPicker> {
                 dimension: extent,
                 child: Center(
                   child: KapyIcon(
-                    KapyIcons.calendarOutlined,
+                    ReminderIcons.calendar,
                     size: phone ? 18 : 15,
                     color: palette.textSecondary,
                   ),
@@ -577,8 +589,12 @@ class _ReminderPickerState extends State<ReminderPicker> {
             decoration: BoxDecoration(
               color: palette.cardBackground,
               borderRadius: BorderRadius.circular(AppRadii.surface),
-              border: Border.fromBorderSide(palette.menuEdge),
-              boxShadow: palette.menuShadow,
+              border: Border.all(
+                color: palette.brightness == Brightness.dark
+                    ? palette.pageBorder
+                    : palette.separator,
+                strokeAlign: BorderSide.strokeAlignOutside,
+              ),
             ),
             child: InkLayer(
               child: Column(
@@ -635,12 +651,15 @@ class _TimeWheelState extends State<_TimeWheel> {
   static const double _row = 36;
   late final bool _clock24 = RegionTime.clock24;
   late int _hour = widget.minute ~/ 60;
-  late int _step = (widget.minute % 60) ~/ 5;
+
+  /// The minute past the hour, kept as stored (9:07 stays 9:07) until the
+  /// minute wheel itself moves; only its lit row shows the nearest step.
+  late int _past = widget.minute % 60;
   late final FixedExtentScrollController _hours = FixedExtentScrollController(
     initialItem: _clock24 ? _hour : (_hour + 11) % 12,
   );
   late final FixedExtentScrollController _minutes = FixedExtentScrollController(
-    initialItem: _step,
+    initialItem: ((_past + 2) ~/ 5) % 12,
   );
   late final FixedExtentScrollController _half = FixedExtentScrollController(
     initialItem: _hour < 12 ? 0 : 1,
@@ -654,7 +673,7 @@ class _TimeWheelState extends State<_TimeWheel> {
     super.dispose();
   }
 
-  void _changed() => widget.onChanged(_hour * 60 + _step * 5);
+  void _changed() => widget.onChanged(_hour * 60 + _past);
 
   Widget _column({
     required Key key,
@@ -753,7 +772,7 @@ class _TimeWheelState extends State<_TimeWheel> {
                 loop: true,
                 label: (index) => (index * 5).toString().padLeft(2, '0'),
                 onSelected: (index) {
-                  _step = index;
+                  _past = index * 5;
                   _changed();
                 },
               ),

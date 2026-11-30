@@ -7,6 +7,8 @@ import 'package:kapy_notes/ui/reminders/reminder_notices.dart';
 import 'package:kapy_notes/ui/reminders/reminder_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../kapy_icon_finder.dart';
+
 /// Wed 19 Nov 2025, 8:00; the note's own day is Fri 21.
 final morning = DateTime(2025, 11, 19, 8);
 final today = DateTime(2025, 11, 19);
@@ -32,7 +34,7 @@ Future<Calls> pumpPicker(
   ({DateTime day, int minute})? current,
   DateTime? noteDay,
   bool dated = true,
-  DateTime? now,
+  DateTime Function()? now,
   Widget? notice,
 }) async {
   RegionTime.current.value = RegionTime(
@@ -58,7 +60,7 @@ Future<Calls> pumpPicker(
           alignment: phone ? Alignment.bottomCenter : Alignment.center,
           child: ReminderPicker(
             kind: kind,
-            now: now ?? morning,
+            now: now ?? () => morning,
             noteDay: dated ? (noteDay ?? friday) : null,
             current: current,
             phone: phone,
@@ -214,7 +216,7 @@ void main() {
     ) async {
       final calls = await pumpPicker(
         tester,
-        now: DateTime(2025, 11, 19, 10, 30),
+        now: () => DateTime(2025, 11, 19, 10, 30),
       );
       await tester.tap(find.byKey(day(today)));
       await tester.pump();
@@ -234,10 +236,100 @@ void main() {
     testWidgets('a new reminder today starts on the next quick time ahead', (
       tester,
     ) async {
-      await pumpPicker(tester, dated: false, now: DateTime(2025, 11, 19, 13));
+      await pumpPicker(
+        tester,
+        dated: false,
+        now: () => DateTime(2025, 11, 19, 13),
+      );
       expect(lit(tester, day(today)), isTrue);
       expect(lit(tester, time(900)), isTrue);
       expect(find.text('Remind me today at 15:00'), findsOneWidget);
+    });
+
+    testWidgets('after the last quick time, a new reminder starts tomorrow '
+        'at 9:00', (tester) async {
+      await pumpPicker(
+        tester,
+        dated: false,
+        now: () => DateTime(2025, 11, 19, 18, 30),
+      );
+      expect(lit(tester, day(DateTime(2025, 11, 20))), isTrue);
+      expect(lit(tester, time(540)), isTrue);
+      expect(find.text('Remind me tomorrow at 9:00'), findsOneWidget);
+      expect(lineText(tester), isNull);
+      expect(enabled(tester, setButton), isTrue);
+    });
+
+    testWidgets('after the last quick time, a note on today moves to '
+        'tomorrow, and a later note keeps its own day', (tester) async {
+      final evening = DateTime(2025, 11, 19, 18, 30);
+      await pumpPicker(tester, noteDay: today, now: () => evening);
+      expect(lit(tester, day(DateTime(2025, 11, 20))), isTrue);
+      expect(lineText(tester), 'The note moves to tomorrow.');
+      await tester.pumpWidget(const SizedBox());
+      await pumpPicker(tester, now: () => evening);
+      expect(lit(tester, day(friday)), isTrue);
+      expect(lit(tester, time(540)), isTrue);
+    });
+
+    testWidgets('a time that passes while the picker is open is not set', (
+      tester,
+    ) async {
+      var now = DateTime(2025, 11, 19, 8, 58);
+      final calls = await pumpPicker(tester, dated: false, now: () => now);
+      expect(find.text('Remind me today at 9:00'), findsOneWidget);
+      expect(lineText(tester), isNull);
+      now = DateTime(2025, 11, 19, 9, 1);
+      await tester.tap(find.byKey(setButton));
+      await tester.pump();
+      expect(calls.set, isEmpty);
+      expect(calls.asked, 0);
+      expect(lineText(tester), 'That time has passed.');
+      expect(enabled(tester, setButton), isFalse);
+    });
+
+    testWidgets('the wheel keeps a stored 9:07 until its minutes move', (
+      tester,
+    ) async {
+      final calls = await pumpPicker(
+        tester,
+        current: (day: friday, minute: 9 * 60 + 7),
+      );
+      expect(lit(tester, other), isTrue);
+      expect(find.text('9:07'), findsOneWidget);
+      await tester.tap(find.byKey(other));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('reminder-wheel')), findsOneWidget);
+      expect(find.text('9:07'), findsOneWidget);
+      await tester.timedDrag(
+        find.byKey(const ValueKey('reminder-wheel-hour')),
+        const Offset(0, -36),
+        const Duration(milliseconds: 800),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('10:07'), findsOneWidget);
+      await tester.tap(find.byKey(setButton));
+      await tester.pump();
+      expect(calls.set.last, (friday, 10 * 60 + 7));
+      await tester.timedDrag(
+        find.byKey(const ValueKey('reminder-wheel-minute')),
+        const Offset(0, -36),
+        const Duration(milliseconds: 800),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('10:10'), findsOneWidget);
+    });
+
+    testWidgets('the calendar chip draws the plain calendar', (tester) async {
+      await pumpPicker(tester);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('reminder-month')),
+          matching: findKapyIcon(ReminderIcons.calendar),
+        ),
+        findsOneWidget,
+      );
+      expect(findKapyIcon(KapyIcons.calendarOutlined), findsNothing);
     });
 
     testWidgets('Other… opens the wheel in place and the fifth chip holds '
@@ -354,12 +446,12 @@ void main() {
       expect(find.text('Time'), findsNWidgets(2));
       expect(find.text('Fri 21'), findsNothing);
       expect(lit(tester, day(today)), isTrue);
-      expect(lineText(tester), "You'll get a reminder at this time.");
+      expect(lineText(tester), 'You’ll get a reminder at this time.');
       await tester.tap(find.byKey(day(DateTime(2025, 11, 20))));
       await tester.pump();
       expect(
         lineText(tester),
-        "You'll get a reminder at this time. A later day keeps the task under "
+        'You’ll get a reminder at this time. A later day keeps the task under '
         'Later until then.',
       );
       await tester.tap(find.byKey(setButton));
@@ -431,7 +523,7 @@ void main() {
       final calls = await pumpPicker(
         tester,
         phone: false,
-        now: DateTime(2025, 11, 19, 16),
+        now: () => DateTime(2025, 11, 19, 16),
       );
       await tester.enterText(find.byType(TextField), 'soon');
       await tester.pump();
@@ -505,6 +597,30 @@ void main() {
       }, variant: desktop);
     }
 
+    for (final dark in [true, false]) {
+      testWidgets('the popover is the flat menu surface '
+          '(${dark ? 'dark' : 'light'})', (tester) async {
+        await pumpPicker(tester, phone: false, dark: dark);
+        final palette = paletteOf(tester);
+        final decoration =
+            tester
+                    .widget<Container>(
+                      find.byKey(const ValueKey('reminder-popover')),
+                    )
+                    .decoration!
+                as BoxDecoration;
+        final ring = (decoration.border! as Border).top;
+        expect(decoration.color, palette.cardBackground);
+        expect(decoration.boxShadow, isNull);
+        expect(ring.width, 1);
+        expect(ring.color, dark ? palette.pageBorder : palette.separator);
+        expect(
+          tester.getSize(find.byKey(const ValueKey('reminder-popover'))).width,
+          320,
+        );
+      }, variant: desktop);
+    }
+
     testWidgets('a task\'s popover is the narrower Time one', (tester) async {
       await pumpPicker(
         tester,
@@ -518,7 +634,7 @@ void main() {
         282,
       );
       expect(lit(tester, time(900)), isTrue);
-      expect(lineText(tester), "You'll get a reminder at this time.");
+      expect(lineText(tester), 'You’ll get a reminder at this time.');
     }, variant: desktop);
   });
 }
