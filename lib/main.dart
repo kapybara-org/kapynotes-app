@@ -183,6 +183,10 @@ Future<void> main([List<String> args = const []]) async {
     }
     await _configureWindow(prefs);
     desktopIntegration = DesktopIntegration(layoutPrefs: prefs);
+  } else {
+    // One channel call, so the first frame already writes times and weeks
+    // the way the phone is set.
+    await RegionTime.refresh();
   }
 
   runApp(

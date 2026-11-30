@@ -30,13 +30,20 @@ enum SystemRegion {
   private static func time() -> [String: Any] {
     // Apple counts Sunday as 1; Dart's DateTime.weekday counts Monday as 1.
     let apple = Calendar.current.firstWeekday
+    var answer: [String: Any] = ["firstWeekday": (apple + 5) % 7 + 1]
     // "j" is the locale's preferred hour, with the 24-hour override applied:
-    // "HH" or "H" on a 24-hour clock, "h a" and the like on a 12-hour one.
-    let hour = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current) ?? ""
-    return [
-      "firstWeekday": (apple + 5) % 7 + 1,
-      "use24Hour": !hour.contains("h") && !hour.contains("K"),
-    ]
+    // "HH" on a 24-hour clock, "h a" on a 12-hour one. Text in single quotes
+    // is literal and skipped, because CLDR puts an h in some 24-hour
+    // patterns: "HH 'Uhr'" in German, "HH 'h'" in French.
+    let pattern = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current) ?? ""
+    let letters = pattern.split(separator: "'", omittingEmptySubsequences: false)
+      .enumerated().filter { $0.offset.isMultiple(of: 2) }.map { $0.element }.joined()
+    if letters.contains(where: { "Hk".contains($0) }) {
+      answer["use24Hour"] = true
+    } else if letters.contains(where: { "hK".contains($0) }) {
+      answer["use24Hour"] = false
+    }
+    return answer
   }
 
   /// Nil rather than a guess where the system has no region to give. The Dart
