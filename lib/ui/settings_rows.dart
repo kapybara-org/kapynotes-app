@@ -806,16 +806,17 @@ class SettingsSegmented<T> extends StatelessWidget {
         labelFor(option),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: chosen && !pointer
-            ? ladder(
-                labelStyle(option),
-                AppWeight.medium,
-              )!.copyWith(color: palette.textPrimary)
-            : labelStyle(option).copyWith(
-                color: enabled
-                    ? palette.textDescription
-                    : palette.textTertiary.withValues(alpha: 0.6),
-              ),
+        style:
+            (chosen && !pointer
+                    ? ladder(labelStyle(option), AppWeight.medium)!
+                    : labelStyle(option))
+                .copyWith(
+                  color: chosen
+                      ? palette.textPrimary
+                      : enabled
+                      ? palette.textDescription
+                      : palette.textTertiary.withValues(alpha: 0.6),
+                ),
       );
       return Semantics(
         button: true,
