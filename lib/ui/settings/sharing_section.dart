@@ -1384,19 +1384,12 @@ class _SharePickerState extends State<SharePicker> {
                             ],
                           ),
                         ),
-                        SizedBox.square(
-                          dimension: 28,
-                          child: IconButton(
-                            key: const ValueKey('picker-close'),
-                            tooltip: 'Close',
-                            padding: EdgeInsets.zero,
-                            onPressed: () => Navigator.of(context).pop(),
-                            icon: KapyIcon(
-                              KapyIcons.closeRounded,
-                              size: 16,
-                              color: palette.textSecondary,
-                            ),
-                          ),
+                        _IconAction(
+                          key: const ValueKey('picker-close'),
+                          icon: KapyIcons.closeRounded,
+                          size: 16,
+                          tooltip: 'Close',
+                          onPressed: () => Navigator.of(context).pop(),
                         ),
                       ],
                     ),
@@ -1918,11 +1911,13 @@ class _IconAction extends StatelessWidget {
     required this.icon,
     required this.tooltip,
     required this.onPressed,
+    this.size,
   });
 
   final KapyIconData icon;
   final String tooltip;
   final VoidCallback? onPressed;
+  final double? size;
 
   @override
   Widget build(BuildContext context) => IconButton(
@@ -1935,7 +1930,7 @@ class _IconAction extends StatelessWidget {
     padding: EdgeInsets.zero,
     icon: KapyIcon(
       icon,
-      size: _Size.pointer ? 14 : 16,
+      size: size ?? (_Size.pointer ? 14 : 16),
       color: onPressed == null
           ? context.palette.textTertiary
           : context.palette.textSecondary,

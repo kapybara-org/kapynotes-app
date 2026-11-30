@@ -954,6 +954,13 @@ void main() {
           .borderSide;
       expect(border, BorderSide.none, reason: key);
     }
+    final glyph = tester.widget<KapyIcon>(
+      find.descendant(
+        of: find.byKey(const ValueKey('picker-close')),
+        matching: find.byType(KapyIcon),
+      ),
+    );
+    expect(glyph.size, 16);
     await tester.tap(find.byKey(const ValueKey('picker-close')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('share-picker')), findsNothing);
