@@ -227,8 +227,10 @@ void main() {
       expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
     });
 
-    testWidgets('the page lies on the canvas, not the pane, and its paper '
-        'is told so (N1, 2IW2-0 / 2J0E-0)', (tester) async {
+    testWidgets('the whole page lies on the canvas, not the pane, the header '
+        'with it, and its paper is told so (N1, 2IW2-0 / 2J0E-0)', (
+      tester,
+    ) async {
       seed();
       await pump(tester);
       final editor = find.byType(NoteEditor);
@@ -256,6 +258,30 @@ void main() {
         tester.widget<NotebookPaper>(find.byType(NotebookPaper)).canvas,
         isTrue,
       );
+
+      // The header, the week and the tasks line are on the same ground: the
+      // page's Scaffold, and nothing between it and the note in pane grey.
+      final scaffold = find.ancestor(
+        of: header,
+        matching: find.byType(Scaffold),
+      );
+      expect(
+        tester.widget<Scaffold>(scaffold.first).backgroundColor,
+        palette.sidebarColor,
+      );
+      for (final of in [header, editor]) {
+        expect(
+          find.ancestor(
+            of: of,
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  (w is ColoredBox && w.color == palette.paperColor) ||
+                  (w is Scaffold && w.backgroundColor == palette.paperColor),
+            ),
+          ),
+          findsNothing,
+        );
+      }
     });
 
     testWidgets('the day is a 30 chip on the control fill, its figure in '

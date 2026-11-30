@@ -8792,6 +8792,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                               null => null,
                             },
                             touch: !AppPlatform.hasPointer,
+                            ground: _ground(palette),
                             onInsert: _insertTableLine,
                             onMove: _moveTableLine,
                             onResize: _resizeTableColumn,

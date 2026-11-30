@@ -6578,7 +6578,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         DateTime(shown!.year, shown.month, shown.day + days);
     return Builder(
       builder: (outer) => Scaffold(
-        backgroundColor: context.palette.paperColor,
+        backgroundColor: context.palette.sidebarColor,
         body: ListenableBuilder(
           listenable: _toolbarSources,
           builder: (context, _) {
@@ -6718,7 +6718,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     bool ahead = false,
     Widget? end,
   }) => ColoredBox(
-    color: context.palette.paperColor,
+    color: context.palette.sidebarColor,
     child: SafeArea(
       top: false,
       // The footer insets its own controls past the home indicator, as the
