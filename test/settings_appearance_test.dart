@@ -360,6 +360,17 @@ void main() {
               ?.color;
       expect(fill(PaperStyle.plain), palette.segmentSelected);
       expect(fill(PaperStyle.notepad), isNull);
+      Color? ink(PaperStyle paper) => tester
+          .widget<Text>(
+            find.descendant(
+              of: find.byKey(ValueKey('segment-${paper.name}')),
+              matching: find.byType(Text),
+            ),
+          )
+          .style!
+          .color;
+      expect(ink(PaperStyle.plain), palette.textPrimary);
+      expect(ink(PaperStyle.notepad), palette.textDescription);
       expect(
         palette.segmentSelected,
         isNot(palette.wellBackground),
