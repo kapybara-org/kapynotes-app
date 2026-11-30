@@ -858,7 +858,9 @@ class _CommandList extends StatelessWidget {
               decoration: rows.isEmpty
                   ? null
                   : BoxDecoration(
-                      border: Border(top: BorderSide(color: palette.pageBorder, width: 0.5)),
+                      border: Border(
+                        top: BorderSide(color: palette.pageBorder, width: 0.5),
+                      ),
                     ),
               child: Row(
                 spacing: 4,
@@ -909,7 +911,9 @@ class _SearchField extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 2),
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: palette.pageBorder, width: 0.5)),
+        border: Border(
+          bottom: BorderSide(color: palette.pageBorder, width: 0.5),
+        ),
       ),
       child: Row(
         children: [
@@ -1197,7 +1201,9 @@ class _KeyHints extends StatelessWidget {
         height: 30,
         padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
-          border: Border(top: BorderSide(color: palette.pageBorder, width: 0.5)),
+          border: Border(
+            top: BorderSide(color: palette.pageBorder, width: 0.5),
+          ),
         ),
         child: Row(
           spacing: 6,

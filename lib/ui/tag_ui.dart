@@ -738,7 +738,8 @@ class _TagChipState extends State<_TagChip> {
     painter.dispose();
 
     Widget chip({bool remove = false}) => Container(
-      height: pointer ? 17.5 : 16,
+      height: pointer ? 17.5 : null,
+      constraints: pointer ? null : const BoxConstraints(minHeight: 16),
       padding: pointer
           ? const EdgeInsets.only(left: 6, right: 6.5)
           : EdgeInsets.zero,
