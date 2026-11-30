@@ -1375,13 +1375,12 @@ extension on Sidebar {
   bool get _pinnedRow =>
       !phone && cards && !drawings && onPinnedOnlyChanged != null;
 
-  /// How many pinned cards fit Home's row inside the list's margins. Past
-  /// the timeline's rail the row keeps that many, a little narrower, so its
-  /// cards stand as the days' cards under them do.
+  /// How many pinned cards fit Home's row inside the list's margins.
   int get _pinnedFit => DesktopPinnedRow.fit(width - 2 * 16, textScaler);
 
-  /// How far a desktop's pinned notes move in past the timeline's rail, so
-  /// they sit in the days' column under the word Pinned.
+  /// How far a desktop's pinned rows move in past the timeline's rail, so
+  /// they sit in the days' column under the word Pinned. The pinned cards
+  /// keep the list's edge, as Refine D v2 draws them.
   double get _pinnedLead =>
       _timeline == null ? 0 : AppTimeline.column(phone: false);
 
@@ -1947,10 +1946,7 @@ extension on Sidebar {
         if (_pinnedRow) {
           rows.add(
             (_) => Padding(
-              padding: EdgeInsets.only(
-                left: margin + _pinnedLead,
-                right: margin,
-              ),
+              padding: EdgeInsets.symmetric(horizontal: margin),
               child: DesktopPinnedRow(
                 key: const ValueKey('desktop-pinned-row'),
                 slots: _pinnedFit,

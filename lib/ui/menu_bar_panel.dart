@@ -1426,19 +1426,19 @@ class _TaskRow extends StatelessWidget {
         child: Opacity(
           opacity: editable ? 1 : 0.4,
           child: Container(
-            width: 16,
-            height: 16,
+            width: 15,
+            height: 15,
             decoration: BoxDecoration(
               color: done ? palette.accentFill : null,
-              borderRadius: BorderRadius.circular(4),
+              shape: BoxShape.circle,
               border: done
                   ? null
-                  : Border.all(color: palette.checkboxBorder, width: 1.25),
+                  : Border.all(color: palette.checkboxBorder, width: 1.5),
             ),
             child: done
                 ? const KapyIcon(
                     KapyIcons.checkRounded,
-                    size: 12,
+                    size: 11,
                     color: Colors.white,
                   )
                 : null,

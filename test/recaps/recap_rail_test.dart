@@ -142,21 +142,30 @@ void main() {
       );
 
       testWidgets(
-        "on a desktop the pinned notes' titles start under the word Pinned "
-        "(${rows ? 'rows' : 'cards'})",
+        rows
+            ? "on a desktop the pinned rows' titles start under the word Pinned"
+            : 'on a desktop the pinned cards keep the list edge the rail '
+                  'starts on',
         (tester) async {
           final app = TimelineApp()..sample();
           await app.pump(tester, phone: false, rows: rows);
           app.notes.pinAll(['arjun'], pinned: true);
           await tester.pumpAndSettle();
-          final pinned = find.descendant(
-            of: _key('sidebar-pinned-heading'),
-            matching: find.text('Pinned'),
-          );
-          expect(
-            tester.getTopLeft(find.text('Call with Arjun')).dx,
-            tester.getTopLeft(pinned).dx,
-          );
+          if (rows) {
+            final pinned = find.descendant(
+              of: _key('sidebar-pinned-heading'),
+              matching: find.text('Pinned'),
+            );
+            expect(
+              tester.getTopLeft(find.text('Call with Arjun')).dx,
+              tester.getTopLeft(pinned).dx,
+            );
+          } else {
+            expect(
+              tester.getTopLeft(_key('desktop-pinned-row')).dx,
+              tester.getTopLeft(find.byType(RecapRailRow).first).dx,
+            );
+          }
         },
       );
     }

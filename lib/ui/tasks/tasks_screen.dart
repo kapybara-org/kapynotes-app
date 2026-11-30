@@ -1119,7 +1119,6 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                   ? () => unawaited(_tasks.setDone(item, done: false))
                   : null,
               onOpenNote: () => widget.onOpenNote(item.note.id),
-              phone: widget.phone,
             ),
         ],
       ],
@@ -1958,14 +1957,12 @@ class _DoneRow extends StatelessWidget {
     required this.label,
     required this.onUntick,
     required this.onOpenNote,
-    required this.phone,
   });
 
   final TaskItem item;
   final String? label;
   final VoidCallback? onUntick;
   final VoidCallback onOpenNote;
-  final bool phone;
 
   @override
   Widget build(BuildContext context) {
@@ -1977,13 +1974,8 @@ class _DoneRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 10),
         child: Row(
           children: [
-            _RowBox(
-              checked: true,
-              onPressed: onUntick,
-              label: item.words,
-              phone: phone,
-            ),
-            SizedBox(width: phone ? 0 : 12),
+            _Box(done: true, onPressed: onUntick, label: item.words),
+            const SizedBox(width: 12),
             Expanded(
               child: LayoutBuilder(
                 builder: (context, constraints) {
@@ -2043,6 +2035,57 @@ class _DoneRow extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Box extends StatelessWidget {
+  const _Box({
+    required this.done,
+    required this.onPressed,
+    required this.label,
+  });
+
+  final bool done;
+
+  /// Null on a note shared to view only: the box is drawn faint and takes no
+  /// tap.
+  final VoidCallback? onPressed;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Semantics(
+      checked: done,
+      label: label,
+      button: true,
+      enabled: onPressed != null,
+      child: InkResponse(
+        onTap: onPressed,
+        radius: 16,
+        child: Opacity(
+          opacity: onPressed == null ? lockedBoxOpacity : 1,
+          child: Container(
+            width: 20,
+            height: 20,
+            decoration: BoxDecoration(
+              color: done ? palette.accentFill : palette.editorBackground,
+              border: done
+                  ? null
+                  : Border.all(color: palette.checkboxBorder, width: 1.5),
+              shape: BoxShape.circle,
+            ),
+            child: done
+                ? KapyIcon(
+                    KapyIcons.checkRounded,
+                    size: 14,
+                    color: palette.onAccent,
+                  )
+                : null,
+          ),
         ),
       ),
     );

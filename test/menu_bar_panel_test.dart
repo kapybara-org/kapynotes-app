@@ -622,27 +622,6 @@ void main() {
       expect(find.text('Pay the electricity bill'), findsNothing);
     });
 
-    testWidgets("a task's check is a rounded square, ticked or not", (
-      tester,
-    ) async {
-      await withTasks('Home budget', ['Pay the electricity bill']);
-      await pumpPanel(tester);
-      final item = tasks.read().open.first;
-      final check = find.descendant(
-        of: find.byKey(ValueKey('menu-bar-check-${item.id}')),
-        matching: find.byType(Container),
-      );
-      BoxDecoration box() =>
-          tester.widget<Container>(check.first).decoration! as BoxDecoration;
-
-      expect(box().shape, BoxShape.rectangle);
-      expect(box().borderRadius, BorderRadius.circular(4));
-      await tester.tap(find.byKey(ValueKey('menu-bar-check-${item.id}')));
-      await settle(tester);
-      expect(box().shape, BoxShape.rectangle);
-      expect(box().borderRadius, BorderRadius.circular(4));
-    });
-
     testWidgets('Space checks the row the arrow keys are on', (tester) async {
       await withTasks('Home budget', ['Pay the electricity bill']);
       await pumpPanel(tester);
