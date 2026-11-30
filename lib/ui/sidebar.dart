@@ -1582,7 +1582,8 @@ extension on Sidebar {
       Color hairline(BuildContext context, int index) =>
           list[index - 1].id == selectedId || list[index].id == selectedId
           ? Colors.transparent
-          : pinnedOnly && !phone
+          : pinnedOnly && !phone ||
+                bare && context.palette.brightness == Brightness.light
           ? context.palette.controlBorder
           : context.palette.pageBorder;
       final radius = phone ? AppRadii.phoneList : AppRadii.card;

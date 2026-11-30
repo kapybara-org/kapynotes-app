@@ -274,8 +274,10 @@ void main() {
     expect(
       tester.getRect(find.text('Call with Arjun')).top -
           tester.getRect(first).top,
-      16,
-      reason: "a phone row's own 16 over its title, as 2MF7-0 draws them",
+      12,
+      reason:
+          "a Shared row on the page has 12 over its title, as 21JR-0 "
+          'draws it',
     );
     final face = find
         .descendant(

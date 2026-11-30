@@ -11025,10 +11025,13 @@ void main() {
         );
         expect(divider.indent, NoteListRowFace.textStart);
         expect(divider.endIndent, NoteListRowFace.textStart);
+        final palette = tester.element(find.byType(Sidebar)).palette;
         expect(
           divider.color,
-          tester.element(find.byType(Sidebar)).palette.pageBorder,
-          reason: "the day list's hairline, as 20DM-0 draws it",
+          palette.brightness == Brightness.light
+              ? palette.controlBorder
+              : palette.pageBorder,
+          reason: 'on the page, a line a step darker in light (KAPY-35)',
         );
         final title = tester
             .widget<Text>(find.byKey(const ValueKey('phone-list-title')))

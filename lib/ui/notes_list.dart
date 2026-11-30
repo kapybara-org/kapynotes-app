@@ -140,9 +140,12 @@ class NoteGlance {
 
   /// What a list shows of the note: its first line as written when that is
   /// an amount, "412.00 EUR", and otherwise [preview].
-  String? get listed {
+  String? get listed => figure ? line : preview;
+
+  /// Whether [line] is a figure as written, such as "412.00 EUR".
+  bool get figure {
     final line = this.line;
-    return line != null && _written.hasMatch(line) ? line : preview;
+    return line != null && _written.hasMatch(line);
   }
 
   static final _written = RegExp(
@@ -760,8 +763,10 @@ class NoteListRowFace extends StatelessWidget {
   final bool touch;
 
   /// A phone's row straight on the page rather than in a card, as 20DM-0
-  /// and 21JR-0 draw Pinned and Shared: 12 above and below, a 17 / 22 regular title and
-  /// 4 between it and the line under it.
+  /// and 21JR-0 draw Pinned and Shared: 12 above and below, a 17 / 22
+  /// regular title and 4 between it and the line under it, the tags' dots
+  /// in a 20 wide slot after the date on every row, and a figure's preview
+  /// in the title's ink.
   final bool onPage;
 
   /// Where the row's title starts from the card's edge, which is where the
@@ -968,11 +973,25 @@ class NoteListRowFace extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (tagMarks.isNotEmpty) ...[
+                    if (onPage) ...[
+                      if (!timeBelow) ...[const SizedBox(width: 8), timeText],
                       const SizedBox(width: 8),
-                      TagDots(tags: tagMarks, spacing: 5),
+                      SizedBox(
+                        key: const ValueKey('note-row-dots'),
+                        width: 20,
+                        height: TagDots.size,
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: TagDots(tags: tagMarks),
+                        ),
+                      ),
+                    ] else ...[
+                      if (tagMarks.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        TagDots(tags: tagMarks, spacing: 5),
+                      ],
+                      if (!timeBelow) ...[const SizedBox(width: 8), timeText],
                     ],
-                    if (!timeBelow) ...[const SizedBox(width: 8), timeText],
                   ],
                 ),
                 if (timeBelow) ...[const SizedBox(height: 2), timeText],
@@ -999,6 +1018,8 @@ class NoteListRowFace extends StatelessWidget {
                             20,
                             note.isEmpty
                                 ? palette.textTertiary
+                                : onPage && snippet == null && glance.figure
+                                ? palette.textPrimary
                                 : palette.textSecondary,
                             tabular: true,
                           ),
