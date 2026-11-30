@@ -509,6 +509,7 @@ class _RecapDrawerState extends State<RecapDrawer> {
           ? 'Ask Kapy AI'
           : 'Ask Kapy AI about $about',
       key: const ValueKey('recap-ask'),
+      height: 50,
       icon: KapyIcons.sparklesOutlined,
       filled: step == RecapDrawerStep.tooLittle,
       t: t,
@@ -600,6 +601,7 @@ class _RecapDrawerState extends State<RecapDrawer> {
             _Button(
               'Create recap',
               key: const ValueKey('recap-create'),
+              height: 52,
               filled: true,
               t: t,
               s: s,
@@ -1084,6 +1086,7 @@ class _Button extends StatelessWidget {
     this.icon,
     this.filled = false,
     this.plain = false,
+    this.height = 48,
   });
 
   final String label;
@@ -1093,6 +1096,7 @@ class _Button extends StatelessWidget {
   final KapyIconData? icon;
   final bool filled;
   final bool plain;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
@@ -1108,7 +1112,7 @@ class _Button extends StatelessWidget {
         ? t.onStrongButton
         : t.text;
     return SizedBox(
-      height: 48,
+      height: height,
       child: TextButton(
         onPressed: onPressed,
         style:
