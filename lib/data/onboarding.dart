@@ -15,7 +15,7 @@ import 'notes_store.dart';
 /// all three:
 ///
 ///  * **No currency.** A new install has no exchange rates until the first
-///    refresh lands, and until then `12.40 eur` evaluates to a bare `12.4`
+///    refresh lands, and until then `12.40 eur` evaluates to a bare `12.40`
 ///    with the currency quietly dropped. A first impression cannot afford a
 ///    line that is wrong until the network turns up.
 ///  * **One dimension throughout.** Every result folds into the running sum,
