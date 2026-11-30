@@ -1841,6 +1841,7 @@ class _Face extends StatelessWidget {
       name: person?.name ?? name ?? email!,
       image: person?.image,
       extent: extent,
+      letterSize: extent == 44 ? 16 : null,
     );
     if (!here) return face;
     return SizedBox.square(

@@ -15,6 +15,7 @@ class ProfileAvatar extends StatelessWidget {
     this.image,
     this.ring,
     this.ringWidth = 1.5,
+    this.letterSize,
   });
 
   final String name;
@@ -22,6 +23,10 @@ class ProfileAvatar extends StatelessWidget {
   final String? image;
   final Color? ring;
   final double ringWidth;
+
+  /// The letter's size when it is not the avatar's own third: the person
+  /// page's 44 draws a 16.
+  final double? letterSize;
 
   @override
   Widget build(BuildContext context) {
@@ -65,13 +70,13 @@ class ProfileAvatar extends StatelessWidget {
       child: Center(
         child: Text(
           avatarInitial(name),
-          style: TextStyle(
-            fontSize: extent * 0.42,
-            fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+          style: chromeStyle(
+            size: letterSize ?? (extent * 0.43).roundToDouble(),
+            line: null,
+            weight: AppWeight.regular,
             color: palette.textPrimary,
-            height: 1,
-          ),
+            letterSpacing: 0,
+          ).copyWith(height: 1),
           textScaler: TextScaler.noScaling,
         ),
       ),
