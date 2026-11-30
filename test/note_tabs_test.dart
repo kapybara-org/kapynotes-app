@@ -1,4 +1,7 @@
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/semantics.dart'
+    show CustomSemanticsAction, SemanticsAction;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -23,6 +26,7 @@ void main() {
     double width = 1000,
     String? activeId = 't0',
     VoidCallback? onNew,
+    void Function(String id, int to)? onMove,
     Brightness brightness = Brightness.dark,
   }) async {
     tester.view.physicalSize = Size(width, 200);
@@ -30,6 +34,7 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MaterialApp(
+        debugShowCheckedModeBanner: false,
         theme: brightness == Brightness.dark
             ? KapyTheme.dark()
             : KapyTheme.light(),
@@ -46,6 +51,7 @@ void main() {
                 onClose: (_) {},
                 onCloseOthers: (_) {},
                 onNew: onNew ?? () {},
+                onMove: onMove,
               ),
             ),
           ),
@@ -310,4 +316,333 @@ void main() {
       TargetPlatform.android,
     }),
   );
+
+  group('moving a tab', () {
+    final mark = find.byKey(const ValueKey('tab-drop-mark'));
+    Finder titleOf(String id) =>
+        find.descendant(of: tab(id), matching: find.byType(Text)).first;
+    final more = find.byKey(const ValueKey('note-tabs-more'));
+
+    Future<TestGesture> grab(WidgetTester tester, String id) async {
+      final gesture = await tester.startGesture(
+        tester.getCenter(tab(id)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await gesture.moveBy(const Offset(4, 0));
+      await tester.pump();
+      return gesture;
+    }
+
+    Future<void> dragTo(
+      WidgetTester tester,
+      TestGesture gesture,
+      double x,
+    ) async {
+      await gesture.moveTo(Offset(x, tester.getCenter(tab('t0')).dy));
+      await tester.pump();
+    }
+
+    const dayTabs = [
+      NoteTab(
+        id: 'p1',
+        title: 'Pinned one',
+        icon: KapyIcons.noteOutlined,
+        pinned: true,
+      ),
+      NoteTab(
+        id: 'p2',
+        title: 'Pinned two',
+        icon: KapyIcons.noteOutlined,
+        pinned: true,
+      ),
+      NoteTab(
+        id: 'a',
+        title: 'Alpha',
+        icon: KapyIcons.noteOutlined,
+        pinned: false,
+      ),
+      NoteTab(
+        id: 'b',
+        title: 'Bravo',
+        icon: KapyIcons.noteOutlined,
+        pinned: false,
+      ),
+      NoteTab(
+        id: 'c',
+        title: 'Charlie',
+        icon: KapyIcons.noteOutlined,
+        pinned: false,
+      ),
+      NoteTab(id: 'o1', title: 'Other one', icon: KapyIcons.noteOutlined),
+      NoteTab(id: 'o2', title: 'Other two', icon: KapyIcons.noteOutlined),
+    ];
+
+    testWidgets('a tab dragged along the row shows a mark between the tabs it '
+        'would land, and lands there when let go', (tester) async {
+      final moves = <(String, int)>[];
+      await pumpRow(
+        tester,
+        tabsOf(['One', 'Two', 'Three', 'Four']),
+        onMove: (id, to) => moves.add((id, to)),
+      );
+      expect(mark, findsNothing);
+
+      final gesture = await grab(tester, 't0');
+      expect(mark, findsNothing, reason: 'still in its own place');
+      await dragTo(tester, gesture, tester.getCenter(tab('t1')).dx - 6);
+      expect(mark, findsNothing, reason: 'short of its neighbour');
+      await dragTo(tester, gesture, tester.getCenter(tab('t2')).dx + 6);
+      expect(mark, findsOneWidget);
+      final gap =
+          (tester.getTopRight(tab('t2')).dx + tester.getTopLeft(tab('t3')).dx) /
+          2;
+      expect(tester.getCenter(mark).dx, closeTo(gap, 0.01));
+      expect(tester.getSize(mark).width, 2);
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(mark, findsNothing);
+      expect(moves, [('t0', 2)]);
+    });
+
+    testWidgets('dragged past either end it lands first or last, and let go '
+        'where it was it moves nothing', (tester) async {
+      final moves = <(String, int)>[];
+      await pumpRow(
+        tester,
+        tabsOf(['One', 'Two', 'Three']),
+        onMove: (id, to) => moves.add((id, to)),
+      );
+
+      var gesture = await grab(tester, 't1');
+      await dragTo(tester, gesture, 0);
+      expect(
+        tester.getCenter(mark).dx,
+        closeTo(tester.getTopLeft(tab('t0')).dx - 8, 0.01),
+      );
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      gesture = await grab(tester, 't1');
+      await dragTo(tester, gesture, 990);
+      expect(
+        tester.getCenter(mark).dx,
+        closeTo(tester.getTopRight(tab('t2')).dx + 8, 0.01),
+      );
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      gesture = await grab(tester, 't1');
+      await dragTo(tester, gesture, tester.getCenter(tab('t1')).dx + 3);
+      expect(mark, findsNothing);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(moves, [('t1', 0), ('t1', 2)]);
+    });
+
+    // A tab lifted from the row and held between two others: the one left
+    // faint where it was, a copy under the pointer, and the mark in the gap.
+    for (final brightness in [Brightness.dark, Brightness.light]) {
+      testWidgets('tab row, ${brightness.name}, a tab being dragged', (
+        tester,
+      ) async {
+        await pumpRow(
+          tester,
+          [
+            ...tabsOf(['SnowAnalytics', 'Launch checklist', 'Q4']),
+            const NoteTab(
+              id: 'pinned',
+              title: 'Groceries',
+              icon: KapyIcons.noteOutlined,
+              pinned: true,
+            ),
+          ],
+          width: 700,
+          brightness: brightness,
+          onMove: (_, _) {},
+        );
+        final gesture = await grab(tester, 't0');
+        await dragTo(tester, gesture, tester.getCenter(tab('t2')).dx + 6);
+        expect(mark, findsOneWidget);
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile(
+            'goldens/note_tab_row_dragging_${brightness.name}.png',
+          ),
+        );
+        await gesture.up();
+        await tester.pumpAndSettle();
+      });
+    }
+
+    testWidgets('without onMove a tab has nothing to drag', (tester) async {
+      await pumpRow(tester, tabsOf(['One', 'Two']));
+      expect(
+        find.byWidgetPredicate((widget) => widget is Draggable),
+        findsNothing,
+      );
+      await pumpRow(tester, tabsOf(['One', 'Two']), onMove: (_, _) {});
+      expect(
+        find.byWidgetPredicate((widget) => widget is Draggable),
+        findsNWidgets(2),
+      );
+    });
+
+    testWidgets("a day's pinned tab stays among the pinned, an unpinned one "
+        'among the rest of the day, and a tab outside the day after them', (
+      tester,
+    ) async {
+      final moves = <(String, int)>[];
+      tester.view.physicalSize = const Size(1000, 200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: NoteTabRow(
+                tabs: dayTabs,
+                activeId: 'p1',
+                recentIds: [for (final tab in dayTabs) tab.id],
+                onSelect: (_) {},
+                onClose: (_) {},
+                onCloseOthers: (_) {},
+                onMove: (id, to) => moves.add((id, to)),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      Future<void> drag(String id, double x) async {
+        final gesture = await tester.startGesture(
+          tester.getCenter(tab(id)),
+          kind: PointerDeviceKind.mouse,
+        );
+        await gesture.moveBy(const Offset(4, 0));
+        await gesture.moveTo(Offset(x, tester.getCenter(tab(id)).dy));
+        await tester.pump();
+        await gesture.up();
+        await tester.pumpAndSettle();
+      }
+
+      await drag('p1', 990);
+      await drag('c', 0);
+      await drag('o2', 0);
+      await drag('a', 990);
+      await drag('b', 990);
+      expect(moves, [('p1', 1), ('c', 2), ('o2', 5), ('a', 4), ('b', 4)]);
+    });
+
+    testWidgets('with tabs folded into "N more", the shown ones move and the '
+        'place counts the whole row', (tester) async {
+      final moves = <(String, int)>[];
+      await pumpRow(
+        tester,
+        tabsOf([for (var i = 0; i < 14; i++) 'Note number $i']),
+        width: 720,
+        onMove: (id, to) => moves.add((id, to)),
+      );
+      expect(more, findsOneWidget);
+      final shown = [
+        for (var i = 0; i < 14; i++)
+          if (tab('t$i').evaluate().isNotEmpty) 't$i',
+      ];
+      expect(shown.length, lessThan(14));
+
+      final gesture = await grab(tester, shown.first);
+      await dragTo(tester, gesture, tester.getTopLeft(more).dx);
+      expect(
+        tester.getCenter(mark).dx,
+        closeTo(tester.getTopRight(tab(shown.last)).dx + 8, 0.01),
+        reason: 'the mark stays among the tabs shown',
+      );
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(moves, [(shown.first, shown.length - 1)]);
+      expect(more, findsOneWidget);
+    });
+
+    testWidgets(
+      'a tab with the keyboard moves a place with Shift and ⌘ on a Mac or Ctrl '
+      'elsewhere and an arrow, and no further than its group',
+      (tester) async {
+        final platform = defaultTargetPlatform;
+        AppPlatform.debugTargetPlatformOverride = platform;
+        final moves = <(String, int)>[];
+        await pumpRow(
+          tester,
+          tabsOf(['One', 'Two', 'Three']),
+          onMove: (id, to) => moves.add((id, to)),
+        );
+        final modifier = platform == TargetPlatform.macOS
+            ? LogicalKeyboardKey.metaLeft
+            : LogicalKeyboardKey.controlLeft;
+        Future<void> press(LogicalKeyboardKey arrow) async {
+          await tester.sendKeyDownEvent(modifier);
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+          await tester.sendKeyEvent(arrow);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+          await tester.sendKeyUpEvent(modifier);
+          await tester.pump();
+        }
+
+        Focus.of(tester.element(titleOf('t1'))).requestFocus();
+        await tester.pump();
+        await press(LogicalKeyboardKey.arrowRight);
+        await press(LogicalKeyboardKey.arrowLeft);
+        expect(moves, [('t1', 2), ('t1', 0)]);
+
+        Focus.of(tester.element(titleOf('t0'))).requestFocus();
+        await tester.pump();
+        await press(LogicalKeyboardKey.arrowLeft);
+        expect(moves, hasLength(2), reason: 'the first has nowhere left');
+      },
+      variant: TargetPlatformVariant(const {
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+        TargetPlatform.linux,
+      }),
+    );
+
+    testWidgets('a screen reader moves a tab with Move tab left and Move tab '
+        'right, offered only where the tab can go that way', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final moves = <(String, int)>[];
+      await pumpRow(
+        tester,
+        tabsOf(['One', 'Two', 'Three']),
+        onMove: (id, to) => moves.add((id, to)),
+      );
+      Map<String, int> actions(String id) => {
+        for (final action
+            in tester
+                    .getSemantics(tab(id))
+                    .getSemanticsData()
+                    .customSemanticsActionIds ??
+                const <int>[])
+          CustomSemanticsAction.getAction(action)!.label!: action,
+      };
+      expect(actions('t0').keys, containsAll(['Move tab right']));
+      expect(actions('t0').keys, isNot(contains('Move tab left')));
+      expect(
+        actions('t1').keys,
+        containsAll(['Move tab left', 'Move tab right']),
+      );
+      expect(actions('t2').keys, containsAll(['Move tab left']));
+      expect(actions('t2').keys, isNot(contains('Move tab right')));
+
+      final node = tester.getSemantics(tab('t1'));
+      node.owner!.performAction(
+        node.id,
+        SemanticsAction.customAction,
+        actions('t1')['Move tab left'],
+      );
+      await tester.pump();
+      expect(moves, [('t1', 0)]);
+      semantics.dispose();
+    });
+  });
 }

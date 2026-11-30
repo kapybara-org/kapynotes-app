@@ -5691,6 +5691,218 @@ void main() {
       },
     );
 
+    /// Drags the tab titled [title] by its middle until its middle is over
+    /// [x], and lets go.
+    Future<void> dragTab(WidgetTester tester, String title, double x) async {
+      final from = tester.getCenter(tabOf(title));
+      final gesture = await tester.startGesture(
+        from,
+        kind: PointerDeviceKind.mouse,
+      );
+      await gesture.moveBy(const Offset(4, 0));
+      await gesture.moveTo(Offset(x, from.dy));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    double rowLeft(WidgetTester tester) =>
+        tester.getTopLeft(find.byType(NoteTabRow)).dx + 12;
+    double rowRight(WidgetTester tester) =>
+        tester.getTopRight(find.byType(NoteTabRow)).dx - 12;
+
+    testWidgets("a day's tab dragged along the row writes the day's order, "
+        'and the order stays where a pin and a tab opened over the day set '
+        'it', (tester) async {
+      final days = NoteDayStore(store);
+      await days.load();
+      final dayTabs = DayTabsStore(store);
+      await dayTabs.load();
+      await library(tester, days: days, dayTabs: dayTabs);
+      days.setDay('October plan', wednesday);
+      days.setDay('Pricing ideas', wednesday);
+      await tester.pumpAndSettle();
+      await tap(tester, day(18));
+      const notes = ['October plan', 'Pricing ideas', 'Standup notes'];
+      expect(tabTitles(tester), notes);
+      expect(dayTabs.owes, isFalse);
+
+      await dragTab(
+        tester,
+        'Standup notes',
+        tester.getTopLeft(tabOf('October plan')).dx + 2,
+      );
+      expect(tabTitles(tester), [
+        'Standup notes',
+        'October plan',
+        'Pricing ideas',
+      ]);
+      expect(dayTabs.arrange(wednesday, notes).order, tabTitles(tester));
+      expect(dayTabs.arrange(wednesday, notes).pinned, 0);
+      expect(dayTabs.owed.single.key, '2026-11-18');
+      expect(openNoteBody(tester), 'October plan');
+
+      await tabMenu(tester, 'Pricing ideas');
+      await tap(tester, find.text('Pin tab'));
+      expect(tabTitles(tester), [
+        'Pricing ideas',
+        'Standup notes',
+        'October plan',
+      ]);
+
+      // Dragged left of the pinned tab, an unpinned one stays after it.
+      await dragTab(tester, 'October plan', rowLeft(tester));
+      expect(tabTitles(tester), [
+        'Pricing ideas',
+        'October plan',
+        'Standup notes',
+      ]);
+      expect(dayTabs.arrange(wednesday, notes).pinned, 1);
+      expect(pinOn('Pricing ideas'), findsOneWidget);
+
+      // And the pinned one, dragged right, stays first.
+      await dragTab(tester, 'Pricing ideas', rowRight(tester));
+      expect(tabTitles(tester), [
+        'Pricing ideas',
+        'October plan',
+        'Standup notes',
+      ]);
+
+      // A tab opened over the day's stays after them, wherever it is dragged,
+      // and the day's order is not written for it.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.tap(find.widgetWithText(NoteRow, 'Call with Arjun'));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      final written = dayTabs.owed.single.updatedAt;
+      await dragTab(tester, 'Call with Arjun', rowLeft(tester));
+      expect(tabTitles(tester), [
+        'Pricing ideas',
+        'October plan',
+        'Standup notes',
+        'Call with Arjun',
+      ]);
+      expect(dayTabs.owed.single.updatedAt, written);
+    });
+
+    testWidgets("a day's tab moved with the keyboard writes the day's order, "
+        'and its other tabs move along the row on their own', (tester) async {
+      final days = NoteDayStore(store);
+      await days.load();
+      final dayTabs = DayTabsStore(store);
+      await dayTabs.load();
+      await library(tester, days: days, dayTabs: dayTabs);
+      days.setDay('October plan', wednesday);
+      await tester.pumpAndSettle();
+      await tap(tester, day(18));
+      expect(tabTitles(tester), wednesdayNotes);
+
+      Future<void> move(String title, LogicalKeyboardKey arrow) async {
+        Focus.of(
+          tester.element(
+            find.descendant(of: tabOf(title), matching: find.text(title)),
+          ),
+        ).requestFocus();
+        await tester.pump();
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(arrow);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+        await tester.pumpAndSettle();
+      }
+
+      await move('Standup notes', LogicalKeyboardKey.arrowLeft);
+      expect(tabTitles(tester), ['Standup notes', 'October plan']);
+      expect(
+        dayTabs.arrange(wednesday, wednesdayNotes).order,
+        tabTitles(tester),
+      );
+      await move('Standup notes', LogicalKeyboardKey.arrowLeft);
+      expect(tabTitles(tester), ['Standup notes', 'October plan']);
+      await move('Standup notes', LogicalKeyboardKey.arrowRight);
+      expect(tabTitles(tester), wednesdayNotes);
+      expect(dayTabs.arrange(wednesday, wednesdayNotes).order, wednesdayNotes);
+    });
+
+    testWidgets("a screen reader moves a day's tab with the tab's own action, "
+        'and a tab outside a day moves in the workspace alone', (tester) async {
+      final handle = tester.ensureSemantics();
+      final days = NoteDayStore(store);
+      await days.load();
+      final dayTabs = DayTabsStore(store);
+      await dayTabs.load();
+      await library(tester, days: days, dayTabs: dayTabs);
+      days.setDay('October plan', wednesday);
+      await tester.pumpAndSettle();
+      await tap(tester, day(18));
+      Future<void> act(String title, String label) async {
+        final tab = tester.semantics.find(
+          find.descendant(of: tabOf(title), matching: find.text(title)).first,
+        );
+        final id = [
+          for (final id
+              in tab.getSemanticsData().customSemanticsActionIds ??
+                  const <int>[])
+            if (CustomSemanticsAction.getAction(id)!.label == label) id,
+        ];
+        expect(id, hasLength(1), reason: '$title offers $label');
+        tab.owner!.performAction(
+          tab.id,
+          SemanticsAction.customAction,
+          id.single,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await act('Standup notes', 'Move tab left');
+      expect(tabTitles(tester), ['Standup notes', 'October plan']);
+      expect(dayTabs.owed, hasLength(1));
+
+      for (final title in ['Call with Arjun', 'Pricing ideas']) {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+        await tester.tap(find.widgetWithText(NoteRow, title));
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+        await tester.pumpAndSettle();
+      }
+      final before = tabTitles(tester);
+      expect(before, [
+        'Standup notes',
+        'October plan',
+        'Call with Arjun',
+        'Pricing ideas',
+      ]);
+      await act('Pricing ideas', 'Move tab left');
+      expect(tabTitles(tester), [
+        'Standup notes',
+        'October plan',
+        'Pricing ideas',
+        'Call with Arjun',
+      ]);
+      final stuck = tester.semantics
+          .find(
+            find
+                .descendant(
+                  of: tabOf('Pricing ideas'),
+                  matching: find.text('Pricing ideas'),
+                )
+                .first,
+          )
+          .getSemanticsData()
+          .customSemanticsActionIds;
+      expect(stuck, isNot(contains(isNull)));
+      expect(
+        [
+          for (final id in stuck ?? const <int>[])
+            CustomSemanticsAction.getAction(id)!.label,
+        ],
+        isNot(contains('Move tab left')),
+        reason: "it can't pass the day's tabs",
+      );
+      expect(dayTabs.owed, hasLength(1), reason: 'no day order for these');
+      handle.dispose();
+    });
+
     testWidgets("a day's tab split with another note beside it has no pin to "
         'give', (tester) async {
       final days = NoteDayStore(store);

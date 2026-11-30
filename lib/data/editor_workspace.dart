@@ -712,6 +712,20 @@ class EditorWorkspace {
     return true;
   }
 
+  /// Moves the tab at [from] to place [to] on the row, counted once it has
+  /// left its own place. The tab in front stays in front, and which tabs were
+  /// used last doesn't change. Returns whether a tab moved.
+  bool moveTab(int from, int to) {
+    if (from < 0 || from >= _tabs.length) return false;
+    final place = to.clamp(0, _tabs.length - 1);
+    if (place == from) return false;
+    final front = frontTab;
+    _tabs.insert(place, _tabs.removeAt(from));
+    if (front != null) _front = _tabs.indexOf(front);
+    _persist();
+    return true;
+  }
+
   /// Opens an empty pane to the right of the focused one, and focuses it.
   bool split() {
     if (!canSplit) return false;

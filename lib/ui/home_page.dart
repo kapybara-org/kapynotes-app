@@ -2085,6 +2085,39 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  /// Moves a tab along the row to place [to], counted once it has left its
+  /// own. One of the day's tabs moves in the day's order instead, which the
+  /// phone follows, and the row takes it from there (see [_onDayTabsChanged]).
+  void _moveTab(String tabId, int to) {
+    final from = _tabIndex(tabId);
+    if (from < 0) return;
+    final day = _workspace.dayInTabs;
+    final tabs = widget.dayTabs;
+    final kept = _workspace.dayNoteIds.toSet();
+    String? dayNote(EditorTab tab) => switch (tab.noteIds) {
+      [final id] when tab.folderId == null && kept.contains(id) => id,
+      _ => null,
+    };
+    final row = [..._workspace.tabs];
+    final tab = row.removeAt(from);
+    row.insert(to.clamp(0, row.length), tab);
+    final id = dayNote(tab);
+    if (day == null || tabs == null || id == null) {
+      setState(() => _workspace.moveTab(from, to));
+      return;
+    }
+    final ofDay = [for (final other in row) ?dayNote(other)];
+    final at = ofDay.indexOf(id);
+    if (ofDay.length < 2) return;
+    final ids = _phoneDayIds(day, kept: kept);
+    final order = [...tabs.arrange(day, ids).order]..remove(id);
+    final neighbour = order.indexOf(ofDay[at == 0 ? 1 : at - 1]);
+    if (neighbour < 0) return;
+    if (!tabs.move(day, ids, id, at == 0 ? neighbour : neighbour + 1)) {
+      Toast.show(context, "Couldn't move this tab. $_tabsCap", isError: true);
+    }
+  }
+
   /// Opens the tab closed last again, in front and in its place on the row,
   /// and takes down the toast that offered it back.
   void _reopenTab() {
@@ -3896,8 +3929,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // The drawer has closed itself by now, so the chat opens over Home.
     onAsk: _askAbout,
     openNote: _openTaskNote,
-    play: (quote) =>
-        unawaited(widget.player?.play(quote.hash, from: quote.at)),
+    play: (quote) => unawaited(widget.player?.play(quote.hash, from: quote.at)),
     saveAsNote: (note) => _createNote(body: note.body),
     shareImage: (png, name) async {
       final outcome = await TextFileExport.savePng(
@@ -5597,6 +5629,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onSelect: _activateTab,
       onClose: _closeTab,
       onCloseOthers: _closeOtherTabs,
+      onMove: _moveTab,
       onNew: _newNoteInNewTab,
       newShortcut: widget.shortcuts
           .hintFor(ShortcutAction.newNoteInNewTab)

@@ -670,6 +670,43 @@ void main() {
       expect(restored.rollOver(_today + 1), isNull);
     });
 
+    test('a tab moved along the row keeps its place for good, the tab in '
+        'front staying in front', () {
+      final store = _MemoryStore();
+      final workspace = _opened('alpha', store: store)
+        ..openInNewTab('bravo')
+        ..openInNewTab('charlie')
+        ..openInNewTab('delta')
+        ..activateTab(1);
+      final used = _recent(workspace);
+
+      expect(workspace.moveTab(0, 2), isTrue);
+      expect(_tabsOf(workspace), [
+        ['bravo'],
+        ['charlie'],
+        ['alpha'],
+        ['delta'],
+      ]);
+      expect(workspace.selectedNoteId, 'bravo');
+      expect(workspace.frontTabIndex, 0);
+      expect(_recent(workspace), used);
+
+      expect(workspace.moveTab(3, 0), isTrue);
+      expect(_tabsOf(workspace).first, ['delta']);
+      expect(workspace.frontTabIndex, 1);
+      expect(workspace.selectedNoteId, 'bravo');
+
+      expect(workspace.moveTab(1, 1), isFalse);
+      expect(workspace.moveTab(1, 9), isTrue, reason: 'past the end is last');
+      expect(_tabsOf(workspace).last, ['bravo']);
+      expect(workspace.moveTab(-1, 0), isFalse);
+      expect(workspace.moveTab(4, 0), isFalse);
+
+      final restored = _restored(store);
+      expect(_tabsOf(restored), _tabsOf(workspace));
+      expect(restored.selectedNoteId, 'bravo');
+    });
+
     test('a file from before tabs is one tab, for today', () {
       final store = _MemoryStore()
         ..data[EditorWorkspace.storeKey] = {
