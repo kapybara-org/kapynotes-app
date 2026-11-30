@@ -3834,7 +3834,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// it finds, and the rest offer to ask Kapy AI only while it can be asked.
   /// The list beside the rail just says Search.
   String get _searchPlaceholder => _kapyAiOn && _space != LibrarySpace.drawings
-      ? 'Search or Ask Kapy AI'
+      ? 'Search or ask Kapy AI'
       : _space == LibrarySpace.drawings
       ? 'Search drawings'
       : _offersFolders && !_usesCompactLayout
