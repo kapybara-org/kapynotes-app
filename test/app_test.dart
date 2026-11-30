@@ -12434,6 +12434,19 @@ void main() {
         expect(inSheet('Groceries'), findsOneWidget);
         expect(inSheet('Acme brief'), findsNothing);
         expect(inSheet('Deck flow'), findsNothing);
+        // A note changed today gives its time, as 20KL-0's rows do (A9).
+        expect(
+          find.descendant(
+            of: sheet,
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is Text &&
+                  RegExp(r'^\d{1,2}:\d{2}$').hasMatch(widget.data ?? ''),
+            ),
+          ),
+          findsWidgets,
+        );
+        expect(inSheet('Today'), findsNothing);
         expect(
           tester.getRect(inSheet('Fish market')).top,
           lessThan(tester.getRect(inSheet('Groceries')).top),

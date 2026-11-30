@@ -2911,7 +2911,8 @@ class _InvitationCard extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
         decoration: BoxDecoration(
-          color: palette.textPrimary.withValues(alpha: 0.04),
+          color: palette.cardBackground,
+          boxShadow: listCardEdge(palette),
           borderRadius: BorderRadius.circular(AppRadii.control),
         ),
         child: Column(

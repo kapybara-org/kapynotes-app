@@ -5726,11 +5726,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// When [note] last changed, as the notes list says it, which Add notes
   /// gives with its title.
-  String _changedOn(Note note) => SidebarTimestamp.glance(
-    note.updatedAt,
-    now: widget.notes.now(),
-    displayTime: widget.prefs.displayTime,
-  );
+  /// When a note in Add notes was last changed: the time today, the
+  /// weekday and the day within the week ("Tue 18"), then the date.
+  String _changedOn(Note note) {
+    final displayTime = widget.prefs.displayTime;
+    final day = dayShown(note.updatedAt, displayTime);
+    final today = dayShown(widget.notes.now(), displayTime);
+    final days = today.difference(day).inDays;
+    return days == 0
+        ? SidebarTimestamp.clock(displayTime(note.updatedAt))
+        : days > 0 && days < 7
+        ? SidebarTimestamp.weekdayAndDay(day)
+        : SidebarTimestamp.briefDay(day, today: today);
+  }
 
   /// A folder card's menu on its folder's page.
   Future<void> _showFolderMenu(Folder folder, Offset at) async {
