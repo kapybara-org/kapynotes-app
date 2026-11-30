@@ -234,7 +234,7 @@ class _NotesFoldersSwitchState extends State<NotesFoldersSwitch> {
       );
     }
 
-    // A sunken track, the card's colour in dark and the well's in light,
+    // A sunken track, the card's colour in dark and the track's in light,
     // with the chosen side raised in it.
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 17, 16),
@@ -243,7 +243,7 @@ class _NotesFoldersSwitchState extends State<NotesFoldersSwitch> {
         height: AppControlMetrics.scaleBar(context, 32),
         padding: const EdgeInsets.all(3),
         decoration: BoxDecoration(
-          color: dark ? palette.cardBackground : palette.wellBackground,
+          color: dark ? palette.cardBackground : palette.trackBackground,
           borderRadius: BorderRadius.circular(9),
         ),
         child: Row(

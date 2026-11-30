@@ -856,7 +856,7 @@ class SettingsSegmented<T> extends StatelessWidget {
       width: pointer ? width : null,
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
-        color: palette.wellBackground,
+        color: palette.trackBackground,
         borderRadius: BorderRadius.circular(pointer ? 7 : 9),
         border: palette.increasedContrast
             ? Border.all(color: palette.controlBorder)

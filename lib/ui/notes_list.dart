@@ -3180,7 +3180,7 @@ class _TagsMenuState extends State<_TagsMenu> {
                   Container(
                     padding: const EdgeInsets.all(2),
                     decoration: BoxDecoration(
-                      color: palette.cardBackground,
+                      color: palette.trackBackground,
                       borderRadius: BorderRadius.circular(AppRadii.control),
                     ),
                     child: Row(
@@ -3799,7 +3799,7 @@ class _FilterPopoverState extends State<_FilterPopover> {
                 Container(
                   padding: const EdgeInsets.all(2),
                   decoration: BoxDecoration(
-                    color: palette.cardBackground,
+                    color: palette.trackBackground,
                     borderRadius: BorderRadius.circular(AppRadii.control),
                   ),
                   child: Row(

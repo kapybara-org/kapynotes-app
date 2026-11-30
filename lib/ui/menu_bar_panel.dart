@@ -1337,7 +1337,7 @@ class _TabsState extends State<_Tabs> {
     return Container(
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
-        color: palette.wellBackground,
+        color: palette.trackBackground,
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
