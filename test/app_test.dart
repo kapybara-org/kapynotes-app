@@ -1819,8 +1819,8 @@ void main() {
       );
     });
 
-    testWidgets("a note's tag reads as its dot and its name in T2, with no "
-        'chip behind it', (tester) async {
+    testWidgets("a note's tag is a small pill with its dot and its name, as "
+        '2KEM-0 draws it', (tester) async {
       final note = notes.create(body: 'Trip to Kochi');
       tags.addTag(note.id, tags.create('Travel')!.id);
       await pumpApp(tester, tags: tags);
@@ -1830,16 +1830,21 @@ void main() {
       final face = tester.widget<Container>(
         find.descendant(of: chip, matching: find.byType(Container)).first,
       );
-      expect(face.decoration, isNull);
       expect(
-        tester
-            .widget<Text>(
-              find.descendant(of: chip, matching: find.text('Travel')),
-            )
-            .style
-            ?.color,
-        palette.textSecondary,
+        face.decoration,
+        BoxDecoration(
+          color: palette.trackBackground,
+          borderRadius: BorderRadius.circular(9),
+        ),
       );
+      expect(face.constraints?.maxHeight, 17.5);
+      final name = tester
+          .widget<Text>(
+            find.descendant(of: chip, matching: find.text('Travel')),
+          )
+          .style!;
+      expect(name.color, palette.textTertiary);
+      expect(name.fontSize, 10.5);
     });
 
     testWidgets('a name past 32 characters stops at 32', (tester) async {

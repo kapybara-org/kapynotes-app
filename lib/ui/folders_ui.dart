@@ -571,7 +571,7 @@ class _FolderRowState extends State<_FolderRow> {
               color: dropping || selected
                   ? palette.selectedBackground
                   : hovering
-                  ? palette.hover
+                  ? palette.windowHover
                   : null,
               borderRadius: BorderRadius.circular(AppRadii.control),
             ),
@@ -899,7 +899,7 @@ class TreeNoteFace extends StatelessWidget {
         color: selected
             ? palette.selectedBackground
             : hovering
-            ? palette.hover
+            ? palette.windowHover
             : null,
         borderRadius: BorderRadius.circular(8),
       ),
