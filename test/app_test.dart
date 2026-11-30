@@ -11000,9 +11000,16 @@ void main() {
         ], titles.reversed.take(rows.length).toList());
         final first = tester.getRect(find.byWidget(rows[0]));
         final second = tester.getRect(find.byWidget(rows[1]));
-        expect(first.left, 20, reason: 'inside the list card');
-        expect(first.width, 390 - 2 * 20);
+        expect(first.left, 4, reason: 'on the page, as 20DM-0');
+        expect(first.width, 390 - 2 * 4);
         expect(second.top, greaterThan(first.bottom - 0.5));
+        final words = find.descendant(
+          of: find.byWidget(rows[0]),
+          matching: find.text(rows[0].note.title),
+        );
+        expect(tester.getTopLeft(words).dx, 20);
+        final style = tester.widget<Text>(words).style!;
+        expect((style.fontSize, style.fontWeight), (17, FontWeight.w400));
         final divider = tester.widget<Divider>(
           find
               .descendant(
@@ -11012,7 +11019,7 @@ void main() {
               .first,
         );
         expect(divider.indent, NoteListRowFace.textStart);
-        expect(divider.endIndent ?? 0, 0);
+        expect(divider.endIndent, NoteListRowFace.textStart);
         expect(
           divider.color,
           tester.element(find.byType(Sidebar)).palette.pageBorder,
@@ -14148,7 +14155,7 @@ void main() {
         tester.getTopLeft(title).dx,
         tester.getTopLeft(thumbnail).dx + 64 + 12,
       );
-      expect(tester.widget<Text>(title).style?.fontSize, AppTypeScale.row);
+      expect(tester.widget<Text>(title).style?.fontSize, 17);
       final date = find.descendant(
         of: rows.first,
         matching: find.textContaining(RegExp(r'^Today, ')),

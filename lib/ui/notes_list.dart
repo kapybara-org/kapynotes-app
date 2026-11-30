@@ -727,6 +727,7 @@ class NoteListRowFace extends StatelessWidget {
     this.shared = false,
     this.picking,
     this.touch = false,
+    this.onPage = false,
   });
 
   final Note note;
@@ -757,6 +758,11 @@ class NoteListRowFace extends StatelessWidget {
 
   /// A phone's row: full width between hairlines, with a larger title.
   final bool touch;
+
+  /// A phone's row straight on the page rather than in a card, as 20DM-0
+  /// and 21JR-0 draw Pinned and Shared: 12 above and below, a 17 / 22 regular title and
+  /// 4 between it and the line under it.
+  final bool onPage;
 
   /// Where the row's title starts from the card's edge, which is where the
   /// hairline between two rows and a heading start too.
@@ -921,7 +927,16 @@ class NoteListRowFace extends StatelessWidget {
     // A row with a bottom line ends 7 under its tiles, so with the hairline
     // over it it is 92 tall, as 2MF7-0 draws it.
     return Container(
-      padding: EdgeInsets.fromLTRB(16, 16, 16, bottom ? 7 : 16),
+      padding: EdgeInsets.fromLTRB(
+        16,
+        onPage ? 12 : 16,
+        16,
+        bottom
+            ? 7
+            : onPage
+            ? 12
+            : 16,
+      ),
       color: marked
           ? palette.selectedBackground
           : hovering
@@ -946,9 +961,9 @@ class NoteListRowFace extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: uiStyle(
-                          AppTypeScale.row,
+                          onPage ? 17 : AppTypeScale.row,
                           22,
-                          FontWeight.w500,
+                          onPage ? FontWeight.w400 : FontWeight.w500,
                           palette.textPrimary,
                         ),
                       ),
@@ -962,7 +977,7 @@ class NoteListRowFace extends StatelessWidget {
                 ),
                 if (timeBelow) ...[const SizedBox(height: 2), timeText],
                 if (previewed) ...[
-                  const SizedBox(height: 2),
+                  SizedBox(height: onPage ? 4 : 2),
                   Row(
                     children: [
                       Expanded(
@@ -1358,12 +1373,7 @@ class PhoneDrawingRowFace extends StatelessWidget {
                   note.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: uiStyle(
-                    AppTypeScale.row,
-                    22,
-                    FontWeight.w400,
-                    palette.textPrimary,
-                  ),
+                  style: uiStyle(17, 22, FontWeight.w400, palette.textPrimary),
                 ),
                 const SizedBox(height: 2),
                 Text(
