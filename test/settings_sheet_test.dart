@@ -536,6 +536,14 @@ void main() {
     final edge = decoration.border! as Border;
     expect(edge.top.width, 0.5);
     expect(edge.left, BorderSide.none, reason: 'the top edge alone has a line');
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('settings-sheet')),
+        matching: find.byType(Divider),
+      ),
+      findsNothing,
+      reason: 'the index cards have no line between their rows',
+    );
 
     await _openCategory(tester, 'appearance');
     expect(

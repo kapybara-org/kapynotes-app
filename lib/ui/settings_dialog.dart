@@ -4765,18 +4765,7 @@ class _SheetIndex extends StatelessWidget {
             borderRadius: BorderRadius.circular(AppRadii.group),
             clipBehavior: Clip.antiAlias,
             child: Column(
-              children: [
-                for (var index = 0; index < card.length; index++) ...[
-                  if (index > 0)
-                    Divider(
-                      height: 0.5,
-                      thickness: 0.5,
-                      indent: 14,
-                      color: palette.pageBorder,
-                    ),
-                  _row(card[index]),
-                ],
-              ],
+              children: [for (final section in card) _row(section)],
             ),
           ),
         ],
