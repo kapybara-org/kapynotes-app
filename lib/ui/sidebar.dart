@@ -3863,6 +3863,7 @@ class _NoteRowState extends State<NoteRow> {
         preferredGlobalBounds: preferredBounds,
         items: kapyMenuItems(menu, key: _actionKey),
         onClosed: (placed) => spot = placed,
+        minWidth: KapyContextMenuSurface.rowMenuWidth,
       );
     }
     await _choose(choice, at: spot);

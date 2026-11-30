@@ -749,9 +749,9 @@ class _CommandList extends StatelessWidget {
   final SlashCommandMenuController controller;
   final ScrollController scroll;
 
-  static const double width = 300;
+  static const double width = 288;
   static const double rowHeight = 32;
-  static const double headerHeight = 29;
+  static const double headerHeight = 31;
 
   /// Where row [index] of [rows] starts in the list, past the group headers
   /// above it.
@@ -800,9 +800,11 @@ class _CommandList extends StatelessWidget {
               child: Text(
                 'No matching commands',
                 key: const ValueKey('slash-command-empty'),
-                style: TextStyle(
+                style: chromeStyle(
+                  size: AppTypeScale.control,
+                  line: 16,
+                  weight: AppWeight.regular,
                   color: palette.textSecondary,
-                  fontSize: AppTypeScale.control,
                 ),
               ),
             ),
@@ -826,11 +828,11 @@ class _CommandList extends StatelessWidget {
                           excludeSemantics: true,
                           child: Text(
                             command.group.label,
-                            style: TextStyle(
-                              color: palette.textSecondary,
-                              fontSize: AppTypeScale.caption,
-                              fontWeight: AppWeight.font(AppWeight.regular),
-                              fontVariations: AppWeight.wght(AppWeight.regular),
+                            style: chromeStyle(
+                              size: AppTypeScale.caption,
+                              line: 16,
+                              weight: AppWeight.regular,
+                              color: palette.textTertiary,
                             ),
                           ),
                         ),
@@ -856,7 +858,9 @@ class _CommandList extends StatelessWidget {
               decoration: rows.isEmpty
                   ? null
                   : BoxDecoration(
-                      border: Border(top: BorderSide(color: palette.separator)),
+                      border: Border(
+                        top: BorderSide(color: palette.pageBorder, width: 0.5),
+                      ),
                     ),
               child: Row(
                 spacing: 4,
@@ -896,18 +900,20 @@ class _SearchField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final style = TextStyle(
+    final style = chromeStyle(
+      size: AppTypeScale.body,
+      line: 20,
+      weight: AppWeight.regular,
       color: palette.textPrimary,
-      fontSize: AppTypeScale.body,
-      fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular),
     );
     return Container(
       height: 36,
       margin: const EdgeInsets.only(bottom: 2),
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: palette.separator)),
+        border: Border(
+          bottom: BorderSide(color: palette.pageBorder, width: 0.5),
+        ),
       ),
       child: Row(
         children: [
@@ -976,11 +982,11 @@ class _CommandRow extends StatelessWidget {
     final requiresMarkdown = command.requiresMarkdown && !markdownEnabled;
     final hint = this.hint;
     final note = this.note;
-    final quiet = TextStyle(
+    final quiet = chromeStyle(
+      size: AppTypeScale.caption,
+      line: 16,
+      weight: AppWeight.regular,
       color: palette.textTertiary,
-      fontSize: AppTypeScale.caption,
-      fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular),
     );
     return Semantics(
       button: true,
@@ -1022,13 +1028,13 @@ class _CommandRow extends StatelessWidget {
                               command.label,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
+                              style: chromeStyle(
+                                size: AppPlatform.hasPointer
+                                    ? 13.5
+                                    : AppTypeScale.body,
+                                line: 16,
+                                weight: AppWeight.regular,
                                 color: palette.textPrimary,
-                                fontSize: AppTypeScale.body,
-                                fontWeight: AppWeight.font(AppWeight.regular),
-                                fontVariations: AppWeight.wght(
-                                  AppWeight.regular,
-                                ),
                               ),
                             ),
                           ),
@@ -1040,7 +1046,21 @@ class _CommandRow extends StatelessWidget {
                     if (requiresMarkdown)
                       Text('Markdown', maxLines: 1, style: quiet)
                     else if (hint != null)
-                      Keycap(hint, plain: true),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minWidth: 40),
+                        child: Text(
+                          hint,
+                          maxLines: 1,
+                          textAlign: TextAlign.right,
+                          style: chromeStyle(
+                            size: AppTypeScale.keycap,
+                            line: 14,
+                            weight: AppWeight.regular,
+                            family: AppFonts.mono,
+                            color: palette.textTertiary,
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -1169,11 +1189,11 @@ class _KeyHints extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final style = TextStyle(
+    final style = chromeStyle(
+      size: AppTypeScale.caption,
+      line: 16,
+      weight: AppWeight.regular,
       color: palette.textTertiary,
-      fontSize: AppTypeScale.caption,
-      fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular),
     );
     return ExcludeSemantics(
       child: Container(
@@ -1181,7 +1201,9 @@ class _KeyHints extends StatelessWidget {
         height: 30,
         padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
-          border: Border(top: BorderSide(color: palette.separator)),
+          border: Border(
+            top: BorderSide(color: palette.pageBorder, width: 0.5),
+          ),
         ),
         child: Row(
           spacing: 6,

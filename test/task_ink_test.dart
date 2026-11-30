@@ -223,7 +223,7 @@ void main() {
     expect(ink.card, const Color(0xFF191919));
     expect(ink.raised, const Color(0xFF242424));
     expect(ink.lifted, const Color(0xFF262626));
-    expect(ink.rowHover, const Color(0xFF191919));
+    expect(ink.rowHover, const Color(0xFF121212));
     expect(ink.button, const Color(0xFF282828));
     expect(ink.chip, const Color(0xFF2A2A2A));
     expect(ink.text, const Color(0xFFEDEDED));

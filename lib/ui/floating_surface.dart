@@ -29,10 +29,8 @@ class FloatingSurface extends StatelessWidget {
   final EdgeInsetsGeometry padding;
   final BoxConstraints? constraints;
 
-  /// One radius for everything that floats, matching the settings cards. A
-  /// panel that is nearly the same shape as the app's other surfaces is a
-  /// panel nobody notices, which is the whole job.
-  static const double radius = AppRadii.surface;
+  /// One radius for everything that floats, the menus' (Paper 1TRM-0).
+  static const double radius = AppRadii.menu;
 
   /// The style a floating panel's text starts from.
   ///
