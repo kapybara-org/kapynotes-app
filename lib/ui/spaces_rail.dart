@@ -327,8 +327,8 @@ class _RailItemState extends State<_RailItem> {
           ),
           if (widget.badge > 0)
             Positioned(
-              top: 2,
-              right: 2,
+              top: 0,
+              left: 34,
               child: _Badge(
                 key: ValueKey(
                   '${(widget.key! as ValueKey<String>).value}-badge',

@@ -169,6 +169,24 @@ void main() {
     expect(caption(drawings), palette.textPrimary);
   });
 
+  testWidgets("Shared's badge sits on its tile's top corner, as the board "
+      'draws it', (tester) async {
+    await tester.pumpWidget(harness(rail(invitations: 2)));
+    final tile = tester.getRect(
+      find.descendant(
+        of: find.byKey(const ValueKey('rail-shared')),
+        matching: find.byType(AnimatedContainer),
+      ),
+    );
+    final badge = tester.getRect(
+      find.byKey(const ValueKey('rail-shared-badge')),
+    );
+    expect(badge.left - tile.left, moreOrLessEquals(34));
+    expect(badge.top - tile.top, moreOrLessEquals(0));
+    expect(badge.width, moreOrLessEquals(18));
+    expect(badge.height, 18);
+  });
+
   testWidgets('Hidden and the archive are filter choices, not places', (
     tester,
   ) async {
