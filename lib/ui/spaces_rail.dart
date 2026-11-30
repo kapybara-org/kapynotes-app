@@ -884,7 +884,7 @@ class _PhoneSpacesState extends State<PhoneSpaces>
         ],
       ),
       bottomNavigationBar: Padding(
-        padding: EdgeInsets.fromLTRB(16, 0, 16, PhoneSpaces._lift(context)),
+        padding: EdgeInsets.fromLTRB(20, 0, 20, PhoneSpaces._lift(context)),
         child: Row(
           children: [
             Expanded(
@@ -917,7 +917,7 @@ class _PhoneSpacesState extends State<PhoneSpaces>
                 ),
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 15),
             plus,
           ],
         ),
@@ -1045,6 +1045,7 @@ class _BarItem extends StatelessWidget {
                     height: 14 / 11.5,
                     fontWeight: AppWeight.font(AppWeight.regular),
                     fontVariations: AppWeight.wght(AppWeight.regular),
+                    letterSpacing: 0.1,
                     color: ink,
                   ),
                 ),
