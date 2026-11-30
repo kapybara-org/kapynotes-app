@@ -212,12 +212,7 @@ class PageToolbar extends StatelessWidget {
       height: AppControlMetrics.scaleBar(context, height),
       color: palette.isGlass ? palette.paperColor : null,
       foregroundDecoration: BoxDecoration(
-        border: Border(
-          bottom: BorderSide(
-            color: palette.railBorder,
-            width: AppHairline.of(context),
-          ),
-        ),
+        border: Border(bottom: BorderSide(color: palette.railBorder)),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {

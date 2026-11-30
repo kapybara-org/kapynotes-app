@@ -104,23 +104,24 @@ void main() {
   Finder onPath(String text) =>
       find.descendant(of: path, matching: find.text(text));
 
-  testWidgets("the band has a one-pixel hairline along its bottom, under the "
-      "list too, since the list's bar draws none (T9, E20)", (tester) async {
-    tester.view.devicePixelRatio = 2;
-    addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets("the band has a hairline along its bottom, under the list too, "
+      "since the list's bar draws none", (tester) async {
     BoxDecoration? hairline() =>
         tester.widget<Container>(bar).foregroundDecoration as BoxDecoration?;
-    final rule = Border(
-      bottom: BorderSide(color: KapyTheme.darkPalette.railBorder, width: 0.5),
-    );
 
     await tester.pumpWidget(harness(toolbar()));
-    expect(hairline()?.border, rule);
+    expect(
+      hairline()?.border,
+      Border(bottom: BorderSide(color: KapyTheme.darkPalette.railBorder)),
+    );
 
     await tester.pumpWidget(
       harness(toolbar(listVisible: false, underList: true)),
     );
-    expect(hairline()?.border, rule);
+    expect(
+      hairline()?.border,
+      Border(bottom: BorderSide(color: KapyTheme.darkPalette.railBorder)),
+    );
   });
 
   testWidgets(
