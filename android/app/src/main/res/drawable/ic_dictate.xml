@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Mic01, from the app's own icon set, stroked at 1.9 on its 24 grid as
+<!-- Mic01, from the app's own icon set, stroked at 1.5 on its 24 grid as
      the widgets draw it. Drawn white and tinted by the layout, so one file
      serves every disc in both themes. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
@@ -9,16 +9,16 @@
     android:viewportHeight="24">
     <path
         android:pathData="M17,7V11C17,13.761 14.761,16 12,16C9.239,16 7,13.761 7,11V7C7,4.239 9.239,2 12,2C14.761,2 17,4.239 17,7Z"
-        android:strokeWidth="1.9"
+        android:strokeWidth="1.5"
         android:strokeColor="#FFFFFFFF" />
     <path
         android:pathData="M17,7H14M17,11H14"
-        android:strokeWidth="1.9"
+        android:strokeWidth="1.5"
         android:strokeColor="#FFFFFFFF"
         android:strokeLineCap="round" />
     <path
         android:pathData="M20,11C20,15.418 16.418,19 12,19M12,19C7.582,19 4,15.418 4,11M12,19V22M12,22H15M12,22H9"
-        android:strokeWidth="1.9"
+        android:strokeWidth="1.5"
         android:strokeColor="#FFFFFFFF"
         android:strokeLineCap="round" />
 </vector>
