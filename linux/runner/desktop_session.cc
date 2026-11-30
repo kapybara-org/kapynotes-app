@@ -8,6 +8,8 @@
 
 struct _DesktopSession {
   FlMethodChannel* channel;
+  // Cleared by GLib when the view is destroyed, so a call that arrives
+  // after the window has gone does nothing.
   GtkWidget* view;
 };
 
@@ -122,6 +124,10 @@ static void set_minimum_size(DesktopSession* session,
                                  nullptr);
     return;
   }
+  if (session->view == nullptr) {
+    fl_method_call_respond_success(method_call, nullptr, nullptr);
+    return;
+  }
   gtk_widget_set_size_request(session->view,
                               static_cast<gint>(fl_value_get_float(width)),
                               static_cast<gint>(fl_value_get_float(height)));
@@ -154,6 +160,8 @@ DesktopSession* desktop_session_new(FlBinaryMessenger* messenger,
                                     GtkWidget* view) {
   DesktopSession* session = g_new0(DesktopSession, 1);
   session->view = view;
+  g_object_add_weak_pointer(G_OBJECT(view),
+                            reinterpret_cast<gpointer*>(&session->view));
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
   session->channel =
       fl_method_channel_new(messenger, "kapynotes/linux", FL_METHOD_CODEC(codec));
@@ -169,6 +177,10 @@ void desktop_session_request_new_note(DesktopSession* session) {
 }
 
 void desktop_session_free(DesktopSession* session) {
+  if (session->view != nullptr) {
+    g_object_remove_weak_pointer(G_OBJECT(session->view),
+                                 reinterpret_cast<gpointer*>(&session->view));
+  }
   g_clear_object(&session->channel);
   g_free(session);
 }

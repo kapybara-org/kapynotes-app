@@ -131,6 +131,35 @@ void main() {
     expect(find.text('Reopen'), findsNothing);
   });
 
+  testWidgets('with focus on Reopen a notice waits, and goes its time after '
+      'focus leaves', (tester) async {
+    late BuildContext context;
+    await tester.pumpWidget(_harness((value) => context = value));
+
+    Toast.show(
+      context,
+      'Closed "Groceries"',
+      action: 'Reopen',
+      onAction: () {},
+      duration: Toast.reopenLifetime,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    Focus.of(tester.element(find.text('Reopen'))).requestFocus();
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus, isNotNull);
+
+    await tester.pump(const Duration(seconds: 30));
+    expect(find.text('Reopen'), findsOneWidget);
+
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.text('Reopen'), findsOneWidget, reason: '5 of 7 s left');
+    await tester.pump(const Duration(seconds: 1100));
+    expect(find.text('Reopen'), findsNothing);
+  });
+
   testWidgets('an Undo toast stays its full time with animations turned off', (
     tester,
   ) async {
