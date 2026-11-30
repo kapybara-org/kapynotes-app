@@ -132,7 +132,7 @@ void main() {
     );
   });
 
-  testWidgets('icons and captions rest in T2, light to T1 under the pointer, '
+  testWidgets('icons and captions rest in T2, stay T2 under the pointer, '
       'and take the tonal ink when open', (tester) async {
     final palette = KapyTheme.darkPalette;
     await tester.pumpWidget(harness(rail()));
@@ -165,8 +165,8 @@ void main() {
     addTearDown(mouse.removePointer);
     await mouse.addPointer(location: tester.getCenter(drawings));
     await tester.pumpAndSettle();
-    expect(icon(drawings, KapyIcons.drawingsOutlined), palette.textPrimary);
-    expect(caption(drawings), palette.textPrimary);
+    expect(icon(drawings, KapyIcons.drawingsOutlined), palette.textSecondary);
+    expect(caption(drawings), palette.textSecondary);
   });
 
   testWidgets("Shared's badge sits on its tile's top corner, as the board "

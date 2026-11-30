@@ -294,7 +294,8 @@ class _RailItemState extends State<_RailItem> {
     final palette = context.palette;
     final selected = widget.selected;
     final lit = _hovered;
-    final ink = selected || lit ? palette.textPrimary : palette.textSecondary;
+    // The tile marks where the pointer is; the ink marks what is open.
+    final ink = selected ? palette.textPrimary : palette.textSecondary;
 
     final tile = AnimatedContainer(
       duration: const Duration(milliseconds: 120),
