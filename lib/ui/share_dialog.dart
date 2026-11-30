@@ -762,8 +762,10 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
         const SizedBox(height: 12),
         Text(
           'They’ll get an email and see it in Shared',
-          style: TextStyle(
-            fontSize: AppTypeScale.caption,
+          style: chromeStyle(
+            size: AppTypeScale.caption,
+            line: null,
+            weight: AppWeight.regular,
             color: context.palette.textTertiary,
           ),
         ),
@@ -878,10 +880,11 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
       Text(
         'Only ${space.shortNameOf(space.ownerId)} can add people or change '
         'access.',
-        style: TextStyle(
-          fontSize: AppTypeScale.caption,
+        style: chromeStyle(
+          size: AppTypeScale.caption,
+          line: AppTypeScale.caption * 1.4,
+          weight: AppWeight.regular,
           color: context.palette.textTertiary,
-          height: 1.4,
         ),
       ),
       if (_error case final error?) ...[
@@ -1653,10 +1656,11 @@ class _Intro extends StatelessWidget {
                   Expanded(
                     child: Text(
                       text,
-                      style: TextStyle(
-                        fontSize: AppTypeScale.small,
+                      style: chromeStyle(
+                        size: AppTypeScale.small,
+                        line: AppTypeScale.small * 1.4,
+                        weight: AppWeight.regular,
                         color: palette.textSecondary,
-                        height: 1.4,
                       ),
                     ),
                   ),
@@ -2357,8 +2361,10 @@ class _SuggestionRow extends StatelessWidget {
                     person.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: AppTypeScale.control,
+                    style: chromeStyle(
+                      size: AppTypeScale.control,
+                      line: null,
+                      weight: AppWeight.regular,
                       color: palette.textPrimary,
                     ),
                   ),
@@ -2366,8 +2372,10 @@ class _SuggestionRow extends StatelessWidget {
                     person.email,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: AppTypeScale.caption,
+                    style: chromeStyle(
+                      size: AppTypeScale.caption,
+                      line: null,
+                      weight: AppWeight.regular,
                       color: palette.textTertiary,
                     ),
                   ),
@@ -2411,8 +2419,10 @@ class _Chips extends StatelessWidget {
                 children: [
                   Text(
                     email,
-                    style: TextStyle(
-                      fontSize: AppTypeScale.caption,
+                    style: chromeStyle(
+                      size: AppTypeScale.caption,
+                      line: null,
+                      weight: AppWeight.regular,
                       color: palette.textPrimary,
                     ),
                   ),
@@ -2485,10 +2495,11 @@ class _ScopeChoice extends StatelessWidget {
           Text(
             '$noteTitle is shared with $shared together with '
             '${_othersPhrase(others)}. Give $who:',
-            style: TextStyle(
-              fontSize: AppTypeScale.small,
+            style: chromeStyle(
+              size: AppTypeScale.small,
+              line: AppTypeScale.small * 1.4,
+              weight: AppWeight.regular,
               color: palette.textSecondary,
-              height: 1.4,
             ),
           ),
           const SizedBox(height: 6),
@@ -2560,8 +2571,10 @@ class _ChoiceRow extends StatelessWidget {
             Expanded(
               child: Text(
                 label,
-                style: TextStyle(
-                  fontSize: AppTypeScale.control,
+                style: chromeStyle(
+                  size: AppTypeScale.control,
+                  line: null,
+                  weight: AppWeight.regular,
                   color: palette.textPrimary,
                 ),
               ),
@@ -2874,10 +2887,11 @@ class _Banner extends StatelessWidget {
                 Expanded(
                   child: Text(
                     text,
-                    style: TextStyle(
-                      fontSize: AppTypeScale.small,
+                    style: chromeStyle(
+                      size: AppTypeScale.small,
+                      line: AppTypeScale.small * 1.45,
+                      weight: AppWeight.regular,
                       color: palette.textSecondary,
-                      height: 1.45,
                     ),
                   ),
                 ),
@@ -2932,8 +2946,10 @@ class _StatePanel extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             title,
-            style: TextStyle(
-              fontSize: AppTypeScale.control,
+            style: chromeStyle(
+              size: AppTypeScale.control,
+              line: null,
+              weight: AppWeight.regular,
               color: palette.textPrimary,
             ),
           ),
@@ -3007,10 +3023,11 @@ class _Message extends StatelessWidget {
             Expanded(
               child: Text(
                 text,
-                style: TextStyle(
-                  fontSize: AppTypeScale.small,
+                style: chromeStyle(
+                  size: AppTypeScale.small,
+                  line: AppTypeScale.small * 1.4,
+                  weight: AppWeight.regular,
                   color: isError ? color : palette.textSecondary,
-                  height: 1.4,
                 ),
               ),
             ),
@@ -3026,8 +3043,9 @@ String _firstName(String name, String fallback) {
   return first.isEmpty ? fallback : first;
 }
 
-TextStyle _bodyStyle(BuildContext context) => TextStyle(
-  fontSize: AppTypeScale.control,
+TextStyle _bodyStyle(BuildContext context) => chromeStyle(
+  size: AppTypeScale.control,
+  line: AppTypeScale.control * 1.4,
+  weight: AppWeight.regular,
   color: context.palette.textPrimary,
-  height: 1.4,
 );

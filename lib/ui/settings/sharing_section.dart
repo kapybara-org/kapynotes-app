@@ -705,9 +705,10 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
         child: Text(
           error.text,
           key: const ValueKey('sharing-error'),
-          style: TextStyle(
-            fontSize: AppTypeScale.small,
-            height: 1.4,
+          style: chromeStyle(
+            size: AppTypeScale.small,
+            line: AppTypeScale.small * 1.4,
+            weight: AppWeight.regular,
             color: Theme.of(context).colorScheme.error,
           ),
         ),
@@ -1532,31 +1533,41 @@ class _Heading extends StatelessWidget {
     final action = this.action;
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
-      child: Row(
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Text(
-            text,
-            style: chromeStyle(
-              size: 13,
-              line: 18,
-              weight: AppWeight.regular,
-              color: palette.textPrimary,
-            ),
-          ),
-          if (count > 0) ...[
-            const SizedBox(width: 6),
-            Text(
-              '$count',
-              style: chromeStyle(
-                size: 13,
-                line: 18,
-                weight: AppWeight.regular,
-                color: palette.textTertiary,
-                tabular: true,
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: chromeStyle(
+                    size: 13,
+                    line: 18,
+                    weight: AppWeight.regular,
+                    color: palette.textPrimary,
+                  ),
+                ),
               ),
-            ),
-          ],
-          const Spacer(),
+              if (count > 0) ...[
+                const SizedBox(width: 6),
+                Text(
+                  '$count',
+                  style: chromeStyle(
+                    size: 13,
+                    line: 18,
+                    weight: AppWeight.regular,
+                    color: palette.textTertiary,
+                    tabular: true,
+                  ),
+                ),
+              ],
+            ],
+          ),
           ?action,
         ],
       ),
@@ -1961,17 +1972,21 @@ class _TextAction extends StatelessWidget {
             ),
             SizedBox(width: adds ? 6 : 2),
           ],
-          Text(
-            label,
-            style: chromeStyle(
-              size: _Size.title,
-              line: _Size.titleLine,
-              weight: AppWeight.regular,
-              color: enabled
-                  ? adds
-                        ? palette.textPrimary
-                        : palette.textSecondary
-                  : palette.textTertiary,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: chromeStyle(
+                size: _Size.title,
+                line: _Size.titleLine,
+                weight: AppWeight.regular,
+                color: enabled
+                    ? adds
+                          ? palette.textPrimary
+                          : palette.textSecondary
+                    : palette.textTertiary,
+              ),
             ),
           ),
           if (chevron) ...[

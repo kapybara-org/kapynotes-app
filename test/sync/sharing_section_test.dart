@@ -11,6 +11,7 @@ import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/spaces.dart';
 import 'package:kapy_notes/sync/sync_api.dart' show SyncTransientException;
 import 'package:kapy_notes/sync/sync_state.dart';
+import 'package:kapy_notes/ui/control_surface.dart';
 import 'package:kapy_notes/ui/settings/sharing_section.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -823,5 +824,113 @@ void main() {
       );
       expect(button.onPressed, isNull, reason: key);
     }
+  });
+
+  testWidgets('the pane is cards of quiet rows: no lines between rows, plain '
+      'text for Decline and Cancel, a soft fill only for Accept', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      await sam.boot();
+      await priya.boot();
+      final note = priya.notes.create(body: 'Goa trip budget');
+      await priya.sync.syncNow();
+      await priya.sharing.shareNoteWith(note.id, email: sam.email);
+      await sam.sharing.refresh();
+    });
+    await pump(tester, sam);
+    final token = server.outbox.single.token;
+
+    TextButton button(String key) => tester.widget<TextButton>(
+      find.descendant(
+        of: find.byKey(ValueKey(key)),
+        matching: find.byType(TextButton),
+      ),
+    );
+    expect(find.byType(KapyControlSurface), findsWidgets);
+    expect(find.byType(Divider), findsNothing);
+    expect(button('decline-$token').style?.backgroundColor, isNull);
+    expect(button('accept-$token').style?.backgroundColor, isNotNull);
+    expect(
+      tester.getSize(find.byKey(ValueKey('invite-$token'))).height,
+      greaterThanOrEqualTo(52),
+    );
+    expect(
+      tester.getSize(find.byKey(const ValueKey('share-with-someone'))).height,
+      28,
+    );
+    expect(
+      find.text(
+        'The people you share notes with, and what each of them can see',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a person page names them at 17, says since when, and dates '
+      'each note as a list would', (tester) async {
+    await tester.runAsync(() async {
+      await sam.boot();
+      await priya.boot();
+    });
+    await shareWithSam(tester, 'Goa trip budget');
+    await tester.runAsync(() async {
+      final mine = sam.notes.create(body: 'Groceries this week');
+      await sam.sync.syncNow();
+      await sam.sharing.shareNoteWith(mine.id, email: priya.email);
+      await priya.sharing.acceptInvite(server.outbox.last.token);
+      await sam.sharing.refresh();
+    });
+    await pump(tester, sam, start: SharingStart.person(priya.email));
+
+    final name = tester.widget<Text>(find.text('Priya Nair')).style!;
+    expect(name.fontSize, 17);
+    expect(name.fontWeight, FontWeight.w600);
+    expect(find.textContaining('sharing since '), findsOneWidget);
+    expect(find.textContaining('Today'), findsNothing);
+    expect(find.textContaining('Edited'), findsNothing);
+    expect(
+      tester
+          .widget<Text>(
+            find.descendant(
+              of: find.byKey(const ValueKey('person-header')),
+              matching: find.text('priya.nair@example.com'),
+            ),
+          )
+          .style!
+          .color,
+      isNot(tester.widget<Text>(find.text('Priya Nair')).style!.color),
+    );
+  });
+
+  testWidgets('the picker lists the newest note first, with its time and no '
+      '"Today", and ticks in circles', (tester) async {
+    await tester.runAsync(() async {
+      await sam.boot();
+      sam.notes.create(body: 'Older note');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      sam.notes.create(body: 'Newer note');
+    });
+    await pump(tester, sam, start: const SharingStart.picking());
+
+    expect(
+      tester.getTopLeft(find.text('Newer note')).dy,
+      lessThan(tester.getTopLeft(find.text('Older note')).dy),
+    );
+    expect(find.textContaining('Private · edited '), findsNWidgets(2));
+    expect(find.textContaining('Today'), findsNothing);
+
+    final row = find.byKey(ValueKey('pick-${sam.notes.notes.first.id}'));
+    final tick = find.descendant(
+      of: row,
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is Container &&
+            widget.decoration is BoxDecoration &&
+            (widget.decoration! as BoxDecoration).shape == BoxShape.circle,
+      ),
+    );
+    expect(tick, findsOneWidget);
+    expect(tester.getSize(tick), const Size(16, 16));
   });
 }
