@@ -29,7 +29,10 @@ class NumberValue extends CalcValue {
 
   /// The most decimals any number it was worked out from was written with.
   final int decimals;
-  const NumberValue(this.value, [this.decimals = 0]);
+
+  /// The decimal places it keeps when shown, trailing zeros included.
+  final int places;
+  const NumberValue(this.value, [this.decimals = 0, this.places = 0]);
 
   @override
   ResultKind get kind => ResultKind.number;
@@ -80,7 +83,18 @@ class QuantityValue extends CalcValue {
   /// The most decimals any number it was worked out from was written with,
   /// which its result never shows fewer of.
   final int decimals;
-  const QuantityValue(this.value, this.unit, [this.decimals = 0]);
+
+  /// The decimal places it keeps when shown, trailing zeros included: those
+  /// of the numbers written in it, so `300.50 kg` keeps two and so does
+  /// `4.50 kg * 3`. A conversion, a power or a function works out digits of
+  /// its own and keeps none.
+  final int places;
+  const QuantityValue(
+    this.value,
+    this.unit, [
+    this.decimals = 0,
+    this.places = 0,
+  ]);
 
   @override
   ResultKind get kind =>
@@ -145,8 +159,17 @@ class Arith {
     _ => 0,
   };
 
+  /// The decimal places [v] keeps when shown.
+  static int places(CalcValue v) => switch (v) {
+    NumberValue(:final places) || QuantityValue(:final places) => places,
+    _ => 0,
+  };
+
   static int _both(CalcValue a, CalcValue b) =>
       math.max(decimals(a), decimals(b));
+
+  static int _bothPlaces(CalcValue a, CalcValue b) =>
+      math.max(places(a), places(b));
 
   static CalcValue add(CalcValue a, CalcValue b) => _addSub(a, b, 1);
 
@@ -191,17 +214,36 @@ class Arith {
       // Factor-only conversion: adding 9 degF to a Celsius value means adding
       // a 5 degC *difference*, not re-basing through absolute zero.
       final converted = b.value * (b.unit.factor / a.unit.factor);
-      return QuantityValue(a.value + sign * converted, a.unit, _both(a, b));
+      return QuantityValue(
+        a.value + sign * converted,
+        a.unit,
+        _both(a, b),
+        _bothPlaces(a, b),
+      );
     }
     // A bare number alongside a quantity adopts the quantity's unit, which is
     // what "100 usd + 5" means to someone jotting down a total.
     if (a is QuantityValue) {
-      return QuantityValue(a.value + sign * scalar(b), a.unit, _both(a, b));
+      return QuantityValue(
+        a.value + sign * scalar(b),
+        a.unit,
+        _both(a, b),
+        _bothPlaces(a, b),
+      );
     }
     if (b is QuantityValue) {
-      return QuantityValue(scalar(a) + sign * b.value, b.unit, _both(a, b));
+      return QuantityValue(
+        scalar(a) + sign * b.value,
+        b.unit,
+        _both(a, b),
+        _bothPlaces(a, b),
+      );
     }
-    return NumberValue(scalar(a) + sign * scalar(b), _both(a, b));
+    return NumberValue(
+      scalar(a) + sign * scalar(b),
+      _both(a, b),
+      _bothPlaces(a, b),
+    );
   }
 
   static CalcValue multiply(CalcValue a, CalcValue b) {
@@ -211,16 +253,33 @@ class Arith {
     if (a is QuantityValue && b is QuantityValue) {
       final unit = a.unit * b.unit;
       final base = a.linearBase * b.linearBase;
-      if (unit.dimension.isScalar) return NumberValue(base, _both(a, b));
-      return QuantityValue(base / unit.factor, unit, _both(a, b));
+      if (unit.dimension.isScalar) {
+        return NumberValue(base, _both(a, b), _bothPlaces(a, b));
+      }
+      return QuantityValue(
+        base / unit.factor,
+        unit,
+        _both(a, b),
+        _bothPlaces(a, b),
+      );
     }
     if (a is QuantityValue) {
-      return QuantityValue(a.value * scalar(b), a.unit, _both(a, b));
+      return QuantityValue(
+        a.value * scalar(b),
+        a.unit,
+        _both(a, b),
+        _bothPlaces(a, b),
+      );
     }
     if (b is QuantityValue) {
-      return QuantityValue(scalar(a) * b.value, b.unit, _both(a, b));
+      return QuantityValue(
+        scalar(a) * b.value,
+        b.unit,
+        _both(a, b),
+        _bothPlaces(a, b),
+      );
     }
-    return NumberValue(scalar(a) * scalar(b), _both(a, b));
+    return NumberValue(scalar(a) * scalar(b), _both(a, b), _bothPlaces(a, b));
   }
 
   static CalcValue divide(CalcValue a, CalcValue b) {
@@ -232,18 +291,35 @@ class Arith {
     if (a is QuantityValue && b is QuantityValue) {
       final unit = a.unit / b.unit;
       final base = a.linearBase / b.linearBase;
-      if (unit.dimension.isScalar) return NumberValue(base, _both(a, b));
-      return QuantityValue(base / unit.factor, unit, _both(a, b));
+      if (unit.dimension.isScalar) {
+        return NumberValue(base, _both(a, b), _bothPlaces(a, b));
+      }
+      return QuantityValue(
+        base / unit.factor,
+        unit,
+        _both(a, b),
+        _bothPlaces(a, b),
+      );
     }
     if (a is QuantityValue) {
-      return QuantityValue(a.value / scalar(b), a.unit, _both(a, b));
+      return QuantityValue(
+        a.value / scalar(b),
+        a.unit,
+        _both(a, b),
+        _bothPlaces(a, b),
+      );
     }
     if (b is QuantityValue) {
       final unit = Unit.none / b.unit;
       final base = scalar(a) / b.linearBase;
-      return QuantityValue(base / unit.factor, unit, _both(a, b));
+      return QuantityValue(
+        base / unit.factor,
+        unit,
+        _both(a, b),
+        _bothPlaces(a, b),
+      );
     }
-    return NumberValue(scalar(a) / scalar(b), _both(a, b));
+    return NumberValue(scalar(a) / scalar(b), _both(a, b), _bothPlaces(a, b));
   }
 
   static CalcValue power(CalcValue a, CalcValue b) {
@@ -264,18 +340,20 @@ class Arith {
       NumberValue(scalar(a) % scalar(b), _both(a, b));
 
   static CalcValue negate(CalcValue a) {
-    if (a is QuantityValue) return QuantityValue(-a.value, a.unit, a.decimals);
+    if (a is QuantityValue) {
+      return QuantityValue(-a.value, a.unit, a.decimals, a.places);
+    }
     if (a is PercentValue) return PercentValue(-a.fraction);
-    return NumberValue(-scalar(a), decimals(a));
+    return NumberValue(-scalar(a), decimals(a), places(a));
   }
 
   /// Multiplies by a plain factor while preserving the value's shape.
   static CalcValue scale(CalcValue v, double factor) {
     if (v is QuantityValue) {
-      return QuantityValue(v.value * factor, v.unit, v.decimals);
+      return QuantityValue(v.value * factor, v.unit, v.decimals, v.places);
     }
     if (v is PercentValue) return PercentValue(v.fraction * factor);
-    return NumberValue(scalar(v) * factor, decimals(v));
+    return NumberValue(scalar(v) * factor, decimals(v), places(v));
   }
 
   /// Explicit `to`/`in` conversion, offset-aware so temperatures work.
