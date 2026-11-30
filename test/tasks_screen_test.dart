@@ -575,6 +575,39 @@ void main() {
       expect(find.byKey(const ValueKey('tasks-filters')), findsOneWidget);
     });
 
+    testWidgets("every task's box is the 16 px circle, open or ticked on the "
+        'page and ticked in the Done view, on a phone and on the desktop', (
+      tester,
+    ) async {
+      await setUpTasks(tester, errands);
+      await tester.runAsync(
+        () => tasks.setDone(item('Pay the rent'), done: true),
+      );
+      for (final phone in [true, false]) {
+        for (final (filter, done) in [
+          (const TaskFilter.all(), {false, true}),
+          (const TaskFilter.done(), {true}),
+        ]) {
+          await pumpScreen(
+            tester,
+            phone: phone,
+            filter: filter,
+            onFilter: (_) {},
+          );
+          final ticks = find.byType(TaskTick).evaluate();
+          final reason = 'phone: $phone, filter: $filter';
+          expect(
+            {for (final tick in ticks) (tick.widget as TaskTick).done},
+            done,
+            reason: reason,
+          );
+          for (final tick in ticks) {
+            expect(tick.size, const Size.square(16), reason: reason);
+          }
+        }
+      }
+    });
+
     testWidgets('Clear empties the search and keeps the keyboard up, from a '
         '32 pt button', (tester) async {
       await setUpTasks(tester, errands);

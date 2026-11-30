@@ -10,6 +10,34 @@ import '../tag_colours.dart';
 /// takes no tap.
 const double lockedBoxOpacity = 0.4;
 
+/// A task's tick wherever a task is ticked, as every Refine D · v2 board
+/// draws it (2L9H-0, 2MND-0): a 16 px circle with a 1.5 px ring, filled with
+/// the accent and a white tick once done.
+class TaskTick extends StatelessWidget {
+  const TaskTick({super.key, required this.done});
+
+  final bool done;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      width: 16,
+      height: 16,
+      decoration: BoxDecoration(
+        color: done ? palette.accentFill : null,
+        border: done
+            ? null
+            : Border.all(color: palette.checkboxBorder, width: 1.5),
+        shape: BoxShape.circle,
+      ),
+      child: done
+          ? KapyIcon(KapyIcons.checkRounded, size: 12, color: palette.onAccent)
+          : null,
+    );
+  }
+}
+
 /// What the Tasks sidebar narrows the page to: every open task, the Done
 /// view, or one note's tasks.
 @immutable

@@ -1424,25 +1424,8 @@ class _TaskRow extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: editable ? () => onCheck(!done) : null,
         child: Opacity(
-          opacity: editable ? 1 : 0.4,
-          child: Container(
-            width: 15,
-            height: 15,
-            decoration: BoxDecoration(
-              color: done ? palette.accentFill : null,
-              shape: BoxShape.circle,
-              border: done
-                  ? null
-                  : Border.all(color: palette.checkboxBorder, width: 1.5),
-            ),
-            child: done
-                ? const KapyIcon(
-                    KapyIcons.checkRounded,
-                    size: 11,
-                    color: Colors.white,
-                  )
-                : null,
-          ),
+          opacity: editable ? 1 : lockedBoxOpacity,
+          child: TaskTick(done: done),
         ),
       ),
     );

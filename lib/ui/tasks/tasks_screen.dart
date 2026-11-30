@@ -1859,7 +1859,7 @@ class _TaskRowState extends State<_TaskRow> {
   }
 }
 
-/// An open task's box, as the boards draw it.
+/// A task's box in a row, open or done.
 class _RowBox extends StatelessWidget {
   const _RowBox({
     required this.onPressed,
@@ -1878,8 +1878,6 @@ class _RowBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ink = TaskInk.of(context);
-    final size = phone ? 20.0 : 16.0;
     return Semantics(
       checked: checked,
       label: label,
@@ -1898,24 +1896,7 @@ class _RowBox extends StatelessWidget {
             alignment: phone ? Alignment.centerLeft : Alignment.center,
             child: Opacity(
               opacity: onPressed == null ? lockedBoxOpacity : 1,
-              child: Container(
-                width: size,
-                height: size,
-                decoration: BoxDecoration(
-                  color: checked ? context.palette.accentFill : null,
-                  border: checked
-                      ? null
-                      : Border.all(color: ink.quiet, width: phone ? 1.5 : 1.25),
-                  borderRadius: BorderRadius.circular(phone ? 5 : 4),
-                ),
-                child: checked
-                    ? KapyIcon(
-                        KapyIcons.checkRounded,
-                        size: phone ? 14 : 12,
-                        color: context.palette.onAccent,
-                      )
-                    : null,
-              ),
+              child: TaskTick(done: checked),
             ),
           ),
         ),
@@ -1979,7 +1960,7 @@ class _DoneRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 10),
         child: Row(
           children: [
-            _Box(done: true, onPressed: onUntick, label: item.words),
+            _RowBox(checked: true, onPressed: onUntick, label: item.words),
             const SizedBox(width: 12),
             Expanded(
               child: LayoutBuilder(
@@ -2040,57 +2021,6 @@ class _DoneRow extends StatelessWidget {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Box extends StatelessWidget {
-  const _Box({
-    required this.done,
-    required this.onPressed,
-    required this.label,
-  });
-
-  final bool done;
-
-  /// Null on a note shared to view only: the box is drawn faint and takes no
-  /// tap.
-  final VoidCallback? onPressed;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Semantics(
-      checked: done,
-      label: label,
-      button: true,
-      enabled: onPressed != null,
-      child: InkResponse(
-        onTap: onPressed,
-        radius: 16,
-        child: Opacity(
-          opacity: onPressed == null ? lockedBoxOpacity : 1,
-          child: Container(
-            width: 20,
-            height: 20,
-            decoration: BoxDecoration(
-              color: done ? palette.accentFill : palette.editorBackground,
-              border: done
-                  ? null
-                  : Border.all(color: palette.checkboxBorder, width: 1.5),
-              shape: BoxShape.circle,
-            ),
-            child: done
-                ? KapyIcon(
-                    KapyIcons.checkRounded,
-                    size: 14,
-                    color: palette.onAccent,
-                  )
-                : null,
-          ),
         ),
       ),
     );

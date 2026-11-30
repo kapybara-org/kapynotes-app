@@ -27,6 +27,7 @@ import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/back_forward.dart';
 import 'package:kapy_notes/ui/keycap.dart';
 import 'package:kapy_notes/ui/menu_bar_panel.dart';
+import 'package:kapy_notes/ui/tasks/task_marks.dart';
 import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -606,11 +607,24 @@ void main() {
       expect(find.text('0 of 2 done'), findsOneWidget);
       final item = tasks.read().open.first;
 
-      await tester.tap(find.byKey(ValueKey('menu-bar-check-${item.id}')));
+      final check = find.byKey(ValueKey('menu-bar-check-${item.id}'));
+      TaskTick tick() => tester.widget<TaskTick>(
+        find.descendant(of: check, matching: find.byType(TaskTick)),
+      );
+      expect(tick().done, isFalse);
+      expect(
+        tester.getSize(
+          find.descendant(of: check, matching: find.byType(TaskTick)),
+        ),
+        const Size.square(16),
+      );
+
+      await tester.tap(check);
       await settle(tester);
       expect(notes.notes.single.body, contains('☑ Pay the electricity bill'));
       expect(find.text('Pay the electricity bill'), findsOneWidget);
       expect(find.text('1 of 2 done'), findsOneWidget);
+      expect(tick().done, isTrue);
 
       await tester.tap(find.byKey(ValueKey('menu-bar-check-${item.id}')));
       await settle(tester);
