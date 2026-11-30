@@ -15,6 +15,7 @@ import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/checklist_pie.dart';
 import 'package:kapy_notes/ui/keycap.dart';
 import 'package:kapy_notes/ui/note_day_scope.dart';
+import 'package:kapy_notes/ui/sidebar.dart' show SidebarSearchField;
 import 'package:kapy_notes/ui/tasks/task_choice.dart';
 import 'package:kapy_notes/ui/tasks/task_choice_cards.dart';
 import 'package:kapy_notes/ui/tasks/task_details_sheet.dart';
@@ -1612,10 +1613,19 @@ void main() {
       expect(tester.getCenter(hint).dx, closeTo(screen.center.dx, 0.5));
       final middle =
           (tester.getRect(title).top + tester.getRect(hint).bottom) / 2;
+      final search = tester.getRect(find.byType(SidebarSearchField));
       expect(
         middle,
-        closeTo(screen.center.dy - 20, 1),
-        reason: 'centred in the page above 40 of padding at its foot (2O9L-0)',
+        closeTo((search.bottom + screen.bottom - 40) / 2, 1),
+        reason:
+            'centred under the search row, over 40 of padding at the '
+            "page's foot (2O9L-0)",
+      );
+      expect(
+        middle + 100,
+        closeTo(483, 1),
+        reason:
+            "a 752 tall page under a 100 tall header: the board's 483 of 852",
       );
 
       notes.create(body: 'Chores\n☐ One');
@@ -1644,7 +1654,11 @@ void main() {
       final hint = tester.getRect(find.text('Tap + to add a task.'));
       expect(title.top, greaterThanOrEqualTo(page.top));
       expect(hint.bottom, lessThanOrEqualTo(page.bottom));
-      expect((title.top + hint.bottom) / 2, closeTo(page.center.dy - 20, 0.5));
+      final search = tester.getRect(find.byType(SidebarSearchField));
+      expect(
+        (title.top + hint.bottom) / 2,
+        closeTo((search.bottom + page.bottom - 40) / 2, 1),
+      );
       expect(title.center.dx, closeTo(page.center.dx, 0.5));
 
       final scrollable = find
