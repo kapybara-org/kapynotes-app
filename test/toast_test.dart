@@ -125,9 +125,10 @@ void main() {
     expect(find.text('Reopen'), findsOneWidget);
 
     await mouse.moveTo(Offset.zero);
-    await tester.pump(const Duration(seconds: 4));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 4900));
     expect(find.text('Reopen'), findsOneWidget, reason: '5 of 7 s left');
-    await tester.pump(const Duration(seconds: 1100));
+    await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('Reopen'), findsNothing);
   });
 
@@ -154,9 +155,10 @@ void main() {
 
     FocusManager.instance.primaryFocus!.unfocus();
     await tester.pump();
-    await tester.pump(const Duration(seconds: 4));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 4900));
     expect(find.text('Reopen'), findsOneWidget, reason: '5 of 7 s left');
-    await tester.pump(const Duration(seconds: 1100));
+    await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('Reopen'), findsNothing);
   });
 
