@@ -113,6 +113,21 @@ void main() {
         tester.widget<Text>(find.text('Time')).style?.color,
         palette.textSecondary,
       );
+      final line =
+          (tester
+                      .widget<Container>(
+                        find
+                            .descendant(
+                              of: find.byKey(const ValueKey('task-time-row')),
+                              matching: find.byType(Container),
+                            )
+                            .first,
+                      )
+                      .decoration!
+                  as BoxDecoration)
+              .border!
+              .top;
+      expect(line.color, palette.pageBorder);
     });
   }
 }

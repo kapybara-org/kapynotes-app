@@ -89,7 +89,7 @@ class TaskTimeRow extends StatelessWidget {
           decoration: BoxDecoration(
             border: Border(
               top: BorderSide(
-                color: palette.separator,
+                color: palette.pageBorder,
                 width: AppHairline.of(context),
               ),
             ),
