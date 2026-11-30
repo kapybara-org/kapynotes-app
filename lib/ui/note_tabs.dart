@@ -99,8 +99,9 @@ class NoteTabRow extends StatefulWidget {
   final void Function(String id, {required bool pin})? onPin;
 
   /// Moves a tab: [to] is the place the tab [id] takes in [tabs] once it has
-  /// left its own. Null leaves the tabs where they are.
-  final void Function(String id, int to)? onMove;
+  /// left its own, and returns whether the tab moved. Null leaves the tabs
+  /// where they are.
+  final bool Function(String id, int to)? onMove;
 
   /// The keys that close the active tab, as a keycap prints them.
   final String? closeShortcut;
@@ -252,15 +253,15 @@ class _NoteTabRowState extends State<NoteTabRow> {
           );
         }
 
-        void moveTo(NoteTab tab, int place) {
+        bool moveTo(NoteTab tab, int place) {
           final (:others, :at, :low, :high) = placeOf(tab);
           final to = place.clamp(low, high);
-          if (onMove == null || at < 0 || to == at) return;
+          if (onMove == null || at < 0 || to == at) return false;
           final rest = [
             for (final other in tabs)
               if (other != tab) other,
           ];
-          onMove(
+          return onMove(
             tab.id,
             to == 0
                 ? rest.indexOf(others.first)
@@ -270,7 +271,7 @@ class _NoteTabRowState extends State<NoteTabRow> {
 
         void moveBy(NoteTab tab, int by) {
           final at = shown.indexOf(tab);
-          moveTo(tab, at + by);
+          if (!moveTo(tab, at + by)) return;
           unawaited(
             SemanticsService.sendAnnouncement(
               View.of(context),

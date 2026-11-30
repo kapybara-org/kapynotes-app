@@ -27,7 +27,7 @@ void main() {
     double width = 1000,
     String? activeId = 't0',
     VoidCallback? onNew,
-    void Function(String id, int to)? onMove,
+    bool Function(String id, int to)? onMove,
     ValueChanged<String>? onSelect,
     bool ring = false,
     Brightness brightness = Brightness.dark,
@@ -389,7 +389,10 @@ void main() {
       await pumpRow(
         tester,
         tabsOf(['One', 'Two', 'Three', 'Four']),
-        onMove: (id, to) => moves.add((id, to)),
+        onMove: (id, to) {
+          moves.add((id, to));
+          return true;
+        },
       );
       expect(mark, findsNothing);
 
@@ -417,7 +420,10 @@ void main() {
       await pumpRow(
         tester,
         tabsOf(['One', 'Two', 'Three']),
-        onMove: (id, to) => moves.add((id, to)),
+        onMove: (id, to) {
+          moves.add((id, to));
+          return true;
+        },
       );
 
       var gesture = await grab(tester, 't1');
@@ -465,7 +471,7 @@ void main() {
         width: width,
         activeId: active ?? tabs.first.id,
         brightness: brightness,
-        onMove: (_, _) {},
+        onMove: (_, _) => true,
       );
       final gesture = await grab(tester, hold);
       await dragTo(tester, gesture, to(tester));
@@ -578,7 +584,7 @@ void main() {
           width: 700,
           brightness: brightness,
           ring: true,
-          onMove: (_, _) {},
+          onMove: (_, _) => true,
         );
         await tester.sendKeyEvent(LogicalKeyboardKey.tab);
         await tester.sendKeyEvent(LogicalKeyboardKey.tab);
@@ -597,7 +603,7 @@ void main() {
       await pumpRow(
         tester,
         tabsOf(['One', 'Two', 'Three', 'Four']),
-        onMove: (_, _) {},
+        onMove: (_, _) => true,
       );
       Color? titleColor(String id) => tester
           .widget<Text>(
@@ -628,7 +634,10 @@ void main() {
           tester,
           tabsOf(['One', 'Two', 'Three']),
           onSelect: picked.add,
-          onMove: (id, to) => moves.add((id, to)),
+          onMove: (id, to) {
+            moves.add((id, to));
+            return true;
+          },
         );
         final gesture = await tester.startGesture(
           tester.getCenter(tab('t1')),
@@ -646,7 +655,11 @@ void main() {
       tester,
     ) async {
       final moves = <(String, int)>[];
-      void onMove(String id, int to) => moves.add((id, to));
+      bool onMove(String id, int to) {
+        moves.add((id, to));
+        return true;
+      }
+
       await pumpRow(tester, tabsOf(['One', 'Two', 'Three']), onMove: onMove);
       final gesture = await grab(tester, 't0');
       await pumpRow(tester, tabsOf(['One', 'Two', 'Three']), onMove: onMove);
@@ -663,7 +676,7 @@ void main() {
         find.byWidgetPredicate((widget) => widget is Draggable),
         findsNothing,
       );
-      await pumpRow(tester, tabsOf(['One', 'Two']), onMove: (_, _) {});
+      await pumpRow(tester, tabsOf(['One', 'Two']), onMove: (_, _) => true);
       expect(
         find.byWidgetPredicate((widget) => widget is Draggable),
         findsNWidgets(2),
@@ -691,7 +704,10 @@ void main() {
                 onSelect: (_) {},
                 onClose: (_) {},
                 onCloseOthers: (_) {},
-                onMove: (id, to) => moves.add((id, to)),
+                onMove: (id, to) {
+                  moves.add((id, to));
+                  return true;
+                },
               ),
             ),
           ),
@@ -725,7 +741,10 @@ void main() {
         tester,
         tabsOf([for (var i = 0; i < 14; i++) 'Note number $i']),
         width: 720,
-        onMove: (id, to) => moves.add((id, to)),
+        onMove: (id, to) {
+          moves.add((id, to));
+          return true;
+        },
       );
       expect(more, findsOneWidget);
       final shown = [
@@ -757,7 +776,10 @@ void main() {
         await pumpRow(
           tester,
           tabsOf(['One', 'Two', 'Three']),
-          onMove: (id, to) => moves.add((id, to)),
+          onMove: (id, to) {
+            moves.add((id, to));
+            return true;
+          },
         );
         final modifier = platform == TargetPlatform.macOS
             ? LogicalKeyboardKey.metaLeft
@@ -794,6 +816,36 @@ void main() {
       }),
     );
 
+    testWidgets('a keyboard move is announced, and a move that is refused '
+        'says nothing about moving', (tester) async {
+      var accept = true;
+      await pumpRow(
+        tester,
+        tabsOf(['One', 'Two', 'Three']),
+        onMove: (_, _) => accept,
+      );
+      Future<void> moveRight() async {
+        Focus.of(tester.element(titleOf('t1'))).requestFocus();
+        await tester.pump();
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pump();
+      }
+
+      await moveRight();
+      expect(
+        tester.takeAnnouncements(),
+        contains(isAccessibilityAnnouncement('Moved to 3 of 3')),
+      );
+
+      accept = false;
+      await moveRight();
+      expect(tester.takeAnnouncements(), isEmpty);
+    });
+
     testWidgets('a screen reader moves a tab with Move tab left and Move tab '
         'right, offered only where the tab can go that way', (tester) async {
       final semantics = tester.ensureSemantics();
@@ -801,7 +853,10 @@ void main() {
       await pumpRow(
         tester,
         tabsOf(['One', 'Two', 'Three']),
-        onMove: (id, to) => moves.add((id, to)),
+        onMove: (id, to) {
+          moves.add((id, to));
+          return true;
+        },
       );
       Map<String, int> actions(String id) => {
         for (final action

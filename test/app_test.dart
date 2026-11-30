@@ -5815,6 +5815,10 @@ void main() {
       await move('Standup notes', LogicalKeyboardKey.arrowLeft);
       expect(tabTitles(tester), ['Standup notes', 'October plan']);
       expect(
+        tester.takeAnnouncements(),
+        contains(isAccessibilityAnnouncement('Moved to 1 of 2')),
+      );
+      expect(
         dayTabs.arrange(wednesday, wednesdayNotes).order,
         tabTitles(tester),
       );
@@ -5823,6 +5827,51 @@ void main() {
       await move('Standup notes', LogicalKeyboardKey.arrowRight);
       expect(tabTitles(tester), wednesdayNotes);
       expect(dayTabs.arrange(wednesday, wednesdayNotes).order, wednesdayNotes);
+    });
+
+    testWidgets("a day's tab that the cap on days refuses to move says why and "
+        'says nothing about moving', (tester) async {
+      final days = NoteDayStore(store);
+      await days.load();
+      final dayTabs = DayTabsStore(store);
+      await dayTabs.load();
+      await library(tester, days: days, dayTabs: dayTabs);
+      days.setDay('October plan', wednesday);
+      for (var i = 0; i < dayTabsRecordsMax; i++) {
+        final other = DateTime(2020).add(Duration(days: i));
+        final key =
+            '${other.year}-'
+            '${other.month.toString().padLeft(2, '0')}-'
+            '${other.day.toString().padLeft(2, '0')}';
+        dayTabs.applyRemote(
+          DayTabs(day: key, tabs: Stamped(const TabOrder(['x'], 0), 1)),
+          1,
+        );
+      }
+      expect(dayTabs.room, 0);
+      await tester.pumpAndSettle();
+      await tap(tester, day(18));
+      expect(tabTitles(tester), wednesdayNotes);
+      tester.takeAnnouncements();
+
+      Focus.of(
+        tester.element(
+          find.descendant(
+            of: tabOf('Standup notes'),
+            matching: find.text('Standup notes'),
+          ),
+        ),
+      ).requestFocus();
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.pumpAndSettle();
+      expect(find.textContaining("Couldn't move this tab."), findsOneWidget);
+      expect(tabTitles(tester), wednesdayNotes);
+      expect(tester.takeAnnouncements(), isEmpty);
     });
 
     testWidgets("a screen reader moves a day's tab with the tab's own action, "

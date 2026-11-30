@@ -2088,9 +2088,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Moves a tab along the row to place [to], counted once it has left its
   /// own. One of the day's tabs moves in the day's order instead, which the
   /// phone follows, and the row takes it from there (see [_onDayTabsChanged]).
-  void _moveTab(String tabId, int to) {
+  bool _moveTab(String tabId, int to) {
     final from = _tabIndex(tabId);
-    if (from < 0) return;
+    if (from < 0) return false;
     final day = _workspace.dayInTabs;
     final tabs = widget.dayTabs;
     final kept = _workspace.dayNoteIds.toSet();
@@ -2103,19 +2103,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     row.insert(to.clamp(0, row.length), tab);
     final id = dayNote(tab);
     if (day == null || tabs == null || id == null) {
-      setState(() => _workspace.moveTab(from, to));
-      return;
+      var moved = false;
+      setState(() => moved = _workspace.moveTab(from, to));
+      return moved;
     }
     final ofDay = [for (final other in row) ?dayNote(other)];
     final at = ofDay.indexOf(id);
-    if (ofDay.length < 2) return;
+    if (ofDay.length < 2) return false;
     final ids = _phoneDayIds(day, kept: kept);
     final order = [...tabs.arrange(day, ids).order]..remove(id);
     final neighbour = order.indexOf(ofDay[at == 0 ? 1 : at - 1]);
-    if (neighbour < 0) return;
-    if (!tabs.move(day, ids, id, at == 0 ? neighbour : neighbour + 1)) {
-      Toast.show(context, "Couldn't move this tab. $_tabsCap", isError: true);
+    if (neighbour < 0) return false;
+    if (tabs.move(day, ids, id, at == 0 ? neighbour : neighbour + 1)) {
+      return true;
     }
+    Toast.show(context, "Couldn't move this tab. $_tabsCap", isError: true);
+    return false;
   }
 
   /// Opens the tab closed last again, in front and in its place on the row,
