@@ -5732,7 +5732,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final displayTime = widget.prefs.displayTime;
     final day = dayShown(note.updatedAt, displayTime);
     final today = dayShown(widget.notes.now(), displayTime);
-    final days = today.difference(day).inDays;
+    final days = DateTime.utc(
+      today.year,
+      today.month,
+      today.day,
+    ).difference(DateTime.utc(day.year, day.month, day.day)).inDays;
     return days == 0
         ? SidebarTimestamp.clock(displayTime(note.updatedAt))
         : days > 0 && days < 7

@@ -3136,14 +3136,6 @@ class _SettingsDialogState extends State<SettingsDialog>
             ? 'From the page’s More menu'
             : 'Press $results on the page',
       ),
-      SettingsSearchEntry(
-        section: SettingsSection.notes,
-        sectionLabel: SettingsSection.notes.label,
-        title: 'Notes as cards or a list',
-        icon: SettingsSection.notes.icon,
-        keywords: const ['cards', 'list view', 'rows', 'layout'],
-        elsewhere: 'The view button above your notes',
-      ),
       if (widget.voicePrefs != null)
         SettingsSearchEntry(
           section: SettingsSection.voice,
