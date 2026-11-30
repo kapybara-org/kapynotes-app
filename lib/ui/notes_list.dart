@@ -1337,9 +1337,12 @@ class PhoneDrawingRowFace extends StatelessWidget {
             height: 40,
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
-              // Sunk a little below the list it sits on, as on the cards.
+              // Sunk a step below the page: #0B0B0B on #0D0D0D as 20AF-0
+              // draws it, and as faint a step in light.
               color: Color.alphaBlend(
-                Colors.black.withValues(alpha: 0.18),
+                Colors.black.withValues(
+                  alpha: palette.brightness == Brightness.dark ? 0.18 : 0.04,
+                ),
                 palette.sidebarBackground,
               ),
               borderRadius: BorderRadius.circular(6),
