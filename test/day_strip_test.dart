@@ -461,4 +461,45 @@ void main() {
       }
     }
   });
+
+  testWidgets('each day hugs its label in a 26 cell, 4 from the next; only '
+      'the filled day reads in the text colour, and the dots are quiet, as '
+      '2KEM-0 draws the week (KAP-515)', (tester) async {
+    await pumpStrip(
+      tester,
+      notes: [note('a', 'A', thursday), note('b', 'B', DateTime(2026, 11, 18))],
+    );
+    final palette = tester.element(day(19)).palette;
+    Color labelOf(int date) => tester
+        .widget<Text>(
+          find.descendant(of: day(date), matching: find.byType(Text)),
+        )
+        .style!
+        .color!;
+    Color dotOf(int date) =>
+        (tester.widget<Container>(dotsOf(day(date)).first).decoration!
+                as BoxDecoration)
+            .color!;
+
+    expect(tester.getSize(day(19)).height, 26);
+    expect(tester.getTopLeft(day(19)).dx - tester.getTopRight(day(18)).dx, 4);
+    final label = tester.getSize(
+      find.descendant(of: day(19), matching: find.byType(Text)),
+    );
+    expect(tester.getSize(day(19)).width, closeTo(label.width + 20, 0.01));
+    expect(labelOf(19), palette.tonalForeground);
+    expect(labelOf(18), palette.textSecondary);
+    expect(dotOf(19), palette.textSecondary);
+    expect(dotOf(18), palette.textDivider);
+  });
+
+  testWidgets('at 2× text the week gives up days rather than run past its '
+      'room', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pumpStrip(tester, room: 560);
+    expect(tester.takeException(), isNull);
+    expect(day(19), findsOneWidget);
+    expect(day(16), findsNothing);
+  });
 }

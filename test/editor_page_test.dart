@@ -198,7 +198,7 @@ void main() {
       final body =
           (_spanAt(tester, _body.indexOf('ahrefs')) as TextSpan).style!;
       expect(body.fontFamily, AppFonts.ui);
-      expect(body.fontSize, 16);
+      expect(body.fontSize, 15);
       expect(body.fontWeight, FontWeight.w400);
       final field = _editable(tester);
       expect(field.columnWidth, closeTo(EditorMetrics.columnWidth, 0.5));
@@ -267,7 +267,7 @@ void main() {
           ),
         )
         .first;
-    expect(words.left, closeTo(32, 1));
+    expect(words.left, closeTo(27, 1));
 
     final field = _editable(tester);
     final glyph = field
@@ -290,7 +290,7 @@ void main() {
 
     final link = (_spanAt(tester, _body.indexOf('openseo')) as TextSpan).style!;
     expect(link.fontFamily, AppFonts.ui);
-    expect(link.fontSize, 12.5);
+    expect(link.fontSize, 15 * 12.5 / 16);
   });
 
   testWidgets('scrolled, the "+" stays on the caret\'s line', (tester) async {

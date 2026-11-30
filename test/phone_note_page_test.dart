@@ -1569,7 +1569,7 @@ void main() {
       expect(line, isNot(contains('8:55')));
     });
 
-    for (final (width, count) in [(360.0, 4), (390.0, 6)]) {
+    for (final (width, count) in [(360.0, 5), (390.0, 6)]) {
       testWidgets('$count tags at $width wrap onto a line of their own, and '
           'the writing starts under them', (tester) async {
         seed();

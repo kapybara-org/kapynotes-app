@@ -23,6 +23,11 @@ const Map<String, (int, String)> ladderExceptions = {
   ),
   'lib/ui/editor/editor_formatting.dart|fontWeight: EditorMetrics.titleWeight,':
       (1, 'The note title, 26 semibold, in the writing face.'),
+  'lib/ui/editor/editor_formatting.dart|fontWeight: base.fontWeight,': (
+    1,
+    "A Pixel note's title: Geist Pixel has one weight, so the title keeps "
+        "the writing's, as 2LQO-0 draws it.",
+  ),
   'lib/ui/editor/editor_formatting.dart|fontWeight: FontWeight.w600,': (
     1,
     'The writing: a Markdown heading in the Writing font.',

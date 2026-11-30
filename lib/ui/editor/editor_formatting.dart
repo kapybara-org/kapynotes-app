@@ -121,17 +121,20 @@ TextStyle noteTitleStyle(TextStyle base, {WritingFont? writingFont}) {
   final face = writingFont == WritingFont.mixed
       ? WritingFont.handwritten
       : null;
-  return base.copyWith(
+  final title = base.copyWith(
     fontFamily: face?.fontFamily ?? base.fontFamily,
     fontFamilyFallback: face?.fontFamilyFallback ?? base.fontFamilyFallback,
     fontVariations: (face ?? writingFont)?.faceVariations ?? const [],
     fontSize: size,
     height: height,
     leadingDistribution: TextLeadingDistribution.even,
-    letterSpacing: pixel && !AppPlatform.isMobile
-        ? -0.26
-        : EditorMetrics.titleTracking,
-    fontWeight: pixel ? FontWeight.w400 : EditorMetrics.titleWeight,
+    letterSpacing: EditorMetrics.titleTracking,
+    fontWeight: EditorMetrics.titleWeight,
+  );
+  if (!pixel) return title;
+  return title.copyWith(
+    letterSpacing: AppPlatform.isMobile ? 0 : -0.26,
+    fontWeight: base.fontWeight,
   );
 }
 

@@ -7535,6 +7535,14 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     });
   }
 
+  /// Paper's cells are 15px words on 20px lines in rows of 36 against Clean's
+  /// writing, and a number in one is set in the mono face at 14. A cell being
+  /// typed in is set the same, so it wraps where the grid does.
+  static TextStyle _cellStyle(TextStyle writing) => writing.copyWith(
+    fontSize: writing.fontSize! * 15 / WritingFont.clean.editorSize,
+    height: 20 / 15,
+  );
+
   void _showCellEditor(
     MarkdownTable table,
     int row,
@@ -7553,10 +7561,12 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final accent = Theme.of(context).colorScheme.primary;
     final alignment = _tableColumnAlignment(table, column);
     final header = table.rows[row].header;
-    final base = EditorMetrics.textStyle(
-      palette.textPrimary,
-      widget.writingFont,
-      editorScale: widget.editorTextScale,
+    final base = _cellStyle(
+      EditorMetrics.textStyle(
+        palette.textPrimary,
+        widget.writingFont,
+        editorScale: widget.editorTextScale,
+      ),
     );
     _cellEditor.show(
       context,
@@ -8497,12 +8507,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 final rowHeight = textScaler.scale(
                   EditorMetrics.lineHeight * widget.editorTextScale,
                 );
-                // Paper's cells are 15px words on 20px lines in rows of 36,
-                // and a number in one is set in the mono face at 14.
-                final cellStyle = textStyle.copyWith(
-                  fontSize: textStyle.fontSize! * 15 / 16,
-                  height: 20 / 15,
-                );
+                final cellStyle = _cellStyle(textStyle);
                 _tableGrids = {
                   for (final table in markdown.tables)
                     table: _tableGeometry.of(

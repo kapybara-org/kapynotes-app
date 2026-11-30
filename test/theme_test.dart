@@ -492,7 +492,7 @@ void main() {
 
   test('handwritten editor face stays restrained', () {
     expect(WritingFont.handwritten.fontFamily, 'Shantell Sans');
-    expect(WritingFont.handwritten.editorSize, 16);
+    expect(WritingFont.handwritten.editorSize, 15);
     expect(WritingFont.handwritten.fontVariations, const [
       FontVariation('INFM', 16),
       FontVariation('BNCE', 0),
@@ -500,11 +500,11 @@ void main() {
     ]);
   });
 
-  test('mixed editor face writes in the interface face at 16', () {
+  test('mixed editor face writes in the interface face at 15 on the page', () {
     expect(WritingFont.mixed.label, 'Mixed');
     expect(WritingFont.mixed.fontFamily, AppFonts.ui);
     expect(WritingFont.mixed.fontFamilyFallback, AppFonts.uiFallback);
-    expect(WritingFont.mixed.editorSize, 16);
+    expect(WritingFont.mixed.editorSize, 15);
   });
 
   test('muted text holds 4.5:1 on every surface it sits on', () {

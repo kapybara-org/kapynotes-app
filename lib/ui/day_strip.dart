@@ -348,12 +348,21 @@ class _DayStripState extends State<DayStrip> {
         : [name(first), name(last)].join(full ? ' to ' : '–');
   }
 
-  /// How wide [label] is: 8, its text, 4, a 12 chevron and 8.
-  static double _labelWidth(BuildContext context, String label) {
+  /// How wide [label] is set at 13, with tabular [figures] as a day's.
+  static double _labelWidth(
+    BuildContext context,
+    String label, {
+    bool figures = false,
+  }) {
     final painter = TextPainter(
       text: TextSpan(
         text: label,
-        style: _chrome(13, 16, FontWeight.w400, context.palette.textPrimary),
+        style: _chrome(
+          13,
+          16,
+          FontWeight.w400,
+          context.palette.textPrimary,
+        ).copyWith(fontFeatures: figures ? _figures : null),
       ),
       textDirection: TextDirection.ltr,
       textScaler: MediaQuery.textScalerOf(context),
@@ -363,6 +372,24 @@ class _DayStripState extends State<DayStrip> {
     painter.dispose();
     return width;
   }
+
+  /// How wide the week is drawn at [count] days: each day its label with 10
+  /// either side, 4 between them, and an arrow at each end. Larger text can
+  /// make that more than the room [DayStrip.daysIn] gives it.
+  double _drawnWidth(BuildContext context, int count) =>
+      _week(count).fold(
+        0.0,
+        (width, day) =>
+            width +
+            _labelWidth(
+              context,
+              SidebarTimestamp.weekdayAndDay(day),
+              figures: true,
+            ) +
+            20,
+      ) +
+      (count - 1) * DayStrip._dayGap +
+      2 * DayStrip._arrowDrawn;
 
   /// The room the month's button needs (8, the month, 4, a 12 chevron and
   /// 8), or with compact the one button's: 12, the calendar 16, 4, [label],
@@ -407,10 +434,14 @@ class _DayStripState extends State<DayStrip> {
           ? null
           : LayoutBuilder(
               builder: (context, constraints) {
-                final fits = DayStrip.daysIn(
+                var fits = DayStrip.daysIn(
                   constraints.maxWidth,
                   arrow: DayStrip._arrowWidth,
                 );
+                while (fits > 0 &&
+                    _drawnWidth(context, fits) > constraints.maxWidth) {
+                  fits = const {7: 5, 5: 3, 3: 1, 1: 0}[fits]!;
+                }
                 if (fits != days) {
                   days = fits;
                   // The month over the week names the days that fit.
