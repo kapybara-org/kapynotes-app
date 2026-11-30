@@ -168,6 +168,41 @@ void main() {
     },
   );
 
+  testWidgets("a drawing's path is 1UHJ-0's (D4): a 14 icon 18 in, then 6 "
+      'apart Drawings at 12 / 16 in the tertiary, a 12 chevron, and the '
+      'drawing at 13 / 18 in the primary', (tester) async {
+    await tester.pumpWidget(
+      harness(
+        toolbar(
+          path: const PagePath(
+            icon: KapyIcons.noteOutlined,
+            root: 'Drawings',
+            levels: [(name: 'Shelf plan', folderId: null)],
+          ),
+        ),
+      ),
+    );
+    final left = tester.getRect(bar).left;
+    final icons = find.descendant(of: path, matching: find.byType(KapyIcon));
+    final icon = tester.getRect(icons.first);
+    final chevron = tester.getRect(icons.at(1));
+    final root = tester.getRect(onPath('Drawings'));
+    final page = tester.getRect(onPath('Shelf plan'));
+    expect(icon.size, const Size.square(14));
+    expect(icon.left, left + 18);
+    expect(root.left, icon.right + 6);
+    expect(chevron.size, const Size.square(12));
+    expect(chevron.left, root.right + 6);
+    expect(page.left, chevron.right + 6);
+    TextStyle style(String text) => tester.widget<Text>(onPath(text)).style!;
+    expect(style('Drawings').fontSize, 12);
+    expect(style('Drawings').height, 16 / 12);
+    expect(style('Drawings').color, KapyTheme.darkPalette.textTertiary);
+    expect(style('Shelf plan').fontSize, 13);
+    expect(style('Shelf plan').height, 18 / 13);
+    expect(style('Shelf plan').color, KapyTheme.darkPalette.textPrimary);
+  });
+
   testWidgets('the days put their month at the top left in place of the '
       'path, and the week centred on the page between two 208 slots, 12 '
       'clear of each; below 720 one button stands in for both', (tester) async {

@@ -535,15 +535,17 @@ class _PathState extends State<_Path> {
     final light = form == _PathForm.line;
     final keyName = light ? 'note-path' : 'page-path';
     final cap = form == _PathForm.full || light ? 200.0 : 160.0;
-    // Above a note's title the folders are 12 / 14 in the secondary grey
-    // beside a pointer (E7) and 13 / 16 in the tertiary on a phone (N10).
+    // In the bar the levels before the page are 12 / 16 in the tertiary
+    // grey and the page 13 / 18 in the primary (1UHJ-0, D4). Above a note's
+    // title the folders are 12 / 14 in the secondary grey beside a pointer
+    // (E7) and 13 / 16 in the tertiary on a phone (N10).
     final pointer = AppPlatform.hasPointer;
     final above = !light
-        ? _chrome(13, 16, FontWeight.w400, palette.textTertiary)
+        ? _chrome(12, 16, FontWeight.w400, palette.textTertiary)
         : pointer
         ? _chrome(12, 14, FontWeight.w400, palette.textSecondary)
         : _chrome(13, 16, FontWeight.w400, palette.textTertiary);
-    final here = _chrome(13, 16, FontWeight.w400, palette.textPrimary);
+    final here = _chrome(13, 18, FontWeight.w400, palette.textPrimary);
     final last = levels.lastOrNull;
     final base = DefaultTextStyle.of(context).style;
     final painter = TextPainter(
@@ -552,15 +554,15 @@ class _PathState extends State<_Path> {
       maxLines: 1,
     );
     var long = false;
-    var fixed = 24.0;
+    var fixed = 20.0;
     var line = 0.0;
 
     Widget icon(KapyIconData data) =>
-        KapyIcon(data, size: 16, color: palette.textSecondary);
+        KapyIcon(data, size: 14, color: palette.textSecondary);
     Widget chevron() {
-      fixed += light ? 24 : 20;
+      fixed += 24;
       return Padding(
-        padding: EdgeInsets.symmetric(horizontal: light ? 6 : 4),
+        padding: const EdgeInsets.symmetric(horizontal: 6),
         child: KapyIcon(
           KapyIcons.chevronRightRounded,
           size: light && pointer ? 11 : 12,
@@ -601,7 +603,7 @@ class _PathState extends State<_Path> {
     final children = switch (form) {
       _PathForm.last => [
         icon(last?.folderId == null ? path.icon : KapyIcons.folderOutlined),
-        const SizedBox(width: 8),
+        const SizedBox(width: 6),
         if (last != null)
           level(last.name, here, last.folderId)
         else
@@ -609,7 +611,7 @@ class _PathState extends State<_Path> {
       ],
       _PathForm.short => [
         icon(path.icon),
-        const SizedBox(width: 8),
+        const SizedBox(width: 6),
         if (levels.length > 1) ...[
           fold(levels.take(levels.length - 1)),
           chevron(),
@@ -621,7 +623,7 @@ class _PathState extends State<_Path> {
       ],
       _PathForm.full => [
         icon(path.icon),
-        const SizedBox(width: 8),
+        const SizedBox(width: 6),
         level(path.root, levels.isEmpty ? here : above),
         if (levels.length > 2) ...[
           chevron(),
