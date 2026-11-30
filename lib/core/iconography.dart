@@ -604,6 +604,12 @@ class KapyIcons {
     0xE0DD,
     HugeIcons.strokeRoundedBubbleChatAdd,
   );
+
+  /// A phone's New chat on its Kapy AI page (2MVR-0).
+  static const messageAddOutlined = KapyIconData(
+    0xE0F7,
+    HugeIcons.strokeRoundedMessageAdd01,
+  );
   static const chatEditOutlined = KapyIconData(
     0xE0DE,
     HugeIcons.strokeRoundedBubbleChatEdit,

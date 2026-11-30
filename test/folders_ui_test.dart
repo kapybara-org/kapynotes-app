@@ -520,9 +520,9 @@ void main() {
       for (final name in ['Work', 'Clients']) {
         final style = tester.widget<Text>(onLine(name)).style!;
         expect(style.fontSize, 12, reason: name);
-        expect(style.height, 16 / 12, reason: name);
+        expect(style.height, 14 / 12, reason: name);
         expect(style.fontWeight, FontWeight.w400, reason: name);
-        expect(style.color, KapyTheme.darkPalette.textTertiary, reason: name);
+        expect(style.color, KapyTheme.darkPalette.textSecondary, reason: name);
       }
       // Path 16, 8, the title's 38, 10, then the meta row, all in one
       // column.
@@ -621,7 +621,7 @@ void main() {
       expect(page(), findsOneWidget);
       final bar = tester.getRect(find.byKey(const ValueKey('page-toolbar')));
       final month = find.byKey(const ValueKey('day-strip-month'));
-      expect(tester.getTopLeft(month).dx, bar.left + 10);
+      expect(tester.getTopLeft(month).dx, bar.left + 14);
       expect(
         find.descendant(of: month, matching: find.text('Aug–Sep')),
         findsOneWidget,
@@ -630,7 +630,7 @@ void main() {
         expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
       }
       final more = tester.getRect(find.byKey(const ValueKey('page-more')));
-      expect(more.right, bar.right - 12);
+      expect(more.right, bar.right - 10);
       expect(more.center.dy, bar.center.dy);
       expect(tester.getCenter(month).dy, bar.center.dy);
     });

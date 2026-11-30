@@ -3789,6 +3789,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Whether Kapy AI's panel is open, and the note it was opened from.
   final _kapyPanel = KapyAiPanelController();
 
+  /// The phone's Kapy AI page, where the bar's + starts a new chat.
+  final _kapyAiPage = GlobalKey<KapyAiPageState>();
+
   /// Which of the timeline's cards are open, for as long as the app runs.
   final _recapFolds = RecapFolds();
 
@@ -4031,7 +4034,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// The Sparkles button for a toolbar, or null where Kapy AI is not built.
-  /// In the page's bar it is a 32 control with a 16 icon, before More.
+  /// In the page's bar it is the bar's control with a 16 icon, before More.
   Widget? _kapyAiButton({
     required double extent,
     double gap = 0,
@@ -4048,7 +4051,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           .hintFor(ShortcutAction.toggleKapyAi)
           ?.displayLabel,
       extent: extent,
-      radius: pageBar ? 8 : 10,
+      radius: pageBar ? PageToolbar.buttonRadius : 10,
       iconSize: pageBar ? 16 : 17,
       trailingGap: gap,
       showsOpen: showsOpen,
@@ -4546,6 +4549,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _showSpace(LibrarySpace.notes);
       case PhoneTab.folders when again:
         _showFolders();
+      case PhoneTab.kapyAi when again:
+        _kapyAiPage.currentState?.showChats();
       case _:
         // Tasks is a page of Notes, so another tab leaves it too, with the
         // Notes list kept as it was.
@@ -4818,9 +4823,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             final assistant = listAsksKapy && listShown && selected == null
                 ? null
                 : _kapyAiButton(
-                    extent: AppPlatform.hasPointer
-                        ? 32
-                        : AppControlMetrics.iconButtonExtent,
+                    extent: PageToolbar.buttonExtent,
                     pageBar: true,
                   );
             Sidebar sidebar(double width) => Sidebar(
@@ -6122,8 +6125,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ),
         if (ai != null)
           KapyAiPage(
+            key: _kapyAiPage,
             kapyAi: ai,
-            onOpenChat: _openKapyAi,
+            // The page is about no note, so neither is what it opens.
+            onOpenChat: () => _openKapyAi(aboutNote: false),
+            onManageAccounts: () => _manageKapyAccounts(ai),
             account: _phoneAccount(),
             now: widget.notes.now,
           ),
@@ -6146,10 +6152,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onCreate: tasks != null
           ? _createInSpace
           : ai != null
-          ? () {
-              ai.newChat();
-              _openKapyAi(typing: true, aboutNote: false);
-            }
+          ? () => _kapyAiPage.currentState?.newChat()
           : () => _createNote(drawing: _drawingsOnly),
       createActions: [
         const KapyMenuAction(
