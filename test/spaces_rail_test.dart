@@ -343,6 +343,53 @@ void main() {
         expect(dot(tester), error, reason: status.name);
       }
     });
+
+    testWidgets("is the board's 28 circle with a 12 letter, 20 from the "
+        'bottom, under the gear and the streak at its spacing', (tester) async {
+      await tester.pumpWidget(
+        harness(
+          rail(
+            streak: const WritingStreak(days: 1, wroteToday: true),
+            onAccountPressed: () {},
+            user: user,
+            syncStatus: SyncStatus.idle,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final account = tester.getRect(
+        find.byKey(const ValueKey('account-circle')),
+      );
+      expect(account.size, const Size.square(28));
+      final letter = tester.widget<Text>(find.text('S')).style!;
+      expect(letter.fontSize, 12);
+      expect(letter.height, 14 / 12);
+      expect(letter.letterSpacing, 0);
+
+      final streak = find.byKey(const ValueKey('rail-streak'));
+      final settings = tester.getRect(
+        find.byKey(const ValueKey('rail-settings')),
+      );
+      expect(
+        tester.getRect(find.byType(SpacesRail)).bottom - account.bottom,
+        20,
+      );
+      expect(account.top - settings.bottom, 11);
+      expect(settings.top - tester.getRect(streak).bottom, 10.5);
+      expect(
+        tester.getTopLeft(find.text('1 day')).dy -
+            tester
+                .getRect(
+                  find.descendant(
+                    of: streak,
+                    matching: findKapyIcon(KapyIcons.fireOutlined),
+                  ),
+                )
+                .bottom,
+        3,
+      );
+    });
   });
 
   for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {

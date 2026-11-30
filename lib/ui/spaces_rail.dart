@@ -223,7 +223,7 @@ class SpacesRail extends StatelessWidget {
                     key: const ValueKey('rail-streak'),
                     streak: streak,
                   ),
-                  const SizedBox(height: 7.5),
+                  const SizedBox(height: 10.5),
                 ],
                 _RailSettings(
                   onPressed: onSettingsPressed,
@@ -231,15 +231,16 @@ class SpacesRail extends StatelessWidget {
                   updates: updates,
                 ),
                 if (onAccountPressed != null) ...[
-                  const SizedBox(height: 7.5),
+                  const SizedBox(height: 11),
                   AccountAvatar(
                     key: const ValueKey('rail-account'),
                     onPressed: onAccountPressed,
+                    extent: AccountAvatar.railExtent,
                     user: user,
                     syncStatus: syncStatus,
                   ),
                 ],
-                const SizedBox(height: 16),
+                const SizedBox(height: 20),
               ],
             ),
           ),
@@ -473,7 +474,7 @@ class StreakMark extends StatelessWidget {
                     )
                   : Column(
                       mainAxisSize: MainAxisSize.min,
-                      children: [flame, const SizedBox(height: 4), label],
+                      children: [flame, const SizedBox(height: 3), label],
                     );
             },
           ),
@@ -552,10 +553,14 @@ class AccountAvatar extends StatelessWidget {
     this.label = 'Account & sync',
     this.user,
     this.syncStatus,
-    this.target = _extent,
-  });
+    this.extent = phoneExtent,
+    double? target,
+  }) : target = target ?? extent;
 
   final VoidCallback onPressed;
+
+  /// The circle: [railExtent] at the rail's foot, [phoneExtent] on a phone.
+  final double extent;
 
   /// The square a tap lands in, the circle at its centre: 44 on a phone,
   /// where every target is.
@@ -567,7 +572,8 @@ class AccountAvatar extends StatelessWidget {
   final AccountUser? user;
   final SyncStatus? syncStatus;
 
-  static const double _extent = 32;
+  static const double railExtent = 28;
+  static const double phoneExtent = 32;
 
   String? get _status => switch (syncStatus) {
     null => null,
@@ -599,15 +605,16 @@ class AccountAvatar extends StatelessWidget {
       SyncStatus.offline || SyncStatus.keysChanged => palette.textTertiary,
       _ => Theme.of(context).colorScheme.error,
     };
+    final letter = extent == railExtent ? 12.0 : AppTypeScale.control;
     final photo = user?.image;
 
     final Widget face;
     if (user != null && photo != null && photo.startsWith('data:image/')) {
-      face = ProfileAvatar(name: name, extent: _extent, image: photo);
+      face = ProfileAvatar(name: name, extent: extent, image: photo);
     } else {
       face = Container(
-        width: _extent,
-        height: _extent,
+        width: extent,
+        height: extent,
         alignment: Alignment.center,
         decoration: const BoxDecoration(
           shape: BoxShape.circle,
@@ -621,12 +628,12 @@ class AccountAvatar extends StatelessWidget {
             : Text(
                 avatarInitial(name),
                 textScaler: TextScaler.noScaling,
-                style: TextStyle(
-                  fontSize: AppTypeScale.control,
-                  height: 1,
-                  fontWeight: AppWeight.font(AppWeight.regular),
-                  fontVariations: AppWeight.wght(AppWeight.regular),
+                style: chromeStyle(
+                  size: letter,
+                  line: letter + 2,
+                  weight: AppWeight.regular,
                   color: palette.textPrimary,
+                  letterSpacing: 0,
                 ),
               ),
       );
@@ -649,7 +656,7 @@ class AccountAvatar extends StatelessWidget {
               child: Center(
                 child: SizedBox.square(
                   key: const ValueKey('account-circle'),
-                  dimension: _extent,
+                  dimension: extent,
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: [
