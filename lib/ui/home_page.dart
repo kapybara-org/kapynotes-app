@@ -4549,6 +4549,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _showSpace(LibrarySpace.notes);
       case PhoneTab.folders when again:
         _showFolders();
+      case PhoneTab.kapyAi when again:
+        _kapyAiPage.currentState?.showChats();
       case _:
         // Tasks is a page of Notes, so another tab leaves it too, with the
         // Notes list kept as it was.

@@ -87,6 +87,14 @@ class KapyAiPageState extends State<KapyAiPage> {
     _fieldFocus.requestFocus();
   }
 
+  /// Back to the chats from a new chat with nothing typed in it, as a tap
+  /// on the open Kapy AI tab does; words in the field keep the page.
+  void showChats() {
+    if (!_fresh || _field.text.isNotEmpty) return;
+    _fieldFocus.unfocus();
+    setState(() => _fresh = false);
+  }
+
   void _open(KapyChat chat) {
     _ai.openChat(chat.id);
     widget.onOpenChat();

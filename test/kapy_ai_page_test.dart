@@ -303,6 +303,29 @@ void main() {
       expectNewChat(tester);
     });
 
+    testWidgets('the open tab tapped again goes back to the chats from an '
+        'empty new chat, but never loses words in the field', (tester) async {
+      final page = GlobalKey<KapyAiPageState>();
+      await _pump(tester, _ai(), key: page);
+      final chats = find.byKey(const ValueKey('kapy-ai-page-chats'));
+      final field = find.byKey(const ValueKey('kapy-ai-page-field'));
+
+      page.currentState!.newChat();
+      await tester.pump();
+      page.currentState!.showChats();
+      await tester.pump();
+      expect(chats, findsOneWidget);
+      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isFalse);
+
+      page.currentState!.newChat();
+      await tester.pump();
+      await tester.enterText(field, 'Lisbon');
+      page.currentState!.showChats();
+      await tester.pump();
+      expectNewChat(tester);
+      expect(tester.widget<TextField>(field).controller!.text, 'Lisbon');
+    });
+
     testWidgets('with no chats yet the page is a new chat', (tester) async {
       await _pump(tester, _ai(chats: const []));
       expectNewChat(tester);
