@@ -495,6 +495,19 @@ class _Answer extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final source = this.source;
+    final copy = KapyAiIconButton(
+      key: const ValueKey('kapy-ai-copy'),
+      icon: KapyIcons.copyRounded,
+      tooltip: 'Copy',
+      extent: 28,
+      iconSize: 15,
+      radius: AppRadii.control,
+      color: palette.textTertiary,
+      onPressed: () {
+        unawaited(Clipboard.setData(ClipboardData(text: message.text)));
+        Toast.show(context, 'Copied', icon: KapyIcons.copyRounded);
+      },
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -516,25 +529,22 @@ class _Answer extends StatelessWidget {
         ],
         if (!compact) ...[
           const SizedBox(height: 10),
+          // A note's panel (2KXQ-0) leads with Copy; a period chat (Q5N-0)
+          // leads with the model's icon and its line, Copy at the end.
           Row(
             children: [
-              KapyAiIconButton(
-                key: const ValueKey('kapy-ai-copy'),
-                icon: KapyIcons.copyRounded,
-                tooltip: 'Copy',
-                extent: 28,
-                iconSize: 15,
-                radius: AppRadii.control,
-                color: palette.textTertiary,
-                onPressed: () {
-                  unawaited(
-                    Clipboard.setData(ClipboardData(text: message.text)),
-                  );
-                  Toast.show(context, 'Copied', icon: KapyIcons.copyRounded);
-                },
-              ),
+              if (period == null) copy,
               if (source != null) ...[
-                const SizedBox(width: 6),
+                if (period == null)
+                  const SizedBox(width: 6)
+                else ...[
+                  KapyIcon(
+                    kapyModelIcon(message.model!.kind),
+                    size: 12,
+                    color: palette.textTertiary,
+                  ),
+                  const SizedBox(width: 6),
+                ],
                 Expanded(
                   child: Text(
                     source,
@@ -544,7 +554,9 @@ class _Answer extends StatelessWidget {
                     style: kapyText(11.5, 16, palette.textTertiary),
                   ),
                 ),
-              ],
+              ] else if (period != null)
+                const Spacer(),
+              if (period != null) ...[const SizedBox(width: 6), copy],
             ],
           ),
         ],

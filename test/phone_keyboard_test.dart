@@ -123,21 +123,21 @@ void main() {
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     group('on ${platform.name}', () {
-      testWidgets('a tap on the Kapy AI page’s empty list puts the keyboard '
+      testWidgets('a tap on the Kapy AI page’s empty page puts the keyboard '
           'away, and the bar can be reached again', (tester) async {
         await _pump(tester, platform);
         await _openKapyAiPage(tester);
-        final search = find.byKey(const ValueKey('kapy-ai-page-search'));
-        await _tap(tester, search);
+        final field = find.byKey(const ValueKey('kapy-ai-page-field'));
+        await _tap(tester, field);
         await _keyboard(tester, up: true);
-        expect(_typing(tester, search), isTrue);
+        expect(_typing(tester, field), isTrue);
 
         await _tapAt(
           tester,
-          tester.getTopLeft(find.byKey(const ValueKey('kapy-ai-page-chats'))) +
+          tester.getTopLeft(find.byKey(const ValueKey('kapy-ai-page-new'))) +
               const Offset(20, 20),
         );
-        expect(_typing(tester, search), isFalse);
+        expect(_typing(tester, field), isFalse);
         expect(tester.testTextInput.hasAnyClients, isFalse);
         expect(ai.calls, isNot(contains(startsWith('ask:'))));
 
@@ -152,6 +152,14 @@ void main() {
         await _pump(tester, platform);
         await _openKapyAiPage(tester);
         await _tap(tester, find.byKey(const ValueKey('phone-new')));
+        final page = find.byKey(const ValueKey('kapy-ai-page-field'));
+        expect(_typing(tester, page), isTrue);
+        await tester.enterText(page, 'What did I plan for Lisbon?');
+        await tester.pump();
+        await _tap(tester, find.byKey(const ValueKey('kapy-ai-page-send')));
+        expect(ai.calls.last, startsWith('ask:What did I plan for Lisbon?:'));
+        ai.set(answering: false);
+        await tester.pumpAndSettle();
         final field = find.byKey(const ValueKey('kapy-ai-field'));
         await _tap(tester, field);
         await _keyboard(tester, up: true);
@@ -192,7 +200,13 @@ void main() {
         );
         expect(_typing(tester, field), isTrue);
 
-        await _tap(tester, find.text('Ask about anything in your notes'));
+        await _tap(
+          tester,
+          find.descendant(
+            of: find.byKey(const ValueKey('kapy-ai-sheet')),
+            matching: find.text('Ask about anything in your notes'),
+          ),
+        );
         expect(_typing(tester, field), isFalse);
         expect(tester.testTextInput.hasAnyClients, isFalse);
       });

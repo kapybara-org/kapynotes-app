@@ -115,10 +115,10 @@ Map<String, List<KapyChat>> kapyChatGroups(
   required String query,
   required DateTime now,
 }) {
-  final today = DateTime(now.year, now.month, now.day);
+  final today = DateTime.utc(now.year, now.month, now.day);
   String groupOf(DateTime when) {
     final days = today
-        .difference(DateTime(when.year, when.month, when.day))
+        .difference(DateTime.utc(when.year, when.month, when.day))
         .inDays;
     if (days <= 0) return 'Today';
     if (days == 1) return 'Yesterday';

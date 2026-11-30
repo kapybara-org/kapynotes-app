@@ -361,7 +361,11 @@ class KapyAiPageState extends State<KapyAiPage> {
   /// today and yesterday and as a day before that.
   Widget _row(CalcPalette palette, KapyChat chat, DateTime now) {
     final at = chat.updatedAt;
-    final days = DateUtils.dateOnly(now).difference(DateUtils.dateOnly(at));
+    final days = DateTime.utc(
+      now.year,
+      now.month,
+      now.day,
+    ).difference(DateTime.utc(at.year, at.month, at.day));
     return InkWell(
       key: ValueKey('kapy-ai-page-chat-${chat.id}'),
       onTap: () => _open(chat),

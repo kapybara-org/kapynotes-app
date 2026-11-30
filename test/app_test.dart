@@ -3114,7 +3114,7 @@ void main() {
     );
     expect(
       tester.getSize(pageButton('page-more', IconButton)),
-      const Size.square(32),
+      const Size.square(28),
     );
     expect(
       tester.getSize(find.byType(NoteRow).first).height,
@@ -5851,7 +5851,7 @@ void main() {
         find.descendant(of: month, matching: find.text('Nov')),
         findsOneWidget,
       );
-      expect(tester.getTopLeft(month).dx, bar.left + 10);
+      expect(tester.getTopLeft(month).dx, bar.left + 14);
       expect(tester.getCenter(month).dy, bar.center.dy);
       expect(find.byKey(const ValueKey('page-path')), findsNothing);
       final week = tester.getRect(
@@ -5864,7 +5864,7 @@ void main() {
       );
       expect(week.center.dx, closeTo(bar.center.dx, 0.01));
       final more = tester.getRect(find.byKey(const ValueKey('page-more')));
-      expect(more.right, bar.right - 12);
+      expect(more.right, bar.right - 10);
     });
 
     testWidgets("the band's empty space drags the window, up to its top edge, "
@@ -5943,12 +5943,12 @@ void main() {
       expect(chip, findsOneWidget);
       expect(days(), 0);
 
-      // With it hidden, the band keeps 36 for the + beside show-list.
+      // With it hidden, the band keeps 32 for the + beside show-list.
       prefs.toggleSidebar();
-      await window(832);
-      expect(band(), 756);
+      await window(828);
+      expect(band(), 752);
       expect(days(), 3);
-      await window(831);
+      await window(827);
       expect(chip, findsOneWidget);
     });
 
