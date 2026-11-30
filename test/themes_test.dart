@@ -36,6 +36,7 @@ void main() {
         (p.switchTrackOff, 0xFF2A2A2A, 'switch off'),
         (p.wellBackground, 0xFF262626, 'well'),
         (p.trackBackground, 0xFF1E1E1E, 'segment track and tag pill'),
+        (p.scrim, 0xA3000000, "Refine D's scrim"),
         (p.checkboxBorder, 0xFF5C5C5C, 'checkbox ring'),
         (p.resultPillBackground, 0xFF262626, 'grey chip'),
         (p.textPrimary, 0xFFEDEDED, 'text'),
@@ -72,6 +73,7 @@ void main() {
       expect(p.onAccent, const Color(0xFFFFFFFF));
       expect(p.accentFill, const Color(0xFFBD5A22));
       expect(p.selection, const Color(0xFFD9692A).withAlpha(0x40));
+      expect(p.scrim, const Color(0x66000000), reason: "Refine D's scrim");
       for (final (ink, low, high, what) in [
         (p.textPrimary, 17.0, 18.5, 'text'),
         (p.textSecondary, 7.3, 8.3, 'secondary'),

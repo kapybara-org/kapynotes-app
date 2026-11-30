@@ -2612,7 +2612,7 @@ CalcPalette _fromTones(_Tones t) {
     keycapBackground: t.raised,
     keycapBorder: t.raised,
     keycapText: secondary,
-    scrim: dark ? t.window.withAlpha(0x99) : t.text.withAlpha(0x33),
+    scrim: dark ? const Color(0xA3000000) : const Color(0x66000000),
     resultPillBackground: t.chip,
     resultPillText: t.text,
     totalPillBackground: t.accentFill,
