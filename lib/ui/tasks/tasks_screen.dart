@@ -551,11 +551,18 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             fit: StackFit.expand,
             children: [
               scroll,
-              const Positioned.fill(
+              Positioned.fill(
                 child: IgnorePointer(
                   child: Padding(
-                    padding: EdgeInsets.only(bottom: 40),
-                    child: Center(child: _NoTasks('No tasks yet', blank: true)),
+                    padding: EdgeInsets.only(
+                      top: SidebarSearchField.phoneExtent(
+                        MediaQuery.textScalerOf(context),
+                      ),
+                      bottom: 40,
+                    ),
+                    child: const Center(
+                      child: _NoTasks('No tasks yet', blank: true),
+                    ),
                   ),
                 ),
               ),
