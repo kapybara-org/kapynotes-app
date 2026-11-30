@@ -386,6 +386,16 @@ Future<void> showNotesList(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// Opens the note on [row] in a tab behind, with a middle click.
+Future<void> openBehind(WidgetTester tester, Finder row) async {
+  await tester.tap(
+    row,
+    buttons: kMiddleMouseButton,
+    kind: PointerDeviceKind.mouse,
+  );
+  await tester.pumpAndSettle();
+}
+
 /// Opens Home's whole Pinned list from View all.
 Future<void> viewAllPinned(WidgetTester tester) async {
   await tester.tap(find.byKey(const ValueKey('sidebar-view-all-pinned')));
@@ -877,13 +887,7 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(find.widgetWithText(NoteRow, 'First note'));
           await tester.pumpAndSettle();
-          final modifier = AppPlatform.isMacOS
-              ? LogicalKeyboardKey.metaLeft
-              : LogicalKeyboardKey.controlLeft;
-          await tester.sendKeyDownEvent(modifier);
-          await tester.tap(find.widgetWithText(NoteRow, 'Second note'));
-          await tester.sendKeyUpEvent(modifier);
-          await tester.pumpAndSettle();
+          await openBehind(tester, find.widgetWithText(NoteRow, 'Second note'));
           final row = find.byType(NoteTabRow);
           expect(openNoteBody(tester), 'First note');
 
@@ -905,13 +909,7 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(find.widgetWithText(NoteRow, 'First note'));
           await tester.pumpAndSettle();
-          final modifier = AppPlatform.isMacOS
-              ? LogicalKeyboardKey.metaLeft
-              : LogicalKeyboardKey.controlLeft;
-          await tester.sendKeyDownEvent(modifier);
-          await tester.tap(find.widgetWithText(NoteRow, 'Second note'));
-          await tester.sendKeyUpEvent(modifier);
-          await tester.pumpAndSettle();
+          await openBehind(tester, find.widgetWithText(NoteRow, 'Second note'));
           await tester.tap(find.byKey(const ValueKey('note-tabs-new')));
           await tester.pumpAndSettle();
           final row = find.byType(NoteTabRow);
@@ -984,13 +982,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.widgetWithText(NoteRow, 'First note'));
         await tester.pumpAndSettle();
-        final modifier = AppPlatform.isMacOS
-            ? LogicalKeyboardKey.metaLeft
-            : LogicalKeyboardKey.controlLeft;
-        await tester.sendKeyDownEvent(modifier);
-        await tester.tap(find.widgetWithText(NoteRow, 'Second note'));
-        await tester.sendKeyUpEvent(modifier);
-        await tester.pumpAndSettle();
+        await openBehind(tester, find.widgetWithText(NoteRow, 'Second note'));
 
         Future<void> enterOn(Finder target) async {
           Focus.of(tester.element(target)).requestFocus();
@@ -1129,13 +1121,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(NoteRow, 'First note'));
       await tester.pumpAndSettle();
-      final modifier = AppPlatform.isMacOS
-          ? LogicalKeyboardKey.metaLeft
-          : LogicalKeyboardKey.controlLeft;
-      await tester.sendKeyDownEvent(modifier);
-      await tester.tap(find.widgetWithText(NoteRow, 'Second note'));
-      await tester.sendKeyUpEvent(modifier);
-      await tester.pumpAndSettle();
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Second note'));
       final row = find.byType(NoteTabRow);
       final before = tester.widget<NoteTabRow>(row).tabs;
       expect(before.map((tab) => tab.title), ['First note', 'Second note']);
@@ -1306,13 +1292,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.widgetWithText(NoteRow, 'First note'));
         await tester.pumpAndSettle();
-        final modifier = AppPlatform.isMacOS
-            ? LogicalKeyboardKey.metaLeft
-            : LogicalKeyboardKey.controlLeft;
-        await tester.sendKeyDownEvent(modifier);
-        await tester.tap(find.widgetWithText(NoteRow, 'Second note'));
-        await tester.sendKeyUpEvent(modifier);
-        await tester.pumpAndSettle();
+        await openBehind(tester, find.widgetWithText(NoteRow, 'Second note'));
         await tester.tap(
           find.descendant(
             of: find.byType(NoteTabRow),
@@ -1403,14 +1383,8 @@ void main() {
     Future<void> openTabs(WidgetTester tester, List<String> bodies) async {
       await tester.tap(find.widgetWithText(NoteRow, bodies.first));
       await tester.pumpAndSettle();
-      final modifier = AppPlatform.isMacOS
-          ? LogicalKeyboardKey.metaLeft
-          : LogicalKeyboardKey.controlLeft;
       for (final body in bodies.skip(1)) {
-        await tester.sendKeyDownEvent(modifier);
-        await tester.tap(find.widgetWithText(NoteRow, body));
-        await tester.sendKeyUpEvent(modifier);
-        await tester.pumpAndSettle();
+        await openBehind(tester, find.widgetWithText(NoteRow, body));
       }
     }
 
@@ -4326,13 +4300,7 @@ void main() {
     notes.create(body: '\u2022 bravo');
     notes.create(body: 'alpha');
     await tester.pumpAndSettle();
-    final modifier = AppPlatform.isMacOS
-        ? LogicalKeyboardKey.metaLeft
-        : LogicalKeyboardKey.controlLeft;
-    await tester.sendKeyDownEvent(modifier);
-    await tester.tap(find.widgetWithText(NoteRow, 'alpha'));
-    await tester.sendKeyUpEvent(modifier);
-    await tester.pumpAndSettle();
+    await openBehind(tester, find.widgetWithText(NoteRow, 'alpha'));
     expect(openNoteBody(tester), '\u2022 bravo');
     openNoteField(tester).focusNode.requestFocus();
     await tester.pump();
@@ -4601,17 +4569,6 @@ void main() {
       for (final tab in tester.widget<NoteTabRow>(tabRow()).tabs) tab.title,
     ];
 
-    Future<void> clickWith(
-      WidgetTester tester,
-      LogicalKeyboardKey modifier,
-      String title,
-    ) async {
-      await tester.sendKeyDownEvent(modifier);
-      await tester.tap(find.widgetWithText(NoteRow, title));
-      await tester.sendKeyUpEvent(modifier);
-      await tester.pumpAndSettle();
-    }
-
     Future<void> press(WidgetTester tester, ShortcutAction action) =>
         pressShortcut(tester, shortcuts.bindingFor(action)!);
 
@@ -4625,19 +4582,19 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('⌘-click opens a note in a tab behind, and the row shows only '
-        'while there are two', (tester) async {
+    testWidgets('a middle click opens a note in a tab behind, and the row '
+        'shows only while there are two', (tester) async {
       await threeNotes(tester);
       expect(tabRow(), findsNothing, reason: 'one tab has no row');
 
-      await clickWith(tester, LogicalKeyboardKey.metaLeft, 'Second note');
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Second note'));
       expect(openNoteBody(tester), 'First note');
       expect(tabTitles(tester), ['First note', 'Second note']);
       expect(tester.getSize(tabRow()).height, NoteTabRow.height);
 
       // A note with a tab already, in front or behind, gets no second one.
-      await clickWith(tester, LogicalKeyboardKey.metaLeft, 'Second note');
-      await clickWith(tester, LogicalKeyboardKey.metaLeft, 'First note');
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Second note'));
+      await openBehind(tester, find.widgetWithText(NoteRow, 'First note'));
       expect(tabTitles(tester), ['First note', 'Second note']);
       expect(openNoteBody(tester), 'First note');
 
@@ -4679,7 +4636,7 @@ void main() {
       notes.create(body: 'Fourth note');
       await tester.pumpAndSettle();
       for (final title in ['Second note', 'Third note', 'Fourth note']) {
-        await clickWith(tester, LogicalKeyboardKey.metaLeft, title);
+        await openBehind(tester, find.widgetWithText(NoteRow, title));
       }
       expect(tabTitles(tester), [
         'First note',
@@ -4736,7 +4693,7 @@ void main() {
       expect(prefs.sidebarVisible, isFalse);
     });
 
-    testWidgets('a middle click and the menu open a tab behind too', (
+    testWidgets('a middle click and the menu open a tab behind', (
       tester,
     ) async {
       await threeNotes(tester);
@@ -4771,14 +4728,6 @@ void main() {
       expect(find.text('Open to the side'), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-    });
-
-    testWidgets('off a Mac it is Ctrl-click', (tester) async {
-      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
-      await threeNotes(tester);
-      await clickWith(tester, LogicalKeyboardKey.controlLeft, 'Second note');
-      expect(tabTitles(tester), ['First note', 'Second note']);
-      expect(openNoteBody(tester), 'First note');
     });
 
     testWidgets('Back and Forward walk the notes shown, mouse buttons too', (
@@ -4841,9 +4790,11 @@ void main() {
     testWidgets('the row grows in under the toolbar, and at once with less '
         'motion', (tester) async {
       await threeNotes(tester);
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-      await tester.tap(find.widgetWithText(NoteRow, 'Second note'));
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await tester.tap(
+        find.widgetWithText(NoteRow, 'Second note'),
+        buttons: kMiddleMouseButton,
+        kind: PointerDeviceKind.mouse,
+      );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 80));
       final growing = tester.getSize(find.byType(TabRowReveal)).height;
@@ -5309,10 +5260,7 @@ void main() {
       days.setDay('October plan', DateTime(2026, 11, 18));
       await tester.pumpAndSettle();
       await tap(tester, find.widgetWithText(NoteRow, 'Pricing ideas'));
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-      await tester.tap(find.widgetWithText(NoteRow, 'Call with Arjun'));
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
-      await tester.pumpAndSettle();
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Call with Arjun'));
       expect(tabTitles(tester), ['Pricing ideas', 'Call with Arjun']);
       final kept = {for (final note in notes.allNotes) note.id};
 
@@ -5650,10 +5598,7 @@ void main() {
       expect(dayTabs.arrange(wednesday, wednesdayNotes).pinned, 1);
 
       // A tab opened over the day's has no pin to give.
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-      await tester.tap(find.widgetWithText(NoteRow, 'Call with Arjun'));
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
-      await tester.pumpAndSettle();
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Call with Arjun'));
       await tabMenu(tester, 'Call with Arjun');
       expect(find.text('Close tab'), findsOneWidget);
       expect(find.text('Pin tab'), findsNothing);
@@ -7739,6 +7684,276 @@ void main() {
       });
     }
   });
+
+  group(
+    "the note for tasks with no note stays out of Home's list (KAP-522)",
+    () {
+      const tasksBody =
+          'Tasks\n☐ Call Arjun\n  Ring after lunch\n\n- [x] Pay rent\n';
+      late Note home;
+
+      Finder row(String title) => find.byWidgetPredicate(
+        (widget) => widget is NoteRow && widget.note.title == title,
+      );
+
+      Future<void> pumpHome(
+        WidgetTester tester, {
+        Size size = const Size(1100, 760),
+        FolderStore? folders,
+        void Function()? before,
+      }) async {
+        await notes.load();
+        notes.create(body: 'Groceries\nOat milk');
+        home = notes.create(body: tasksBody);
+        before?.call();
+        final tasks = TaskLibrary(
+          notes: notes,
+          store: store,
+          storage: MemoryDocStorage(),
+        );
+        await tasks.load();
+        await tasks.reconcileNow();
+        await pumpApp(tester, size: size, tasks: tasks, folders: folders);
+        await tester.pump(const Duration(seconds: 1));
+        await showNotesList(tester);
+      }
+
+      int listCount(WidgetTester tester) => tester
+          .widget<SidebarWindowBar>(find.byType(SidebarWindowBar).first)
+          .count;
+
+      Future<void> openFromTasks(WidgetTester tester) async {
+        await tester.tap(find.byKey(const ValueKey('rail-tasks')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Call Arjun'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Open in note'));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> focusList(WidgetTester tester) async {
+        final sidebar = tester.getRect(find.byType(Sidebar));
+        await tester.tapAt(sidebar.bottomCenter - const Offset(0, 40));
+        await tester.pumpAndSettle();
+      }
+
+      String selectedTitle(WidgetTester tester) => tester
+          .widgetList<NoteRow>(find.byType(NoteRow))
+          .singleWhere((row) => row.selected)
+          .note
+          .title;
+
+      group('on a desktop', () {
+        final desktop = TargetPlatformVariant.desktop();
+
+        testWidgets(
+          'while it holds only its title, tasks with their details and blank '
+          'lines it is not listed, and the count leaves it out',
+          (tester) async {
+            asDesktop();
+            await pumpHome(tester);
+
+            expect(row('Groceries'), findsOneWidget);
+            expect(row('Tasks'), findsNothing);
+            expect(listCount(tester), 1);
+          },
+          variant: desktop,
+        );
+
+        testWidgets('once any other text is written in it, it lists', (
+          tester,
+        ) async {
+          asDesktop();
+          await pumpHome(tester);
+          expect(row('Tasks'), findsNothing);
+
+          notes.updateBody(home.id, '${tasksBody}Remember the keys');
+          await tester.pumpAndSettle();
+          expect(row('Tasks'), findsOneWidget);
+          expect(listCount(tester), 2);
+
+          notes.updateBody(home.id, 'Tasks\nA line of its own\n☐ Call Arjun');
+          await tester.pumpAndSettle();
+          expect(row('Tasks'), findsOneWidget);
+        }, variant: desktop);
+
+        testWidgets('pinned it shows, under Pinned', (tester) async {
+          asDesktop();
+          await pumpHome(tester, before: () => notes.togglePinned(home.id));
+
+          expect(row('Tasks'), findsOneWidget);
+          expect(listCount(tester), 2);
+        }, variant: desktop);
+
+        testWidgets('filed in a folder it shows, in Home and in its folder', (
+          tester,
+        ) async {
+          asDesktop();
+          final folders = FolderStore(store);
+          await folders.load();
+          final errands = folders.create('Errands')!;
+          await pumpHome(
+            tester,
+            folders: folders,
+            before: () => folders.file([home.id], errands.id),
+          );
+
+          expect(row('Tasks'), findsOneWidget);
+          expect(listCount(tester), 2);
+          await tester.tap(find.byKey(const ValueKey('notes-switch-folders')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(ValueKey('folder-${errands.id}')));
+          await tester.pumpAndSettle();
+          expect(
+            find.descendant(
+              of: find.byType(FolderPage),
+              matching: row('Tasks'),
+            ),
+            findsOneWidget,
+          );
+        }, variant: desktop);
+
+        testWidgets('a newer note called Tasks is not the one the Tasks page '
+            'writes to, so it lists', (tester) async {
+          asDesktop();
+          await pumpHome(
+            tester,
+            before: () => notes.create(body: 'Tasks\n☐ Book the dentist'),
+          );
+
+          expect(row('Tasks'), findsOneWidget);
+          expect(tester.widget<NoteRow>(row('Tasks')).note.id, isNot(home.id));
+          expect(listCount(tester), 2);
+        }, variant: desktop);
+
+        testWidgets('search still finds it, and opens it', (tester) async {
+          asDesktop();
+          await pumpHome(tester);
+
+          await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
+          await tester.pumpAndSettle();
+          await tester.enterText(
+            find.byKey(const ValueKey('command-menu-field')),
+            'Tasks',
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const ValueKey('command-menu-row-Tasks')),
+          );
+          await tester.pumpAndSettle();
+
+          expect(openNoteBody(tester), startsWith('Tasks\n☐ Call Arjun'));
+          expect(row('Tasks'), findsNothing);
+        }, variant: desktop);
+
+        testWidgets('opened from the Tasks page it is on the page with no row, '
+            'and the arrow keys walk the list from the top', (tester) async {
+          asDesktop();
+          await pumpHome(tester);
+          notes.create(body: 'Dentist');
+          await tester.pumpAndSettle();
+
+          await openFromTasks(tester);
+          expect(openNoteBody(tester), startsWith('Tasks\n☐ Call Arjun'));
+          expect(row('Tasks'), findsNothing);
+          expect(
+            tester
+                .widgetList<NoteRow>(find.byType(NoteRow))
+                .where((r) => r.selected),
+            isEmpty,
+          );
+
+          await focusList(tester);
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pumpAndSettle();
+          expect(selectedTitle(tester), 'Dentist');
+        }, variant: desktop);
+
+        testWidgets('with one other note listed, an arrow still reaches it '
+            'from the open Tasks note', (tester) async {
+          asDesktop();
+          await pumpHome(tester);
+          await openFromTasks(tester);
+
+          await focusList(tester);
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+          await tester.pumpAndSettle();
+          expect(selectedTitle(tester), 'Groceries');
+        }, variant: desktop);
+      });
+
+      group('on a phone', () {
+        setUp(
+          () => AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS,
+        );
+        tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
+        int headerCount(WidgetTester tester) => tester
+            .widget<PhoneHomeHeader>(find.byType(PhoneHomeHeader))
+            .notesCount;
+
+        testWidgets('Home leaves it out and counts without it', (tester) async {
+          await pumpHome(tester, size: const Size(393, 852));
+
+          expect(row('Groceries'), findsOneWidget);
+          expect(row('Tasks'), findsNothing);
+          expect(headerCount(tester), 1);
+        });
+
+        testWidgets('it lists once other text is in it', (tester) async {
+          await pumpHome(tester, size: const Size(393, 852));
+          notes.updateBody(home.id, '${tasksBody}Remember the keys');
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pumpAndSettle();
+
+          expect(row('Tasks'), findsOneWidget);
+          expect(headerCount(tester), 2);
+        });
+
+        testWidgets('pinned it shows', (tester) async {
+          await pumpHome(
+            tester,
+            size: const Size(393, 852),
+            before: () => notes.togglePinned(home.id),
+          );
+
+          expect(row('Tasks'), findsOneWidget);
+          expect(headerCount(tester), 2);
+        });
+
+        testWidgets('a newer note called Tasks lists', (tester) async {
+          await pumpHome(
+            tester,
+            size: const Size(393, 852),
+            before: () => notes.create(body: 'Tasks\n☐ Book the dentist'),
+          );
+
+          expect(row('Tasks'), findsOneWidget);
+          expect(headerCount(tester), 2);
+        });
+
+        testWidgets('the Tasks page opens it with no row for it', (
+          tester,
+        ) async {
+          await pumpHome(tester, size: const Size(393, 852));
+          await tester.tap(find.byKey(const ValueKey('home-title-tasks')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Call Arjun'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Open in note'));
+          await tester.pumpAndSettle();
+
+          expect(openNoteBody(tester), startsWith('Tasks\n☐ Call Arjun'));
+          await tester.tap(find.byKey(const ValueKey('note-back')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('home-title-notes')));
+          await tester.pumpAndSettle();
+          expect(row('Tasks'), findsNothing);
+          expect(row('Groceries'), findsOneWidget);
+        });
+      });
+    },
+  );
 
   group('New beside the way back to the list', () {
     final pageNew = find.byKey(const ValueKey('page-new'));

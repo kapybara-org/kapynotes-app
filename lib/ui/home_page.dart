@@ -4490,7 +4490,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Drawings beside the rail. A [phone] lists every drawing under Recent, so
   /// its Drawings counts them all.
   int _matchingCount({required bool phone}) {
-    final notes = _filtered(_collection);
+    final notes = _withoutTasksNote(_filtered(_collection));
     return (_space == LibrarySpace.notes ||
                 (_space == LibrarySpace.drawings && !phone)) &&
             widget.prefs.notesGrouping == NotesGrouping.byDate
@@ -4649,13 +4649,33 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (_canFile(note)) note,
   ];
 
+  /// [notes] as Home's Notes list holds them: without the note for tasks with
+  /// no note while it holds only tasks, which Tasks and search still open.
+  /// Pinned or filed, it was put on show on purpose, so it stays.
+  List<Note> _withoutTasksNote(List<Note> notes) {
+    final board = _taskController?.read();
+    final home = board?.home;
+    if (home == null ||
+        !board!.homeHoldsOnlyTasks ||
+        widget.notes.isPinned(home.id) ||
+        widget.folders?.tree.folderOf(home.id) != null) {
+      return notes;
+    }
+    return [
+      for (final note in notes)
+        if (note.id != home.id) note,
+    ];
+  }
+
   List<Note> get _visibleNotes {
-    final notes = _filtered(
-      _archiveMode
-          ? widget.notes.searchArchived(_archiveQuery)
-          : _specialMode
-          ? _collection
-          : widget.notes.search(''),
+    final notes = _withoutTasksNote(
+      _filtered(
+        _archiveMode
+            ? widget.notes.searchArchived(_archiveQuery)
+            : _specialMode
+            ? _collection
+            : widget.notes.search(''),
+      ),
     );
     if (!_showingPinnedOnly) return notes;
     final pinned = widget.notes.pinnedNoteIds;

@@ -1,4 +1,5 @@
-import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, kMiddleMouseButton, kSecondaryButton;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart'
     show CustomSemanticsAction, SemanticsAction, SemanticsNode;
@@ -200,25 +201,44 @@ void main() {
     prefs = LayoutPrefs(store);
   });
 
-  testWidgets('with nothing picked, a click with Cmd opens the note in a tab '
-      'behind and picks nothing; a note with a tab stays where it is', (
+  testWidgets('with nothing picked, a click with Cmd picks the open note and '
+      'the one clicked and opens no tab; clicking a picked note lets it go', (
     tester,
   ) async {
     await _pump(tester);
     await _click(tester, 'Second');
 
     await _click(tester, 'Fourth', holding: LogicalKeyboardKey.metaLeft);
-    expect(_picked(tester), isEmpty);
-    expect(find.textContaining('selected'), findsNothing);
-    expect(_tabbed(tester, 'Fourth'), isTrue);
+    expect(_picked(tester), ['Fourth', 'Second']);
+    expect(find.text('2 selected'), findsOneWidget);
+    expect(_tabbed(tester, 'Fourth'), isFalse);
     expect(_open(tester, 'Second'), isTrue);
     expect(_open(tester, 'Fourth'), isFalse);
 
     await _click(tester, 'Second', holding: LogicalKeyboardKey.metaLeft);
-    expect(_picked(tester), isEmpty);
+    expect(_picked(tester), ['Fourth']);
     expect(_open(tester, 'Second'), isTrue);
-    expect(_open(tester, 'Fourth'), isFalse);
-  });
+
+    await _click(tester, 'Fourth', holding: LogicalKeyboardKey.metaLeft);
+    expect(_picked(tester), isEmpty);
+    expect(find.textContaining('selected'), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  testWidgets('a middle click still opens a note in a tab behind and picks '
+      'nothing', (tester) async {
+    await _pump(tester);
+    await _click(tester, 'Second');
+
+    await tester.tap(
+      _row('Fourth'),
+      buttons: kMiddleMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(_picked(tester), isEmpty);
+    expect(_tabbed(tester, 'Fourth'), isTrue);
+    expect(_open(tester, 'Second'), isTrue);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets('with nothing picked, a click with Shift picks from the open '
       'note to the one clicked, and opens no tab', (tester) async {
@@ -261,34 +281,67 @@ void main() {
     expect(_open(tester, 'Second'), isTrue);
   });
 
-  testWidgets('on Windows Ctrl does what Cmd does on a Mac, and a click with '
-      'the Windows key only opens the note', (tester) async {
-    await _pump(tester, platform: TargetPlatform.windows);
+  for (final platform in [TargetPlatform.windows, TargetPlatform.linux]) {
+    testWidgets('on ${platform.name} Ctrl does what Cmd does on a Mac, and a '
+        'click with the Windows key only opens the note', (tester) async {
+      await _pump(tester, platform: platform);
+      await _click(tester, 'Second');
+
+      await _click(tester, 'Fourth', holding: LogicalKeyboardKey.metaLeft);
+      expect(_picked(tester), isEmpty);
+      expect(_open(tester, 'Fourth'), isTrue);
+
+      await _click(tester, 'Second', holding: LogicalKeyboardKey.controlLeft);
+      expect(_picked(tester), ['Fourth', 'Second']);
+      expect(_tabbed(tester, 'Second'), isFalse);
+      expect(_open(tester, 'Fourth'), isTrue);
+
+      await _click(tester, 'Second', holding: LogicalKeyboardKey.controlLeft);
+      expect(_picked(tester), ['Fourth']);
+
+      await _click(tester, 'First', holding: LogicalKeyboardKey.controlLeft);
+      expect(_picked(tester), ['Fourth', 'First']);
+      expect(find.text('2 selected'), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_picked(tester), isEmpty);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('4 selected'), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(platform));
+  }
+
+  testWidgets('on a Mac Ctrl-click is the context click, so it only opens '
+      'the note', (tester) async {
+    await _pump(tester);
     await _click(tester, 'Second');
 
-    await _click(tester, 'Fourth', holding: LogicalKeyboardKey.metaLeft);
+    await _click(tester, 'Fourth', holding: LogicalKeyboardKey.controlLeft);
     expect(_picked(tester), isEmpty);
     expect(_open(tester, 'Fourth'), isTrue);
+    expect(_tabbed(tester, 'Second'), isFalse);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-    await _click(tester, 'Second', holding: LogicalKeyboardKey.controlLeft);
-    expect(_picked(tester), isEmpty);
-    expect(_tabbed(tester, 'Second'), isTrue);
-    expect(_open(tester, 'Fourth'), isTrue);
+  testWidgets('Shift-click picks from the open note across Pinned and the '
+      'day groups, and Cmd-click picks a pinned card', (tester) async {
+    await _pump(tester);
+    notes.togglePinned(_note('First').id);
+    await tester.pumpAndSettle();
+    await _click(tester, 'Second');
 
-    await _click(tester, 'Third', holding: LogicalKeyboardKey.shiftLeft);
-    await _click(tester, 'First', holding: LogicalKeyboardKey.controlLeft);
-    expect(_picked(tester), ['Fourth', 'Third', 'First']);
-    expect(find.text('3 selected'), findsOneWidget);
+    await _click(tester, 'First', holding: LogicalKeyboardKey.shiftLeft);
+    expect(_picked(tester), ['First', 'Fourth', 'Third', 'Second']);
+    expect(find.text('4 selected'), findsOneWidget);
+    expect(_tabbed(tester, 'First'), isFalse);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
-    expect(_picked(tester), isEmpty);
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-    await tester.pumpAndSettle();
-    expect(find.text('4 selected'), findsOneWidget);
-  });
+    await _click(tester, 'First', holding: LogicalKeyboardKey.metaLeft);
+    expect(_picked(tester), ['First', 'Second']);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets('a row hands a ⌘-click with nothing picked to its one handler, '
       'every click to picking once notes are picked, and Shift to a range '

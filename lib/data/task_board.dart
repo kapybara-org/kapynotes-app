@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../crdt/note_doc.dart';
 import 'note.dart';
 import 'task_details.dart';
@@ -198,6 +200,39 @@ class TaskBoard {
 
   /// Whether [item] lives in the note for tasks with no note.
   bool isHome(TaskItem item) => item.note.id == home?.id;
+
+  /// Whether [home] holds only its title line, tasks with the lines indented
+  /// under them, and blank lines, so the person has written nothing there
+  /// that they would look for as a note.
+  late final bool homeHoldsOnlyTasks = switch (home) {
+    final note? => _onlyTasks(note.body),
+    null => false,
+  };
+
+  static bool _onlyTasks(String text) {
+    final blocks = taskBlocks(text);
+    var titled = false;
+    var next = 0;
+    var detailsEnd = -1;
+    var start = 0;
+    for (final line in text.split('\n')) {
+      final isBlank = line.trim().isEmpty;
+      var isTask = false;
+      if (next < blocks.length && blocks[next].task.start == start) {
+        isTask = true;
+        detailsEnd = math.max(detailsEnd, blocks[next].details?.end ?? -1);
+        next++;
+      }
+      start += line.length + 1;
+      if (isBlank) continue;
+      if (!titled) {
+        titled = true;
+        continue;
+      }
+      if (!isTask && start - 1 > detailsEnd) return false;
+    }
+    return true;
+  }
 
   /// The open tasks under a filter: every one, or one note's.
   List<TaskItem> openIn(String? noteId) => noteId == null
