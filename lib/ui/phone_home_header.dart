@@ -174,29 +174,36 @@ class _Title extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onPressed,
+        // 44 tall to tap, the words a quarter of the way down the room
+        // that leaves them, where 2MF7-0 sets them.
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 44),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            spacing: 6,
-            children: [
-              Text(
-                label,
-                maxLines: 1,
-                softWrap: false,
-                style: handTitle(
-                  size: 30,
-                  line: 36,
-                  color: selected ? palette.textHeading : palette.textQuiet,
+          child: Align(
+            alignment: const Alignment(-1, -0.5),
+            widthFactor: 1,
+            heightFactor: 1,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              spacing: 6,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: handTitle(
+                    size: 30,
+                    line: 36,
+                    color: selected ? palette.textHeading : palette.textQuiet,
+                  ),
                 ),
-              ),
-              Visibility.maintain(
-                visible: selected,
-                child: CountBadge(count, phone: true),
-              ),
-            ],
+                Visibility.maintain(
+                  visible: selected,
+                  child: CountBadge(count, phone: true, title: true),
+                ),
+              ],
+            ),
           ),
         ),
       ),

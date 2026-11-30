@@ -295,7 +295,9 @@ void main() {
     }
   });
 
-  testWidgets('on a phone the dots stay 8 px and 4 apart', (tester) async {
+  testWidgets('on a phone the dots are 6 px and 4 apart (2MF7-0)', (
+    tester,
+  ) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     await tester.pumpWidget(
@@ -306,12 +308,12 @@ void main() {
     );
 
     final dots = dotRects(tester);
-    expect(dots.map((dot) => dot.size), [const Size(8, 8), const Size(8, 8)]);
+    expect(dots.map((dot) => dot.size), [const Size(6, 6), const Size(6, 6)]);
     expect(dots[1].left - dots[0].right, 4);
-    expect(TagDots.widthFor(2), 20);
+    expect(TagDots.widthFor(2), 16);
   });
 
-  testWidgets('a phone row with three tags shows two dots, 20 wide', (
+  testWidgets('a phone row with three tags shows two dots 5 apart, 17 wide', (
     tester,
   ) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
@@ -341,7 +343,7 @@ void main() {
     );
 
     expect(dotRects(tester), hasLength(2));
-    expect(tester.getSize(find.byType(TagDots)).width, 20);
+    expect(tester.getSize(find.byType(TagDots)).width, 17);
   });
 
   testWidgets("a card's preview line is Figtree 12/16 at 400 in T2", (
@@ -635,5 +637,104 @@ void main() {
         (1, 2, 'Renewal notes | 11:15 | Send the scope | 1 of 2'),
       );
     });
+  });
+
+  group("a phone's pinned card (2MF7-0)", () {
+    Future<void> pumpPhoneCard(WidgetTester tester, Note note) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Material(
+            child: TagMarks(
+              marksOf: (_) => const [travel, money],
+              child: Center(
+                child: Builder(
+                  builder: (context) => SizedBox(
+                    width: 158,
+                    height: PhoneCardFace.height(context),
+                    child: PhoneCardFace(
+                      note: note,
+                      glance: NoteGlance.of(note, null),
+                      date: '2 Nov',
+                      selected: false,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    testWidgets('is 100 tall on the card fill with its edge: the title 16/20 '
+        'at 16, 16, the money line as written in T2, and the tags as dots '
+        'alone', (tester) async {
+      await pumpPhoneCard(tester, note('Lisbon budget\n412.00 EUR'));
+      final face = find.byType(PhoneCardFace);
+      final box = tester.getRect(face);
+      expect(box.height, 100);
+      final decoration =
+          tester
+                  .widget<Container>(
+                    find
+                        .descendant(of: face, matching: find.byType(Container))
+                        .first,
+                  )
+                  .decoration!
+              as BoxDecoration;
+      expect(decoration.color, palette.cardBackground);
+      expect(decoration.boxShadow, listCardEdge(palette));
+
+      final title = find.text('Lisbon budget');
+      expect(tester.getTopLeft(title) - box.topLeft, const Offset(16, 16));
+      expect(styleOf(tester, 'Lisbon budget').fontSize, 16);
+      expect(styleOf(tester, 'Lisbon budget').height, 20 / 16);
+      final money = styleOf(tester, '412.00 EUR');
+      expect(money.fontSize, 13);
+      expect(money.color, palette.textSecondary);
+      expect(tester.getTopLeft(find.text('412.00 EUR')).dy - box.top, 38);
+      expect(tester.getTopLeft(find.text('2 Nov')).dy - box.top, 70);
+
+      expect(find.text('Travel'), findsNothing, reason: 'no tag name');
+      final dots = tester
+          .widgetList<TagDot>(find.byType(TagDot))
+          .map((dot) => dot.size);
+      expect(dots, [6, 6]);
+    });
+  });
+
+  testWidgets("a phone's drawing row rounds its picture by 6 and sets its "
+      'date in tabular figures (20AF-0)', (tester) async {
+    final drawing = note('Shelf plan');
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.dark(),
+        home: Material(
+          child: PhoneDrawingRowFace(
+            note: drawing,
+            date: 'Today, 9:41',
+            selected: false,
+            hovering: false,
+          ),
+        ),
+      ),
+    );
+    final picture =
+        tester
+                .widget<Container>(
+                  find.byKey(const ValueKey('phone-drawing-thumbnail')),
+                )
+                .decoration!
+            as BoxDecoration;
+    expect(picture.borderRadius, BorderRadius.circular(6));
+    expect(
+      styleOf(tester, 'Today, 9:41').fontFeatures,
+      contains(const FontFeature.tabularFigures()),
+    );
   });
 }

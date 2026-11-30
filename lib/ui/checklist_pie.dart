@@ -14,6 +14,7 @@ class ChecklistPie extends StatelessWidget {
     required this.total,
     required this.fill,
     required this.check,
+    this.track,
     this.size = 14,
   });
 
@@ -24,6 +25,10 @@ class ChecklistPie extends StatelessWidget {
   /// is the switch's off track, which still shows on the page.
   final Color fill;
   final Color check;
+
+  /// The ring's colour where it should not be the switch's off track, such
+  /// as a phone row's tile, which draws the ring in the wedge's ink.
+  final Color? track;
 
   /// Its width and height. Drawn at 14; anything else scales the ring, the
   /// wedge's inset and the check with it.
@@ -40,7 +45,7 @@ class ChecklistPie extends StatelessWidget {
         size: Size.square(size),
         painter: _PiePainter(
           share,
-          track: context.palette.switchTrackOff,
+          track: track ?? context.palette.switchTrackOff,
           fill: fill,
           check: check,
         ),

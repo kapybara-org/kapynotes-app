@@ -41,9 +41,9 @@ class TagMarks extends InheritedWidget {
       !identical(oldWidget.marksOf, marksOf);
 }
 
-/// A note's tags as dots, side by side: 6 px and 2 apart on the Mac and
-/// the desktops, 8 px and 4 apart on phones. A tag with no colour is a
-/// hollow dot.
+/// A note's tags as dots, side by side: 6 px, 2 apart on the Mac and the
+/// desktops and 4 apart on phones, where a list may space them wider. A tag
+/// with no colour is a hollow dot.
 class TagDots extends StatelessWidget {
   const TagDots({super.key, required this.tags, this.spacing});
 
@@ -52,7 +52,7 @@ class TagDots extends StatelessWidget {
   /// Between two dots, where the list spaces them wider than [gap].
   final double? spacing;
 
-  static double get size => AppPlatform.hasPointer ? 6 : 8;
+  static const double size = 6;
   static double get gap => AppPlatform.hasPointer ? 2 : 4;
 
   /// How many dots show at most: three on a card, and two in a phone row's

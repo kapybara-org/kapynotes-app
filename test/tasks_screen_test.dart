@@ -260,7 +260,9 @@ void main() {
       await setUpTasks(tester, errands);
       await pumpScreen(tester, phone: true, onFilter: (_) {});
       expect(
-        tester.getSize(find.byKey(const ValueKey('sidebar-search-box'))).height,
+        tester
+            .getSize(find.byKey(const ValueKey('sidebar-search-target')))
+            .height,
         greaterThanOrEqualTo(44),
       );
       expect(find.bySemanticsLabel('Search tasks'), findsOneWidget);

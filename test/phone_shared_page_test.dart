@@ -274,7 +274,27 @@ void main() {
     expect(
       tester.getRect(find.text('Call with Arjun')).top -
           tester.getRect(first).top,
-      12,
+      16,
+      reason: "a phone row's own 16 over its title, as 2MF7-0 draws them",
+    );
+    final face = find
+        .descendant(
+          of: find.descendant(
+            of: group,
+            matching: find.byKey(
+              const ValueKey('share-face-priya@example.com'),
+            ),
+          ),
+          matching: find.byType(Container),
+        )
+        .first;
+    expect(
+      ((tester.widget<Container>(face).decoration! as BoxDecoration).border!
+              as Border)
+          .top
+          .color,
+      palette.sidebarColor,
+      reason: 'the faces ring themselves in the canvas they stand on',
     );
     for (final dy in [box.top + 1, box.bottom - 1]) {
       opened = null;
