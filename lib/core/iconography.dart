@@ -521,7 +521,7 @@ class KapyIcons {
   );
   static const inlineCodeRounded = KapyIconData(
     0xE0DB,
-    HugeIcons.strokeRoundedSourceCode,
+    HugeIcons.strokeRoundedCode,
   );
   static const infiniteRounded = KapyIconData(
     0xE0E7,
@@ -531,7 +531,10 @@ class KapyIcons {
     0xE06F,
     HugeIcons.strokeRoundedMinusSign,
   );
-  static const codeRounded = KapyIconData(0xE070, HugeIcons.strokeRoundedCode);
+  static const codeRounded = KapyIconData(
+    0xE070,
+    HugeIcons.strokeRoundedSourceCode,
+  );
   static const tableRowAbove = KapyIconData(
     0xE073,
     HugeIcons.strokeRoundedInsertRowUp,

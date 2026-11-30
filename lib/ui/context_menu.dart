@@ -98,16 +98,15 @@ class KapyContextMenuSurface extends StatelessWidget {
   const KapyContextMenuSurface({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.symmetric(vertical: 4),
+    this.padding = const EdgeInsets.all(4),
   });
 
-  /// As wide as its longest line where there is a pointer, so every label
-  /// shows in full beside its shortcut. On touch, wide enough for a phone's
-  /// longer labels, which have no shortcut beside them.
-  static BoxConstraints get constraints => BoxConstraints(
-    minWidth: 144,
-    maxWidth: AppPlatform.hasPointer ? 320 : 256,
-  );
+  /// Paper's width, 232 with a pointer (1SUW-0) and 236 on touch (1ZXC-0),
+  /// growing with a longer line where there is a pointer, so every label
+  /// shows in full beside its shortcut.
+  static BoxConstraints get constraints => AppPlatform.hasPointer
+      ? const BoxConstraints(minWidth: 232, maxWidth: 320)
+      : const BoxConstraints(minWidth: 236, maxWidth: 256);
 
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -118,26 +117,18 @@ class KapyContextMenuSurface extends StatelessWidget {
     return ConstrainedBox(
       constraints: constraints,
       child: IntrinsicWidth(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppRadii.control),
-            boxShadow: palette.menuShadow,
+        child: Material(
+          color: palette.menuBackground,
+          elevation: 0,
+          shadowColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadii.menu),
+            side: palette.menuEdge,
           ),
-          child: Material(
-            color: palette.menuBackground,
-            elevation: 0,
-            shadowColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppRadii.control),
-              side: palette.menuEdge,
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Theme(
-              data: Theme.of(
-                context,
-              ).copyWith(hoverColor: palette.menuHighlight),
-              child: Padding(padding: padding, child: child),
-            ),
+          clipBehavior: Clip.antiAlias,
+          child: Theme(
+            data: Theme.of(context).copyWith(hoverColor: palette.menuHighlight),
+            child: Padding(padding: padding, child: child),
           ),
         ),
       ),
@@ -204,7 +195,7 @@ class _KapyContextMenuRoute<T> extends PopupRoute<T> with ToastMenuRoute<T> {
               key: const ValueKey('kapy-context-menu'),
               padding:
                   PopupMenuTheme.of(context).menuPadding ??
-                  const EdgeInsets.symmetric(vertical: 4),
+                  const EdgeInsets.all(4),
               child: Semantics(
                 role: SemanticsRole.menu,
                 scopesRoute: true,
@@ -428,12 +419,13 @@ class KapyMenuAction {
 typedef KapyMenu = ({String? heading, List<List<KapyMenuAction>> groups});
 
 /// [menu]'s lines for [showKapyContextMenu]: its heading, then its groups
-/// with a rule between each. [key] names a line by its action's value, and
-/// [height] is each line's: a phone's are 44 to tap.
+/// with a hairline between each, 4 above and below it. [key] names a line by
+/// its action's value, and [height] is each line's: 32 with a pointer
+/// (1SUW-0), and taller on a phone to tap.
 List<PopupMenuEntry<String>> kapyMenuItems(
   KapyMenu menu, {
   required String Function(String value) key,
-  double height = 36,
+  double height = 32,
 }) {
   final groups = [
     for (final group in menu.groups)
@@ -448,6 +440,7 @@ List<PopupMenuEntry<String>> kapyMenuItems(
           key: ValueKey(key(action.value)),
           value: action.value,
           height: height,
+          padding: KapyMenuActionRow.inset,
           child: KapyMenuActionRow(action, touch: false),
         ),
     ],
@@ -476,13 +469,15 @@ class _KapyMenuHeadingState extends State<_KapyMenuHeading> {
   Widget build(BuildContext context) => Semantics(
     header: true,
     child: Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
       child: Text(
         widget.label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: AppTypeScale.small,
+        style: chromeStyle(
+          size: AppTypeScale.small,
+          line: 16,
+          weight: AppWeight.regular,
           color: context.palette.textTertiary,
         ),
       ),
@@ -496,6 +491,10 @@ class KapyMenuActionRow extends StatelessWidget {
 
   final KapyMenuAction action;
   final bool touch;
+
+  /// A menu line's padding either side: with the menu's own 4, its icon sits
+  /// 12 in and its label 36 (1SUW-0).
+  static const inset = EdgeInsets.symmetric(horizontal: 8);
 
   @override
   Widget build(BuildContext context) {
@@ -516,14 +515,16 @@ class KapyMenuActionRow extends StatelessWidget {
               ? foreground
               : palette.textSecondary,
         ),
-        SizedBox(width: touch ? 14 : 10),
+        SizedBox(width: touch ? 14 : 8),
         Expanded(
           child: Text(
             action.label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: touch ? AppTypeScale.body : AppTypeScale.control,
+            style: chromeStyle(
+              size: touch ? AppTypeScale.body : AppTypeScale.control,
+              line: AppPlatform.hasPointer ? 16 : 20,
+              weight: AppWeight.regular,
               color: foreground,
             ),
           ),
@@ -533,8 +534,10 @@ class KapyMenuActionRow extends StatelessWidget {
           Text(
             hint,
             maxLines: 1,
-            style: TextStyle(
-              fontSize: AppTypeScale.control,
+            style: chromeStyle(
+              size: AppTypeScale.control,
+              line: AppPlatform.hasPointer ? 16 : 20,
+              weight: AppWeight.regular,
               color: palette.textTertiary,
             ),
           ),

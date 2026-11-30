@@ -230,8 +230,10 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   Color highlightOn(Color surface) => Color.alphaBlend(hoverWash, surface);
 
   /// What lifts a row off [menuBackground]: its hover, its keyboard
-  /// highlight, its chosen choice. The selected fill, a step above the card.
-  Color get menuHighlight => selectedBackground;
+  /// highlight, its chosen choice. The pointer's wash on the card, so a row
+  /// the keys are on looks like the one under the pointer: about the
+  /// selected fill in both themes.
+  Color get menuHighlight => highlightOn(menuBackground);
 
   /// How much of the desktop the window's chrome lets through: a multiplier on
   /// the alpha of every [GlassSurface]. 1 is fully opaque.

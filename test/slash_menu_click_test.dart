@@ -11,7 +11,6 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/ui/editor/note_image_view.dart';
 import 'package:kapy_notes/ui/editor/slash_commands.dart';
-import 'package:kapy_notes/ui/keycap.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/desk.dart';
@@ -67,14 +66,17 @@ void main() {
       tester,
     ) async {
       await openMenu(tester);
-      Keycap keyOf(SlashCommandType command) => tester.widget<Keycap>(
+      Text keyOf(SlashCommandType command) => tester.widget<Text>(
         find.descendant(
           of: find.byKey(ValueKey('slash-command-${command.name}')),
-          matching: find.byType(Keycap),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Text && widget.style?.fontFamily == AppFonts.mono,
+          ),
         ),
       );
-      expect(keyOf(SlashCommandType.checklist).label, '[ ]');
-      expect(keyOf(SlashCommandType.bulletedList).label, '-');
+      expect(keyOf(SlashCommandType.checklist).data, '[ ]');
+      expect(keyOf(SlashCommandType.bulletedList).data, '-');
       expect(find.textContaining('⌘⇧'), findsNothing);
       expect(find.textContaining('Ctrl'), findsNothing);
     }, variant: desktop);

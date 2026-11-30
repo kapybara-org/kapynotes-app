@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/context_menu.dart';
@@ -50,6 +49,14 @@ void main() {
             .first,
       );
       expect(surface.color, palette.menuBackground);
+      final shape = surface.shape! as RoundedRectangleBorder;
+      expect(shape.borderRadius, BorderRadius.circular(AppRadii.menu));
+      expect(
+        shape.side,
+        palette.menuEdge,
+        reason: 'a card-coloured menu keeps a hairline ring over the note',
+      );
+      expect(palette.menuEdge.width, 1);
       expect(
         find.descendant(
           of: find.byType(KapyContextMenuSurface),
@@ -57,14 +64,12 @@ void main() {
             (widget) =>
                 widget is DecoratedBox &&
                 widget.decoration is BoxDecoration &&
-                listEquals(
-                  (widget.decoration as BoxDecoration).boxShadow,
-                  palette.menuShadow,
-                ),
+                ((widget.decoration as BoxDecoration).boxShadow?.isNotEmpty ??
+                    false),
           ),
         ),
-        findsOneWidget,
-        reason: 'a menu over a card of its own fill has its shadow',
+        findsNothing,
+        reason: 'menus are flat',
       );
       expect(Theme.of(inside).hoverColor, palette.menuHighlight);
     });
