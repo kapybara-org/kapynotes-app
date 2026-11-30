@@ -9,7 +9,6 @@ import '../../data/note_attachment.dart';
 import '../../data/task_board.dart';
 import '../../data/task_details.dart';
 import '../../images/note_image_provider.dart';
-import '../compact_icon_button.dart';
 import '../editor/editor_context_menu.dart';
 import '../page_toolbar.dart';
 import '../sidebar_timestamp.dart';
@@ -311,13 +310,19 @@ class _TaskDetailsSheetState extends State<TaskDetailsSheet> {
                   style: uiStyle(13, 18, FontWeight.w400, palette.textPrimary),
                 ),
                 const Expanded(child: WindowDragArea(child: SizedBox.expand())),
-                CompactIconButton(
-                  key: const ValueKey('tasks-details-close'),
-                  tooltip: 'Close',
+                TextButton(
                   onPressed: widget.onClose,
-                  icon: KapyIcon(
-                    KapyIcons.closeRounded,
-                    size: AppControlMetrics.iconAdornment,
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  child: Text(
+                    'Close',
+                    style: uiStyle(
+                      13,
+                      18,
+                      FontWeight.w400,
+                      palette.textSecondary,
+                    ),
                   ),
                 ),
               ],
@@ -631,7 +636,7 @@ class _PhoneTaskBox extends StatelessWidget {
                     color: done ? palette.accentFill : palette.checkboxBorder,
                     width: 1.5,
                   ),
-                  borderRadius: BorderRadius.circular(5),
+                  shape: BoxShape.circle,
                 ),
                 child: done
                     ? KapyIcon(

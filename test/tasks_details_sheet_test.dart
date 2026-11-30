@@ -39,7 +39,6 @@ void main() {
   setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS);
   tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 
-  const closeKey = ValueKey('tasks-details-close');
   late DateTime clock;
   late NotesStore notes;
   late TaskLibrary library;
@@ -184,8 +183,10 @@ void main() {
     );
     final toolbar = tester.getRect(find.byKey(bar));
     expect(toolbar.right, 900, reason: 'the bar narrows with the list');
-    for (final part in [find.text('Details'), find.byKey(closeKey)]) {
-      final at = tester.getCenter(find.descendant(of: column, matching: part));
+    for (final words in ['Details', 'Close']) {
+      final at = tester.getCenter(
+        find.descendant(of: column, matching: find.text(words)),
+      );
       expect(at.dy, inExclusiveRange(toolbar.top, toolbar.bottom));
     }
     expect(sheetDetails(tester), 'It shrinks to a pill.\n  Then fades.');
@@ -226,12 +227,14 @@ void main() {
     final details = tester.getRect(
       find.descendant(of: header, matching: find.text('Details')),
     );
-    final close = tester.getRect(find.byKey(closeKey));
+    final close = tester.getRect(
+      find.descendant(of: header, matching: find.byType(TextButton)),
+    );
     expect(area.left, closeTo(details.right, .01));
     expect(area.right, closeTo(close.left, .01));
     expect(area.height, closeTo(tester.getSize(header).height - 1, 1));
-    expect(find.byKey(closeKey).hitTestable(), findsOneWidget);
-    await tester.tap(find.byKey(closeKey));
+    expect(find.text('Close').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
     expect(sheetOpen(), isFalse);
     await settle(tester);
@@ -315,7 +318,7 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.tap(find.byKey(closeKey));
+      await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
       await tester.tap(nameIn(open[1].id, 'Book flights'));
       await tester.pumpAndSettle();

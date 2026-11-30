@@ -4907,8 +4907,8 @@ class _IndexRow extends StatelessWidget {
                     Text(
                       section.label,
                       style: chromeStyle(
-                        size: AppTypeScale.row,
-                        line: 22,
+                        size: 15,
+                        line: 20,
                         weight: AppWeight.regular,
                         color: palette.textPrimary,
                       ),
@@ -6234,13 +6234,6 @@ class _StoreReleaseCardState extends State<_StoreReleaseCard> {
             ],
           ),
         ),
-      // The button acts on the release named above it, so it sits straight
-      // under that and its summary, ahead of the changes folded below.
-      if (widget.action case final action?)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
-          child: action,
-        ),
       if (rest.isNotEmpty)
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -6282,6 +6275,19 @@ class _StoreReleaseCardState extends State<_StoreReleaseCard> {
           ],
         ),
     ];
+    final action = widget.action;
+    if (action != null) {
+      sections.last = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          sections.last,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 2, 14, 14),
+            child: action,
+          ),
+        ],
+      );
+    }
     return SettingsGroup(children: sections);
   }
 }

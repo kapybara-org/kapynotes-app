@@ -421,21 +421,27 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                     style: surfaceTitleStyle(palette),
                   ),
                 ),
-                Semantics(
-                  button: true,
-                  label: 'Close',
-                  excludeSemantics: true,
-                  child: InkWell(
-                    key: const ValueKey('kapy-ai-close'),
-                    borderRadius: BorderRadius.circular(AppRadii.control),
-                    onTap: widget.onClose,
-                    child: SizedBox.square(
-                      dimension: 44,
+                InkWell(
+                  key: const ValueKey('kapy-ai-close'),
+                  borderRadius: BorderRadius.circular(AppRadii.control),
+                  onTap: widget.onClose,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 44,
+                      minHeight: 44,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
                       child: Center(
-                        child: KapyIcon(
-                          KapyIcons.closeRounded,
-                          size: 20,
-                          color: palette.textSecondary,
+                        widthFactor: 1,
+                        child: Text(
+                          'Close',
+                          style: kapyText(
+                            15,
+                            20,
+                            palette.textSecondary,
+                            weight: FontWeight.w400,
+                          ),
                         ),
                       ),
                     ),

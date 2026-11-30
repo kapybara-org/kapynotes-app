@@ -272,7 +272,7 @@ class _AskFirstState extends State<_AskFirst> {
                     textStyle: chromeStyle(
                       size: 15,
                       line: 20,
-                      weight: AppWeight.regular,
+                      weight: AppWeight.semibold,
                       color: palette.tonalForeground,
                     ),
                     shape: shape,

@@ -342,31 +342,6 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
   });
 
-  testWidgets('the box on the page is a rounded square, ticked or not', (
-    tester,
-  ) async {
-    await pumpPhone(tester);
-    await openListed(tester);
-    final box = find.byKey(const ValueKey('phone-details-box'));
-    BoxDecoration look() =>
-        tester
-                .widget<Container>(
-                  find
-                      .descendant(of: box, matching: find.byType(Container))
-                      .first,
-                )
-                .decoration!
-            as BoxDecoration;
-
-    expect(look().shape, BoxShape.rectangle);
-    expect(look().borderRadius, BorderRadius.circular(5));
-    await tester.tap(box);
-    await tester.pumpAndSettle();
-    expect(look().shape, BoxShape.rectangle);
-    expect(look().borderRadius, BorderRadius.circular(5));
-    await tester.pump(const Duration(seconds: 3));
-  });
-
   testWidgets('the box on the page marks the task done in its note, and '
       'back again', (tester) async {
     await pumpPhone(tester);
