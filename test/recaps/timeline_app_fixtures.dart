@@ -61,6 +61,7 @@ class TimelineApp {
   );
 
   final store = TimelineStore();
+  late final tags = TagStore(store);
   late NotesStore notes;
   late KapyChatBook book;
   late RecapAi ai;
@@ -223,7 +224,7 @@ class TimelineApp {
       shortcuts: ShortcutPrefs(store)..load(),
       kapyAi: ai,
       chats: book,
-      tags: TagStore(store),
+      tags: tags,
       folders: FolderStore(store),
     );
   }

@@ -179,7 +179,7 @@ void main() {
     expect(styleOf(tester, 'Today, 11:15').color, palette.textTertiary);
   });
 
-  testWidgets('a tag gives a card its dot and its name, never its colour', (
+  testWidgets('a tag gives a card its dot, never its name or its colour', (
     tester,
   ) async {
     await pumpCard(
@@ -189,10 +189,9 @@ void main() {
     );
 
     expect(card(tester).color, palette.cardBackground);
-    expect(find.text('Travel'), findsOneWidget);
+    expect(find.text('Travel'), findsNothing);
     expect(find.text('Money'), findsNothing);
-    expect(styleOf(tester, 'Travel').color, palette.textTertiary);
-    expect(tester.getSize(find.byType(TagDots)).width, TagDots.widthFor(2));
+    expect(tester.getSize(find.byType(TagDots)).width, 2 * TagDots.size + 4);
   });
 
   List<Rect> dotRects(WidgetTester tester) => [
@@ -203,7 +202,7 @@ void main() {
       tester.getRect(find.byWidget(element.widget)),
   ];
 
-  testWidgets('on the Mac a card draws its tags as 6 px dots, 2 apart, with '
+  testWidgets('on the Mac a card draws its tags as 6 px dots, 4 apart, with '
       'no ring', (tester) async {
     await pumpCard(
       tester,
@@ -213,8 +212,7 @@ void main() {
 
     final dots = dotRects(tester);
     expect(dots.map((dot) => dot.size), [const Size(6, 6), const Size(6, 6)]);
-    expect(dots[1].left - dots[0].right, 2);
-    expect(TagDots.widthFor(2), 14);
+    expect(dots[1].left - dots[0].right, 4);
     for (final box in tester.widgetList<Container>(
       find.descendant(
         of: find.byType(TagDots),
@@ -378,7 +376,6 @@ void main() {
     expect(card(tester).color, palette.selectedBackground);
     expect(card(tester).border, isNull);
     expect(styleOf(tester, 'Today, 11:15').color, palette.textSecondary);
-    expect(styleOf(tester, 'Travel').color, palette.textSecondary);
   });
 
   testWidgets('a pinned card on a phone puts its pick box in front of the '
@@ -456,9 +453,8 @@ void main() {
     expect(fallback.style?.fontStyle, FontStyle.italic);
   });
 
-  testWidgets('a meta row short of room drops the tag name before the time', (
-    tester,
-  ) async {
+  testWidgets('a meta row short of room gives its day for its date, and keeps '
+      'its dot and never names the tag', (tester) async {
     final seen = <(bool, bool)>{};
     for (var width = 400.0; width >= 90; width -= 4) {
       await pumpCard(
@@ -469,11 +465,12 @@ void main() {
       );
       final named = find.text('Travel').evaluate().isNotEmpty;
       final timed = find.text('Today, 11:15').evaluate().isNotEmpty;
-      expect(!timed && named, isFalse, reason: 'at $width');
+      expect(named, isFalse, reason: 'at $width');
+      expect(find.byType(TagDot), findsOneWidget, reason: 'at $width');
       expect(tester.takeException(), isNull, reason: 'at $width');
       seen.add((named, timed));
     }
-    expect(seen, containsAll({(true, true), (false, true), (false, false)}));
+    expect(seen, containsAll({(false, true), (false, false)}));
   });
 
   testWidgets('a task\'s note square takes its first tag\'s dot', (

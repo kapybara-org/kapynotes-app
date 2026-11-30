@@ -3116,10 +3116,7 @@ void main() {
       tester.getSize(pageButton('page-more', IconButton)),
       const Size.square(32),
     );
-    expect(
-      tester.getSize(find.byType(NoteRow).first).height,
-      NoteCardFace.height,
-    );
+    expect(tester.getSize(find.byType(NoteRow).first).height, 54);
   });
 
   testWidgets('dragging resizes and clicking hides the desktop sidebar', (
@@ -5934,11 +5931,11 @@ void main() {
       }
 
       // With the list open, the strip holds until the band is 720.
-      await window(1132);
+      await window(1140);
       expect(band(), 720);
       expect(days(), 3);
       expect(chip, findsNothing);
-      await window(1131);
+      await window(1139);
       expect(band(), 719);
       expect(chip, findsOneWidget);
       expect(days(), 0);
@@ -5964,7 +5961,6 @@ void main() {
         final days = NoteDayStore(store);
         await days.load();
         await library(tester, days: days);
-        prefs.noteCards = true;
         notes.updateBody(
           'Pricing ideas',
           'Pricing ideas\n☐ Send the deck\n☑ Draft the deck',
@@ -5976,68 +5972,49 @@ void main() {
         prefs.notesGrouping = NotesGrouping.byTag;
         await tester.pumpAndSettle();
 
-        Finder card(String title) => find.byWidgetPredicate(
-          (widget) => widget is NoteCardFace && widget.note.title == title,
+        Finder row(String title) => find.byWidgetPredicate(
+          (widget) => widget is NoteListRowFace && widget.note.title == title,
         );
+        String date(String title) =>
+            tester.widget<NoteListRowFace>(row(title)).date;
         Finder ring(String title) => find.descendant(
-          of: card(title),
+          of: row(title),
           matching: find.byType(ChecklistPie),
         );
         final edited = notes.allNotes
             .firstWhere((n) => n.id == 'Pricing ideas')
             .updatedAt;
         expect((edited.month, edited.day), (11, 19));
-        expect(
-          tester.widget<NoteCardFace>(card('Pricing ideas')).date,
-          'Sat 21',
-        );
-        expect(tester.widget<NoteCardFace>(card('Pricing ideas')).day, isNull);
+        expect(date('Pricing ideas'), 'Sat 21');
         final pie = tester.widget<ChecklistPie>(ring('Pricing ideas'));
         expect((pie.done, pie.total), (1, 2));
         expect(
           find.descendant(
-            of: card('Pricing ideas'),
+            of: row('Pricing ideas'),
             matching: find.text('Sat 21'),
           ),
           findsOneWidget,
         );
-        expect(tester.widget<NoteCardFace>(card('October plan')).date, '7 Dec');
+        expect(date('October plan'), '7 Dec');
         expect(ring('October plan'), findsNothing);
+        expect(date('Standup notes'), 'Tomorrow');
         expect(
-          tester.widget<NoteCardFace>(card('Standup notes')).date,
-          'Tomorrow',
-        );
-        expect(
-          tester.widget<NoteCardFace>(card('Call with Arjun')).date,
-          'Today, 11:00',
-          reason: 'no day heading over it names its day',
-        );
-
-        prefs.noteCards = false;
-        await tester.pumpAndSettle();
-        expect(
-          tester
-              .widget<NoteListRowFace>(
-                find.byWidgetPredicate(
-                  (widget) =>
-                      widget is NoteListRowFace &&
-                      widget.note.title == 'October plan',
-                ),
-              )
-              .date,
-          '7 Dec',
+          date('Call with Arjun'),
+          '11:00',
+          reason: 'a row under no day heading gives the clock for today',
         );
       });
 
-      testWidgets('on $device, a card or row under a day heading gives only '
-          'its time, after its ring, and its day and time under Pinned, by '
-          "tag and on a folder's page by tag", (tester) async {
+      testWidgets('on $device, a row under a day heading gives its time for '
+          'today and its weekday for any other day, after its ring, and its '
+          "day and time under Pinned, by tag and on a folder's page by tag", (
+        tester,
+      ) async {
         AppPlatform.debugTargetPlatformOverride = platform;
         addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
         final folders = FolderStore(store);
         await folders.load();
         await library(tester, folders: folders);
-        prefs.noteCards = true;
         notes.updateBody(
           'Call with Arjun',
           'Call with Arjun\n☐ Send the deck\n☑ Book a room',
@@ -6067,11 +6044,11 @@ void main() {
           await tap(tester, find.byKey(ValueKey('recap-card-$key')));
         }
         expect(headings(tester).last, 'Tue 20');
-        expect(cardDate('Call with Arjun'), '12:00');
-        expect(cardDate('Standup notes'), '17:00');
-        expect(cardDate('October plan'), '8:00');
+        expect(rowDate('Call with Arjun'), '12:00');
+        expect(rowDate('Standup notes'), 'Wed');
+        expect(rowDate('October plan'), 'Tue');
         final ring = find.descendant(
-          of: card('Call with Arjun'),
+          of: row('Call with Arjun'),
           matching: find.byType(ChecklistPie),
         );
         expect(
@@ -6080,7 +6057,7 @@ void main() {
             tester
                 .getRect(
                   find.descendant(
-                    of: card('Call with Arjun'),
+                    of: row('Call with Arjun'),
                     matching: find.text('12:00'),
                   ),
                 )
@@ -6091,23 +6068,23 @@ void main() {
         notes.togglePinned('Call with Arjun');
         await tester.pumpAndSettle();
         expect(cardDate('Call with Arjun'), 'Today, 12:00');
-        expect(ring, findsOneWidget);
+        expect(
+          find.descendant(
+            of: card('Call with Arjun'),
+            matching: find.byType(ChecklistPie),
+          ),
+          findsOneWidget,
+        );
 
-        prefs.noteCards = false;
-        await tester.pumpAndSettle();
-        expect(rowDate('Standup notes'), '17:00');
-        expect(rowDate('Pricing ideas'), '8:00');
         notes.togglePinned('Standup notes');
         await tester.pumpAndSettle();
-        expect(rowDate('Standup notes'), 'Yesterday');
+        expect(cardDate('Standup notes'), 'Yesterday');
 
         prefs.notesGrouping = NotesGrouping.byTag;
         await tester.pumpAndSettle();
         expect(headings(tester), ['No tag']);
         expect(rowDate('Pricing ideas'), 'Tue');
-        prefs.noteCards = true;
-        await tester.pumpAndSettle();
-        expect(cardDate('October plan'), '20 Oct');
+        expect(rowDate('October plan'), '20 Oct');
 
         prefs.notesGrouping = NotesGrouping.byDate;
         notes
@@ -6120,15 +6097,15 @@ void main() {
         await tap(tester, find.byKey(ValueKey('folder-${work.id}')));
         final page = find.byKey(ValueKey('folder-page-${work.id}'));
         String pageDate(String title) => tester
-            .widget<NoteCardFace>(
-              find.descendant(of: page, matching: card(title)),
+            .widget<NoteListRowFace>(
+              find.descendant(of: page, matching: row(title)),
             )
             .date;
         expect(pageDate('Call with Arjun'), '12:00');
-        expect(pageDate('Pricing ideas'), '8:00');
+        expect(pageDate('Pricing ideas'), 'Tue');
         prefs.notesGrouping = NotesGrouping.byTag;
         await tester.pumpAndSettle();
-        expect(pageDate('Call with Arjun'), 'Today, 12:00');
+        expect(pageDate('Call with Arjun'), '12:00');
         expect(pageDate('Pricing ideas'), 'Tue');
       });
 
@@ -7024,12 +7001,12 @@ void main() {
     );
     expect(
       tester.getSize(find.byKey(const ValueKey('sidebar-new-note'))),
-      const Size.square(32),
+      const Size.square(30),
     );
   });
 
   testWidgets(
-    'the search field is a control fill with no border, and under the pointer '
+    'the search field is a card fill with no border, and under the pointer '
     'its shortcut sits at its end, plain Geist in T3',
     (tester) async {
       await pumpApp(tester);
@@ -7049,10 +7026,13 @@ void main() {
       final search = find.byKey(const ValueKey('sidebar-search-box'));
       final palette = tester.element(search).palette;
       final box = tester.widget<Container>(search).decoration! as BoxDecoration;
-      expect(box.color, palette.controlBackground);
+      expect(box.color, palette.cardBackground);
       expect(box.border, isNull);
-      expect(box.boxShadow, isNull);
-      expect(box.borderRadius, BorderRadius.circular(AppRadii.control));
+      expect(
+        box.boxShadow,
+        palette.brightness == Brightness.dark ? isNull : listCardEdge(palette),
+      );
+      expect(box.borderRadius, BorderRadius.circular(AppRadii.group));
       expect(
         find.descendant(of: search, matching: find.byType(Keycap)),
         findsNothing,
@@ -8190,8 +8170,8 @@ void main() {
         .map((row) => row.note.title)
         .toList();
     expect(rowTitles(), ['Latest', 'Older']);
-    expect(find.widgetWithText(NoteRow, '8:05'), findsOneWidget);
-    expect(find.widgetWithText(NoteRow, '12:00'), findsOneWidget);
+    expect(find.widgetWithText(NoteRow, 'Wed'), findsOneWidget);
+    expect(find.widgetWithText(NoteRow, 'Tue'), findsOneWidget);
     expect(find.widgetWithText(NoteRow, 'latest details'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(NoteRow, 'Older'));
@@ -8203,9 +8183,10 @@ void main() {
     expect(notes.notes.map((note) => note.id), ['older', 'latest']);
     expect(
       tester
-          .widget<NoteCardFace>(
+          .widget<NoteListRowFace>(
             find.byWidgetPredicate(
-              (widget) => widget is NoteCardFace && widget.note.id == 'older',
+              (widget) =>
+                  widget is NoteListRowFace && widget.note.id == 'older',
             ),
           )
           .date,
@@ -9052,20 +9033,20 @@ void main() {
       expect(find.text('⌘⌫'), findsOneWidget);
     });
 
-    // The card view's menu used to cut "Archive note" to "Archive…" beside
-    // its shortcut.
+    // The list's menu used to cut "Archive note" to "Archive…" beside its
+    // shortcut.
     for (final platform in [
       TargetPlatform.macOS,
       TargetPlatform.windows,
       TargetPlatform.linux,
     ]) {
-      testWidgets('names itself in full in the card view, as does every other '
+      testWidgets('names itself in full in the list, as does every other '
           'line, on ${platform.name}', (tester) async {
         await openNote(tester, platform);
-        final card = find.widgetWithText(NoteRow, 'Second');
-        expect(tester.widget<NoteRow>(card).style, NoteRowStyle.card);
+        final row = find.widgetWithText(NoteRow, 'Second');
+        expect(tester.widget<NoteRow>(row).style, NoteRowStyle.row);
 
-        await tester.longPress(card);
+        await tester.longPress(row);
         await tester.pumpAndSettle();
 
         final lines = find.byType(KapyMenuActionRow);
@@ -10713,63 +10694,56 @@ void main() {
         expect(find.text('Unpin note'), findsOneWidget);
       });
 
-      for (final cards in [false, true]) {
-        testWidgets('View all opens every pinned note as the day list\'s '
-            'rows, newest first between hairlines, with cards '
-            '${cards ? 'chosen' : 'off'} on the Mac, and Back comes home', (
-          tester,
-        ) async {
-          final titles = await pumpPinned(tester, 7);
-          prefs.noteCards = cards;
-          await tester.pumpAndSettle();
-          await tester.tap(viewAll);
-          await tester.pumpAndSettle();
-          expect(scroller, findsNothing);
-          expect(find.widgetWithText(NoteRow, 'Groceries'), findsNothing);
-          expect(find.byKey(const ValueKey('pinned-page')), findsOneWidget);
-          expect(find.text('Search pinned notes'), findsOneWidget);
-          expect(find.byKey(const ValueKey('phone-filters')), findsOneWidget);
-          expect(
-            tester.widget<PhoneSpaces>(find.byType(PhoneSpaces)).tab,
-            PhoneTab.notes,
-          );
-          expect(find.byType(PhoneCardFace), findsNothing);
-          expect(find.byType(NoteCardFace), findsNothing);
-          expect(heading, findsNothing, reason: 'no heading over the rows');
-          final rows = tester
-              .widgetList<NoteRow>(find.byType(NoteRow))
-              .toList();
-          expect(rows.every((row) => row.style == NoteRowStyle.touch), isTrue);
-          expect([
-            for (final row in rows) row.note.title,
-          ], titles.reversed.take(rows.length).toList());
-          final first = tester.getRect(find.byWidget(rows[0]));
-          final second = tester.getRect(find.byWidget(rows[1]));
-          expect(first.left, 20, reason: 'inside the list card');
-          expect(first.width, 390 - 2 * 20);
-          expect(second.top, greaterThan(first.bottom - 0.5));
-          final divider = tester.widget<Divider>(
-            find
-                .descendant(
-                  of: find.byType(Sidebar),
-                  matching: find.byType(Divider),
-                )
-                .first,
-          );
-          expect(divider.indent, NoteListRowFace.textStart(touch: true));
-          expect(divider.endIndent, 0);
-          await tester.scrollUntilVisible(
-            find.widgetWithText(NoteRow, titles[0]),
-            200,
-          );
-          expect(find.widgetWithText(NoteRow, titles[0]), findsOneWidget);
+      testWidgets('View all opens every pinned note as the day list\'s '
+          'rows, newest first between hairlines, and Back comes home', (
+        tester,
+      ) async {
+        final titles = await pumpPinned(tester, 7);
+        await tester.tap(viewAll);
+        await tester.pumpAndSettle();
+        expect(scroller, findsNothing);
+        expect(find.widgetWithText(NoteRow, 'Groceries'), findsNothing);
+        expect(find.byKey(const ValueKey('pinned-page')), findsOneWidget);
+        expect(find.text('Search pinned notes'), findsOneWidget);
+        expect(find.byKey(const ValueKey('phone-filters')), findsOneWidget);
+        expect(
+          tester.widget<PhoneSpaces>(find.byType(PhoneSpaces)).tab,
+          PhoneTab.notes,
+        );
+        expect(find.byType(PhoneCardFace), findsNothing);
+        expect(find.byType(NoteCardFace), findsNothing);
+        expect(heading, findsNothing, reason: 'no heading over the rows');
+        final rows = tester.widgetList<NoteRow>(find.byType(NoteRow)).toList();
+        expect(rows.every((row) => row.style == NoteRowStyle.touch), isTrue);
+        expect([
+          for (final row in rows) row.note.title,
+        ], titles.reversed.take(rows.length).toList());
+        final first = tester.getRect(find.byWidget(rows[0]));
+        final second = tester.getRect(find.byWidget(rows[1]));
+        expect(first.left, 20, reason: 'inside the list card');
+        expect(first.width, 390 - 2 * 20);
+        expect(second.top, greaterThan(first.bottom - 0.5));
+        final divider = tester.widget<Divider>(
+          find
+              .descendant(
+                of: find.byType(Sidebar),
+                matching: find.byType(Divider),
+              )
+              .first,
+        );
+        expect(divider.indent, NoteListRowFace.textStart);
+        expect(divider.endIndent ?? 0, 0);
+        await tester.scrollUntilVisible(
+          find.widgetWithText(NoteRow, titles[0]),
+          200,
+        );
+        expect(find.widgetWithText(NoteRow, titles[0]), findsOneWidget);
 
-          await tester.binding.handlePopRoute();
-          await tester.pumpAndSettle();
-          expect(scroller, findsOneWidget);
-          expect(find.widgetWithText(NoteRow, 'Groceries'), findsOneWidget);
-        });
-      }
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(scroller, findsOneWidget);
+        expect(find.widgetWithText(NoteRow, 'Groceries'), findsOneWidget);
+      });
 
       for (final android in const [
         _AndroidScaler('1.15', [
@@ -12590,12 +12564,8 @@ void main() {
       });
 
       testWidgets('a folder and a subfolder are the day list\'s rows under '
-          'its day headings, even with cards chosen on the Mac', (
-        tester,
-      ) async {
+          'its day headings', (tester) async {
         await pumpFolders(tester);
-        prefs.noteCards = true;
-        await tester.pumpAndSettle();
         for (final folder in [acme, work]) {
           await openFolder(tester, folder);
           final page = find.byKey(ValueKey('phone-folder-${folder.id}'));
@@ -13632,7 +13602,7 @@ void main() {
         final line = tester.widget<Divider>(lines.at(i));
         // The text starts 36 in, and the rail's 24 pt column is before it.
         expect(rects[i].left + line.indent!, 36 + 24);
-        expect(rects[i].right - line.endIndent!, 393 - 20);
+        expect(rects[i].right - (line.endIndent ?? 0), 393 - 20);
       }
       expect(rects[0].top, tester.getRect(row('Morning pages')).bottom);
       expect(rects[1].top, tester.getRect(row('Call with Arjun')).bottom);
@@ -13783,84 +13753,81 @@ void main() {
       expect(find.byKey(const ValueKey('command-menu')), findsOneWidget);
     });
 
-    for (final cards in [false, true]) {
-      testWidgets('Drawings is rows under Recent, each led by its thumbnail, '
-          'with cards ${cards ? 'chosen' : 'off'} on the Mac', (tester) async {
-        for (final title in ['Garden plan', 'Living room', 'App wireframe']) {
-          final drawing = notes.create(drawing: true);
-          notes.updateDrawing(drawing.id, NoteDrawing.empty, title: title);
-        }
-        await pumpApp(tester, size: const Size(393, 852));
-        prefs.noteCards = cards;
-        await showNotesList(tester);
-        await openPhoneDrawings(tester);
+    testWidgets('Drawings is rows under Recent, each led by its thumbnail', (
+      tester,
+    ) async {
+      for (final title in ['Garden plan', 'Living room', 'App wireframe']) {
+        final drawing = notes.create(drawing: true);
+        notes.updateDrawing(drawing.id, NoteDrawing.empty, title: title);
+      }
+      await pumpApp(tester, size: const Size(393, 852));
+      await showNotesList(tester);
+      await openPhoneDrawings(tester);
 
-        expect(find.text('Search drawings'), findsOneWidget);
-        expect(find.text('Recent'), findsOneWidget);
-        expect(find.byType(DrawingCardFace), findsNothing);
-        final rows = find.byType(PhoneDrawingRowFace);
-        expect(rows, findsNWidgets(3));
-        final first = tester.getRect(rows.at(0));
-        final second = tester.getRect(rows.at(1));
-        expect(first.left, 20, reason: 'inside the list card');
-        expect(first.width, 393 - 2 * 20);
-        expect(second.top, greaterThan(first.bottom - 0.5));
-        final thumbnail = find.descendant(
-          of: rows.first,
-          matching: find.byKey(const ValueKey('phone-drawing-thumbnail')),
-        );
-        expect(tester.getSize(thumbnail), const Size(64, 40));
-        final inset =
-            (tester.widget<Container>(thumbnail).decoration! as BoxDecoration)
-                .color!;
-        expect(
-          inset.computeLuminance(),
-          lessThan(
-            tester
-                .element(thumbnail)
-                .palette
-                .sidebarBackground
-                .computeLuminance(),
-          ),
-          reason: 'a darker inset than the list',
-        );
-        expect(
-          tester.getTopLeft(thumbnail).dx,
-          first.left + NoteListRowFace.textStart(touch: true),
-        );
-        expect(tester.getCenter(thumbnail).dy, closeTo(first.center.dy, 0.5));
-        final title = find.descendant(
-          of: rows.first,
-          matching: find.text('App wireframe'),
-        );
-        expect(
-          tester.getTopLeft(title).dx,
-          tester.getTopLeft(thumbnail).dx + 64 + 12,
-        );
-        expect(tester.widget<Text>(title).style?.fontSize, AppTypeScale.row);
-        final date = find.descendant(
-          of: rows.first,
-          matching: find.textContaining(RegExp(r'^Today, ')),
-        );
-        expect(date, findsOneWidget);
-        expect(tester.widget<Text>(date).style?.fontSize, 13);
-        expect(
-          tester.getTopLeft(date).dy - tester.getBottomLeft(title).dy,
-          closeTo(2, 0.5),
-        );
-        expect(
-          find.descendant(
-            of: find.byType(Sidebar),
-            matching: find.byType(Divider),
-          ),
-          findsNWidgets(2),
-        );
+      expect(find.text('Search drawings'), findsOneWidget);
+      expect(find.text('Recent'), findsOneWidget);
+      final rows = find.byType(PhoneDrawingRowFace);
+      expect(rows, findsNWidgets(3));
+      final first = tester.getRect(rows.at(0));
+      final second = tester.getRect(rows.at(1));
+      expect(first.left, 20, reason: 'inside the list card');
+      expect(first.width, 393 - 2 * 20);
+      expect(second.top, greaterThan(first.bottom - 0.5));
+      final thumbnail = find.descendant(
+        of: rows.first,
+        matching: find.byKey(const ValueKey('phone-drawing-thumbnail')),
+      );
+      expect(tester.getSize(thumbnail), const Size(64, 40));
+      final inset =
+          (tester.widget<Container>(thumbnail).decoration! as BoxDecoration)
+              .color!;
+      expect(
+        inset.computeLuminance(),
+        lessThan(
+          tester
+              .element(thumbnail)
+              .palette
+              .sidebarBackground
+              .computeLuminance(),
+        ),
+        reason: 'a darker inset than the list',
+      );
+      expect(
+        tester.getTopLeft(thumbnail).dx,
+        first.left + NoteListRowFace.textStart,
+      );
+      expect(tester.getCenter(thumbnail).dy, closeTo(first.center.dy, 0.5));
+      final title = find.descendant(
+        of: rows.first,
+        matching: find.text('App wireframe'),
+      );
+      expect(
+        tester.getTopLeft(title).dx,
+        tester.getTopLeft(thumbnail).dx + 64 + 12,
+      );
+      expect(tester.widget<Text>(title).style?.fontSize, AppTypeScale.row);
+      final date = find.descendant(
+        of: rows.first,
+        matching: find.textContaining(RegExp(r'^Today, ')),
+      );
+      expect(date, findsOneWidget);
+      expect(tester.widget<Text>(date).style?.fontSize, 13);
+      expect(
+        tester.getTopLeft(date).dy - tester.getBottomLeft(title).dy,
+        closeTo(2, 0.5),
+      );
+      expect(
+        find.descendant(
+          of: find.byType(Sidebar),
+          matching: find.byType(Divider),
+        ),
+        findsNWidgets(2),
+      );
 
-        await tester.tap(find.text('Living room'));
-        await tester.pumpAndSettle();
-        expect(find.byKey(const ValueKey('note-back')), findsOneWidget);
-      });
-    }
+      await tester.tap(find.text('Living room'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('note-back')), findsOneWidget);
+    });
 
     testWidgets('a tag pill narrows the list, and a second tap widens it', (
       tester,
@@ -13929,7 +13896,10 @@ void main() {
       expect(
         edge,
         Border(
-          left: BorderSide(color: tester.element(pane).palette.pageBorder),
+          left: BorderSide(
+            color: tester.element(pane).palette.paneEdge,
+            width: AppHairline.of(tester.element(pane)),
+          ),
         ),
       );
       expect(box().decoration, isNull);
@@ -14021,8 +13991,8 @@ void main() {
         ),
         findsOneWidget,
       );
-      // Drawn the way r3 draws it: 32pt square, at the control radius.
-      expect(tester.getSize(hide), const Size.square(32));
+      // Drawn the way the board draws it: 30pt square, at the control radius.
+      expect(tester.getSize(hide), const Size.square(30));
       final button = tester.widget<IconButton>(
         find.descendant(of: hide, matching: find.byType(IconButton)),
       );
@@ -14533,15 +14503,16 @@ void main() {
         everyElement(NoteRowStyle.row),
       );
       expect(
-        tester
-            .widgetList<Divider>(
-              find.descendant(
-                of: find.byType(Sidebar),
-                matching: find.byType(Divider),
-              ),
-            )
-            .map((divider) => divider.color),
-        contains(tester.element(bar).palette.controlBorder),
+        find.descendant(
+          of: find.byType(Sidebar),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is ColoredBox &&
+                widget.color == tester.element(bar).palette.controlBorder,
+          ),
+        ),
+        findsAtLeastNWidgets(3),
+        reason: 'a hairline over the top of each row after the first',
       );
       expect(row, findsNothing);
       expect(viewAll, findsNothing);
@@ -14596,7 +14567,7 @@ void main() {
         tester
             .widgetList<NoteRow>(find.byType(NoteRow))
             .where((row) => row.style == NoteRowStyle.card),
-        hasLength(3),
+        hasLength(2),
       );
       expect(rowTitles(tester), contains('Loose'));
       expect(
@@ -14661,27 +14632,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(rowTitles(tester), hasLength(3));
       expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('the list and cards switch holds for the whole list', (
-      tester,
-    ) async {
-      await notes.load();
-      notes.togglePinned(notes.create(body: 'Pinned').id);
-      notes.create(body: 'Loose');
-      await pumpApp(tester);
-      List<NoteRowStyle> styles() => tester
-          .widgetList<NoteRow>(find.byType(NoteRow))
-          .map((row) => row.style)
-          .toList();
-
-      expect(styles(), [NoteRowStyle.card, NoteRowStyle.card]);
-      await tester.tap(find.byKey(const ValueKey('notes-view')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('notes-layout-list')));
-      await tester.pumpAndSettle();
-      expect(styles(), [NoteRowStyle.row, NoteRowStyle.row]);
-      expect(prefs.noteCards, isFalse);
     });
   });
 
@@ -17143,12 +17093,7 @@ void main() {
       notes.create(body: 'Standup');
       await pumpApp(tester);
       await typeThen(tester, 'Standup moved to 10', () async {
-        await tester.tap(
-          find.byWidgetPredicate(
-            (widget) =>
-                widget is NoteCardFace && widget.note.title == 'Groceries',
-          ),
-        );
+        await tester.tap(find.widgetWithText(NoteRow, 'Groceries'));
       }, 'switch');
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
   });

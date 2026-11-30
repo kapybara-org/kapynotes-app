@@ -40,11 +40,9 @@ void main() {
     ValueChanged<NotesShow>? onShowChanged,
     NotesGrouping grouping = NotesGrouping.byDate,
     ValueChanged<NotesGrouping>? onGroupingChanged,
-    bool cards = false,
-    ValueChanged<bool>? onCardsChanged,
     ValueChanged<NotesWhen>? onWhenChanged,
     Size window = const Size(1200, 800),
-    double listWidth = 336,
+    double listWidth = LayoutPrefs.defaultSidebarWidth,
   }) async {
     tester.view.physicalSize = window;
     tester.view.devicePixelRatio = 1;
@@ -72,8 +70,6 @@ void main() {
                   onWhenChanged: onWhenChanged ?? (_) {},
                   grouping: grouping,
                   onGroupingChanged: onGroupingChanged ?? (_) {},
-                  cards: cards,
-                  onCardsChanged: onCardsChanged ?? (_) {},
                 ),
               ),
             ),
@@ -91,12 +87,12 @@ void main() {
     TargetPlatform.windows,
     TargetPlatform.linux,
   ]) {
-    testWidgets('${platform.name}: the View icon is a 32 pt sliders button '
-        "named View, and its menu holds Show with When, Media, Group by and "
-        'Layout, in that order', (tester) async {
+    testWidgets('${platform.name}: the View icon is a 28 pt sliders button '
+        "named View, and its menu holds Show with When, Media and Group by, "
+        'in that order', (tester) async {
       desktop(platform);
       await pumpView(tester);
-      expect(tester.getSize(view), const Size(32, 32));
+      expect(tester.getSize(view), const Size(28, 28));
       expect(find.byTooltip('View'), findsOneWidget);
       expect(find.text('All notes'), findsNothing);
 
@@ -121,9 +117,6 @@ void main() {
         'By date',
         'By tag',
         'A–Z',
-        'Layout',
-        'List',
-        'Grid',
       ];
       for (var i = 1; i < order.length; i++) {
         expect(
@@ -132,6 +125,7 @@ void main() {
           reason: '${order[i]} after ${order[i - 1]}',
         );
       }
+      expect(find.text('Layout'), findsNothing);
       expect(find.descendant(of: menu, matching: find.text('12')), findsOne);
       // Right-aligned under the icon, inside the list.
       expect(tester.getRect(menu).right, tester.getRect(view).right);
@@ -140,17 +134,10 @@ void main() {
     });
   }
 
-  testWidgets('Grid and By tag are ticked choices that close the menu', (
-    tester,
-  ) async {
+  testWidgets('By tag is a ticked choice that closes the menu', (tester) async {
     desktop(TargetPlatform.macOS);
-    bool? cards;
     NotesGrouping? grouping;
-    await pumpView(
-      tester,
-      onCardsChanged: (value) => cards = value,
-      onGroupingChanged: (value) => grouping = value,
-    );
+    await pumpView(tester, onGroupingChanged: (value) => grouping = value);
     await tester.tap(view);
     await tester.pump();
     Finder tick(String key) => find.descendant(
@@ -159,17 +146,9 @@ void main() {
         (widget) => widget is KapyIcon && widget.icon == KapyIcons.checkRounded,
       ),
     );
-    expect(tick('notes-layout-list'), findsOneWidget);
-    expect(tick('notes-layout-grid'), findsNothing);
     expect(tick('notes-grouping-byDate'), findsOneWidget);
+    expect(tick('notes-grouping-byTag'), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('notes-layout-grid')));
-    await tester.pump();
-    expect(cards, isTrue);
-    expect(menu, findsNothing);
-
-    await tester.tap(view);
-    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('notes-grouping-byTag')));
     await tester.pump();
     expect(grouping, NotesGrouping.byTag);
@@ -186,7 +165,7 @@ void main() {
     expect(find.text('Media'), findsNothing);
     expect(find.text('All media'), findsNothing);
     expect(find.text('Group by'), findsOneWidget);
-    expect(find.text('Layout'), findsOneWidget);
+    expect(find.text('Layout'), findsNothing);
     debugDefaultTargetPlatformOverride = null;
   });
 
@@ -196,11 +175,11 @@ void main() {
   ) async {
     desktop(TargetPlatform.macOS);
     NotesShow? shown;
-    bool? cards;
+    NotesGrouping? grouping;
     await pumpView(
       tester,
       onShowChanged: (show) => shown = show,
-      onCardsChanged: (value) => cards = value,
+      onGroupingChanged: (value) => grouping = value,
     );
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.pump();
@@ -222,12 +201,12 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(menu, findsOneWidget, reason: 'focus came back to the icon');
-    // Up from the top wraps round to the last row, Grid.
+    // Up from the top wraps round to the last row, A–Z.
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pump();
-    expect(cards, isTrue);
+    expect(grouping, NotesGrouping.aToZ);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
@@ -359,11 +338,11 @@ void main() {
   testWidgets('in a short window the menu scrolls, and its last row is still '
       'reached', (tester) async {
     desktop(TargetPlatform.macOS);
-    bool? cards;
+    NotesGrouping? grouping;
     await pumpView(
       tester,
       window: const Size(1200, 360),
-      onCardsChanged: (value) => cards = value,
+      onGroupingChanged: (value) => grouping = value,
     );
     await tester.tap(view);
     await tester.pump();
@@ -389,11 +368,11 @@ void main() {
       closeTo(0.5, 0.1),
       reason: 'the menu ends halfway down a row',
     );
-    final grid = find.byKey(const ValueKey('notes-layout-grid'));
-    await tester.ensureVisible(grid);
+    final last = find.byKey(const ValueKey('notes-grouping-aToZ'));
+    await tester.ensureVisible(last);
     await tester.pump();
-    await tester.tap(grid);
-    expect(cards, isTrue);
+    await tester.tap(last);
+    expect(grouping, NotesGrouping.aToZ);
     debugDefaultTargetPlatformOverride = null;
   });
 
@@ -412,12 +391,12 @@ void main() {
       return row.top >= box.top && row.bottom <= box.bottom;
     }
 
-    // Up from the top wraps round to Grid, at the foot.
+    // Up from the top wraps round to A–Z, at the foot.
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
     await tester.pumpAndSettle();
-    expect(inSight('notes-layout-grid'), isTrue);
+    expect(inSight('notes-grouping-aToZ'), isTrue);
 
-    // Down from Grid wraps round to All notes, at the top.
+    // Down from A–Z wraps round to All notes, at the top.
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pumpAndSettle();
     expect(inSight('notes-filter-all'), isTrue);
@@ -425,33 +404,22 @@ void main() {
   });
 
   testWidgets("an iPad's View icon opens the touch popover, which adds "
-      'Group by and Layout', (tester) async {
+      'Group by', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
-    bool? cards;
     NotesGrouping? grouping;
-    await pumpView(
-      tester,
-      onCardsChanged: (value) => cards = value,
-      onGroupingChanged: (value) => grouping = value,
-    );
+    await pumpView(tester, onGroupingChanged: (value) => grouping = value);
     await tester.tap(view);
     await tester.pumpAndSettle();
     expect(find.text('Group by'), findsOneWidget);
-    expect(find.text('Layout'), findsOneWidget);
+    expect(find.text('Layout'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('notes-grouping-aToZ')));
     await tester.pumpAndSettle();
     expect(grouping, NotesGrouping.aToZ);
-
-    await tester.tap(view);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('notes-layout-grid')));
-    await tester.pumpAndSettle();
-    expect(cards, isTrue);
     debugDefaultTargetPlatformOverride = null;
   });
 
-  testWidgets("a phone's filter row has no Group by or Layout", (tester) async {
+  testWidgets("a phone's filter row has no Group by", (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     await tester.pumpWidget(

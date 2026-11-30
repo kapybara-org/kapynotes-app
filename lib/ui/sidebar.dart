@@ -2472,8 +2472,8 @@ class SidebarWindowBar extends StatelessWidget {
       color: palette.textHeading,
     );
     Widget gap() => SizedBox(width: desktop ? 0 : 8);
-    // A desktop's three buttons sit 30 apart, the last 13 in from the edge
-    // its glyph, as the board sets them.
+    // A desktop's three buttons sit 30 apart, the last glyph 13 in from the
+    // edge, as the board sets them.
     final extent = desktop ? 30.0 : 32.0;
 
     final bar = SizedBox(
@@ -2487,7 +2487,7 @@ class SidebarWindowBar extends StatelessWidget {
             child: Padding(
               padding: EdgeInsetsDirectional.only(
                 start: 16,
-                end: desktop ? 6 : 16,
+                end: desktop ? 5 : 16,
               ),
               child: Row(
                 children: [
@@ -3200,11 +3200,11 @@ class _SidebarSearchFieldState extends State<SidebarSearchField> {
         ),
       );
       return Padding(
-        padding: EdgeInsets.fromLTRB(16, 0, trailing == null ? 16 : 11, 14),
+        padding: EdgeInsets.fromLTRB(16, 0, trailing == null ? 16 : 10, 14),
         child: Row(
           children: [
             Expanded(child: field),
-            if (trailing != null) ...[const SizedBox(width: 4), trailing],
+            if (trailing != null) ...[const SizedBox(width: 5), trailing],
           ],
         ),
       );
@@ -4077,7 +4077,8 @@ class _NoteRowState extends State<NoteRow> {
           behavior: HitTestBehavior.opaque,
           child: Listener(
             // A middle click opens the note in a tab behind, as a
-            // browser's middle click opens a link.
+            // browser's middle click opens a link, anywhere on the row.
+            behavior: HitTestBehavior.opaque,
             onPointerDown: (event) {
               if (event.buttons == kMiddleMouseButton && _canOpenInNewTab) {
                 widget.onOpenInNewTab!();

@@ -66,10 +66,24 @@ void main() {
           final newNote = find.byKey(const ValueKey('sidebar-new-note'));
           final ask = find.byKey(const ValueKey('sidebar-ask-kapy'));
           final hide = find.byKey(const ValueKey('sidebar-hide'));
-          expect(tester.getSize(newNote), const Size(32, 32));
+          expect(tester.getSize(newNote), const Size(30, 30));
           expect(tester.getRect(ask).right, tester.getRect(newNote).left);
           expect(tester.getRect(newNote).right, tester.getRect(hide).left);
-          expect(width - tester.getRect(hide).right, 16);
+          expect(
+            width -
+                tester
+                    .getRect(
+                      find.descendant(
+                        of: hide,
+                        matching: find.byType(KapyIcon),
+                      ),
+                    )
+                    .right,
+            12,
+            reason:
+                "the last icon's box 12 in from the bar's edge, which puts "
+                "its glyph's ink 13 in, where the board draws it",
+          );
         }
       }
       debugDefaultTargetPlatformOverride = null;
@@ -249,43 +263,46 @@ void main() {
     }
   });
 
-  testWidgets('the Mac search field is 32 high, 10 in, radius 9, with its '
-      '14 px icon in T3', (tester) async {
-    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
-    final palette = KapyTheme.darkPalette;
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: KapyTheme.dark(),
-        home: Material(
-          child: Align(
-            alignment: Alignment.topLeft,
-            child: SizedBox(
-              width: 344,
-              child: SidebarSearchField(onSearch: () {}),
+  testWidgets(
+    'the Mac search field is 30 high, 10 in, radius 8, on the card fill, with its '
+    '14 px icon in T3',
+    (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      final palette = KapyTheme.darkPalette;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Material(
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 344,
+                child: SidebarSearchField(onSearch: () {}),
+              ),
             ),
           ),
         ),
-      ),
-    );
-    final search = find.byKey(const ValueKey('sidebar-search-box'));
-    final box = tester.widget<Container>(search);
-    expect(tester.getSize(search).height, 30);
-    expect(box.padding, const EdgeInsets.symmetric(horizontal: 10));
-    expect(
-      (box.decoration! as BoxDecoration).borderRadius,
-      BorderRadius.circular(AppRadii.control),
-    );
-    expect((box.decoration! as BoxDecoration).color, palette.controlBackground);
-    expect((box.decoration! as BoxDecoration).border, isNull);
-    final icon = tester.widget<KapyIcon>(
-      find.descendant(of: search, matching: find.byType(KapyIcon)),
-    );
-    expect(icon.size, 14);
-    expect(icon.color, palette.textSecondary);
-    expect(
-      tester.getTopLeft(find.byType(KapyIcon)).dx -
-          tester.getTopLeft(search).dx,
-      10,
-    );
-  });
+      );
+      final search = find.byKey(const ValueKey('sidebar-search-box'));
+      final box = tester.widget<Container>(search);
+      expect(tester.getSize(search).height, 30);
+      expect(box.padding, const EdgeInsets.symmetric(horizontal: 10));
+      expect(
+        (box.decoration! as BoxDecoration).borderRadius,
+        BorderRadius.circular(AppRadii.group),
+      );
+      expect((box.decoration! as BoxDecoration).color, palette.cardBackground);
+      expect((box.decoration! as BoxDecoration).border, isNull);
+      final icon = tester.widget<KapyIcon>(
+        find.descendant(of: search, matching: find.byType(KapyIcon)),
+      );
+      expect(icon.size, 14);
+      expect(icon.color, palette.textSecondary);
+      expect(
+        tester.getTopLeft(find.byType(KapyIcon)).dx -
+            tester.getTopLeft(search).dx,
+        10,
+      );
+    },
+  );
 }

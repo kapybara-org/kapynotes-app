@@ -297,7 +297,7 @@ void main() {
     expect(style.fontSize, 12.5);
     expect(style.height, 16 / 12.5);
     expect(style.color, palette.textSecondary);
-    expect(tester.getTopLeft(live).dx, NoteListRowFace.textStart(touch: true));
+    expect(tester.getTopLeft(live).dx, NoteListRowFace.textStart);
 
     final tasks = find.descendant(of: holds, matching: find.text('0 of 1'));
     final pie = find.descendant(of: holds, matching: find.byType(ChecklistPie));

@@ -193,11 +193,9 @@ void main() {
       .evaluate()
       .isNotEmpty;
 
-  testWidgets("a phone's Shared is rows between hairlines even with cards "
-      'chosen on the Mac', (tester) async {
+  testWidgets("a phone's Shared is rows between hairlines", (tester) async {
     await signIn(tester);
     await shareWithPriya(tester);
-    prefs.noteCards = true;
     await pumpApp(tester, phone: true);
     await showList(tester, phone: true);
     await openTab(tester, SidebarTab.shared, phone: true);

@@ -640,7 +640,6 @@ void main() {
       tester,
     ) async {
       await pumpWindow(tester);
-      goldenPrefs.noteCards = false;
       final work = goldenFolders.create('Work')!;
       final clients = goldenFolders.create('Clients', parentId: work.id)!;
       final call = goldenNotes.create(
@@ -1462,18 +1461,19 @@ void main() {
       );
       expect(tester.getSize(rowOf(filed.id)).height, 32);
 
-      // KAP-408's switch: words alone, 32 tall, with no track round them.
+      // The switch is a 32 tall track, a note and a folder icon before the
+      // words, its sides 3 in from the track.
       final bar = find.byKey(const ValueKey('notes-folders-switch'));
       expect(tester.getSize(bar).height, 32);
       expect(
         find.descendant(of: bar, matching: find.byType(KapyIcon)),
-        findsNothing,
+        findsNWidgets(2),
       );
       expect(
         tester
             .getSize(find.byKey(const ValueKey('notes-switch-folders')))
             .height,
-        32,
+        26,
       );
     });
 
