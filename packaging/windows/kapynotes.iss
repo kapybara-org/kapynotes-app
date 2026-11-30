@@ -126,9 +126,11 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 ; The AppUserModelID and toast activator are what let a Windows toast come
 ; from an app installed without a store package, and a click on one start the
 ; app when it is closed. The app registers the same two (main.cpp and
-; lib/notify/plugin_reminder_host.dart); change all three together.
+; lib/notify/plugin_reminder_host.dart); change all three together. The
+; desktop icon carries the same ID, so the window groups with whichever
+; shortcut started it.
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: "{#AppUserModelId}"; AppUserModelToastActivatorCLSID: "{#ToastActivator}"
-Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: "{#AppUserModelId}"; Tasks: desktopicon
 
 [Registry]
 ; "Open at login" is written by the app itself, into the per-user autorun list.
