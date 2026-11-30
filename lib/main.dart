@@ -216,7 +216,9 @@ Future<void> main([List<String> args = const []]) async {
 Future<void> _configureWindow(LayoutPrefs prefs) async {
   final options = WindowOptions(
     size: prefs.windowSize,
-    minimumSize: LayoutPrefs.minimumWindowSize,
+    // Linux gets it from DesktopIntegration, through its runner: the plugin's
+    // own call is the one that loses 52 px of it (LinuxDesktop.setMinimumSize).
+    minimumSize: AppPlatform.isLinux ? null : LayoutPrefs.minimumWindowSize,
     title: 'Kapy Notes',
     backgroundColor: Colors.transparent,
     skipTaskbar: false,

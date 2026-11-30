@@ -8,6 +8,9 @@
 
 struct _DesktopSession {
   FlMethodChannel* channel;
+  // Cleared by GLib when the view is destroyed, so a call that arrives
+  // after the window has gone does nothing.
+  GtkWidget* view;
 };
 
 static gboolean is_wayland() {
@@ -106,9 +109,38 @@ static void has_keyring(FlMethodCall* method_call) {
   respond(method_call, bus == nullptr || keyring_on_bus(bus) != 0);
 }
 
+static void set_minimum_size(DesktopSession* session,
+                             FlMethodCall* method_call) {
+  FlValue* args = fl_method_call_get_args(method_call);
+  FlValue* width = args == nullptr || fl_value_get_type(args) != FL_VALUE_TYPE_MAP
+                       ? nullptr
+                       : fl_value_lookup_string(args, "width");
+  FlValue* height = width == nullptr ? nullptr
+                                     : fl_value_lookup_string(args, "height");
+  if (height == nullptr || fl_value_get_type(width) != FL_VALUE_TYPE_FLOAT ||
+      fl_value_get_type(height) != FL_VALUE_TYPE_FLOAT) {
+    fl_method_call_respond_error(method_call, "bad-arguments",
+                                 "width and height are numbers", nullptr,
+                                 nullptr);
+    return;
+  }
+  if (session->view == nullptr) {
+    fl_method_call_respond_success(method_call, nullptr, nullptr);
+    return;
+  }
+  gtk_widget_set_size_request(session->view,
+                              static_cast<gint>(fl_value_get_float(width)),
+                              static_cast<gint>(fl_value_get_float(height)));
+  fl_method_call_respond_success(method_call, nullptr, nullptr);
+}
+
 static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
                            gpointer user_data) {
   const gchar* method = fl_method_call_get_name(method_call);
+  if (g_strcmp0(method, "setMinimumSize") == 0) {
+    set_minimum_size(static_cast<DesktopSession*>(user_data), method_call);
+    return;
+  }
   if (g_strcmp0(method, "isWayland") == 0) {
     respond(method_call, is_wayland());
     return;
@@ -124,13 +156,17 @@ static void method_call_cb(FlMethodChannel* channel, FlMethodCall* method_call,
   fl_method_call_respond_not_implemented(method_call, nullptr);
 }
 
-DesktopSession* desktop_session_new(FlBinaryMessenger* messenger) {
+DesktopSession* desktop_session_new(FlBinaryMessenger* messenger,
+                                    GtkWidget* view) {
   DesktopSession* session = g_new0(DesktopSession, 1);
+  session->view = view;
+  g_object_add_weak_pointer(G_OBJECT(view),
+                            reinterpret_cast<gpointer*>(&session->view));
   g_autoptr(FlStandardMethodCodec) codec = fl_standard_method_codec_new();
   session->channel =
       fl_method_channel_new(messenger, "kapynotes/linux", FL_METHOD_CODEC(codec));
   fl_method_channel_set_method_call_handler(session->channel, method_call_cb,
-                                            nullptr, nullptr);
+                                            session, nullptr);
   return session;
 }
 
@@ -141,6 +177,10 @@ void desktop_session_request_new_note(DesktopSession* session) {
 }
 
 void desktop_session_free(DesktopSession* session) {
+  if (session->view != nullptr) {
+    g_object_remove_weak_pointer(G_OBJECT(session->view),
+                                 reinterpret_cast<gpointer*>(&session->view));
+  }
   g_clear_object(&session->channel);
   g_free(session);
 }
