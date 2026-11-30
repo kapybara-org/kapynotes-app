@@ -20,6 +20,7 @@ import 'core/focus_hold.dart';
 import 'core/font_licenses.dart';
 import 'core/platform.dart';
 import 'core/quick_capture.dart';
+import 'core/region_time.dart';
 import 'core/window_placement.dart';
 import 'data/day_tabs.dart';
 import 'data/folders.dart';
@@ -170,7 +171,11 @@ Future<void> main([List<String> args = const []]) async {
     // side by side rather than one behind the other. Mobile starts Flutter
     // immediately and hydrates behind an editable first frame inside
     // KapyNotesApp.
-    await Future.wait([notes.load(), windowManager.ensureInitialized()]);
+    await Future.wait([
+      notes.load(),
+      windowManager.ensureInitialized(),
+      RegionTime.refresh(),
+    ]);
     prefs.load();
     shortcuts.load();
     if (WidgetsBinding.instance case final AppZoomBinding binding) {

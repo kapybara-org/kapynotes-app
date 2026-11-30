@@ -24,6 +24,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -217,13 +218,15 @@ void main() {
     // Pinned's count is View all's badge, not the heading's (KAP-418).
     expect(days[0], 'Pinned');
     expect(days[1], startsWith('Today '));
-    // Weeks start on Sunday, as the test locale's do. A day of an earlier
-    // week is under its card, named by its weekday and date alone.
+    // Weeks start where the device's region says, Sunday when it says
+    // nothing. A day of an earlier week is under its card, named by its
+    // weekday and date alone.
+    final start = RegionTime.current.value.firstWeekday ?? DateTime.sunday;
     final yesterday = DateTime(today.year, today.month, today.day - 1);
     final weekStart = DateTime(
       today.year,
       today.month,
-      today.day - today.weekday % 7,
+      today.day - (today.weekday - start) % 7,
     );
     expect(
       days[2],
@@ -241,9 +244,10 @@ void main() {
     expect(tester.getBottomLeft(pinnedCards).dy, lessThan(tops[1]));
 
     for (final (title, day, time) in [
-      ('Call with Arjun', 0, '9:12'),
-      ('Groceries', 1, '18:40'),
-      ('Offsite agenda', 2, '10:00'),
+      // In the simulator's own clock, 12- or 24-hour.
+      ('Call with Arjun', 0, clockTime(DateTime(2000, 1, 1, 9, 12))),
+      ('Groceries', 1, clockTime(DateTime(2000, 1, 1, 18, 40))),
+      ('Offsite agenda', 2, clockTime(DateTime(2000, 1, 1, 10))),
     ]) {
       final top = tester.getTopLeft(row(title)).dy;
       expect(top, greaterThan(tops[day + 1]), reason: title);
@@ -266,7 +270,7 @@ void main() {
             .getTopRight(
               find.descendant(
                 of: row('Groceries'),
-                matching: find.text('18:40'),
+                matching: find.text(clockTime(DateTime(2000, 1, 1, 18, 40))),
               ),
             )
             .dx,

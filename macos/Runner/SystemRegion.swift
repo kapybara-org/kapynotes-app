@@ -1,7 +1,8 @@
 import FlutterMacOS
 import Foundation
 
-/// Backs the `kapynotes/region` channel: the country this device is set to.
+/// Backs the `kapynotes/region` channel: the country this device is set to,
+/// and its week start and clock.
 ///
 /// `Locale.current` carries the Region setting even when the app is being read
 /// in another language — on a Mac set to English (US) with Region India its
@@ -14,13 +15,28 @@ enum SystemRegion {
   static func register(with messenger: FlutterBinaryMessenger) -> FlutterMethodChannel {
     let channel = FlutterMethodChannel(name: channelName, binaryMessenger: messenger)
     channel.setMethodCallHandler { call, result in
-      guard call.method == "region" else {
-        result(FlutterMethodNotImplemented)
-        return
+      switch call.method {
+      case "region": result(current())
+      case "time": result(time())
+      default: result(FlutterMethodNotImplemented)
       }
-      result(current())
     }
     return channel
+  }
+
+  /// The week start and clock for lib/core/region_time.dart. Both carry the
+  /// person's own overrides from Language & Region (First day of week,
+  /// 24-Hour Time), which the language Flutter reads does not.
+  private static func time() -> [String: Any] {
+    // Apple counts Sunday as 1; Dart's DateTime.weekday counts Monday as 1.
+    let apple = Calendar.current.firstWeekday
+    // "j" is the locale's preferred hour, with the 24-hour override applied:
+    // "HH" or "H" on a 24-hour clock, "h a" and the like on a 12-hour one.
+    let hour = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current) ?? ""
+    return [
+      "firstWeekday": (apple + 5) % 7 + 1,
+      "use24Hour": !hour.contains("h") && !hour.contains("K"),
+    ]
   }
 
   /// Nil rather than a guess where the system has no region to give. The Dart
