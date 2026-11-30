@@ -14041,8 +14041,8 @@ void main() {
       expect(rows, findsNWidgets(3));
       final first = tester.getRect(rows.at(0));
       final second = tester.getRect(rows.at(1));
-      expect(first.left, 20, reason: 'inside the list card');
-      expect(first.width, 393 - 2 * 20);
+      expect(first.left, 4, reason: 'on the page, as board 20AF-0');
+      expect(first.width, 393 - 2 * 4);
       expect(second.top, greaterThan(first.bottom - 0.5));
       final thumbnail = find.descendant(
         of: rows.first,
@@ -14063,9 +14063,26 @@ void main() {
         ),
         reason: 'a darker inset than the list',
       );
+      expect(tester.getTopLeft(thumbnail).dx, 20);
+      final line = tester.widget<Divider>(
+        find
+            .descendant(
+              of: find.byType(Sidebar),
+              matching: find.byType(Divider),
+            )
+            .first,
+      );
+      expect((line.indent, line.endIndent), (16.0, 16.0));
+      final card = tester.element(rows.first).palette.cardBackground;
       expect(
-        tester.getTopLeft(thumbnail).dx,
-        first.left + NoteListRowFace.textStart,
+        find.ancestor(
+          of: rows.first,
+          matching: find.byWidgetPredicate(
+            (widget) => widget is ColoredBox && widget.color == card,
+          ),
+        ),
+        findsNothing,
+        reason: 'no card around the drawings',
       );
       expect(tester.getCenter(thumbnail).dy, closeTo(first.center.dy, 0.5));
       final title = find.descendant(

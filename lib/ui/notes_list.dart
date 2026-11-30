@@ -1268,7 +1268,7 @@ class DrawingCardFace extends StatelessWidget {
                       style: uiStyle(
                         13,
                         18,
-                        FontWeight.w500,
+                        FontWeight.w400,
                         palette.textPrimary,
                       ),
                     ),
@@ -1358,7 +1358,7 @@ class PhoneDrawingRowFace extends StatelessWidget {
                   style: uiStyle(
                     AppTypeScale.row,
                     22,
-                    FontWeight.w500,
+                    FontWeight.w400,
                     palette.textPrimary,
                   ),
                 ),

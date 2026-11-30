@@ -151,12 +151,12 @@ class MemberAvatars extends StatelessWidget {
 
   final List<SpaceMember> members;
 
-  /// Whose account this is, so one avatar can read "You" rather than repeating
-  /// the address the user already knows.
+  /// Whose account this is. It's left out: the row shows who else has the
+  /// note, as the board draws it.
   final String currentUserId;
 
-  /// Everyone else in the note right now. They move up beside this account
-  /// and wear their caret's colour, so the row answers "who is here" as well
+  /// Everyone else in the note right now. They move to the front and wear
+  /// their caret's colour, so the row answers "who is here" as well
   /// as "who has it".
   final List<Collaborator> present;
 
@@ -172,10 +172,10 @@ class MemberAvatars extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (members.isEmpty) return const SizedBox.shrink();
-    final brightness = context.palette.brightness;
     final here = {for (final person in present) person.userId: person};
     final ordered = _ordered(here);
+    if (ordered.isEmpty) return const SizedBox.shrink();
+    final brightness = context.palette.brightness;
     final pressed = onPressed;
 
     final stack = AvatarStack(
@@ -194,9 +194,7 @@ class MemberAvatars extends StatelessWidget {
                 ? collaboratorColor(member.userId, on: brightness)
                 : null,
             tooltip: [
-              member.userId == currentUserId
-                  ? '${member.displayName} (you)'
-                  : member.displayName,
+              member.displayName,
               [
                 member.role.accessLabel,
                 if (here[member.userId] case final person?)
@@ -244,11 +242,9 @@ class MemberAvatars extends StatelessWidget {
     );
   }
 
-  /// This account leads, so its avatar stays put as the roster changes around
-  /// it; whoever is in the note comes next, and the rest keep the order the
+  /// Whoever is in the note comes first, and the rest keep the order the
   /// space reports them in.
   List<SpaceMember> _ordered(Map<String, Collaborator> here) => [
-    ...members.where((member) => member.userId == currentUserId),
     ...members.where(
       (member) =>
           member.userId != currentUserId && here.containsKey(member.userId),

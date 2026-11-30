@@ -1573,7 +1573,10 @@ extension on Sidebar {
       // A hairline between two rows, from the text to the card's edge, left
       // out beside the open row, whose fill is edge enough. A phone's is a
       // line of its own; a desktop's lies over the top of the row under it.
+      // A phone's drawings sit on the page with no card, as board 20AF-0
+      // draws them: pictures and lines both 20 in from the screen's edges.
       final indent = NoteListRowFace.textStart;
+      final bare = phone && drawings;
       Color hairline(BuildContext context, int index) =>
           list[index - 1].id == selectedId || list[index].id == selectedId
           ? Colors.transparent
@@ -1587,6 +1590,12 @@ extension on Sidebar {
         bool first = false,
         bool last = false,
       }) {
+        if (bare) {
+          return Padding(
+            padding: EdgeInsets.symmetric(horizontal: margin - indent),
+            child: child,
+          );
+        }
         final slice = ClipRRect(
           borderRadius: BorderRadius.vertical(
             top: Radius.circular(first ? radius : 0),
@@ -1620,6 +1629,7 @@ extension on Sidebar {
                 height: AppHairline.of(context),
                 thickness: AppHairline.of(context),
                 indent: indent,
+                endIndent: bare ? indent : 0,
                 color: hairline(context, index),
               ),
             ),

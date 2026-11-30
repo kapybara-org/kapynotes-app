@@ -88,6 +88,9 @@ void main() {
       expect(rects[1].top, rects[0].top);
       expect(rects[2].left, rects[0].left);
       expect(rects[2].top - rects[0].bottom, 8);
+      final title = tester.widget<Text>(inside(cards, find.text('Deck flow')));
+      expect(title.style?.fontSize, 13);
+      expect(title.style?.fontWeight, FontWeight.w400);
     },
     variant: macOS,
   );
