@@ -98,6 +98,9 @@ class PluginReminderHost implements ReminderHost {
 
   @override
   Future<String?> launchPayload() async {
+    // Linux cannot start an app from a notification, and the plugin says so
+    // by throwing.
+    if (AppPlatform.isLinux) return null;
     final launch = await _plugin.getNotificationAppLaunchDetails();
     if (launch == null || !launch.didNotificationLaunchApp) return null;
     return launch.notificationResponse?.payload;
