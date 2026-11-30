@@ -186,7 +186,7 @@ class _NotesFoldersSwitchState extends State<NotesFoldersSwitch> {
                     ? BoxDecoration(
                         color: dark
                             ? palette.selectedBackground
-                            : palette.cardBackground,
+                            : palette.segmentSelected,
                         borderRadius: BorderRadius.circular(AppRadii.control),
                         boxShadow: dark
                             ? null
@@ -242,7 +242,7 @@ class _NotesFoldersSwitchState extends State<NotesFoldersSwitch> {
         height: AppControlMetrics.scaleBar(context, 32),
         padding: const EdgeInsets.all(3),
         decoration: BoxDecoration(
-          color: dark ? palette.cardBackground : palette.resultPillBackground,
+          color: dark ? palette.cardBackground : palette.wellBackground,
           borderRadius: BorderRadius.circular(9),
         ),
         child: Row(
