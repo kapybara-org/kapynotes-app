@@ -56,8 +56,12 @@ class ReminderClockReceiver : BroadcastReceiver() {
     private companion object {
         const val CHANNEL = "kapynotes/reminders"
 
-        /** Inside the minute Android gives a background receiver. */
-        const val TIMEOUT_MS = 25_000L
+        /**
+         * Inside the 10 seconds Android gives a foreground broadcast, which
+         * TIME_SET is sent as; a reschedule left over finishes at the next
+         * start or resume.
+         */
+        const val TIMEOUT_MS = 9_000L
 
         val ACTIONS = setOf(
             Intent.ACTION_TIMEZONE_CHANGED,
