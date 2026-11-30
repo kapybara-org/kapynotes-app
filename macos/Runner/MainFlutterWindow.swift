@@ -20,6 +20,7 @@ class MainFlutterWindow: NSWindow {
   private var toolRunnerChannel: FlutterMethodChannel?
   private var menuBarPanel: MenuBarPanel?
   private var menuBarIcon: MenuBarIcon?
+  private var reminderClock: ReminderClock?
 
   /// `kill` and Ctrl+C in a terminal would end the process on the spot, with
   /// the last keys typed still waiting to be written. Taken here, they quit
@@ -103,6 +104,7 @@ class MainFlutterWindow: NSWindow {
 
     menuBarPanel = MenuBarPanel(engine: flutterViewController.engine)
     menuBarIcon = MenuBarIcon(messenger: flutterViewController.engine.binaryMessenger)
+    reminderClock = ReminderClock(messenger: flutterViewController.engine.binaryMessenger)
 
     for quitSignal in [SIGTERM, SIGINT] {
       signal(quitSignal, SIG_IGN)
@@ -154,5 +156,35 @@ final class KapyFlutterViewController: FlutterViewController {
     accessibilityTree.enable()
     AccessibilityText.routeWritesToEngine()
     AccessibilityTextMirror.editIncrementally()
+  }
+}
+
+/// Tells lib/notify when the time zone or the clock changes, or the Mac
+/// wakes, on the `kapynotes/reminders` channel, so the reminders are handed
+/// over again: macOS holds each one as an instant, and a reminder is the
+/// person's own time.
+final class ReminderClock {
+  private let channel: FlutterMethodChannel
+  private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+
+  init(messenger: FlutterBinaryMessenger) {
+    channel = FlutterMethodChannel(name: "kapynotes/reminders", binaryMessenger: messenger)
+    let watched: [(NotificationCenter, Notification.Name)] = [
+      (.default, .NSSystemTimeZoneDidChange),
+      (.default, .NSSystemClockDidChange),
+      (NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification),
+    ]
+    for (center, name) in watched {
+      let observer = center.addObserver(forName: name, object: nil, queue: .main) {
+        [weak self] _ in self?.channel.invokeMethod("clockChanged", arguments: nil)
+      }
+      observers.append((center, observer))
+    }
+  }
+
+  deinit {
+    for (center, observer) in observers {
+      center.removeObserver(observer)
+    }
   }
 }

@@ -33,6 +33,7 @@ import 'data/shortcut_prefs.dart';
 import 'data/tags.dart';
 import 'data/task_library.dart';
 import 'data/update_checker.dart';
+import 'notify/app_reminders.dart';
 import 'speech/sherpa_transcriber.dart';
 import 'speech/speech_api.dart';
 import 'sync/account.dart';
@@ -92,6 +93,9 @@ Future<void> main([List<String> args = const []]) async {
   final tags = TagStore(store);
   final folders = FolderStore(store);
   final days = NoteDayStore(store);
+  // Reminders on notes and tasks, handed to the system or kept by the app.
+  // Nothing touches the system until start(), behind the first frame.
+  final reminders = appReminders(notes: notes, days: days, tasks: tasks);
   final dayTabs = DayTabsStore(store);
   // Kapy AI's chats: on this device, and synced while signed in with Pro.
   final chats = KapyChatBook(store, ready: () => notes.isLoaded);
@@ -205,6 +209,7 @@ Future<void> main([List<String> args = const []]) async {
       days: days,
       dayTabs: dayTabs,
       chats: chats,
+      reminders: reminders,
       // Here, where no test runs: see KapyNotesApp.deepLinks.
       deepLinks: DeepLinks.platform(),
     ),
@@ -220,6 +225,16 @@ Future<void> main([List<String> args = const []]) async {
   }
   unawaited(tags.load());
   unawaited(folders.load());
+  unawaited(reminders.start());
+}
+
+/// What Android's time-zone receiver runs with the app closed
+/// (ReminderClockReceiver.kt): the reminders handed over again in the zone
+/// the phone is in now.
+@pragma('vm:entry-point')
+Future<void> rescheduleReminders() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await rescheduleSavedReminders();
 }
 
 Future<void> _configureWindow(LayoutPrefs prefs) async {

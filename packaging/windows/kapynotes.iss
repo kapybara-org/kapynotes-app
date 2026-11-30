@@ -27,6 +27,8 @@
 #define AppPublisher "Kapybara LLC"
 #define AppUrl "https://kapynotes.com"
 #define AppExe "kapy_notes.exe"
+#define AppUserModelId "Kapybara.KapyNotes"
+#define ToastActivator "A4642D92-2F13-480D-8B6D-A325504AF5CB"
 
 [Setup]
 ; Identifies the app to Windows across upgrades and uninstalls. Never change
@@ -121,7 +123,11 @@ Source: "{#SourceDir}\vcruntime140_1.dll"; DestDir: "{app}"; Flags: ignoreversio
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "msvcp140.dll,vcruntime140.dll,vcruntime140_1.dll,openvino*.dll,tbb*.dll,LiteRtDispatch.dll"
 
 [Icons]
-Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
+; The AppUserModelID and toast activator are what let a Windows toast come
+; from an app installed without a store package, and a click on one start the
+; app when it is closed. The app registers the same two (main.cpp and
+; lib/notify/plugin_reminder_host.dart); change all three together.
+Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: "{#AppUserModelId}"; AppUserModelToastActivatorCLSID: "{#ToastActivator}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Registry]
@@ -140,6 +146,15 @@ Root: HKCU; Subkey: "Software\Classes\kapynotes"; ValueType: string; ValueName: 
 Root: HKCU; Subkey: "Software\Classes\kapynotes"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKCU; Subkey: "Software\Classes\kapynotes\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"",0"
 Root: HKCU; Subkey: "Software\Classes\kapynotes\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""
+
+; Reminders. A click on a toast while the app is closed starts it through
+; this COM server, which Windows launches with -Embedding; the app then takes
+; the click as it registers its activator. The AppUserModelId key is written
+; by the app on each start (flutter_local_notifications) and only claimed
+; here, so uninstalling takes it away.
+Root: HKCU; Subkey: "Software\Classes\CLSID\{{{#ToastActivator}}"; ValueType: string; ValueName: ""; ValueData: "{#AppName}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\CLSID\{{{#ToastActivator}}\LocalServer32"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"""
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\{#AppUserModelId}"; ValueType: none; Flags: uninsdeletekey
 
 [Run]
 ; The checkbox on the Setup Completed page, for someone who ran this by hand.

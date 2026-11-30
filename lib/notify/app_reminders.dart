@@ -59,5 +59,10 @@ Future<void> rescheduleSavedReminders() async {
     await store.flush();
   } finally {
     scheduler.dispose();
+    try {
+      await PluginReminderHost.channel.invokeMethod<void>('done');
+    } catch (_) {
+      // Nobody waiting: not run by the receiver.
+    }
   }
 }

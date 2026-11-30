@@ -59,6 +59,8 @@ import 'data/shortcut_prefs.dart';
 import 'data/store_updates.dart';
 import 'data/update_checker.dart';
 import 'images/image_picker.dart';
+import 'notify/reminder.dart';
+import 'notify/reminder_scheduler.dart';
 import 'mcp/mcp_library.dart';
 import 'mcp/mcp_service.dart';
 import 'sync/account.dart';
@@ -107,6 +109,7 @@ class KapyNotesApp extends StatefulWidget {
     this.days,
     this.dayTabs,
     this.chats,
+    this.reminders,
     this.recording,
     this.kapyAi,
     this.titleModel,
@@ -153,6 +156,10 @@ class KapyNotesApp extends StatefulWidget {
   /// Kapy AI's chats, which the account syncs; Kapy AI keeps its own where
   /// this is left out.
   final KapyChatBook? chats;
+
+  /// Reminders on notes and tasks; null leaves them out. Started in `main()`,
+  /// where no test runs.
+  final ReminderScheduler? reminders;
 
   /// Owns the microphone. Injectable so a test can hand over a recorder with
   /// no microphone behind it — the real one starts a one-second ticker that
@@ -362,6 +369,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     unawaited(_systemContrast.start());
     RegionTime.current.addListener(_redrawTimes);
     unawaited(RegionTime.refresh());
+    widget.reminders?.taps.addListener(_openReminderTap);
     // Quitting from the tray never passes through the platform's exit
     // request, so the flush that request would have triggered has to be
     // handed over explicitly. This state owns the store; nothing below it
@@ -512,9 +520,21 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     // costs the launch nothing — and the await below is the last one, which
     // keeps the draft handover under it synchronous.
     final launch = QuickCapture.launchIntent();
+    // A reminder tapped with the app closed opens its note first. The
+    // platform has said by the time the notes are read; it is not waited on
+    // for long when it has not.
+    final reminder = widget.reminders?.launched.timeout(
+      const Duration(milliseconds: 300),
+      onTimeout: () => null,
+    );
     await widget.notes.load();
+    final tapped = await reminder;
     final intent = await launch;
     if (!mounted) return;
+    if (tapped != null && widget.notes.byId(tapped.noteId) != null) {
+      widget.reminders?.taps.take();
+      widget.prefs.lastOpenedNoteId = tapped.noteId;
+    }
 
     widget.prefs.load();
     widget.shortcuts.load();
@@ -628,9 +648,37 @@ class _KapyNotesAppState extends State<KapyNotesApp>
           unawaited(_recording.recoverInterrupted());
         }
         _scheduleBackgroundFetches();
+        _openReminderTap();
       });
       binding.ensureVisualUpdate();
     });
+  }
+
+  /// Opens a tapped reminder in the window: its note, or Tasks for a task,
+  /// with the task's details where Tasks has said how. The window's actions
+  /// are the home page's, set a frame after it mounts, so a tap that came
+  /// first waits a few frames for them. A phone opens a tap that started the
+  /// app as its first note (see [_hydrateInBackground]).
+  void _openReminderTap([int frames = 0]) {
+    final integration = widget.desktopIntegration;
+    final taps = widget.reminders?.taps;
+    if (!mounted || !_ready || integration == null || taps == null) return;
+    if (taps.pending == null) return;
+    if (integration.window == null) {
+      if (frames >= 30) return;
+      final binding = WidgetsBinding.instance;
+      binding.addPostFrameCallback((_) => _openReminderTap(frames + 1));
+      binding.ensureVisualUpdate();
+      return;
+    }
+    final tap = taps.take()!;
+    unawaited(
+      integration.openInWindow((window) {
+        if (tap.kind == ReminderKind.note) return window.openNote(tap.noteId);
+        window.openTasks();
+        taps.openTaskDetails?.call(tap.recordId);
+      }),
+    );
   }
 
   void _scheduleBackgroundFetches() {
@@ -796,6 +844,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     RegionTime.current.removeListener(_redrawTimes);
+    widget.reminders?.taps.removeListener(_openReminderTap);
     widget.prefs.transparencyListenable.removeListener(_applyWindowMaterial);
     widget.prefs.transparencyAmountListenable.removeListener(
       _applyWindowMaterial,
@@ -869,6 +918,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       // Coming back is the likeliest moment for another device to have moved
       // on without us.
       unawaited(sync?.syncNow() ?? Future<void>.value());
+      // And for the zone, the clock or Android's alarm access to have
+      // changed while the system held the reminders.
+      unawaited(widget.reminders?.refresh() ?? Future<void>.value());
       // And for a trial to have ended while nothing here was running to
       // notice: a suspended phone does not fire timers.
       unawaited(
