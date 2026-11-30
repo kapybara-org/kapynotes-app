@@ -979,6 +979,58 @@ void main() {
           );
           expect(tester.getTopLeft(rules.first).dy - panel.dy, 102);
         });
+
+        testWidgets('a lit row is the card step, not the hover fill', (
+          tester,
+        ) async {
+          final note = notes.create(body: 'Alpha note');
+          await pumpPanel(tester, brightness: brightness);
+
+          final row = find.byKey(ValueKey('menu-bar-note-${note.id}'));
+          final mouse = await tester.createGesture(
+            kind: PointerDeviceKind.mouse,
+          );
+          await mouse.addPointer(location: Offset.zero);
+          addTearDown(mouse.removePointer);
+          await mouse.moveTo(tester.getCenter(row));
+          await tester.pump();
+
+          final fill =
+              tester
+                      .widget<Container>(
+                        find
+                            .descendant(
+                              of: row,
+                              matching: find.byType(Container),
+                            )
+                            .first,
+                      )
+                      .decoration!
+                  as BoxDecoration;
+          expect(fill.color, palette.cardBackground);
+          expect(fill.color, isNot(palette.hover));
+        });
+
+        testWidgets('each list starts 13 under the rule, where the board '
+            'puts it', (tester) async {
+          notes.create(body: 'Alpha note');
+          await pumpPanel(tester, brightness: brightness);
+
+          final rule = find
+              .descendant(
+                of: find.byKey(const ValueKey('menu-bar-panel')),
+                matching: find.byType(Divider),
+              )
+              .first;
+          double below(String heading) =>
+              tester.getTopLeft(find.text(heading)).dy -
+              tester.getBottomLeft(rule).dy;
+          expect(below('Recent'), closeTo(13, 0.01));
+
+          await tester.tap(find.byKey(const ValueKey('menu-bar-tab-tasks')));
+          await settle(tester);
+          expect(below('Today'), closeTo(13, 0.01));
+        });
       });
     }
 

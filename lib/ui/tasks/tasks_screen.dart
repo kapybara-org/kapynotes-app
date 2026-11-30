@@ -548,17 +548,12 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
           );
           if (!_blank(board)) return scroll;
           return Stack(
+            fit: StackFit.expand,
             children: [
               scroll,
-              Positioned(
-                left: 0,
-                right: 0,
-                top:
-                    constraints.maxHeight -
-                    MediaQuery.sizeOf(context).height / 2,
-                child: const FractionalTranslation(
-                  translation: Offset(0, -0.5),
-                  child: _NoTasks('No tasks yet', blank: true),
+              const Positioned.fill(
+                child: IgnorePointer(
+                  child: Center(child: _NoTasks('No tasks yet', blank: true)),
                 ),
               ),
             ],
@@ -1150,6 +1145,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               key: ValueKey(item.id),
               item: item,
               label: board.isHome(item) ? null : widget.labelOf(item.note),
+              phone: widget.phone,
               onUntick: _tasks.canEdit(item.note)
                   ? () => unawaited(_tasks.setDone(item, done: false))
                   : null,
@@ -2033,12 +2029,14 @@ class _DoneRow extends StatelessWidget {
     super.key,
     required this.item,
     required this.label,
+    required this.phone,
     required this.onUntick,
     required this.onOpenNote,
   });
 
   final TaskItem item;
   final String? label;
+  final bool phone;
   final VoidCallback? onUntick;
   final VoidCallback onOpenNote;
 
@@ -2049,11 +2047,16 @@ class _DoneRow extends StatelessWidget {
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 38),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        padding: EdgeInsets.only(left: phone ? 0 : 10, right: 10),
         child: Row(
           children: [
-            _RowBox(checked: true, onPressed: onUntick, label: item.words),
-            const SizedBox(width: 12),
+            _RowBox(
+              checked: true,
+              onPressed: onUntick,
+              label: item.words,
+              phone: phone,
+            ),
+            SizedBox(width: phone ? 0 : 12),
             Expanded(
               child: LayoutBuilder(
                 builder: (context, constraints) {
@@ -2427,6 +2430,9 @@ class TasksBandActions extends StatelessWidget {
               total: total,
               fill: context.palette.accentFill,
               check: context.palette.onAccent,
+              track: context.palette.brightness == Brightness.dark
+                  ? null
+                  : context.palette.textSecondary,
             ),
             const SizedBox(width: 6),
             ExcludeSemantics(

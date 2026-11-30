@@ -1079,6 +1079,25 @@ void main() {
       );
       await settle(tester);
     });
+
+    for (final theme in [KapyTheme.dark(), KapyTheme.light()]) {
+      testWidgets("${theme.brightness.name}: Done's tick is the accent, as "
+          'the board draws it (2L9H-0, 2L2Y-0)', (tester) async {
+        await setUpTasks(tester, 'Errands\n☐ One\n☐ Two');
+        tasks.doNow(tasks.read().open[0]);
+        await pumpScreen(tester, theme: theme);
+
+        final tick = tester.widget<KapyIcon>(
+          find.descendant(
+            of: find.byKey(const ValueKey('tasks-done')),
+            matching: find.byType(KapyIcon),
+          ),
+        );
+        expect(tick.icon, KapyIcons.checkRounded);
+        expect(tick.color, theme.extension<CalcPalette>()!.accent);
+        await settle(tester);
+      });
+    }
   });
 
   testWidgets('in the evening, with something finished and nothing chosen, '
@@ -1462,10 +1481,10 @@ void main() {
   });
 
   group('the band', () {
-    Future<void> pumpBand(WidgetTester tester) async {
+    Future<void> pumpBand(WidgetTester tester, {ThemeData? theme}) async {
       await tester.pumpWidget(
         MaterialApp(
-          theme: KapyTheme.dark(),
+          theme: theme ?? KapyTheme.dark(),
           home: Scaffold(
             body: Row(
               children: [
@@ -1503,6 +1522,34 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await settle(tester);
     });
+
+    for (final theme in [KapyTheme.dark(), KapyTheme.light()]) {
+      testWidgets("${theme.brightness.name}: the pie's ring is the board's, "
+          '1.5 wide, the off track on dark and the secondary ink on light '
+          '(2L9H-0, 2L2Y-0)', (tester) async {
+        await setUpTasks(tester, errands);
+        await pumpBand(tester, theme: theme);
+
+        final palette = theme.extension<CalcPalette>()!;
+        expect(
+          tester.renderObject(
+            find.descendant(
+              of: find.byType(ChecklistPie),
+              matching: find.byType(CustomPaint),
+            ),
+          ),
+          paints..circle(
+            radius: 6.25,
+            color: theme.brightness == Brightness.dark
+                ? palette.switchTrackOff
+                : palette.textSecondary,
+            strokeWidth: 1.5,
+            style: PaintingStyle.stroke,
+          ),
+        );
+        await settle(tester);
+      });
+    }
   });
 
   group('over an empty list', () {
@@ -1558,16 +1605,15 @@ void main() {
       expect(style.fontFamily, AppFonts.ui);
       expect(style.fontSize, 17);
       final screen = tester.getRect(find.byType(TasksScreen));
+      expect(screen.height, 752);
       expect(tester.getCenter(title).dx, closeTo(screen.center.dx, 0.5));
       expect(tester.getCenter(hint).dx, closeTo(screen.center.dx, 0.5));
       final middle =
           (tester.getRect(title).top + tester.getRect(hint).bottom) / 2;
       expect(
         middle,
-        closeTo(752 - 852 / 2, 0.5),
-        reason:
-            'a 752 tall page under a 100 tall header puts them at the '
-            'middle of the 852 tall screen',
+        closeTo(screen.center.dy, 0.5),
+        reason: 'they sit in the middle of the page itself',
       );
 
       notes.create(body: 'Chores\n☐ One');
@@ -1576,6 +1622,54 @@ void main() {
       expect(find.text('Today'), findsOneWidget);
       expect(find.text('0 of 1 done'), findsOneWidget);
       expect(title, findsNothing);
+    });
+
+    testWidgets('with the keyboard up over a page shorter than half the '
+        'screen, No tasks yet stays on it, centred, and a drag that starts '
+        'on it still reaches the list', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 500);
+      addTearDown(tester.view.reset);
+      await setUpTasks(tester, 'Errands\n☑ Done');
+      await pumpScreen(tester, phone: true, size: const Size(393, 852));
+
+      final page = tester.getRect(find.byType(TasksScreen));
+      expect(page.height, lessThan(852 / 2));
+      final title = tester.getRect(find.text('No tasks yet'));
+      final hint = tester.getRect(find.text('Tap + to add a task.'));
+      expect(title.top, greaterThanOrEqualTo(page.top));
+      expect(hint.bottom, lessThanOrEqualTo(page.bottom));
+      expect((title.top + hint.bottom) / 2, closeTo(page.center.dy, 0.5));
+      expect(title.center.dx, closeTo(page.center.dx, 0.5));
+
+      final scrollable = find
+          .descendant(
+            of: find.byType(SingleChildScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      final hits = tester
+          .hitTestOnBinding(title.center)
+          .path
+          .map((entry) => entry.target)
+          .toList();
+      expect(
+        hits,
+        contains(
+          tester.renderObject(
+            find
+                .descendant(
+                  of: scrollable,
+                  matching: find.byType(RawGestureDetector),
+                )
+                .first,
+          ),
+        ),
+      );
+      await settle(tester);
     });
   });
 
@@ -1589,6 +1683,18 @@ void main() {
       of: find.byKey(ValueKey('phone-task-${item.id}')),
       matching: find.text(item.words),
     );
+
+    testWidgets("Done's untick is the open rows' 44 pt target", (tester) async {
+      await setUpTasks(tester, errands);
+      final rent = item('Pay the rent');
+      await tester.runAsync(() => tasks.setDone(rent, done: true));
+      await pumpScreen(tester, phone: true, filter: const TaskFilter.done());
+
+      expect(tester.getSize(box('Pay the rent')), const Size(44, 44));
+      await tester.tap(box('Pay the rent'));
+      await settle(tester);
+      expect(tasks.read().open.last.words, 'Pay the rent');
+    });
 
     testWidgets('a task sent to the end shows ↺ with what it means', (
       tester,

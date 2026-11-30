@@ -928,7 +928,7 @@ class TaskDoNowCard extends StatelessWidget {
               KapyIcon(
                 KapyIcons.checkRounded,
                 size: phone ? 16 : 14,
-                color: phone ? ink.doneInk : ink.text,
+                color: phone ? ink.doneInk : context.palette.accent,
               ),
               const SizedBox(width: 6),
               Flexible(

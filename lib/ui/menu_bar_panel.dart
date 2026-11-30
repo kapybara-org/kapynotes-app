@@ -590,7 +590,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                           ),
                           Flexible(
                             child: SingleChildScrollView(
-                              padding: const EdgeInsets.fromLTRB(6, 10, 6, 8),
+                              padding: const EdgeInsets.fromLTRB(6, 13, 6, 8),
                               child: Focus(
                                 focusNode: _list,
                                 onKeyEvent: _onListKey,
@@ -1378,7 +1378,7 @@ class _Row extends StatelessWidget {
         height: height,
         padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
-          color: highlighted ? context.palette.hover : null,
+          color: highlighted ? context.palette.cardBackground : null,
           borderRadius: BorderRadius.circular(7),
         ),
         child: child,
