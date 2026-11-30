@@ -140,6 +140,25 @@ void main() {
           expect(tester.getTopLeft(pinned).dx, tester.getTopLeft(today).dx);
         },
       );
+
+      testWidgets(
+        "on a desktop the pinned notes' titles start under the word Pinned "
+        "(${rows ? 'rows' : 'cards'})",
+        (tester) async {
+          final app = TimelineApp()..sample();
+          await app.pump(tester, phone: false, rows: rows);
+          app.notes.pinAll(['arjun'], pinned: true);
+          await tester.pumpAndSettle();
+          final pinned = find.descendant(
+            of: _key('sidebar-pinned-heading'),
+            matching: find.text('Pinned'),
+          );
+          expect(
+            tester.getTopLeft(find.text('Call with Arjun')).dx,
+            tester.getTopLeft(pinned).dx,
+          );
+        },
+      );
     }
 
     testWidgets('a card opens on a tap to what it holds, and folds again', (
