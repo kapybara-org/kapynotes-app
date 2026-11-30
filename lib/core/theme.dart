@@ -203,25 +203,15 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// the window (Paper 1SUW-0, 1V10-0).
   Color get menuBackground => cardBackground;
 
-  /// The shadow under a menu or popover: none in dark, where the card colour
-  /// already stands off the window. In light a white menu over the white
-  /// page needs it, and [menuEdge], to be seen at all.
-  List<BoxShadow> get menuShadow => brightness == Brightness.dark
-      ? const []
-      : [
-          BoxShadow(
-            color: shadowAt(0x80),
-            offset: const Offset(0, 12),
-            blurRadius: 28,
-            spreadRadius: -14,
-          ),
-        ];
+  /// Menus and popovers are flat: no shadow in either theme.
+  List<BoxShadow> get menuShadow => const [];
 
-  /// The line round a menu or popover: none in dark, as Paper draws them,
-  /// and one pixel in light.
-  BorderSide get menuEdge => brightness == Brightness.dark
-      ? BorderSide.none
-      : BorderSide(color: separator);
+  /// The ring round a menu or popover: the in-card hairline, one pixel, so a
+  /// card-coloured menu still stands off a card-coloured note (Paper 1TGR-0's
+  /// bubble).
+  BorderSide get menuEdge => BorderSide(
+    color: brightness == Brightness.dark ? pageBorder : separator,
+  );
 
   /// The find's match it is on, over the page. The others are [clay] at a
   /// fifth; this is the accent at over half, so the one you are on stands out
