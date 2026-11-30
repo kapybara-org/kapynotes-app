@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -79,6 +80,55 @@ void main() {
 
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.textContaining('is too big to add'), findsNothing);
+  });
+
+  testWidgets('the closed-tab notice stays seven seconds', (tester) async {
+    late BuildContext context;
+    await tester.pumpWidget(_harness((value) => context = value));
+
+    Toast.show(
+      context,
+      'Closed "Groceries"',
+      action: 'Reopen',
+      onAction: () {},
+      duration: Toast.reopenLifetime,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 6900));
+    expect(find.text('Reopen'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('Reopen'), findsNothing);
+  });
+
+  testWidgets('with the pointer on it a notice waits, and goes its time '
+      'after the pointer leaves', (tester) async {
+    late BuildContext context;
+    await tester.pumpWidget(_harness((value) => context = value));
+
+    Toast.show(
+      context,
+      'Closed "Groceries"',
+      action: 'Reopen',
+      onAction: () {},
+      duration: Toast.reopenLifetime,
+    );
+    await tester.pump();
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await tester.pump(const Duration(seconds: 2));
+    await mouse.moveTo(tester.getCenter(find.text('Reopen')));
+    await tester.pump();
+
+    await tester.pump(const Duration(seconds: 30));
+    expect(find.text('Reopen'), findsOneWidget);
+
+    await mouse.moveTo(Offset.zero);
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.text('Reopen'), findsOneWidget, reason: '5 of 7 s left');
+    await tester.pump(const Duration(seconds: 1100));
+    expect(find.text('Reopen'), findsNothing);
   });
 
   testWidgets('an Undo toast stays its full time with animations turned off', (

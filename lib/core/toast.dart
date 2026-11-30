@@ -61,6 +61,11 @@ class Toast {
   /// How long a toast with an action stays: time enough to reach it.
   static const Duration actionLifetime = Duration(seconds: 4);
 
+  /// How long the notice for a closed tab stays: a person who closed a tab by
+  /// mistake needs to see it, move to it and click, and it waits further
+  /// while the pointer is on it.
+  static const Duration reopenLifetime = Duration(seconds: 7);
+
   /// How long a result of several sentences stays: time enough to read what
   /// to do about it.
   static const Duration longLifetime = Duration(seconds: 6);
@@ -369,6 +374,21 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
     Toast._hidden.addListener(_hiddenChanged);
   }
 
+  /// Whether the pointer is on the card. Its time stands still meanwhile, so
+  /// a notice being reached for is never taken from under the pointer.
+  bool _pointerOn = false;
+
+  void _pointerMoved({required bool on}) {
+    _pointerOn = on;
+    final lifetime = _lifetimeController;
+    if (lifetime == null || lifetime.isCompleted) return;
+    if (on) {
+      lifetime.stop();
+    } else if (!Toast._hidden.value) {
+      lifetime.forward();
+    }
+  }
+
   void _hiddenChanged() {
     final lifetime = _lifetimeController;
     if (Toast._hidden.value) {
@@ -376,7 +396,9 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
       setState(() => _hidden = true);
       return;
     }
-    if (lifetime != null && !lifetime.isCompleted) lifetime.forward();
+    if (lifetime != null && !lifetime.isCompleted && !_pointerOn) {
+      lifetime.forward();
+    }
     // What it keeps clear of comes back with the route under the menu in
     // the next frame, so the card shows the frame after, in its place.
     WidgetsBinding.instance
@@ -629,48 +651,52 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
                 child: Semantics(
                   liveRegion: true,
                   label: widget.message,
-                  child: ConstrainedBox(
-                    key: _card,
-                    constraints: BoxConstraints(
-                      minHeight: desktop ? 40 : 0,
-                      maxWidth: desktop ? 400 : Toast._cardMaxWidth,
-                    ),
-                    child: RepaintBoundary(
-                      key: const ValueKey('toast-repaint-boundary'),
-                      // The toast is an overlay entry too, with no route above
-                      // it to hand its text a style: see [FloatingSurface]. Its
-                      // own is complete enough today, and this is what keeps
-                      // the next line added here from arriving underlined.
-                      child: DefaultTextStyle(
-                        style: FloatingSurface.textStyle(context),
-                        child: Container(
-                          key: const ValueKey('toast-surface'),
-                          padding: desktop
-                              ? const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 8,
-                                )
-                              : EdgeInsets.fromLTRB(
-                                  16,
-                                  12,
-                                  button == null ? 16 : 8,
-                                  12,
-                                ),
-                          decoration: BoxDecoration(
-                            color: surfaceColor,
-                            borderRadius: BorderRadius.circular(
-                              desktop ? AppRadii.pill : AppRadii.surface,
+                  child: MouseRegion(
+                    onEnter: (_) => _pointerMoved(on: true),
+                    onExit: (_) => _pointerMoved(on: false),
+                    child: ConstrainedBox(
+                      key: _card,
+                      constraints: BoxConstraints(
+                        minHeight: desktop ? 40 : 0,
+                        maxWidth: desktop ? 400 : Toast._cardMaxWidth,
+                      ),
+                      child: RepaintBoundary(
+                        key: const ValueKey('toast-repaint-boundary'),
+                        // The toast is an overlay entry too, with no route above
+                        // it to hand its text a style: see [FloatingSurface]. Its
+                        // own is complete enough today, and this is what keeps
+                        // the next line added here from arriving underlined.
+                        child: DefaultTextStyle(
+                          style: FloatingSurface.textStyle(context),
+                          child: Container(
+                            key: const ValueKey('toast-surface'),
+                            padding: desktop
+                                ? const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  )
+                                : EdgeInsets.fromLTRB(
+                                    16,
+                                    12,
+                                    button == null ? 16 : 8,
+                                    12,
+                                  ),
+                            decoration: BoxDecoration(
+                              color: surfaceColor,
+                              borderRadius: BorderRadius.circular(
+                                desktop ? AppRadii.pill : AppRadii.surface,
+                              ),
+                              border: Border.all(
+                                color: desktop
+                                    ? palette.controlBorder.withValues(
+                                        alpha: dark ? 0.95 : 0.72,
+                                      )
+                                    : palette.edge,
+                                width: 0.75,
+                              ),
                             ),
-                            border: Border.all(
-                              color: desktop
-                                  ? palette.controlBorder.withValues(
-                                      alpha: dark ? 0.95 : 0.72,
-                                    )
-                                  : palette.edge,
-                              width: 0.75,
-                            ),
+                            child: content,
                           ),
-                          child: content,
                         ),
                       ),
                     ),

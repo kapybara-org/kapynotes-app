@@ -2064,6 +2064,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             icon: KapyIcons.closeRounded,
             action: 'Reopen',
             onAction: _reopenTab,
+            duration: Toast.reopenLifetime,
           );
         }
         return true;

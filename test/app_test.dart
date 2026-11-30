@@ -1244,6 +1244,29 @@ void main() {
     );
 
     testWidgets(
+      'a click where the notice was, just after it went, lands in the note '
+      'and adds no line to it',
+      (tester) async {
+        await writeInNewTab(tester, 'Groceries 12 + 4');
+        await press(tester, ShortcutAction.closeTab);
+        final at = tester.getCenter(find.text('Reopen'));
+        final bodies = [for (final note in notes.notes) note.body];
+        final field = openNoteField(tester).controller.text;
+
+        Toast.debugTimeUp();
+        await tester.pumpAndSettle();
+        expect(find.text('Reopen'), findsNothing);
+        await tester.tapAt(at);
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 3));
+
+        expect([for (final note in notes.notes) note.body], bodies);
+        expect(openNoteField(tester).controller.text, field);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
       'on Linux, Ctrl+Shift+T as GTK delivers it reopens the tab: T lowered '
       'to its logical key, typing a capital T',
       (tester) async {
