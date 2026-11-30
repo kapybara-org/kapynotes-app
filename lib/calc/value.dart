@@ -29,7 +29,10 @@ class NumberValue extends CalcValue {
 
   /// The most decimals any number it was worked out from was written with.
   final int decimals;
-  const NumberValue(this.value, [this.decimals = 0]);
+
+  /// The decimal places it keeps when shown, trailing zeros included.
+  final int places;
+  const NumberValue(this.value, [this.decimals = 0, this.places = 0]);
 
   @override
   ResultKind get kind => ResultKind.number;
@@ -80,7 +83,17 @@ class QuantityValue extends CalcValue {
   /// The most decimals any number it was worked out from was written with,
   /// which its result never shows fewer of.
   final int decimals;
-  const QuantityValue(this.value, this.unit, [this.decimals = 0]);
+
+  /// The decimal places it keeps when shown, trailing zeros included: those
+  /// of the numbers it adds up, so `300.50 kg` keeps two. A product, a
+  /// quotient or a conversion has digits of its own and keeps none.
+  final int places;
+  const QuantityValue(
+    this.value,
+    this.unit, [
+    this.decimals = 0,
+    this.places = 0,
+  ]);
 
   @override
   ResultKind get kind =>
@@ -145,8 +158,17 @@ class Arith {
     _ => 0,
   };
 
+  /// The decimal places [v] keeps when shown.
+  static int places(CalcValue v) => switch (v) {
+    NumberValue(:final places) || QuantityValue(:final places) => places,
+    _ => 0,
+  };
+
   static int _both(CalcValue a, CalcValue b) =>
       math.max(decimals(a), decimals(b));
+
+  static int _bothPlaces(CalcValue a, CalcValue b) =>
+      math.max(places(a), places(b));
 
   static CalcValue add(CalcValue a, CalcValue b) => _addSub(a, b, 1);
 
@@ -191,17 +213,36 @@ class Arith {
       // Factor-only conversion: adding 9 degF to a Celsius value means adding
       // a 5 degC *difference*, not re-basing through absolute zero.
       final converted = b.value * (b.unit.factor / a.unit.factor);
-      return QuantityValue(a.value + sign * converted, a.unit, _both(a, b));
+      return QuantityValue(
+        a.value + sign * converted,
+        a.unit,
+        _both(a, b),
+        _bothPlaces(a, b),
+      );
     }
     // A bare number alongside a quantity adopts the quantity's unit, which is
     // what "100 usd + 5" means to someone jotting down a total.
     if (a is QuantityValue) {
-      return QuantityValue(a.value + sign * scalar(b), a.unit, _both(a, b));
+      return QuantityValue(
+        a.value + sign * scalar(b),
+        a.unit,
+        _both(a, b),
+        _bothPlaces(a, b),
+      );
     }
     if (b is QuantityValue) {
-      return QuantityValue(scalar(a) + sign * b.value, b.unit, _both(a, b));
+      return QuantityValue(
+        scalar(a) + sign * b.value,
+        b.unit,
+        _both(a, b),
+        _bothPlaces(a, b),
+      );
     }
-    return NumberValue(scalar(a) + sign * scalar(b), _both(a, b));
+    return NumberValue(
+      scalar(a) + sign * scalar(b),
+      _both(a, b),
+      _bothPlaces(a, b),
+    );
   }
 
   static CalcValue multiply(CalcValue a, CalcValue b) {
@@ -264,9 +305,11 @@ class Arith {
       NumberValue(scalar(a) % scalar(b), _both(a, b));
 
   static CalcValue negate(CalcValue a) {
-    if (a is QuantityValue) return QuantityValue(-a.value, a.unit, a.decimals);
+    if (a is QuantityValue) {
+      return QuantityValue(-a.value, a.unit, a.decimals, a.places);
+    }
     if (a is PercentValue) return PercentValue(-a.fraction);
-    return NumberValue(-scalar(a), decimals(a));
+    return NumberValue(-scalar(a), decimals(a), places(a));
   }
 
   /// Multiplies by a plain factor while preserving the value's shape.

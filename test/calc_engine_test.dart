@@ -78,6 +78,34 @@ void main() {
   });
 
   group('number system', () {
+    // KAP-525: a number keeps the decimal places it was written with, trailing
+    // zeros included, and so does a sum of such numbers.
+    test('keeps the zeros a number was written with', () {
+      expect(line('300.50'), '300.50');
+      expect(line('300.50 EUR'), '300.50 EUR');
+      expect(line('1,000.10'), '1,000.10');
+      expect(line('-300.50'), '-300.50');
+      expect(line('0.10'), '0.10');
+      expect(line('300.50 kg'), '300.50 kg');
+      expect(indianLine('100000.50'), '1,00,000.50');
+      expect(doc('300.50\n1,000.10\ntotal')[2], '1,300.60');
+      expect(doc('300.50 EUR\n1,000.10 EUR\ntotal')[2], '1,300.60 EUR');
+      expect(doc('w = 300.50\nw'), {0: '300.50', 1: '300.50'});
+      final summary = engine.evaluateDocumentWithSummary('300.50\n1,000.10');
+      expect(summary.totalText, '1,300.60');
+      expect(summary.results[0]!.copyText, '300.50');
+    });
+
+    test('keeps no zeros for digits a calculation worked out', () {
+      expect(line('2.50 * 2'), '5');
+      expect(line('10.50 / 4'), '2.625');
+      expect(line('0.50 km in m'), '500 m');
+      expect(line('round(2.60 km)'), '3 km');
+      expect(line('2.5k'), '2,500');
+      expect(line('9 km in miles'), '5.59 mi', reason: 'KAP-499 still rounds');
+      expect(line('1 / 3'), '0.333333');
+    });
+
     test('understands attached thousand and million suffixes', () {
       expect(line('6k'), '6,000');
       expect(line('6k usd'), '6,000.00 USD');
@@ -1529,7 +1557,7 @@ void main() {
     test('whole-line expressions still win over the label reading', () {
       expect(line('100 km / 2 h'), '50 km/h');
       expect(line('20% of 80'), '16');
-      expect(line('Coffee: 4.50'), '4.5');
+      expect(line('Coffee: 4.50'), '4.50');
     });
   });
 
