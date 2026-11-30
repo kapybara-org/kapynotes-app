@@ -3837,7 +3837,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// it finds, and the rest offer to ask Kapy AI only while it can be asked.
   /// The list beside the rail just says Search.
   String get _searchPlaceholder => _kapyAiOn && _space != LibrarySpace.drawings
-      ? 'Search or Ask Kapy AI'
+      ? 'Search or ask Kapy AI'
       : _space == LibrarySpace.drawings
       ? 'Search drawings'
       : _offersFolders && !_usesCompactLayout
@@ -4192,8 +4192,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     when: _when,
     onWhenChanged: _setWhen,
     today: dayShown(widget.notes.now(), widget.prefs.displayTime),
-    cards: widget.prefs.noteCards,
-    onCardsChanged: phone ? null : (cards) => widget.prefs.noteCards = cards,
     grouping: sort ? widget.prefs.notesGrouping : null,
     onGroupingChanged: sort
         ? (grouping) => widget.prefs.notesGrouping = grouping
@@ -4495,7 +4493,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Drawings beside the rail. A [phone] lists every drawing under Recent, so
   /// its Drawings counts them all.
   int _matchingCount({required bool phone}) {
-    final notes = _filtered(_collection);
+    final notes = _withoutTasksNote(_filtered(_collection));
     return (_space == LibrarySpace.notes ||
                 (_space == LibrarySpace.drawings && !phone)) &&
             widget.prefs.notesGrouping == NotesGrouping.byDate
@@ -4656,13 +4654,34 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (_canFile(note)) note,
   ];
 
+  /// [notes] as Home's Notes list holds them: without the note for tasks with
+  /// no note while it holds only tasks, which Tasks and search still open.
+  /// Pinned or filed, it was put on show on purpose, so it stays.
+  List<Note> _withoutTasksNote(List<Note> notes) {
+    final home = _taskController == null
+        ? null
+        : TaskBoard.homeIn(widget.notes.notes);
+    if (home == null ||
+        !TaskBoard.holdsOnlyTasks(home) ||
+        widget.notes.isPinned(home.id) ||
+        widget.folders?.tree.folderOf(home.id) != null) {
+      return notes;
+    }
+    return [
+      for (final note in notes)
+        if (note.id != home.id) note,
+    ];
+  }
+
   List<Note> get _visibleNotes {
-    final notes = _filtered(
-      _archiveMode
-          ? widget.notes.searchArchived(_archiveQuery)
-          : _specialMode
-          ? _collection
-          : widget.notes.search(''),
+    final notes = _withoutTasksNote(
+      _filtered(
+        _archiveMode
+            ? widget.notes.searchArchived(_archiveQuery)
+            : _specialMode
+            ? _collection
+            : widget.notes.search(''),
+      ),
     );
     if (!_showingPinnedOnly) return notes;
     final pinned = widget.notes.pinnedNoteIds;
@@ -4893,7 +4912,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               onNewDrawing: () => _createNote(drawing: true),
               engine: widget.engines.engine,
               now: widget.notes.now,
-              cards: widget.prefs.noteCards,
               controls: _notesControls(
                 space,
                 sort: !_specialMode && !_showingPinnedOnly,
@@ -5690,7 +5708,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           _notesControls(LibrarySpace.notes, onFolder: true),
         ],
       ),
-      cards: widget.prefs.noteCards,
       group: (context, notes) => groupNotes(
         notes,
         widget.prefs.notesGrouping,
@@ -5712,11 +5729,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// When [note] last changed, as the notes list says it, which Add notes
   /// gives with its title.
-  String _changedOn(Note note) => SidebarTimestamp.glance(
-    note.updatedAt,
-    now: widget.notes.now(),
-    displayTime: widget.prefs.displayTime,
-  );
+  /// When a note in Add notes was last changed: the time today, the
+  /// weekday and the day within the week ("Tue 18"), then the date.
+  String _changedOn(Note note) {
+    final displayTime = widget.prefs.displayTime;
+    final day = dayShown(note.updatedAt, displayTime);
+    final today = dayShown(widget.notes.now(), displayTime);
+    final days = today.difference(day).inDays;
+    return days == 0
+        ? SidebarTimestamp.clock(displayTime(note.updatedAt))
+        : days > 0 && days < 7
+        ? SidebarTimestamp.weekdayAndDay(day)
+        : SidebarTimestamp.briefDay(day, today: today);
+  }
 
   /// A folder card's menu on its folder's page.
   Future<void> _showFolderMenu(Folder folder, Offset at) async {
@@ -6032,7 +6057,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         child: child!,
       ),
       child: ColoredBox(
-        color: palette.isGlass ? Colors.transparent : palette.paperColor,
+        color: palette.isGlass ? Colors.transparent : palette.sidebarColor,
         child: ListenableBuilder(
           listenable: _toolbarSources,
           builder: (context, _) =>
@@ -6368,10 +6393,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             !pinnedPage &&
             _sidebarTab == SidebarTab.mine,
       ),
-      // The Pinned page from View all is titled as Drawings is, and its
-      // arrow goes back to Home.
+      // The Pinned page from View all is titled in the hand, as Refine D sets
+      // a list's title, and its arrow goes back to Home.
       windowBar: pinnedPage
           ? PhoneListTitle(
+              handwritten: true,
               title: 'Pinned',
               count: notes.length,
               onBack: () => setState(() => _pinnedOnly = false),

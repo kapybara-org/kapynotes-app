@@ -126,7 +126,6 @@ Future<void> pumpForGolden(
 
   /// Drawings in the store, the newest pinned, for the Drawings space.
   bool withDrawings = false,
-  bool cards = true,
 
   /// Tasks on the rail, read from the notes' checklist lines.
   bool withTasks = false,
@@ -387,7 +386,6 @@ Future<void> pumpForGolden(
   // opened at least once. A new install starts with it closed, which is what
   // the first-launch images ask for.
   if (prefs.sidebarVisible != sidebarVisible) prefs.toggleSidebar();
-  prefs.noteCards = cards;
   if (withDrawings) _seedDrawings(notes);
   if (withNote) {
     final note = notes.create();
@@ -1251,7 +1249,6 @@ void main() {
       brightness: Brightness.dark,
       withNote: false,
       withDrawings: true,
-      cards: false,
     );
     await _openDrawings(tester, open: 'Garden plan');
     await expectLater(

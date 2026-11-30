@@ -14,7 +14,7 @@ import 'editor/editor_context_menu.dart';
 import 'editor_panes.dart' show NoteDragData, NoteDraggable;
 import 'note_tabs.dart' show clickOpensTabBehind;
 import 'notes_grouping.dart' show NoteGroup;
-import 'notes_list.dart' show NoteCardFace, NotesGroupHeading, PickBox;
+import 'notes_list.dart' show NotesGroupHeading, PickBox;
 import 'sharing_sheet.dart' show SharingSheetFrame;
 import 'sidebar.dart' show SidebarEmpty;
 import 'tag_ui.dart' show TagPopover, notesCount;
@@ -155,6 +155,7 @@ class _NotesFoldersSwitchState extends State<NotesFoldersSwitch> {
     final folders = widget.folders;
     final onChanged = widget.onChanged;
     final palette = context.palette;
+    final dark = palette.brightness == Brightness.dark;
     Widget segment(bool forFolders) {
       final on = forFolders == folders;
       final colour = on || forFolders == _hovered
@@ -183,14 +184,42 @@ class _NotesFoldersSwitchState extends State<NotesFoldersSwitch> {
               child: Container(
                 decoration: on
                     ? BoxDecoration(
-                        color: palette.controlBackground,
+                        color: dark
+                            ? palette.selectedBackground
+                            : palette.segmentSelected,
                         borderRadius: BorderRadius.circular(AppRadii.control),
+                        boxShadow: dark
+                            ? null
+                            : [
+                                BoxShadow(
+                                  color: palette.separator,
+                                  spreadRadius: 0.5,
+                                ),
+                                const BoxShadow(
+                                  color: Color(0x0F000000),
+                                  offset: Offset(0, 1),
+                                  blurRadius: 2,
+                                ),
+                              ],
                       )
                     : null,
                 alignment: Alignment.center,
-                child: Text(
-                  forFolders ? 'Folders' : 'Notes',
-                  style: _chrome(13, 16, FontWeight.w400, colour),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 7,
+                  children: [
+                    KapyIcon(
+                      forFolders
+                          ? KapyIcons.folderOutlined
+                          : KapyIcons.noteOutlined,
+                      size: 14,
+                      color: colour,
+                    ),
+                    Text(
+                      forFolders ? 'Folders' : 'Notes',
+                      style: _chrome(13, 15, FontWeight.w400, colour),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -204,25 +233,22 @@ class _NotesFoldersSwitchState extends State<NotesFoldersSwitch> {
       );
     }
 
+    // A sunken track, the card's colour in dark and the well's in light,
+    // with the chosen side raised in it.
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ColoredBox(
-            color: palette.separator,
-            child: SizedBox(height: AppHairline.of(context)),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            key: const ValueKey('notes-folders-switch'),
-            height: AppControlMetrics.scaleBar(context, 32),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [segment(false), segment(true)],
-            ),
-          ),
-        ],
+      padding: const EdgeInsets.fromLTRB(16, 0, 17, 16),
+      child: Container(
+        key: const ValueKey('notes-folders-switch'),
+        height: AppControlMetrics.scaleBar(context, 32),
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: dark ? palette.cardBackground : palette.wellBackground,
+          borderRadius: BorderRadius.circular(9),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [segment(false), segment(true)],
+        ),
       ),
     );
   }
@@ -1588,7 +1614,6 @@ class FolderPage extends StatelessWidget {
     required this.filed,
     required this.notes,
     required this.controls,
-    required this.cards,
     required this.group,
     required this.noteTile,
     required this.onTab,
@@ -1609,14 +1634,13 @@ class FolderPage extends StatelessWidget {
   /// The notes a folder may hold, as the notes list's filter narrows them.
   final List<Note> notes;
 
-  /// The notes list's filter and view switch.
+  /// The notes list's filter.
   final Widget controls;
-  final bool cards;
 
   /// [notes] in the notes list's groups: by day, unless it is set otherwise,
   /// with [context] the page's own, where the notes' tags are known. The page
   /// counts only what they list, so by day it leaves out a note given a later
-  /// day until its day, in its line and on its cards alike.
+  /// day until its day.
   final List<NoteGroup> Function(BuildContext context, List<Note> notes) group;
 
   /// A note's card, or its row in the list view, giving only its time under
@@ -1913,14 +1937,6 @@ class FolderPage extends StatelessWidget {
             ),
           );
           gap(8);
-          if (cards) {
-            grid(
-              each.notes.length,
-              NoteCardFace.height,
-              (at) => noteTile(each.notes[at], clockOnly: each.day != null),
-            );
-            continue;
-          }
           for (final (at, note) in each.notes.indexed) {
             if (at > 0) gap(2);
             rows.add(

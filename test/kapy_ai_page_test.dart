@@ -414,7 +414,7 @@ void main() {
   testWidgets('every target is at least 44 × 44 to a finger', (tester) async {
     await _pump(tester, _ai());
     final targets = [
-      find.byKey(const ValueKey('sidebar-search-box')),
+      find.byKey(const ValueKey('sidebar-search-target')),
       find.byKey(const ValueKey('kapy-ai-page-chat-a')),
       find.byKey(const ValueKey('kapy-ai-page-chat-b')),
     ];

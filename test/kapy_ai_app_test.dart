@@ -1175,7 +1175,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('rail-drawings')));
       await tester.pumpAndSettle();
       expect(sidebarField('Search'), findsOneWidget);
-      expect(sidebarField('Search or Ask Kapy AI'), findsNothing);
+      expect(sidebarField('Search or ask Kapy AI'), findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('rail-notes')));
       await tester.pumpAndSettle();
@@ -1285,7 +1285,7 @@ void main() {
         'and Tab asks with the note’s chip', (tester) async {
       final id = await openMenuOverNote(tester);
       expect(sidebarField('Search'), findsOneWidget);
-      expect(sidebarField('Search or Ask Kapy AI'), findsNothing);
+      expect(sidebarField('Search or ask Kapy AI'), findsNothing);
       expect(find.text('Search or Ask Kapy AI…'), findsOneWidget);
 
       await type(tester, 'sintra');
@@ -1414,7 +1414,7 @@ void main() {
       ai.enabled = false;
       await openMenuOverNote(tester);
       expect(sidebarField('Search'), findsOneWidget);
-      expect(sidebarField('Search or Ask Kapy AI'), findsNothing);
+      expect(sidebarField('Search or ask Kapy AI'), findsNothing);
       expect(find.text('Search…'), findsOneWidget);
 
       await type(tester, 'sintra');
@@ -2433,14 +2433,14 @@ void main() {
         matching: find.text(words),
       );
       await pumpPhone(tester, folders: FolderStore(store));
-      expect(field('Search or Ask Kapy AI'), findsOneWidget);
+      expect(field('Search or ask Kapy AI'), findsOneWidget);
 
       await tap(tester, find.byKey(const ValueKey('bar-folders')));
       expect(field('Search folders'), findsOneWidget);
 
       await tap(tester, find.byKey(const ValueKey('folders-drawings-tile')));
       expect(field('Search drawings'), findsOneWidget);
-      expect(field('Search or Ask Kapy AI'), findsNothing);
+      expect(field('Search or ask Kapy AI'), findsNothing);
     });
 
     testWidgets("after a visit to Drawings, + on it starts a chat, and Folders "
