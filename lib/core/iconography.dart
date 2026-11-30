@@ -73,7 +73,7 @@ class KapyIcons {
   /// The boards' archive box with an arrow into it (Paper 1SUY-0, 1V10-0).
   static const archiveOutlined = KapyIconData(
     0xE090,
-    HugeIcons.strokeRoundedArchiveArrowDown,
+    HugeIcons.strokeRoundedArchive03,
   );
   static const arrowBackRounded = KapyIconData(
     0xE004,
