@@ -1833,7 +1833,7 @@ void main() {
       expect(
         face.decoration,
         BoxDecoration(
-          color: palette.wellBackground,
+          color: palette.trackBackground,
           borderRadius: BorderRadius.circular(9),
         ),
       );

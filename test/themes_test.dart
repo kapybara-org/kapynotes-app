@@ -34,6 +34,8 @@ void main() {
         (p.pageBorder, 0xFF262626, 'hairline'),
         (p.paneEdge, 0xFF2E2E2E, 'pane divider'),
         (p.switchTrackOff, 0xFF2A2A2A, 'switch off'),
+        (p.wellBackground, 0xFF262626, 'well'),
+        (p.trackBackground, 0xFF1E1E1E, 'segment track and tag pill'),
         (p.checkboxBorder, 0xFF5C5C5C, 'checkbox ring'),
         (p.resultPillBackground, 0xFF262626, 'grey chip'),
         (p.textPrimary, 0xFFEDEDED, 'text'),

@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/context_menu.dart';
 import 'package:kapy_notes/ui/editor/editor_context_menu.dart';
@@ -221,6 +224,47 @@ void main() {
       );
     },
   );
+
+  testWidgets('only a note row menu takes the board width, and any other '
+      'menu fits its lines', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    late BuildContext context;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.dark(),
+        home: Scaffold(
+          body: Builder(
+            builder: (inside) {
+              context = inside;
+              return const SizedBox.expand();
+            },
+          ),
+        ),
+      ),
+    );
+    Future<double> width([double minWidth = 144]) async {
+      unawaited(
+        showKapyContextMenu<String>(
+          context: context,
+          globalPosition: const Offset(100, 100),
+          items: const [
+            PopupMenuItem(value: 'copy', height: 32, child: Text('Copy')),
+          ],
+          minWidth: minWidth,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final menu = find.byKey(const ValueKey('kapy-context-menu'));
+      final size = tester.getSize(menu).width;
+      Navigator.of(context).pop();
+      await tester.pumpAndSettle();
+      return size;
+    }
+
+    expect(await width(), lessThan(232));
+    expect(await width(KapyContextMenuSurface.rowMenuWidth), 232);
+  });
 }
 
 void _noop() {}

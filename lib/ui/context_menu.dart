@@ -23,6 +23,7 @@ Future<T?> showKapyContextMenu<T>({
   bool requestFocus = true,
   bool useRootNavigator = false,
   ValueSetter<MenuSpot>? onClosed,
+  double minWidth = 144,
 }) async {
   assert(items.isNotEmpty);
   final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
@@ -47,6 +48,7 @@ Future<T?> showKapyContextMenu<T>({
     ),
     barrierLabel: MaterialLocalizations.of(context).menuDismissLabel,
     requestFocus: requestFocus,
+    minWidth: minWidth,
   );
   final choice = await navigator.push<T>(route);
   final menu = route.surface.currentContext?.findRenderObject() as RenderBox?;
@@ -99,23 +101,25 @@ class KapyContextMenuSurface extends StatelessWidget {
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(4),
+    this.minWidth = 144,
   });
 
-  /// Paper's width, 232 with a pointer (1SUW-0) and 236 on touch (1ZXC-0),
-  /// growing with a longer line where there is a pointer, so every label
-  /// shows in full beside its shortcut.
-  static BoxConstraints get constraints => AppPlatform.hasPointer
-      ? const BoxConstraints(minWidth: 232, maxWidth: 320)
-      : const BoxConstraints(minWidth: 236, maxWidth: 256);
+  /// A note's row menu at Paper's width: 232 with a pointer (1SUW-0) and 236
+  /// on touch (1ZXC-0). Every other menu sizes to its longest line.
+  static double get rowMenuWidth => AppPlatform.hasPointer ? 232 : 236;
 
   final Widget child;
   final EdgeInsetsGeometry padding;
+  final double minWidth;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     return ConstrainedBox(
-      constraints: constraints,
+      constraints: BoxConstraints(
+        minWidth: minWidth,
+        maxWidth: AppPlatform.hasPointer ? 320 : 256,
+      ),
       child: IntrinsicWidth(
         child: Material(
           color: palette.menuBackground,
@@ -144,9 +148,11 @@ class _KapyContextMenuRoute<T> extends PopupRoute<T> with ToastMenuRoute<T> {
     required this.capturedThemes,
     required this.barrierLabel,
     required bool requestFocus,
+    required this.minWidth,
   }) : super(requestFocus: requestFocus);
 
   final Offset position;
+  final double minWidth;
   final Rect? preferredBounds;
   final List<PopupMenuEntry<T>> items;
   final CapturedThemes capturedThemes;
@@ -193,6 +199,7 @@ class _KapyContextMenuRoute<T> extends PopupRoute<T> with ToastMenuRoute<T> {
           child: capturedThemes.wrap(
             KapyContextMenuSurface(
               key: const ValueKey('kapy-context-menu'),
+              minWidth: minWidth,
               padding:
                   PopupMenuTheme.of(context).menuPadding ??
                   const EdgeInsets.all(4),

@@ -154,9 +154,12 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// A switch's thumb while it is on, standing on the sage track.
   final Color switchThumb;
 
-  /// The sunken track a segmented choice or a stepper sits in, below the
-  /// card it is on, and the raised segment that is chosen inside it.
+  /// The sunken well a stepper or a field sits in, below the card it is on.
   final Color wellBackground;
+
+  /// The track a segmented choice or a tag pill sits in, and the raised
+  /// segment that is chosen inside it.
+  final Color trackBackground;
   final Color segmentSelected;
 
   /// What casts every shadow, with its alpha as the strength: black in dark,
@@ -216,9 +219,8 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// The ring round a menu or popover: the in-card hairline, one pixel, so a
   /// card-coloured menu still stands off a card-coloured note (Paper 1TGR-0's
   /// bubble).
-  BorderSide get menuEdge => BorderSide(
-    color: brightness == Brightness.dark ? pageBorder : separator,
-  );
+  BorderSide get menuEdge =>
+      BorderSide(color: brightness == Brightness.dark ? pageBorder : separator);
 
   /// The find's match it is on, over the page. The others are [clay] at a
   /// fifth; this is the accent at over half, so the one you are on stands out
@@ -441,6 +443,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     required this.timelineLine,
     required this.switchThumb,
     required this.wellBackground,
+    required this.trackBackground,
     required this.segmentSelected,
     required this.shadow,
     required this.accent,
@@ -527,6 +530,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     Color? timelineLine,
     Color? switchThumb,
     Color? wellBackground,
+    Color? trackBackground,
     Color? segmentSelected,
     Color? shadow,
     Color? accent,
@@ -610,6 +614,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     timelineLine: timelineLine ?? this.timelineLine,
     switchThumb: switchThumb ?? this.switchThumb,
     wellBackground: wellBackground ?? this.wellBackground,
+    trackBackground: trackBackground ?? this.trackBackground,
     segmentSelected: segmentSelected ?? this.segmentSelected,
     shadow: shadow ?? this.shadow,
     accent: accent ?? this.accent,
@@ -702,6 +707,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
       timelineLine: mix(timelineLine, other.timelineLine),
       switchThumb: mix(switchThumb, other.switchThumb),
       wellBackground: mix(wellBackground, other.wellBackground),
+      trackBackground: mix(trackBackground, other.trackBackground),
       segmentSelected: mix(segmentSelected, other.segmentSelected),
       shadow: mix(shadow, other.shadow),
       accent: mix(accent, other.accent),
@@ -1720,7 +1726,7 @@ class KapyTheme {
     switchOff: Color(0xFF2A2A2A),
     hover: Color(0xFF1F1F1F),
     windowHover: Color(0xFF1F1F1F),
-    well: Color(0xFF1E1E1E),
+    track: Color(0xFF1E1E1E),
     segment: Color(0xFF2A2A2A),
     ring: Color(0xFF5C5C5C),
     text: Color(0xFFEDEDED),
@@ -1760,7 +1766,7 @@ class KapyTheme {
     switchOff: Color(0xFFEDEDED),
     hover: Color(0xFFF2F2F2),
     windowHover: Color(0xFFEFEFEF),
-    well: Color(0xFFF1F1F1),
+    track: Color(0xFFF1F1F1),
     segment: Color(0xFFFFFFFF),
     ring: Color(0xFFA3A3A3),
     text: Color(0xFF171717),
@@ -2436,7 +2442,7 @@ class _Tones {
     required this.switchOff,
     required this.hover,
     required this.windowHover,
-    required this.well,
+    required this.track,
     required this.segment,
     required this.ring,
     required this.text,
@@ -2481,9 +2487,9 @@ class _Tones {
   final Color hover;
   final Color windowHover;
 
-  /// The sunken track a segmented choice sits in, and the segment chosen
-  /// inside it.
-  final Color well;
+  /// The track a segmented choice or a tag pill sits in, and the segment
+  /// chosen inside it.
+  final Color track;
   final Color segment;
 
   /// An empty checkbox's ring.
@@ -2525,7 +2531,7 @@ class _Tones {
         switchOff: move(switchOff),
         hover: move(hover),
         windowHover: move(windowHover),
-        well: move(well),
+        track: move(track),
         segment: move(segment),
         ring: move(ring),
         text: text,
@@ -2629,7 +2635,8 @@ CalcPalette _fromTones(_Tones t) {
     textDivider: t.mark,
     timelineLine: t.timeline,
     switchThumb: const Color(0xFFFFFFFF),
-    wellBackground: t.well,
+    wellBackground: t.raised,
+    trackBackground: t.track,
     segmentSelected: t.segment,
     shadow: dark ? const Color(0xFF000000) : t.text.withAlpha(0x66),
     accent: accent,

@@ -745,7 +745,7 @@ class _TagChipState extends State<_TagChip> {
           : EdgeInsets.zero,
       decoration: pointer
           ? BoxDecoration(
-              color: palette.wellBackground,
+              color: palette.trackBackground,
               borderRadius: BorderRadius.circular(9),
             )
           : null,
