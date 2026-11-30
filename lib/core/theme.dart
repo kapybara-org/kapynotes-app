@@ -1456,14 +1456,14 @@ TextStyle surfaceTitleStyle(CalcPalette palette, {bool? phone}) => chromeStyle(
   color: palette.textHeading,
 );
 
-/// The heading over a group of rows or notes: 12/16 medium beside a pointer
-/// and 13/16 on a phone, in the secondary grey. Set apart from the rows under
-/// it by size and grey rather than weight.
+/// The heading over a group of rows: 12/16 medium beside a pointer, where
+/// the rows under it are regular, and 13/16 regular on a phone, as Refine D
+/// v2 draws Settings there; in the secondary grey either way.
 TextStyle groupHeadingStyle(CalcPalette palette, {double line = 16}) =>
     chromeStyle(
       size: AppPlatform.hasPointer ? 12 : 13,
       line: line,
-      weight: AppWeight.medium,
+      weight: AppPlatform.hasPointer ? AppWeight.medium : AppWeight.regular,
       color: palette.textSecondary,
     );
 

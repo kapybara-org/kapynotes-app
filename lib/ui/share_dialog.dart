@@ -2617,7 +2617,7 @@ class _AccessAndShare extends StatelessWidget {
             textStyle: chromeStyle(
               size: phone ? 15 : 13,
               line: phone ? 20 : 18,
-              weight: AppWeight.regular,
+              weight: AppWeight.semibold,
               color: palette.accentText,
             ),
           ),
