@@ -715,6 +715,11 @@ void main() {
         await tester.pump();
         await press(LogicalKeyboardKey.arrowLeft);
         expect(moves, hasLength(2), reason: 'the first has nowhere left');
+
+        Focus.of(tester.element(plus)).requestFocus();
+        await tester.pump();
+        await press(LogicalKeyboardKey.arrowRight);
+        expect(moves, hasLength(2), reason: 'only a focused tab moves');
       },
       variant: TargetPlatformVariant(const {
         TargetPlatform.macOS,
