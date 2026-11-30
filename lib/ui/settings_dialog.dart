@@ -4907,8 +4907,8 @@ class _IndexRow extends StatelessWidget {
                     Text(
                       section.label,
                       style: chromeStyle(
-                        size: AppTypeScale.row,
-                        line: 22,
+                        size: 15,
+                        line: 20,
                         weight: AppWeight.regular,
                         color: palette.textPrimary,
                       ),

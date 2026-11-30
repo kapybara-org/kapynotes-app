@@ -781,9 +781,7 @@ class _DayState extends State<_Day> {
                     style: _chrome(
                       13,
                       16,
-                      widget.today || filled
-                          ? FontWeight.w500
-                          : FontWeight.w400,
+                      FontWeight.w400,
                       filled
                           ? palette.tonalForeground
                           : widget.today
