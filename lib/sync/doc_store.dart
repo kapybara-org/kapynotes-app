@@ -272,10 +272,15 @@ class DocRecord {
   set doc(NoteDoc value) {
     _doc = value;
     _snapshotJson = null;
+    revision++;
     onAccess?.call(this);
   }
 
   bool get isMaterialized => _doc != null;
+
+  /// Counts the changes to [doc] the store has been told of, so a reader can
+  /// tell an unchanged document without unpacking it.
+  int revision = 0;
 
   /// Replaces the object-heavy character graph with compact JSON. The next
   /// access restores it synchronously, so recent notes stay instant while old
@@ -501,6 +506,7 @@ class DocStore {
   }
 
   void markDirty(String noteId) {
+    _records[noteId]?.revision++;
     _dirty.add(noteId);
     _changed.add(noteId);
     _timer ??= Timer(writeDelay, () => unawaited(flush()));

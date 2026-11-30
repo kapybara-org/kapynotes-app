@@ -1275,6 +1275,14 @@ class NoteFieldState extends State<NoteField>
     final overlay = _overlay;
     final selection = _value.selection;
     if (overlay == null || !selection.isValid) return;
+    // With no handles and no toolbar, as while typing with a keyboard, none
+    // of the overlay is drawn. Moving its points then would only rebuild it
+    // and draw the whole window a second time after every key (KAP-518).
+    if (!_handlesWanted && !overlay.toolbarIsVisible) {
+      _startHandleShows.value = false;
+      _endHandleShows.value = false;
+      return;
+    }
     overlay
       ..startHandleType = _handleType(selection, TextSelectionHandleType.left)
       ..endHandleType = _handleType(selection, TextSelectionHandleType.right)
@@ -1426,6 +1434,9 @@ class NoteFieldState extends State<NoteField>
       contextMenuBuilder: (context) =>
           (widget.contextMenuBuilder ?? _platformMenu)(context, this),
     );
+    if (context.findRenderObject() case final RenderBox box when box.hasSize) {
+      _updateOverlay(box);
+    }
     return true;
   }
 

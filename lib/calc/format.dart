@@ -109,7 +109,13 @@ class ResultFormatter {
       return _number(value.fraction, 6, group: true, grouping: grouping);
     }
     if (value is NumberValue) {
-      return _number(value.value, 6, group: true, grouping: grouping);
+      return _number(
+        value.value,
+        6,
+        group: true,
+        grouping: grouping,
+        minDecimals: _places(value),
+      );
     }
     if (value is QuantityValue) {
       final text = _number(
@@ -118,6 +124,7 @@ class ResultFormatter {
         group: true,
         grouping: grouping,
         fixed: value.unit.isCurrency,
+        minDecimals: _places(value),
       );
       final unit = value.unit.format();
       return unit.isEmpty ? text : '$text $unit';
@@ -137,12 +144,15 @@ class ResultFormatter {
     if (value is DateTimeValue) return _temporal(value);
     if (value is FormattedNumberValue) return _notation(value);
     if (value is PercentValue) return _number(value.fraction, 12);
-    if (value is NumberValue) return _number(value.value, 12);
+    if (value is NumberValue) {
+      return _number(value.value, 12, minDecimals: _places(value));
+    }
     if (value is QuantityValue) {
       final text = _number(
         value.value,
         value.unit.isCurrency ? 2 : 12,
         fixed: value.unit.isCurrency,
+        minDecimals: _places(value),
       );
       final unit = value.unit.format();
       return unit.isEmpty ? text : '$text $unit';
@@ -184,6 +194,7 @@ class ResultFormatter {
     bool group = false,
     DigitGrouping grouping = DigitGrouping.international,
     bool fixed = false,
+    int minDecimals = 0,
   }) {
     if (raw.isNaN) return 'NaN';
     if (raw.isInfinite) return raw.isNegative ? '-∞' : '∞';
@@ -199,6 +210,11 @@ class ResultFormatter {
     var text = fixed
         ? cleaned.toStringAsFixed(maxDecimals)
         : _toFixedTrimmed(cleaned, maxDecimals);
+    final shown = text.contains('.') ? text.length - text.indexOf('.') - 1 : 0;
+    final keep = math.min(minDecimals, maxDecimals);
+    if (shown < keep) {
+      text = '$text${shown == 0 ? '.' : ''}${'0' * (keep - shown)}';
+    }
 
     if (!group) return text;
 
@@ -280,6 +296,11 @@ class ResultFormatter {
         : 2;
     return math.max(rounded, math.min(6, value.decimals));
   }
+
+  /// The decimal places a value keeps when it is shown or copied, trailing
+  /// zeros included: `300.50` stays `300.50`. A plain number shows six at
+  /// most, so that is the most it keeps.
+  static int _places(CalcValue value) => math.min(6, Arith.places(value));
 
   static String _numberInWords(
     double raw,

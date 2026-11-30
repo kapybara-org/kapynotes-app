@@ -77,9 +77,9 @@ void main() {
   group('what the welcome note computes', () {
     test('says the same thing with and without exchange rates', () {
       const expected = {
-        'Coffee: 12.40': '12.4',
+        'Coffee: 12.40': '12.40',
         'Oats: 3.99': '3.99',
-        'Pastries: 6.50': '6.5',
+        'Pastries: 6.50': '6.50',
         'total': '22.89',
       };
       // Exactly these lines, and no others: the prose has to stay silent
