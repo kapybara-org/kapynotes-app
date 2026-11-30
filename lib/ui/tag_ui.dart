@@ -87,13 +87,15 @@ class TagShelf extends InheritedWidget {
   bool updateShouldNotify(TagShelf oldWidget) => true;
 }
 
-TextStyle _text(double size, FontWeight weight, Color color) => TextStyle(
-  fontFamily: AppFonts.ui,
-  fontFamilyFallback: AppFonts.uiFallback,
-  fontSize: size,
-  height: 16 / size,
-  fontWeight: AppWeight.font(AppWeight.axisOf(weight)),
-  fontVariations: AppWeight.wght(AppWeight.axisOf(weight)),
+TextStyle _text(
+  double size,
+  FontWeight weight,
+  Color color, {
+  double line = 16,
+}) => chromeStyle(
+  size: size,
+  line: line,
+  weight: AppWeight.axisOf(weight),
   color: color,
 );
 
@@ -147,8 +149,7 @@ class TagPopover extends StatelessWidget {
         decoration: BoxDecoration(
           color: palette.menuBackground,
           border: Border.fromBorderSide(palette.menuEdge),
-          borderRadius: BorderRadius.circular(AppRadii.surface),
-          boxShadow: palette.menuShadow,
+          borderRadius: BorderRadius.circular(AppRadii.menu),
         ),
         child: child,
       ),
@@ -359,13 +360,18 @@ class _TagPickerState extends State<TagPicker> {
                     style: _text(13, FontWeight.w400, palette.textPrimary),
                   ),
                 ),
-                if (count != null) ...[
-                  const SizedBox(width: 9),
-                  Text(
-                    count,
-                    style: _text(12, FontWeight.w400, palette.textTertiary),
+                if (count != null)
+                  SizedBox(
+                    width: 20,
+                    child: Text(
+                      count,
+                      textAlign: TextAlign.right,
+                      style: _text(12, FontWeight.w400, palette.textTertiary)
+                          .copyWith(
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                    ),
                   ),
-                ],
                 const SizedBox(width: 9),
                 SizedBox(
                   width: 14,
@@ -390,7 +396,7 @@ class _TagPickerState extends State<TagPicker> {
           row(
             key: ValueKey('tag-row-${entry.tag.id}'),
             index: index,
-            leading: TagDot(tagColourOf(entry.tag.colour.v)),
+            leading: TagDot(tagColourOf(entry.tag.colour.v), size: 6),
             label: entry.tag.name.v,
             count: '${entry.count}',
             ticked: _picker.isOn(entry.tag.id),
@@ -444,8 +450,7 @@ class _TagPickerState extends State<TagPicker> {
                 margin: const EdgeInsets.only(bottom: 4),
                 padding: const EdgeInsets.symmetric(horizontal: 9),
                 decoration: BoxDecoration(
-                  color: palette.wellBackground,
-                  border: Border.all(color: palette.selectedBorder),
+                  color: palette.controlBackground,
                   borderRadius: BorderRadius.circular(AppRadii.control),
                 ),
                 child: Row(
@@ -595,7 +600,7 @@ class NoteTagChips extends StatelessWidget {
                 onRemove: () => shelf.store.removeTag(noteId, tag.id),
                 onDropped: (dragged) => move(dragged, tag.id),
               ),
-              const SizedBox(width: 8),
+              SizedBox(width: AppPlatform.hasPointer ? 6 : 14),
             ],
           ],
         ),
@@ -674,9 +679,12 @@ class _NoteAddTagState extends State<NoteAddTag> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  KapyIcon(KapyIcons.addRounded, size: 12, color: ink),
-                  const SizedBox(width: 4),
-                  Text('Tag', style: _text(13, FontWeight.w400, ink)),
+                  KapyIcon(KapyIcons.addRounded, size: 11, color: ink),
+                  const SizedBox(width: 3),
+                  Text(
+                    'Tag',
+                    style: _text(11, FontWeight.w400, ink, line: 12.5),
+                  ),
                 ],
               ),
             ),
@@ -714,7 +722,10 @@ class _TagChipState extends State<_TagChip> {
     final palette = context.palette;
     final tag = widget.tag;
     final colour = tagColourOf(tag.colour.v);
-    final style = _text(12, FontWeight.w400, palette.textSecondary);
+    final pointer = AppPlatform.hasPointer;
+    final style = pointer
+        ? _text(10.5, FontWeight.w400, palette.textTertiary, line: 12)
+        : _text(13, FontWeight.w400, palette.textSecondary);
     final painter = TextPainter(
       text: TextSpan(text: tag.name.v, style: style),
       textDirection: Directionality.of(context),
@@ -725,13 +736,21 @@ class _TagChipState extends State<_TagChip> {
     painter.dispose();
 
     Widget chip({bool remove = false}) => Container(
-      height: 22,
-      padding: const EdgeInsets.only(left: 7, right: 8),
+      height: pointer ? 17.5 : 16,
+      padding: pointer
+          ? const EdgeInsets.only(left: 6, right: 6.5)
+          : EdgeInsets.zero,
+      decoration: pointer
+          ? BoxDecoration(
+              color: palette.wellBackground,
+              borderRadius: BorderRadius.circular(9),
+            )
+          : null,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          TagDot(colour, size: 6),
-          const SizedBox(width: 5),
+          TagDot(colour, size: pointer ? 5 : 6),
+          SizedBox(width: pointer ? 4.5 : 5),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: _nameMax),
             child: Text(
@@ -748,7 +767,7 @@ class _TagChipState extends State<_TagChip> {
               onTap: widget.onRemove,
               child: KapyIcon(
                 KapyIcons.closeRounded,
-                size: 11,
+                size: pointer ? 9 : 11,
                 color: palette.textSecondary,
               ),
             ),
