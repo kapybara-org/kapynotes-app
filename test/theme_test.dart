@@ -534,17 +534,20 @@ void main() {
     }
   });
 
-  test('every menu and popover stands on one surface: raised in dark, the page '
-      'in light, with the separator for its edge', () {
+  test('every menu and popover stands on the card, ringed by the in-card '
+      'hairline', () {
     for (final theme in AppTheme.values) {
       for (final side in Brightness.values) {
         final p = KapyTheme.palette(theme, side);
         expect(
           p.menuBackground,
-          side == Brightness.dark ? p.controlBackground : p.surfaceBackground,
+          p.cardBackground,
           reason: '${theme.name} ${side.name}',
         );
-        expect(p.menuEdge.color, p.separator);
+        expect(
+          p.menuEdge.color,
+          side == Brightness.dark ? p.pageBorder : p.separator,
+        );
         if (side == Brightness.dark) {
           expect(
             p.menuHighlight.computeLuminance(),
@@ -553,6 +556,7 @@ void main() {
           );
         }
         expect(p.menuEdge.width, 1);
+        expect(p.menuShadow, isEmpty);
         final popup =
             (side == Brightness.dark
                     ? KapyTheme.dark(theme: theme)

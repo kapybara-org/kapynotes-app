@@ -303,7 +303,7 @@ class _RailItemState extends State<_RailItem> {
         color: selected
             ? palette.selectedBackground
             : lit
-            ? palette.hover
+            ? palette.windowHover
             : null,
         borderRadius: BorderRadius.circular(AppRadii.control),
       ),
