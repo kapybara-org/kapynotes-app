@@ -3,7 +3,10 @@ package com.kapybara.kapynotes
 import android.content.Context
 import android.graphics.Bitmap
 import android.media.MediaCodecInfo
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
@@ -43,6 +46,13 @@ import java.util.concurrent.Executors
 @OptIn(UnstableApi::class)
 object VideoShrink {
     private const val CHANNEL = "kapynotes/video_shrink"
+    private val CANNOT_CONVERT = setOf(
+        ExportException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+        ExportException.ERROR_CODE_DECODER_INIT_FAILED,
+        ExportException.ERROR_CODE_ENCODING_FORMAT_UNSUPPORTED,
+        ExportException.ERROR_CODE_ENCODER_INIT_FAILED,
+        ExportException.ERROR_CODE_FAILED_RUNTIME_CHECK,
+    )
     private val jobs = mutableMapOf<String, Transformer>()
     private val cancelled = mutableSetOf<String>()
     private val main = Handler(Looper.getMainLooper())
@@ -60,6 +70,17 @@ object VideoShrink {
                         io.execute {
                             val bytes = firstFrame(path)
                             main.post { result.success(bytes) }
+                        }
+                    }
+                }
+                "canShrink" -> {
+                    val path = call.argument<String>("path")
+                    if (path == null) {
+                        result.success(true)
+                    } else {
+                        io.execute {
+                            val can = canShrink(path)
+                            main.post { result.success(can) }
                         }
                     }
                 }
@@ -123,6 +144,11 @@ object VideoShrink {
         result: MethodChannel.Result,
     ) {
         File(output).delete()
+        val hdr = isHdr(source)
+        if (hdr && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            result.error("unsupported", null, null)
+            return
+        }
         val sourceShortSide = shortSideOf(source)
         val effects = buildList<Effect> {
             if (sourceShortSide == null || sourceShortSide > shortSide) {
@@ -160,7 +186,10 @@ object VideoShrink {
                     // A full phone surfaces as one of several IO codes, so the room
                     // left is what tells it apart.
                     val full = context.cacheDir.usableSpace < 16L * 1024 * 1024
-                    finish(id, if (full) "no-space" else "failed")
+                    // An HDR video this phone cannot decode, convert or encode
+                    // will fail the same way again, so it is told apart.
+                    val cannotConvert = hdr && exportException.errorCode in CANNOT_CONVERT
+                    finish(id, if (full) "no-space" else if (cannotConvert) "unsupported" else "failed")
                 }
             })
             .build()
@@ -198,6 +227,33 @@ object VideoShrink {
             }
         }
         main.post(poll)
+    }
+
+    /**
+     * Media3 brings an HDR video's colours down to standard range only from
+     * Android 10, so an older phone cannot make a copy of one.
+     */
+    private fun canShrink(path: String) = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q || !isHdr(path)
+
+    private fun isHdr(path: String): Boolean {
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(path)
+            (0 until extractor.trackCount).any { index ->
+                val format = extractor.getTrackFormat(index)
+                val transfer = if (format.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) {
+                    format.getInteger(MediaFormat.KEY_COLOR_TRANSFER)
+                } else {
+                    null
+                }
+                format.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true &&
+                    (transfer == MediaFormat.COLOR_TRANSFER_ST2084 || transfer == MediaFormat.COLOR_TRANSFER_HLG)
+            }
+        } catch (error: Exception) {
+            false
+        } finally {
+            extractor.release()
+        }
     }
 
     private fun shortSideOf(path: String): Int? {

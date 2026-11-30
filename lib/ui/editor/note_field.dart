@@ -250,6 +250,10 @@ class NoteFieldState extends State<NoteField>
   /// shows while its end of the selection is in view, and the toolbar while
   /// either is.
   bool _handlesWanted = false;
+
+  @visibleForTesting
+  bool get handlesWanted => _handlesWanted;
+
   final _startHandleShows = ValueNotifier(false);
   final _endHandleShows = ValueNotifier(false);
   final _toolbarShows = ValueNotifier(false);
