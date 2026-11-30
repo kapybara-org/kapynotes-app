@@ -10616,22 +10616,77 @@ void main() {
         }
       });
 
-      for (final scale in [2.0, 3.1]) {
-        testWidgets('at $scale× text the Pinned heading and the day under it '
-            'keep their words whole (KAP-485)', (tester) async {
-          await pumpPinned(tester, 3, textScaler: TextScaler.linear(scale));
-          expect(tester.takeException(), isNull);
-          // Today's heading is the rail's, as every day of this week is.
-          for (final (word, heading) in [
-            ('Pinned', find.byKey(const ValueKey('phone-day-heading'))),
-            ('Today', find.byType(RecapDayTitle)),
-          ]) {
-            final paragraph = tester.renderObject<RenderParagraph>(
-              find.descendant(of: heading, matching: find.text(word)),
+      // Every weekday, each with a two-figure date, as Today and Yesterday.
+      for (final scale in [1.0, 2.0, 3.1]) {
+        for (var day = 23; day <= 29; day++) {
+          final today = DateTime(2026, 11, day, 12);
+          testWidgets('at $scale× text on '
+              '${SidebarTimestamp.weekdayAndDay(today)} the Pinned heading '
+              'and the days under it keep their words whole '
+              '(KAP-485, KAP-527)', (tester) async {
+            var now = today.subtract(const Duration(days: 1));
+            notes = NotesStore(store, now: () => now);
+            notes.create(body: 'Ferry times\nThe late one');
+            now = today;
+            await pumpPinned(tester, 3, textScaler: TextScaler.linear(scale));
+            expect(tester.takeException(), isNull);
+            final pinned = tester.renderObject<RenderParagraph>(
+              find.descendant(
+                of: find.byKey(const ValueKey('phone-day-heading')),
+                matching: find.text('Pinned'),
+              ),
             );
-            expect(paragraph.didExceedMaxLines, isFalse, reason: word);
-          }
-        });
+            expect(pinned.didExceedMaxLines, isFalse, reason: 'Pinned');
+            // Today's and Yesterday's headings are the rail's, as every day
+            // of this week is. The week starts on Sunday, so on a Sunday
+            // Yesterday is last week's and only Today has a lead.
+            final list = find
+                .ancestor(
+                  of: find.byType(RecapDayTitle).first,
+                  matching: find.byType(Scrollable),
+                )
+                .first;
+            for (final label in [
+              'Today',
+              if (today.weekday != DateTime.sunday) 'Yesterday',
+            ]) {
+              final title = find.ancestor(
+                of: find.text(label),
+                matching: find.byType(RecapDayTitle),
+              );
+              await tester.scrollUntilVisible(title, 120, scrollable: list);
+              await tester.pumpAndSettle();
+              final date = find.descendant(
+                of: title,
+                matching: find.text(
+                  SidebarTimestamp.weekdayAndDay(
+                    label == 'Today'
+                        ? today
+                        : today.subtract(const Duration(days: 1)),
+                  ),
+                ),
+              );
+              for (final words in [find.text(label), date]) {
+                expect(
+                  tester
+                      .renderObject<RenderParagraph>(
+                        find.descendant(of: title, matching: words),
+                      )
+                      .didExceedMaxLines,
+                  isFalse,
+                  reason: '$label at $scale×',
+                );
+              }
+              if (scale == 1) {
+                expect(
+                  tester.getTopLeft(date).dy,
+                  tester.getTopLeft(find.text(label)).dy,
+                  reason: 'at 1× the date keeps the label\'s line',
+                );
+              }
+            }
+          });
+        }
       }
 
       testWidgets('a card has no swipe; a long press opens its menu', (
