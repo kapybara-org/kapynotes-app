@@ -281,7 +281,7 @@ void main() {
       await _pump(tester, sidebar: true);
 
       expect(_ask, findsOneWidget);
-      expect(_button, findsNothing, reason: 'one Ask Kapy at a time');
+      expect(_button, findsNothing, reason: 'no second one beside it');
       final newNote = find.byKey(const ValueKey('sidebar-new-note'));
       expect(tester.getRect(_ask).right, tester.getRect(newNote).left);
       expect(
@@ -304,14 +304,13 @@ void main() {
       expect(_panel, findsOneWidget);
     });
 
-    testWidgets('the page asks once a note is open, and the list stops', (
-      tester,
-    ) async {
+    testWidgets('with a note open, the list and the page both ask, as the '
+        'board draws them', (tester) async {
       notes.create(body: 'Trip budget');
       await _pump(tester, sidebar: true);
 
+      expect(_ask, findsOneWidget);
       expect(_button, findsOneWidget);
-      expect(_ask, findsNothing, reason: 'one Ask Kapy at a time');
       await tester.tap(_button);
       await tester.pumpAndSettle();
       expect(find.text('This note · Trip budget'), findsOneWidget);
@@ -322,7 +321,11 @@ void main() {
     ) async {
       await _pump(tester);
 
-      expect(_ask, findsNothing);
+      expect(
+        _ask.hitTestable(),
+        findsNothing,
+        reason: 'the list is out of sight',
+      );
       expect(_button, findsOneWidget);
     });
 

@@ -3689,8 +3689,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // The drawer has closed itself by now, so the chat opens over Home.
     onAsk: _askAbout,
     openNote: _openTaskNote,
-    play: (quote) =>
-        unawaited(widget.player?.play(quote.hash, from: quote.at)),
+    play: (quote) => unawaited(widget.player?.play(quote.hash, from: quote.at)),
     saveAsNote: (note) => _createNote(body: note.body),
     shareImage: (png, name) async {
       final outcome = await TextFileExport.savePng(
@@ -4609,15 +4608,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               tooltip: SidebarWindowBar.newTooltip(createNoun, newNoteShortcut),
               onPressed: _createInSpace,
             );
-            // One Ask Kapy at a time: the list's while no note is open, the
-            // page's once one is, and the page's whenever the list is out of
-            // sight.
-            final listAsksKapy =
-                _kapyAiOn &&
-                space != LibrarySpace.drawings &&
-                listShown &&
-                selected == null;
-            final assistant = listAsksKapy
+            // The list header always asks, as the board draws it. The page bar
+            // asks beside it once a note is open, as the board draws it too,
+            // and says nothing while the page is empty, where two would
+            // stand side by side.
+            final listAsksKapy = _kapyAiOn && space != LibrarySpace.drawings;
+            final assistant = listAsksKapy && listShown && selected == null
                 ? null
                 : _kapyAiButton(
                     extent: AppPlatform.hasPointer
