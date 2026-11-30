@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart' show kMiddleMouseButton;
+import 'package:flutter/rendering.dart' show RenderProxyBox;
 import 'package:flutter/semantics.dart'
     show CustomSemanticsAction, SemanticsService;
 import 'package:flutter/services.dart'
@@ -143,6 +144,15 @@ class _NoteTabRowState extends State<NoteTabRow> {
   /// being dragged would land. Null while none is dragged, or where it would
   /// stay put.
   double? _mark;
+
+  /// Whether a tab is being dragged: no other tab lights up under the
+  /// pointer, so the mark alone shows where it would land.
+  bool _dragging = false;
+
+  Rect _bounds() {
+    final box = context.findRenderObject() as RenderBox;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -381,7 +391,13 @@ class _NoteTabRowState extends State<NoteTabRow> {
                               _ => null,
                             },
                             drag: onMove == null ? null : _TabDrag(tab),
-                            onDragEnd: () => setState(() => _mark = null),
+                            dragging: _dragging,
+                            dragBounds: _bounds,
+                            onDragStart: () => setState(() => _dragging = true),
+                            onDragEnd: () => setState(() {
+                              _dragging = false;
+                              _mark = null;
+                            }),
                             onMoveLeft:
                                 onMove != null && index > placeOf(tab).low
                                 ? () => moveBy(tab, -1)
@@ -519,6 +535,9 @@ class _TabChip extends StatefulWidget {
     required this.closeShortcut,
     required this.onPin,
     required this.drag,
+    required this.dragging,
+    required this.dragBounds,
+    required this.onDragStart,
     required this.onDragEnd,
     required this.onMoveLeft,
     required this.onMoveRight,
@@ -540,6 +559,14 @@ class _TabChip extends StatefulWidget {
 
   /// What the tab carries while it is dragged. Null where tabs don't move.
   final _TabDrag? drag;
+
+  /// Whether a tab of the row is being dragged, this one or another.
+  final bool dragging;
+
+  /// Where the row is on screen, which the copy being dragged stays inside.
+  final Rect Function() dragBounds;
+
+  final VoidCallback onDragStart;
 
   /// A drag of the tab ended, wherever it was let go.
   final VoidCallback onDragEnd;
@@ -616,49 +643,53 @@ class _TabChipState extends State<_TabChip> {
       data: drag,
       axis: Axis.horizontal,
       maxSimultaneousDrags: 1,
+      onDragStarted: widget.onDragStart,
       onDragEnd: (_) => widget.onDragEnd(),
       childWhenDragging: Opacity(opacity: 0.4, child: face),
       feedback: SizedBox(
         width: _TabChip.widthFor(widget.labelWidth),
         height: AppControlMetrics.scaleBar(context, NoteTabRow.height),
         // Hangs under the row, so the mark in the row's gap stays in view.
-        child: Transform.translate(
-          offset: const Offset(0, 24),
-          child: Material(
-            type: MaterialType.transparency,
-            child: Center(
-              child: Container(
-                height: 28,
-                padding: const EdgeInsets.only(left: 2),
-                decoration: BoxDecoration(
-                  color: palette.controlBackground,
-                  border: Border.all(
-                    color: palette.controlBorder,
-                    width: AppHairline.of(context),
+        child: _KeepInside(
+          bounds: widget.dragBounds,
+          child: Transform.translate(
+            offset: const Offset(0, 24),
+            child: Material(
+              type: MaterialType.transparency,
+              child: Center(
+                child: Container(
+                  height: 28,
+                  padding: const EdgeInsets.only(left: 2),
+                  decoration: BoxDecoration(
+                    color: palette.controlBackground,
+                    border: Border.all(
+                      color: palette.controlBorder,
+                      width: AppHairline.of(context),
+                    ),
+                    borderRadius: BorderRadius.circular(6),
                   ),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Row(
-                  children: [
-                    KapyIcon(
-                      widget.tab.pinned == true
-                          ? KapyIcons.pinOutlined
-                          : widget.tab.icon,
-                      size: 16,
-                      color: palette.textSecondary,
-                    ),
-                    const SizedBox(width: 8),
-                    SizedBox(
-                      width: widget.labelWidth,
-                      child: Text(
-                        widget.tab.title,
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.ellipsis,
-                        style: NoteTabRow._labelStyle(palette.textPrimary),
+                  child: Row(
+                    children: [
+                      KapyIcon(
+                        widget.tab.pinned == true
+                            ? KapyIcons.pinOutlined
+                            : widget.tab.icon,
+                        size: 16,
+                        color: palette.textSecondary,
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        width: widget.labelWidth,
+                        child: Text(
+                          widget.tab.title,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          style: NoteTabRow._labelStyle(palette.textPrimary),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -673,7 +704,8 @@ class _TabChipState extends State<_TabChip> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final active = widget.active;
-    final lit = active || _hovered;
+    final hovered = _hovered && !widget.dragging;
+    final lit = active || hovered;
     final title = Text(
       widget.tab.title,
       maxLines: 1,
@@ -755,7 +787,7 @@ class _TabChipState extends State<_TabChip> {
                               size: 16,
                               color: active
                                   ? palette.textPrimary
-                                  : _hovered
+                                  : hovered
                                   ? palette.textSecondary
                                   : palette.textTertiary,
                             ),
@@ -792,7 +824,8 @@ class _TabChipState extends State<_TabChip> {
                                         height: 20,
                                         alignment: Alignment.center,
                                         decoration: BoxDecoration(
-                                          color: _closeHovered
+                                          color:
+                                              _closeHovered && !widget.dragging
                                               ? palette.controlBackground
                                               : null,
                                           borderRadius: BorderRadius.circular(
@@ -1067,5 +1100,43 @@ class _FoldedTabRow extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+/// Paints [child] shifted sideways, where it would leave [bounds], to stay
+/// inside them: the copy of a tab being dragged never leaves the tab row.
+class _KeepInside extends SingleChildRenderObjectWidget {
+  const _KeepInside({required this.bounds, required Widget child})
+    : super(child: child);
+
+  final Rect Function() bounds;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderKeepInside(bounds);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderKeepInside renderObject,
+  ) => renderObject.bounds = bounds;
+}
+
+class _RenderKeepInside extends RenderProxyBox {
+  _RenderKeepInside(this.bounds);
+
+  Rect Function() bounds;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final inside = bounds();
+    final left = localToGlobal(Offset.zero).dx;
+    final within = left.clamp(
+      inside.left,
+      inside.right < inside.left + size.width
+          ? inside.left
+          : inside.right - size.width,
+    );
+    super.paint(context, offset + Offset(within - left, 0));
   }
 }

@@ -591,6 +591,33 @@ void main() {
       });
     }
 
+    testWidgets('while a tab is held no other tab lights up under the pointer, '
+        'so the mark alone says where it lands', (tester) async {
+      await pumpRow(
+        tester,
+        tabsOf(['One', 'Two', 'Three', 'Four']),
+        onMove: (_, _) {},
+      );
+      Color? titleColor(String id) => tester
+          .widget<Text>(
+            find.descendant(of: tab(id), matching: find.byType(Text)),
+          )
+          .style
+          ?.color;
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(tab('t2')));
+      await tester.pump();
+      final lit = titleColor('t2');
+      expect(lit, isNot(titleColor('t3')), reason: 'hover lights a tab');
+      await mouse.removePointer();
+
+      final gesture = await grab(tester, 't0');
+      await dragTo(tester, gesture, tester.getCenter(tab('t2')).dx);
+      expect(titleColor('t2'), titleColor('t3'));
+      await gesture.up();
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('without onMove a tab has nothing to drag', (tester) async {
       await pumpRow(tester, tabsOf(['One', 'Two']));
       expect(
