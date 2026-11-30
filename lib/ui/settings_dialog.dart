@@ -372,7 +372,6 @@ class _Setting {
     this.keywords = const [],
     this.value,
     this.changed = false,
-    this.onReset,
     this.control,
     this.wide = false,
     this.below,
@@ -394,7 +393,6 @@ class _Setting {
   /// What it is set to, in a word, for a search result.
   final String? value;
   final bool changed;
-  final VoidCallback? onReset;
   final Widget? control;
   final bool wide;
   final Widget? below;
@@ -420,8 +418,6 @@ class _Setting {
           trailing: control,
           wide: wide,
           below: below,
-          changed: changed,
-          onReset: onReset,
           onTap: onTap,
           flush: bare,
           icon: icon,
@@ -1799,9 +1795,6 @@ class _SettingsDialogState extends State<SettingsDialog>
     bool iconSlot = false,
   }) {
     final changed = byDefault != null && value != byDefault;
-    final reset = onChanged == null || byDefault == null
-        ? null
-        : () => onChanged(byDefault);
     return _Setting(
       id,
       title,
@@ -1810,15 +1803,12 @@ class _SettingsDialogState extends State<SettingsDialog>
       keywords: keywords,
       value: value ? 'On' : 'Off',
       changed: changed,
-      onReset: reset,
       row: SettingsToggleRow(
         title: title,
         subtitle: subtitle,
         tag: tag,
         value: value,
         onChanged: onChanged,
-        changed: changed,
-        onReset: reset,
         icon: icon,
         iconSlot: iconSlot,
       ),
@@ -1850,7 +1840,6 @@ class _SettingsDialogState extends State<SettingsDialog>
       keywords: keywords,
       value: label(selected),
       changed: changed,
-      onReset: byDefault == null ? null : () => onSelected(byDefault),
       wide: true,
       below: below,
       control: SettingsSegmented<T>(
@@ -1905,7 +1894,6 @@ class _SettingsDialogState extends State<SettingsDialog>
           keywords: ['dark mode', 'light mode', 'night', 'colour', 'color'],
           value: prefs.appearance.label,
           changed: prefs.appearance != AppearanceMode.system,
-          onReset: () => prefs.appearance = AppearanceMode.system,
           wide: true,
           control: touch
               ? SettingsSegmented<AppearanceMode>(
@@ -1936,7 +1924,6 @@ class _SettingsDialogState extends State<SettingsDialog>
           ],
           value: prefs.theme.label,
           changed: prefs.theme != AppTheme.riverbank,
-          onReset: () => prefs.theme = AppTheme.riverbank,
           wide: true,
           control: ThemeSwatches(
             selected: prefs.theme,
@@ -1986,9 +1973,6 @@ class _SettingsDialogState extends State<SettingsDialog>
             keywords: ['bedtime', 'evening'],
             value: night.theme.label,
             changed: night.theme != const NightTheme().theme,
-            onReset: () => prefs.nightTheme = night.copyWith(
-              theme: const NightTheme().theme,
-            ),
             control: SettingsMenuButton(
               key: const ValueKey('night-theme-button'),
               leading: ThemeSwatch(night.theme, size: 8),
@@ -2007,10 +1991,6 @@ class _SettingsDialogState extends State<SettingsDialog>
             changed:
                 night.from != const NightTheme().from ||
                 night.to != const NightTheme().to,
-            onReset: () => prefs.nightTheme = night.copyWith(
-              from: const NightTheme().from,
-              to: const NightTheme().to,
-            ),
             control: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -2060,7 +2040,6 @@ class _SettingsDialogState extends State<SettingsDialog>
             ],
             value: prefs.transparencyEnabled ? 'On' : 'Off',
             changed: prefs.transparencyEnabled,
-            onReset: () => prefs.transparencyEnabled = false,
             wide: true,
             control: _TransparencySlider(
               value: transparency,
@@ -2074,113 +2053,115 @@ class _SettingsDialogState extends State<SettingsDialog>
             ),
           ),
         ]),
-      _Group('Paper and text', [
-        _choice<PaperStyle>(
-          'paper-setting',
-          'Paper',
-          touch ? 'The background behind your writing' : null,
-          options: PaperStyle.values,
-          selected: prefs.paperStyle,
-          label: (paper) => paper.label,
-          onSelected: (paper) => prefs.paperStyle = paper,
-          byDefault: PaperStyle.plain,
-          keyPrefix: 'paper-style',
-          keywords: ['ruled', 'lined', 'notepad', 'plain', 'texture'],
-        ),
-        _choice<WritingFont>(
-          'writing-font-setting',
-          'Writing font',
-          prefs.writingFont.description,
-          options: WritingFont.values,
-          selected: prefs.writingFont,
-          label: (font) => switch (font) {
-            WritingFont.monospace => 'Mono',
-            WritingFont.handwritten when !AppPlatform.hasPointer => 'Hand',
-            _ => font.label,
-          },
-          onSelected: (font) => prefs.writingFont = font,
-          byDefault: WritingFont.clean,
-          keyPrefix: 'writing-font',
-          styleFor: (font) {
-            // Mixed is named in the hand its titles are written in.
-            final shown = font == WritingFont.mixed
-                ? WritingFont.handwritten
-                : font;
-            return TextStyle(
-              fontFamily: shown.fontFamily,
-              fontFamilyFallback: shown.fontFamilyFallback,
-              fontVariations: shown.fontVariations,
-            );
-          },
-          keywords: [
-            'font',
-            'typeface',
-            'handwritten',
-            'mono',
-            'clean',
-            'pixel',
-            'retro',
-          ],
-        ),
-        _Setting(
-          'note-text-size-setting',
-          'Note text size',
-          iconSlot: !touch,
-          subtitle: 'Text inside notes',
-          keywords: ['bigger text', 'larger', 'smaller', 'font size'],
-          value: percent,
-          changed: scale != LayoutPrefs.defaultEditorTextScale,
-          onReset: prefs.resetEditorTextSize,
-          control: SettingsStepper(
-            label: percent,
-            onDecrease: scale > LayoutPrefs.minEditorTextScale
-                ? prefs.decreaseEditorTextSize
-                : null,
-            onIncrease: scale < LayoutPrefs.maxEditorTextScale
-                ? prefs.increaseEditorTextSize
-                : null,
+      _Group(
+        'Paper and text',
+        [
+          _choice<PaperStyle>(
+            'paper-setting',
+            'Paper',
+            touch ? 'The background behind your writing' : null,
+            options: PaperStyle.values,
+            selected: prefs.paperStyle,
+            label: (paper) => paper.label,
+            onSelected: (paper) => prefs.paperStyle = paper,
+            byDefault: PaperStyle.plain,
+            keyPrefix: 'paper-style',
+            keywords: ['ruled', 'lined', 'notepad', 'plain', 'texture'],
           ),
-        ),
-        _choice<AppTextSize>(
-          'app-text-size-setting',
-          'Interface text size',
-          'Menus, lists and labels',
-          options: AppTextSize.values,
-          selected: prefs.appTextSize,
-          label: (size) => size.label,
-          onSelected: (size) => prefs.appTextSize = size,
-          byDefault: AppTextSize.standard,
-          keyPrefix: 'app-text-size',
-          keywords: ['font size', 'ui scale', 'bigger text', 'larger'],
-        ),
-        if (!touch)
-          _Setting(
-            'zoom-setting',
-            'Zoom',
-            iconSlot: true,
-            subtitle: 'The whole window',
+          _choice<WritingFont>(
+            'writing-font-setting',
+            'Writing font',
+            prefs.writingFont.description,
+            options: WritingFont.values,
+            selected: prefs.writingFont,
+            label: (font) => switch (font) {
+              WritingFont.monospace => 'Mono',
+              WritingFont.handwritten when !AppPlatform.hasPointer => 'Hand',
+              _ => font.label,
+            },
+            onSelected: (font) => prefs.writingFont = font,
+            byDefault: WritingFont.clean,
+            keyPrefix: 'writing-font',
+            styleFor: (font) {
+              // Mixed is named in the hand its titles are written in.
+              final shown = font == WritingFont.mixed
+                  ? WritingFont.handwritten
+                  : font;
+              return TextStyle(
+                fontFamily: shown.fontFamily,
+                fontFamilyFallback: shown.fontFamilyFallback,
+                fontVariations: shown.fontVariations,
+              );
+            },
             keywords: [
-              'ui scale',
-              'bigger',
-              'larger',
-              'smaller',
-              'magnify',
-              'text size',
+              'font',
+              'typeface',
+              'handwritten',
+              'mono',
+              'clean',
+              'pixel',
+              'retro',
             ],
-            value: zoomPercent,
-            changed: zoom != 1,
-            onReset: prefs.resetZoom,
+          ),
+          _Setting(
+            'note-text-size-setting',
+            'Note text size',
+            iconSlot: !touch,
+            subtitle: 'Text inside notes',
+            keywords: ['bigger text', 'larger', 'smaller', 'font size'],
+            value: percent,
+            changed: scale != LayoutPrefs.defaultEditorTextScale,
             control: SettingsStepper(
-              label: zoomPercent,
-              onDecrease: zoom > LayoutPrefs.zoomLevels.first
-                  ? prefs.zoomOut
+              label: percent,
+              onDecrease: scale > LayoutPrefs.minEditorTextScale
+                  ? prefs.decreaseEditorTextSize
                   : null,
-              onIncrease: zoom < LayoutPrefs.zoomLevels.last
-                  ? prefs.zoomIn
+              onIncrease: scale < LayoutPrefs.maxEditorTextScale
+                  ? prefs.increaseEditorTextSize
                   : null,
             ),
           ),
-      ], lead: _AppearancePreview(prefs: prefs)),
+          _choice<AppTextSize>(
+            'app-text-size-setting',
+            'Interface text size',
+            'Menus, lists and labels',
+            options: AppTextSize.values,
+            selected: prefs.appTextSize,
+            label: (size) => size.label,
+            onSelected: (size) => prefs.appTextSize = size,
+            byDefault: AppTextSize.standard,
+            keyPrefix: 'app-text-size',
+            keywords: ['font size', 'ui scale', 'bigger text', 'larger'],
+          ),
+          if (!touch)
+            _Setting(
+              'zoom-setting',
+              'Zoom',
+              iconSlot: true,
+              subtitle: 'The whole window',
+              keywords: [
+                'ui scale',
+                'bigger',
+                'larger',
+                'smaller',
+                'magnify',
+                'text size',
+              ],
+              value: zoomPercent,
+              changed: zoom != 1,
+              control: SettingsStepper(
+                label: zoomPercent,
+                onDecrease: zoom > LayoutPrefs.zoomLevels.first
+                    ? prefs.zoomOut
+                    : null,
+                onIncrease: zoom < LayoutPrefs.zoomLevels.last
+                    ? prefs.zoomIn
+                    : null,
+              ),
+            ),
+        ],
+        lead: AppPlatform.hasPointer ? _AppearancePreview(prefs: prefs) : null,
+      ),
     ];
   }
 
@@ -2200,7 +2181,6 @@ class _SettingsDialogState extends State<SettingsDialog>
           keywords: ['default note', 'startup', 'start'],
           value: _defaultNoteLabel,
           changed: prefs.defaultNoteId != null,
-          onReset: () => prefs.defaultNoteId = null,
           control: SettingsMenuButton(
             label: _defaultNoteLabel,
             onPressed: _chooseDefaultNote,
@@ -2280,7 +2260,6 @@ class _SettingsDialogState extends State<SettingsDialog>
             keywords: ['timezone', 'clock', 'utc', 'gmt', 'offset'],
             value: AppTimeZones.displayName(prefs.timeZoneId),
             changed: prefs.timeZoneId != null,
-            onReset: () => prefs.timeZoneId = null,
             wide: true,
             control: SettingsMenuButton(
               label: zone,
@@ -2470,7 +2449,6 @@ class _SettingsDialogState extends State<SettingsDialog>
           keywords: ['speech', 'transcription language', 'detect'],
           value: _languageName(prefs.language),
           changed: prefs.language != null,
-          onReset: () => prefs.language = null,
           control: SettingsMenuButton(
             key: const ValueKey('voice-language-menu'),
             label: _languageName(prefs.language),
@@ -2635,7 +2613,6 @@ class _SettingsDialogState extends State<SettingsDialog>
             keywords: ['prompt', 'instructions', 'focus', 'summary style'],
             value: prefs.summaryInstruction == null ? 'Default' : 'Your own',
             changed: prefs.summaryInstruction != null,
-            onReset: () => prefs.summaryInstruction = null,
             control: SettingsValue(
               prefs.summaryInstruction == null ? 'Default' : 'Your own',
             ),
@@ -2979,7 +2956,6 @@ class _SettingsDialogState extends State<SettingsDialog>
       ],
       value: binding?.keycapLabel ?? 'None',
       changed: changed,
-      onReset: reset,
       row: _ShortcutRow(
         action: action,
         label: _shortcutLabel(action),
@@ -3933,7 +3909,7 @@ extension on ShortcutAction {
 
 /// A note as it would look with what is chosen: the theme, the paper, the
 /// writing font, the note text size and the number format, changing as each
-/// is chosen.
+/// is chosen. A phone's Appearance page draws none, as the board does.
 class _AppearancePreview extends StatelessWidget {
   const _AppearancePreview({required this.prefs});
 
@@ -4045,8 +4021,7 @@ class _AppearancePreview extends StatelessWidget {
                     ],
                   ),
                 ),
-                // A phone is too narrow to label the preview beside the note.
-                if (AppPlatform.hasPointer && box.maxWidth >= 360) ...[
+                if (box.maxWidth >= 360) ...[
                   const SizedBox(width: 24),
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.end,

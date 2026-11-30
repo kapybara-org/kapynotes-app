@@ -573,6 +573,7 @@ void main() {
       );
     }
     expect(find.text('The background behind your writing'), findsOneWidget);
+    expect(find.byKey(const ValueKey('appearance-preview')), findsNothing);
     final mode = tester.getSize(
       find.descendant(
         of: find.byKey(const ValueKey('mode-setting')),

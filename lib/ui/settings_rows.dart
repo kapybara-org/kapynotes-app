@@ -355,8 +355,6 @@ class SettingsRow extends StatelessWidget {
     this.trailing,
     this.wide = false,
     this.below,
-    this.changed = false,
-    this.onReset,
     this.onTap,
     this.destructive = false,
     this.flush = false,
@@ -375,11 +373,6 @@ class SettingsRow extends StatelessWidget {
 
   /// Anything the row shows under its words: a download's progress.
   final Widget? below;
-
-  /// Whether the setting is off its default, which puts a dot by its name and
-  /// — given [onReset] — the button that puts it back.
-  final bool changed;
-  final VoidCallback? onReset;
 
   /// Null leaves the row as a statement rather than a control.
   final VoidCallback? onTap;
@@ -407,20 +400,7 @@ class SettingsRow extends StatelessWidget {
 
   Widget _row(BuildContext context, {required bool under}) {
     final danger = Theme.of(context).colorScheme.error;
-    final onReset = changed ? this.onReset : null;
-    final control = this.trailing;
-    final trailing = onReset == null
-        ? control
-        : Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SettingsResetButton(onPressed: onReset),
-              if (control != null && !under) ...[
-                const SizedBox(width: 4),
-                control,
-              ],
-            ],
-          );
+    final control = trailing;
     final below = this.below;
     final slot = icon != null || iconSlot;
     final described = subtitle != null;
@@ -469,7 +449,6 @@ class SettingsRow extends StatelessWidget {
                   title: title,
                   subtitle: subtitle,
                   tag: tag,
-                  changed: changed,
                   titleColor: destructive ? danger : null,
                   maxSubtitleLines:
                       AppPlatform.hasPointer &&
@@ -478,12 +457,9 @@ class SettingsRow extends StatelessWidget {
                       : 2,
                 ),
               ),
-              if (under && onReset != null) ...[
+              if (!under && control != null) ...[
                 SizedBox(width: SettingsMetrics.gap),
-                SettingsResetButton(onPressed: onReset),
-              ] else if (!under && trailing != null) ...[
-                SizedBox(width: SettingsMetrics.gap),
-                trailing,
+                control,
               ],
             ],
           ),
@@ -524,8 +500,6 @@ class SettingsToggleRow extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.tag,
-    this.changed = false,
-    this.onReset,
     this.icon,
     this.iconSlot = false,
   });
@@ -535,8 +509,6 @@ class SettingsToggleRow extends StatelessWidget {
   final String? tag;
   final bool value;
   final ValueChanged<bool>? onChanged;
-  final bool changed;
-  final VoidCallback? onReset;
   final KapyIconData? icon;
   final bool iconSlot;
 
@@ -547,8 +519,6 @@ class SettingsToggleRow extends StatelessWidget {
       title: title,
       subtitle: subtitle,
       tag: tag,
-      changed: changed,
-      onReset: onReset,
       icon: icon,
       iconSlot: iconSlot,
       trailing: ExcludeSemantics(
@@ -863,7 +833,7 @@ class SettingsSegmented<T> extends StatelessWidget {
                 ? 28
                 : 32,
             alignment: Alignment.center,
-            padding: EdgeInsets.symmetric(horizontal: pointer ? 9 : 8),
+            padding: EdgeInsets.symmetric(horizontal: pointer ? 9 : 6),
             decoration: BoxDecoration(
               color: chosen ? palette.segmentSelected : null,
               borderRadius: BorderRadius.circular(pointer ? 6 : 7),
@@ -919,7 +889,7 @@ class SettingsSegmented<T> extends StatelessWidget {
                       textScaler: scaler,
                       maxLines: 1,
                     )..layout();
-                    final width = painter.width.ceil() + 16;
+                    final width = painter.width.ceil() + 12;
                     painter.dispose();
                     return width;
                   }

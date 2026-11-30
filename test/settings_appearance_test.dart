@@ -385,4 +385,19 @@ void main() {
       );
     });
   });
+
+  testWidgets('a row moved off its default carries no dot and no reset, and '
+      'the rail still shows the dot', (tester) async {
+    await onDesktop(() async {
+      final prefs = await open(tester);
+      prefs.theme = AppTheme.values.firstWhere(
+        (theme) => theme != AppTheme.riverbank,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('settings-reset')), findsNothing);
+      final rail = find.byKey(const ValueKey('settings-changed-dot'));
+      expect(rail, findsOneWidget, reason: 'the rail marks Appearance');
+      expect(tester.getTopLeft(rail).dx, lessThan(260));
+    });
+  });
 }
