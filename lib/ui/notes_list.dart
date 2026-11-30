@@ -177,14 +177,20 @@ List<KapyIconData> _marksOf(
 ];
 
 /// A card's one fill: the card colour, a step up while the pointer is on it,
-/// and the selected row's fill while it is open or picked. It never takes an
-/// outline for being open.
+/// and while it is open or picked the selected fill in dark and, in light,
+/// the card a step darker, since the selected fill there is too close to the
+/// sidebar to read as a card. It never takes an outline for being open.
 Color _cardFill(
   CalcPalette palette, {
   required bool selected,
   required bool hovering,
 }) => selected
-    ? palette.selectedBackground
+    ? palette.brightness == Brightness.dark
+          ? palette.selectedBackground
+          : Color.alphaBlend(
+              palette.textPrimary.withValues(alpha: 0.12),
+              palette.cardBackground,
+            )
     : hovering
     ? Color.alphaBlend(palette.fillRest, palette.cardBackground)
     : palette.cardBackground;
@@ -465,7 +471,12 @@ class PhoneCardFace extends StatelessWidget {
     final result = glance.amount ?? glance.result;
     final text = glance.line;
     final card = Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+      padding: EdgeInsets.fromLTRB(
+        picking == null ? 14 : 14 + PickBox.size + 10,
+        12,
+        12,
+        12,
+      ),
       decoration: BoxDecoration(color: fill, borderRadius: _cardRadius),
       foregroundDecoration: !dark && !marked
           ? BoxDecoration(
@@ -479,16 +490,11 @@ class PhoneCardFace extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: EdgeInsets.only(
-              right: picking == null ? 0 : PickBox.size + 6,
-            ),
-            child: Text(
-              note.title,
-              maxLines: titleLines(context),
-              overflow: TextOverflow.ellipsis,
-              style: uiStyle(15, 20, FontWeight.w500, palette.textPrimary),
-            ),
+          Text(
+            note.title,
+            maxLines: titleLines(context),
+            overflow: TextOverflow.ellipsis,
+            style: uiStyle(15, 20, FontWeight.w500, palette.textPrimary),
           ),
           const SizedBox(height: 3),
           Text(
@@ -531,7 +537,7 @@ class PhoneCardFace extends StatelessWidget {
     return Stack(
       children: [
         card,
-        Positioned(top: 12, right: 12, child: PickBox(checked: picking)),
+        Positioned(top: 14, left: 14, child: PickBox(checked: picking)),
       ],
     );
   }
@@ -754,6 +760,20 @@ class NoteListRowFace extends StatelessWidget {
     final marked = selected || picking == true;
     final tagMarks = TagMarks.of(context, note.id);
     final first = tagMarks.firstOrNull;
+    // At a large text size the time drops under the title, so it does not
+    // take the room the title needs before it is cut short.
+    final timeBelow = touch && PhoneCardFace.largeText(context);
+    final timeText = Text(
+      date,
+      maxLines: 1,
+      style: chromeStyle(
+        size: 13,
+        line: 16,
+        weight: AppWeight.axisOf(FontWeight.w400),
+        color: palette.textTertiary,
+        tabular: true,
+      ),
+    );
     // The border is always there, clear unless the row is ringed, so a ring
     // does not nudge its text. Open, a row takes a fill, never an outline.
     return Container(
@@ -813,18 +833,7 @@ class NoteListRowFace extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     if (touch) ...[
-                      Text(
-                        date,
-                        maxLines: 1,
-                        style: chromeStyle(
-                          size: 13,
-                          line: 16,
-                          weight: AppWeight.axisOf(FontWeight.w400),
-                          color: palette.textTertiary,
-                          tabular: true,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
+                      if (!timeBelow) ...[timeText, const SizedBox(width: 8)],
                       // The tag dots follow the time in room for the most a
                       // row shows, kept on untagged rows so times line up.
                       SizedBox(
@@ -865,6 +874,7 @@ class NoteListRowFace extends StatelessWidget {
                     ],
                   ],
                 ),
+                if (timeBelow) ...[const SizedBox(height: 2), timeText],
                 if (previewed) ...[
                   const SizedBox(height: 4),
                   Row(

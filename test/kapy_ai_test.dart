@@ -431,7 +431,10 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.descendant(of: close, matching: find.text('Close')),
+        find.descendant(
+          of: close,
+          matching: findKapyIcon(KapyIcons.closeRounded),
+        ),
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('kapy-ai-chats')), findsNothing);

@@ -8015,7 +8015,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
             for (final mark in _lineMarks.value) ...[
               if (AppPlatform.hasPointer)
                 Positioned(
-                  left: padding.left - _lineCommandsExtent - 12,
+                  left: math.max(
+                    padding.left - _lineCommandsExtent - 12,
+                    (padding.left - _lineCommandsExtent) / 2,
+                  ),
                   top: y + mark.middle - _lineCommandsExtent / 2,
                   child: Semantics(
                     button: true,

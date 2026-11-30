@@ -257,6 +257,7 @@ class KapyMenuLayout extends SingleChildLayoutDelegate {
 
   static const _preferredGap = 4.0;
   static const _pointerGap = 1.0;
+  static const _labelRoom = 280.0;
 
   final Offset position;
   final Rect? preferredBounds;
@@ -273,10 +274,15 @@ class KapyMenuLayout extends SingleChildLayoutDelegate {
       constraints.biggest,
     ).deflate(_clear(mediaPadding));
     // Narrower than the room on the side with more, so it can open beside
-    // the pointer instead of sliding back over it.
+    // the pointer instead of sliding back over it, but never narrower than
+    // the longest label a menu is likely to hold: in a 400 px window, a click
+    // near the middle leaves each side too little for "Move to Hidden Notes".
     return loose.copyWith(
       maxWidth: (left > right ? left : right)
-          .clamp(0.0, loose.maxWidth)
+          .clamp(
+            loose.maxWidth < _labelRoom ? loose.maxWidth : _labelRoom,
+            loose.maxWidth,
+          )
           .toDouble(),
     );
   }

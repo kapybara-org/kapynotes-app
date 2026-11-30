@@ -523,6 +523,23 @@ void main() {
       expect(controller.taskNoteId, budget.id);
     });
 
+    testWidgets('what is typed ends 8 px before the note chip', (tester) async {
+      final budget = await withTasks('Home budget', [
+        'Pay the electricity bill',
+      ]);
+      controller.taskNoteId = budget.id;
+      await pumpPanel(tester);
+      await type(tester, 'Call the bank about the card and the standing order');
+
+      final field = tester.getRect(
+        find.byKey(const ValueKey('menu-bar-field')),
+      );
+      final chip = tester.getRect(
+        find.byKey(const ValueKey('menu-bar-note-chip')),
+      );
+      expect(chip.left - field.right, greaterThanOrEqualTo(8));
+    });
+
     testWidgets('⌘Return adds and opens its note, or Tasks', (tester) async {
       final budget = await withTasks('Home budget', [
         'Pay the electricity bill',
@@ -603,6 +620,27 @@ void main() {
       await settle(tester);
       await pumpPanel(tester, opening: 1);
       expect(find.text('Pay the electricity bill'), findsNothing);
+    });
+
+    testWidgets("a task's check is a rounded square, ticked or not", (
+      tester,
+    ) async {
+      await withTasks('Home budget', ['Pay the electricity bill']);
+      await pumpPanel(tester);
+      final item = tasks.read().open.first;
+      final check = find.descendant(
+        of: find.byKey(ValueKey('menu-bar-check-${item.id}')),
+        matching: find.byType(Container),
+      );
+      BoxDecoration box() =>
+          tester.widget<Container>(check.first).decoration! as BoxDecoration;
+
+      expect(box().shape, BoxShape.rectangle);
+      expect(box().borderRadius, BorderRadius.circular(4));
+      await tester.tap(find.byKey(ValueKey('menu-bar-check-${item.id}')));
+      await settle(tester);
+      expect(box().shape, BoxShape.rectangle);
+      expect(box().borderRadius, BorderRadius.circular(4));
     });
 
     testWidgets('Space checks the row the arrow keys are on', (tester) async {
