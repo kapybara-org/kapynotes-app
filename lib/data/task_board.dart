@@ -89,7 +89,9 @@ class TaskBoard {
     required Iterable<TaskEntry> entries,
     required List<Note> notes,
     required NoteDoc? Function(String noteId) docOf,
+    TaskBoardMemo? memo,
   }) {
+    final next = memo == null ? null : <String, _NoteTasks>{};
     final byNote = <String, List<TaskEntry>>{};
     for (final entry in entries) {
       if (entry.dismissed.v) continue;
@@ -112,43 +114,22 @@ class TaskBoard {
       }
       final mine = byNote[note.id];
       if (mine == null) continue;
-      final doc = docOf(note.id);
-      if (doc == null) continue;
-      final text = doc.text;
-      final blocks = taskBlocks(text);
-      final lines = [for (final block in blocks) block.task];
-      final nested = {
-        for (final block in blocks)
-          for (final child in block.details?.children ?? const <TaskLine>[])
-            child.start,
-      };
-      final taken = <int>{};
       mine.sort((a, b) => a.addedAt.compareTo(b.addedAt));
-      for (final entry in mine) {
-        final index = taskLineIndex(doc, lines, entry.anchor);
-        if (index < 0 || !taken.add(index)) continue;
-        final line = lines[index];
-        if (nested.contains(line.start)) continue;
-        final details = blocks[index].details;
-        final children = details?.children ?? const <TaskLine>[];
-        final item = TaskItem(
-          entry: entry,
-          note: note,
-          words: text.substring(line.textStart, line.end).trim(),
-          line: line,
-          details: details,
-          groupDone:
-              (line.done ? 1 : 0) +
-              children.where((child) => child.done).length,
-          groupTotal: 1 + children.length,
-        );
-        if (!line.done) {
-          open.add(item);
-        } else if (entry.doneAt.v != null) {
-          done.add(item);
-        }
-      }
+      final kept = memo?._kept[note.id];
+      final version = memo?.docVersion(note.id);
+      final tasks =
+          kept != null &&
+              identical(kept.note, note) &&
+              kept.version == version &&
+              _sameEntries(kept.entries, mine)
+          ? kept
+          : _readNote(note, mine, docOf(note.id), version);
+      if (tasks == null) continue;
+      next?[note.id] = tasks;
+      open.addAll(tasks.open);
+      done.addAll(tasks.done);
     }
+    memo?._kept = next!;
     open.sort(listOrder);
     done.sort((a, b) => b.entry.doneAt.v!.compareTo(a.entry.doneAt.v!));
     TaskItem? newest;
@@ -170,6 +151,59 @@ class TaskBoard {
       }
     }
     return TaskBoard._(open, done, home);
+  }
+
+  /// [note]'s tasks, in [mine]'s order, as its document [doc] has them.
+  static _NoteTasks? _readNote(
+    Note note,
+    List<TaskEntry> mine,
+    NoteDoc? doc,
+    Object? version,
+  ) {
+    if (doc == null) return null;
+    final open = <TaskItem>[];
+    final done = <TaskItem>[];
+    final text = doc.text;
+    final blocks = taskBlocks(text);
+    final lines = [for (final block in blocks) block.task];
+    final nested = {
+      for (final block in blocks)
+        for (final child in block.details?.children ?? const <TaskLine>[])
+          child.start,
+    };
+    final taken = <int>{};
+    for (final entry in mine) {
+      final index = taskLineIndex(doc, lines, entry.anchor);
+      if (index < 0 || !taken.add(index)) continue;
+      final line = lines[index];
+      if (nested.contains(line.start)) continue;
+      final details = blocks[index].details;
+      final children = details?.children ?? const <TaskLine>[];
+      final item = TaskItem(
+        entry: entry,
+        note: note,
+        words: text.substring(line.textStart, line.end).trim(),
+        line: line,
+        details: details,
+        groupDone:
+            (line.done ? 1 : 0) + children.where((child) => child.done).length,
+        groupTotal: 1 + children.length,
+      );
+      if (!line.done) {
+        open.add(item);
+      } else if (entry.doneAt.v != null) {
+        done.add(item);
+      }
+    }
+    return _NoteTasks(note, version, List.of(mine), open, done);
+  }
+
+  static bool _sameEntries(List<TaskEntry> a, List<TaskEntry> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i], b[i])) return false;
+    }
+    return true;
   }
 
   /// Where [a] sits against [b] in [open]: by place, then by [tieOrder].
@@ -225,4 +259,30 @@ class TaskBoard {
     }
     return null;
   }
+}
+
+/// What [TaskBoard.read] found in each note, kept from one read to the next
+/// so that a read after one note changed reads that note alone (KAP-518).
+///
+/// Reading a note's tasks needs its document, and only the few most recent
+/// documents stay unpacked. Reading every note's tasks again on each
+/// keystroke unpacked and packed nearly all of them every time.
+class TaskBoardMemo {
+  TaskBoardMemo(this.docVersion);
+
+  /// Changes whenever [noteId]'s document may have changed.
+  final Object? Function(String noteId) docVersion;
+
+  Map<String, _NoteTasks> _kept = const {};
+}
+
+/// One note's tasks as a read found them, with what they were read from.
+class _NoteTasks {
+  _NoteTasks(this.note, this.version, this.entries, this.open, this.done);
+
+  final Note note;
+  final Object? version;
+  final List<TaskEntry> entries;
+  final List<TaskItem> open;
+  final List<TaskItem> done;
 }
