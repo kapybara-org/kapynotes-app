@@ -346,6 +346,53 @@ void main() {
     expect(tester.getSize(find.byType(TagDots)).width, 17);
   });
 
+  testWidgets(
+    "a row on the page puts its dots after the date in a 20 slot, and a "
+    "figure's preview in the title's ink (20DM-0)",
+    (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      Future<void> pump(Note row, List<TagMark> tags) => tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Material(
+            child: TagMarks(
+              marksOf: (_) => tags,
+              child: NoteListRowFace(
+                note: row,
+                glance: NoteGlance.of(row, null),
+                date: '2 Nov',
+                selected: false,
+                hovering: false,
+                touch: true,
+                onPage: true,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await pump(note('Lisbon budget\n412.00 EUR'), const [travel, money]);
+      final slot = tester.getRect(find.byKey(const ValueKey('note-row-dots')));
+      expect(slot.width, 20);
+      expect(slot.left - tester.getRect(find.text('2 Nov')).right, 8);
+      expect(dotRects(tester).first.left, slot.left);
+      final palette = tester.element(find.byType(NoteListRowFace)).palette;
+      expect(styleOf(tester, '412.00 EUR').color, palette.textPrimary);
+
+      await pump(note('Reading list\nThe Overstory, Piranesi'), const []);
+      expect(
+        tester.getSize(find.byKey(const ValueKey('note-row-dots'))).width,
+        20,
+        reason: 'the slot holds its room on a row with no tags',
+      );
+      expect(
+        styleOf(tester, 'The Overstory, Piranesi').color,
+        palette.textSecondary,
+      );
+    },
+  );
+
   testWidgets("a card's preview line is Figtree 12/16 at 400 in T2", (
     tester,
   ) async {
