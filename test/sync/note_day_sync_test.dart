@@ -34,6 +34,30 @@ void main() {
     expect(b.days.owed, isEmpty, reason: b.name);
   }
 
+  test('a reminder reaches the other device, moves there, and goes', () async {
+    final (a, b) = await pair();
+    final note = a.notes.create(body: 'Call the bank');
+    await passes([a, b]);
+
+    expect(a.days.setReminder(note.id, DateTime(2026, 11, 21), 600), isTrue);
+    await passes([a, b]);
+    expect(b.days.dayOf(note.id), DateTime(2026, 11, 21));
+    expect(b.days.reminderOf(note.id), 600);
+
+    b.days.setDay(note.id, DateTime(2026, 11, 22));
+    await passes([b, a]);
+    expect(a.days.dayOf(note.id), DateTime(2026, 11, 22));
+    expect(a.days.reminderOf(note.id), 600);
+
+    a.days.clearReminder(note.id);
+    await passes([a, b]);
+    expect(b.days.reminderOf(note.id), isNull);
+    expect(b.days.dayOf(note.id), DateTime(2026, 11, 22));
+    expectSettled(a, b);
+    a.dispose();
+    b.dispose();
+  });
+
   test(
     'a day reaches another device, under an id that names no note',
     () async {
