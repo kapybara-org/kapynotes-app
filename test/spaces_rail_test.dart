@@ -169,6 +169,24 @@ void main() {
     expect(caption(drawings), palette.textPrimary);
   });
 
+  testWidgets("Shared's badge sits on its tile's top corner, as the board "
+      'draws it', (tester) async {
+    await tester.pumpWidget(harness(rail(invitations: 2)));
+    final tile = tester.getRect(
+      find.descendant(
+        of: find.byKey(const ValueKey('rail-shared')),
+        matching: find.byType(AnimatedContainer),
+      ),
+    );
+    final badge = tester.getRect(
+      find.byKey(const ValueKey('rail-shared-badge')),
+    );
+    expect(badge.left - tile.left, moreOrLessEquals(34));
+    expect(badge.top - tile.top, moreOrLessEquals(0));
+    expect(badge.width, moreOrLessEquals(18));
+    expect(badge.height, 18);
+  });
+
   testWidgets('Hidden and the archive are filter choices, not places', (
     tester,
   ) async {
@@ -284,25 +302,93 @@ void main() {
       expect(face().border, isNull);
     });
 
-    testWidgets('its dot says how sync is doing', (tester) async {
+    testWidgets('carries no dot while sync is fine, and a dot for every '
+        'problem', (tester) async {
       Future<void> pumpWith(SyncStatus? status) => tester.pumpWidget(
         harness(rail(onAccountPressed: () {}, user: user, syncStatus: status)),
       );
+      const fine = [SyncStatus.idle, SyncStatus.syncing];
+      const waiting = [SyncStatus.offline, SyncStatus.keysChanged];
+      const problems = [
+        SyncStatus.signedOut,
+        SyncStatus.locked,
+        SyncStatus.outdated,
+        SyncStatus.failed,
+      ];
+      expect([
+        ...fine,
+        ...waiting,
+        ...problems,
+      ], unorderedEquals(SyncStatus.values));
 
       await pumpWith(null);
       expect(dot(tester), isNull);
-
-      await pumpWith(SyncStatus.idle);
-      final scheme = Theme.of(
+      for (final status in fine) {
+        await pumpWith(status);
+        expect(dot(tester), isNull, reason: status.name);
+      }
+      for (final status in waiting) {
+        await pumpWith(status);
+        expect(
+          dot(tester),
+          KapyTheme.darkPalette.textTertiary,
+          reason: status.name,
+        );
+      }
+      final error = Theme.of(
         tester.element(find.byKey(const ValueKey('rail-account'))),
-      ).colorScheme;
-      expect(dot(tester), scheme.primary);
+      ).colorScheme.error;
+      for (final status in problems) {
+        await pumpWith(status);
+        expect(dot(tester), error, reason: status.name);
+      }
+    });
 
-      await pumpWith(SyncStatus.offline);
-      expect(dot(tester), isNot(anyOf(scheme.primary, scheme.error)));
+    testWidgets("is the board's 28 circle with a 12 letter, 20 from the "
+        'bottom, under the gear and the streak at its spacing', (tester) async {
+      await tester.pumpWidget(
+        harness(
+          rail(
+            streak: const WritingStreak(days: 1, wroteToday: true),
+            onAccountPressed: () {},
+            user: user,
+            syncStatus: SyncStatus.idle,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-      await pumpWith(SyncStatus.failed);
-      expect(dot(tester), scheme.error);
+      final account = tester.getRect(
+        find.byKey(const ValueKey('account-circle')),
+      );
+      expect(account.size, const Size.square(28));
+      final letter = tester.widget<Text>(find.text('S')).style!;
+      expect(letter.fontSize, 12);
+      expect(letter.height, 14 / 12);
+      expect(letter.letterSpacing, 0);
+
+      final streak = find.byKey(const ValueKey('rail-streak'));
+      final settings = tester.getRect(
+        find.byKey(const ValueKey('rail-settings')),
+      );
+      expect(
+        tester.getRect(find.byType(SpacesRail)).bottom - account.bottom,
+        20,
+      );
+      expect(account.top - settings.bottom, 11);
+      expect(settings.top - tester.getRect(streak).bottom, 10.5);
+      expect(
+        tester.getTopLeft(find.text('1 day')).dy -
+            tester
+                .getRect(
+                  find.descendant(
+                    of: streak,
+                    matching: findKapyIcon(KapyIcons.fireOutlined),
+                  ),
+                )
+                .bottom,
+        3,
+      );
     });
   });
 

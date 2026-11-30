@@ -101,8 +101,9 @@ class SpacesRail extends StatelessWidget {
   /// Who is signed in, for the avatar. Null while nobody is.
   final AccountUser? user;
 
-  /// How sync is doing, for the dot on the avatar. Null while nothing syncs:
-  /// signed out, or not unlocked yet.
+  /// How sync is doing, for the avatar's tooltip and the dot it carries
+  /// while sync needs a look. Null while nothing syncs: signed out, or not
+  /// unlocked yet.
   final SyncStatus? syncStatus;
 
   static const double width = 76;
@@ -222,7 +223,7 @@ class SpacesRail extends StatelessWidget {
                     key: const ValueKey('rail-streak'),
                     streak: streak,
                   ),
-                  const SizedBox(height: 7.5),
+                  const SizedBox(height: 10.5),
                 ],
                 _RailSettings(
                   onPressed: onSettingsPressed,
@@ -230,15 +231,16 @@ class SpacesRail extends StatelessWidget {
                   updates: updates,
                 ),
                 if (onAccountPressed != null) ...[
-                  const SizedBox(height: 7.5),
+                  const SizedBox(height: 11),
                   AccountAvatar(
                     key: const ValueKey('rail-account'),
                     onPressed: onAccountPressed,
+                    extent: AccountAvatar.railExtent,
                     user: user,
                     syncStatus: syncStatus,
                   ),
                 ],
-                const SizedBox(height: 16),
+                const SizedBox(height: 20),
               ],
             ),
           ),
@@ -327,8 +329,8 @@ class _RailItemState extends State<_RailItem> {
           ),
           if (widget.badge > 0)
             Positioned(
-              top: 2,
-              right: 2,
+              top: 0,
+              left: 34,
               child: _Badge(
                 key: ValueKey(
                   '${(widget.key! as ValueKey<String>).value}-badge',
@@ -472,7 +474,7 @@ class StreakMark extends StatelessWidget {
                     )
                   : Column(
                       mainAxisSize: MainAxisSize.min,
-                      children: [flame, const SizedBox(height: 4), label],
+                      children: [flame, const SizedBox(height: 3), label],
                     );
             },
           ),
@@ -542,8 +544,8 @@ class _RailSettings extends StatelessWidget {
   }
 }
 
-/// Who is signed in, with a dot that says how sync is doing: the rail's way
-/// to Account & sync, and a phone Home's way to Settings.
+/// Who is signed in, with a dot while sync needs a look: the rail's way to
+/// Account & sync, and a phone Home's way to Settings.
 class AccountAvatar extends StatelessWidget {
   const AccountAvatar({
     super.key,
@@ -551,10 +553,14 @@ class AccountAvatar extends StatelessWidget {
     this.label = 'Account & sync',
     this.user,
     this.syncStatus,
-    this.target = _extent,
-  });
+    this.extent = phoneExtent,
+    double? target,
+  }) : target = target ?? extent;
 
   final VoidCallback onPressed;
+
+  /// The circle: [railExtent] at the rail's foot, [phoneExtent] on a phone.
+  final double extent;
 
   /// The square a tap lands in, the circle at its centre: 44 on a phone,
   /// where every target is.
@@ -566,7 +572,8 @@ class AccountAvatar extends StatelessWidget {
   final AccountUser? user;
   final SyncStatus? syncStatus;
 
-  static const double _extent = 32;
+  static const double railExtent = 28;
+  static const double phoneExtent = 32;
 
   String? get _status => switch (syncStatus) {
     null => null,
@@ -590,24 +597,24 @@ class AccountAvatar extends StatelessWidget {
         ? user.name
         : user.email;
     final status = _status;
-    // Sage while notes are going where they should, grey while the network
-    // is away, and the theme's error once it needs the reader.
+    // Nothing while notes are going where they should, grey while sync
+    // waits on the network or a new passphrase, and the theme's error once
+    // it needs the reader.
     final dot = switch (syncStatus) {
-      null => null,
-      SyncStatus.idle ||
-      SyncStatus.syncing => Theme.of(context).colorScheme.primary,
+      null || SyncStatus.idle || SyncStatus.syncing => null,
       SyncStatus.offline || SyncStatus.keysChanged => palette.textTertiary,
       _ => Theme.of(context).colorScheme.error,
     };
+    final letter = extent == railExtent ? 12.0 : AppTypeScale.control;
     final photo = user?.image;
 
     final Widget face;
     if (user != null && photo != null && photo.startsWith('data:image/')) {
-      face = ProfileAvatar(name: name, extent: _extent, image: photo);
+      face = ProfileAvatar(name: name, extent: extent, image: photo);
     } else {
       face = Container(
-        width: _extent,
-        height: _extent,
+        width: extent,
+        height: extent,
         alignment: Alignment.center,
         decoration: const BoxDecoration(
           shape: BoxShape.circle,
@@ -621,12 +628,12 @@ class AccountAvatar extends StatelessWidget {
             : Text(
                 avatarInitial(name),
                 textScaler: TextScaler.noScaling,
-                style: TextStyle(
-                  fontSize: AppTypeScale.control,
-                  height: 1,
-                  fontWeight: AppWeight.font(AppWeight.regular),
-                  fontVariations: AppWeight.wght(AppWeight.regular),
+                style: chromeStyle(
+                  size: letter,
+                  line: letter + 2,
+                  weight: AppWeight.regular,
                   color: palette.textPrimary,
+                  letterSpacing: 0,
                 ),
               ),
       );
@@ -649,7 +656,7 @@ class AccountAvatar extends StatelessWidget {
               child: Center(
                 child: SizedBox.square(
                   key: const ValueKey('account-circle'),
-                  dimension: _extent,
+                  dimension: extent,
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: [
@@ -877,7 +884,7 @@ class _PhoneSpacesState extends State<PhoneSpaces>
         ],
       ),
       bottomNavigationBar: Padding(
-        padding: EdgeInsets.fromLTRB(16, 0, 16, PhoneSpaces._lift(context)),
+        padding: EdgeInsets.fromLTRB(20, 0, 20, PhoneSpaces._lift(context)),
         child: Row(
           children: [
             Expanded(
@@ -910,7 +917,7 @@ class _PhoneSpacesState extends State<PhoneSpaces>
                 ),
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 15),
             plus,
           ],
         ),
@@ -1038,6 +1045,7 @@ class _BarItem extends StatelessWidget {
                     height: 14 / 11.5,
                     fontWeight: AppWeight.font(AppWeight.regular),
                     fontVariations: AppWeight.wght(AppWeight.regular),
+                    letterSpacing: 0.1,
                     color: ink,
                   ),
                 ),
