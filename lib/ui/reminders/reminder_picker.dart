@@ -7,6 +7,7 @@ import '../../core/platform.dart';
 import '../../core/region_time.dart';
 import '../../core/theme.dart';
 import '../day_strip.dart';
+import '../editor/editor_context_menu.dart';
 import '../floating_surface.dart';
 import '../notes_grouping.dart';
 import '../sheet_grabber.dart';
@@ -370,6 +371,7 @@ class _ReminderPickerState extends State<ReminderPicker> {
             child: TextField(
               controller: _typed,
               focusNode: _fieldFocus,
+              contextMenuBuilder: kapyTextFieldMenu,
               autofocus: true,
               cursorColor: palette.accent,
               cursorWidth: 1.5,
