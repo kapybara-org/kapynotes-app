@@ -96,12 +96,26 @@ void main() {
       expect(summary.results[0]!.copyText, '300.50');
     });
 
+    test('keeps written zeros through a product or a percentage', () {
+      expect(line('4.50 + 4.50'), '9.00');
+      expect(line('2.50 * 2'), '5.00');
+      expect(line('Coffee: 4.50 * 3'), '13.50');
+      expect(line('2.50 km * 2'), '5.00 km');
+      expect(line('10.50 / 2'), '5.25');
+      expect(line('10.00 / 3'), '3.333333');
+      expect(line('1.25 * 0.5'), '0.625');
+      expect(line('300.00 + 10%'), '330.00');
+      expect(line('100.00 - 20%'), '80.00');
+      expect(line('20% of 300.00'), '60.00');
+    });
+
     test('keeps no zeros for digits a calculation worked out', () {
-      expect(line('2.50 * 2'), '5');
-      expect(line('10.50 / 4'), '2.625');
       expect(line('0.50 km in m'), '500 m');
       expect(line('round(2.60 km)'), '3 km');
+      expect(line('2.50 ^ 2'), '6.25');
       expect(line('2.5k'), '2,500');
+      expect(line('2.5 million'), '2,500,000');
+      expect(line('1.50e3'), '1,500');
       expect(line('9 km in miles'), '5.59 mi', reason: 'KAP-499 still rounds');
       expect(line('1 / 3'), '0.333333');
     });
@@ -392,7 +406,7 @@ void main() {
         expect(doc('w = 1.375 kg\nw\nw * 2'), {
           0: '1.375 kg',
           1: '1.375 kg',
-          2: '2.75 kg',
+          2: '2.750 kg',
         });
         expect(doc('9 km in miles\n1 km in miles\ntotal')[2], '6.21 mi');
       },
