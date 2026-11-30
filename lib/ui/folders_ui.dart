@@ -185,14 +185,14 @@ class _NotesFoldersSwitchState extends State<NotesFoldersSwitch> {
                 decoration: on
                     ? BoxDecoration(
                         color: dark
-                            ? palette.segmentSelected
+                            ? palette.selectedBackground
                             : palette.cardBackground,
                         borderRadius: BorderRadius.circular(AppRadii.control),
                         boxShadow: dark
                             ? null
                             : [
                                 BoxShadow(
-                                  color: palette.controlBorder,
+                                  color: palette.separator,
                                   spreadRadius: 0.5,
                                 ),
                                 const BoxShadow(

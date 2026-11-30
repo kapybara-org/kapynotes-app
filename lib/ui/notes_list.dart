@@ -189,11 +189,6 @@ List<BoxShadow> listCardEdge(CalcPalette palette) =>
         BoxShadow(color: Color(0x0F000000), spreadRadius: 0.5),
       ];
 
-/// A desktop row's fill under the pointer: the card a step up, quieter than
-/// the open row's selected fill, so the two never read the same.
-Color rowHover(CalcPalette palette) =>
-    Color.alphaBlend(palette.fillRest, palette.cardBackground);
-
 /// The small icons a card or row carries before its date: the media in the
 /// note, then whether it is read-only or shared.
 List<KapyIconData> _marksOf(
@@ -803,7 +798,7 @@ class NoteListRowFace extends StatelessWidget {
       color: marked
           ? palette.selectedBackground
           : hovering
-          ? rowHover(palette)
+          ? palette.hover
           : null,
       foregroundDecoration: ringed
           ? BoxDecoration(
