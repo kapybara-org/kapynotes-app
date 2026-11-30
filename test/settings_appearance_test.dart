@@ -173,19 +173,17 @@ void main() {
       expect(find.byType(AppearanceModes), findsOneWidget);
       expect(find.byType(ThemeSwatches), findsOneWidget);
       expect(find.text('Riverbank'), findsWidgets);
-      for (final (key, title) in const [
-        ('mode-setting', 'Mode'),
-        ('theme-setting', 'Theme'),
-        ('increase-contrast-setting', 'Increase contrast'),
-        ('night-theme-setting', 'Use a different theme at night'),
-      ]) {
-        expect(
-          tester.getTopLeft(find.text(title)).dx -
-              tester.getTopLeft(find.byKey(ValueKey(key))).dx,
-          SettingsMetrics.iconInset,
-          reason: '$title starts its words at the row edge, with no icon',
-        );
-      }
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('increase-contrast-setting')),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is KapyIcon &&
+                widget.icon == KapyIcons.visibilityOutlined,
+          ),
+        ),
+        findsOneWidget,
+      );
 
       final indicator = find.byKey(const ValueKey('compact-switch-indicator'));
       expect(tester.getSize(indicator.first), const Size(36, 16));
@@ -204,6 +202,14 @@ void main() {
         const Color(0xFFC05815),
       );
       expect(find.byKey(const ValueKey('night-theme-button')), findsOneWidget);
+      final night = tester.widget<SettingsRow>(
+        find.descendant(
+          of: find.byKey(const ValueKey('night-theme-choice-setting')),
+          matching: find.byType(SettingsRow),
+        ),
+      );
+      expect(night.icon, isNull);
+      expect(night.iconSlot, isTrue);
 
       await tester.tap(find.byKey(const ValueKey('appearance-dark')));
       await tester.pumpAndSettle();

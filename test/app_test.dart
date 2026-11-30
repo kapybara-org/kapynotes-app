@@ -12322,6 +12322,93 @@ void main() {
         });
       }
 
+      testWidgets('the folder list is one 18 radius card of 48 pt rows, with '
+          '13 / 16 counts', (tester) async {
+        await pumpFolders(tester);
+        await tap(tester, barFolders);
+        final workRow = find.byKey(ValueKey('folder-${work.id}'));
+        final personal = folders.create('Personal')!;
+        await tester.pumpAndSettle();
+        final other = find.byKey(ValueKey('folder-${personal.id}'));
+        expect(tester.getSize(workRow).height, 48);
+        expect(
+          (tester.getTopLeft(workRow).dy - tester.getTopLeft(other).dy).abs(),
+          48,
+        );
+        final slice = find.ancestor(
+          of: other,
+          matching: find.byType(ClipRRect),
+        );
+        expect(
+          tester.widget<ClipRRect>(slice.first).borderRadius,
+          const BorderRadius.vertical(top: Radius.circular(AppRadii.phoneList)),
+        );
+        expect(tester.getTopLeft(slice.first).dx, 20);
+        final count = tester.widget<Text>(
+          find.descendant(of: workRow, matching: find.text('1')).first,
+        );
+        expect(count.style!.fontSize, 13);
+        expect(count.style!.height! * 13, 16);
+      });
+
+      testWidgets("Add notes' sheet has round ticks in the deeper orange, a "
+          'title at 17 / 22 semibold, 20 corners and an orange Add label', (
+        tester,
+      ) async {
+        await pumpFolders(tester);
+        final groceriesId = notes.notes
+            .firstWhere((note) => note.title == 'Groceries')
+            .id;
+        await openFolder(tester, clients);
+        await tap(tester, find.byKey(const ValueKey('phone-add-notes')));
+        final palette = tester
+            .element(find.byKey(const ValueKey('add-notes')))
+            .palette;
+        final off = find.byKey(const ValueKey('add-tick-off'));
+        expect(off, findsWidgets);
+        final ring =
+            tester.widget<Container>(off.first).decoration! as BoxDecoration;
+        expect(ring.shape, BoxShape.circle);
+        expect(ring.border!.top.color, palette.checkboxBorder);
+        await tap(tester, find.byKey(ValueKey('add-note-$groceriesId')));
+        final tick = tester.widget<Container>(
+          find.byKey(const ValueKey('add-tick-on')),
+        );
+        final disc = tick.decoration! as BoxDecoration;
+        expect(disc.shape, BoxShape.circle);
+        expect(disc.color, palette.accentFill);
+        expect(
+          tester.getSize(find.byKey(const ValueKey('add-tick-on'))),
+          const Size(20, 20),
+        );
+        final title = tester.widget<Text>(find.text('Add notes to Clients'));
+        expect(title.style!.fontSize, 17);
+        expect(title.style!.height! * 17, 22);
+        expect(title.style!.fontWeight, FontWeight.w600);
+        final label = tester.widget<Text>(find.text('Add 1 note'));
+        expect(label.style!.color, palette.accentText);
+        expect(label.style!.fontWeight, FontWeight.w600);
+        final sheet = find.ancestor(
+          of: find.byKey(const ValueKey('add-notes')),
+          matching: find.byType(DecoratedBox),
+        );
+        final surface =
+            tester.widget<DecoratedBox>(sheet.first).decoration
+                as BoxDecoration;
+        expect(
+          surface.borderRadius,
+          const BorderRadius.vertical(top: Radius.circular(20)),
+        );
+        expect(
+          tester.getSize(sheet.first).height,
+          closeTo(852 * 572 / 780, 0.01),
+        );
+        expect(
+          tester.getSize(find.byKey(const ValueKey('add-notes-add'))).height,
+          50,
+        );
+      });
+
       testWidgets('New folder sits beside Search folders, 44 pt, and names '
           'a folder at the top of the tree (M02)', (tester) async {
         await pumpFolders(tester);

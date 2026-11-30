@@ -890,7 +890,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           Positioned(
             left: 8,
             right: 8,
-            bottom: 12 + MediaQuery.paddingOf(context).bottom,
+            bottom: 19 + MediaQuery.paddingOf(context).bottom,
             child: _buildToolbar(context),
           ),
         ],
@@ -936,7 +936,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           : noteTitleStyle(
               EditorMetrics.textStyle(palette.textPrimary, widget.writingFont),
               writingFont: widget.writingFont,
-            ),
+            ).copyWith(fontSize: 30, height: 38 / 30),
       decoration: InputDecoration(
         hintText: 'Untitled drawing',
         hintStyle: TextStyle(color: palette.textTertiary),
@@ -965,12 +965,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
           if (edited != null && shapes > 0)
             Text(
               '$edited · $shapes ${shapes == 1 ? 'shape' : 'shapes'}',
-              style: TextStyle(
-                fontSize: AppTypeScale.small,
-                height: 16 / 13,
-                fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(AppWeight.regular),
+              style: chromeStyle(
+                size: 12,
+                line: 16,
+                weight: AppWeight.regular,
                 color: palette.textTertiary,
+                tabular: true,
               ),
             ),
         ],
@@ -1146,13 +1146,12 @@ class DrawingCanvasState extends State<DrawingCanvas> {
             minimumSize: Size(52, extent),
             padding: const EdgeInsets.symmetric(horizontal: 10),
             foregroundColor: palette.textPrimary,
-            textStyle: TextStyle(
-              fontFamily: AppFonts.ui,
-              fontFamilyFallback: AppFonts.uiFallback,
-              fontSize: 13,
-              fontWeight: AppWeight.font(AppWeight.regular),
-              fontVariations: AppWeight.wght(AppWeight.regular),
-              fontFeatures: const [FontFeature.tabularFigures()],
+            textStyle: chromeStyle(
+              size: 12,
+              line: 16,
+              weight: AppWeight.semibold,
+              color: palette.textPrimary,
+              tabular: true,
             ),
           ),
           child: Text('${(_zoom * 100).round()}%'),
@@ -1219,14 +1218,26 @@ class _DockSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final dark = palette.brightness == Brightness.dark;
     return Container(
       width: width,
       padding: const EdgeInsets.all(5),
       decoration: BoxDecoration(
         color: palette.menuBackground,
-        border: Border.fromBorderSide(palette.menuEdge),
-        borderRadius: BorderRadius.circular(AppRadii.surface),
-        boxShadow: palette.menuShadow,
+        border: Border.all(
+          color: dark ? const Color(0x12FFFFFF) : const Color(0x0F000000),
+          width: AppHairline.of(context),
+        ),
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        boxShadow: dark
+            ? null
+            : const [
+                BoxShadow(
+                  color: Color(0x0A000000),
+                  offset: Offset(0, 1),
+                  blurRadius: 2,
+                ),
+              ],
       ),
       child: InkLayer(child: child),
     );

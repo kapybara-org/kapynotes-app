@@ -122,6 +122,25 @@ void main() {
     expect(text('Ready to watch'), findsOneWidget);
   });
 
+  testWidgets('Create recap is 52 tall and Ask Kapy AI 50, both stadiums', (
+    tester,
+  ) async {
+    await start(tester, engine: ScriptedEngine([dayAnswer]));
+    await open(tester, w.day);
+    final create = find.byKey(const ValueKey('recap-create'));
+    final ask = find.byKey(const ValueKey('recap-ask'));
+    expect(tester.getSize(create).height, 52);
+    expect(tester.getSize(ask).height, 50);
+    for (final button in [create, ask]) {
+      final style = tester
+          .widget<TextButton>(
+            find.descendant(of: button, matching: find.byType(TextButton)),
+          )
+          .style!;
+      expect(style.shape!.resolve({}), isA<StadiumBorder>());
+    }
+  });
+
   testWidgets('the period switch quotes each period', (tester) async {
     await start(tester);
     await open(tester, w.day);
