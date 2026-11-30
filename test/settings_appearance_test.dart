@@ -9,6 +9,7 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
+import 'package:kapy_notes/ui/settings_search.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:kapy_notes/ui/theme_cards.dart';
 import 'package:material_ui/material_ui.dart';
@@ -43,9 +44,15 @@ void main() {
     }
   }
 
-  Future<LayoutPrefs> open(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1100, 860);
-    tester.view.devicePixelRatio = 1;
+  /// A window drawn at `zoom` is laid out in a window that many times
+  /// smaller, which is the same as a screen with that many times the pixels.
+  Future<LayoutPrefs> open(
+    WidgetTester tester, {
+    Size size = const Size(1100, 860),
+    double zoom = 1,
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = zoom;
     addTearDown(tester.view.reset);
     final store = _Store();
     final notes = NotesStore(store);
@@ -166,17 +173,19 @@ void main() {
       expect(find.byType(AppearanceModes), findsOneWidget);
       expect(find.byType(ThemeSwatches), findsOneWidget);
       expect(find.text('Riverbank'), findsWidgets);
-      expect(
-        find.descendant(
-          of: find.byKey(const ValueKey('increase-contrast-setting')),
-          matching: find.byWidgetPredicate(
-            (widget) =>
-                widget is KapyIcon &&
-                widget.icon == KapyIcons.visibilityOutlined,
-          ),
-        ),
-        findsOneWidget,
-      );
+      for (final (key, title) in const [
+        ('mode-setting', 'Mode'),
+        ('theme-setting', 'Theme'),
+        ('increase-contrast-setting', 'Increase contrast'),
+        ('night-theme-setting', 'Use a different theme at night'),
+      ]) {
+        expect(
+          tester.getTopLeft(find.text(title)).dx -
+              tester.getTopLeft(find.byKey(ValueKey(key))).dx,
+          SettingsMetrics.iconInset,
+          reason: '$title starts its words at the row edge, with no icon',
+        );
+      }
 
       final indicator = find.byKey(const ValueKey('compact-switch-indicator'));
       expect(tester.getSize(indicator.first), const Size(36, 16));
@@ -195,18 +204,57 @@ void main() {
         const Color(0xFFC05815),
       );
       expect(find.byKey(const ValueKey('night-theme-button')), findsOneWidget);
-      final night = tester.widget<SettingsRow>(
-        find.descendant(
-          of: find.byKey(const ValueKey('night-theme-choice-setting')),
-          matching: find.byType(SettingsRow),
-        ),
-      );
-      expect(night.icon, isNull);
-      expect(night.iconSlot, isTrue);
 
       await tester.tap(find.byKey(const ValueKey('appearance-dark')));
       await tester.pumpAndSettle();
       expect(prefs.appearance, AppearanceMode.dark);
     });
   });
+
+  for (final zoom in [1.5, 2.0]) {
+    for (final (name, window) in [
+      ('a narrow window', const Size(560, 640)),
+      ('the smallest window', const Size(400, 520)),
+    ]) {
+      testWidgets('keeps its spacing at ${(zoom * 100).round()}% in $name', (
+        tester,
+      ) async {
+        await onDesktop(() async {
+          await open(
+            tester,
+            size: Size(window.width * zoom, window.height * zoom),
+            zoom: zoom,
+          );
+          expect(
+            find.byKey(const ValueKey('settings-sheet')),
+            findsNothing,
+            reason: 'the dialog stacks its sections in a window this narrow',
+          );
+
+          Rect rect(Finder finder) => tester.getRect(finder.first);
+          final title = rect(find.byKey(const ValueKey('settings-pane-title')));
+          final search = rect(find.byType(SettingsSearchField));
+          final modeTitle = rect(find.text('Mode'));
+          final modes = rect(
+            find.byKey(const ValueKey('appearance-window-system')),
+          );
+          final themeTitle = rect(find.text('Theme'));
+          final swatches = rect(find.byKey(const ValueKey('theme-riverbank')));
+          final contrast = rect(find.text('Increase contrast'));
+
+          expect(search.top - title.bottom, greaterThanOrEqualTo(12));
+          expect(modes.top - modeTitle.bottom, greaterThanOrEqualTo(8));
+          expect(
+            themeTitle.top - modes.bottom,
+            greaterThanOrEqualTo(16),
+            reason:
+                'the Mode swatches and the Theme heading both clear the '
+                'divider between them',
+          );
+          expect(swatches.top - themeTitle.bottom, greaterThanOrEqualTo(8));
+          expect(contrast.top - swatches.bottom, greaterThanOrEqualTo(8));
+        });
+      });
+    }
+  }
 }

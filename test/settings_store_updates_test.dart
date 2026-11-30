@@ -131,6 +131,16 @@ void main() {
     expect(find.text('Folders open where you left them.'), findsNothing);
     expect(find.textContaining('latest version'), findsNothing);
 
+    // The button acts on the release named at the top, so it sits straight
+    // under that release's summary and above the folded changes.
+    final summary = tester.getBottomLeft(
+      find.text('Swipe a note on Home to pin or archive it.'),
+    );
+    final button = tester.getTopLeft(_storeButton);
+    final changes = tester.getTopLeft(_allChanges);
+    expect(button.dy, greaterThan(summary.dy));
+    expect(button.dy, lessThan(changes.dy));
+
     await _tap(tester, _allChanges);
     expect(find.text('Folders open where you left them.'), findsOneWidget);
 

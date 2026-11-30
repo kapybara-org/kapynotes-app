@@ -379,8 +379,6 @@ class _Setting {
     this.below,
     this.onTap,
     this.row,
-    this.icon,
-    this.iconSlot = false,
   });
 
   /// The row's key, and how a search result finds it.
@@ -400,10 +398,6 @@ class _Setting {
   final bool wide;
   final Widget? below;
   final VoidCallback? onTap;
-  final KapyIconData? icon;
-
-  /// Keeps the icon column even when [icon] is null, so a sub-row lines up.
-  final bool iconSlot;
 
   /// A row of its own making, for the few that are more than words and a
   /// control: a switch, which flips from anywhere on it, or an update.
@@ -425,8 +419,6 @@ class _Setting {
           onReset: onReset,
           onTap: onTap,
           flush: bare,
-          icon: icon,
-          iconSlot: iconSlot,
         ),
   );
 }
@@ -1602,7 +1594,7 @@ class _SettingsDialogState extends State<SettingsDialog>
     final binding = _chordFrom(event);
     if (binding == null) return KeyEventResult.handled;
     setState(() => _pressingKeys = false);
-    _shortcutFilter.text = binding.displayLabel;
+    _shortcutFilter.text = binding.keycapLabel;
     return KeyEventResult.handled;
   }
 
@@ -1779,10 +1771,9 @@ class _SettingsDialogState extends State<SettingsDialog>
         : note.title;
   }
 
+  /// A shortcut as a keycap prints it, here as in the menus: ⌘⌥⇧L on a Mac,
+  /// Ctrl+Alt+Shift+L elsewhere.
   String _keys(ShortcutAction action) =>
-      widget.shortcuts.hintFor(action)?.displayLabel ?? '';
-
-  String _keycaps(ShortcutAction action) =>
       widget.shortcuts.hintFor(action)?.keycapLabel ?? '';
 
   // ---------------------------------------------------------------------------
@@ -1797,8 +1788,6 @@ class _SettingsDialogState extends State<SettingsDialog>
     bool? byDefault,
     String? tag,
     List<String> keywords = const [],
-    KapyIconData? icon,
-    bool iconSlot = false,
   }) {
     final changed = byDefault != null && value != byDefault;
     final reset = onChanged == null || byDefault == null
@@ -1821,8 +1810,6 @@ class _SettingsDialogState extends State<SettingsDialog>
         onChanged: onChanged,
         changed: changed,
         onReset: reset,
-        icon: icon,
-        iconSlot: iconSlot,
       ),
     );
   }
@@ -1901,8 +1888,6 @@ class _SettingsDialogState extends State<SettingsDialog>
         _Setting(
           'mode-setting',
           'Mode',
-          icon: KapyIcons.sunOutlined,
-          iconSlot: true,
           keywords: ['dark mode', 'light mode', 'night', 'colour', 'color'],
           value: prefs.appearance.label,
           changed: prefs.appearance != AppearanceMode.system,
@@ -1917,8 +1902,6 @@ class _SettingsDialogState extends State<SettingsDialog>
         _Setting(
           'theme-setting',
           'Theme',
-          icon: KapyIcons.paintBoardOutlined,
-          iconSlot: true,
           keywords: [
             'colour',
             'color',
@@ -1942,8 +1925,6 @@ class _SettingsDialogState extends State<SettingsDialog>
               ? 'Stronger text and borders in any theme.'
               : 'Stronger text, borders and tag labels in any theme. Turns '
                     'on with your system setting.',
-          icon: KapyIcons.visibilityOutlined,
-          iconSlot: true,
           value: prefs.increaseContrast ?? systemAsks,
           onChanged: (on) => prefs.setIncreaseContrast(on, asks: systemAsks),
           byDefault: systemAsks,
@@ -1963,8 +1944,6 @@ class _SettingsDialogState extends State<SettingsDialog>
           touch
               ? 'Switches back in the morning.'
               : 'It switches by itself, and back again in the morning.',
-          icon: KapyIcons.moonOutlined,
-          iconSlot: true,
           value: night.enabled,
           onChanged: (on) => prefs.nightTheme = night.copyWith(enabled: on),
           byDefault: false,
@@ -1974,7 +1953,6 @@ class _SettingsDialogState extends State<SettingsDialog>
           _Setting(
             'night-theme-choice-setting',
             'Night theme',
-            iconSlot: true,
             keywords: ['bedtime', 'evening'],
             value: night.theme.label,
             changed: night.theme != const NightTheme().theme,
@@ -1991,7 +1969,6 @@ class _SettingsDialogState extends State<SettingsDialog>
           _Setting(
             'night-hours-setting',
             'From',
-            iconSlot: true,
             keywords: ['bedtime', 'hours', 'time', 'until'],
             value:
                 '${NightTheme.clock(night.from)} to '
@@ -2174,7 +2151,7 @@ class _SettingsDialogState extends State<SettingsDialog>
   List<_Group> _notesGroups() {
     final prefs = widget.layoutPrefs;
     final rates = widget.rates;
-    final hiddenKeys = _keycaps(ShortcutAction.toggleHiddenFolder);
+    final hiddenKeys = _keys(ShortcutAction.toggleHiddenFolder);
     final zone =
         '${AppTimeZones.displayName(prefs.timeZoneId)} · '
         '${AppTimeZones.offsetLabel(prefs.timeZoneId)}';
@@ -2779,7 +2756,7 @@ class _SettingsDialogState extends State<SettingsDialog>
     final prefs = widget.layoutPrefs;
     final integration = widget.desktopIntegration;
     String withKeys(String line, ShortcutAction action) {
-      final keys = _keycaps(action);
+      final keys = _keys(action);
       return keys.isEmpty ? line : '$line · $keys';
     }
 
@@ -2962,8 +2939,9 @@ class _SettingsDialogState extends State<SettingsDialog>
             action == ShortcutAction.resetZoom)
           'text size',
         ?binding?.displayLabel,
+        ?binding?.keycapLabel,
       ],
-      value: binding?.displayLabel ?? 'None',
+      value: binding?.keycapLabel ?? 'None',
       changed: changed,
       onReset: reset,
       row: _ShortcutRow(
@@ -2989,9 +2967,9 @@ class _SettingsDialogState extends State<SettingsDialog>
         swap: swap == null
             ? null
             : (
-                keys: swap.binding.displayLabel,
+                keys: swap.binding.keycapLabel,
                 holder: _shortcutLabel(swap.holder),
-                given: binding?.displayLabel,
+                given: binding?.keycapLabel,
               ),
         error: recording ? _recordError : null,
       ),
@@ -3670,7 +3648,7 @@ class _SettingsDialogState extends State<SettingsDialog>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(28, 0, 24, 12),
+            padding: const EdgeInsets.fromLTRB(28, 12, 24, 12),
             child: _searchField(autofocus: widget.section == null),
           ),
           Expanded(
@@ -4232,7 +4210,9 @@ class _ConsentNote extends StatelessWidget {
 }
 
 /// Who supplies the exchange rates, which their terms ask to be named and
-/// linked.
+/// linked. ExchangeRate-API gives its own words for the link and leaves its
+/// look to us, so it reads as the quiet line under the number format it
+/// belongs to, and only the pointer says it opens something.
 class _RatesCredit extends StatelessWidget {
   const _RatesCredit({required this.label, required this.onTap});
 
@@ -4252,6 +4232,7 @@ class _RatesCredit extends StatelessWidget {
       child: _NoteLink(
         key: const ValueKey('rate-attribution'),
         label: label,
+        quiet: true,
         style: TextStyle(
           fontSize: SettingsMetrics.noteSize,
           height: 1.4,
@@ -4264,18 +4245,23 @@ class _RatesCredit extends StatelessWidget {
 }
 
 /// A few words in a note that open something, in the sage a link in a note
-/// is drawn in. Nothing in this app is underlined.
+/// is drawn in, or [quiet] in the note's own colour. Nothing in this app is
+/// underlined.
 class _NoteLink extends StatelessWidget {
   const _NoteLink({
     super.key,
     required this.label,
     required this.style,
     required this.onTap,
+    this.quiet = false,
   });
 
   final String label;
   final TextStyle style;
   final VoidCallback? onTap;
+
+  /// Keeps the colour of [style] instead of the link's accent.
+  final bool quiet;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -4286,7 +4272,9 @@ class _NoteLink extends StatelessWidget {
         onTap: onTap,
         child: Text(
           label,
-          style: style.copyWith(color: context.palette.accentText),
+          style: quiet
+              ? style
+              : style.copyWith(color: context.palette.accentText),
         ),
       ),
     ),
@@ -4521,7 +4509,7 @@ class _ShortcutRow extends StatelessWidget {
         child: Opacity(
           opacity: onPressed == null ? 0.45 : 1,
           child: _Keycap(
-            binding?.displayLabel ?? (recording ? 'Press keys' : 'None'),
+            binding?.keycapLabel ?? (recording ? 'Press keys' : 'None'),
             recording: recording,
           ),
         ),
@@ -5319,18 +5307,27 @@ class _VersionStatus extends StatelessWidget {
   Widget build(BuildContext context) {
     final version = updates.currentVersion;
     if (version.isEmpty) return const SizedBox.shrink();
-    final pending = updates.hasUpdate;
+    // The longer status drops the word "Version", so the line fits the
+    // narrowest rail whole, and shrinks a little rather than ever being cut
+    // at a larger text size.
+    final line = updates.hasUpdate
+        ? '$version · Update available'
+        : 'Version $version · Up to date';
     return Padding(
       key: const ValueKey('settings-version-status'),
       padding: const EdgeInsets.only(left: 8),
-      child: Text(
-        'Version $version · ${pending ? 'Update available' : 'Up to date'}',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: 11,
-          height: 16 / 11,
-          color: context.palette.textQuiet,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(
+          line,
+          maxLines: 1,
+          softWrap: false,
+          style: TextStyle(
+            fontSize: 11,
+            height: 16 / 11,
+            color: context.palette.textQuiet,
+          ),
         ),
       ),
     );
@@ -6237,6 +6234,13 @@ class _StoreReleaseCardState extends State<_StoreReleaseCard> {
             ],
           ),
         ),
+      // The button acts on the release named above it, so it sits straight
+      // under that and its summary, ahead of the changes folded below.
+      if (widget.action case final action?)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+          child: action,
+        ),
       if (rest.isNotEmpty)
         Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -6278,19 +6282,6 @@ class _StoreReleaseCardState extends State<_StoreReleaseCard> {
           ],
         ),
     ];
-    final action = widget.action;
-    if (action != null) {
-      sections.last = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          sections.last,
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 2, 14, 14),
-            child: action,
-          ),
-        ],
-      );
-    }
     return SettingsGroup(children: sections);
   }
 }
