@@ -1686,13 +1686,23 @@ void main() {
       matching: find.text(item.words),
     );
 
-    testWidgets("Done's untick is the open rows' 44 pt target", (tester) async {
+    testWidgets("Done's untick is the open rows' 44 pt target, in their "
+        'place, with the words where theirs start', (tester) async {
       await setUpTasks(tester, errands);
       final rent = item('Pay the rent');
       await tester.runAsync(() => tasks.setDone(rent, done: true));
-      await pumpScreen(tester, phone: true, filter: const TaskFilter.done());
+      await pumpScreen(tester, phone: true);
+      final open = tasks.read().open.firstWhere(
+        (item) => phoneBox(item).evaluate().isNotEmpty,
+      );
+      final openBox = tester.getRect(phoneBox(open));
+      final openWords = tester.getRect(words(open)).left;
 
-      expect(tester.getSize(box('Pay the rent')), const Size(44, 44));
+      await pumpScreen(tester, phone: true, filter: const TaskFilter.done());
+      final doneBox = tester.getRect(box('Pay the rent'));
+      expect(doneBox.size, const Size(44, 44));
+      expect(doneBox.left, openBox.left);
+      expect(tester.getRect(find.text('Pay the rent')).left, openWords);
       await tester.tap(box('Pay the rent'));
       await settle(tester);
       expect(tasks.read().open.last.words, 'Pay the rent');

@@ -2081,7 +2081,7 @@ class _DoneRow extends StatelessWidget {
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 38),
       child: Padding(
-        padding: EdgeInsets.only(left: phone ? 0 : 10, right: 10),
+        padding: EdgeInsets.only(left: phone ? 2 : 10, right: 10),
         child: Row(
           children: [
             _RowBox(
