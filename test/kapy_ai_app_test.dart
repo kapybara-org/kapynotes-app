@@ -779,7 +779,7 @@ void main() {
       );
       expect(grabber, findsOneWidget);
       expect(find.text('Kapy AI'), findsOneWidget);
-      expect(find.byKey(const ValueKey('kapy-ai-close')), findsOneWidget);
+      expect(find.text('Close'), findsOneWidget);
       expect(find.text('About Call with Arjun'), findsOneWidget);
       expect(find.text('Ask about this note'), findsOneWidget);
       for (final gone in [chip, picker, chats, newChat]) {
