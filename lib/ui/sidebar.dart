@@ -1532,7 +1532,7 @@ extension on Sidebar {
       Color hairline(BuildContext context, int index) =>
           list[index - 1].id == selectedId || list[index].id == selectedId
           ? Colors.transparent
-          : pinnedOnly
+          : pinnedOnly && !phone
           ? context.palette.controlBorder
           : context.palette.pageBorder;
       final radius = phone ? AppRadii.phoneList : AppRadii.card;
@@ -1554,17 +1554,15 @@ extension on Sidebar {
         );
         return Padding(
           padding: EdgeInsets.only(left: margin + lead, right: end),
-          child: phone
-              ? slice
-              : CustomPaint(
-                  foregroundPainter: _CardEdge(
-                    listCardEdge(context.palette).last.color,
-                    radius: radius,
-                    first: first,
-                    last: last,
-                  ),
-                  child: slice,
-                ),
+          child: CustomPaint(
+            foregroundPainter: _CardEdge(
+              listCardEdge(context.palette).last.color,
+              radius: radius,
+              first: first,
+              last: last,
+            ),
+            child: slice,
+          ),
         );
       }
 
@@ -1810,7 +1808,7 @@ extension on Sidebar {
           ),
         );
       } else if (pinned.isNotEmpty) {
-        heading(const _PhoneHeading('Pinned', pin: true));
+        heading(const PhoneDayHeading(lead: 'Pinned', pin: true));
         section(pinned);
       }
       // A group's heading carries the room above it and sits right on its
@@ -1827,7 +1825,20 @@ extension on Sidebar {
       if (drawings) {
         // Drawings stay one list under Recent, without a heading a day.
         if (groups.mine.isNotEmpty) {
-          heading(const _PhoneHeading('Recent'));
+          heading(
+            Semantics(
+              header: true,
+              child: Text(
+                'Recent',
+                style: chromeStyle(
+                  size: 13,
+                  line: 18,
+                  weight: AppWeight.regular,
+                  color: palette.textQuiet,
+                ),
+              ),
+            ),
+          );
           section(groups.mine);
         }
       } else if (_timeline case final timeline?) {
@@ -3018,7 +3029,7 @@ class SidebarSearchField extends StatefulWidget {
     this.field,
   });
 
-  /// A phone's field: a quiet well, the entry to Quick find.
+  /// A phone's field: a card on the canvas, the entry to Quick find.
   final bool phone;
 
   /// A phone's text field in the well in place of the placeholder, for a
@@ -3040,17 +3051,13 @@ class SidebarSearchField extends StatefulWidget {
 
   /// The line a phone's placeholder and field are set on.
   static TextStyle phoneLine(Color color) =>
-      uiStyle(AppTypeScale.row, 22, FontWeight.w400, color);
+      uiStyle(15, 18, FontWeight.w400, color);
 
-  /// How tall a phone's well stands with the room round it at [scaler]: 44
-  /// at least, and taller as its line grows with the text size.
+  /// How tall a phone's well stands with the room round it at [scaler]: a
+  /// 40 card at least, taller as its line grows with the text size, in a
+  /// 44 target.
   static double phoneExtent(TextScaler scaler) =>
-      4 +
-      math.max(
-        44,
-        12 + scaler.scale(AppTypeScale.row) * 22 / AppTypeScale.row,
-      ) +
-      6;
+      9 + math.max(40, 8 + scaler.scale(15) * 18 / 15) + 6;
 
   @override
   State<SidebarSearchField> createState() => _SidebarSearchFieldState();
@@ -3199,46 +3206,53 @@ class _SidebarSearchFieldState extends State<SidebarSearchField> {
 
     final end = _end(context, palette, 32);
     final field = widget.field;
+    // The card is 40 tall, as 2MF7-0 draws it, in a 44 pt target, as every
+    // touch target is, and grows with the text size rather than cutting the
+    // placeholder's letters off.
     final well = MouseRegion(
       cursor: SystemMouseCursors.text,
-      child: Container(
-        key: const ValueKey('sidebar-search-box'),
-        // A phone's well is a 44 pt target, as every touch target is, and
-        // grows with the text size rather than cutting the placeholder's
-        // letters off.
-        constraints: const BoxConstraints(minHeight: 44),
-        padding: const EdgeInsets.fromLTRB(14, 6, 10, 6),
-        decoration: BoxDecoration(
-          color: palette.controlBackground,
-          borderRadius: BorderRadius.circular(AppRadii.surface),
-        ),
-        child: Row(
-          children: [
-            KapyIcon(
-              KapyIcons.searchRounded,
-              size: 16,
-              color: palette.textSecondary,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child:
-                  field ??
-                  Text(
-                    searching ? query : placeholder,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: SidebarSearchField.phoneLine(
-                      searching ? palette.textPrimary : palette.textSecondary,
+      child: Padding(
+        key: const ValueKey('sidebar-search-target'),
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Container(
+          key: const ValueKey('sidebar-search-box'),
+          constraints: const BoxConstraints(minHeight: 40),
+          padding: const EdgeInsets.fromLTRB(12, 4, 8, 4),
+          decoration: BoxDecoration(
+            color: palette.cardBackground,
+            borderRadius: BorderRadius.circular(AppRadii.surface),
+            boxShadow: listCardEdge(palette),
+          ),
+          child: Row(
+            children: [
+              KapyIcon(
+                KapyIcons.searchRounded,
+                size: 16,
+                color: palette.textSecondary,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child:
+                    field ??
+                    Text(
+                      searching ? query : placeholder,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: SidebarSearchField.phoneLine(
+                        searching ? palette.textPrimary : palette.textTertiary,
+                      ),
                     ),
-                  ),
-            ),
-            ?end,
-          ],
+              ),
+              ?end,
+            ],
+          ),
         ),
       ),
     );
+    // The last button's 44 target ends 10 from the edge, so its icon sits
+    // within 3 of where 2MF7-0 draws it.
     return Padding(
-      padding: EdgeInsets.fromLTRB(20, 4, trailing == null ? 20 : 14, 6),
+      padding: EdgeInsets.fromLTRB(20, 7, trailing == null ? 20 : 10, 4),
       child: Row(
         children: [
           Expanded(
@@ -3259,7 +3273,7 @@ class _SidebarSearchFieldState extends State<SidebarSearchField> {
                     ),
                   ),
           ),
-          if (trailing != null) ...[const SizedBox(width: 8), trailing],
+          ?trailing,
         ],
       ),
     );
@@ -3883,12 +3897,13 @@ class _NoteRowState extends State<NoteRow> {
         : ends != null
         ? SidebarTimestamp.daysLeft(ends, now: widget.now())
         : widget.clockOnly
-        ? touch ||
-                  dayShown(note.updatedAt, widget.displayTime) ==
-                      dayShown(widget.now(), widget.displayTime)
+        ? !dayShown(
+                note.updatedAt,
+                widget.displayTime,
+              ).isBefore(dayShown(widget.now(), widget.displayTime))
               ? SidebarTimestamp.clock(widget.displayTime(note.updatedAt))
-              // Under any day but today's heading a desktop's row names its
-              // weekday, as the heading names the day.
+              // Under any day before today's heading a row names its
+              // weekday, as the heading names the day (15O3-0).
               : SidebarTimestamp.shortWeekday(
                   widget.displayTime(note.updatedAt),
                 )
@@ -4753,7 +4768,7 @@ class PhoneDayHeading extends StatelessWidget {
   }
 }
 
-/// The ring round one slice of a desktop group's card: its sides, and its
+/// The ring round one slice of a list group's card: its sides, and its
 /// rounded top or foot where the slice is the card's first or last row.
 class _CardEdge extends CustomPainter {
   const _CardEdge(
@@ -4864,10 +4879,10 @@ class PhonePinnedCards extends StatelessWidget {
   static const double gap = 10;
 
   /// How much of the third card shows past the second.
-  static const double peek = 34;
+  static const double peek = 37;
 
   /// A card's width in a row [width] wide: two cards and the next one's
-  /// sliver after the margin, 160 on a 390 phone. With [large] text one card
+  /// sliver after the margin, 158 on a 393 phone (2MF7-0). With [large] text one card
   /// takes the room of two, so its title keeps its words (KAP-468). When all
   /// [count] cards fit, they share the row up to its far margin instead.
   static double cardWidth(
@@ -4907,39 +4922,7 @@ class PhonePinnedCards extends StatelessWidget {
   );
 }
 
-/// A heading over a phone's list: Pinned, where it has no View all, and
-/// Recent.
-class _PhoneHeading extends StatelessWidget {
-  const _PhoneHeading(this.label, {this.pin = false});
-
-  final String label;
-  final bool pin;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Semantics(
-      header: true,
-      child: Padding(
-        padding: const EdgeInsets.only(left: 16),
-        child: Row(
-          spacing: 6,
-          children: [
-            if (pin)
-              KapyIcon(
-                KapyIcons.pinOutlined,
-                size: 18,
-                color: palette.textPrimary,
-              ),
-            Text(label, style: _phoneHeadingStyle(palette)),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// A section heading on a phone's list: Pinned, Today, a day, Recent.
+/// A section heading on a phone's list: Pinned, Today, a day.
 TextStyle _phoneHeadingStyle(CalcPalette palette) => chromeStyle(
   size: 17,
   line: 22,
@@ -5033,11 +5016,16 @@ class PhoneListTitle extends StatelessWidget {
               color: palette.textPrimary,
               icon: KapyIcon(KapyIcons.arrowBackRounded, size: 22),
             ),
-      // Home's titles are 44 tall to tap, their words at the top: the same
-      // box puts this one on their line.
+      // Home's titles are 44 tall to tap, their words a quarter of the way
+      // down the room that leaves them: the same box puts this one on their
+      // line.
       title: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 44),
-        child: heading,
+        child: Align(
+          alignment: const AlignmentDirectional(-1, -0.5),
+          heightFactor: 1,
+          child: heading,
+        ),
       ),
       trailing: [?trailing],
     );

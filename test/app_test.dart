@@ -10654,8 +10654,8 @@ void main() {
       }
 
       for (final brightness in Brightness.values) {
-        testWidgets('in ${brightness.name} a pinned card stands apart from '
-            'the page', (tester) async {
+        testWidgets('in ${brightness.name} a pinned card is the card fill with '
+            "the list card's edge, on the canvas (2MF7-0)", (tester) async {
           tester.platformDispatcher.platformBrightnessTestValue = brightness;
           addTearDown(
             tester.platformDispatcher.clearPlatformBrightnessTestValue,
@@ -10668,16 +10668,25 @@ void main() {
                 find.descendant(of: face, matching: find.byType(Container)),
               )
               .firstWhere((each) => each.decoration is BoxDecoration);
-          final fill = (card.decoration! as BoxDecoration).color;
-          final edge = card.foregroundDecoration as BoxDecoration?;
-          if (brightness == Brightness.dark) {
-            expect(fill, palette.controlBackground);
-            expect(fill, isNot(palette.cardBackground));
-            expect(edge, isNull);
-          } else {
-            expect(fill, palette.cardBackground);
-            expect(edge!.border!.top.color, palette.controlBorder);
-          }
+          final decoration = card.decoration! as BoxDecoration;
+          expect(decoration.color, palette.cardBackground);
+          expect(decoration.boxShadow, listCardEdge(palette));
+          expect(card.foregroundDecoration, isNull);
+          expect(
+            tester
+                .widgetList<ColoredBox>(
+                  find.ancestor(of: face, matching: find.byType(ColoredBox)),
+                )
+                .map((box) => box.color),
+            contains(palette.sidebarColor),
+            reason: 'the list stands on the canvas, so the card shows',
+          );
+          expect(
+            palette.sidebarColor,
+            brightness == Brightness.dark
+                ? const Color(0xFF0D0D0D)
+                : const Color(0xFFF4F4F4),
+          );
         });
       }
 
@@ -10816,10 +10825,11 @@ void main() {
         expect(shown[1].right, lessThanOrEqualTo(390));
         expect(shown[2].left, lessThan(390));
         expect(shown[2].right, greaterThan(390));
-        expect(shown[0].width, 158);
-        expect(shown[1].width, 158);
+        expect(shown[0].width, 156.5);
+        expect(shown[1].width, 156.5);
         expect(shown[1].left - shown[0].right, PhonePinnedCards.gap);
-        expect(390 - shown[2].left, 34);
+        expect(390 - shown[2].left, 37);
+        expect(PhonePinnedCards.cardWidth(393, 20, count: 7), 158);
       });
 
       for (final (count, scale) in [(2, 1.0), (1, 2.0)]) {
@@ -10948,6 +10958,16 @@ void main() {
         );
         expect(divider.indent, NoteListRowFace.textStart);
         expect(divider.endIndent ?? 0, 0);
+        expect(
+          divider.color,
+          tester.element(find.byType(Sidebar)).palette.pageBorder,
+          reason: "the day list's hairline, as 20DM-0 draws it",
+        );
+        final title = tester
+            .widget<Text>(find.byKey(const ValueKey('phone-list-title')))
+            .style!;
+        expect(title.fontFamily, AppFonts.hand, reason: 'Refine D list title');
+        expect(title.fontSize, 30);
         await tester.scrollUntilVisible(
           find.widgetWithText(NoteRow, titles[0]),
           200,
@@ -12139,44 +12159,47 @@ void main() {
         expect(lit(tester), PhoneTab.folders);
       }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-      testWidgets(
-        "Drawings' title is in the hand face, its count small beside "
-        'it, and its Pinned and Recent labels are D\'s 17 pt section headings (M03)',
-        (tester) async {
-          await pumpFolders(tester);
-          final shelf = notes.create(drawing: true);
-          notes.updateDrawing(shelf.id, NoteDrawing.empty, title: 'Shelf plan');
-          notes.togglePinned(shelf.id);
-          await tap(tester, barFolders);
-          await tap(tester, tile);
-          final palette = tester.element(title).palette;
+      testWidgets("Drawings' title is in the hand face, its count small beside "
+          "it, its Pinned label is D's 17 pt section heading (M03), and Recent "
+          'a quiet 13 pt label (20AF-0)', (tester) async {
+        await pumpFolders(tester);
+        final shelf = notes.create(drawing: true);
+        notes.updateDrawing(shelf.id, NoteDrawing.empty, title: 'Shelf plan');
+        notes.togglePinned(shelf.id);
+        await tap(tester, barFolders);
+        await tap(tester, tile);
+        final palette = tester.element(title).palette;
 
-          final heading = tester.widget<Text>(title).style!;
-          expect(heading.fontFamily, AppFonts.ui);
-          expect(heading.fontSize, 26);
-          expect(heading.height, 32 / 26);
-          expect(heading.color, palette.textHeading);
-          final count = tester
-              .widget<Text>(
-                find.descendant(
-                  of: find.byType(PhoneListTitle),
-                  matching: find.text('2'),
-                ),
-              )
-              .style!;
-          expect(count.fontFamily, AppFonts.ui);
-          expect(count.fontSize, 13);
-          expect(count.color, palette.textQuiet);
+        final heading = tester.widget<Text>(title).style!;
+        expect(heading.fontFamily, AppFonts.ui);
+        expect(heading.fontSize, 26);
+        expect(heading.height, 32 / 26);
+        expect(heading.color, palette.textHeading);
+        final count = tester
+            .widget<Text>(
+              find.descendant(
+                of: find.byType(PhoneListTitle),
+                matching: find.text('2'),
+              ),
+            )
+            .style!;
+        expect(count.fontFamily, AppFonts.ui);
+        expect(count.fontSize, 13);
+        expect(count.color, palette.textQuiet);
 
-          for (final label in ['Pinned', 'Recent']) {
-            final style = tester.widget<Text>(find.text(label)).style!;
-            expect(style.fontFamily, AppFonts.ui, reason: label);
-            expect(style.fontSize, 17, reason: label);
-            expect(style.height, 22 / 17, reason: label);
-            expect(style.color, palette.textPrimary, reason: label);
-          }
-        },
-      );
+        final pinned = tester.widget<Text>(find.text('Pinned')).style!;
+        expect(pinned.fontFamily, AppFonts.ui);
+        expect(pinned.fontSize, 17);
+        expect(pinned.height, 22 / 17);
+        expect(pinned.color, palette.textPrimary);
+        final recent = find.text('Recent');
+        final quiet = tester.widget<Text>(recent).style!;
+        expect(quiet.fontFamily, AppFonts.ui);
+        expect(quiet.fontSize, 13);
+        expect(quiet.height, 18 / 13);
+        expect(quiet.color, palette.textQuiet);
+        expect(tester.getTopLeft(recent).dx, 20);
+      });
 
       double iconLeft(WidgetTester tester, Finder row, KapyIconData data) =>
           tester
@@ -12281,7 +12304,7 @@ void main() {
           find.byKey(const ValueKey('sidebar-search-box')),
         );
         expect(tester.getSize(add), const Size(44, 44));
-        expect(tester.getRect(filters).left, greaterThan(well.right));
+        expect(tester.getRect(filters).left, greaterThanOrEqualTo(well.right));
         expect(
           tester.getRect(add).left,
           moreOrLessEquals(tester.getRect(filters).right),
@@ -12522,7 +12545,7 @@ void main() {
           find.byKey(const ValueKey('sidebar-search-box')),
         );
         expect(tester.getCenter(button).dy, closeTo(field.center.dy, 0.5));
-        expect(tester.getRect(button).left, greaterThan(field.right));
+        expect(tester.getRect(button).left, greaterThanOrEqualTo(field.right));
         expect(find.bySemanticsLabel('New folder'), findsOneWidget);
         final glass = find.descendant(
           of: find.byKey(const ValueKey('sidebar-search-box')),
@@ -13617,8 +13640,9 @@ void main() {
       expect(find.widgetWithText(NoteRow, 'Groceries'), findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-    testWidgets('the rows come a day at a time, newest first, each in the '
-        'handwriting face with its time and then its tag dots', (tester) async {
+    testWidgets('the rows come a day at a time, newest first, each with its '
+        'tag dots and then its time, or its weekday under an earlier day '
+        '(15O3-0)', (tester) async {
       int at(int day, int hour) =>
           DateTime(2026, 11, day, hour).millisecondsSinceEpoch;
       store.data['notes.v1'] = [
@@ -13680,10 +13704,13 @@ void main() {
         matching: find.text('9:00'),
       );
       expect(
-        tester.getTopLeft(dots).dx - tester.getTopRight(time).dx,
+        tester.getTopLeft(time).dx - tester.getTopRight(dots).dx,
         8,
-        reason: 'the dots come right after the time',
+        reason: 'the time comes right after the dots',
       );
+      expect(tester.getTopRight(time).dx, 393 - 20 - 16);
+      expect(TagDots.size, 6);
+      expect(tester.widget<TagDots>(dots).spacing, 5);
       final timeStyle = tester.widget<Text>(time).style!;
       expect(timeStyle.fontSize, 13);
       expect(timeStyle.fontSize! * timeStyle.height!, closeTo(16, 0.01));
@@ -13703,12 +13730,12 @@ void main() {
             .getTopRight(
               find.descendant(
                 of: row('Quote for the deck'),
-                matching: find.text('17:00'),
+                matching: find.text('Wed'),
               ),
             )
             .dx,
         tester.getTopRight(time).dx,
-        reason: "an untagged row keeps the dots' room, so the times line up",
+        reason: "the times end at the card's inset, so they line up",
       );
       final single = find.descendant(
         of: row('Renewal notes'),
@@ -13716,27 +13743,28 @@ void main() {
       );
       expect(tester.widget<TagDots>(single).tags, hasLength(1));
       expect(
-        tester.getTopLeft(single).dx -
-            tester
-                .getTopRight(
+        tester
+                .getTopLeft(
                   find.descendant(
                     of: row('Renewal notes'),
-                    matching: find.text('11:00'),
+                    matching: find.text('Sun'),
                   ),
                 )
-                .dx,
+                .dx -
+            tester.getTopRight(single).dx,
         8,
-        reason: 'a single dot also sits right after its time',
+        reason: 'a single dot also sits right before its time',
       );
-      for (final (title, clock) in [
+      for (final (title, stamp) in [
         ('Stamped by a clock ahead', '8:00'),
-        ('Quote for the deck', '17:00'),
-        ('Renewal notes', '11:00'),
+        ('Call with Arjun', '9:00'),
+        ('Quote for the deck', 'Wed'),
+        ('Renewal notes', 'Sun'),
       ]) {
         expect(
-          find.descendant(of: row(title), matching: find.text(clock)),
+          find.descendant(of: row(title), matching: find.text(stamp)),
           findsOneWidget,
-          reason: 'the heading names the day, so the row gives the time',
+          reason: "today's rows give the time and earlier days' the weekday",
         );
       }
     });
@@ -13861,6 +13889,21 @@ void main() {
       expect(
         tester.getTopLeft(lines.at(1)).dy - tester.getTopLeft(lines.at(0)).dy,
         92,
+      );
+      final edges = find.descendant(
+        of: find.byType(Sidebar),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is CustomPaint &&
+              widget.foregroundPainter.runtimeType.toString() == '_CardEdge',
+        ),
+      );
+      expect(
+        edges,
+        findsNWidgets(5),
+        reason:
+            "the day's card has the list card's ring round its three "
+            'rows and the two hairlines between them, as 2MF7-0 draws it',
       );
       Finder holdsOf(String title) => find.descendant(
         of: find.widgetWithText(NoteRow, title),

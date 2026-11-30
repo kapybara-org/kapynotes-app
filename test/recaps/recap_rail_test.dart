@@ -347,6 +347,7 @@ void main() {
         'there is', (tester) async {
       final app = TimelineApp()..sample();
       await app.pump(tester, phone: true);
+      await _reach(tester, _key('recap-icon-day-2026-11-16'));
       await tester.tap(_key('recap-icon-day-2026-11-16'));
       await tester.pumpAndSettle();
       expect(_key('recap-drawer'), findsOneWidget);

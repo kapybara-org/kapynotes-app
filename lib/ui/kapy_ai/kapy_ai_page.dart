@@ -8,7 +8,6 @@ import '../../core/theme.dart';
 import '../editor/editor_context_menu.dart';
 import '../sidebar.dart';
 import '../sidebar_timestamp.dart';
-import '../tag_colours.dart';
 import '../tasks/task_marks.dart';
 import 'kapy_ai_conversation.dart' show KapySuggestion;
 import 'kapy_ai_parts.dart';
@@ -192,8 +191,6 @@ class _KapyAiPageState extends State<KapyAiPage> {
                   maxLines: 1,
                   style: metaStyle(13, 16, palette.textTertiary, tabular: true),
                 ),
-                // Where a note's tag dots go, so times line up with Notes'.
-                SizedBox(width: 8 + TagDots.widthFor(TagDots.most)),
               ],
             ),
             if (answer != null) ...[

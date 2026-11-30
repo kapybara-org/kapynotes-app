@@ -6382,10 +6382,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             !pinnedPage &&
             _sidebarTab == SidebarTab.mine,
       ),
-      // The Pinned page from View all is titled as Drawings is, and its
-      // arrow goes back to Home.
+      // The Pinned page from View all is titled in the hand, as Refine D sets
+      // a list's title, and its arrow goes back to Home.
       windowBar: pinnedPage
           ? PhoneListTitle(
+              handwritten: true,
               title: 'Pinned',
               count: notes.length,
               onBack: () => setState(() => _pinnedOnly = false),

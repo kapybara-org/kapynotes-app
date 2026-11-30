@@ -92,7 +92,7 @@ void main() {
         findsOne,
       );
       expect(notes.left, 20);
-      expect(count.right, notes.right);
+      expect(count.right, moreOrLessEquals(notes.right));
       // A three-digit count shrinks the titles a hair to keep S in place.
       expect(tester.getRect(tasksTitle).left - count.right, closeTo(16, 0.25));
       expect(tester.getSize(find.byType(PhoneHomeHeader)).height, 48);
@@ -137,6 +137,24 @@ void main() {
       tasksLeft,
       reason: 'Tasks stays put',
     );
+  });
+
+  testWidgets("a title's words sit 2 under the top of its 44, and its count "
+      'is set in the regular weight, as 2MF7-0 draws them', (tester) async {
+    await pumpHeader(tester);
+    final box = tester.getRect(notesTitle);
+    expect(box.height, 44);
+    final words = tester.getRect(
+      find.descendant(of: notesTitle, matching: find.text('Notes')),
+    );
+    expect(words.top - box.top, 2);
+    final count = tester
+        .widget<Text>(
+          find.descendant(of: notesTitle, matching: find.text('37')),
+        )
+        .style!;
+    expect(count.fontSize, 12);
+    expect(count.fontWeight, FontWeight.w400);
   });
 
   testWidgets('each title is at least 44 pt tall to tap', (tester) async {
