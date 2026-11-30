@@ -205,22 +205,43 @@ class _NotesFoldersSwitchState extends State<NotesFoldersSwitch> {
                       )
                     : null,
                 alignment: Alignment.center,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 7,
-                  children: [
-                    KapyIcon(
-                      forFolders
-                          ? KapyIcons.folderOutlined
-                          : KapyIcons.noteOutlined,
-                      size: 14,
-                      color: colour,
-                    ),
-                    Text(
-                      forFolders ? 'Folders' : 'Notes',
-                      style: _chrome(13, 15, FontWeight.w400, colour),
-                    ),
-                  ],
+                // The icon gives way first in a narrow list or at a large
+                // text size, then the word ends in an ellipsis.
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    final label = forFolders ? 'Folders' : 'Notes';
+                    final style = _chrome(13, 15, FontWeight.w400, colour);
+                    final words = TextPainter(
+                      text: TextSpan(text: label, style: style),
+                      textScaler: MediaQuery.textScalerOf(context),
+                      textDirection: Directionality.of(context),
+                      maxLines: 1,
+                    )..layout();
+                    final roomy = box.maxWidth >= words.width + 14 + 7;
+                    words.dispose();
+                    return Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 7,
+                      children: [
+                        if (roomy)
+                          KapyIcon(
+                            forFolders
+                                ? KapyIcons.folderOutlined
+                                : KapyIcons.noteOutlined,
+                            size: 14,
+                            color: colour,
+                          ),
+                        Flexible(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: style,
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
             ),

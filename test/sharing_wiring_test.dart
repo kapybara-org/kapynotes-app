@@ -267,12 +267,12 @@ void main() {
     expect(rows.map((row) => row.note.title), contains('Trip budget'));
     expect(rows.every((row) => row.style == NoteRowStyle.touch), isTrue);
     expect(find.byType(NoteCardFace), findsNothing);
-    final width = tester.getSize(find.byType(Sidebar)).width - 2 * 20;
+    final width = tester.getSize(find.byType(Sidebar)).width - 2 * 4;
     for (final row in rows) {
       expect(
         tester.getSize(find.byWidget(row)).width,
         width,
-        reason: 'a row across the list card',
+        reason: 'a row on the page, its words 20 in, as 21JR-0',
       );
     }
     expect(

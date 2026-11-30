@@ -1245,6 +1245,7 @@ extension on Sidebar {
     style: style,
     inset: inset,
     clockOnly: clockOnly,
+    onPage: phone && (pinnedOnly || _onSharedTab),
     laterDay: clockOnly ? null : _laterDay(note),
     folders: _files(note) && !note.isTrashed ? folders?.store : null,
     engine: engine,
@@ -1573,10 +1574,11 @@ extension on Sidebar {
       // A hairline between two rows, from the text to the card's edge, left
       // out beside the open row, whose fill is edge enough. A phone's is a
       // line of its own; a desktop's lies over the top of the row under it.
-      // A phone's drawings sit on the page with no card, as board 20AF-0
-      // draws them: pictures and lines both 20 in from the screen's edges.
+      // A phone's Drawings, Pinned and Shared sit on the page with no card,
+      // as boards 20AF-0, 20DM-0 and 21JR-0 draw them: rows and lines both
+      // 20 in from the screen's edges.
       final indent = NoteListRowFace.textStart;
-      final bare = phone && drawings;
+      final bare = phone && (drawings || pinnedOnly || _onSharedTab);
       Color hairline(BuildContext context, int index) =>
           list[index - 1].id == selectedId || list[index].id == selectedId
           ? Colors.transparent
@@ -3419,6 +3421,7 @@ class NoteRow extends StatefulWidget {
     this.onOpenToSide,
     this.drag,
     this.openElsewhere = false,
+    this.onPage = false,
     this.ofPickedDay = false,
     this.onOpenInNewTab,
     this.tabbed = false,
@@ -3498,6 +3501,10 @@ class NoteRow extends StatefulWidget {
 
   /// Whether the note is already open in a pane other than the focused one.
   final bool openElsewhere;
+
+  /// A phone's row straight on the page, as Pinned's and Shared's boards
+  /// (20DM-0, 21JR-0) draw it: 12 above and below and a regular title.
+  final bool onPage;
 
   /// Whether the note is on the day last picked in the page's week: lit as
   /// a hovered row is, and scrolled into view once it opens from there.
@@ -4052,6 +4059,7 @@ class _NoteRowState extends State<NoteRow> {
       ),
       NoteRowStyle.row || NoteRowStyle.touch => NoteListRowFace(
         touch: touch,
+        onPage: widget.onPage,
         note: note,
         glance: glance,
         date: date,

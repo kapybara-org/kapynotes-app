@@ -429,4 +429,38 @@ void main() {
       );
     });
   }
+
+  testWidgets(
+    "the account letter is round(0.43 x the circle), regular, untracked (D7)",
+    (tester) async {
+      for (final (extent, size) in [
+        (AccountAvatar.railExtent, 12.0),
+        (AccountAvatar.phoneExtent, 14.0),
+      ]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KapyTheme.dark(),
+            home: Scaffold(
+              body: Center(
+                child: AccountAvatar(
+                  onPressed: () {},
+                  extent: extent,
+                  user: const AccountUser(
+                    id: 'u1',
+                    email: 'sam@example.com',
+                    emailVerified: true,
+                    name: 'Sam Rivera',
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final style = tester.widget<Text>(find.text('S')).style!;
+        expect(style.fontSize, size, reason: 'at $extent');
+        expect(style.letterSpacing, 0);
+        expect(style.fontWeight, AppWeight.font(AppWeight.regular));
+      }
+    },
+  );
 }

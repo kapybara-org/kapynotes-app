@@ -205,13 +205,10 @@ class MemberAvatars extends StatelessWidget {
       ],
     );
 
-    final names = ordered
-        .map((member) => memberName(member, currentUserId: currentUserId))
-        .join(', ');
+    final names = ordered.map((member) => member.displayName).join(', ');
     final hereNames = [
       for (final member in ordered)
-        if (here.containsKey(member.userId))
-          memberName(member, currentUserId: currentUserId),
+        if (here.containsKey(member.userId)) member.displayName,
     ];
 
     // One node for the whole cluster. Left to themselves the circles announce
@@ -307,13 +304,6 @@ class SpacePeopleAvatars extends StatelessWidget {
       ],
     );
   }
-}
-
-/// What to call a member in one word.
-///
-String memberName(SpaceMember member, {required String currentUserId}) {
-  if (member.userId == currentUserId) return 'You';
-  return member.displayName;
 }
 
 class _Face extends StatelessWidget {
