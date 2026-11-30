@@ -2184,7 +2184,8 @@ void main() {
     });
 
     testWidgets('Increase contrast outlines the add row and its note chip in '
-        'the theme\'s contrast line, and moves nothing', (tester) async {
+        "the theme's contrast line, and moves nothing; a phone's add bar is a "
+        'plain strip, so only its chip is outlined', (tester) async {
       await canonical(tester);
       for (final phone in [false, true]) {
         final rects = <bool, List<Rect>>{};
@@ -2202,7 +2203,10 @@ void main() {
           }
           final line = theme.extension<CalcPalette>()!.controlBorder;
           rects[increaseContrast] = [];
-          for (final key in ['tasks-add-row', 'tasks-note-picker']) {
+          for (final key in [
+            if (!phone) 'tasks-add-row',
+            'tasks-note-picker',
+          ]) {
             final control = find
                 .descendant(
                   of: find.byKey(ValueKey(key)),
