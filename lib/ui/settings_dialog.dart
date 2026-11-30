@@ -3958,13 +3958,15 @@ class _AppearancePreview extends StatelessWidget {
                     children: [
                       Text(
                         'Trip budget',
-                        style: body.copyWith(
-                          fontFamily: heading.fontFamily,
-                          fontFamilyFallback: heading.fontFamilyFallback,
-                          fontVariations: heading.fontVariations,
-                          fontSize: 20 * scale,
-                          fontWeight: FontWeight.w600,
-                          height: 24 / 20,
+                        style: ladder(
+                          body.copyWith(
+                            fontFamily: heading.fontFamily,
+                            fontFamilyFallback: heading.fontFamilyFallback,
+                            fontVariations: heading.fontVariations,
+                            fontSize: 20 * scale,
+                            height: 24 / 20,
+                          ),
+                          AppWeight.semibold,
                         ),
                       ),
                       const SizedBox(height: 6),
