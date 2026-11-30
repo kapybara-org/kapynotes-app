@@ -7760,6 +7760,276 @@ void main() {
     }
   });
 
+  group(
+    "the note for tasks with no note stays out of Home's list (KAP-522)",
+    () {
+      const tasksBody =
+          'Tasks\n☐ Call Arjun\n  Ring after lunch\n\n- [x] Pay rent\n';
+      late Note home;
+
+      Finder row(String title) => find.byWidgetPredicate(
+        (widget) => widget is NoteRow && widget.note.title == title,
+      );
+
+      Future<void> pumpHome(
+        WidgetTester tester, {
+        Size size = const Size(1100, 760),
+        FolderStore? folders,
+        void Function()? before,
+      }) async {
+        await notes.load();
+        notes.create(body: 'Groceries\nOat milk');
+        home = notes.create(body: tasksBody);
+        before?.call();
+        final tasks = TaskLibrary(
+          notes: notes,
+          store: store,
+          storage: MemoryDocStorage(),
+        );
+        await tasks.load();
+        await tasks.reconcileNow();
+        await pumpApp(tester, size: size, tasks: tasks, folders: folders);
+        await tester.pump(const Duration(seconds: 1));
+        await showNotesList(tester);
+      }
+
+      int listCount(WidgetTester tester) => tester
+          .widget<SidebarWindowBar>(find.byType(SidebarWindowBar).first)
+          .count!;
+
+      Future<void> openFromTasks(WidgetTester tester) async {
+        await tester.tap(find.byKey(const ValueKey('rail-tasks')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Call Arjun'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Open in note'));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> focusList(WidgetTester tester) async {
+        final sidebar = tester.getRect(find.byType(Sidebar));
+        await tester.tapAt(sidebar.bottomCenter - const Offset(0, 40));
+        await tester.pumpAndSettle();
+      }
+
+      String selectedTitle(WidgetTester tester) => tester
+          .widgetList<NoteRow>(find.byType(NoteRow))
+          .singleWhere((row) => row.selected)
+          .note
+          .title;
+
+      group('on a desktop', () {
+        final desktop = TargetPlatformVariant.desktop();
+
+        testWidgets(
+          'while it holds only its title, tasks with their details and blank '
+          'lines it is not listed, and the count leaves it out',
+          (tester) async {
+            asDesktop();
+            await pumpHome(tester);
+
+            expect(row('Groceries'), findsOneWidget);
+            expect(row('Tasks'), findsNothing);
+            expect(listCount(tester), 1);
+          },
+          variant: desktop,
+        );
+
+        testWidgets('once any other text is written in it, it lists', (
+          tester,
+        ) async {
+          asDesktop();
+          await pumpHome(tester);
+          expect(row('Tasks'), findsNothing);
+
+          notes.updateBody(home.id, '${tasksBody}Remember the keys');
+          await tester.pumpAndSettle();
+          expect(row('Tasks'), findsOneWidget);
+          expect(listCount(tester), 2);
+
+          notes.updateBody(home.id, 'Tasks\nA line of its own\n☐ Call Arjun');
+          await tester.pumpAndSettle();
+          expect(row('Tasks'), findsOneWidget);
+        }, variant: desktop);
+
+        testWidgets('pinned it shows, under Pinned', (tester) async {
+          asDesktop();
+          await pumpHome(tester, before: () => notes.togglePinned(home.id));
+
+          expect(row('Tasks'), findsOneWidget);
+          expect(listCount(tester), 2);
+        }, variant: desktop);
+
+        testWidgets('filed in a folder it shows, in Home and in its folder', (
+          tester,
+        ) async {
+          asDesktop();
+          final folders = FolderStore(store);
+          await folders.load();
+          final errands = folders.create('Errands')!;
+          await pumpHome(
+            tester,
+            folders: folders,
+            before: () => folders.file([home.id], errands.id),
+          );
+
+          expect(row('Tasks'), findsOneWidget);
+          expect(listCount(tester), 2);
+          await tester.tap(find.byKey(const ValueKey('notes-switch-folders')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(ValueKey('folder-${errands.id}')));
+          await tester.pumpAndSettle();
+          expect(
+            find.descendant(
+              of: find.byType(FolderPage),
+              matching: row('Tasks'),
+            ),
+            findsOneWidget,
+          );
+        }, variant: desktop);
+
+        testWidgets('a newer note called Tasks is not the one the Tasks page '
+            'writes to, so it lists', (tester) async {
+          asDesktop();
+          await pumpHome(
+            tester,
+            before: () => notes.create(body: 'Tasks\n☐ Book the dentist'),
+          );
+
+          expect(row('Tasks'), findsOneWidget);
+          expect(tester.widget<NoteRow>(row('Tasks')).note.id, isNot(home.id));
+          expect(listCount(tester), 2);
+        }, variant: desktop);
+
+        testWidgets('search still finds it, and opens it', (tester) async {
+          asDesktop();
+          await pumpHome(tester);
+
+          await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
+          await tester.pumpAndSettle();
+          await tester.enterText(
+            find.byKey(const ValueKey('command-menu-field')),
+            'Tasks',
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find.byKey(const ValueKey('command-menu-row-Tasks')),
+          );
+          await tester.pumpAndSettle();
+
+          expect(openNoteBody(tester), startsWith('Tasks\n☐ Call Arjun'));
+          expect(row('Tasks'), findsNothing);
+        }, variant: desktop);
+
+        testWidgets('opened from the Tasks page it is on the page with no row, '
+            'and the arrow keys walk the list from the top', (tester) async {
+          asDesktop();
+          await pumpHome(tester);
+          notes.create(body: 'Dentist');
+          await tester.pumpAndSettle();
+
+          await openFromTasks(tester);
+          expect(openNoteBody(tester), startsWith('Tasks\n☐ Call Arjun'));
+          expect(row('Tasks'), findsNothing);
+          expect(
+            tester
+                .widgetList<NoteRow>(find.byType(NoteRow))
+                .where((r) => r.selected),
+            isEmpty,
+          );
+
+          await focusList(tester);
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pumpAndSettle();
+          expect(selectedTitle(tester), 'Dentist');
+        }, variant: desktop);
+
+        testWidgets('with one other note listed, an arrow still reaches it '
+            'from the open Tasks note', (tester) async {
+          asDesktop();
+          await pumpHome(tester);
+          await openFromTasks(tester);
+
+          await focusList(tester);
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+          await tester.pumpAndSettle();
+          expect(selectedTitle(tester), 'Groceries');
+        }, variant: desktop);
+      });
+
+      group('on a phone', () {
+        setUp(
+          () => AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS,
+        );
+        tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
+        int headerCount(WidgetTester tester) => tester
+            .widget<PhoneHomeHeader>(find.byType(PhoneHomeHeader))
+            .notesCount;
+
+        testWidgets('Home leaves it out and counts without it', (tester) async {
+          await pumpHome(tester, size: const Size(393, 852));
+
+          expect(row('Groceries'), findsOneWidget);
+          expect(row('Tasks'), findsNothing);
+          expect(headerCount(tester), 1);
+        });
+
+        testWidgets('it lists once other text is in it', (tester) async {
+          await pumpHome(tester, size: const Size(393, 852));
+          notes.updateBody(home.id, '${tasksBody}Remember the keys');
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pumpAndSettle();
+
+          expect(row('Tasks'), findsOneWidget);
+          expect(headerCount(tester), 2);
+        });
+
+        testWidgets('pinned it shows', (tester) async {
+          await pumpHome(
+            tester,
+            size: const Size(393, 852),
+            before: () => notes.togglePinned(home.id),
+          );
+
+          expect(row('Tasks'), findsOneWidget);
+          expect(headerCount(tester), 2);
+        });
+
+        testWidgets('a newer note called Tasks lists', (tester) async {
+          await pumpHome(
+            tester,
+            size: const Size(393, 852),
+            before: () => notes.create(body: 'Tasks\n☐ Book the dentist'),
+          );
+
+          expect(row('Tasks'), findsOneWidget);
+          expect(headerCount(tester), 2);
+        });
+
+        testWidgets('the Tasks page opens it with no row for it', (
+          tester,
+        ) async {
+          await pumpHome(tester, size: const Size(393, 852));
+          await tester.tap(find.byKey(const ValueKey('home-title-tasks')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Call Arjun'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Open in note'));
+          await tester.pumpAndSettle();
+
+          expect(openNoteBody(tester), startsWith('Tasks\n☐ Call Arjun'));
+          await tester.tap(find.byKey(const ValueKey('note-back')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('home-title-notes')));
+          await tester.pumpAndSettle();
+          expect(row('Tasks'), findsNothing);
+          expect(row('Groceries'), findsOneWidget);
+        });
+      });
+    },
+  );
+
   group('New beside the way back to the list', () {
     final pageNew = find.byKey(const ValueKey('page-new'));
     final showList = find.byKey(const ValueKey('page-show-list'));

@@ -1225,8 +1225,8 @@ extension on Sidebar {
   void _moveSelected(int delta) {
     if (_picking) return;
     final ordered = _painted;
-    if (ordered.length < 2) return;
     final current = ordered.indexWhere((note) => note.id == selectedId);
+    if (ordered.isEmpty || (ordered.length == 1 && current >= 0)) return;
     final next = current < 0
         ? (delta > 0 ? 0 : ordered.length - 1)
         : (current + delta) % ordered.length;
