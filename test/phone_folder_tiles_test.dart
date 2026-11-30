@@ -82,6 +82,22 @@ void main() {
     }
   });
 
+  testWidgets('a tile is 112 tall with its icon in a 32 box of radius 7', (
+    tester,
+  ) async {
+    await pumpTiles(tester, shared: const []);
+    expect(tester.getSize(drawingsTile).height, 112);
+    final box = find.descendant(
+      of: drawingsTile,
+      matching: find.byKey(const ValueKey('folders-tile-icon')),
+    );
+    expect(tester.getSize(box), const Size(32, 32));
+    final decoration =
+        tester.widget<Container>(box).decoration! as BoxDecoration;
+    expect(decoration.color, KapyTheme.darkPalette.controlBackground);
+    expect(decoration.borderRadius, BorderRadius.circular(AppRadii.control));
+  });
+
   testWidgets('Shared sits beside Drawings in the same tile: the people '
       'icon, the count of shared notes, the latest with its day, and a tap '
       'opens it', (tester) async {
