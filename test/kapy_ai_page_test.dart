@@ -312,9 +312,13 @@ void main() {
 
       page.currentState!.newChat();
       await tester.pump();
+      await tester.tap(find.byType(KapyAiModelButton));
+      await tester.pump();
+      expect(find.byType(KapyAiPicker), findsOneWidget);
       page.currentState!.showChats();
       await tester.pump();
       expect(chats, findsOneWidget);
+      expect(find.byType(KapyAiPicker), findsNothing);
       expect(tester.widget<TextField>(field).focusNode!.hasFocus, isFalse);
 
       page.currentState!.newChat();

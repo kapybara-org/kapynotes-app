@@ -92,7 +92,10 @@ class KapyAiPageState extends State<KapyAiPage> {
   void showChats() {
     if (!_fresh || _field.text.isNotEmpty) return;
     _fieldFocus.unfocus();
-    setState(() => _fresh = false);
+    setState(() {
+      _fresh = false;
+      _picking = false;
+    });
   }
 
   void _open(KapyChat chat) {
