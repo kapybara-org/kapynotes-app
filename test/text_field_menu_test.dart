@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/editor/editor_context_menu.dart';
+import 'package:kapy_notes/ui/settings_search.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The fields that are left out: the editor's own text and a table cell, which
@@ -282,5 +283,200 @@ void main() {
       expect(action('Cut'), obscured ? findsNothing : findsOneWidget);
       expect(action('Copy'), obscured ? findsNothing : findsOneWidget);
     });
+  }
+
+  for (final platform in [
+    TargetPlatform.linux,
+    TargetPlatform.windows,
+    TargetPlatform.macOS,
+  ]) {
+    Future<void> pumpField(
+      WidgetTester tester, {
+      required Widget Function(TextEditingController) field,
+      required TextEditingController controller,
+      required bool clipboardHasText,
+    }) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async => switch (call.method) {
+          'Clipboard.getData' => <String, dynamic>{'text': 'pasted'},
+          'Clipboard.hasStrings' => <String, dynamic>{
+            'value': clipboardHasText,
+          },
+          _ => null,
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: Center(child: SizedBox(width: 200, child: field(controller))),
+          ),
+        ),
+      );
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      controller.selection = const TextSelection(
+        baseOffset: 0,
+        extentOffset: 6,
+      );
+      await tester.pump();
+      final pointer = await tester.startGesture(
+        tester.getCenter(find.byType(TextField)),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await pointer.up();
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    Finder action(String name) =>
+        find.byKey(ValueKey('editor-context-action-$name'));
+
+    for (final clipboardHasText in [true, false]) {
+      final clipboard = clipboardHasText ? 'text' : 'no text';
+      for (final (label, pick) in [
+        ('Paste', 'Paste'),
+        ('Paste plain text', 'Paste plain text'),
+      ]) {
+        testWidgets(
+          'on ${platform.name} a field offers Paste and Paste plain text '
+          'with $clipboard on the clipboard, and $label puts it in',
+          (tester) async {
+            final controller = TextEditingController(text: 'secret words');
+            addTearDown(controller.dispose);
+            await pumpField(
+              tester,
+              controller: controller,
+              clipboardHasText: clipboardHasText,
+              field: (controller) => TextField(
+                controller: controller,
+                contextMenuBuilder: kapyTextFieldMenu,
+              ),
+            );
+            expect(action('Paste'), findsOneWidget);
+            expect(action('Paste plain text'), findsOneWidget);
+            await tester.tap(action(pick));
+            await tester.pump();
+            expect(controller.text, 'pasted words');
+            expect(action('Paste'), findsNothing);
+          },
+          variant: TargetPlatformVariant.only(platform),
+        );
+      }
+    }
+
+    testWidgets('on ${platform.name} a password field offers both Pastes and a '
+        'read-only one offers neither', (tester) async {
+      final controller = TextEditingController(text: 'secret words');
+      addTearDown(controller.dispose);
+      await pumpField(
+        tester,
+        controller: controller,
+        clipboardHasText: true,
+        field: (controller) => TextField(
+          obscureText: true,
+          controller: controller,
+          contextMenuBuilder: kapyTextFieldMenu,
+        ),
+      );
+      expect(action('Paste'), findsOneWidget);
+      expect(action('Paste plain text'), findsOneWidget);
+      ContextMenuController.removeAny();
+      await tester.pump();
+
+      await pumpField(
+        tester,
+        controller: controller,
+        clipboardHasText: true,
+        field: (controller) => TextField(
+          readOnly: true,
+          controller: controller,
+          contextMenuBuilder: kapyTextFieldMenu,
+        ),
+      );
+      expect(action('Paste'), findsNothing);
+      expect(action('Paste plain text'), findsNothing);
+      expect(action('Copy'), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(platform));
+
+    testWidgets(
+      'on ${platform.name} Escape closes a field\'s menu and leaves its '
+      'text alone, then reaches the field',
+      (tester) async {
+        final controller = TextEditingController(text: 'secret words');
+        final focusNode = FocusNode();
+        addTearDown(controller.dispose);
+        addTearDown(focusNode.dispose);
+        await pumpField(
+          tester,
+          controller: controller,
+          clipboardHasText: true,
+          field: (controller) => SettingsSearchField(
+            controller: controller,
+            focusNode: focusNode,
+            onSubmitted: () {},
+            onMove: (_) {},
+          ),
+        );
+        expect(action('Paste'), findsOneWidget);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(action('Paste'), findsNothing);
+        expect(controller.text, 'secret words');
+        expect(focusNode.hasFocus, isTrue);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(
+          controller.text,
+          isEmpty,
+          reason: 'with no menu, Escape empties',
+        );
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
+
+    testWidgets(
+      'on ${platform.name} Escape on a field\'s menu does not reach a '
+      'shortcut around the field',
+      (tester) async {
+        final controller = TextEditingController(text: 'secret words');
+        var cancelled = 0;
+        await pumpField(
+          tester,
+          controller: controller,
+          clipboardHasText: true,
+          field: (controller) => CallbackShortcuts(
+            bindings: {
+              const SingleActivator(LogicalKeyboardKey.escape): () =>
+                  cancelled++,
+            },
+            child: TextField(
+              controller: controller,
+              contextMenuBuilder: kapyTextFieldMenu,
+            ),
+          ),
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(action('Paste'), findsNothing);
+        expect(cancelled, 0);
+        expect(controller.text, 'secret words');
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        expect(cancelled, 1);
+      },
+      variant: TargetPlatformVariant.only(platform),
+    );
   }
 }
