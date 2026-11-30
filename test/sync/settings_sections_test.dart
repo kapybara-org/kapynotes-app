@@ -580,7 +580,7 @@ void main() {
             greaterThanOrEqualTo(title.textSize.height),
             reason: '${section.label} is clipped by its bar',
           );
-          await tester.tap(find.byKey(const ValueKey('settings-sheet-back')));
+          await tester.binding.handlePopRoute();
           await tester.pumpAndSettle();
         }
       });

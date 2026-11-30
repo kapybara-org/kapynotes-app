@@ -29,13 +29,17 @@ class SettingsMetrics {
   static const double titleInset = 37;
   static const double iconSize = 14;
 
+  /// A row's side padding, and where a hairline between two rows starts: 14
+  /// on a phone's card, as Refine D v2 draws it, 12 beside a pointer.
+  static double get inset => _touch ? 14 : iconInset;
+
   static EdgeInsets get padding => _touch
-      ? const EdgeInsets.fromLTRB(iconInset, 12, iconInset, 12)
+      ? const EdgeInsets.fromLTRB(14, 12, 14, 12)
       : const EdgeInsets.fromLTRB(iconInset, 0, iconInset, 0);
 
   /// A single line. A row with a description is [describedRowHeight].
   static double get minRowHeight => _touch ? 48 : 40;
-  static double get describedRowHeight => _touch ? 64 : 56;
+  static double get describedRowHeight => 56;
   static double get gap => 12;
 
   /// The scale is three steps: the pane's title, then what a row is (13
@@ -44,7 +48,7 @@ class SettingsMetrics {
   /// regular on a computer and a phone; the steps read apart by size and by
   /// the grey each is set in.
   static double get titleSize => _touch
-      ? AppTypeScale.row
+      ? 15
       : AppPlatform.isWindows
       ? 14
       : 13;
@@ -59,7 +63,7 @@ class SettingsMetrics {
 
   /// Where a group's heading, and a note under a card, start their words:
   /// beside a pointer, in line with the words of the rows in the card.
-  static double get labelInset => _touch ? 10 : iconInset;
+  static double get labelInset => inset;
   static double get noteInset => _touch ? 3 : iconInset;
 
   /// The height of a control at the end of a row: a button, a menu, a well.
@@ -105,7 +109,11 @@ class SettingsLabel extends StatelessWidget {
               text,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: groupHeadingStyle(palette),
+              style: groupHeadingStyle(palette).copyWith(
+                color: AppPlatform.hasPointer
+                    ? palette.textSecondary
+                    : palette.textTertiary,
+              ),
             ),
           ),
           if (detail != null) ...[
@@ -171,9 +179,9 @@ class SettingsGroup extends StatelessWidget {
           for (var index = 0; index < children.length; index++) ...[
             if (index > 0)
               Divider(
-                height: 1,
-                thickness: 1,
-                indent: SettingsMetrics.iconInset,
+                height: AppPlatform.hasPointer ? 1 : 0.5,
+                thickness: AppPlatform.hasPointer ? 1 : 0.5,
+                indent: SettingsMetrics.inset,
                 color: palette.pageBorder,
               ),
             children[index],
@@ -285,7 +293,7 @@ class SettingsRowCopy extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: chromeStyle(
                   size: SettingsMetrics.titleSize,
-                  line: pointer ? 18 : null,
+                  line: pointer ? 18 : 20,
                   weight: AppWeight.regular,
                   color: titleColor ?? palette.textPrimary,
                 ),
@@ -318,12 +326,11 @@ class SettingsRowCopy extends StatelessWidget {
             subtitle,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: SettingsMetrics.subtitleSize,
-              height: (pointer ? 16 : 15) / SettingsMetrics.subtitleSize,
-              color:
-                  subtitleColor ??
-                  (pointer ? palette.textTertiary : palette.textSecondary),
+            style: chromeStyle(
+              size: SettingsMetrics.subtitleSize,
+              line: 16,
+              weight: AppWeight.regular,
+              color: subtitleColor ?? palette.textTertiary,
             ),
           ),
         ],
@@ -753,6 +760,7 @@ class SettingsSegmented<T> extends StatelessWidget {
     this.styleFor,
     this.enabledFor,
     this.width,
+    this.slim = false,
   });
 
   final List<T> options;
@@ -774,15 +782,21 @@ class SettingsSegmented<T> extends StatelessWidget {
   /// as Appearance's mode is drawn. Null fits the track to its labels.
   final double? width;
 
+  /// A phone's track at 32 tall rather than 36, as Mode's is drawn.
+  final bool slim;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final pointer = AppPlatform.hasPointer;
     final fitted = pointer && width == null;
+    final labelSize = pointer ? 12.5 : 13.0;
+    final light = palette.brightness == Brightness.light;
     TextStyle labelStyle(T option) =>
         (styleFor?.call(option) ?? const TextStyle()).copyWith(
-          fontSize: SettingsMetrics.buttonLabelSize,
-          height: 1.2,
+          fontSize: labelSize,
+          height: (pointer ? 15 : 16) / labelSize,
+          letterSpacing: pointer ? 0.1 : 0,
         );
     Widget segment(T option) {
       final chosen = option == selected;
@@ -797,6 +811,7 @@ class SettingsSegmented<T> extends StatelessWidget {
               : enabled
               ? palette.textDescription
               : palette.textTertiary.withValues(alpha: 0.6),
+          fontWeight: chosen && !pointer ? FontWeight.w500 : null,
         ),
       );
       return Semantics(
@@ -807,18 +822,24 @@ class SettingsSegmented<T> extends StatelessWidget {
         child: InkWell(
           key: keyFor(option),
           onTap: enabled && !chosen ? () => onSelected(option) : null,
-          borderRadius: BorderRadius.circular(AppRadii.control),
+          borderRadius: BorderRadius.circular(pointer ? 6 : 7),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 140),
             curve: Curves.easeOutCubic,
-            height: pointer ? 26 : 30,
+            height: pointer
+                ? 22
+                : slim
+                ? 28
+                : 32,
             alignment: Alignment.center,
-            padding: EdgeInsets.symmetric(horizontal: pointer ? 10 : 8),
+            padding: EdgeInsets.symmetric(horizontal: pointer ? 9 : 8),
             decoration: BoxDecoration(
               color: chosen ? palette.segmentSelected : null,
-              borderRadius: BorderRadius.circular(AppRadii.control),
+              borderRadius: BorderRadius.circular(pointer ? 6 : 7),
               border: chosen && palette.increasedContrast
                   ? Border.all(color: palette.accent)
+                  : chosen && light
+                  ? Border.all(color: palette.separator, width: 0.5)
                   : null,
             ),
             // A phone's label shrinks a little rather than losing letters.
@@ -834,8 +855,8 @@ class SettingsSegmented<T> extends StatelessWidget {
       width: pointer ? width : null,
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
-        color: palette.controlBackground,
-        borderRadius: BorderRadius.circular(AppRadii.control),
+        color: palette.wellBackground,
+        borderRadius: BorderRadius.circular(pointer ? 7 : 9),
         border: palette.increasedContrast
             ? Border.all(color: palette.controlBorder)
             : null,

@@ -62,7 +62,6 @@ import 'settings_update_card.dart';
 import 'sheet_grabber.dart';
 import 'sidebar_timestamp.dart';
 import 'tag_ui.dart';
-import 'tasks/task_marks.dart';
 import 'voice_consent_sheet.dart';
 import 'voice_note_dialog.dart';
 import '../audio/live_text.dart';
@@ -1829,7 +1828,7 @@ class _SettingsDialogState extends State<SettingsDialog>
   _Setting _choice<T extends Enum>(
     String id,
     String title,
-    String subtitle, {
+    String? subtitle, {
     required List<T> options,
     required T selected,
     required String Function(T option) label,
@@ -1847,6 +1846,7 @@ class _SettingsDialogState extends State<SettingsDialog>
       id,
       title,
       subtitle: subtitle,
+      iconSlot: AppPlatform.hasPointer,
       keywords: keywords,
       value: label(selected),
       changed: changed,
@@ -1900,24 +1900,33 @@ class _SettingsDialogState extends State<SettingsDialog>
         _Setting(
           'mode-setting',
           'Mode',
-          icon: KapyIcons.sunOutlined,
-          iconSlot: true,
+          icon: touch ? null : KapyIcons.sunOutlined,
+          iconSlot: !touch,
           keywords: ['dark mode', 'light mode', 'night', 'colour', 'color'],
           value: prefs.appearance.label,
           changed: prefs.appearance != AppearanceMode.system,
           onReset: () => prefs.appearance = AppearanceMode.system,
           wide: true,
-          control: AppearanceModes(
-            theme: prefs.theme,
-            selected: prefs.appearance,
-            onSelected: (mode) => prefs.appearance = mode,
-          ),
+          control: touch
+              ? SettingsSegmented<AppearanceMode>(
+                  slim: true,
+                  options: AppearanceMode.values,
+                  selected: prefs.appearance,
+                  labelFor: (mode) => mode.label,
+                  keyFor: (mode) => ValueKey('appearance-${mode.name}'),
+                  onSelected: (mode) => prefs.appearance = mode,
+                )
+              : AppearanceModes(
+                  theme: prefs.theme,
+                  selected: prefs.appearance,
+                  onSelected: (mode) => prefs.appearance = mode,
+                ),
         ),
         _Setting(
           'theme-setting',
           'Theme',
-          icon: KapyIcons.paintBoardOutlined,
-          iconSlot: true,
+          icon: touch ? null : KapyIcons.paintBoardOutlined,
+          iconSlot: !touch,
           keywords: [
             'colour',
             'color',
@@ -1941,8 +1950,8 @@ class _SettingsDialogState extends State<SettingsDialog>
               ? 'Stronger text and borders in any theme.'
               : 'Stronger text, borders and tag labels in any theme. Turns '
                     'on with your system setting.',
-          icon: KapyIcons.visibilityOutlined,
-          iconSlot: true,
+          icon: touch ? null : KapyIcons.visibilityOutlined,
+          iconSlot: !touch,
           value: prefs.increaseContrast ?? systemAsks,
           onChanged: (on) => prefs.setIncreaseContrast(on, asks: systemAsks),
           byDefault: systemAsks,
@@ -1962,8 +1971,8 @@ class _SettingsDialogState extends State<SettingsDialog>
           touch
               ? 'Switches back in the morning.'
               : 'It switches by itself, and back again in the morning.',
-          icon: KapyIcons.moonOutlined,
-          iconSlot: true,
+          icon: touch ? null : KapyIcons.moonOutlined,
+          iconSlot: !touch,
           value: night.enabled,
           onChanged: (on) => prefs.nightTheme = night.copyWith(enabled: on),
           byDefault: false,
@@ -1973,7 +1982,7 @@ class _SettingsDialogState extends State<SettingsDialog>
           _Setting(
             'night-theme-choice-setting',
             'Night theme',
-            iconSlot: true,
+            iconSlot: !touch,
             keywords: ['bedtime', 'evening'],
             value: night.theme.label,
             changed: night.theme != const NightTheme().theme,
@@ -1990,7 +1999,7 @@ class _SettingsDialogState extends State<SettingsDialog>
           _Setting(
             'night-hours-setting',
             'From',
-            iconSlot: true,
+            iconSlot: !touch,
             keywords: ['bedtime', 'hours', 'time', 'until'],
             value:
                 '${NightTheme.clock(night.from)} to '
@@ -2037,6 +2046,7 @@ class _SettingsDialogState extends State<SettingsDialog>
           _Setting(
             'transparency-setting',
             'Transparency',
+            iconSlot: true,
             subtitle: 'Let the desktop show through the window',
             tag: 'Mac and Windows',
             keywords: [
@@ -2066,7 +2076,7 @@ class _SettingsDialogState extends State<SettingsDialog>
         _choice<PaperStyle>(
           'paper-setting',
           'Paper',
-          'The background behind your writing',
+          touch ? 'The background behind your writing' : null,
           options: PaperStyle.values,
           selected: prefs.paperStyle,
           label: (paper) => paper.label,
@@ -2113,6 +2123,7 @@ class _SettingsDialogState extends State<SettingsDialog>
         _Setting(
           'note-text-size-setting',
           'Note text size',
+          iconSlot: !touch,
           subtitle: 'Text inside notes',
           keywords: ['bigger text', 'larger', 'smaller', 'font size'],
           value: percent,
@@ -2144,6 +2155,7 @@ class _SettingsDialogState extends State<SettingsDialog>
           _Setting(
             'zoom-setting',
             'Zoom',
+            iconSlot: true,
             subtitle: 'The whole window',
             keywords: [
               'ui scale',
@@ -3334,10 +3346,24 @@ class _SettingsDialogState extends State<SettingsDialog>
         width: width,
         height: height,
         clipBehavior: Clip.antiAlias,
+        // In light the pane is the page's grey, so the cards on it show; in
+        // dark the pane and its cards are one fill.
         decoration: BoxDecoration(
-          color: palette.surfaceBackground,
+          color: palette.brightness == Brightness.dark
+              ? palette.surfaceBackground
+              : palette.sidebarBackground,
           borderRadius: corners,
-          border: Border.all(color: palette.separator),
+        ),
+        // The board's edge is a ring outside the dialog, not a line inside it.
+        foregroundDecoration: BoxDecoration(
+          borderRadius: corners,
+          border: Border.all(
+            color: palette.brightness == Brightness.dark
+                ? const Color(0xFF1D1D1C)
+                : const Color(0xFFE3E3E2),
+            width: 3,
+            strokeAlign: BorderSide.strokeAlignOutside,
+          ),
         ),
         // Line heights here are the design's, which centre a line's
         // leading the way CSS does.
@@ -3358,8 +3384,9 @@ class _SettingsDialogState extends State<SettingsDialog>
   Widget _paneHeader({required String title}) {
     final palette = context.palette;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(21, 12, 16, 0),
+      padding: const EdgeInsets.fromLTRB(21, 12, 22, 0),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
             child: Text(
@@ -3433,9 +3460,12 @@ class _SettingsDialogState extends State<SettingsDialog>
   Widget _buildSheet(BuildContext context) {
     final media = MediaQuery.of(context);
     final palette = context.palette;
-    // Leave enough of the note showing to remember what this is covering, and
-    // the status bar alone.
-    final topGap = math.max(media.padding.top, 24.0) + 8;
+    // The sheet starts 10 below the top of the status bar's room, as its board
+    // draws it, which leaves enough of the note showing to remember what this
+    // is covering. A modal sheet gets no top inset of its own, so the view's
+    // is read.
+    final statusBar = MediaQueryData.fromView(View.of(context)).padding.top;
+    final topGap = math.max(statusBar - 10, 24.0);
     // Sign-in is in here, so a keyboard is not a hypothetical: give it the
     // bottom of the screen rather than letting it cover the field being
     // typed into.
@@ -3452,11 +3482,10 @@ class _SettingsDialogState extends State<SettingsDialog>
         height: media.size.height - topGap - keyboard,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: palette.surfaceBackground,
+            color: palette.sidebarBackground,
             borderRadius: _sheetCorners,
-            border: Border.all(
-              color: palette.controlBorder,
-              width: AppHairline.of(context),
+            border: Border(
+              top: BorderSide(color: palette.pageBorder, width: 0.5),
             ),
           ),
           child: ClipRRect(
@@ -3506,7 +3535,6 @@ class _SettingsDialogState extends State<SettingsDialog>
                               key: ValueKey('settings-sheet-${section.name}'),
                               child: _SheetPage(
                                 title: section.label,
-                                onBack: _closeSheetSection,
                                 bottomInset: bottomInset,
                                 flashTarget: _flashTarget,
                                 flash: _flash,
@@ -3919,11 +3947,16 @@ class _AppearancePreview extends StatelessWidget {
       fontFamilyFallback: font.fontFamilyFallback,
       fontVariations: font.fontVariations,
       fontSize: 14 * scale,
-      height: 1.45,
+      height: 18 / 14,
       color: palette.textPrimary,
     );
     final heading = font == WritingFont.mixed ? WritingFont.handwritten : font;
-    final caption = TextStyle(fontSize: 11, color: palette.textTertiary);
+    final caption = chromeStyle(
+      size: 12,
+      line: 14,
+      weight: AppWeight.regular,
+      color: palette.textTertiary,
+    );
     return Container(
       key: const ValueKey('appearance-preview'),
       clipBehavior: Clip.antiAlias,
@@ -3952,6 +3985,8 @@ class _AppearancePreview extends StatelessWidget {
                           fontFamilyFallback: heading.fontFamilyFallback,
                           fontVariations: heading.fontVariations,
                           fontSize: 20 * scale,
+                          fontWeight: FontWeight.w600,
+                          height: 24 / 20,
                         ),
                       ),
                       const SizedBox(height: 6),
@@ -3986,19 +4021,17 @@ class _AppearancePreview extends StatelessWidget {
                                 ),
                                 decoration: BoxDecoration(
                                   color: palette.tonalBackground,
-                                  borderRadius: BorderRadius.circular(
-                                    AppRadii.control,
-                                  ),
+                                  borderRadius: BorderRadius.circular(999),
                                 ),
                                 child: Text(
                                   ResultFormatter.sample(prefs.digitGrouping),
                                   maxLines: 1,
                                   softWrap: false,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontFamily: AppFonts.ui,
-                                    fontFamilyFallback: AppFonts.uiFallback,
-                                    fontSize: 12.5,
+                                  style: chromeStyle(
+                                    size: 12,
+                                    line: 16,
+                                    weight: AppWeight.regular,
                                     color: palette.tonalForeground,
                                   ),
                                 ),
@@ -4020,8 +4053,10 @@ class _AppearancePreview extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         'Changes as you choose',
-                        style: TextStyle(
-                          fontSize: 12,
+                        style: chromeStyle(
+                          size: 11.5,
+                          line: 13,
+                          weight: AppWeight.regular,
                           color: palette.textDescription,
                         ),
                       ),
@@ -4732,9 +4767,9 @@ class _SheetIndex extends StatelessWidget {
                 for (var index = 0; index < card.length; index++) ...[
                   if (index > 0)
                     Divider(
-                      height: 1,
-                      thickness: 1,
-                      indent: 12,
+                      height: 0.5,
+                      thickness: 0.5,
+                      indent: 14,
                       color: palette.pageBorder,
                     ),
                   _row(card[index]),
@@ -4748,10 +4783,17 @@ class _SheetIndex extends StatelessWidget {
             key: const ValueKey('settings-sheet-version'),
             padding: const EdgeInsets.fromLTRB(10, 14, 10, 0),
             child: Text(
-              'Version $version',
-              style: TextStyle(
-                fontSize: 13,
-                height: 16 / 13,
+              switch (storeUpdates) {
+                final store? when store.updateUnseen =>
+                  'Version $version · Update available',
+                final store? when store.isLatest =>
+                  'Version $version · Up to date',
+                _ => 'Version $version',
+              },
+              style: chromeStyle(
+                size: 13,
+                line: 16,
+                weight: AppWeight.regular,
                 color: palette.textTertiary,
               ),
             ),
@@ -4849,19 +4891,19 @@ class _AccountRow extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: TextStyle(
-                        fontSize: 15,
-                        height: 20 / 15,
-                        fontWeight: AppWeight.font(AppWeight.regular),
-                        fontVariations: AppWeight.wght(AppWeight.regular),
+                      style: chromeStyle(
+                        size: 15,
+                        line: 20,
+                        weight: AppWeight.regular,
                         color: palette.textPrimary,
                       ),
                     ),
                     Text(
                       subtitle,
-                      style: TextStyle(
-                        fontSize: 13,
-                        height: 16 / 13,
+                      style: chromeStyle(
+                        size: 13,
+                        line: 16,
+                        weight: AppWeight.regular,
                         color: palette.textTertiary,
                       ),
                     ),
@@ -4914,7 +4956,13 @@ class _IndexRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Row(
             children: [
-              KapyIcon(section.icon, size: 18, color: palette.textSecondary),
+              KapyIcon(
+                section == SettingsSection.sharing
+                    ? KapyIcons.groupOutlined
+                    : section.icon,
+                size: 18,
+                color: palette.textSecondary,
+              ),
               const SizedBox(width: 12),
               // The value keeps to the end of the line while there is room
               // for it beside the name, and drops under it at the largest text
@@ -4942,9 +4990,10 @@ class _IndexRow extends StatelessWidget {
                           Flexible(
                             child: Text(
                               value,
-                              style: TextStyle(
-                                fontSize: 13,
-                                height: 16 / 13,
+                              style: chromeStyle(
+                                size: 13,
+                                line: 16,
+                                weight: AppWeight.regular,
                                 color: palette.textTertiary,
                               ),
                             ),
@@ -5001,7 +5050,7 @@ class _SettingsRail extends StatelessWidget {
   static const double itemHeight = 32;
 
   /// A quiet group label and the space around it.
-  static const double labelHeight = 36;
+  static const double labelHeight = 32;
 
   static const general = [
     SettingsSection.appearance,
@@ -5019,14 +5068,15 @@ class _SettingsRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    Widget label(String text) => Padding(
+    Widget label(String text, {bool first = false}) => Padding(
       key: ValueKey('settings-group-${text.toLowerCase()}'),
-      padding: const EdgeInsets.fromLTRB(8, 14, 8, 6),
+      padding: EdgeInsets.fromLTRB(9, first ? 10 : 14, 8, 6),
       child: Text(
         text,
-        style: TextStyle(
-          fontSize: 12,
-          height: 16 / 12,
+        style: chromeStyle(
+          size: 12,
+          line: 14,
+          weight: AppWeight.regular,
           color: palette.textQuiet,
         ),
       ),
@@ -5038,7 +5088,7 @@ class _SettingsRail extends StatelessWidget {
       ];
       if (shown.isEmpty) return const [];
       return [
-        label(name),
+        label(name, first: order == general),
         for (final section in shown)
           _RailItem(
             key: ValueKey('settings-section-${section.name}'),
@@ -5094,11 +5144,11 @@ class _RailItem extends StatelessWidget {
             hoverColor: palette.hoverWash,
             child: Container(
               height: 30,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 9),
               child: Row(
                 children: [
                   KapyIcon(icon, size: 15, color: palette.textPrimary),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 9),
                   Expanded(
                     child: Text(
                       label,
@@ -5149,7 +5199,6 @@ class _SheetPage extends StatelessWidget {
     required this.title,
     required this.bottomInset,
     required this.children,
-    this.onBack,
     this.flashTarget,
     this.flash,
   });
@@ -5161,12 +5210,6 @@ class _SheetPage extends StatelessWidget {
   final double bottomInset;
   final List<Widget> children;
 
-  /// Null on the list of categories, which has nothing to go back to. A
-  /// category's page, which has it, titles itself in the hand with a green
-  /// Done, as its board draws it. The hand grows no further than 1.3× text,
-  /// as Home's header does, and takes a second line rather than being cut.
-  final VoidCallback? onBack;
-
   /// The row a search result led to, lit over the page. Only a category's
   /// page has one: the list of categories is never where a result lands.
   final ValueListenable<RenderBox?>? flashTarget;
@@ -5175,65 +5218,42 @@ class _SheetPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final back = onBack;
-    final done = back == null ? palette.textPrimary : palette.accentText;
     // Opaque, because these pages slide over one another.
     return ColoredBox(
-      color: palette.surfaceBackground,
+      color: palette.sidebarBackground,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // The bar is the list's on every page, as the board draws it: the
+          // title at the left and Done at the right. A category steps back
+          // with the system's back, and Done closes the sheet.
           Container(
-            constraints: BoxConstraints(minHeight: back == null ? 48 : 52),
-            padding: EdgeInsets.fromLTRB(back == null ? 20 : 6, 0, 8, 0),
+            constraints: const BoxConstraints(minHeight: 48),
+            padding: const EdgeInsets.fromLTRB(20, 0, 8, 0),
             child: Row(
               children: [
-                if (back != null)
-                  IconButton(
-                    key: const ValueKey('settings-sheet-back'),
-                    onPressed: back,
-                    tooltip: 'Back',
-                    constraints: const BoxConstraints.tightFor(
-                      width: 44,
-                      height: 44,
-                    ),
-                    padding: EdgeInsets.zero,
-                    color: palette.textSecondary,
-                    icon: const KapyIcon(KapyIcons.arrowBackRounded, size: 22),
-                  ),
                 Expanded(
-                  child: back == null
-                      ? Text(
-                          title,
-                          style: surfaceTitleStyle(palette),
-                          overflow: TextOverflow.ellipsis,
-                        )
-                      : MediaQuery.withClampedTextScaling(
-                          maxScaleFactor: 1.3,
-                          child: Text(
-                            title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: uiStyle(
-                              AppTypeScale.spaceTitle,
-                              32,
-                              FontWeight.w600,
-                              palette.textHeading,
-                            ),
-                          ),
-                        ),
+                  child: MediaQuery.withClampedTextScaling(
+                    maxScaleFactor: 1.3,
+                    child: Text(
+                      title,
+                      maxLines: 2,
+                      style: surfaceTitleStyle(palette),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                 ),
                 TextButton(
                   key: const ValueKey('settings-sheet-done'),
                   onPressed: () =>
                       Navigator.of(context, rootNavigator: true).pop(),
                   style: TextButton.styleFrom(
-                    foregroundColor: done,
+                    foregroundColor: palette.textPrimary,
                     textStyle: chromeStyle(
                       size: 15,
                       line: 20,
                       weight: AppWeight.regular,
-                      color: done,
+                      color: palette.textPrimary,
                     ),
                   ),
                   child: const Text('Done'),
@@ -5244,7 +5264,7 @@ class _SheetPage extends StatelessWidget {
           Expanded(
             child: _withFlash(
               SingleChildScrollView(
-                padding: EdgeInsets.fromLTRB(20, 0, 20, 24 + bottomInset),
+                padding: EdgeInsets.fromLTRB(20, 8, 20, 24 + bottomInset),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: children,
@@ -5337,7 +5357,7 @@ class _VersionStatus extends StatelessWidget {
         : 'Version $version · Up to date';
     return Padding(
       key: const ValueKey('settings-version-status'),
-      padding: const EdgeInsets.only(left: 8),
+      padding: const EdgeInsets.only(left: 9),
       child: FittedBox(
         fit: BoxFit.scaleDown,
         alignment: Alignment.centerLeft,
@@ -6045,12 +6065,12 @@ class _StoreAboutPaneState extends State<_StoreAboutPane> {
             style: TextButton.styleFrom(
               minimumSize: const Size.fromHeight(44),
               backgroundColor: palette.tonalBackground,
-              foregroundColor: palette.tonalForeground,
+              foregroundColor: palette.accentText,
               textStyle: chromeStyle(
                 size: 15,
                 line: 20,
                 weight: AppWeight.regular,
-                color: palette.tonalForeground,
+                color: palette.accentText,
               ),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(AppRadii.control),

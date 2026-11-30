@@ -74,6 +74,12 @@ Future<void> _openSettings(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// The system's back, which steps a category's page out to the list.
+Future<void> _back(WidgetTester tester) async {
+  await tester.binding.handlePopRoute();
+  await tester.pumpAndSettle();
+}
+
 Future<void> _openCategory(WidgetTester tester, String name) async {
   await tester.tap(find.byKey(ValueKey('settings-section-$name')));
   await tester.pumpAndSettle();
@@ -168,8 +174,8 @@ void main() {
     expect(find.byKey(const ValueKey('transparency-setting')), findsNothing);
     expect(find.byKey(const ValueKey('settings-section-notes')), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('settings-sheet-back')));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-sheet-back')), findsNothing);
+    await _back(tester);
 
     expect(find.text('Paper and text'), findsNothing);
     expect(
@@ -178,8 +184,8 @@ void main() {
     );
   });
 
-  testWidgets("a category's bar titles it in the hand with a green Done, "
-      'while the list keeps its plain bar', (tester) async {
+  testWidgets("a category's bar is the list's: its title at the left and the "
+      'same plain Done, with no arrow', (tester) async {
     await _pumpPhone(tester);
     await _openSettings(tester);
     TextStyle style(String text) =>
@@ -187,10 +193,13 @@ void main() {
     final palette = tester.element(find.text('Done')).palette;
     expect(style('Settings').fontFamily, AppFonts.ui);
     expect(style('Done').color, palette.textPrimary);
+    final listTitle = style('Settings').fontSize;
 
     await _openCategory(tester, 'appearance');
     expect(style('Appearance').fontFamily, AppFonts.ui);
-    expect(style('Done').color, palette.accentText);
+    expect(style('Appearance').fontSize, listTitle);
+    expect(style('Done').color, palette.textPrimary);
+    expect(find.byKey(const ValueKey('settings-sheet-back')), findsNothing);
   });
 
   testWidgets('a switch inside a pushed category still changes the setting', (
