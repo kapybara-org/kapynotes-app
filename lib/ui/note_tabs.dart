@@ -301,8 +301,9 @@ class _NoteTabRowState extends State<NoteTabRow> {
           return place == at ? null : place;
         }
 
-        // Where the mark goes: in the gap before the tab the dragged one
-        // would take the place of, or after the last.
+        // Where the mark goes: in the middle of the gap before the tab the
+        // dragged one would take the place of, or after the last, in the
+        // middle of the gap to "N more" or +, whichever follows.
         double? markAt(DragTargetDetails<_TabDrag> details) {
           final place = placeAt(details);
           if (place == null) return null;
@@ -311,7 +312,10 @@ class _NoteTabRowState extends State<NoteTabRow> {
               ? leftOf(others[place]) - NoteTabRow._gap / 2
               : leftOf(others.last) +
                     _TabChip.widthFor(labelOf(others.last)) +
-                    NoteTabRow._gap / 2;
+                    (folded.isNotEmpty || onNew == null
+                            ? NoteTabRow._gap
+                            : NoteTabRow._newGap) /
+                        2;
         }
 
         return Semantics(
@@ -617,41 +621,45 @@ class _TabChipState extends State<_TabChip> {
       feedback: SizedBox(
         width: _TabChip.widthFor(widget.labelWidth),
         height: AppControlMetrics.scaleBar(context, NoteTabRow.height),
-        child: Material(
-          type: MaterialType.transparency,
-          child: Center(
-            child: Container(
-              height: 28,
-              padding: const EdgeInsets.only(left: 2),
-              decoration: BoxDecoration(
-                color: palette.controlBackground,
-                border: Border.all(
-                  color: palette.controlBorder,
-                  width: AppHairline.of(context),
+        // Hangs under the row, so the mark in the row's gap stays in view.
+        child: Transform.translate(
+          offset: const Offset(0, 24),
+          child: Material(
+            type: MaterialType.transparency,
+            child: Center(
+              child: Container(
+                height: 28,
+                padding: const EdgeInsets.only(left: 2),
+                decoration: BoxDecoration(
+                  color: palette.controlBackground,
+                  border: Border.all(
+                    color: palette.controlBorder,
+                    width: AppHairline.of(context),
+                  ),
+                  borderRadius: BorderRadius.circular(6),
                 ),
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Row(
-                children: [
-                  KapyIcon(
-                    widget.tab.pinned == true
-                        ? KapyIcons.pinOutlined
-                        : widget.tab.icon,
-                    size: 16,
-                    color: palette.textSecondary,
-                  ),
-                  const SizedBox(width: 8),
-                  SizedBox(
-                    width: widget.labelWidth,
-                    child: Text(
-                      widget.tab.title,
-                      maxLines: 1,
-                      softWrap: false,
-                      overflow: TextOverflow.ellipsis,
-                      style: NoteTabRow._labelStyle(palette.textPrimary),
+                child: Row(
+                  children: [
+                    KapyIcon(
+                      widget.tab.pinned == true
+                          ? KapyIcons.pinOutlined
+                          : widget.tab.icon,
+                      size: 16,
+                      color: palette.textSecondary,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: widget.labelWidth,
+                      child: Text(
+                        widget.tab.title,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: NoteTabRow._labelStyle(palette.textPrimary),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

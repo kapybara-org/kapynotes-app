@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/ui/focus_ring.dart';
 import 'package:kapy_notes/ui/note_tabs.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -27,6 +28,7 @@ void main() {
     String? activeId = 't0',
     VoidCallback? onNew,
     void Function(String id, int to)? onMove,
+    bool ring = false,
     Brightness brightness = Brightness.dark,
   }) async {
     tester.view.physicalSize = Size(width, 200);
@@ -38,6 +40,7 @@ void main() {
         theme: brightness == Brightness.dark
             ? KapyTheme.dark()
             : KapyTheme.light(),
+        builder: ring ? (context, child) => FocusRing(child: child!) : null,
         home: Scaffold(
           body: Align(
             alignment: Alignment.topLeft,
@@ -338,7 +341,9 @@ void main() {
       TestGesture gesture,
       double x,
     ) async {
-      await gesture.moveTo(Offset(x, tester.getCenter(tab('t0')).dy));
+      await gesture.moveTo(
+        Offset(x, tester.getCenter(find.byType(NoteTabRow)).dy),
+      );
       await tester.pump();
     }
 
@@ -427,7 +432,7 @@ void main() {
       await dragTo(tester, gesture, 990);
       expect(
         tester.getCenter(mark).dx,
-        closeTo(tester.getTopRight(tab('t2')).dx + 8, 0.01),
+        closeTo(tester.getTopRight(tab('t2')).dx + 4, 0.01),
       );
       await gesture.up();
       await tester.pumpAndSettle();
@@ -440,38 +445,149 @@ void main() {
       expect(moves, [('t1', 0), ('t1', 2)]);
     });
 
-    // A tab lifted from the row and held between two others: the one left
-    // faint where it was, a copy under the pointer, and the mark in the gap.
+    // Each state of a drag, and a focused tab, as a person meets them: the
+    // tab held left faint where it was, a copy under the pointer, and the
+    // mark in the gap where it would land.
+    Future<void> shoot(
+      WidgetTester tester,
+      Brightness brightness,
+      String name, {
+      required List<NoteTab> tabs,
+      required String hold,
+      required double Function(WidgetTester) to,
+      double width = 700,
+      String? active,
+    }) async {
+      await pumpRow(
+        tester,
+        tabs,
+        width: width,
+        activeId: active ?? tabs.first.id,
+        brightness: brightness,
+        onMove: (_, _) {},
+      );
+      final gesture = await grab(tester, hold);
+      await dragTo(tester, gesture, to(tester));
+      expect(mark, findsOneWidget);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile(
+          'goldens/note_tab_row_${name}_${brightness.name}.png',
+        ),
+      );
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
     for (final brightness in [Brightness.dark, Brightness.light]) {
-      testWidgets('tab row, ${brightness.name}, a tab being dragged', (
+      testWidgets(
+        'tab row, ${brightness.name}, a tab held between two others',
+        (tester) async {
+          await shoot(
+            tester,
+            brightness,
+            'dragging',
+            tabs: tabsOf([
+              'SnowAnalytics',
+              'Launch checklist',
+              'Q4',
+              'Standup',
+            ]),
+            hold: 't0',
+            to: (tester) => tester.getCenter(tab('t1')).dx + 30,
+          );
+        },
+      );
+
+      testWidgets(
+        'tab row, ${brightness.name}, a day\'s tab dragged across the '
+        'pinned line',
+        (tester) async {
+          await shoot(
+            tester,
+            brightness,
+            'dragging_pinned',
+            tabs: const [
+              NoteTab(
+                id: 'gym',
+                title: 'Gym plan',
+                icon: KapyIcons.noteOutlined,
+                pinned: true,
+              ),
+              NoteTab(
+                id: 'standup',
+                title: 'Standup notes',
+                icon: KapyIcons.noteOutlined,
+                pinned: false,
+              ),
+              NoteTab(
+                id: 'books',
+                title: 'Book ideas',
+                icon: KapyIcons.noteOutlined,
+                pinned: false,
+              ),
+              NoteTab(
+                id: 'call',
+                title: 'Call with Arjun',
+                icon: KapyIcons.noteOutlined,
+              ),
+            ],
+            active: 'standup',
+            hold: 'books',
+            to: (tester) => tester.getTopLeft(tab('gym')).dx + 4,
+          );
+        },
+      );
+
+      testWidgets(
+        'tab row, ${brightness.name}, a tab dragged to the end beside '
+        '"N more"',
+        (tester) async {
+          await shoot(
+            tester,
+            brightness,
+            'dragging_more',
+            tabs: tabsOf([
+              for (final title in [
+                'SnowAnalytics',
+                'Launch checklist',
+                'Q4 plan',
+                'Standup notes',
+                'Book ideas',
+                'Call with Arjun',
+                'Gym plan',
+                'Groceries',
+              ])
+                title,
+            ]),
+            width: 640,
+            hold: 't0',
+            to: (tester) => tester.getTopLeft(more).dx,
+          );
+        },
+      );
+
+      testWidgets('tab row, ${brightness.name}, a tab with keyboard focus', (
         tester,
       ) async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
         await pumpRow(
           tester,
-          [
-            ...tabsOf(['SnowAnalytics', 'Launch checklist', 'Q4']),
-            const NoteTab(
-              id: 'pinned',
-              title: 'Groceries',
-              icon: KapyIcons.noteOutlined,
-              pinned: true,
-            ),
-          ],
+          tabsOf(['SnowAnalytics', 'Launch checklist', 'Q4']),
           width: 700,
           brightness: brightness,
+          ring: true,
           onMove: (_, _) {},
         );
-        final gesture = await grab(tester, 't0');
-        await dragTo(tester, gesture, tester.getCenter(tab('t2')).dx + 6);
-        expect(mark, findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
         await expectLater(
           find.byType(MaterialApp),
           matchesGoldenFile(
-            'goldens/note_tab_row_dragging_${brightness.name}.png',
+            'goldens/note_tab_row_focused_${brightness.name}.png',
           ),
         );
-        await gesture.up();
-        await tester.pumpAndSettle();
       });
     }
 
