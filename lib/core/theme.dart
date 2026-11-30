@@ -1746,7 +1746,7 @@ class KapyTheme {
     divider: Color(0xFFE5E5E5),
     chip: Color(0xFFF1F1F1),
     switchOff: Color(0xFFEDEDED),
-    hover: Color(0xFFF0F0F0),
+    hover: Color(0xFFF2F2F2),
     well: Color(0xFFF1F1F1),
     segment: Color(0xFFFFFFFF),
     ring: Color(0xFFA3A3A3),

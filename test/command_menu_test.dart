@@ -22,6 +22,7 @@ import 'package:kapy_notes/ui/command_menu.dart';
 import 'package:kapy_notes/ui/keycap.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
+import 'package:kapy_notes/ui/tag_colours.dart';
 import 'package:kapy_notes/ui/tag_ui.dart';
 import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
 import 'package:material_ui/material_ui.dart';
@@ -156,6 +157,28 @@ void main() {
   }
 
   Finder row(String title) => find.byKey(ValueKey('command-menu-row-$title'));
+
+  /// The words [title]'s row lights in the accent, with their weights.
+  List<(String, FontWeight?)> marked(WidgetTester tester, String title) {
+    final accent = tester.element(row(title)).palette.accentText;
+    return [
+      for (final paragraph in tester.widgetList<RichText>(
+        find.descendant(of: row(title), matching: find.byType(RichText)),
+      ))
+        ...() {
+          final words = <(String, FontWeight?)>[];
+          paragraph.text.visitChildren((span) {
+            if (span is TextSpan &&
+                span.text != null &&
+                span.style?.color == accent) {
+              words.add((span.text!, span.style?.fontWeight));
+            }
+            return true;
+          });
+          return words;
+        }(),
+    ];
+  }
 
   String? keycapOn(WidgetTester tester, String title) {
     final caps = find.descendant(of: row(title), matching: find.byType(Keycap));
@@ -427,6 +450,63 @@ void main() {
     );
   });
 
+  testWidgets("a result's date is its weekday and day within a week, then "
+      'its day and month, with the year only when it is not this one '
+      '(Paper 1V10-0)', (tester) async {
+    await setUpNotes(tester);
+    var clock = DateTime(2025, 12, 30, 9);
+    notes = NotesStore(_MemoryStore(), now: () => clock);
+    await notes.load();
+    for (final (at, body) in [
+      (DateTime(2025, 12, 30, 9), 'Alpha\nLast year'),
+      (DateTime(2026, 9, 29, 9), 'Bravo\nSeptember'),
+      (DateTime(2026, 11, 10, 9), 'Charlie\nA week ago'),
+      (DateTime(2026, 11, 11, 9), 'Delta\nSix days ago'),
+      (DateTime(2026, 11, 15, 9), 'Echo\nSunday'),
+      (DateTime(2026, 11, 17, 9), 'Foxtrot\nToday'),
+    ]) {
+      clock = at;
+      notes.create(body: body);
+    }
+    clock = DateTime(2026, 11, 17, 16, 40);
+    await pumpMenu(tester);
+
+    for (final (title, date) in [
+      ('Alpha', '30 Dec 2025'),
+      ('Bravo', '29 Sep'),
+      ('Charlie', '10 Nov'),
+      ('Delta', 'Wed 11'),
+      ('Echo', 'Sun 15'),
+      ('Foxtrot', 'Tue 17'),
+    ]) {
+      await type(tester, title);
+      final shown = find.descendant(of: row(title), matching: find.text(date));
+      expect(shown, findsOneWidget, reason: title);
+      expect(
+        tester.widget<Text>(shown).style?.fontFeatures,
+        contains(const FontFeature.tabularFigures()),
+        reason: title,
+      );
+    }
+  });
+
+  testWidgets('the words light up in note titles and previews, never in a '
+      "task's or a drawing's title (Paper 1V10-0)", (tester) async {
+    await setUpNotes(tester);
+    await pumpMenu(tester);
+
+    await type(tester, 'sintra');
+    expect(marked(tester, 'Trip budget').map((word) => word.$1), ['Sintra']);
+    expect(marked(tester, 'Book the Sintra train tickets'), isEmpty);
+    expect(marked(tester, 'Sintra day route'), isEmpty);
+
+    await type(tester, 'goals');
+    expect(marked(tester, 'Goals - Oct 2026').first, (
+      'Goals',
+      AppWeight.font(AppWeight.regular),
+    ));
+  });
+
   group('Ask Kapy AI', () {
     testWidgets('is offered only where Kapy AI can be asked', (tester) async {
       await setUpNotes(tester);
@@ -662,6 +742,64 @@ void main() {
           matching: find.byType(TagDot),
         ),
         findsNothing,
+      );
+    });
+
+    testWidgets("a task names its note after the note's tag dot, and with no "
+        'dot when the note has no tag (Paper 1V10-0)', (tester) async {
+      await shelf(tester);
+      await tester.binding.setSurfaceSize(const Size(1000, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: TagMarks(
+              marksOf: (noteId) => [
+                for (final tag in store.tagsOf(noteId)) tagMarkOf(tag),
+              ],
+              child: CommandMenu(
+                notes: notes,
+                shortcuts: shortcuts,
+                space: LibrarySpace.notes,
+                destinations: const [LibrarySpace.notes],
+                recentIds: const [],
+                displayTime: (instant) => instant,
+                taskLabel: (note) => note.title,
+                tasks: board,
+                onChosen: (choice) => chosen = choice,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Finder dots() => find.descendant(
+        of: row('Book the Sintra train tickets'),
+        matching: find.byType(TagDot),
+      );
+
+      await type(tester, 'train');
+      final dot = tester.widget<TagDot>(dots());
+      expect(dot.size, 6);
+      expect(dot.colour, tagMarkOf(work).colour);
+      expect(
+        find.descendant(
+          of: row('Book the Sintra train tickets'),
+          matching: find.text('Trip budget'),
+        ),
+        findsOneWidget,
+      );
+
+      store.setTags(trip.id, []);
+      await type(tester, 'tickets');
+      expect(dots(), findsNothing);
+      expect(
+        find.descendant(
+          of: row('Book the Sintra train tickets'),
+          matching: find.text('Trip budget'),
+        ),
+        findsOneWidget,
       );
     });
 
@@ -936,6 +1074,26 @@ void main() {
       await tester.tap(check);
       await tester.pumpAndSettle();
       expect(calls, [true, false]);
+    });
+
+    testWidgets("a task's title lights the words in semibold, and its note "
+        'sits under it (Paper 1ZKN-0)', (tester) async {
+      await setUpNotes(tester);
+      await pumpMenu(tester, phone: true);
+      await type(tester, 'train');
+
+      expect(marked(tester, 'Book the Sintra train tickets'), [
+        ('train', AppWeight.font(AppWeight.semibold)),
+      ]);
+      final title = tester.getRect(find.text('Book the Sintra train tickets'));
+      final note = tester.getRect(
+        find.descendant(
+          of: row('Book the Sintra train tickets'),
+          matching: find.text('Trip budget'),
+        ),
+      );
+      expect(note.top, greaterThanOrEqualTo(title.bottom));
+      expect(note.left, title.left);
     });
 
     testWidgets('Android has a back arrow in place of Cancel', (tester) async {

@@ -374,7 +374,7 @@ class _TagPickerState extends State<TagPicker> {
                   ),
                 const SizedBox(width: 9),
                 SizedBox(
-                  width: 14,
+                  width: 16,
                   child: ticked == false
                       ? null
                       : KapyIcon(
@@ -488,11 +488,13 @@ class _TagPickerState extends State<TagPicker> {
             ),
             Flexible(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 30.0 * 8),
-                child: ListView(
+                constraints: const BoxConstraints(maxHeight: 31.0 * 8),
+                child: ListView.separated(
                   shrinkWrap: true,
                   padding: EdgeInsets.zero,
-                  children: rows,
+                  itemCount: rows.length,
+                  itemBuilder: (_, index) => rows[index],
+                  separatorBuilder: (_, _) => const SizedBox(height: 1),
                 ),
               ),
             ),
