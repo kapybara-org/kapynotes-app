@@ -63,7 +63,7 @@ class SettingsMetrics {
 
   /// Where a group's heading, and a note under a card, start their words:
   /// beside a pointer, in line with the words of the rows in the card.
-  static double get labelInset => inset;
+  static double get labelInset => _touch ? inset : 10.5;
   static double get noteInset => _touch ? 3 : iconInset;
 
   /// The height of a control at the end of a row: a button, a menu, a well.
@@ -261,10 +261,15 @@ class SettingsRowCopy extends StatelessWidget {
     this.subtitleColor,
     this.changed = false,
     this.tag,
+    this.maxSubtitleLines = 2,
   });
 
   final String title;
   final String? subtitle;
+
+  /// How many lines the description may take before it is cut: two, and a
+  /// third in the narrow, stacked dialog, which has less width to give it.
+  final int maxSubtitleLines;
   final Color? titleColor;
   final Color? subtitleColor;
 
@@ -324,7 +329,7 @@ class SettingsRowCopy extends StatelessWidget {
           const SizedBox(height: 2),
           Text(
             subtitle,
-            maxLines: 2,
+            maxLines: maxSubtitleLines,
             overflow: TextOverflow.ellipsis,
             style: chromeStyle(
               size: SettingsMetrics.subtitleSize,
@@ -466,6 +471,11 @@ class SettingsRow extends StatelessWidget {
                   tag: tag,
                   changed: changed,
                   titleColor: destructive ? danger : null,
+                  maxSubtitleLines:
+                      AppPlatform.hasPointer &&
+                          MediaQuery.sizeOf(context).width < 600
+                      ? 3
+                      : 2,
                 ),
               ),
               if (under && onReset != null) ...[
@@ -479,7 +489,15 @@ class SettingsRow extends StatelessWidget {
           ),
           if (under && control != null) ...[
             const SizedBox(height: 10),
-            control,
+            // Under the words, a control starts where the words do.
+            Padding(
+              padding: EdgeInsets.only(
+                left: slot
+                    ? SettingsMetrics.titleInset - SettingsMetrics.iconInset
+                    : 0,
+              ),
+              child: Align(alignment: Alignment.centerLeft, child: control),
+            ),
           ],
           if (below != null) ...[
             SizedBox(height: flush ? SettingsMetrics.groupGap : 10),
@@ -638,12 +656,19 @@ class SettingsMenuButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 220),
+      constraints: const BoxConstraints(maxWidth: 280),
       child: TextButton(
         onPressed: onPressed,
         style: TextButton.styleFrom(
           minimumSize: Size(0, SettingsMetrics.controlHeight),
-          padding: EdgeInsets.only(left: 10, right: chevron ? 8 : 10),
+          padding: EdgeInsets.only(
+            left: leading != null
+                ? 8
+                : chevron
+                ? 10
+                : 9,
+            right: chevron ? 8 : 9,
+          ),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           backgroundColor: palette.controlBackground,
           foregroundColor: palette.textPrimary,
@@ -656,14 +681,20 @@ class SettingsMenuButton extends StatelessWidget {
           children: [
             if (leading case final leading?) ...[
               leading,
-              const SizedBox(width: 8),
+              const SizedBox(width: 5),
             ],
             Flexible(
               child: Text(
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: SettingsMetrics.buttonLabelSize),
+                style: chromeStyle(
+                  size: SettingsMetrics.buttonLabelSize,
+                  line: SettingsMetrics.buttonLabelSize + 2,
+                  weight: AppWeight.regular,
+                  color: palette.textPrimary,
+                  tabular: !chevron,
+                ),
               ),
             ),
             if (chevron) ...[
@@ -796,7 +827,7 @@ class SettingsSegmented<T> extends StatelessWidget {
         (styleFor?.call(option) ?? const TextStyle()).copyWith(
           fontSize: labelSize,
           height: (pointer ? 15 : 16) / labelSize,
-          letterSpacing: pointer ? 0.1 : 0,
+          letterSpacing: AppTracking.of(labelSize),
         );
     Widget segment(T option) {
       final chosen = option == selected;

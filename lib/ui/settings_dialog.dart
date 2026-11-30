@@ -2024,9 +2024,11 @@ class _SettingsDialogState extends State<SettingsDialog>
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   child: Text(
                     'to',
-                    style: TextStyle(
+                    style: chromeStyle(
+                      size: 12,
+                      line: 14,
+                      weight: AppWeight.regular,
                       color: context.palette.textSecondary,
-                      fontSize: SettingsMetrics.buttonLabelSize,
                     ),
                   ),
                 ),
@@ -5308,7 +5310,7 @@ class _ScrollingPane extends StatelessWidget {
       child: SingleChildScrollView(
         controller: controller,
         padding: AppPlatform.hasPointer
-            ? const EdgeInsets.fromLTRB(21, 14, 21, 24)
+            ? const EdgeInsets.fromLTRB(21, 16, 21, 24)
             : const EdgeInsets.only(right: 7),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -5365,9 +5367,10 @@ class _VersionStatus extends StatelessWidget {
           line,
           maxLines: 1,
           softWrap: false,
-          style: TextStyle(
-            fontSize: 11,
-            height: 16 / 11,
+          style: chromeStyle(
+            size: 11,
+            line: 12.5,
+            weight: AppWeight.regular,
             color: context.palette.textQuiet,
           ),
         ),
