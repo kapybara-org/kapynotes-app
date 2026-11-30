@@ -83,6 +83,9 @@ void main() {
     test('keeps the zeros a number was written with', () {
       expect(line('300.50'), '300.50');
       expect(line('300.50 EUR'), '300.50 EUR');
+      expect(line('1.859 EUR'), '1.86 EUR', reason: 'money keeps two');
+      expect(line('0.125 usd'), '0.13 USD');
+      expect(line('40 * 1.859 EUR'), '74.36 EUR');
       expect(line('1,000.10'), '1,000.10');
       expect(line('-300.50'), '-300.50');
       expect(line('0.10'), '0.10');

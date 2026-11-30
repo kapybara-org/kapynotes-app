@@ -211,8 +211,9 @@ class ResultFormatter {
         ? cleaned.toStringAsFixed(maxDecimals)
         : _toFixedTrimmed(cleaned, maxDecimals);
     final shown = text.contains('.') ? text.length - text.indexOf('.') - 1 : 0;
-    if (shown < minDecimals) {
-      text = '$text${shown == 0 ? '.' : ''}${'0' * (minDecimals - shown)}';
+    final keep = math.min(minDecimals, maxDecimals);
+    if (shown < keep) {
+      text = '$text${shown == 0 ? '.' : ''}${'0' * (keep - shown)}';
     }
 
     if (!group) return text;
