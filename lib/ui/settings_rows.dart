@@ -22,8 +22,12 @@ class SettingsMetrics {
 
   static bool get _touch => !AppPlatform.hasPointer;
 
-  /// Where a row's words start, and where a hairline between two rows does.
+  /// Where a row's icon sits, and where its words start when the card has an
+  /// icon column. A sub-row with no icon of its own still starts its words
+  /// there, so the titles in a card line up.
   static const double iconInset = 12;
+  static const double titleInset = 37;
+  static const double iconSize = 14;
 
   static EdgeInsets get padding => _touch
       ? const EdgeInsets.fromLTRB(iconInset, 12, iconInset, 12)
@@ -344,6 +348,8 @@ class SettingsRow extends StatelessWidget {
     this.onTap,
     this.destructive = false,
     this.flush = false,
+    this.icon,
+    this.iconSlot = false,
   });
 
   final String title;
@@ -373,6 +379,11 @@ class SettingsRow extends StatelessWidget {
   /// height, so its words line up with the headings around it.
   final bool flush;
 
+  /// A 14 px mark at the row's left. Null leaves the slot empty when
+  /// [iconSlot] is set, so a sub-row's title still lines up with the rest.
+  final KapyIconData? icon;
+  final bool iconSlot;
+
   @override
   Widget build(BuildContext context) {
     if (!wide || !AppPlatform.hasPointer) return _row(context, under: wide);
@@ -399,6 +410,7 @@ class SettingsRow extends StatelessWidget {
             ],
           );
     final below = this.below;
+    final slot = icon != null || iconSlot;
     final described = subtitle != null;
     // Something set under the words makes the row taller than its least
     // height, so beside a pointer it takes the same air above and below that
@@ -426,6 +438,20 @@ class SettingsRow extends StatelessWidget {
         children: [
           Row(
             children: [
+              if (slot)
+                SizedBox(
+                  width: SettingsMetrics.titleInset - SettingsMetrics.iconInset,
+                  child: icon == null
+                      ? null
+                      : Align(
+                          alignment: Alignment.centerLeft,
+                          child: KapyIcon(
+                            icon!,
+                            size: SettingsMetrics.iconSize,
+                            color: context.palette.textSecondary,
+                          ),
+                        ),
+                ),
               Expanded(
                 child: SettingsRowCopy(
                   title: title,
@@ -475,6 +501,8 @@ class SettingsToggleRow extends StatelessWidget {
     this.tag,
     this.changed = false,
     this.onReset,
+    this.icon,
+    this.iconSlot = false,
   });
 
   final String title;
@@ -484,6 +512,8 @@ class SettingsToggleRow extends StatelessWidget {
   final ValueChanged<bool>? onChanged;
   final bool changed;
   final VoidCallback? onReset;
+  final KapyIconData? icon;
+  final bool iconSlot;
 
   @override
   Widget build(BuildContext context) {
@@ -494,6 +524,8 @@ class SettingsToggleRow extends StatelessWidget {
       tag: tag,
       changed: changed,
       onReset: onReset,
+      icon: icon,
+      iconSlot: iconSlot,
       trailing: ExcludeSemantics(
         child: SettingsSwitch(value: value, enabled: onChanged != null),
       ),
