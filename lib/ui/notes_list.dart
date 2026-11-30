@@ -1526,19 +1526,10 @@ class _ViewAllLinkState extends State<ViewAllLink> {
 /// A count in a small circle that widens into a pill past one digit
 /// ([AppCountBadge]).
 class CountBadge extends StatelessWidget {
-  const CountBadge(
-    this.count, {
-    super.key,
-    this.phone = false,
-    this.title = false,
-  });
+  const CountBadge(this.count, {super.key, this.phone = false});
 
   final int count;
   final bool phone;
-
-  /// Beside a phone Home's title, where 2MF7-0 sets the count in the
-  /// regular weight and View all's is firmer.
-  final bool title;
 
   @override
   Widget build(BuildContext context) {
@@ -1561,7 +1552,7 @@ class CountBadge extends StatelessWidget {
         style: uiStyle(
           phone ? 12 : 11,
           extent,
-          title ? FontWeight.w400 : FontWeight.w500,
+          FontWeight.w500,
           palette.textSecondary,
           tabular: true,
         ),

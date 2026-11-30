@@ -81,16 +81,10 @@ void main() {
       await pumpHeader(tester, notesCount: notesCount, width: 393);
 
       final notes = tester.getRect(notesTitle);
-      final count = tester.getRect(
-        find.descendant(of: notesTitle, matching: find.byType(CountBadge)),
-      );
-      expect(
-        find.descendant(
-          of: find.byType(CountBadge),
-          matching: find.text('$notesCount'),
-        ),
-        findsOne,
-      );
+      final figures = find.byKey(const ValueKey('phone-title-count-Notes'));
+      final count = tester.getRect(figures);
+      expect(tester.widget<Text>(figures).data, '$notesCount');
+      expect(find.byType(CountBadge), findsNothing, reason: 'plain figures');
       expect(notes.left, 20);
       expect(count.right, moreOrLessEquals(notes.right));
       // A three-digit count shrinks the titles a hair to keep S in place.
@@ -140,7 +134,9 @@ void main() {
   });
 
   testWidgets("a title's words sit 2 under the top of its 44, and its count "
-      'is set in the regular weight, as 2MF7-0 draws them', (tester) async {
+      'is plain 13 / 16 figures in the quiet grey, as 2MND-0 draws them', (
+    tester,
+  ) async {
     await pumpHeader(tester);
     final box = tester.getRect(notesTitle);
     expect(box.height, 44);
@@ -153,8 +149,9 @@ void main() {
           find.descendant(of: notesTitle, matching: find.text('37')),
         )
         .style!;
-    expect(count.fontSize, 12);
-    expect(count.fontWeight, FontWeight.w400);
+    expect(count.fontSize, 13);
+    expect(count.height, 16 / 13);
+    expect(count.color, KapyTheme.darkPalette.textQuiet);
   });
 
   testWidgets('each title is at least 44 pt tall to tap', (tester) async {

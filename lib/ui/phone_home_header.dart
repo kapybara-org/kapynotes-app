@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../core/theme.dart';
 import '../data/writing_streak.dart';
 import '../sync/auth_api.dart';
-import 'notes_list.dart' show CountBadge;
 import 'spaces_rail.dart' show AccountAvatar, StreakMark;
 
 /// Home's header on a phone: the Notes and Tasks titles, the one on screen
@@ -146,8 +145,9 @@ class PhoneTitleBar extends StatelessWidget {
   }
 }
 
-/// One of Home's titles. The one on screen is bright with its count; the
-/// other waits a grey quieter, keeping its count's room unseen.
+/// One of Home's titles. The one on screen is bright, with its count after
+/// it as quiet plain figures (2MND-0); the other waits a grey quieter,
+/// keeping its count's room unseen.
 class _Title extends StatelessWidget {
   const _Title({
     super.key,
@@ -200,7 +200,19 @@ class _Title extends StatelessWidget {
                 ),
                 Visibility.maintain(
                   visible: selected,
-                  child: CountBadge(count, phone: true, title: true),
+                  child: Text(
+                    '$count',
+                    key: ValueKey('phone-title-count-$label'),
+                    maxLines: 1,
+                    softWrap: false,
+                    style: chromeStyle(
+                      size: 13,
+                      line: 16,
+                      weight: AppWeight.regular,
+                      color: palette.textQuiet,
+                      tabular: true,
+                    ),
+                  ),
                 ),
               ],
             ),
