@@ -42,6 +42,32 @@ void main() {
     });
   });
 
+  test('days count by the calendar across a clock change', () {
+    // 14 Mar 2027 is the spring-forward day in New York: its midnight to
+    // the next is 23 hours, which counted as elapsed time reads as no day.
+    final sunday = DateTime(2027, 3, 14);
+    expect(reminderDay(sunday, today: sunday), 'Today');
+    expect(reminderDay(DateTime(2027, 3, 15), today: sunday), 'Tomorrow');
+    expect(reminderDay(DateTime(2027, 3, 16), today: sunday), 'Tue 16');
+    expect(
+      reminderDay(DateTime(2027, 3, 15), today: DateTime(2027, 3, 14, 23, 30)),
+      'Tomorrow',
+    );
+    expect(
+      reminderDay(DateTime(2027, 3, 14), today: DateTime(2027, 3, 13)),
+      'Tomorrow',
+    );
+    // And falling back on 7 Nov 2027, whose day is 25 hours long.
+    expect(
+      reminderDay(DateTime(2027, 11, 8), today: DateTime(2027, 11, 7)),
+      'Tomorrow',
+    );
+    expect(
+      reminderDay(DateTime(2027, 11, 9), today: DateTime(2027, 11, 7)),
+      'Tue 9',
+    );
+  });
+
   group('words', () {
     test('a 24-hour clock', () {
       clock(true);

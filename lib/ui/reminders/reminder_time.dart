@@ -31,7 +31,11 @@ String reminderDay(
   required DateTime today,
   bool midSentence = false,
 }) {
-  final days = dateOnly(day).difference(dateOnly(today)).inDays;
+  final days = DateTime.utc(
+    day.year,
+    day.month,
+    day.day,
+  ).difference(DateTime.utc(today.year, today.month, today.day)).inDays;
   final word = switch (days) {
     0 => 'Today',
     1 => 'Tomorrow',
