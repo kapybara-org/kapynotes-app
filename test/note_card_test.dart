@@ -1,5 +1,6 @@
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note.dart';
@@ -535,6 +536,18 @@ void main() {
         ),
       ),
     );
+
+    test('a money sum reads in its currency, and again once the rates '
+        'arrive (KAP-548)', () {
+      final budget = note('Lisbon budget\n180 EUR + 232 EUR');
+      expect(
+        NoteGlance.of(budget, CalcEngine(ratesPerUsd: const {})).result,
+        '412',
+        reason: 'without rates a currency code is only a word',
+      );
+      final withRates = CalcEngine(ratesPerUsd: const {'EUR': 0.86});
+      expect(NoteGlance.of(budget, withRates).result, '412.00 EUR');
+    });
 
     test('every task line counts, ☐ and ☑ with markdown boxes, and a bare '
         'box counts as none', () {
