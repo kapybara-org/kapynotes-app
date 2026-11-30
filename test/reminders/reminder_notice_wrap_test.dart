@@ -10,8 +10,8 @@ import '../test_fonts.dart';
 
 /// The notice in a desktop popover never ends on a lone "will.": the board
 /// sets "reminder. Your other devices still will." on one line, with 12 px
-/// between the words and the box's edge, and Linux's longer "this computer"
-/// carries "still will." down together. Real fonts, since the wrap is the
+/// between the words and the box's edge, and Linux's own sentence carries
+/// "still will." down together. Real fonts, since the wrap is the
 /// point.
 void main() {
   setUpAll(loadTestFonts);
@@ -48,7 +48,7 @@ void main() {
           ),
         ),
       );
-      final finder = find.textContaining('Notifications are off');
+      final finder = find.textContaining('Your other devices');
       final paragraph = tester.renderObject<RenderParagraph>(finder);
       final text = tester.widget<Text>(finder).data!;
       double top(String word) {

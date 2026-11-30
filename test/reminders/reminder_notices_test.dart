@@ -113,15 +113,14 @@ void main() {
       expect(calls, ['settings', 'settings', 'settings']);
     });
 
-    testWidgets('Linux says so on this computer, with no link to follow', (
-      tester,
-    ) async {
+    testWidgets('Linux says the app has to be running, as its bell does, '
+        'with no link to follow', (tester) async {
       for (final asked in [false, true]) {
         await pumpIn(tester, line(ReminderDevice.linux, hasAsked: asked));
         expect(
           find.text(
-            'Notifications are off for Kapy Notes on this computer, so it '
-            'won’t show this reminder. Your other devices still\u00A0will.',
+            'Kapy Notes needs to be running on this computer to remind you. '
+            'Your other devices still\u00A0will.',
           ),
           findsOneWidget,
         );

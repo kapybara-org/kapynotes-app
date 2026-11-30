@@ -117,8 +117,9 @@ class ReminderNotice extends StatelessWidget {
 /// syncs. Until the app has asked ([hasAsked] false), the line asks for the
 /// OK and its link shows the system's question, the only way that question
 /// appears. After a no, it says notifications are off and its link opens the
-/// system's settings. Linux has no question and no page to open, so its line
-/// only says so.
+/// system's settings. Linux has no question and no page to open: its line
+/// says what is true there, that the app has to be running, in the same
+/// words as its crossed-out bell.
 class CantRemindLine extends StatelessWidget {
   const CantRemindLine({
     super.key,
@@ -150,11 +151,16 @@ class CantRemindLine extends StatelessWidget {
         onAction: onAskPermission,
       );
     }
-    final text = device == ReminderDevice.phone
-        ? 'Notifications are off for Kapy Notes, so this phone won’t show '
-              'the reminder.$others'
-        : 'Notifications are off for Kapy Notes on ${device.words}, so it '
-              'won’t show this reminder.$others';
+    final text = switch (device) {
+      ReminderDevice.phone =>
+        'Notifications are off for Kapy Notes, so this phone won’t show '
+            'the reminder.$others',
+      ReminderDevice.linux =>
+        'Kapy Notes needs to be running on this computer to remind you.$others',
+      _ =>
+        'Notifications are off for Kapy Notes on ${device.words}, so it '
+            'won’t show this reminder.$others',
+    };
     return ReminderNotice(
       icon: ReminderIcons.bellOff,
       text: text,
