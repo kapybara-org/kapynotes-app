@@ -2243,6 +2243,39 @@ void main() {
       expect(last.bottom, lessThanOrEqualTo(pill.top));
     });
 
+    testWidgets('its tab tapped again goes back to the chats from an empty '
+        'new chat, and keeps one with words in it', (tester) async {
+      ai.chatList = [
+        KapyChat(
+          id: 'a',
+          title: 'Find my notes about Lisbon',
+          createdAt: DateTime(2026, 11, 19, 8),
+          updatedAt: DateTime(2026, 11, 19, 8),
+          model: KapyModel.cloud,
+        ),
+      ];
+      await pumpPhone(tester);
+      await tap(tester, tab);
+      final chats = find.byKey(const ValueKey('kapy-ai-page-chats'));
+      final fresh = find.byKey(const ValueKey('kapy-ai-page-new'));
+      expect(chats, findsOneWidget);
+
+      await tap(tester, find.byKey(const ValueKey('phone-new')));
+      expect(fresh, findsOneWidget);
+      await tap(tester, tab);
+      expect(chats, findsOneWidget);
+      expect(page, findsOneWidget);
+
+      await tap(tester, find.byKey(const ValueKey('phone-new')));
+      await tester.enterText(
+        find.byKey(const ValueKey('kapy-ai-page-field')),
+        'What is due',
+      );
+      await tap(tester, tab);
+      expect(fresh, findsOneWidget);
+      expect(find.text('What is due'), findsOneWidget);
+    });
+
     testWidgets('its + is New chat: the page clears to a new chat, ready to '
         'type in, with no sheet; held, it still makes the rest', (
       tester,
