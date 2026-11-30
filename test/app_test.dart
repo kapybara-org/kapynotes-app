@@ -6371,9 +6371,10 @@ void main() {
     final note = notes.create(
       body: 'Quote for the deck\n☑ One\n☐ Two\n☐ Three',
     );
-    // The line no longer carries a Saved at rest, so the tag is long enough
-    // to be the one that has no room beside the progress.
-    final quarter = tags.create('Q4 planning')!;
+    // The line no longer carries a Saved at rest and the pill is the board's
+    // smaller one, so the tag is long enough to be the one that has no room
+    // beside the progress.
+    final quarter = tags.create('Q4 planning and budget')!;
     tags.addTag(note.id, quarter.id);
     await pumpApp(
       tester,
