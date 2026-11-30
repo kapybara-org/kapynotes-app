@@ -28,6 +28,7 @@ import 'golden_test.dart'
         goldenPrefs,
         goldenTags,
         pumpForGolden;
+import 'support/confirm_buttons.dart';
 import 'test_fonts.dart';
 
 void main() {
@@ -780,6 +781,10 @@ void main() {
       expect(
         find.text('Its 1 note and 2 folders move to My notes.'),
         findsOneWidget,
+      );
+      expectDestructive(
+        tester,
+        find.byKey(const ValueKey('folder-delete-confirm')),
       );
       await tapKey(tester, 'folder-delete-confirm');
       expect(names(null), ['Clients', 'Suppliers']);

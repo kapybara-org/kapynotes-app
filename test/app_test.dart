@@ -108,6 +108,7 @@ import 'images/fake_camera.dart';
 import 'note_editor_test.dart' show sendShortcut;
 import 'quick_capture_test.dart' show stubLaunchIntent;
 import 'support/back_forward.dart';
+import 'support/confirm_buttons.dart';
 import 'support/note_driver.dart';
 import 'sync/fake_server.dart';
 import 'test_fonts.dart';
@@ -2103,6 +2104,10 @@ void main() {
       expect(
         find.textContaining("It's on 1 note. The notes stay as they are"),
         findsOneWidget,
+      );
+      expectDestructive(
+        tester,
+        find.byKey(const ValueKey('tag-delete-confirm')),
       );
       await tester.tap(find.byKey(const ValueKey('tag-delete-confirm')));
       await tester.pumpAndSettle();

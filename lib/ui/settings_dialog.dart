@@ -2766,6 +2766,7 @@ class _SettingsDialogState extends State<SettingsDialog>
           FilledButton(
             key: const ValueKey('kapy-ai-clear-confirm'),
             onPressed: () => Navigator.of(context).pop(true),
+            style: KapyTheme.destructiveButton(context),
             child: const Text('Clear'),
           ),
         ],

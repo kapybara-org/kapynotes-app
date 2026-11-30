@@ -423,8 +423,9 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             onPressed: () => Navigator.of(context).pop(false),
             child: const Text('Cancel'),
           ),
-          TextButton(
+          FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
+            style: KapyTheme.destructiveButton(context),
             child: const Text('Remove'),
           ),
         ],

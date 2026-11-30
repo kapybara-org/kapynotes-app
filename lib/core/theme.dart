@@ -1538,6 +1538,20 @@ class KapyTheme {
     return Colors.transparent;
   });
 
+  /// The filled button for the answer of a confirmation that deletes or clears:
+  /// the accent button in the danger colour, so it never looks like the Cancel
+  /// beside it. Any other confirmation's answer is the plain filled button.
+  static ButtonStyle destructiveButton(BuildContext context) {
+    final palette = context.palette;
+    return ButtonStyle(
+      backgroundColor: fillStates(
+        Theme.of(context).colorScheme.error,
+        ink: palette.onAccent,
+        disabled: palette.controlBackground,
+      ),
+    );
+  }
+
   static ThemeData light({
     AppTheme theme = AppTheme.riverbank,
     bool increaseContrast = false,

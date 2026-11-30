@@ -10,6 +10,7 @@ import 'package:kapy_notes/ui/kapy_ai/kapy_ai_chats.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_markdown.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart';
 import 'package:kapy_notes/ui/kapy_ai/punycode.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -1251,6 +1252,53 @@ void main() {
           onUpgrade: wired ? () => taps.add('upgrade') : null,
         );
       }
+
+      testWidgets('one button is the main one and every other way is quiet', (
+        tester,
+      ) async {
+        final kinds = {
+          for (final (signIn, upgrade) in [
+            (true, true),
+            (false, true),
+            (true, false),
+            (false, false),
+          ])
+            (signIn, upgrade): <String, String>{},
+        };
+        for (final MapEntry(key: (signIn, upgrade), value: seen)
+            in kinds.entries) {
+          await locked(tester, signIn: signIn, upgrade: upgrade);
+          for (final button in tester.widgetList<KapyAiButton>(
+            find.byType(KapyAiButton),
+          )) {
+            seen[button.label] = button.filled
+                ? 'filled'
+                : button.quiet
+                ? 'quiet'
+                : 'outlined';
+          }
+        }
+        expect(kinds[(true, true)], {
+          'Sign in': 'filled',
+          'Upgrade': 'quiet',
+          'Use your own account': 'quiet',
+          'Use Apple Intelligence': 'quiet',
+        });
+        expect(kinds[(false, true)], {
+          'Upgrade': 'filled',
+          'Use your own account': 'quiet',
+          'Use Apple Intelligence': 'quiet',
+        });
+        expect(kinds[(true, false)], {
+          'Sign in': 'filled',
+          'Use your own account': 'quiet',
+          'Use Apple Intelligence': 'quiet',
+        });
+        expect(kinds[(false, false)], {
+          'Use your own account': 'quiet',
+          'Use Apple Intelligence': 'quiet',
+        });
+      });
 
       testWidgets('signed out: Sign in, Upgrade and their own account', (
         tester,

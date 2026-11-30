@@ -1365,13 +1365,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
         ),
         FilledButton(
           onPressed: _busy || !_matches ? null : _delete,
-          style: FilledButton.styleFrom().copyWith(
-            backgroundColor: KapyTheme.fillStates(
-              Theme.of(context).colorScheme.error,
-              ink: context.palette.onAccent,
-              disabled: context.palette.controlBackground,
-            ),
-          ),
+          style: KapyTheme.destructiveButton(context),
           child: Text(_busy ? 'Deleting…' : 'Delete account'),
         ),
       ],

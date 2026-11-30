@@ -976,8 +976,9 @@ Future<void> deleteTag(BuildContext context, TagStore store, TagEntry entry) {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
-        TextButton(
+        FilledButton(
           key: const ValueKey('tag-delete-confirm'),
+          style: KapyTheme.destructiveButton(context),
           // The toast goes up from the dialog, whose overlay outlives the
           // menu that asked: that menu may close while the dialog is open.
           onPressed: () {

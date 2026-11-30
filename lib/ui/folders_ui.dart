@@ -1109,8 +1109,9 @@ Future<void> _deleteFolder(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
-        TextButton(
+        FilledButton(
           key: const ValueKey('folder-delete-confirm'),
+          style: KapyTheme.destructiveButton(context),
           onPressed: () {
             store.delete(folder.id);
             Toast.show(

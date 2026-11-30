@@ -739,7 +739,7 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
               onPressed: () => Navigator.of(context).pop(false),
               child: const Text('Later'),
             ),
-            TextButton(
+            FilledButton(
               onPressed: () => Navigator.of(context).pop(true),
               child: const Text('Regenerate'),
             ),
@@ -1150,8 +1150,9 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
             onPressed: () => Navigator.of(context).pop(false),
             child: const Text('Cancel'),
           ),
-          TextButton(
+          FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
+            style: KapyTheme.destructiveButton(context),
             child: const Text('Delete'),
           ),
         ],
