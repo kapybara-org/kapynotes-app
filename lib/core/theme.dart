@@ -1225,14 +1225,6 @@ class AppTypeScale {
       ? 15.5
       : 14.5;
 
-  /// A dialog's title: the same step as [title] on a desktop, where the
-  /// references set "Preferences" at 14.5, and larger on a phone.
-  static double get heading => _touch
-      ? 20
-      : _windows
-      ? 15.5
-      : 14.5;
-
   /// The name of the space the notes list is showing, over the list. On a
   /// phone it is the screen's large title, the same 26 as an open note's.
   static double get spaceTitle => _touch
@@ -1451,6 +1443,32 @@ TextStyle handTitle({
   color: color,
   family: AppFonts.hand,
   extra: WritingFont.handwritten.faceVariations,
+);
+
+/// A surface's own title: a dialog's, a sheet's or a Settings pane's, and the
+/// only semibold line on it. 16/22 beside a pointer, on every desktop, and
+/// 17/22 on a phone, in the heading ink.
+/// [phone] overrides the platform for a surface that knows its own form.
+TextStyle surfaceTitleStyle(CalcPalette palette, {bool? phone}) => chromeStyle(
+  size: (phone ?? !AppPlatform.hasPointer) ? 17 : 16,
+  line: 22,
+  weight: AppWeight.semibold,
+  color: palette.textHeading,
+);
+
+/// The heading over a group of rows or notes: 12/16 medium beside a pointer
+/// and 13/16 on a phone, in the secondary grey. Set apart from the rows under
+/// it by size and grey rather than weight.
+TextStyle groupHeadingStyle(
+  CalcPalette palette, {
+  double line = 16,
+  bool tabular = false,
+}) => chromeStyle(
+  size: AppPlatform.hasPointer ? 12 : 13,
+  line: line,
+  weight: AppWeight.medium,
+  color: palette.textSecondary,
+  tabular: tabular,
 );
 
 /// The same ladder, applied to a style the theme already built.
@@ -2027,7 +2045,7 @@ class KapyTheme {
         foregroundColor: palette.textPrimary,
         titleTextStyle: ladder(
           base.textTheme.titleMedium!.copyWith(
-            color: palette.textPrimary,
+            color: palette.textHeading,
             fontSize: AppTypeScale.title,
             letterSpacing: 0,
           ),
@@ -2046,13 +2064,7 @@ class KapyTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         shadowColor: Colors.transparent,
-        titleTextStyle: ladder(
-          base.textTheme.titleMedium!.copyWith(
-            color: palette.textPrimary,
-            fontSize: AppTypeScale.heading,
-          ),
-          AppWeight.semibold,
-        ),
+        titleTextStyle: surfaceTitleStyle(palette),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.surface),
           side: BorderSide(color: palette.controlBorder),

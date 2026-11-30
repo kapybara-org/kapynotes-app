@@ -772,7 +772,7 @@ class _VoiceAskState extends State<VoiceAsk> {
                     13.5,
                     19,
                     palette.textSecondary,
-                    weight: FontWeight.w600,
+                    weight: FontWeight.w500,
                   ),
                 )
               : Row(
@@ -795,7 +795,7 @@ class _VoiceAskState extends State<VoiceAsk> {
                           13.5,
                           19,
                           palette.textSecondary,
-                          weight: FontWeight.w600,
+                          weight: FontWeight.w500,
                         ),
                       ),
                     ),
@@ -1164,7 +1164,7 @@ class _VoiceAskState extends State<VoiceAsk> {
                     13.5,
                     19,
                     palette.textSecondary,
-                    weight: FontWeight.w600,
+                    weight: FontWeight.w500,
                   ),
                 ),
               ),
@@ -1215,15 +1215,7 @@ class _VoiceAskState extends State<VoiceAsk> {
               color: palette.textSecondary,
             ),
             const SizedBox(width: 8),
-            Text(
-              'Earlier',
-              style: kapyText(
-                13.5,
-                19,
-                palette.textSecondary,
-                weight: FontWeight.w600,
-              ),
-            ),
+            Text('Earlier', style: groupHeadingStyle(palette, line: 19)),
           ],
         ),
       ),
@@ -1489,7 +1481,7 @@ class _Moment extends StatelessWidget {
                         13,
                         18,
                         palette.accentText,
-                        weight: FontWeight.w600,
+                        weight: FontWeight.w500,
                       ).copyWith(
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),

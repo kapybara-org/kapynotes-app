@@ -1428,7 +1428,7 @@ class NotesListHeading extends StatelessWidget {
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: _sectionLabel(palette),
+                    style: groupHeadingStyle(palette, tabular: true),
                   ),
                 ),
               ),
@@ -1557,16 +1557,6 @@ class CountBadge extends StatelessWidget {
   }
 }
 
-/// A section label over the notes list: small, quiet and in sentence case,
-/// set apart by the space round it rather than by size or a rule.
-TextStyle _sectionLabel(CalcPalette palette) => chromeStyle(
-  size: 13,
-  line: 16,
-  weight: AppWeight.semibold,
-  color: palette.textPrimary,
-  tabular: true,
-);
-
 /// A count or a date after a section label: the label's size, a grey
 /// quieter.
 TextStyle _sectionDetail(CalcPalette palette) => chromeStyle(
@@ -1601,7 +1591,7 @@ class NotesGroupHeading extends StatelessWidget {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: _sectionLabel(palette),
+                style: groupHeadingStyle(palette, tabular: true),
               ),
             ),
           ),
@@ -3911,7 +3901,7 @@ class _FilterPopoverState extends State<_FilterPopover> {
     final link = uiStyle(
       AppTypeScale.control,
       20,
-      FontWeight.w400,
+      FontWeight.w500,
       palette.accentText,
     );
     return Material(

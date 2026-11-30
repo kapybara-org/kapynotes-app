@@ -140,12 +140,7 @@ class KapyAiPeriodEmpty extends StatelessWidget {
         children: [
           Text(
             'Ask about ${kapyPeriodName(period, today)}',
-            style: kapyText(
-              17,
-              22,
-              palette.textPrimary,
-              weight: FontWeight.w600,
-            ),
+            style: kapyText(17, 22, palette.textPrimary),
           ),
           const SizedBox(height: 6),
           Text(
@@ -670,7 +665,7 @@ class _NoteRow extends StatelessWidget {
                       title == null
                           ? palette.textTertiary
                           : palette.textSubheading,
-                      weight: FontWeight.w600,
+                      weight: FontWeight.w500,
                     ),
                   ),
                 ),

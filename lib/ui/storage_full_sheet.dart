@@ -108,18 +108,7 @@ class _StorageFullSheet extends StatelessWidget {
                 color: palette.textPrimary,
               ),
               const SizedBox(width: 9),
-              Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 17,
-                    height: 22 / 17,
-                    fontWeight: AppWeight.font(AppWeight.semibold),
-                    fontVariations: AppWeight.wght(AppWeight.semibold),
-                    color: palette.textPrimary,
-                  ),
-                ),
-              ),
+              Expanded(child: Text(title, style: surfaceTitleStyle(palette))),
             ],
           ),
           const SizedBox(height: 10),
