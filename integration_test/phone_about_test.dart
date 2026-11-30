@@ -178,7 +178,8 @@ void main() {
       expect(tester.takeException(), isNull);
       await screenshot('phone-about-$state', device: true);
 
-      await tap(tester, 'settings-sheet-back');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
       expect(marked, findsNothing, reason: 'seen once it is opened');
     });
   }
