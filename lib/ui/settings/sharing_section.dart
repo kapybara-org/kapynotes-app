@@ -1384,19 +1384,11 @@ class _SharePickerState extends State<SharePicker> {
                             ],
                           ),
                         ),
-                        SizedBox.square(
-                          dimension: 28,
-                          child: IconButton(
-                            key: const ValueKey('picker-close'),
-                            tooltip: 'Close',
-                            padding: EdgeInsets.zero,
-                            onPressed: () => Navigator.of(context).pop(),
-                            icon: KapyIcon(
-                              KapyIcons.closeRounded,
-                              size: 16,
-                              color: palette.textSecondary,
-                            ),
-                          ),
+                        _IconAction(
+                          key: const ValueKey('picker-close'),
+                          icon: KapyIcons.closeRounded,
+                          tooltip: 'Close',
+                          onPressed: () => Navigator.of(context).pop(),
                         ),
                       ],
                     ),
