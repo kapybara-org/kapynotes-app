@@ -79,12 +79,12 @@ void main() {
     );
   });
 
-  testWidgets("View all's chevron is a 12 px path chevron, and 14 on a "
-      'phone', (tester) async {
+  testWidgets("View all's chevron is an 11 px path chevron, as the board "
+      'draws it, and 14 on a phone', (tester) async {
     await pump(tester, Center(child: ViewAllLink(count: 3, onPressed: () {})));
     expect(
       tester.getSize(findKapyIcon(KapyIcons.chevronRightRounded)),
-      const Size.square(12),
+      const Size.square(11),
     );
 
     await pump(

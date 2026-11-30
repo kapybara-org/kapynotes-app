@@ -147,7 +147,7 @@ void main() {
         .style
         ?.color;
 
-    expect(icon(drawings, KapyIcons.penRounded), palette.textSecondary);
+    expect(icon(drawings, KapyIcons.drawingsOutlined), palette.textSecondary);
     expect(caption(drawings), palette.textSecondary);
     expect(
       icon(find.byKey(const ValueKey('rail-notes')), KapyIcons.noteOutlined),
@@ -165,7 +165,7 @@ void main() {
     addTearDown(mouse.removePointer);
     await mouse.addPointer(location: tester.getCenter(drawings));
     await tester.pumpAndSettle();
-    expect(icon(drawings, KapyIcons.penRounded), palette.textPrimary);
+    expect(icon(drawings, KapyIcons.drawingsOutlined), palette.textPrimary);
     expect(caption(drawings), palette.textPrimary);
   });
 
