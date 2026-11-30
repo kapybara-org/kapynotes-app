@@ -199,25 +199,29 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// strength so the dark values stay exact and light ones soften with it.
   Color shadowAt(int alpha) => shadow.withAlpha((shadow.a * alpha).round());
 
-  /// What every menu and popover stands on. In dark it is the raised fill: a
-  /// menu on the page's own colour reads as a hole cut in the card under it.
-  /// In light it is the page's white, which a menu's shadow already lifts.
-  Color get menuBackground =>
-      brightness == Brightness.dark ? controlBackground : surfaceBackground;
+  /// What every menu and popover stands on: the card colour, one step off
+  /// the window (Paper 1SUW-0, 1V10-0).
+  Color get menuBackground => cardBackground;
 
-  /// The soft shadow under a menu or popover, which is all that sets one off
-  /// from a card of the same fill behind it.
-  List<BoxShadow> get menuShadow => [
-    BoxShadow(
-      color: shadowAt(0x80),
-      offset: const Offset(0, 12),
-      blurRadius: 28,
-      spreadRadius: -14,
-    ),
-  ];
+  /// The shadow under a menu or popover: none in dark, where the card colour
+  /// already stands off the window. In light a white menu over the white
+  /// page needs it, and [menuEdge], to be seen at all.
+  List<BoxShadow> get menuShadow => brightness == Brightness.dark
+      ? const []
+      : [
+          BoxShadow(
+            color: shadowAt(0x80),
+            offset: const Offset(0, 12),
+            blurRadius: 28,
+            spreadRadius: -14,
+          ),
+        ];
 
-  /// The line round a menu or popover, the same one pixel in both themes.
-  BorderSide get menuEdge => BorderSide(color: separator);
+  /// The line round a menu or popover: none in dark, as Paper draws them,
+  /// and one pixel in light.
+  BorderSide get menuEdge => brightness == Brightness.dark
+      ? BorderSide.none
+      : BorderSide(color: separator);
 
   /// The find's match it is on, over the page. The others are [clay] at a
   /// fifth; this is the accent at over half, so the one you are on stands out
@@ -235,12 +239,9 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// What lifts a row, chip or cell off [surface]: [hoverWash] laid over it.
   Color highlightOn(Color surface) => Color.alphaBlend(hoverWash, surface);
 
-  /// What lifts a row, chip or cell off [menuBackground]: its hover, its
-  /// chosen choice. In dark the raised fill is the menu itself, so this is a
-  /// step above it; in light the raised fill already stands out on white.
-  Color get menuHighlight => brightness == Brightness.dark
-      ? highlightOn(controlBackground)
-      : controlBackground;
+  /// What lifts a row off [menuBackground]: its hover, its keyboard
+  /// highlight, its chosen choice. The selected fill, a step above the card.
+  Color get menuHighlight => selectedBackground;
 
   /// How much of the desktop the window's chrome lets through: a multiplier on
   /// the alpha of every [GlassSurface]. 1 is fully opaque.
@@ -937,6 +938,9 @@ class AppRadii {
   static const double group = 8;
   static const double surface = 12;
   static const double card = 14;
+
+  /// A menu, quick find or picker floating over the window.
+  static const double menu = 20;
   static const double phoneList = 18;
   static const double pill = 999;
 }
@@ -1710,7 +1714,10 @@ class KapyTheme {
     hairline: Color(0xFF262626),
     divider: Color(0xFF2E2E2E),
     chip: Color(0xFF262626),
-    switchOff: Color(0xFF333333),
+    switchOff: Color(0xFF2A2A2A),
+    hover: Color(0xFF1F1F1F),
+    well: Color(0xFF1E1E1E),
+    segment: Color(0xFF2A2A2A),
     ring: Color(0xFF5C5C5C),
     text: Color(0xFFEDEDED),
     title: Color(0xFFEDEDED),
@@ -1746,7 +1753,10 @@ class KapyTheme {
     hairline: Color(0xFFF0F0F0),
     divider: Color(0xFFE5E5E5),
     chip: Color(0xFFF1F1F1),
-    switchOff: Color(0xFFDCDCDC),
+    switchOff: Color(0xFFEDEDED),
+    hover: Color(0xFFF0F0F0),
+    well: Color(0xFFF1F1F1),
+    segment: Color(0xFFFFFFFF),
     ring: Color(0xFFA3A3A3),
     text: Color(0xFF171717),
     title: Color(0xFF171717),
@@ -2089,14 +2099,14 @@ class KapyTheme {
         surfaceTintColor: Colors.transparent,
         shadowColor: Colors.transparent,
         elevation: 0,
-        menuPadding: EdgeInsets.all(compactControls ? 6 : 8),
+        menuPadding: const EdgeInsets.all(4),
         position: PopupMenuPosition.under,
         textStyle: base.textTheme.bodyMedium?.copyWith(
           fontSize: AppTypeScale.control,
           color: palette.textPrimary,
         ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.surface),
+          borderRadius: BorderRadius.circular(AppRadii.menu),
           side: palette.menuEdge,
         ),
       ),
@@ -2419,6 +2429,9 @@ class _Tones {
     required this.divider,
     required this.chip,
     required this.switchOff,
+    required this.hover,
+    required this.well,
+    required this.segment,
     required this.ring,
     required this.text,
     required this.title,
@@ -2457,6 +2470,15 @@ class _Tones {
   final Color chip;
   final Color switchOff;
 
+  /// A row, tile or cell under the pointer: half a step from [window]
+  /// toward [selected], so what is hovered never reads as chosen.
+  final Color hover;
+
+  /// The sunken track a segmented choice sits in, and the segment chosen
+  /// inside it.
+  final Color well;
+  final Color segment;
+
   /// An empty checkbox's ring.
   final Color ring;
 
@@ -2494,6 +2516,9 @@ class _Tones {
         divider: move(divider),
         chip: move(chip),
         switchOff: move(switchOff),
+        hover: move(hover),
+        well: move(well),
+        segment: move(segment),
         ring: move(ring),
         text: text,
         title: title,
@@ -2560,7 +2585,7 @@ CalcPalette _fromTones(_Tones t) {
     selectedBorder: accent,
     focusRing: _legible(accent, grounds, toward: t.text, ratio: 3),
     selection: accent.withAlpha(dark ? 0x4D : 0x40),
-    hover: t.selected,
+    hover: t.hover,
     paperFiber: dark ? const Color(0x00000000) : t.tertiary.withAlpha(0x08),
     paperRuling: t.hairline,
     railBackground: t.window,
@@ -2572,7 +2597,7 @@ CalcPalette _fromTones(_Tones t) {
     keycapBackground: t.raised,
     keycapBorder: t.raised,
     keycapText: secondary,
-    scrim: dark ? const Color(0xB3000000) : t.text.withAlpha(0x33),
+    scrim: dark ? t.window.withAlpha(0x99) : t.text.withAlpha(0x33),
     resultPillBackground: t.chip,
     resultPillText: t.text,
     totalPillBackground: t.accentFill,
@@ -2595,8 +2620,8 @@ CalcPalette _fromTones(_Tones t) {
     textDivider: t.mark,
     timelineLine: t.timeline,
     switchThumb: const Color(0xFFFFFFFF),
-    wellBackground: t.raised,
-    segmentSelected: t.raised,
+    wellBackground: t.well,
+    segmentSelected: t.segment,
     shadow: dark ? const Color(0xFF000000) : t.text.withAlpha(0x66),
     accent: accent,
     onAccent: t.onAccent,
