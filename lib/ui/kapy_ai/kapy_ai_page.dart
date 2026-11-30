@@ -406,72 +406,79 @@ class KapyAiPageState extends State<KapyAiPage> {
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 8, 16, keyboard > 0 ? keyboard + 8 : 98),
-      child: DecoratedBox(
-        decoration: kapyCard(palette),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 12, 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                key: const ValueKey('kapy-ai-page-field'),
-                contextMenuBuilder: kapyTextFieldMenu,
-                controller: _field,
-                focusNode: _fieldFocus,
-                minLines: 1,
-                maxLines: 4,
-                textInputAction: TextInputAction.send,
-                onSubmitted: _ask,
-                cursorColor: palette.selectedBorder,
-                style: kapyText(15, 20, palette.textPrimary),
-                decoration: InputDecoration.collapsed(
-                  hintText: 'Ask Kapy AI',
-                  hintStyle: kapyText(15, 20, palette.textTertiary),
+      // A tap anywhere on the card puts the cursor in its field.
+      child: GestureDetector(
+        key: const ValueKey('kapy-ai-page-ask'),
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTap: _fieldFocus.requestFocus,
+        child: DecoratedBox(
+          decoration: kapyCard(palette),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 12, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  key: const ValueKey('kapy-ai-page-field'),
+                  contextMenuBuilder: kapyTextFieldMenu,
+                  controller: _field,
+                  focusNode: _fieldFocus,
+                  minLines: 1,
+                  maxLines: 4,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: _ask,
+                  cursorColor: palette.selectedBorder,
+                  style: kapyText(15, 20, palette.textPrimary),
+                  decoration: InputDecoration.collapsed(
+                    hintText: 'Ask Kapy AI',
+                    hintStyle: kapyText(15, 20, palette.textTertiary),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: KapyAiModelButton(
-                        kapyAi: _ai,
-                        open: _picking,
-                        fontSize: 13,
-                        onPressed: () => setState(() => _picking = !_picking),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: KapyAiModelButton(
+                          kapyAi: _ai,
+                          open: _picking,
+                          fontSize: 13,
+                          onPressed: () => setState(() => _picking = !_picking),
+                        ),
                       ),
                     ),
-                  ),
-                  Tooltip(
-                    message: 'Ask',
-                    child: Material(
-                      color: canSend
-                          ? palette.totalPillBackground
-                          : palette.controlBackground,
-                      shape: const CircleBorder(),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        key: const ValueKey('kapy-ai-page-send'),
-                        onTap: canSend ? () => _ask(_field.text) : null,
-                        child: SizedBox.square(
-                          dimension: 28,
-                          child: Center(
-                            child: KapyIcon(
-                              KapyIcons.sendRounded,
-                              size: 16,
-                              color: canSend
-                                  ? palette.totalPillText
-                                  : palette.textTertiary,
+                    Tooltip(
+                      message: 'Ask',
+                      child: Material(
+                        color: canSend
+                            ? palette.totalPillBackground
+                            : palette.controlBackground,
+                        shape: const CircleBorder(),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          key: const ValueKey('kapy-ai-page-send'),
+                          onTap: canSend ? () => _ask(_field.text) : null,
+                          child: SizedBox.square(
+                            dimension: 28,
+                            child: Center(
+                              child: KapyIcon(
+                                KapyIcons.sendRounded,
+                                size: 16,
+                                color: canSend
+                                    ? palette.totalPillText
+                                    : palette.textTertiary,
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            ],
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

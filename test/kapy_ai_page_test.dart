@@ -429,6 +429,18 @@ void main() {
     );
   }
 
+  testWidgets('a tap anywhere on the ask card puts the cursor in its field', (
+    tester,
+  ) async {
+    await _pump(tester, _ai());
+    final card = tester.getRect(find.byKey(const ValueKey('kapy-ai-page-ask')));
+    expect(card.height, greaterThanOrEqualTo(44));
+    await tester.tapAt(card.bottomCenter - const Offset(0, 6));
+    await tester.pump();
+    final field = find.byKey(const ValueKey('kapy-ai-page-field'));
+    expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+  });
+
   testWidgets('a tap anywhere on the search well puts the cursor in it', (
     tester,
   ) async {
