@@ -19,10 +19,32 @@ extension KapyAiColors on CalcPalette {
   /// The question bubble, the chip, a pressed button and the open chat.
   Color get kapyHighlight => _dark ? separator : controlBackground;
 
+  /// A card's half-point ring: #FFFFFF12 dark and #0000000F light.
+  Color get kapyCardEdge =>
+      _dark ? const Color(0x12FFFFFF) : const Color(0x0F000000);
+
   /// Errors and Delete: the design's red, #EB534E dark and #C0332E light.
   Color get kapyRed =>
       _dark ? const Color(0xFFEB534E) : const Color(0xFFC0332E);
 }
+
+/// Refine D's card: the card colour, a half-point ring and, in light, a
+/// soft shadow under it. The notes an answer read, the composer, and a
+/// phone's groups of chats and its ask box.
+BoxDecoration kapyCard(CalcPalette palette, {double radius = AppRadii.card}) =>
+    BoxDecoration(
+      color: palette.cardBackground,
+      borderRadius: BorderRadius.circular(radius),
+      boxShadow: [
+        if (palette.brightness == Brightness.light)
+          const BoxShadow(
+            color: Color(0x0A000000),
+            offset: Offset(0, 1),
+            blurRadius: 2,
+          ),
+        BoxShadow(color: palette.kapyCardEdge, spreadRadius: 0.5),
+      ],
+    );
 
 /// The interface face at [size] on a [line] px line.
 TextStyle kapyText(
@@ -112,8 +134,11 @@ Map<String, List<KapyChat>> kapyChatGroups(
   return groups;
 }
 
-/// "9 Oct", with the year only when it is not this one.
-String kapyDay(DateTime day, DateTime now) => [
+/// "Today", or "9 Oct" with the year only when it is not this one.
+String kapyDay(DateTime day, DateTime now) =>
+    DateUtils.isSameDay(day, now) ? 'Today' : _kapyDate(day, now);
+
+String _kapyDate(DateTime day, DateTime now) => [
   '${day.day} ${kapyMonths[day.month - 1].substring(0, 3)}',
   if (day.year != now.year) '${day.year}',
 ].join(' ');

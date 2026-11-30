@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
-import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_page.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -86,6 +85,7 @@ final _account = SizedBox.square(
 Future<void> _pump(
   WidgetTester tester,
   FakeKapyAi ai, {
+  Key? key,
   VoidCallback? onOpenChat,
   double textScale = 1,
   Size size = const Size(393, 852),
@@ -106,8 +106,10 @@ Future<void> _pump(
         child: Scaffold(
           extendBody: true,
           body: KapyAiPage(
+            key: key,
             kapyAi: ai,
             onOpenChat: onOpenChat ?? () {},
+            onManageAccounts: () {},
             account: _account,
             now: () => _now,
           ),
@@ -138,79 +140,94 @@ void main() {
     tester,
   ) async {
     await _pump(tester, _ai());
-    final title = tester.widget<Text>(find.text('Kapy AI').first).style!;
+    final title = tester
+        .widget<Text>(find.byKey(const ValueKey('phone-list-title')))
+        .style!;
     expect(title.fontFamily, AppFonts.hand);
     expect(title.fontSize, 30);
     expect(title.height, 36 / 30);
     expect(title.fontVariations, contains(const FontVariation('wght', 500)));
   });
 
-  testWidgets('heads it as Notes is: its name and the account, then search', (
-    tester,
-  ) async {
+  testWidgets('heads it as 2MVR-0 does: the sparkle and its name, New chat '
+      'and the account, then search', (tester) async {
     await _pump(tester, _ai());
 
-    expect(
-      tester.widget<Text>(find.byKey(const ValueKey('phone-list-title'))).data,
-      'Kapy AI',
+    final title = find.byKey(const ValueKey('phone-list-title'));
+    expect(tester.widget<Text>(title).data, 'Kapy AI');
+    final sparkle = find.byWidgetPredicate(
+      (widget) =>
+          widget is KapyIcon && widget.icon == KapyIcons.sparklesOutlined,
     );
-    expect(find.byKey(const ValueKey('account')), findsOneWidget);
+    expect(sparkle, findsOneWidget);
+    expect(tester.getCenter(sparkle).dx, lessThan(tester.getTopLeft(title).dx));
+    final newChat = find.byKey(const ValueKey('kapy-ai-page-new-chat'));
+    expect(tester.getSize(newChat).height, 36);
+    expect(
+      tester
+          .getSize(find.byKey(const ValueKey('kapy-ai-page-new-chat-target')))
+          .height,
+      44,
+      reason: 'a 44 target to a finger',
+    );
+    expect(
+      tester.getTopRight(newChat).dx,
+      lessThan(tester.getTopLeft(find.byKey(const ValueKey('account'))).dx),
+    );
     expect(find.byKey(const ValueKey('sidebar-search-box')), findsOneWidget);
     expect(find.text('Search chats'), findsOneWidget);
-    expect(find.text('New chat'), findsNothing);
-    expect(
-      find.byWidgetPredicate(
-        (widget) =>
-            widget is KapyIcon && widget.icon == KapyIcons.sparklesOutlined,
-      ),
-      findsNothing,
-    );
-    expect(find.text('Ask Kapy AI'), findsNothing);
+    expect(find.text('Ask Kapy AI'), findsOneWidget);
   });
 
-  testWidgets('lists past chats a day at a time, newest first, each with its '
-      'time and how its last answer starts', (tester) async {
+  testWidgets('groups past chats in a card each, newest first, one line a '
+      'chat with its time, or its day before yesterday', (tester) async {
     await _pump(tester, _ai());
 
     expect(
       _shown(tester),
       containsAllInOrder([
         'Today',
-        'Thu 19',
         'What is left on Call with Arjun',
         '8:58',
-        'Send the deck and book the room.',
         'What did I plan for this week?',
         '7:40',
         'Yesterday',
-        'Wed 18',
         'Find my notes about Lisbon',
         '18:20',
-        'Four days in May, from the Lisbon trip note',
-        'Tue 17 Nov',
+        'Previous 7 days',
         'Price of 40 seats a month',
-        '10:00',
-        'Sat 14 Nov',
+        'Tue 17',
         'Summarise the offsite notes',
-        '16:00',
-        'Fri 9 Oct',
+        'Sat 14',
+        'October',
         'Budget for the October trip',
-        '12:00',
+        '9 Oct',
       ]),
     );
-    expect(find.byKey(const ValueKey('phone-day-heading')), findsNWidgets(5));
-    final firstTitle = find.text('What is left on Call with Arjun');
+    expect(find.text('Send the deck and book the room.'), findsNothing);
+    final cards = find.byWidgetPredicate(
+      (widget) =>
+          widget is DecoratedBox &&
+          widget.decoration is BoxDecoration &&
+          (widget.decoration as BoxDecoration).borderRadius ==
+              BorderRadius.circular(AppRadii.card),
+    );
+    expect(
+      find.ancestor(of: find.text('7:40'), matching: cards),
+      findsOneWidget,
+    );
+    final row = find.byKey(const ValueKey('kapy-ai-page-chat-a'));
+    expect(tester.getSize(row).height, 44);
     expect(
       tester.getTopLeft(find.text('Today')).dx,
-      tester.getTopLeft(firstTitle).dx,
-      reason: 'a heading starts where the chat titles under it do',
+      tester.getTopLeft(find.ancestor(of: row, matching: cards)).dx,
+      reason: 'a heading starts where its card does',
     );
-    // A chat with no answer yet has no second line.
-    final row = find.byKey(const ValueKey('kapy-ai-page-chat-b'));
-    expect(
-      find.descendant(of: row, matching: find.byType(Text)),
-      findsNWidgets(2),
-    );
+    expect(find.text('Chats sync across your devices'), findsOneWidget);
+  });
+
+  testWidgets('it says the chats sync only where they do', (tester) async {
+    await _pump(tester, _ai()..syncing = false);
     expect(find.textContaining('sync'), findsNothing);
   });
 
@@ -247,85 +264,123 @@ void main() {
     );
     await tester.pump();
     expect(find.text('No chats match'), findsOneWidget);
-    expect(find.byKey(const ValueKey('kapy-ai-page-example-0')), findsNothing);
 
     await tester.tap(find.byTooltip('Clear search'));
     await tester.pump();
     expect(find.text('Price of 40 seats a month'), findsOneWidget);
   });
 
-  group('with no chats yet', () {
-    testWidgets('it says so, and offers three questions to start from', (
+  group('a new chat is the page itself (29QX-0)', () {
+    void expectNewChat(WidgetTester tester) {
+      expect(find.byKey(const ValueKey('kapy-ai-page-new')), findsOneWidget);
+      expect(find.text('Ask about anything in your notes'), findsOneWidget);
+      expect(find.byKey(const ValueKey('sidebar-search-box')), findsNothing);
+      expect(find.byKey(const ValueKey('kapy-ai-page-chats')), findsNothing);
+      expect(find.byType(Image), findsNothing, reason: 'no Kapy, no sheet');
+      expect(find.text('Summarise what I wrote yesterday'), findsNothing);
+    }
+
+    testWidgets('New chat clears the page to its line, and the field takes '
+        'the keyboard', (tester) async {
+      final ai = _ai();
+      await _pump(tester, ai);
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-page-new-chat')));
+      await tester.pump();
+
+      expectNewChat(tester);
+      final field = find.byKey(const ValueKey('kapy-ai-page-field'));
+      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+      expect(ai.calls, isEmpty, reason: 'nothing is made until it is asked');
+    });
+
+    testWidgets("the bar's + does the same through the page's state", (
       tester,
     ) async {
+      final page = GlobalKey<KapyAiPageState>();
+      await _pump(tester, _ai(), key: page);
+      page.currentState!.newChat();
+      await tester.pump();
+      expectNewChat(tester);
+    });
+
+    testWidgets('with no chats yet the page is a new chat', (tester) async {
       await _pump(tester, _ai(chats: const []));
-      expect(
-        _shown(tester),
-        containsAllInOrder([
-          'No chats yet',
-          'Chats sync across your devices',
-          'What did I plan for this week?',
-          'Find my notes about Lisbon',
-          'Summarise what I wrote yesterday',
-        ]),
-      );
+      expectNewChat(tester);
     });
+  });
 
-    testWidgets('the questions are the full-width rows the panel and the sheet '
-        'use', (tester) async {
-      await _pump(tester, _ai(chats: const []));
-      final rows = find.byType(KapySuggestion);
-      expect(rows, findsNWidgets(3));
-      final widths = {
-        for (final row in rows.evaluate())
-          tester.getSize(find.byWidget(row.widget)).width,
-      };
-      expect(widths, hasLength(1), reason: 'every row is as wide as the next');
-      expect(
-        find.descendant(
-          of: rows.first,
-          matching: find.byWidgetPredicate(
-            (widget) =>
-                widget is KapyIcon && widget.icon == KapyIcons.sparklesOutlined,
-          ),
-        ),
-        findsOneWidget,
-      );
-    });
+  group('the field above the bar', () {
+    Finder field() => find.byKey(const ValueKey('kapy-ai-page-field'));
 
-    testWidgets('it says they sync only where they do', (tester) async {
-      await _pump(tester, _ai(chats: const [])..syncing = false);
-      expect(find.text('No chats yet'), findsOneWidget);
-      expect(find.textContaining('sync'), findsNothing);
-
-      await _pump(tester, _ai(pro: false, chats: const []));
-      expect(find.text('No chats yet'), findsOneWidget);
-      expect(find.textContaining('sync'), findsNothing);
-    });
-
-    testWidgets(
-      'a question tapped is asked in a new chat, never the last one',
-      (tester) async {
-        final ai = _ai(chats: const []);
-        var opened = 0;
-        await _pump(tester, ai, onOpenChat: () => opened++);
-
-        await tester.tap(find.byKey(const ValueKey('kapy-ai-page-example-1')));
-        expect(ai.calls, ['newChat', 'ask:Find my notes about Lisbon:']);
-        expect(opened, 1);
-      },
-    );
-
-    testWidgets('while Kapy AI is still answering, a tap asks nothing', (
+    testWidgets('asks in a new chat, never the last one, and shows it', (
       tester,
     ) async {
-      final ai = _ai(chats: const [])..set(answering: true);
+      final ai = _ai();
       var opened = 0;
       await _pump(tester, ai, onOpenChat: () => opened++);
 
-      await tester.tap(find.byKey(const ValueKey('kapy-ai-page-example-0')));
+      await tester.enterText(field(), '  What is due Friday?  ');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-page-send')));
+      await tester.pump();
+      expect(ai.calls, ['newChat', 'ask:What is due Friday?:']);
+      expect(opened, 1);
+      expect(tester.widget<TextField>(field()).controller!.text, isEmpty);
+    });
+
+    testWidgets('sends nothing blank, nor while Kapy AI is still answering', (
+      tester,
+    ) async {
+      final ai = _ai();
+      var opened = 0;
+      await _pump(tester, ai, onOpenChat: () => opened++);
+      await tester.enterText(field(), '   ');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pump();
+
+      ai.set(answering: true);
+      await tester.enterText(field(), 'What is due Friday?');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pump();
       expect(ai.calls, isEmpty);
       expect(opened, 0);
+    });
+
+    testWidgets('its model opens the picker, and a pick is the next model', (
+      tester,
+    ) async {
+      final ai = FakeKapyAi(
+        pro: true,
+        chatList: _chats,
+        deviceState: const DeviceModelState(
+          status: DeviceModelStatus.ready,
+          model: FakeKapyAi.gemma,
+          totalBytes: 2600000000,
+          receivedBytes: 2600000000,
+        ),
+      );
+      await _pump(tester, ai);
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-model-button')));
+      await tester.pumpAndSettle();
+      final picker = find.byKey(const ValueKey('kapy-ai-picker'));
+      expect(picker, findsOneWidget);
+
+      await tester.tap(
+        find.descendant(of: picker, matching: find.text('Kapy AI Cloud')),
+      );
+      await tester.pumpAndSettle();
+      expect(ai.calls, ['pickModel:${KapyModel.cloud.id}']);
+      expect(find.byKey(const ValueKey('kapy-ai-picker')), findsNothing);
+    });
+
+    testWidgets('sits above the bar, as 2MVR-0 does', (tester) async {
+      await _pump(tester, _ai());
+      final box = tester.getRect(
+        find.ancestor(of: field(), matching: find.byType(DecoratedBox)).first,
+      );
+      expect(box.left, 16);
+      expect(box.right, 393 - 16);
+      expect(box.bottom, 852 - 98);
     });
   });
 
@@ -341,19 +396,12 @@ void main() {
       expect(size.width, greaterThanOrEqualTo(44), reason: '$finder');
       expect(size.height, greaterThanOrEqualTo(44), reason: '$finder');
     }
-    await _pump(tester, _ai(chats: const []));
-    for (var i = 0; i < 3; i++) {
-      final size = tester.getSize(
-        find.byKey(ValueKey('kapy-ai-page-example-$i')),
-      );
-      expect(size.height, greaterThanOrEqualTo(44), reason: 'example $i');
-    }
   });
 
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     testWidgets(
-      'on ${platform.name} a screen reader presses a chat and a starting '
-      'question as a tap does (KAP-365)',
+      'on ${platform.name} a screen reader presses a chat and New chat as a '
+      'tap does (KAP-365)',
       (tester) async {
         AppPlatform.debugTargetPlatformOverride = platform;
         addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -374,19 +422,8 @@ void main() {
         expect(ai.calls, ['openChat:c']);
         expect(opened, 1);
 
-        final empty = _ai(chats: const []);
-        await _pump(tester, empty, onOpenChat: () => opened++);
-        expect(
-          node('kapy-ai-page-example-0'),
-          isSemantics(
-            label: 'What did I plan for this week?',
-            isButton: true,
-            hasTapAction: true,
-          ),
-        );
-        await press('kapy-ai-page-example-0');
-        expect(empty.calls, ['newChat', 'ask:What did I plan for this week?:']);
-        expect(opened, 2);
+        await press('kapy-ai-page-new-chat');
+        expect(find.byKey(const ValueKey('kapy-ai-page-new')), findsOneWidget);
         semantics.dispose();
       },
     );
@@ -405,13 +442,16 @@ void main() {
     expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
   });
 
-  testWidgets('at twice the text size, chat rows keep space between them', (
+  testWidgets('at twice the text size, a chat row grows with its title', (
     tester,
   ) async {
     await _pump(tester, _ai(), textScale: 2);
-    final first = tester.getRect(find.text('Send the deck and book the room.'));
-    final second = tester.getRect(find.text('What did I plan for this week?'));
-    expect(second.top - first.bottom, greaterThanOrEqualTo(12));
+    final row = tester.getRect(
+      find.byKey(const ValueKey('kapy-ai-page-chat-a')),
+    );
+    final title = tester.getRect(find.text('What is left on Call with Arjun'));
+    expect(title.top, greaterThanOrEqualTo(row.top));
+    expect(title.bottom, lessThanOrEqualTo(row.bottom));
   });
 
   for (final (name, size) in [
@@ -422,10 +462,6 @@ void main() {
       await _pump(tester, _ai(), textScale: 2, size: size);
       expect(tester.takeException(), isNull);
       await _pump(tester, _ai(chats: const []), textScale: 2, size: size);
-      expect(tester.takeException(), isNull);
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('kapy-ai-page-example-2')),
-      );
       expect(tester.takeException(), isNull);
     });
   }

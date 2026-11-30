@@ -125,7 +125,7 @@ void main() {
 
   testWidgets(
     'is a 52 band from the page\'s top, with the path 18 in, every '
-    'control centred down it, and More last, after Kapy AI, 12 from the end',
+    'control centred down it, and More last, after Kapy AI, 10 from the end',
     (tester) async {
       await tester.pumpWidget(
         harness(
@@ -143,7 +143,7 @@ void main() {
       for (final control in [path, saved, more, find.byKey(ai)]) {
         expect(tester.getCenter(control).dy, rect.center.dy);
       }
-      expect(tester.getSize(more), const Size.square(32));
+      expect(tester.getSize(more), const Size.square(28));
       // Saved, Kapy AI 12 after it, and More 4 after that at the bar's end.
       expect(
         tester.getTopLeft(find.byKey(ai)).dx - tester.getTopRight(saved).dx,
@@ -153,7 +153,7 @@ void main() {
         tester.getTopLeft(more).dx - tester.getTopRight(find.byKey(ai)).dx,
         4,
       );
-      expect(tester.getTopRight(more).dx, rect.right - 12);
+      expect(tester.getTopRight(more).dx, rect.right - 10);
       expect(
         find.descendant(
           of: more,
@@ -187,8 +187,9 @@ void main() {
     await tester.pumpWidget(harness(toolbar(days: days)));
     final rect = tester.getRect(bar);
     expect(path, findsNothing);
-    // The month's button starts 8 before its words, which start 18 in.
-    expect(tester.getTopLeft(find.byKey(month)).dx, rect.left + 10);
+    // The month's button starts 8 before its words, which start 22 in
+    // (2KEM-0, E18).
+    expect(tester.getTopLeft(find.byKey(month)).dx, rect.left + 14);
     final middle = tester.getRect(find.byKey(week));
     expect(middle.width, rect.width - 2 * (PageToolbar.slot + 12));
     expect(middle.center.dx, rect.center.dx);
@@ -200,7 +201,7 @@ void main() {
     await tester.pumpWidget(harness(toolbar(days: days), width: 719));
     expect(compact.last, isTrue);
     expect(find.byKey(week), findsNothing);
-    expect(tester.getTopLeft(find.byKey(month)).dx, rect.left + 10);
+    expect(tester.getTopLeft(find.byKey(month)).dx, rect.left + 14);
     await tester.pumpWidget(harness(toolbar(days: days), width: 720));
     expect(compact.last, isFalse);
   });
@@ -245,7 +246,7 @@ void main() {
       tester.getTopLeft(more).dx - tester.getTopRight(find.byKey(ai)).dx,
       4,
     );
-    expect(tester.getTopRight(more).dx, tester.getRect(bar).right - 12);
+    expect(tester.getTopRight(more).dx, tester.getRect(bar).right - 10);
   });
 
   testWidgets('with the list hidden it leads with the way back to it', (
@@ -256,7 +257,7 @@ void main() {
       harness(toolbar(listVisible: false, onShowList: () => shown++)),
     );
 
-    expect(tester.getSize(showList), const Size.square(32));
+    expect(tester.getSize(showList), const Size.square(28));
     expect(tester.getTopLeft(showList).dx, tester.getRect(bar).left + 8);
     expect(tester.getTopLeft(path).dx - tester.getTopRight(showList).dx, 8);
     expect(
@@ -402,7 +403,7 @@ void main() {
     testWidgets('takes its room before the path, the days and Saved decide '
         'what fits', (tester) async {
       // Its button and the 4 before it.
-      const room = 32.0 + 4;
+      const room = 28.0 + 4;
       final compact = <bool>[];
       Widget days(bool narrow, PlaceDays place) {
         compact.add(narrow);
@@ -907,7 +908,7 @@ void main() {
         );
         expect(
           tester.getTopRight(find.byKey(const ValueKey('page-more'))).dx,
-          closeTo(width - 12, 0.01),
+          closeTo(width - 10, 0.01),
         );
         expect(tester.takeException(), isNull);
       }

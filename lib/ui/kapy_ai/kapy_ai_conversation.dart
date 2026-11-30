@@ -422,7 +422,7 @@ class _Question extends StatelessWidget {
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: palette.hover,
-              borderRadius: BorderRadius.circular(AppRadii.surface),
+              borderRadius: BorderRadius.circular(20),
             ),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -438,11 +438,11 @@ class _Question extends StatelessWidget {
         alignment: Alignment.centerRight,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: palette.kapyHighlight,
+            color: palette.controlBackground,
             borderRadius: const BorderRadius.only(
-              topLeft: Radius.circular(AppRadii.surface),
-              topRight: Radius.circular(14),
-              bottomLeft: Radius.circular(14),
+              topLeft: Radius.circular(AppRadii.card),
+              topRight: Radius.circular(AppRadii.card),
+              bottomLeft: Radius.circular(AppRadii.card),
               bottomRight: Radius.circular(4),
             ),
           ),
@@ -518,25 +518,6 @@ class _Answer extends StatelessWidget {
           const SizedBox(height: 10),
           Row(
             children: [
-              if (source != null) ...[
-                KapyIcon(
-                  kapyModelIcon(message.model!.kind),
-                  size: 12,
-                  color: palette.textTertiary,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    source,
-                    key: const ValueKey('kapy-ai-source'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: kapyText(11.5, 16, palette.textTertiary),
-                  ),
-                ),
-                const SizedBox(width: 6),
-              ] else
-                const Spacer(),
               KapyAiIconButton(
                 key: const ValueKey('kapy-ai-copy'),
                 icon: KapyIcons.copyRounded,
@@ -552,6 +533,18 @@ class _Answer extends StatelessWidget {
                   Toast.show(context, 'Copied', icon: KapyIcons.copyRounded);
                 },
               ),
+              if (source != null) ...[
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    source,
+                    key: const ValueKey('kapy-ai-source'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: kapyText(11.5, 16, palette.textTertiary),
+                  ),
+                ),
+              ],
             ],
           ),
         ],
@@ -595,10 +588,7 @@ class _NotesRead extends StatelessWidget {
         ? 'Read the ${matching == 1 ? 'one $kind' : '$matching ${kind}s'}$from'
         : 'Read $read of the $matching ${kind}s$from';
     return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border.all(color: palette.separator),
-        borderRadius: BorderRadius.circular(AppRadii.surface),
-      ),
+      decoration: kapyCard(palette),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(4, 6, 4, 4),
         child: Column(
@@ -683,12 +673,19 @@ class _NoteRow extends StatelessWidget {
                       title == null
                           ? palette.textTertiary
                           : palette.textSubheading,
-                      weight: FontWeight.w500,
                     ),
                   ),
                 ),
                 const SizedBox(width: 8),
-                Text(day, style: kapyText(12, 16, palette.textTertiary)),
+                Text(
+                  day,
+                  style: kapyText(
+                    13,
+                    16,
+                    palette.textTertiary,
+                    weight: FontWeight.w600,
+                  ),
+                ),
               ],
             ),
           ),
