@@ -330,7 +330,7 @@ class PageToolbar extends StatelessWidget {
     final assistant = this.assistant;
     final save = this.save;
     return [
-      if (actions == null && members.isNotEmpty)
+      if (actions == null && members.any((m) => m.userId != currentUserId))
         Flexible(
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: width / 3),

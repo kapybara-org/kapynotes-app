@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/sync/spaces.dart';
 import 'package:kapy_notes/ui/member_avatars.dart';
+import 'package:kapy_notes/ui/phone_note_header.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
@@ -50,4 +51,32 @@ void main() {
 
     expect(find.byKey(const ValueKey('toolbar-members')), findsNothing);
   });
+
+  testWidgets(
+    "a phone note's header draws no faces, and keeps no room for them, when "
+    "you're the only one in the note",
+    (tester) async {
+      Future<void> pump(List<SpaceMember> members) => tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: PhoneNoteHeader(
+              onBack: () {},
+              menu: (heading: null, groups: const []),
+              onMenu: (_, _) {},
+              members: members,
+              currentUserId: 'me',
+              onMembers: () {},
+            ),
+          ),
+        ),
+      );
+
+      await pump([member('me', 'Sanjay'), member('priya', 'Priya')]);
+      expect(find.byType(MemberAvatars), findsOneWidget);
+
+      await pump([member('me', 'Sanjay')]);
+      expect(find.byType(MemberAvatars), findsNothing);
+    },
+  );
 }

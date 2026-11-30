@@ -103,7 +103,7 @@ class PhoneNoteHeader extends StatelessWidget {
                     children: [
                       _BackButton(onPressed: onBack),
                       const Spacer(),
-                      if (members.isNotEmpty)
+                      if (members.any((m) => m.userId != currentUserId))
                         Flexible(
                           child: Padding(
                             padding: const EdgeInsets.only(right: 6),
