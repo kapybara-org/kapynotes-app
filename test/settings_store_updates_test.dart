@@ -77,6 +77,12 @@ Future<void> _pump(
   await tester.pumpAndSettle();
 }
 
+/// The system's back, which steps a category's page out to the list.
+Future<void> _back(WidgetTester tester) async {
+  await tester.binding.handlePopRoute();
+  await tester.pumpAndSettle();
+}
+
 Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
@@ -140,7 +146,7 @@ void main() {
     await _tap(tester, _allChanges);
     expect(find.text('Folders open where you left them.'), findsOneWidget);
 
-    await _tap(tester, find.byKey(const ValueKey('settings-sheet-back')));
+    await _back(tester);
     expect(_marked('Update available'), findsNothing);
     expect(store.data['storeUpdate.seen.v1'], '1.35.5');
   });

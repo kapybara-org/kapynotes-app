@@ -119,7 +119,7 @@ class _SettingsUpdateCardState extends State<SettingsUpdateCard> {
   /// The card's padding. The close button's own box fills the top right
   /// corner, so its cross lines up with the words' right edge, [_textEnd] in
   /// from the padding, and the words line up with the rail's icons.
-  static const EdgeInsets _padding = EdgeInsets.fromLTRB(8, 6, 4, 10);
+  static const EdgeInsets _padding = EdgeInsets.fromLTRB(9, 6, 4, 10);
   static const double _textEnd = 4;
   static const double _lineHeight = 16;
 
@@ -327,9 +327,7 @@ class _SettingsUpdateCardState extends State<SettingsUpdateCard> {
                     'Full changelog',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: body.copyWith(
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
+                    style: body.copyWith(color: palette.accentText),
                   ),
                 ),
                 const SizedBox(width: 4),

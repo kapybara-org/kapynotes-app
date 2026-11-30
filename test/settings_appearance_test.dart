@@ -50,6 +50,7 @@ void main() {
     WidgetTester tester, {
     Size size = const Size(1100, 860),
     double zoom = 1,
+    Brightness brightness = Brightness.dark,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = zoom;
@@ -60,7 +61,9 @@ void main() {
     final prefs = LayoutPrefs(store)..load();
     await tester.pumpWidget(
       MaterialApp(
-        theme: KapyTheme.dark(),
+        theme: brightness == Brightness.dark
+            ? KapyTheme.dark()
+            : KapyTheme.light(),
         home: Scaffold(
           body: SettingsDialog(
             layoutPrefs: prefs,
@@ -263,4 +266,138 @@ void main() {
       });
     }
   }
+
+  for (final brightness in Brightness.values) {
+    testWidgets('the frame is a ring outside the edge, and the pane is '
+        'the board\'s, ${brightness.name}', (tester) async {
+      await onDesktop(() async {
+        await open(tester, brightness: brightness);
+        final palette = tester
+            .element(find.byKey(const ValueKey('settings-dialog-content')))
+            .palette;
+        final dialog = tester.widget<Container>(
+          find.byKey(const ValueKey('settings-dialog-content')),
+        );
+        final decoration = dialog.decoration! as BoxDecoration;
+        expect(decoration.border, isNull, reason: 'no line inside the edge');
+        expect(
+          decoration.color,
+          brightness == Brightness.dark
+              ? palette.surfaceBackground
+              : palette.sidebarBackground,
+          reason: 'light cards need the page grey behind them',
+        );
+        final ring =
+            (dialog.foregroundDecoration! as BoxDecoration).border! as Border;
+        expect(ring.top.width, 3);
+        expect(ring.top.strokeAlign, BorderSide.strokeAlignOutside);
+
+        final box = tester.getRect(
+          find.byKey(const ValueKey('settings-dialog-content')),
+        );
+        final close = tester.getRect(
+          find.byKey(const ValueKey('settings-done')),
+        );
+        expect(box.right - close.right, 22);
+        expect(close.top - box.top, 12);
+
+        final search = tester.getRect(
+          find.byKey(const ValueKey('settings-search')),
+        );
+        expect(search.height, 28);
+        expect(search.top - box.top, 16);
+        expect(
+          tester.getTopLeft(find.text('General')).dy - box.top,
+          62,
+          reason: 'the rail\'s first label starts 62 down',
+        );
+        expect(
+          tester
+                  .getTopLeft(
+                    find.byKey(const ValueKey('settings-section-appearance')),
+                  )
+                  .dy -
+              box.top,
+          82,
+          reason: 'and its first item 82',
+        );
+      });
+    });
+
+    testWidgets('a chosen segment has a fill of its own on the track, '
+        '${brightness.name}', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: brightness == Brightness.dark
+              ? KapyTheme.dark()
+              : KapyTheme.light(),
+          home: Scaffold(
+            body: Center(
+              child: SettingsSegmented<PaperStyle>(
+                options: PaperStyle.values,
+                selected: PaperStyle.plain,
+                labelFor: (paper) => paper.label,
+                keyFor: (paper) => ValueKey('segment-${paper.name}'),
+                onSelected: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      final palette = tester
+          .element(find.byKey(const ValueKey('segment-plain')))
+          .palette;
+      Color? fill(PaperStyle paper) =>
+          ((tester
+                      .widget<AnimatedContainer>(
+                        find.descendant(
+                          of: find.byKey(ValueKey('segment-${paper.name}')),
+                          matching: find.byType(AnimatedContainer),
+                        ),
+                      )
+                      .decoration)
+                  as BoxDecoration?)
+              ?.color;
+      expect(fill(PaperStyle.plain), palette.segmentSelected);
+      expect(fill(PaperStyle.notepad), isNull);
+      expect(
+        palette.segmentSelected,
+        isNot(palette.wellBackground),
+        reason: 'the choice shows on its track',
+      );
+    });
+  }
+
+  testWidgets('the rows without an icon start on the title column, and the '
+      'preview is the board\'s', (tester) async {
+    await onDesktop(() async {
+      await open(tester);
+      final column = tester.getTopLeft(find.text('Mode')).dx;
+      for (final title in ['Paper', 'Writing font', 'Note text size', 'Zoom']) {
+        expect(tester.getTopLeft(find.text(title)).dx, column, reason: title);
+      }
+      expect(find.text('The background behind your writing'), findsNothing);
+      final heading = tester.widget<Text>(find.text('Trip budget'));
+      expect(heading.style!.fontWeight, FontWeight.w600);
+      expect(
+        tester.getSize(find.byKey(const ValueKey('appearance-preview'))).height,
+        108,
+      );
+    });
+  });
+
+  testWidgets('a row moved off its default carries no dot and no reset, and '
+      'the rail still shows the dot', (tester) async {
+    await onDesktop(() async {
+      final prefs = await open(tester);
+      prefs.theme = AppTheme.values.firstWhere(
+        (theme) => theme != AppTheme.riverbank,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('settings-reset')), findsNothing);
+      final rail = find.byKey(const ValueKey('settings-changed-dot'));
+      expect(rail, findsOneWidget, reason: 'the rail marks Appearance');
+      expect(tester.getTopLeft(rail).dx, lessThan(260));
+    });
+  });
 }
