@@ -6046,7 +6046,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         child: child!,
       ),
       child: ColoredBox(
-        color: palette.isGlass ? Colors.transparent : palette.paperColor,
+        color: palette.isGlass ? Colors.transparent : palette.sidebarColor,
         child: ListenableBuilder(
           listenable: _toolbarSources,
           builder: (context, _) =>

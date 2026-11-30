@@ -477,7 +477,7 @@ class Sidebar extends StatelessWidget {
     // list's controls together, before the note's toolbar.
     return FocusTraversalGroup(
       child: ColoredBox(
-        color: phone ? palette.paperColor : palette.sidebarColor,
+        color: palette.sidebarColor,
         // Colour runs to the window edges; content stays clear of the status
         // bar, home indicator and any display cutout.
         child: InkLayer(
@@ -1617,7 +1617,7 @@ extension on Sidebar {
       final column = AppTimeline.column(phone: phone);
       // Every heading and card on the rail starts on the note titles' edge.
       final axis = NoteListRowFace.textStart;
-      final ground = phone ? palette.paperColor : palette.sidebarColor;
+      final ground = palette.sidebarColor;
       final recaps = timeline.recaps;
       String keyOf(RecapPeriod period) =>
           '${period.kind.name}-${period.first.year}-${period.first.month}-'
@@ -1965,7 +1965,7 @@ extension on Sidebar {
   /// [list] fading out at the foot of the list beside the rail.
   Widget _fading(BuildContext context, Widget list) {
     final palette = context.palette;
-    final ground = phone ? palette.paperColor : palette.sidebarColor;
+    final ground = palette.sidebarColor;
     return Stack(
       children: [
         if (phone) _PullToFind(onPulled: onSearch, child: list) else list,
@@ -4511,6 +4511,7 @@ class _SharePeople extends StatelessWidget {
     final extent = heading ? 24.0 : 16.0;
     final ring = heading ? 2.0 : 1.5;
     final step = extent - (heading ? 6 : 5);
+    final ground = heading ? palette.sidebarColor : palette.paperColor;
     final people = group.people.take(3).toList();
     Widget face(SharePerson person) => Container(
       width: extent,
@@ -4519,7 +4520,7 @@ class _SharePeople extends StatelessWidget {
       decoration: BoxDecoration(
         color: heading ? palette.selectedBackground : palette.controlBackground,
         shape: BoxShape.circle,
-        border: Border.all(color: palette.paperColor, width: ring),
+        border: Border.all(color: ground, width: ring),
       ),
       child: person.isInvited
           ? KapyIcon(
@@ -4570,10 +4571,7 @@ class _SharePeople extends StatelessWidget {
                                 decoration: BoxDecoration(
                                   color: palette.accentText,
                                   shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: palette.paperColor,
-                                    width: 2,
-                                  ),
+                                  border: Border.all(color: ground, width: 2),
                                 ),
                               ),
                             ),
