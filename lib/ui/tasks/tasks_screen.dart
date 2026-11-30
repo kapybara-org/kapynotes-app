@@ -1099,7 +1099,12 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                 Flexible(
                   child: Text(
                     SidebarTimestamp.doneDay(day, now: now),
-                    style: groupHeadingStyle(palette, line: 22),
+                    style: uiStyle(
+                      15,
+                      22,
+                      FontWeight.w600,
+                      palette.textSubheading,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),

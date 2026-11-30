@@ -1448,9 +1448,8 @@ TextStyle handTitle({
 /// A surface's own title: a dialog's, a sheet's or a Settings pane's, and the
 /// only semibold line on it. 16/22 beside a pointer, on every desktop, and
 /// 17/22 on a phone, in the heading ink.
-/// [phone] overrides the platform for a surface that knows its own form.
-TextStyle surfaceTitleStyle(CalcPalette palette, {bool? phone}) => chromeStyle(
-  size: (phone ?? !AppPlatform.hasPointer) ? 17 : 16,
+TextStyle surfaceTitleStyle(CalcPalette palette) => chromeStyle(
+  size: AppPlatform.hasPointer ? 16 : 17,
   line: 22,
   weight: AppWeight.semibold,
   color: palette.textHeading,

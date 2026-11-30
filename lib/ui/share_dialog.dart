@@ -1564,7 +1564,12 @@ class _Header extends StatelessWidget {
                       title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: surfaceTitleStyle(palette, phone: phone),
+                      style: chromeStyle(
+                        size: phone ? 17 : 15,
+                        line: phone ? 22 : 20,
+                        weight: AppWeight.semibold,
+                        color: palette.textPrimary,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 1),
