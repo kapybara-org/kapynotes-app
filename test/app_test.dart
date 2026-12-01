@@ -10647,14 +10647,16 @@ void main() {
       expect(find.widgetWithText(NoteRow, 'Lisbon trip'), findsOneWidget);
     });
 
-    testWidgets('the + makes a note and opens it with the keyboard up', (
-      tester,
-    ) async {
+    testWidgets("the +'s New note makes a note and opens it with the keyboard "
+        'up', (tester) async {
       await pumpApp(tester, size: const Size(393, 852));
       await showNotesList(tester);
       final before = notes.notes.length;
 
       await tester.tap(find.byKey(const ValueKey('phone-new')));
+      await tester.pumpAndSettle();
+      expect(notes.notes.length, before);
+      await tester.tap(find.byKey(const ValueKey('phone-new-note')));
       await tester.pumpAndSettle();
 
       expect(notes.notes.length, before + 1);
@@ -10664,11 +10666,11 @@ void main() {
       expect(field.controller.selection.baseOffset, isNonNegative);
     });
 
-    testWidgets('a long press on the + offers the rest of New', (tester) async {
+    testWidgets('a tap on the + offers New', (tester) async {
       await pumpApp(tester, size: const Size(393, 852));
       await showNotesList(tester);
 
-      await tester.longPress(find.byKey(const ValueKey('phone-new')));
+      await tester.tap(find.byKey(const ValueKey('phone-new')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('phone-new-drawing')), findsOneWidget);
 
@@ -12127,6 +12129,8 @@ void main() {
             if (opener == 'tasks-note-picker') {
               await tester.tap(find.byKey(const ValueKey('phone-new')));
               await tester.pumpAndSettle();
+              await tester.tap(find.byKey(const ValueKey('phone-new-task')));
+              await tester.pumpAndSettle();
             }
             await tester.tap(find.byKey(ValueKey(opener)));
             await tester.pumpAndSettle();
@@ -12880,6 +12884,7 @@ void main() {
         final before = {for (final note in notes.notes) note.id};
 
         await tap(tester, find.byKey(const ValueKey('phone-new')));
+        await tap(tester, find.byKey(const ValueKey('phone-new-note')));
         final made = notes.notes.singleWhere(
           (note) => !before.contains(note.id),
         );
@@ -13217,7 +13222,7 @@ void main() {
       }
 
       Future<void> open(WidgetTester tester) async {
-        await tester.longPress(plus);
+        await tester.tap(plus);
         await tester.pumpAndSettle();
       }
 
@@ -13227,32 +13232,35 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      testWidgets('a tap on + opens a new note and no menu; holding it opens '
-          'the menu, and after its × a tap still opens a note', (tester) async {
-        await pumpPlus(tester);
-        final before = notes.notes.length;
-        await tester.tap(plus);
-        await tester.pumpAndSettle();
-        expect(menu, findsNothing);
-        expect(notes.notes.length, before + 1);
-        expect(find.byType(NoteField), findsOneWidget);
+      testWidgets(
+        'a tap on + opens the menu and makes nothing; so does holding '
+        'it, and after its × a tap opens it again',
+        (tester) async {
+          await pumpPlus(tester);
+          final before = notes.notes.length;
+          expect(menu, findsNothing);
+          await tester.tap(plus);
+          await tester.pumpAndSettle();
+          expect(menu, findsOneWidget);
+          expect(notes.notes.length, before);
+          expect(find.byType(NoteEditor), findsNothing);
 
-        await tester.tap(find.byKey(const ValueKey('note-back')));
-        await tester.pumpAndSettle();
-        await open(tester);
-        expect(menu, findsOneWidget);
-        expect(notes.notes.length, before + 1);
-        await tester.tap(close);
-        await tester.pumpAndSettle();
-        expect(menu, findsNothing);
+          await tester.tap(close);
+          await tester.pumpAndSettle();
+          expect(menu, findsNothing);
+          await tester.longPress(plus);
+          await tester.pumpAndSettle();
+          expect(menu, findsOneWidget);
+          expect(notes.notes.length, before);
 
-        // The new note was left blank, so + opens it again rather than a
-        // second one.
-        await tester.tap(plus);
-        await tester.pumpAndSettle();
-        expect(menu, findsNothing);
-        expect(find.byType(NoteField), findsOneWidget);
-      });
+          await tester.tap(close);
+          await tester.pumpAndSettle();
+          await tester.tap(plus);
+          await tester.pumpAndSettle();
+          expect(menu, findsOneWidget);
+          expect(notes.notes.length, before);
+        },
+      );
 
       testWidgets("offers New note, New task, New voice note, New photo or "
           "video and New drawing, in M05's order, each at least 44 pt, and no "
@@ -16772,6 +16780,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('phone-new')));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('phone-new-task')));
+      await tester.pumpAndSettle();
       await tester.enterText(field, 'Buy sta');
       await tester.pumpAndSettle();
 
@@ -16807,6 +16817,8 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('home-title-tasks')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('phone-new')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('phone-new-task')));
       await tester.pumpAndSettle();
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       addTearDown(tester.view.resetViewInsets);

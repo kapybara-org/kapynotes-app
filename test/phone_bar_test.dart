@@ -18,7 +18,6 @@ void main() {
     required Size size,
     PhoneTab tab = PhoneTab.notes,
     ValueChanged<PhoneTab>? onSelected,
-    VoidCallback? onCreate,
     List<KapyMenuAction> createActions = const [],
     ValueChanged<String>? onCreateAction,
     bool showKapyAi = true,
@@ -35,8 +34,6 @@ void main() {
         home: PhoneSpaces(
           tab: tab,
           onSelected: onSelected ?? (_) {},
-          createLabel: 'New note',
-          onCreate: onCreate ?? () {},
           showKapyAi: showKapyAi,
           foldersDot: foldersDot,
           createActions: createActions,
@@ -89,7 +86,7 @@ void main() {
       await tester.pumpAndSettle();
       final top = [
         tester.getTopLeft(find.byKey(const ValueKey('phone-bar'))).dy,
-        tester.getTopLeft(find.bySemanticsLabel('New note')).dy,
+        tester.getTopLeft(find.bySemanticsLabel('New')).dy,
       ].reduce((a, b) => a < b ? a : b);
       expect(tester.getBottomLeft(toast).dy, lessThanOrEqualTo(top - 16));
       expect(tester.getTopLeft(toast).dx, 16);
@@ -130,8 +127,6 @@ void main() {
                 child: PhoneSpaces(
                   tab: PhoneTab.notes,
                   onSelected: (_) {},
-                  createLabel: 'New note',
-                  onCreate: () {},
                   createActions: const [],
                   onCreateAction: (_) {},
                   child: const SizedBox.expand(),
@@ -366,14 +361,21 @@ void main() {
       AppPlatform.debugTargetPlatformOverride = platform;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
       final chosen = <PhoneTab>[];
-      var made = 0;
+      final made = <String>[];
       await pumpBar(
         tester,
         scale: 1,
         size: const Size(393, 852),
         tab: PhoneTab.folders,
         onSelected: chosen.add,
-        onCreate: () => made++,
+        createActions: const [
+          KapyMenuAction(
+            value: 'note',
+            label: 'New note',
+            icon: KapyIcons.addRounded,
+          ),
+        ],
+        onCreateAction: made.add,
       );
       final bar = find.byKey(const ValueKey('phone-bar'));
       final plus = find.byKey(const ValueKey('phone-new'));
@@ -418,7 +420,10 @@ void main() {
       await tester.tap(plus);
       await tester.pumpAndSettle();
       expect(chosen, PhoneTab.values);
-      expect(made, 1);
+      expect(made, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('phone-new-note')));
+      await tester.pumpAndSettle();
+      expect(made, ['note']);
     });
 
     testWidgets('on ${platform.name} a build without Kapy AI leaves its tab '
@@ -438,8 +443,8 @@ void main() {
     });
 
     testWidgets('on ${platform.name} a screen reader presses the + as a tap '
-        'does, and holds it as a long press does for its menu, where it '
-        'presses a choice or Close as a tap does (KAP-365)', (tester) async {
+        'does for its menu, where it presses a choice or Close as a tap '
+        'does (KAP-365)', (tester) async {
       AppPlatform.debugTargetPlatformOverride = platform;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
       final semantics = tester.ensureSemantics();
@@ -448,7 +453,6 @@ void main() {
         tester,
         scale: 1,
         size: const Size(393, 852),
-        onCreate: () => made.add('note'),
         createActions: const [
           KapyMenuAction(
             value: 'drawing',
@@ -473,28 +477,12 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      Future<void> hold(SemanticsNode node) async {
-        tester.semantics.longPress(
-          find.semantics.byPredicate((n) => n.id == node.id),
-        );
-        await tester.pumpAndSettle();
-      }
-
       final plus = node('phone-new');
       expect(
         plus,
-        isSemantics(
-          label: 'New note',
-          isButton: true,
-          hasTapAction: true,
-          hasLongPressAction: true,
-        ),
+        isSemantics(label: 'New', isButton: true, hasTapAction: true),
       );
-      expect(plus.hintOverrides?.onLongPressHint, 'More to make');
       await tap(plus);
-      expect(made, ['note']);
-
-      await hold(node('phone-new'));
       expect(
         node('phone-new-folder'),
         isSemantics(
@@ -516,10 +504,10 @@ void main() {
         ),
       );
       await tap(drawing);
-      expect(made, ['note', 'drawing']);
+      expect(made, ['drawing']);
       expect(find.byKey(const ValueKey('phone-new-drawing')), findsNothing);
 
-      await hold(node('phone-new'));
+      await tap(node('phone-new'));
       final close = node('phone-new-close');
       expect(
         close,
@@ -527,7 +515,7 @@ void main() {
       );
       await tap(close);
       expect(find.byKey(const ValueKey('phone-new-close')), findsNothing);
-      expect(made, ['note', 'drawing']);
+      expect(made, ['drawing']);
       semantics.dispose();
     });
   }

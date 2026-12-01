@@ -560,6 +560,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('phone-new')));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('phone-new-note')));
+      await tester.pumpAndSettle();
       expect(openNoteBody(tester), 'New Note');
       final count = notes.notes.length;
 

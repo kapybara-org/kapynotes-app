@@ -2176,7 +2176,7 @@ void main() {
         await tap(tester, tab);
         expect(page, findsOneWidget);
         expectNoKeys('the page');
-        await tap(tester, find.byKey(const ValueKey('phone-new')));
+        await tap(tester, find.byKey(const ValueKey('kapy-ai-page-new-chat')));
         await tap(tester, find.byType(KapyAiModelButton));
         expect(find.byType(KapyAiPicker), findsOneWidget);
         expectNoKeys('the picker');
@@ -2260,13 +2260,13 @@ void main() {
       final fresh = find.byKey(const ValueKey('kapy-ai-page-new'));
       expect(chats, findsOneWidget);
 
-      await tap(tester, find.byKey(const ValueKey('phone-new')));
+      await tap(tester, find.byKey(const ValueKey('kapy-ai-page-new-chat')));
       expect(fresh, findsOneWidget);
       await tap(tester, tab);
       expect(chats, findsOneWidget);
       expect(page, findsOneWidget);
 
-      await tap(tester, find.byKey(const ValueKey('phone-new')));
+      await tap(tester, find.byKey(const ValueKey('kapy-ai-page-new-chat')));
       await tester.enterText(
         find.byKey(const ValueKey('kapy-ai-page-field')),
         'What is due',
@@ -2276,10 +2276,9 @@ void main() {
       expect(find.text('What is due'), findsOneWidget);
     });
 
-    testWidgets('its + is New chat: the page clears to a new chat, ready to '
-        'type in, with no sheet; held, it still makes the rest', (
-      tester,
-    ) async {
+    testWidgets('its New chat clears the page to a new chat, ready to type '
+        'in, with no sheet; the + is the same menu as everywhere, held or '
+        'tapped', (tester) async {
       notes.create(body: 'Trip budget');
       ai.chatList = [
         KapyChat(
@@ -2293,7 +2292,7 @@ void main() {
       ai.openChat('a');
       await pumpPhone(tester);
       final plus = find.byKey(const ValueKey('phone-new'));
-      expect(find.bySemanticsLabel('New note'), findsOneWidget);
+      expect(find.bySemanticsLabel('New'), findsOneWidget);
       await tap(tester, tab);
       expect(
         tester
@@ -2302,7 +2301,7 @@ void main() {
             )
             .properties
             .label,
-        'New chat',
+        'New',
       );
       expect(
         tester
@@ -2314,7 +2313,7 @@ void main() {
       );
 
       ai.calls.clear();
-      await tap(tester, plus);
+      await tap(tester, find.byKey(const ValueKey('kapy-ai-page-new-chat')));
       expect(ai.calls, isEmpty, reason: 'nothing is made until it is asked');
       expect(find.byKey(const ValueKey('kapy-ai-sheet')), findsNothing);
       expect(find.byKey(const ValueKey('kapy-ai-page-new')), findsOneWidget);
@@ -2335,14 +2334,21 @@ void main() {
 
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      await tester.longPress(plus);
-      await tester.pumpAndSettle();
-      for (final made in ['note', 'drawing']) {
-        expect(
-          find.byKey(ValueKey('phone-new-$made')),
-          findsOneWidget,
-          reason: made,
-        );
+      for (final hold in [false, true]) {
+        if (hold) {
+          await tester.longPress(plus);
+          await tester.pumpAndSettle();
+        } else {
+          await tap(tester, plus);
+        }
+        for (final made in ['note', 'drawing']) {
+          expect(
+            find.byKey(ValueKey('phone-new-$made')),
+            findsOneWidget,
+            reason: '$made, hold: $hold',
+          );
+        }
+        await tap(tester, find.byKey(const ValueKey('phone-new-close')));
       }
     });
 
@@ -2357,7 +2363,7 @@ void main() {
       ];
       await pumpPhone(tester);
       await tap(tester, tab);
-      await tap(tester, find.byKey(const ValueKey('phone-new')));
+      await tap(tester, find.byKey(const ValueKey('kapy-ai-page-new-chat')));
 
       await tap(tester, find.byKey(const ValueKey('kapy-ai-model-button')));
       // With no account yet, the picker's way to one is its Add row.
@@ -2450,8 +2456,8 @@ void main() {
       await tap(tester, find.byKey(const ValueKey('folders-drawings-tile')));
       await tap(tester, tab);
 
-      // Here the + starts a chat, never a drawing.
-      await tap(tester, find.byKey(const ValueKey('phone-new')));
+      // Here New chat starts a chat, never a drawing.
+      await tap(tester, find.byKey(const ValueKey('kapy-ai-page-new-chat')));
       expect(find.byKey(const ValueKey('kapy-ai-page-new')), findsOneWidget);
       expect(notes.notes.where((note) => note.isDrawing), isEmpty);
 

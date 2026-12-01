@@ -136,10 +136,21 @@ void main() {
   });
 
   for (final mode in [AppearanceMode.dark, AppearanceMode.light]) {
-    testWidgets('on Kapy AI, the + starts a chat ready to type in, and held '
-        'it offers the rest, ${mode.name}', (tester) async {
+    testWidgets('on Kapy AI, the + opens the create menu tapped or held, and '
+        'New chat starts a chat ready to type in, ${mode.name}', (
+      tester,
+    ) async {
       final ai = await openKapyAi(tester, mode);
       final plus = find.byKey(const ValueKey('phone-new'));
+
+      await tester.tap(plus);
+      await tester.pumpAndSettle();
+      for (final made in ['note', 'drawing']) {
+        expect(find.byKey(ValueKey('phone-new-$made')), findsOneWidget);
+      }
+      await screenshot('kapy-ai-plus-menu-${mode.name}');
+      await tester.tap(find.byKey(const ValueKey('phone-new-close')));
+      await tester.pumpAndSettle();
 
       // The menu's route cancels the press it opens under, and the live
       // binding hands that cancel to its finder printer unless device
@@ -151,13 +162,12 @@ void main() {
       for (final made in ['note', 'drawing']) {
         expect(find.byKey(ValueKey('phone-new-$made')), findsOneWidget);
       }
-      await screenshot('kapy-ai-plus-menu-${mode.name}');
       await tester.tap(find.byKey(const ValueKey('phone-new-close')));
       await tester.pumpAndSettle();
       binding.shouldPropagateDevicePointerEvents = false;
 
       ai.calls.clear();
-      await tester.tap(plus);
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-page-new-chat')));
       await tester.pumpAndSettle(const Duration(seconds: 1));
       expect(ai.calls, isEmpty, reason: 'nothing is made until it is asked');
       expect(find.byKey(const ValueKey('kapy-ai-sheet')), findsNothing);

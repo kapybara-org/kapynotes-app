@@ -151,7 +151,7 @@ void main() {
           'away', (tester) async {
         await _pump(tester, platform);
         await _openKapyAiPage(tester);
-        await _tap(tester, find.byKey(const ValueKey('phone-new')));
+        await _tap(tester, find.byKey(const ValueKey('kapy-ai-page-new-chat')));
         final page = find.byKey(const ValueKey('kapy-ai-page-field'));
         expect(_typing(tester, page), isTrue);
         await tester.enterText(page, 'What did I plan for Lisbon?');

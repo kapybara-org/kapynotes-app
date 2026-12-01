@@ -730,17 +730,14 @@ class _Dot extends StatelessWidget {
 enum PhoneTab { notes, folders, kapyAi }
 
 /// A phone's way around: Notes, Folders and Kapy AI along the bottom, and the
-/// + on its own beside them. A tap on the + makes what the page on screen
-/// holds (on Tasks it adds a task); a long press offers [createActions], the
-/// rest of the desktop's New. Both phones float the same quiet pill over
+/// + on its own beside them. A tap or a hold on the + opens [createActions],
+/// the desktop's New. Both phones float the same quiet pill over
 /// [child] (M01), Android's just clear of its own navigation.
 class PhoneSpaces extends StatefulWidget {
   const PhoneSpaces({
     super.key,
     required this.tab,
     required this.onSelected,
-    required this.createLabel,
-    required this.onCreate,
     required this.createActions,
     required this.onCreateAction,
     required this.child,
@@ -751,9 +748,6 @@ class PhoneSpaces extends StatefulWidget {
   final PhoneTab tab;
   final ValueChanged<PhoneTab> onSelected;
 
-  /// What a tap on the + makes, such as "New note".
-  final String createLabel;
-  final VoidCallback onCreate;
   final List<KapyMenuAction> createActions;
   final ValueChanged<String> onCreateAction;
   final Widget child;
@@ -848,9 +842,8 @@ class _PhoneSpacesState extends State<PhoneSpaces>
       child: Builder(
         builder: (context) => _PlusButton(
           key: const ValueKey('phone-new'),
-          label: widget.createLabel,
-          onPressed: widget.onCreate,
-          onLongPress: () => _showCreateMenu(context),
+          label: 'New',
+          onPressed: () => _showCreateMenu(context),
         ),
       ),
     );
@@ -926,7 +919,7 @@ class _PhoneSpacesState extends State<PhoneSpaces>
     );
   }
 
-  /// The rest of New (M05): the page dims behind it, all but the bar, and
+  /// New's menu (M05): the page dims behind it, all but the bar, and
   /// the + turns into a × that closes it, as a tap anywhere else does.
   void _showCreateMenu(BuildContext context) {
     final plus = _globalRect(context);
@@ -1067,13 +1060,11 @@ class _PlusButton extends StatelessWidget {
     required this.label,
     this.icon = KapyIcons.addRounded,
     required this.onPressed,
-    this.onLongPress,
   });
 
   final String label;
   final KapyIconData icon;
   final VoidCallback onPressed;
-  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -1081,17 +1072,15 @@ class _PlusButton extends StatelessWidget {
     return Semantics(
       button: true,
       label: label,
-      onLongPressHint: onLongPress == null ? null : 'More to make',
       excludeSemantics: true,
       onTap: onPressed,
-      onLongPress: onLongPress,
       child: Material(
         color: palette.accentFill,
         shape: const CircleBorder(),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onPressed,
-          onLongPress: onLongPress,
+          onLongPress: onPressed,
           splashFactory: NoSplash.splashFactory,
           child: SizedBox.square(
             dimension: PhoneSpaces._plusExtent,

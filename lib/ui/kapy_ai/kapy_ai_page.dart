@@ -15,7 +15,7 @@ import 'kapy_ai_picker.dart';
 /// Kapy AI on a phone, its own page from the bar (2MVR-0): the title with
 /// New chat and the account, the search well, the past chats in a card for
 /// each of Today, Yesterday, Previous 7 days and each month before, and the
-/// field to ask in above the bar. A new chat, from New chat or the bar's +,
+/// field to ask in above the bar. A new chat, from New chat,
 /// is the page itself: one handwritten line and the field (29QX-0).
 ///
 /// It keeps no chats of its own. Opening one and asking both go through
@@ -53,8 +53,7 @@ class KapyAiPageState extends State<KapyAiPage> {
   final _field = TextEditingController();
   final _fieldFocus = FocusNode(debugLabel: 'kapy-ai-page-field');
 
-  /// Whether the page is a new chat, from New chat or the bar's +, rather
-  /// than the chats.
+  /// Whether the page is a new chat, from New chat, rather than the chats.
   bool _fresh = false;
   bool _picking = false;
 
