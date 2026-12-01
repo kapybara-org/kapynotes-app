@@ -100,9 +100,7 @@ class _Denoise implements DenoiseRun {
   double value = 0;
 
   @override
-  late Future<void> done = gate.future.then(
-    (_) => File(input).copy(output),
-  );
+  late Future<void> done = gate.future.then((_) => File(input).copy(output));
 
   @override
   double get progress => value;
