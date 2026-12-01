@@ -816,7 +816,6 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
 
   List<Widget> _controls(BuildContext context, Offset origin) {
     final palette = context.palette;
-    final accent = Theme.of(context).colorScheme.primary;
     final selected = widget.controller.selected;
     final drag = _drag;
     final resize = _resize;
@@ -833,7 +832,7 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
 
     Widget rule(Rect rect) => Positioned.fromRect(
       rect: local(rect),
-      child: IgnorePointer(child: ColoredBox(color: accent)),
+      child: IgnorePointer(child: ColoredBox(color: palette.selectedBorder)),
     );
 
     Widget tint(TableFrame frame, TableAxis axis, int index) =>
