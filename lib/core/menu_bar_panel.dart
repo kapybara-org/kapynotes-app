@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 /// brought forward.
 typedef MenuBarWindowActions = ({
   ValueChanged<String> openNote,
+  ValueChanged<String> openNewNote,
   VoidCallback openTasks,
   VoidCallback find,
   VoidCallback newTask,

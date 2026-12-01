@@ -372,7 +372,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
       final note = widget.notes.create(body: words);
       draft.clear();
       if (open) {
-        return widget.inWindow((window) => window.openNote(note.id));
+        return widget.inWindow((window) => window.openNewNote(note.id));
       }
       return _say(_Saved(note.id));
     }

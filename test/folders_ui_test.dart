@@ -698,8 +698,8 @@ void main() {
       expect(pageTitle(tester), 'Work');
     });
 
-    testWidgets('a note made while a folder is in front goes into it and '
-        "takes the folder's place, and a deleted folder's tab closes", (
+    testWidgets('a note made while a folder is in front goes into it and opens '
+        "in a new tab beside the folder's, and a deleted folder's tab closes", (
       tester,
     ) async {
       await pumpWindow(tester);
@@ -716,12 +716,16 @@ void main() {
       );
       expect(goldenFolders.tree.folderOf(made.id), work.id);
       expect(page(), findsNothing);
+      expect(
+        [for (final tab in tester.widget<NoteTabRow>(tabRow()).tabs) tab.title],
+        ['Work', made.title],
+      );
 
       await tapKey(tester, 'folder-${personal.id}');
       expect(pageTitle(tester), 'Personal');
       goldenFolders.delete(personal.id);
       await tester.pumpAndSettle();
-      expect(page(), findsNothing);
+      expect(pageTitle(tester), 'Work');
       expect(tabRow(), findsNothing);
     });
 

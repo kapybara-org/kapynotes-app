@@ -496,11 +496,12 @@ class EditorWorkspace {
   }
 
   /// Opens [noteId] in a new tab at the end of the row, behind the tab in
-  /// front. False where it is open already.
-  bool openInNewTab(String noteId) {
+  /// front, or with [front] in front of it. The tab that was in front stays
+  /// open either way. False where it is open already.
+  bool openInNewTab(String noteId, {bool front = false}) {
     if (tabOf(noteId) >= 0) return false;
     _settle();
-    if (_addTab([noteId], front: false) == frontTab) _use(noteId);
+    if (_addTab([noteId], front: front) == frontTab) _use(noteId);
     _persist();
     return true;
   }
@@ -522,11 +523,11 @@ class EditorWorkspace {
   }
 
   /// Opens [folderId] in a new tab at the end of the row, behind the tab in
-  /// front. False where it has a tab already.
-  bool openFolderInNewTab(String folderId) {
+  /// front, or with [front] in front of it. False where it has a tab already.
+  bool openFolderInNewTab(String folderId, {bool front = false}) {
     if (folderTabOf(folderId) >= 0) return false;
     _settle();
-    if (_addTab(const [], front: false, folderId: folderId) == frontTab) {
+    if (_addTab(const [], front: front, folderId: folderId) == frontTab) {
       _use(folderId, folder: true);
     }
     _persist();

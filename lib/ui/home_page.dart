@@ -652,6 +652,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.desktopIntegration?.onOpenRequested = _beginOpenSession;
     widget.desktopIntegration?.window = (
       openNote: _openTaskNote,
+      openNewNote: _openNewNote,
       openTasks: () => _showSpace(LibrarySpace.tasks),
       find: () => unawaited(_openCommandMenu()),
       newTask: _newTask,
@@ -2403,9 +2404,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           Toast.show(context, folderRefusalText(refusal), isError: true);
         }
       }
-      if (!_workspace.openInNewTab(note.id)) return false;
-      _workspace.activateTab(_workspace.tabs.length - 1);
-      return true;
+      return _workspace.openInNewTab(note.id, front: true);
     }, focus: false);
   }
 
@@ -2428,6 +2427,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (days.setDay(note.id, picked) == false) {
       Toast.show(context, "Couldn't move this note. $_dayCap", isError: true);
     }
+  }
+
+  /// Shows a note just made. On a desktop it takes a tab of its own at the
+  /// end of the row, in front, and the tab it was made from stays open as it
+  /// was, the Welcome note's included. A phone or tablet has no tabs, and
+  /// Hidden Notes show none, so there it takes the place of the note on
+  /// screen.
+  void _showMade(String id) {
+    if (!AppPlatform.isDesktop || _specialMode) return _setSelectedId(id);
+    final previous = _selectedId;
+    _listWalkStart = null;
+    _workspace.openInNewTab(id, front: true);
+    _adoptWorkspaceSelection(previous);
   }
 
   /// Starts a new note, unless the one already open is a new note.
@@ -2504,6 +2516,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _select(id);
   }
 
+  /// Opens a note made outside the page, as the menu bar panel's capture field
+  /// makes one, in a tab of its own.
+  void _openNewNote(String id) {
+    if (widget.notes.byId(id) == null) return;
+    _showSpace(LibrarySpace.notes);
+    setState(() => _showMade(id));
+  }
+
   /// [body] is the note's first words, from the ⌘K menu's field. A note made
   /// while a folder's tab is in front, or a phone shows a folder, goes into
   /// that folder. One that isn't [titled] starts as an empty page rather than
@@ -2554,7 +2574,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _setDrawingsOnly(drawing);
       // And it is written on the page, so a list open over the page goes.
       _listOverlaid = false;
-      _setSelectedId(note.id);
+      _showMade(note.id);
       _phonePageOpen = true;
     });
     widget.prefs.lastOpenedNoteId = note.id;
@@ -4950,7 +4970,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   newFolder: _newFolder,
                   onMade: (folderId) {
                     widget.prefs.addNotesShown = true;
-                    _openFolder(folderId, behind: false);
+                    _dismissListOverlay();
+                    _changeTabs(
+                      _workspace.openNoteIds,
+                      () =>
+                          _workspace.openFolderInNewTab(folderId, front: true),
+                      focus: false,
+                    );
                   },
                 ),
                 null => null,

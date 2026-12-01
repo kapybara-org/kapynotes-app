@@ -687,6 +687,40 @@ void main() {
     });
   });
 
+  group('new things', () {
+    test('with front, a new note or folder takes a tab at the end of the row '
+        'and comes forward, and the tab that was in front stays open', () {
+      final workspace = _opened('alpha');
+      expect(workspace.openInNewTab('bravo', front: true), isTrue);
+      expect(_tabsOf(workspace), [
+        ['alpha'],
+        ['bravo'],
+      ]);
+      expect(workspace.frontTabIndex, 1);
+      expect(workspace.selectedNoteId, 'bravo');
+
+      expect(workspace.openFolderInNewTab('work', front: true), isTrue);
+      expect(workspace.tabs, hasLength(3));
+      expect(workspace.frontTabIndex, 2);
+      expect(workspace.frontTab!.folderId, 'work');
+      expect(workspace.tabOf('alpha'), 0);
+      expect(workspace.tabOf('bravo'), 1);
+
+      expect(workspace.openInNewTab('bravo', front: true), isFalse);
+      expect(workspace.openFolderInNewTab('work', front: true), isFalse);
+      expect(workspace.tabs, hasLength(3));
+    });
+
+    test('with no tab open, a new note opens the first one', () {
+      final workspace = EditorWorkspace(_MemoryStore());
+      expect(workspace.openInNewTab('alpha', front: true), isTrue);
+      expect(_tabsOf(workspace), [
+        ['alpha'],
+      ]);
+      expect(workspace.selectedNoteId, 'alpha');
+    });
+  });
+
   group('folders', () {
     test('a folder takes the place of a lone note, and a note takes its', () {
       final workspace = _opened('alpha');

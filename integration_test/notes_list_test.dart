@@ -261,6 +261,8 @@ void main() {
     await click(tester, pageNew);
     expect(notes.notes, hasLength(before + 1));
     expect(notes.notes.first.isDrawing, isFalse);
+    notes.updateBody(notes.notes.first.id, 'Errands\nPost office');
+    await tester.pumpAndSettle();
 
     await click(tester, find.byKey(const ValueKey('rail-drawings')));
     besideShowList('New drawing');

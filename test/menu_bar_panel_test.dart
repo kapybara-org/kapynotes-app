@@ -180,6 +180,7 @@ void main() {
         ),
         inWindow: (act) async => act((
           openNote: (id) => window.add('note $id'),
+          openNewNote: (id) => window.add('new note $id'),
           openTasks: () => window.add('tasks'),
           find: () => window.add('find'),
           newTask: () => window.add('new task'),
@@ -354,7 +355,7 @@ void main() {
       await pumpPanel(tester);
       await type(tester, 'Trip to Goa');
       await press(tester, meta: true);
-      expect(window, ['note ${notes.notes.single.id}']);
+      expect(window, ['new note ${notes.notes.single.id}']);
     });
 
     testWidgets('an empty field saves nothing', (tester) async {

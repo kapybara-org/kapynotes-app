@@ -1178,6 +1178,273 @@ void main() {
     variant: TargetPlatformVariant.desktop(),
   );
 
+  group('everything new opens in a new tab and leaves the tab in front '
+      'alone (KAP-563)', () {
+    Future<void> press(WidgetTester tester, ShortcutAction action) =>
+        pressShortcut(tester, shortcuts.bindingFor(action)!);
+
+    List<String> tabTitles(WidgetTester tester) => [
+      for (final tab in tester.widget<NoteTabRow>(find.byType(NoteTabRow)).tabs)
+        tab.title,
+    ];
+
+    Future<void> tapTab(WidgetTester tester, int index) async {
+      final tabs = tester.widget<NoteTabRow>(find.byType(NoteTabRow)).tabs;
+      await tester.tap(find.byKey(ValueKey('note-tab-${tabs[index].id}')));
+      await tester.pumpAndSettle();
+    }
+
+    String activeTitle(WidgetTester tester) {
+      final row = tester.widget<NoteTabRow>(find.byType(NoteTabRow));
+      return row.tabs.firstWhere((tab) => tab.id == row.activeId).title;
+    }
+
+    /// Opens "Open note" by a click, the only tab there is.
+    Future<void> openNote(
+      WidgetTester tester, {
+      DesktopIntegration? integration,
+      FolderStore? folders,
+      TaskLibrary? tasks,
+    }) async {
+      asDesktop();
+      await pumpApp(
+        tester,
+        size: const Size(1400, 800),
+        desktopIntegration: integration,
+        folders: folders,
+        tasks: tasks,
+      );
+      notes.create(body: 'Open note');
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(NoteRow, 'Open note'));
+      await tester.pumpAndSettle();
+      expect(find.byType(NoteTabRow), findsNothing);
+      expect(openNoteBody(tester), 'Open note');
+    }
+
+    /// The tab in front is a new tab at the end, and the one that was there
+    /// is still first, with its words.
+    void expectAfterOpenNote(WidgetTester tester, String newTitle) {
+      expect(tabTitles(tester), ['Open note', newTitle]);
+      expect(activeTitle(tester), newTitle);
+      expect(
+        notes.notes.where((note) => note.body == 'Open note'),
+        hasLength(1),
+      );
+    }
+
+    testWidgets(
+      'Ctrl+N from an open note opens the new note in a new tab and keeps '
+      'the note',
+      (tester) async {
+        await openNote(tester);
+        await press(tester, ShortcutAction.newNote);
+        expectAfterOpenNote(tester, Note.untitled);
+        expect(openNoteField(tester).controller.text, Note.blankBody);
+        expect(openNoteField(tester).focusNode.hasFocus, isTrue);
+
+        await tapTab(tester, 0);
+        expect(tabTitles(tester), ['Open note', Note.untitled]);
+        expect(openNoteBody(tester), 'Open note');
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'Ctrl+N from the Welcome tab opens the new note in a new tab and '
+      'keeps Welcome',
+      (tester) async {
+        asDesktop();
+        await pumpApp(tester, size: const Size(1400, 800), firstRun: true);
+        final welcome = notes.notes.singleWhere(
+          (note) => note.body == welcomeNoteBody,
+        );
+        expect(find.byType(NoteTabRow), findsNothing);
+        expect(openNoteBody(tester), welcomeNoteBody.trimRight());
+
+        await press(tester, ShortcutAction.newNote);
+
+        expect(tabTitles(tester), [welcome.title, Note.untitled]);
+        expect(activeTitle(tester), Note.untitled);
+        expect(notes.byId(welcome.id)!.body, welcomeNoteBody);
+
+        await tapTab(tester, 0);
+        expect(openNoteBody(tester), welcomeNoteBody.trimRight());
+        expect(tabTitles(tester), [welcome.title, Note.untitled]);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'Ctrl+N again while the new note is still blank stays on it, with no '
+      'second tab',
+      (tester) async {
+        await openNote(tester);
+        await press(tester, ShortcutAction.newNote);
+        final count = notes.notes.length;
+        await press(tester, ShortcutAction.newNote);
+        expect(notes.notes, hasLength(count));
+        expectAfterOpenNote(tester, Note.untitled);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets('the + in the notes list opens the new note in a new tab', (
+      tester,
+    ) async {
+      await openNote(tester);
+      await tester.tap(findKapyIcon(KapyIcons.addRounded).first);
+      await tester.pumpAndSettle();
+      expectAfterOpenNote(tester, Note.untitled);
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets(
+      'New drawing opens the drawing in a new tab and keeps the note',
+      (tester) async {
+        await openNote(tester);
+        await press(tester, ShortcutAction.newDrawing);
+        expect(notes.notes.where((note) => note.isDrawing), hasLength(1));
+        final drawing = notes.notes.singleWhere((note) => note.isDrawing);
+        expectAfterOpenNote(tester, drawing.title);
+        expect(find.byType(DrawingCanvas), findsOneWidget);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'a new note made from Quick find opens in a new tab, whether it starts '
+      'from words typed or from none, and so does a new drawing',
+      (tester) async {
+        await openNote(tester);
+        Finder row(String title) =>
+            find.byKey(ValueKey('command-menu-row-$title'));
+        Future<void> choose(String typed, String title) async {
+          await press(tester, ShortcutAction.findNotes);
+          if (typed.isNotEmpty) {
+            await tester.enterText(
+              find.byKey(const ValueKey('command-menu-field')),
+              typed,
+            );
+            await tester.pumpAndSettle();
+          }
+          await tester.tap(row(title));
+          await tester.pumpAndSettle();
+        }
+
+        await choose('Call the garage', 'New note: Call the garage');
+        expectAfterOpenNote(tester, 'Call the garage');
+
+        await choose('', 'New drawing');
+        final drawing = notes.notes.singleWhere((note) => note.isDrawing);
+        expect(tabTitles(tester), [
+          'Open note',
+          'Call the garage',
+          drawing.title,
+        ]);
+        expect(activeTitle(tester), drawing.title);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'New folder, named in the tree, opens the folder in a new tab and keeps '
+      'the note',
+      (tester) async {
+        final folders = FolderStore(store);
+        await openNote(tester, folders: folders);
+        await tester.tap(find.byKey(const ValueKey('notes-switch-folders')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('folders-new')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('folder-name-field')),
+          'Ideas',
+        );
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+
+        expect(folders.tree.top.single.name, 'Ideas');
+        expectAfterOpenNote(tester, 'Ideas');
+        expect(find.byType(FolderPage), findsOneWidget);
+
+        await tapTab(tester, 0);
+        expect(find.byType(FolderPage), findsNothing);
+        expect(openNoteBody(tester), 'Open note');
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'a note started from the tray or the menu bar panel opens in a new tab',
+      (tester) async {
+        final integration = DesktopIntegration(layoutPrefs: prefs);
+        await openNote(tester, integration: integration);
+
+        integration.onNewNoteRequested!();
+        await tester.pumpAndSettle();
+        expectAfterOpenNote(tester, Note.untitled);
+
+        final captured = notes.create(body: 'From the panel');
+        integration.window!.openNewNote(captured.id);
+        await tester.pumpAndSettle();
+        expect(tabTitles(tester), [
+          'Open note',
+          Note.untitled,
+          'From the panel',
+        ]);
+        expect(activeTitle(tester), 'From the panel');
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'New task goes to Tasks, which is a page and not a tab, and leaves '
+      'every tab as it was',
+      (tester) async {
+        final tasks = TaskLibrary(
+          notes: notes,
+          store: store,
+          storage: MemoryDocStorage(),
+        );
+        await tasks.load();
+        await tasks.reconcileNow();
+        await openNote(tester, tasks: tasks);
+        await press(tester, ShortcutAction.newNoteInNewTab);
+        expectAfterOpenNote(tester, Note.untitled);
+        final count = notes.notes.length;
+
+        await press(tester, ShortcutAction.newTask);
+
+        expect(notes.notes, hasLength(count));
+        expect(FocusManager.instance.primaryFocus?.debugLabel, 'Add a task');
+
+        await press(tester, ShortcutAction.showNotes);
+        expectAfterOpenNote(tester, Note.untitled);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'off the desktop a new note still takes the place of the one on '
+      'screen, with no tabs',
+      (tester) async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        await pumpApp(tester, size: const Size(1400, 800));
+        notes.create(body: 'Open note');
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(NoteRow, 'Open note'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(findKapyIcon(KapyIcons.addRounded).first);
+        await tester.pumpAndSettle();
+
+        expect(find.byType(NoteTabRow), findsNothing);
+        expect(openNoteField(tester).controller.text, Note.blankBody);
+      },
+    );
+  });
+
   group('Reopen closed tab (KAP-497)', () {
     Future<void> press(WidgetTester tester, ShortcutAction action) =>
         pressShortcut(tester, shortcuts.bindingFor(action)!);
@@ -8556,8 +8823,11 @@ void main() {
       expect(blank.isEmpty, isTrue);
       expect(notes.notes, hasLength(before + 1));
 
-      await tester.tap(row('Something written'));
-      await tester.pumpAndSettle();
+      expect(notes.byId(blank.id), isNotNull, reason: 'its tab is still open');
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.closeTab)!,
+      );
 
       expect(notes.byId(blank.id), isNull);
       expect(notes.notes, hasLength(before));
@@ -16208,10 +16478,10 @@ void main() {
       expect(find.byType(NoteEditor), findsOneWidget);
       expect(blankRow, findsNothing);
       expect(dotsOn(today), todayDots);
-      await tester.tap(
-        find.descendant(of: find.byType(Sidebar), matching: find.text('Plan')),
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.closeTab)!,
       );
-      await tester.pumpAndSettle();
 
       expect({for (final note in notes.allNotes) note.id}, before);
       expect(days.noteIds, isEmpty);
