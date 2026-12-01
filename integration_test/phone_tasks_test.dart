@@ -235,7 +235,8 @@ void main() {
     clock = clock.add(const Duration(minutes: 30));
     final field = find.byKey(const ValueKey('tasks-add-field'));
     expect(field, findsNothing, reason: 'a phone adds from the +, not a row');
-    await tester.tap(find.byKey(const ValueKey('phone-new')));
+    await tap('phone-new');
+    await tap('phone-new-task');
     await settleKeyboard(tester, up: true);
     expect(field, findsOneWidget);
     await shot('add-over-keyboard');

@@ -6175,18 +6175,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // Kapy AI's tab only while it can be asked, as its other ways in
       // are: its page has no switched-off state of its own.
       showKapyAi: _kapyAiOn,
-      createLabel: tasks != null
-          ? 'New task'
-          : ai != null
-          ? 'New chat'
-          : _drawingsOnly
-          ? 'New drawing'
-          : 'New note',
-      onCreate: tasks != null
-          ? _createInSpace
-          : ai != null
-          ? () => _kapyAiPage.currentState?.newChat()
-          : () => _createNote(drawing: _drawingsOnly),
       createActions: [
         const KapyMenuAction(
           value: 'note',
@@ -6275,7 +6263,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  /// The rest of New, from a long press on the phone's +.
+  /// New, from the phone's +.
   void _createFromPhone(String choice) {
     switch (choice) {
       case 'note':
