@@ -245,7 +245,7 @@ class _KapyAiChatsState extends State<KapyAiChats> {
                 controller: _rename,
                 autofocus: true,
                 maxLines: 1,
-                cursorColor: palette.selectedBorder,
+                cursorColor: palette.accent,
                 style: kapyText(
                   13,
                   16,

@@ -538,7 +538,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                       minLines: 1,
                       maxLines: 4,
                       keyboardType: TextInputType.multiline,
-                      cursorColor: palette.selectedBorder,
+                      cursorColor: palette.accent,
                       style: kapyText(15, 20, palette.textPrimary),
                       decoration: InputDecoration.collapsed(
                         hintText: 'Ask about this note',
@@ -796,7 +796,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                         minLines: 1,
                         maxLines: 6,
                         keyboardType: TextInputType.multiline,
-                        cursorColor: palette.selectedBorder,
+                        cursorColor: palette.accent,
                         style: kapyText(13.5, 20, palette.textPrimary),
                         decoration: InputDecoration.collapsed(
                           hintText: hint,

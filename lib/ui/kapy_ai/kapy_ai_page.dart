@@ -448,7 +448,7 @@ class KapyAiPageState extends State<KapyAiPage> {
                   maxLines: 4,
                   textInputAction: TextInputAction.send,
                   onSubmitted: _ask,
-                  cursorColor: palette.selectedBorder,
+                  cursorColor: palette.accent,
                   style: kapyText(15, 20, palette.textPrimary),
                   decoration: InputDecoration.collapsed(
                     hintText: 'Ask Kapy AI',

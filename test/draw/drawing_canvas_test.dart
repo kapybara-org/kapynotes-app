@@ -391,7 +391,7 @@ void main() {
               zoom: zoom,
               ink: const Color(0xFF000000),
               grid: const Color(0x14000000),
-              accent: const Color(0xFF000000),
+              edge: const Color(0xFF000000),
               textStyle: const TextStyle(),
             ),
           );

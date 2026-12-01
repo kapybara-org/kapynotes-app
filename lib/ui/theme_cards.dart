@@ -59,7 +59,7 @@ class AppearanceModes extends StatelessWidget {
         foregroundDecoration: BoxDecoration(
           borderRadius: BorderRadius.circular(5),
           border: Border.all(
-            color: chosen ? ground.accent : ground.switchTrackOff,
+            color: chosen ? ground.selectedBorder : ground.switchTrackOff,
             width: chosen ? _ring : 1,
             strokeAlign: BorderSide.strokeAlignOutside,
           ),
@@ -215,7 +215,7 @@ class ThemeSwatches extends StatelessWidget {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: chosen ? palette.accent : Colors.transparent,
+                  color: chosen ? palette.selectedBorder : Colors.transparent,
                   width: 1.5,
                 ),
               ),

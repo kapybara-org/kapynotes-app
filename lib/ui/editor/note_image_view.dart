@@ -420,7 +420,7 @@ class _NoteImageViewState extends State<NoteImageView> {
                         decoration: BoxDecoration(
                           borderRadius: radius,
                           border: Border.all(
-                            color: Theme.of(context).colorScheme.primary,
+                            color: context.palette.selectedBorder,
                             width: 2,
                           ),
                         ),

@@ -936,7 +936,9 @@ void main() {
           expect(decoration.border, isNull);
         });
 
-        testWidgets('a focused field is ringed in the accent', (tester) async {
+        testWidgets('a focused field is ringed in the neutral focus edge', (
+          tester,
+        ) async {
           await pumpPanel(tester, brightness: brightness);
           await tester.tap(find.byKey(const ValueKey('menu-bar-field')));
           await settle(tester);
@@ -950,10 +952,11 @@ void main() {
           final decoration =
               tester.widget<AnimatedContainer>(box).decoration!
                   as BoxDecoration;
-          expect(decoration.boxShadow, hasLength(2));
+          expect(decoration.boxShadow, hasLength(1));
+          expect(decoration.boxShadow!.single.color, palette.focusRing);
           expect(
-            decoration.boxShadow!.last.color,
-            Theme.of(tester.element(box)).colorScheme.primary,
+            decoration.boxShadow!.single.spreadRadius,
+            palette.focusEdge.width,
           );
         });
 

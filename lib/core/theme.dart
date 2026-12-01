@@ -42,7 +42,6 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   final Color controlBackground;
   final Color controlBorder;
   final Color selectedBackground;
-  final Color selectedBorder;
 
   /// What marks focus: the keyboard focus ring and a focused field's edge. A
   /// quiet neutral grey, deepened where it would fall under 3:1 on a surface
@@ -211,6 +210,10 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   BorderSide get focusEdge =>
       BorderSide(color: focusRing, width: increasedContrast ? 1.5 : 1);
 
+  /// The outline round what is chosen, hovered, pressed or dragged over: the
+  /// same neutral as focus, so no outline ever reads as the accent.
+  Color get selectedBorder => focusRing;
+
   /// The shadow a black at [alpha] casts in dark, scaled by [shadow]'s own
   /// strength so the dark values stay exact and light ones soften with it.
   Color shadowAt(int alpha) => shadow.withAlpha((shadow.a * alpha).round());
@@ -368,7 +371,6 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
       checkboxBorder: outline,
       quoteBar: outline,
       accent: strongAccent,
-      selectedBorder: strongAccent,
       focusRing: _mix(focusRing, extreme, 0.18),
       accentFill: deeperFill,
       totalPillBackground: deeperFill,
@@ -403,7 +405,6 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     required this.controlBackground,
     required this.controlBorder,
     required this.selectedBackground,
-    required this.selectedBorder,
     required this.focusRing,
     required this.selection,
     required this.hover,
@@ -490,7 +491,6 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     Color? controlBackground,
     Color? controlBorder,
     Color? selectedBackground,
-    Color? selectedBorder,
     Color? focusRing,
     Color? selection,
     Color? hover,
@@ -574,7 +574,6 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     controlBackground: controlBackground ?? this.controlBackground,
     controlBorder: controlBorder ?? this.controlBorder,
     selectedBackground: selectedBackground ?? this.selectedBackground,
-    selectedBorder: selectedBorder ?? this.selectedBorder,
     focusRing: focusRing ?? this.focusRing,
     selection: selection ?? this.selection,
     hover: hover ?? this.hover,
@@ -664,7 +663,6 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
       controlBackground: mix(controlBackground, other.controlBackground),
       controlBorder: mix(controlBorder, other.controlBorder),
       selectedBackground: mix(selectedBackground, other.selectedBackground),
-      selectedBorder: mix(selectedBorder, other.selectedBorder),
       focusRing: mix(focusRing, other.focusRing),
       selection: mix(selection, other.selection),
       hover: mix(hover, other.hover),
@@ -2580,7 +2578,6 @@ CalcPalette _fromTones(_Tones t) {
     controlBackground: t.raised,
     controlBorder: t.divider,
     selectedBackground: t.selected,
-    selectedBorder: accent,
     focusRing: _legible(t.tertiary, grounds, toward: t.text, ratio: 3),
     selection: accent.withAlpha(dark ? 0x4D : 0x40),
     hover: t.hover,

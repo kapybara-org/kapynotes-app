@@ -841,7 +841,7 @@ class SettingsSegmented<T> extends StatelessWidget {
               color: chosen ? palette.segmentSelected : null,
               borderRadius: BorderRadius.circular(pointer ? 6 : 7),
               border: chosen && palette.increasedContrast
-                  ? Border.all(color: palette.accent)
+                  ? Border.all(color: palette.selectedBorder)
                   : chosen && light
                   ? Border.all(color: palette.separator, width: 0.5)
                   : null,
