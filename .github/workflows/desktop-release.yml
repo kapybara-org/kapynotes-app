@@ -223,7 +223,7 @@ jobs:
   macos:
     needs: verify
     environment: release
-    runs-on: macos-latest
+    runs-on: xcode-27
     outputs:
       enclosure: ${{ steps.sign.outputs.enclosure }}
     steps:
