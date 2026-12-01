@@ -629,6 +629,29 @@ void main() {
       );
     });
 
+    test('a row gives a line its answer only when the line works one out, '
+        'and says a stated value once (KAP-550)', () {
+      final engine = CalcEngine(ratesPerUsd: const {'EUR': 0.86});
+      String? listed(String line) =>
+          NoteGlance.of(note('Note\n$line'), engine).listed;
+      for (final (line, shown) in const [
+        ('180 EUR + 232 EUR', '180 EUR + 232 EUR = 412.00 EUR'),
+        ('100 USD in EUR', '100 USD in EUR = 86.00 EUR'),
+        ('x = 2 + 3', 'x = 5'),
+        ('Coffee: 2 * 4.50', 'Coffee: 2 * 4.50 = 9.00'),
+        ('Coffee: 12.40', 'Coffee: 12.40'),
+        ('2 apples', '2 apples'),
+        ('rent = 1200', 'rent = 1200'),
+        ('3 days', '3 days'),
+        ('Today', 'Today'),
+        ('50%', '50%'),
+        ('412.00 EUR', '412.00 EUR'),
+        ('Pack the bags', 'Pack the bags'),
+      ]) {
+        expect(listed(line), shown, reason: line);
+      }
+    });
+
     test('every task line counts, ☐ and ☑ with markdown boxes, and a bare '
         'box counts as none', () {
       final glance = NoteGlance.of(

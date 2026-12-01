@@ -143,9 +143,10 @@ class NoteGlance {
     return glance;
   }
 
-  /// What a list shows of the note: its first line as written when that is
-  /// an amount, "412.00 EUR", and otherwise [preview].
-  String? get listed => figure ? line : preview;
+  /// What a list shows of the note: [preview] where [line] works its answer
+  /// out, "180 EUR + 232 EUR = 412.00 EUR", and otherwise [line] as written,
+  /// so "Coffee: 12.40" isn't said twice.
+  String? get listed => calculates ? preview : line;
 
   /// What a card shows of the note, too narrow for a sum's working: the
   /// answer alone where [line] works one out, "412.00 EUR" for
