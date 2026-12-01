@@ -489,8 +489,10 @@ Future<String?> _tapLabel(
 }
 
 /// Prints the last of what [device], a simulator, logged in the past few
-/// minutes about the recording's Live Activity, to read in a run's log:
-/// whether ActivityKit started it, and whether the widget extension drew it.
+/// minutes about the recording's Live Activity and about Remove noise's time
+/// out of sight, to read in a run's log: whether ActivityKit started the
+/// activity, whether the widget extension drew it, and whether iOS took
+/// noise removal's continued processing task.
 Future<String?> _systemLog(String device) async {
   final log = await Process.run('xcrun', [
     'simctl',
@@ -504,7 +506,9 @@ Future<String?> _systemLog(String device) async {
     'compact',
     '--predicate',
     'eventMessage CONTAINS[c] "RecordingAttributes" OR '
-        'process == "WriteNoteWidgetExtension"',
+        'process == "WriteNoteWidgetExtension" OR '
+        'eventMessage CONTAINS[c] "noise removal" OR '
+        'eventMessage CONTAINS[c] ".noise."',
   ]);
   final lines = '${log.stdout}'.trim().split('\n');
   stderr.writeln(

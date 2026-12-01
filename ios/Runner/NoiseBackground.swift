@@ -88,6 +88,7 @@ enum NoiseBackground {
         task.setTaskCompleted(success: true)
         return
       }
+      NSLog("KapyNotes: noise removal goes on as continued processing")
       run.task = task
       task.progress.totalUnitCount = 100
       task.progress.completedUnitCount = Int64(run.percent)

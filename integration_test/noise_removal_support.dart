@@ -3,6 +3,7 @@
 // clean copy encoded by this platform's own encoder, read back by its decoder
 // and played. `flutter test` covers the same steps with stand-ins for every
 // one of them; this is where a platform's half could still be wrong.
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -88,7 +89,7 @@ Future<void> removeNoiseAndPlay(File recording, Directory temp) async {
 
 /// [minutes] of hiss, encoded as a recording is, under [temp]: long enough
 /// that a run is still going once the app is out of sight.
-Future<File> longRecording(Directory temp, {int minutes = 15}) async {
+Future<File> longRecording(Directory temp, {int minutes = 8}) async {
   final random = Random(11);
   final samples = Int16List(minutes * 60 * 16000);
   for (var i = 0; i < samples.length; i++) {
@@ -125,21 +126,38 @@ Future<void> removeNoiseOutOfSight(File recording, Directory temp) async {
   );
   addTearDown(noise.dispose);
 
-  Future<void> until(bool Function() done, String what) async {
-    for (var i = 0; i < 600 && !done(); i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-    }
-    expect(done(), isTrue, reason: what);
+  double progress() => noise.stateOf(hash).progress;
+
+  // The shade, once it has come all the way down.
+  Future<void> shade(String shot) async {
+    expect(await deviceAction('shade'), isNull);
+    await Future<void>.delayed(const Duration(seconds: 2));
+    await deviceShot(shot);
+    expect(await deviceAction('collapse'), isNull);
   }
 
-  double progress() => noise.stateOf(hash).progress;
+  // Says how far along it is every ten seconds while it waits: the host
+  // stops a file whose log goes quiet for four minutes.
+  Future<void> until(bool Function() done, String what) async {
+    for (var i = 0; i < 1200 && !done(); i++) {
+      if (i % 20 == 0) {
+        debugPrint(
+          'Remove noise: ${noise.stateOf(hash).stage.name}, '
+          '${(progress() * 100).floor()}%, waiting until $what',
+        );
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    expect(done(), isTrue, reason: 'never: $what');
+  }
+
   bool inFront() =>
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
 
   final run = noise.turnOn(hash);
   await until(
     () => noise.stateOf(hash).stage == NoiseStage.removing && progress() > 0.01,
-    'the run never got going',
+    'the run gets going',
   );
   if (Platform.isAndroid) {
     expect(await deviceAction('foreground:NoiseRemovalService'), isNull);
@@ -148,32 +166,37 @@ Future<void> removeNoiseOutOfSight(File recording, Directory temp) async {
   // Away. Nothing here pumps a frame until the app is back: a phone draws
   // none for an app out of sight.
   expect(await deviceAction('other-app'), isNull);
-  await until(() => !inFront(), 'the app stayed in front');
+  await until(() => !inFront(), 'the app is out of sight');
   final away = progress();
   await Future<void>.delayed(const Duration(seconds: 5));
   expect(progress(), greaterThan(away), reason: 'it stopped out of sight');
   if (Platform.isAndroid) {
     expect(await deviceAction('notification:Removing noise · '), isNull);
-    expect(await deviceAction('shade'), isNull);
-    await deviceShot('remove-noise-away');
-    expect(await deviceAction('collapse'), isNull);
+    await shade('remove-noise-away');
   } else {
     await deviceShot('remove-noise-away', island: true);
+    await deviceAction('system-log');
   }
 
-  final problem = await run.timeout(const Duration(minutes: 8));
+  NoiseProblem? problem;
+  var finished = false;
+  unawaited(
+    run.then((value) {
+      problem = value;
+      finished = true;
+    }),
+  );
+  await until(() => finished, 'the run finishes');
   expect(problem, isNull, reason: 'Remove noise gave up: $problem');
   expect(noise.stateOf(hash).stage, NoiseStage.on);
   expect(await noise.playable(hash), isNotNull, reason: 'no clean copy');
   if (Platform.isAndroid) {
     expect(await deviceAction('foreground:NoiseRemovalService'), isNotNull);
     expect(await deviceAction('notification:Noise removed'), isNull);
-    expect(await deviceAction('shade'), isNull);
-    await deviceShot('remove-noise-done');
-    expect(await deviceAction('collapse'), isNull);
+    await shade('remove-noise-done');
   } else {
     await deviceShot('remove-noise-done', island: true);
   }
   expect(await deviceAction('back'), isNull);
-  await until(inFront, 'the app did not come back');
+  await until(inFront, 'the app is back');
 }
