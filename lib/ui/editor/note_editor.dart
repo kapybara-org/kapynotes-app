@@ -2963,7 +2963,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (line == null) return null;
     return CardMoves(
       lift: (lift) => _liftCard(ref.offset, lift),
-      up: line > 0 ? () => _moveCardBy(ref.offset, -1) : null,
+      up: line > _firstCardGap(text) ? () => _moveCardBy(ref.offset, -1) : null,
       down: line + 2 <= lastCardGap(text)
           ? () => _moveCardBy(ref.offset, 1)
           : null,
@@ -3167,9 +3167,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       final top = field.lineTop(line);
       final bottom = field.lineTop(line + 1);
       final below = top != null && bottom != null && y > (top + bottom) / 2;
-      final gap = math.min(
-        below ? line + 1 : line,
-        lastCardGap(field.lines.text),
+      final text = field.lines.text;
+      final gap = math.max(
+        _firstCardGap(text),
+        math.min(below ? line + 1 : line, lastCardGap(text)),
       );
       final next = gap == drag.line || gap == drag.line + 1 || _splitsBlock(gap)
           ? null
@@ -3355,6 +3356,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       ),
     );
   }
+
+  /// The highest gap a card can move to: over the first line only when that
+  /// line holds cards too, and never over a title.
+  static int _firstCardGap(String text) => _cardsOnLine(text, 0) > 0 ? 0 : 1;
 
   /// How many cards make up the line of [text] at [start], or 0 when it
   /// holds anything else or nothing.

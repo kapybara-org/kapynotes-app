@@ -378,11 +378,41 @@ void main() {
       await gesture.up();
       await tester.pumpAndSettle();
       expect(lifted, findsNothing);
-      expect(find.text('Move up'), findsOneWidget);
+      expect(find.text('Move up'), findsNothing);
       expect(find.text('Move down'), findsOneWidget);
       await tester.tap(find.text('Remove'));
       await tester.pumpAndSettle();
       expect(saved.text, 'Plan\n\nFirst words\nSecond words\n[b]\n');
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('a card never goes over the title: the one under it has no '
+        'Move up, and one dragged over the title lands under it', (
+      tester,
+    ) async {
+      final saved = Saved();
+      await tester.pumpWidget(harness(body, refs(), saved));
+      await tester.pump();
+
+      final menu = await hold(tester, 'b');
+      await menu.up();
+      await tester.pumpAndSettle();
+      expect(find.text('Move up'), findsOneWidget);
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
+
+      final gesture = await hold(tester, 'b');
+      final x = tester.getCenter(chip('b')).dx;
+      await gesture.moveBy(const Offset(0, -20));
+      await tester.pump();
+      await gesture.moveTo(Offset(x, lineTop(tester, 0) + 2));
+      await tester.pump();
+      expect(
+        tester.getTopLeft(dropLine).dy,
+        closeTo(lineTop(tester, 1) - 1, 1),
+      );
+      await gesture.up();
+      await tester.pump();
+      expect(saved.text, 'Plan\n[b]\n[a]\nFirst words\nSecond words\n');
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets('Move up and Move down move it a line at a time', (
@@ -415,17 +445,16 @@ void main() {
       final saved = Saved();
       await tester.pumpWidget(harness(body, refs(), saved));
       await tester.pump();
-      final chipSemantics = tester.getSemantics(chip('a'));
-      final actions = chipSemantics
+      List<String?> actionsOf(String name) => tester
+          .getSemantics(chip(name))
           .getSemanticsData()
           .customSemanticsActionIds!
           .map(CustomSemanticsAction.getAction)
           .map((action) => action!.label)
           .toList();
-      expect(
-        actions,
-        containsAll(['Move up', 'Move down', 'Remove voice note']),
-      );
+      expect(actionsOf('a'), containsAll(['Move down', 'Remove voice note']));
+      expect(actionsOf('a'), isNot(contains('Move up')));
+      expect(actionsOf('b'), contains('Move up'));
       semantics.dispose();
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 

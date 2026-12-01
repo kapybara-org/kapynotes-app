@@ -147,7 +147,7 @@ void main() {
     await tester.pump(kLongPressTimeout + const Duration(milliseconds: 200));
     await held.up();
     await tester.pumpAndSettle();
-    expect(find.text('Move up'), findsOneWidget);
+    expect(find.text('Move up'), findsNothing);
     expect(find.text('Move down'), findsOneWidget);
     expect(find.text('Remove'), findsOneWidget);
     await screenshot('card-move-menu', device: true);
