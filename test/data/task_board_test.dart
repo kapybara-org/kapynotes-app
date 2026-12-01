@@ -313,4 +313,37 @@ void main() {
       expect(readAgain(), isEmpty);
     });
   });
+
+  group('listsAsNote (KAP-562)', () {
+    Note plain(String id, String body, {DateTime? createdAt}) => Note(
+      id: id,
+      body: body,
+      createdAt: createdAt ?? DateTime(2026, 11, 1),
+      updatedAt: DateTime(2026, 11, 1),
+    );
+
+    test('leaves out the note new tasks go into while it holds only tasks', () {
+      final home = plain(
+        'home',
+        'Tasks\n☐ Call Arjun\n  Ring after lunch\n\n☐ Pay rent',
+      );
+      final other = plain('other', 'Groceries');
+      final lists = TaskBoard.listsAsNote([home, other]);
+      expect(lists(home), isFalse);
+      expect(lists(other), isTrue);
+    });
+
+    test('lists it once the person has written their own words in it', () {
+      final home = plain('home', 'Tasks\n☐ Call Arjun\nRemember the keys');
+      expect(TaskBoard.listsAsNote([home])(home), isTrue);
+    });
+
+    test('lists a note called Tasks that holds no tasks', () {
+      final mine = plain(
+        'mine',
+        'Tasks\nCall the plumber about the leak\nPassport renewal: bring 2 photos',
+      );
+      expect(TaskBoard.listsAsNote([mine])(mine), isTrue);
+    });
+  });
 }

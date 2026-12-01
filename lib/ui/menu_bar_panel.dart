@@ -497,7 +497,8 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
 
   List<Note> _noteRows() {
     final pinned = widget.notes.pinnedNoteIds;
-    final notes = widget.notes.notes;
+    final listed = TaskBoard.listsAsNote(widget.notes.notes);
+    final notes = widget.notes.notes.where(listed);
     final first = [
       for (final note in notes)
         if (pinned.contains(note.id)) note,
@@ -862,12 +863,14 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
   }
 
   /// The notes a task may go into: pinned, then recent, never hidden, never
-  /// a drawing, and never one this person cannot change.
+  /// a drawing, never one this person cannot change, and never the one No
+  /// note puts it in.
   List<Note> _pickable() {
     final pinned = widget.notes.pinnedNoteIds;
+    final listed = TaskBoard.listsAsNote(widget.notes.notes);
     final notes = [
       for (final note in widget.notes.notes)
-        if (!note.isDrawing && widget.canEdit(note)) note,
+        if (listed(note) && !note.isDrawing && widget.canEdit(note)) note,
     ];
     return [
       ...notes.where((note) => pinned.contains(note.id)),

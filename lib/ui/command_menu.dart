@@ -429,8 +429,17 @@ class _CommandMenuState extends State<CommandMenu> {
     return shown.year == now.year ? date : '$date ${shown.year}';
   }
 
-  _Line _noteRow(Note note, {String? detail}) => _Line.row(
-    icon: note.isHidden
+  /// [TaskBoard.listsAsNote] while there are tasks to show.
+  bool Function(Note note) get _listsAsNote => widget.tasks == null
+      ? (_) => true
+      : TaskBoard.listsAsNote(widget.notes.notes);
+
+  /// A note as a result. The note new tasks go into opens Tasks, which
+  /// shows what it holds.
+  _Line _noteRow(Note note, {String? detail, bool asNote = true}) => _Line.row(
+    icon: !asNote
+        ? KapyIcons.tasksOutlined
+        : note.isHidden
         ? KapyIcons.lockRounded
         : note.isDrawing
         ? KapyIcons.penRounded
@@ -439,7 +448,9 @@ class _CommandMenuState extends State<CommandMenu> {
     detail: detail,
     trailing: _date(note),
     noteId: note.id,
-    choice: OpenNoteChoice(note),
+    choice: asNote
+        ? OpenNoteChoice(note)
+        : const GoToChoice(LibrarySpace.tasks),
   );
 
   _Line _taskRow(TaskItem task) => _Line.row(
@@ -480,10 +491,12 @@ class _CommandMenuState extends State<CommandMenu> {
 
   List<_Line> _beforeTyping() {
     final notes = widget.notes;
+    final listed = _listsAsNote;
     final recent = [
       for (final id in widget.recentIds)
         if (notes.byId(id) case final note?
-            when !note.isArchived &&
+            when listed(note) &&
+                !note.isArchived &&
                 !note.isTrashed &&
                 (!note.isHidden || widget.hiddenUnlocked) &&
                 switch (_scope) {
@@ -593,6 +606,7 @@ class _CommandMenuState extends State<CommandMenu> {
       if (widget.hiddenUnlocked) ...notes.searchHidden(text),
     ];
     final written = found.where((note) => !note.isDrawing);
+    final listed = _listsAsNote;
     final drawings = found.where((note) => note.isDrawing);
     final terms = noteSearchTerms(text);
     final tasks = [
@@ -660,7 +674,7 @@ class _CommandMenuState extends State<CommandMenu> {
       if (_shows(_Scope.notes) && written.isNotEmpty) ...[
         const _Line.heading('Notes'),
         for (final note in written.take(CommandMenu.perKind))
-          _noteRow(note, detail: note.matchSnippet(text)),
+          _noteRow(note, detail: note.matchSnippet(text), asNote: listed(note)),
       ],
       if (all && tree != null && folders.isNotEmpty) ...[
         const _Line.heading('Folders'),
