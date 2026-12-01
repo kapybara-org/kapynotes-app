@@ -230,9 +230,9 @@ void main() {
     // Pinned's count is View all's badge, not the heading's (KAP-418).
     expect(days[0], 'Pinned');
     expect(days[1], startsWith('Today '));
+    expect(days[2], startsWith('Yesterday '));
     // The older day is in an earlier week, under its card, named by its
     // weekday and date alone.
-    expect(days[2], startsWith('Yesterday '));
     expect(days[3], endsWith(' ${older.day}'));
     final tops = [
       for (var i = 0; i < days.length; i++)
