@@ -100,12 +100,16 @@ enum NoiseBackground {
         }
       }
     }
-    guard registered else { return }
+    guard registered else {
+      NSLog("KapyNotes: noise removal could not register for continued processing")
+      return
+    }
     let request = BGContinuedProcessingTaskRequest(identifier: identifier, title: "Removing noise", subtitle: run.name)
     request.strategy = .fail
     run.identifier = identifier
     do {
       try BGTaskScheduler.shared.submit(request)
+      NSLog("KapyNotes: noise removal asked for continued processing")
     } catch {
       NSLog("KapyNotes: noise removal asked for no continued processing: %@", "\(error)")
       run.identifier = nil
