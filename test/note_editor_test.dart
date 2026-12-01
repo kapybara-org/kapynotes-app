@@ -3057,6 +3057,62 @@ void main() {
     expect(target.height, greaterThanOrEqualTo(44));
   });
 
+  testWidgets("a phone's result pill takes the raised fill of the canvas it "
+      "lies on, and a desktop's keeps the pane's chip (2J0E-0)", (
+    tester,
+  ) async {
+    final results = CalcEngine().evaluateDocument('a = 12\nb = 30\ntotal');
+    for (final theme in [KapyTheme.light(), KapyTheme.dark()]) {
+      for (final look in ResultChipLook.values) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: Scaffold(
+              body: Column(
+                children: [
+                  for (final line in [0, 2])
+                    ResultChip(
+                      result: results[line]!,
+                      collapsedWidth: 200,
+                      look: look,
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+        final palette = tester.element(find.byType(Scaffold)).palette;
+        Color fillOf(String text) =>
+            (tester
+                        .widget<AnimatedContainer>(
+                          find.descendant(
+                            of: find.ancestor(
+                              of: find.text(text),
+                              matching: find.byType(ResultChip),
+                            ),
+                            matching: find.byType(AnimatedContainer),
+                          ),
+                        )
+                        .decoration!
+                    as BoxDecoration)
+                .color!;
+        expect(
+          fillOf('12'),
+          look == ResultChipLook.rail
+              ? palette.controlBackground
+              : palette.resultPillBackground,
+          reason: '$look ${palette.brightness}',
+        );
+        expect(fillOf('42'), palette.totalPillBackground);
+      }
+    }
+    expect(
+      KapyTheme.lightPalette.controlBackground,
+      const Color(0xFFEDEDED),
+      reason: "2J0E-0's fill on #F4F4F4",
+    );
+  });
+
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     testWidgets('a phone on ${platform.name} draws results in the desktop\'s '
         'pills, with a total in the strong one', (tester) async {
@@ -3083,7 +3139,7 @@ void main() {
       expect(decorationOf('42').color, palette.totalPillBackground);
       expect(styleOf('42').color, palette.totalPillText);
       for (final text in ['12', '30']) {
-        expect(decorationOf(text).color, palette.resultPillBackground);
+        expect(decorationOf(text).color, palette.controlBackground);
         expect(styleOf(text).color, palette.resultPillText);
       }
       for (final text in ['12', '30', '42']) {
