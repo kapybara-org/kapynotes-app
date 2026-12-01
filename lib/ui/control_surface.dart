@@ -18,10 +18,13 @@ InputDecoration kapyFieldDecoration(
   Color? fillColor,
   double? borderWidth,
   double? radius,
-  bool neutralFocus = false,
 
   /// The outline at rest, for a field whose fill alone marks it out.
   Color? borderColor,
+
+  /// Keeps the resting outline in focus, for a field that opens focused as
+  /// the one place to type on its surface, where the caret marks focus.
+  bool caretFocus = false,
 }) {
   final palette = context.palette;
   final rest = borderColor ?? palette.controlBorder;
@@ -59,13 +62,8 @@ InputDecoration kapyFieldDecoration(
             ? border(error, width: 1.25)
             : border(error.withValues(alpha: 0.8));
       }
-      if (!focused) return border(rest);
-      if (neutralFocus) return border(palette.controlBorder);
-      if (FieldFocusRing.showing) return border(rest);
-      return border(
-        palette.selectedBorder,
-        width: palette.increasedContrast ? 2 : 1.25,
-      );
+      if (!focused || caretFocus) return border(rest);
+      return border(palette.focusEdge.color, width: palette.focusEdge.width);
     }),
   );
 }

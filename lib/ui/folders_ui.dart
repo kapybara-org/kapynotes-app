@@ -847,8 +847,10 @@ class _FolderNameFieldState extends State<_FolderNameField> {
                 padding: EdgeInsets.only(left: start, right: 8),
                 decoration: BoxDecoration(
                   color: palette.wellBackground,
-                  border: Border.all(
-                    color: refusal == null ? palette.selectedBorder : error,
+                  border: Border.fromBorderSide(
+                    refusal == null
+                        ? palette.focusEdge
+                        : BorderSide(color: error),
                   ),
                   borderRadius: BorderRadius.circular(8),
                 ),
@@ -1561,7 +1563,7 @@ class _FolderPickerState extends State<_FolderPicker> {
                 padding: const EdgeInsets.symmetric(horizontal: 9),
                 decoration: BoxDecoration(
                   color: palette.wellBackground,
-                  border: Border.all(color: palette.selectedBorder),
+                  border: Border.fromBorderSide(palette.focusEdge),
                   borderRadius: BorderRadius.circular(AppRadii.control),
                 ),
                 child: Row(

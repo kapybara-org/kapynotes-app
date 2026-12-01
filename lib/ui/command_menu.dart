@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -1008,9 +1009,10 @@ class _CommandMenuState extends State<CommandMenu> {
   /// The one chosen sits on the fill; the others are its words alone.
   Widget _scopePills(CalcPalette palette) => SingleChildScrollView(
     scrollDirection: Axis.horizontal,
-    padding: const EdgeInsets.symmetric(horizontal: 16),
-    child: Row(
-      spacing: 4,
+    child: _ScopeRow(
+      inset: 16,
+      gap: 4,
+      target: AppControlMetrics.iconButtonExtent,
       children: [
         for (final scope in _Scope.values)
           if (scope != _Scope.tasks || widget.tasks != null)
@@ -1027,29 +1029,31 @@ class _CommandMenuState extends State<CommandMenu> {
                   onTap: () => _setScope(scope),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
-                      minWidth: AppControlMetrics.iconButtonExtent,
                       minHeight: AppControlMetrics.iconButtonExtent,
                     ),
                     child: Center(
                       child: Container(
                         constraints: const BoxConstraints(minHeight: 30),
                         padding: const EdgeInsets.symmetric(horizontal: 12),
-                        alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: scope == _scope
                               ? palette.controlBackground
                               : null,
                           borderRadius: BorderRadius.circular(AppRadii.control),
                         ),
-                        child: Text(
-                          scope.label,
-                          style: chromeStyle(
-                            size: 13,
-                            line: 18,
-                            weight: AppWeight.regular,
-                            color: scope == _scope
-                                ? palette.textPrimary
-                                : palette.textSecondary,
+                        child: Align(
+                          widthFactor: 1,
+                          heightFactor: 1,
+                          child: Text(
+                            scope.label,
+                            style: chromeStyle(
+                              size: 13,
+                              line: 18,
+                              weight: AppWeight.regular,
+                              color: scope == _scope
+                                  ? palette.textPrimary
+                                  : palette.textSecondary,
+                            ),
                           ),
                         ),
                       ),
@@ -1671,4 +1675,127 @@ enum _Scope {
   const _Scope(this.label);
 
   final String label;
+}
+
+/// A phone's scope pills, [gap] apart and [inset] from each edge where Paper
+/// draws them (1ZKN-0), each with a tap target at least [target] wide. A pill
+/// narrower than that stays where it is drawn, and its target reaches out
+/// evenly on both sides into the gaps.
+class _ScopeRow extends MultiChildRenderObjectWidget {
+  const _ScopeRow({
+    required this.inset,
+    required this.gap,
+    required this.target,
+    super.children,
+  });
+
+  final double inset;
+  final double gap;
+  final double target;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderScopeRow(inset, gap, target);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderScopeRow renderObject) =>
+      renderObject
+        ..inset = inset
+        ..gap = gap
+        ..target = target;
+}
+
+class _ScopeRowParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderScopeRow extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _ScopeRowParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _ScopeRowParentData> {
+  _RenderScopeRow(this._inset, this._gap, this._target);
+
+  double _inset;
+  set inset(double value) {
+    if (value == _inset) return;
+    _inset = value;
+    markNeedsLayout();
+  }
+
+  double _gap;
+  set gap(double value) {
+    if (value == _gap) return;
+    _gap = value;
+    markNeedsLayout();
+  }
+
+  double _target;
+  set target(double value) {
+    if (value == _target) return;
+    _target = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _ScopeRowParentData) {
+      child.parentData = _ScopeRowParentData();
+    }
+  }
+
+  double _width(double Function(RenderBox child) pill) {
+    final pills = getChildrenAsList();
+    if (pills.isEmpty) return 2 * _inset;
+    return 2 * _inset +
+        _gap * (pills.length - 1) +
+        pills.fold(0.0, (sum, child) => sum + pill(child));
+  }
+
+  double _height(double Function(RenderBox child) of) =>
+      getChildrenAsList().fold(0.0, (most, child) => math.max(most, of(child)));
+
+  @override
+  double computeMinIntrinsicWidth(double height) =>
+      _width((child) => child.getMaxIntrinsicWidth(height));
+
+  @override
+  double computeMaxIntrinsicWidth(double height) =>
+      _width((child) => child.getMaxIntrinsicWidth(height));
+
+  @override
+  double computeMinIntrinsicHeight(double width) =>
+      _height((child) => child.getMinIntrinsicHeight(double.infinity));
+
+  @override
+  double computeMaxIntrinsicHeight(double width) =>
+      _height((child) => child.getMaxIntrinsicHeight(double.infinity));
+
+  @override
+  void performLayout() {
+    var x = _inset;
+    var height = 0.0;
+    for (final child in getChildrenAsList()) {
+      final pill = child.getMaxIntrinsicWidth(double.infinity);
+      final box = math.max(pill, _target);
+      child.layout(BoxConstraints.tightFor(width: box), parentUsesSize: true);
+      (child.parentData! as _ScopeRowParentData).offset = Offset(
+        x - (box - pill) / 2,
+        0,
+      );
+      height = math.max(height, child.size.height);
+      x += pill + _gap;
+    }
+    size = constraints.constrain(
+      Size(
+        _width((child) => child.getMaxIntrinsicWidth(double.infinity)),
+        height,
+      ),
+    );
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
 }

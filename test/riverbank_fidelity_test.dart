@@ -98,7 +98,7 @@ void main() {
     );
   });
 
-  testWidgets('the settings search keeps a neutral border in focus', (
+  testWidgets('the settings search shows no edge in focus, only its caret', (
     tester,
   ) async {
     await pumpWindow(tester, ['Groceries']);
@@ -113,8 +113,8 @@ void main() {
     expect(
       WidgetStateProperty.resolveAs<InputBorder>(decoration.border!, const {
         WidgetState.focused,
-      }).borderSide.color,
-      KapyTheme.darkPalette.controlBorder,
+      }).borderSide,
+      const BorderSide(color: Colors.transparent, width: 0),
     );
   });
 

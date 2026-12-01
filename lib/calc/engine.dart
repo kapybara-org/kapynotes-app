@@ -31,6 +31,11 @@ class LineResult {
   /// a line that reads the total, what is.
   final CountNote? count;
 
+  /// Whether the line works its answer out, with arithmetic, a conversion,
+  /// a function, a percentage phrase or the note's total, rather than state
+  /// one value as `2 apples`, `rent = 1200`, `3 days` or `today` do.
+  final bool calculates;
+
   /// Number-system-aware words and scale context, prepared only if a visible
   /// chip needs them. Long notes should not spell every off-screen result on
   /// each keystroke.
@@ -47,6 +52,7 @@ class LineResult {
     this.grouping = DigitGrouping.international,
     this.isTotal = false,
     this.count,
+    this.calculates = false,
   });
 
   /// The same result with what the total says about it.
@@ -58,6 +64,7 @@ class LineResult {
     grouping: grouping,
     isTotal: isTotal,
     count: count,
+    calculates: calculates,
   );
 
   ResultKind get kind => value.kind;
@@ -150,6 +157,7 @@ class _EvaluatedLine {
       copyText: result.copyText,
       grouping: result.grouping,
       isTotal: result.isTotal,
+      calculates: result.calculates,
     ),
     isAggregateReadout: isAggregateReadout,
     node: node,
@@ -640,6 +648,7 @@ class CalcEngine {
             text: ResultFormatter.display(temporal, grouping: grouping),
             copyText: ResultFormatter.copy(temporal),
             grouping: grouping,
+            calculates: temporal is! DateTimeValue,
           ),
           isAggregateReadout: false,
         );
@@ -666,6 +675,7 @@ class CalcEngine {
             text: ResultFormatter.display(phrase, grouping: grouping),
             copyText: ResultFormatter.copy(phrase),
             grouping: grouping,
+            calculates: true,
           ),
           isAggregateReadout: false,
         );
@@ -684,6 +694,7 @@ class CalcEngine {
           copyText: ResultFormatter.copy(value),
           grouping: grouping,
           isTotal: _isTotalReadout(node, scope),
+          calculates: _calculates(node),
         ),
         isAggregateReadout: _isAggregateReadout(node, scope),
         node: node,
@@ -695,6 +706,25 @@ class CalcEngine {
       return null;
     }
   }
+
+  /// Whether [node] works something out rather than states one value: a
+  /// signed number, an amount, a percentage or a name read alone does not,
+  /// except the note's running total.
+  static bool _calculates(Node node) => switch (node) {
+    NumberNode() => false,
+    IdentifierNode(:final name) => aggregateNames.contains(name.toLowerCase()),
+    QuantityNode(:final magnitude) => _calculates(magnitude),
+    PercentNode(:final operand) => _calculates(operand),
+    UnaryNode(:final op, :final operand) =>
+      !const ['-', '+', '−'].contains(op) || _calculates(operand),
+    AssignNode(:final value) => _calculates(value),
+    BinaryNode() ||
+    CallNode() ||
+    ConvertNode() ||
+    FormatNode() ||
+    AsPercentOfNode() ||
+    SolvePercentNode() => true,
+  };
 
   /// Reads `Coffee $4.50`, `Run 5 km`, or `Model 7 inverter 850 usd`: a
   /// human label followed by an amount that says what it is.

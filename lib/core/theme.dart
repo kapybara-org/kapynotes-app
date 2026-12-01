@@ -44,8 +44,9 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   final Color selectedBackground;
   final Color selectedBorder;
 
-  /// The keyboard focus ring: the accent, deepened where it would fall under
-  /// 3:1 on a surface a ring can sit on.
+  /// What marks focus: the keyboard focus ring and a focused field's edge. A
+  /// quiet neutral grey, deepened where it would fall under 3:1 on a surface
+  /// a ring can sit on, so focus never reads as the accent.
   final Color focusRing;
   final Color selection;
 
@@ -204,6 +205,11 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// Whether this is Increase contrast's version of the palette, which also
   /// draws the keyboard focus ring wider.
   final bool increasedContrast;
+
+  /// A focused field's edge: a hairline in [focusRing], made heavier by
+  /// Increase contrast.
+  BorderSide get focusEdge =>
+      BorderSide(color: focusRing, width: increasedContrast ? 1.5 : 1);
 
   /// The shadow a black at [alpha] casts in dark, scaled by [shadow]'s own
   /// strength so the dark values stay exact and light ones soften with it.
@@ -1488,25 +1494,6 @@ TextStyle? ladder(TextStyle? style, double weight) {
   );
 }
 
-/// Whether the keyboard focus ring is showing round the text field that has
-/// focus. The ring is then the one mark of focus, and the field's own focused
-/// border steps aside; a field focused by a click or a tap has no ring, so it
-/// keeps its border. The ring sets this and rebuilds the field it moves to
-/// and from, so a border that reads it while it is resolved follows the ring.
-abstract final class FieldFocusRing {
-  static bool showing = false;
-
-  /// [rest] until the field has focus, and [focused] while it has focus and no
-  /// ring is round it.
-  static InputBorder border({
-    required InputBorder rest,
-    required InputBorder focused,
-  }) => WidgetStateInputBorder.resolveWith(
-    (states) =>
-        states.contains(WidgetState.focused) && !showing ? focused : rest,
-  );
-}
-
 class KapyTheme {
   const KapyTheme._();
 
@@ -2037,10 +2024,11 @@ class KapyTheme {
       if (states.contains(WidgetState.error)) {
         return fieldBorder(scheme.error, width: focused ? 1.25 : 1.0);
       }
-      if (!focused || FieldFocusRing.showing) {
-        return fieldBorder(Colors.transparent);
-      }
-      return fieldBorder(accent, width: 1.25);
+      if (!focused) return fieldBorder(Colors.transparent);
+      return fieldBorder(
+        palette.focusEdge.color,
+        width: palette.focusEdge.width,
+      );
     });
 
     return base.copyWith(
@@ -2593,7 +2581,7 @@ CalcPalette _fromTones(_Tones t) {
     controlBorder: t.divider,
     selectedBackground: t.selected,
     selectedBorder: accent,
-    focusRing: _legible(accent, grounds, toward: t.text, ratio: 3),
+    focusRing: _legible(t.tertiary, grounds, toward: t.text, ratio: 3),
     selection: accent.withAlpha(dark ? 0x4D : 0x40),
     hover: t.hover,
     windowHover: t.windowHover,

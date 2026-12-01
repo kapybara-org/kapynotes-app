@@ -955,6 +955,25 @@ void main() {
         expect(tester.getSize(pill).height, greaterThanOrEqualTo(44));
         expect(tester.getSize(pill).width, greaterThanOrEqualTo(44));
       }
+      Rect chip(String scope) => tester.getRect(
+        find.descendant(
+          of: find.byKey(ValueKey('command-scope-$scope')),
+          matching: find.byType(DecoratedBox),
+        ),
+      );
+      expect(chip('all').width, lessThan(44));
+      expect(chip('all').left, 16, reason: 'drawn where 1ZKN-0 puts it');
+      expect(chip('notes').left - chip('all').right, 4);
+      expect(chip('tasks').left - chip('notes').right, 4);
+      await tester.tap(find.byKey(const ValueKey('command-scope-notes')));
+      await tester.pumpAndSettle();
+      await tester.tapAt(chip('all').centerRight + const Offset(1.5, 0));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('command-scope-all'))),
+        isSemantics(isSelected: true),
+        reason: "All's target reaches past its pill",
+      );
       expect(find.byType(Keycap), findsNothing);
     });
 

@@ -2251,14 +2251,10 @@ class _EmailField extends StatelessWidget {
           ),
         ),
         prefixIconConstraints: const BoxConstraints(),
-        border: FieldFocusRing.border(
-          rest: border(),
-          focused: border(
-            BorderSide(
-              color: palette.selectedBorder,
-              width: palette.increasedContrast ? 2 : 1.25,
-            ),
-          ),
+        border: WidgetStateInputBorder.resolveWith(
+          (states) => states.contains(WidgetState.focused)
+              ? border(palette.focusEdge)
+              : border(),
         ),
       ),
     );

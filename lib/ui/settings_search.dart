@@ -238,7 +238,7 @@ class SettingsSearchField extends StatelessWidget {
                   : Colors.transparent,
               borderWidth: palette.increasedContrast ? 1 : 0,
               radius: AppRadii.control,
-              neutralFocus: true,
+              caretFocus: true,
               // InputDecorator gives its prefix the whole adornment slot.
               // Center loosens those constraints so the glyph keeps its
               // intended size.
