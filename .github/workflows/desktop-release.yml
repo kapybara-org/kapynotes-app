@@ -223,11 +223,20 @@ jobs:
   macos:
     needs: verify
     environment: release
-    runs-on: macos-latest
+    runs-on: xcode-27
     outputs:
       enclosure: ${{ steps.sign.outputs.enclosure }}
     steps:
       - uses: actions/checkout@v4
+
+      # The newest Xcode on the image, not its default, so the DMG is built with
+      # the same Xcode as Store release's iOS build (27.2).
+      - name: Select the newest Xcode
+        run: |
+          set -euo pipefail
+          xcode="$(find /Applications -maxdepth 1 -name 'Xcode_*.app' -type d | sort -V | tail -1)"
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$xcode/Contents/Developer" xcodebuild -version
 
       - uses: subosito/flutter-action@v2
         with:
