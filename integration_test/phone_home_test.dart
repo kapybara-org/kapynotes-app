@@ -12,7 +12,8 @@
 // is the timeline's rail, which gives only this week its own day headings and
 // folds earlier weeks into cards: the list opens every card, and the test
 // reads the days as the rail names them, on a clock fixed at a Tuesday.
-// Pinned (KAP-302) is a row of cards over the days, with View all and its count, which opens every pinned note as rows;
+// Pinned (KAP-302) is a row of cards over the days, with View all and its
+// count, which opens every pinned note as rows;
 // Back returns to Notes: the page's arrow and a swipe in from the left edge
 // on both phones, and Android's system back. Folders lists only folders, and
 // a folder's Add notes is a sheet of the notes in no folder (KAP-342). Each
