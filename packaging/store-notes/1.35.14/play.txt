@@ -1,0 +1,6 @@
+Quieter outlines and a few fixes.
+
+- Text boxes, and the outlines around what you tap, pick or drag, are a quiet grey instead of orange.
+- Tapping + opens the New menu on every tab. Start a new chat from the top of Kapy AI.
+- Note cards show a line's answer only when the line works something out, so "Coffee $4.50" stays as written.
+- In quick find, All is easier to tap.

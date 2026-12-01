@@ -1,0 +1,4 @@
+Kapy Notes 1.35.14
+
+- The outlines around what you tap, pick or drag are now a quiet grey instead of orange, like text boxes.
+- Buttons, the cursor and totals keep their orange.
