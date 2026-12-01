@@ -14,6 +14,8 @@ import 'package:flutter/services.dart';
 import 'package:camera_platform_interface/camera_platform_interface.dart'
     show CameraPlatform;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/audio/recording_controls.dart';
@@ -5093,6 +5095,63 @@ void main() {
         dayTabs: dayTabs,
       );
     }
+
+    testWidgets('a card works its money sum out again when the rates land '
+        '(KAP-548)', (tester) async {
+      rates = RatesRepository(
+        store,
+        client: MockClient(
+          (_) async => http.Response(
+            jsonEncode([
+              for (final (quote, rate) in const [
+                ('EUR', 0.86),
+                ('GBP', 0.76),
+                ('JPY', 156.4),
+                ('INR', 88.7),
+                ('AUD', 1.53),
+                ('BRL', 5.33),
+                ('CAD', 1.4),
+                ('CHF', 0.8),
+                ('CNY', 7.11),
+                ('CZK', 20.9),
+                ('DKK', 6.43),
+                ('HKD', 7.78),
+                ('HUF', 332.0),
+                ('KRW', 1465.0),
+                ('MXN', 18.4),
+                ('NOK', 10.1),
+                ('NZD', 1.77),
+                ('PLN', 3.65),
+                ('SEK', 9.5),
+                ('SGD', 1.3),
+              ])
+                {
+                  'date': '2026-11-20',
+                  'base': 'USD',
+                  'quote': quote,
+                  'rate': rate,
+                },
+            ]),
+            200,
+          ),
+        ),
+      );
+      notes.create(body: 'Lisbon budget\n180 EUR + 232 EUR');
+      await pumpApp(tester, size: const Size(1400, 800));
+      final card = find.widgetWithText(NoteRow, 'Lisbon budget');
+      Finder reads(String text) =>
+          find.descendant(of: card, matching: find.textContaining(text));
+      expect(reads('412'), findsOneWidget);
+      expect(
+        reads('EUR'),
+        findsNothing,
+        reason: 'until the rates land, EUR is only a word',
+      );
+
+      await tester.runAsync(rates.refresh);
+      await tester.pump();
+      expect(reads('412.00 EUR'), findsOneWidget);
+    });
 
     // What heads the list, top to bottom: a day's or letter's heading, and
     // on Home's timeline rail a section's heading and each folded card.
