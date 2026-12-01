@@ -347,15 +347,21 @@ void main() {
     await pumpPhone(tester);
     await openListed(tester);
     final box = find.byKey(const ValueKey('phone-details-box'));
+    TaskTick tick() => tester.widget<TaskTick>(
+      find.descendant(of: box, matching: find.byType(TaskTick)),
+    );
+    expect(tick().done, isFalse);
 
     await tester.tap(box);
     await tester.pumpAndSettle();
     expect(notes.allNotes.first.body, contains('☑ Hide the menu'));
     expect(page, findsOneWidget);
+    expect(tick().done, isTrue);
 
     await tester.tap(box);
     await tester.pumpAndSettle();
     expect(notes.allNotes.first.body, contains('☐ Hide the menu'));
+    expect(tick().done, isFalse);
     await tester.pump(const Duration(seconds: 3));
   });
 

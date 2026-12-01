@@ -27,6 +27,7 @@ import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/back_forward.dart';
 import 'package:kapy_notes/ui/keycap.dart';
 import 'package:kapy_notes/ui/menu_bar_panel.dart';
+import 'package:kapy_notes/ui/tasks/task_marks.dart';
 import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -66,6 +67,13 @@ class _Limit extends ChangeNotifier implements NoteLimit {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+ThemeData _themed(Brightness brightness, CalcPalette? palette) {
+  final theme = brightness == Brightness.light
+      ? KapyTheme.light()
+      : KapyTheme.dark();
+  return palette == null ? theme : theme.copyWith(extensions: [palette]);
 }
 
 void main() {
@@ -147,6 +155,7 @@ void main() {
     Brightness brightness = Brightness.light,
     int opening = 0,
     bool beside = false,
+    CalcPalette? palette,
   }) async {
     // Loaded inside the test's fake clock: a future made in setUp is never
     // awaited to the end in here.
@@ -156,9 +165,7 @@ void main() {
     addTearDown(tester.view.reset);
     final panel = MaterialApp(
       debugShowCheckedModeBanner: false,
-      theme: brightness == Brightness.light
-          ? KapyTheme.light()
-          : KapyTheme.dark(),
+      theme: _themed(brightness, palette),
       home: MenuBarPanel(
         key: ValueKey(opening),
         controller: controller,
@@ -606,11 +613,24 @@ void main() {
       expect(find.text('0 of 2 done'), findsOneWidget);
       final item = tasks.read().open.first;
 
-      await tester.tap(find.byKey(ValueKey('menu-bar-check-${item.id}')));
+      final check = find.byKey(ValueKey('menu-bar-check-${item.id}'));
+      TaskTick tick() => tester.widget<TaskTick>(
+        find.descendant(of: check, matching: find.byType(TaskTick)),
+      );
+      expect(tick().done, isFalse);
+      expect(
+        tester.getSize(
+          find.descendant(of: check, matching: find.byType(TaskTick)),
+        ),
+        const Size.square(16),
+      );
+
+      await tester.tap(check);
       await settle(tester);
       expect(notes.notes.single.body, contains('☑ Pay the electricity bill'));
       expect(find.text('Pay the electricity bill'), findsOneWidget);
       expect(find.text('1 of 2 done'), findsOneWidget);
+      expect(tick().done, isTrue);
 
       await tester.tap(find.byKey(ValueKey('menu-bar-check-${item.id}')));
       await settle(tester);
@@ -809,6 +829,240 @@ void main() {
         find.text(ShortcutPrefs.defaultFor(ShortcutAction.openApp).keycapLabel),
         findsOneWidget,
       );
+    });
+  });
+
+  group('as the board draws it', () {
+    for (final brightness in Brightness.values) {
+      final palette = _themed(brightness, null).extension<CalcPalette>()!;
+
+      group(brightness.name, () {
+        testWidgets('the panel is the canvas, with corners of 20 and no edge', (
+          tester,
+        ) async {
+          await pumpPanel(tester, brightness: brightness);
+
+          final panel =
+              tester
+                      .widget<Container>(
+                        find.byKey(const ValueKey('menu-bar-panel')),
+                      )
+                      .decoration!
+                  as BoxDecoration;
+          expect(panel.color, palette.sidebarBackground);
+          expect(panel.borderRadius, BorderRadius.circular(20));
+          expect(panel.border, isNull);
+        });
+
+        testWidgets('the switch is a 336 by 32 track at the top, 12 in', (
+          tester,
+        ) async {
+          await pumpPanel(tester, brightness: brightness);
+
+          final panel = tester.getTopLeft(
+            find.byKey(const ValueKey('menu-bar-panel')),
+          );
+          final track = find
+              .ancestor(
+                of: find.byKey(const ValueKey('menu-bar-tab-notes')),
+                matching: find.byType(DecoratedBox),
+              )
+              .first;
+          final rect = tester.getRect(track).shift(-panel);
+          expect(rect, const Rect.fromLTWH(12, 10, 336, 32));
+          final decoration =
+              tester.widget<DecoratedBox>(track).decoration as BoxDecoration;
+          expect(decoration.borderRadius, BorderRadius.circular(7));
+        });
+
+        testWidgets('the chosen segment is drawn from its own colour, '
+            "not the track's", (tester) async {
+          final apart = palette.copyWith(
+            trackBackground: const Color(0xFF123456),
+            segmentSelected: const Color(0xFF654321),
+          );
+          await pumpPanel(tester, brightness: brightness, palette: apart);
+
+          Color? fill(Finder within, {required bool ancestor}) {
+            final boxes = ancestor
+                ? find.ancestor(of: within, matching: find.byType(DecoratedBox))
+                : find.descendant(
+                    of: within,
+                    matching: find.byType(DecoratedBox),
+                  );
+            return (tester.widget<DecoratedBox>(boxes.first).decoration
+                    as BoxDecoration)
+                .color;
+          }
+
+          final notes = find.byKey(const ValueKey('menu-bar-tab-notes'));
+          final tasks = find.byKey(const ValueKey('menu-bar-tab-tasks'));
+          expect(fill(notes, ancestor: true), apart.trackBackground);
+          expect(fill(notes, ancestor: false), apart.segmentSelected);
+          expect(fill(tasks, ancestor: false), isNull);
+        });
+
+        testWidgets('the field is 38 high at 52, filled, with corners of 7 '
+            'and no outline', (tester) async {
+          await pumpPanel(tester, brightness: brightness);
+
+          final panel = tester.getTopLeft(
+            find.byKey(const ValueKey('menu-bar-panel')),
+          );
+          final box = find
+              .ancestor(
+                of: find.byKey(const ValueKey('menu-bar-field')),
+                matching: find.byType(AnimatedContainer),
+              )
+              .first;
+          expect(
+            tester.getRect(box).shift(-panel),
+            const Rect.fromLTWH(12, 52, 336, 38),
+          );
+          final decoration =
+              tester
+                      .widget<Container>(
+                        find
+                            .descendant(
+                              of: box,
+                              matching: find.byType(Container),
+                            )
+                            .first,
+                      )
+                      .decoration!
+                  as BoxDecoration;
+          expect(decoration.color, palette.cardBackground);
+          expect(decoration.borderRadius, BorderRadius.circular(7));
+          expect(decoration.border, isNull);
+        });
+
+        testWidgets('a focused field is ringed in the accent', (tester) async {
+          await pumpPanel(tester, brightness: brightness);
+          await tester.tap(find.byKey(const ValueKey('menu-bar-field')));
+          await settle(tester);
+
+          final box = find
+              .ancestor(
+                of: find.byKey(const ValueKey('menu-bar-field')),
+                matching: find.byType(AnimatedContainer),
+              )
+              .first;
+          final decoration =
+              tester.widget<AnimatedContainer>(box).decoration!
+                  as BoxDecoration;
+          expect(decoration.boxShadow, hasLength(2));
+          expect(
+            decoration.boxShadow!.last.color,
+            Theme.of(tester.element(box)).colorScheme.primary,
+          );
+        });
+
+        testWidgets('both rules are a hairline of the page border, the first '
+            'at 102', (tester) async {
+          await pumpPanel(tester, brightness: brightness);
+          tester.view.physicalSize = const Size(720, 1200);
+          tester.view.devicePixelRatio = 2;
+          await tester.pump();
+
+          final rules = find.descendant(
+            of: find.byKey(const ValueKey('menu-bar-panel')),
+            matching: find.byType(Divider),
+          );
+          expect(rules, findsNWidgets(2));
+          for (final rule in tester.widgetList<Divider>(rules)) {
+            expect(rule.thickness, 0.5);
+            expect(rule.height, 0.5);
+            expect(rule.color, palette.pageBorder);
+          }
+          final panel = tester.getTopLeft(
+            find.byKey(const ValueKey('menu-bar-panel')),
+          );
+          expect(tester.getTopLeft(rules.first).dy - panel.dy, 102);
+        });
+
+        testWidgets('a lit row is the card step, not the hover fill', (
+          tester,
+        ) async {
+          final note = notes.create(body: 'Alpha note');
+          await pumpPanel(tester, brightness: brightness);
+
+          final row = find.byKey(ValueKey('menu-bar-note-${note.id}'));
+          final mouse = await tester.createGesture(
+            kind: PointerDeviceKind.mouse,
+          );
+          await mouse.addPointer(location: Offset.zero);
+          addTearDown(mouse.removePointer);
+          await mouse.moveTo(tester.getCenter(row));
+          await tester.pump();
+
+          final fill =
+              tester
+                      .widget<Container>(
+                        find
+                            .descendant(
+                              of: row,
+                              matching: find.byType(Container),
+                            )
+                            .first,
+                      )
+                      .decoration!
+                  as BoxDecoration;
+          expect(fill.color, palette.cardBackground);
+          expect(fill.color, isNot(palette.hover));
+        });
+
+        testWidgets('each list starts 13 under the rule, where the board '
+            'puts it', (tester) async {
+          notes.create(body: 'Alpha note');
+          await pumpPanel(tester, brightness: brightness);
+
+          final rule = find
+              .descendant(
+                of: find.byKey(const ValueKey('menu-bar-panel')),
+                matching: find.byType(Divider),
+              )
+              .first;
+          double below(String heading) =>
+              tester.getTopLeft(find.text(heading)).dy -
+              tester.getBottomLeft(rule).dy;
+          expect(below('Recent'), closeTo(13, 0.01));
+
+          await tester.tap(find.byKey(const ValueKey('menu-bar-tab-tasks')));
+          await settle(tester);
+          expect(below('Today'), closeTo(13, 0.01));
+        });
+      });
+    }
+
+    testWidgets('type follows the ladder: switch 13 at +0.1, keycaps 11.5, '
+        'times +0.15, the footer 12.5 / 16', (tester) async {
+      notes.create(body: 'Home budget');
+      await pumpPanel(tester, brightness: Brightness.dark);
+
+      TextStyle style(Finder text) => tester.widget<Text>(text.first).style!;
+      final label = style(find.text('Notes'));
+      expect(label.fontSize, 13);
+      expect(label.letterSpacing, 0.1);
+      final keys = style(find.text('⌘1'));
+      expect(keys.fontSize, 11.5);
+      expect(keys.height, 14 / 11.5);
+      final time = style(find.text('1m'));
+      expect(time.fontSize, 12);
+      expect(time.letterSpacing, 0.15);
+      final footer = style(find.text('Open Kapy Notes'));
+      expect(footer.fontSize, 12.5);
+      expect(footer.height, 16 / 12.5);
+    });
+
+    testWidgets('what is typed and its placeholder take no tracking', (
+      tester,
+    ) async {
+      await pumpPanel(tester, brightness: Brightness.dark);
+      final field = tester.widget<TextField>(
+        find.byKey(const ValueKey('menu-bar-field')),
+      );
+      expect(field.style!.letterSpacing, 0);
+      expect(field.decoration!.hintStyle!.letterSpacing, 0);
     });
   });
 

@@ -486,6 +486,7 @@ class TableControlsLayer extends StatefulWidget {
     required this.controller,
     required this.editing,
     required this.touch,
+    required this.ground,
     required this.onInsert,
     required this.onMove,
     required this.onResize,
@@ -505,6 +506,10 @@ class TableControlsLayer extends StatefulWidget {
   /// there is no pointer to hover with.
   final ({int table, int row, int column})? editing;
   final bool touch;
+
+  /// What the note is written on, which a grip's chip and a "+" are filled
+  /// with so they sit on the page rather than over it.
+  final Color ground;
 
   /// Adds an empty row or column so that it becomes number [at].
   final void Function(TableFrame frame, TableAxis axis, int at) onInsert;
@@ -867,6 +872,7 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
             minHeight: rect.height,
             maxHeight: rect.height,
             child: _Grip(
+              ground: widget.ground,
               chip: widget.touch
                   ? Alignment(
                       (_chipCenter(frame, axis, band).dx - rect.left) /
@@ -1034,6 +1040,7 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
                 ),
               ),
               child: _Plus(
+                ground: widget.ground,
                 key: ValueKey('table-row-gap-$rowGap'),
                 label: 'Insert row here',
                 onTap: () => widget.onInsert(frame, TableAxis.row, rowGap),
@@ -1055,6 +1062,7 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
                 ),
               ),
               child: _Plus(
+                ground: widget.ground,
                 key: ValueKey('table-column-gap-$columnGap'),
                 label: 'Insert column here',
                 onTap: () =>
@@ -1222,6 +1230,7 @@ class _Grip extends StatefulWidget {
     required this.chip,
     required this.selected,
     required this.touch,
+    required this.ground,
     required this.label,
     required this.onTap,
     required this.onDragStart,
@@ -1237,6 +1246,7 @@ class _Grip extends StatefulWidget {
   final Alignment chip;
   final bool selected;
   final bool touch;
+  final Color ground;
   final String label;
   final VoidCallback onTap;
   final ValueChanged<Offset>? onDragStart;
@@ -1268,7 +1278,7 @@ class _GripState extends State<_Grip> {
             ? palette.selectedBackground
             : _hovered
             ? palette.hover
-            : palette.paperColor,
+            : widget.ground,
         border: Border.all(
           color: widget.selected
               ? palette.selectedBorder
@@ -1336,14 +1346,19 @@ class _GripState extends State<_Grip> {
 
 /// The "+" where two rows or two columns meet.
 class _Plus extends StatelessWidget {
-  const _Plus({super.key, required this.label, required this.onTap});
+  const _Plus({
+    super.key,
+    required this.ground,
+    required this.label,
+    required this.onTap,
+  });
 
+  final Color ground;
   final String label;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     final accent = Theme.of(context).colorScheme.primary;
     return Semantics(
       button: true,
@@ -1355,7 +1370,7 @@ class _Plus extends StatelessWidget {
           onTap: onTap,
           child: Container(
             decoration: BoxDecoration(
-              color: palette.paperColor,
+              color: ground,
               shape: BoxShape.circle,
               border: Border.all(color: accent),
             ),

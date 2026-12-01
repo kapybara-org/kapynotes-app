@@ -8,8 +8,9 @@
 #
 # There's no Xcode project or Flutter build involved: swiftc compiles the
 # widgets' own views with tool/ci/WidgetRenders.swift into a bare app bundle,
-# next to the extension's glyphs, compiled by actool, and its fonts. The
-# simulator runs that, and it fails if a glyph, a font or a link is off.
+# next to the extension's glyphs, compiled by actool. The widgets use the
+# system face, so the bundle carries no fonts. The simulator runs that, and it
+# fails if a glyph, a font or a link is off.
 set -euo pipefail
 
 udid=$1
@@ -29,7 +30,6 @@ xcrun actool "$widget/Assets.xcassets" --compile "$app" \
   --platform iphonesimulator --minimum-deployment-target 17.0 \
   --target-device iphone --output-partial-info-plist "$work/assets.plist" \
   --errors --warnings --output-format human-readable-text
-cp "$widget"/*.ttf "$app/"
 cat > "$app/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

@@ -23,7 +23,12 @@ class PagePane extends StatelessWidget {
       color: palette.isGlass ? null : palette.paperColor,
       foregroundDecoration: divided
           ? BoxDecoration(
-              border: Border(left: BorderSide(color: palette.pageBorder)),
+              border: Border(
+                left: BorderSide(
+                  color: palette.paneEdge,
+                  width: AppHairline.of(context),
+                ),
+              ),
             )
           : null,
       child: InkLayer(child: child),

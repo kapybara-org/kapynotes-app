@@ -111,6 +111,12 @@ Finder _whatsNew(String version) => find.byWidgetPredicate(
       widget.properties.label == "What's new in $version",
 );
 
+/// The system's back, which steps a category's page out to the list.
+Future<void> _back(WidgetTester tester) async {
+  await tester.binding.handlePopRoute();
+  await tester.pumpAndSettle();
+}
+
 void main() {
   setUpAll(loadTestFonts);
   setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS);
@@ -435,8 +441,7 @@ void main() {
         containsPair('url', 'https://kapynotes.com/changelog'),
       );
 
-      await tester.tap(find.byKey(const ValueKey('settings-sheet-back')));
-      await tester.pumpAndSettle();
+      await _back(tester);
       expect(whatsNew(), findsNothing);
       expect(store.data['whatsNewDismissed.v1'], '1.0.0');
 

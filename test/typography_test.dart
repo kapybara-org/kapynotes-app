@@ -22,19 +22,20 @@ void main() {
       expect(style.fontWeight, FontWeight.w400, reason: font.name);
       expect(style.fontSize! % 1, 0, reason: font.name);
     }
-    expect(EditorMetrics.textStyle(lightInk, WritingFont.clean).fontSize, 16);
+    expect(EditorMetrics.textStyle(lightInk, WritingFont.clean).fontSize, 15);
   });
 
-  test('only light ink on dark paper is drawn a step lighter', () {
-    final dark = EditorMetrics.textStyle(darkInk, WritingFont.clean);
-    expect(dark.fontVariations, contains(const FontVariation('wght', 370)));
-    expect(
-      lightened(EditorMetrics.textStyle(lightInk, WritingFont.clean)),
-      isFalse,
-    );
+  test('writing is drawn at 400 on dark paper as on light, as 2KEM-0 draws '
+      'it', () {
+    for (final ink in [darkInk, lightInk]) {
+      expect(
+        lightened(EditorMetrics.textStyle(ink, WritingFont.clean)),
+        isFalse,
+      );
+    }
   });
 
-  test('a face keeps its own variations under the lighter dark weight', () {
+  test('a face keeps its own variations on dark paper', () {
     final dark = EditorMetrics.textStyle(darkInk, WritingFont.handwritten);
     for (final own in WritingFont.handwritten.faceVariations) {
       expect(dark.fontVariations, contains(own));
@@ -65,7 +66,7 @@ void main() {
     expect(title.fontWeight, FontWeight.w600);
     expect(title.fontFamilyFallback!.first, AppFonts.uiFallback.first);
     expect(title.fontSize, 28);
-    expect(title.fontSize! / base.fontSize!, inInclusiveRange(1.5, 1.8));
+    expect(title.fontSize! / base.fontSize!, inInclusiveRange(1.5, 1.9));
   });
 
   test("a writing font the person picked titles the note too", () {
@@ -81,14 +82,19 @@ void main() {
     }
   });
 
-  test('Pixel sets the whole note in Geist Pixel at 18, with Geist drawing '
-      'what it lacks', () {
+  test('Pixel sets the whole note in Geist Pixel at 17 on the page, with Geist '
+      'drawing what it lacks, and its title at 29 in its one weight '
+      '(2LQO-0)', () {
     final base = EditorMetrics.textStyle(lightInk, WritingFont.pixel);
     expect(base.fontFamily, 'Geist Pixel');
     expect(base.fontFamilyFallback!.first, AppFonts.ui);
-    expect(base.fontSize, 18);
+    expect(base.fontSize, 17);
     final title = noteTitleStyle(base, writingFont: WritingFont.pixel);
     expect(title.fontFamily, 'Geist Pixel');
+    expect(title.fontSize, 29);
+    expect(title.fontSize! * title.height!, closeTo(30, 0.001));
+    expect(title.fontWeight, FontWeight.w400);
+    expect(title.letterSpacing, -0.26);
     expect(title.fontFamilyFallback!.first, AppFonts.ui);
   });
 

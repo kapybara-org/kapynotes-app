@@ -92,15 +92,8 @@ void main() {
         tester.getTopLeft(find.bySemanticsLabel('New note')).dy,
       ].reduce((a, b) => a < b ? a : b);
       expect(tester.getBottomLeft(toast).dy, lessThanOrEqualTo(top - 16));
-      expect(
-        tester.getTopLeft(toast).dx,
-        tester.getTopLeft(find.byKey(const ValueKey('phone-bar'))).dx,
-        reason: 'as wide as the bar and its +',
-      );
-      expect(
-        tester.getTopRight(toast).dx,
-        tester.getTopRight(find.bySemanticsLabel('New note')).dx,
-      );
+      expect(tester.getTopLeft(toast).dx, 16);
+      expect(tester.getTopRight(toast).dx, 393 - 16);
 
       unawaited(
         showModalBottomSheet<void>(
@@ -231,6 +224,38 @@ void main() {
     }
   });
 
+  testWidgets("at 393 the bar is the board's 280 from 20, three 90 tabs, and "
+      'labels at 11.5 / 14 with +0.1', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    await pumpBar(tester, scale: 1, size: const Size(393, 852));
+    expect(
+      tester.getRect(find.byKey(const ValueKey('phone-bar'))),
+      const Rect.fromLTWH(20, 852 - 30 - 58, 280, 58),
+    );
+    for (final (name, label) in [
+      ('notes', 'Notes'),
+      ('folders', 'Folders'),
+      ('kapyAi', 'Kapy AI'),
+    ]) {
+      final tab = find
+          .descendant(
+            of: find.byKey(ValueKey('bar-$name')),
+            matching: find.byType(Container),
+          )
+          .first;
+      expect(tester.getSize(tab), const Size(90, 48), reason: name);
+      final style = tester.widget<Text>(find.text(label)).style!;
+      expect(style.fontSize, 11.5, reason: name);
+      expect(style.height, 14 / 11.5, reason: name);
+      expect(style.letterSpacing, 0.1, reason: name);
+    }
+    expect(
+      tester.getRect(find.byKey(const ValueKey('phone-new'))).left,
+      20 + 280 + 15,
+    );
+  });
+
   group("Android's bar", () {
     final android = TargetPlatformVariant.only(TargetPlatform.android);
     setUp(
@@ -260,7 +285,7 @@ void main() {
             .color,
         KapyTheme.darkPalette.accentFill,
       );
-      expect(tester.getRect(plus).left - tester.getRect(bar).right, 12);
+      expect(tester.getRect(plus).left - tester.getRect(bar).right, 15);
       expect(tester.getCenter(plus).dy, tester.getCenter(bar).dy);
     }, variant: android);
 
@@ -371,9 +396,9 @@ void main() {
         expect(find.byKey(ValueKey('bar-$gone')), findsNothing, reason: gone);
       }
       expect(find.descendant(of: bar, matching: plus), findsNothing);
-      expect(tester.getRect(plus).left - tester.getRect(bar).right, 12);
-      expect(tester.getRect(plus).right, 393 - 16);
-      expect(tester.getRect(bar).left, 16);
+      expect(tester.getRect(plus).left - tester.getRect(bar).right, 15);
+      expect(tester.getRect(plus).right, 393 - 20);
+      expect(tester.getRect(bar).left, 20);
       expect(tester.getCenter(plus).dy, closeTo(tester.getCenter(bar).dy, 0.5));
       expect(
         tester.getSemantics(tabs[1]),

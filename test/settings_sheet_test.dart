@@ -1,6 +1,7 @@
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/desktop_integration.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -71,6 +72,12 @@ Future<void> _pumpPhone(
 
 Future<void> _openSettings(WidgetTester tester) async {
   await tester.tap(find.text('open'));
+  await tester.pumpAndSettle();
+}
+
+/// The system's back, which steps a category's page out to the list.
+Future<void> _back(WidgetTester tester) async {
+  await tester.binding.handlePopRoute();
   await tester.pumpAndSettle();
 }
 
@@ -168,8 +175,8 @@ void main() {
     expect(find.byKey(const ValueKey('transparency-setting')), findsNothing);
     expect(find.byKey(const ValueKey('settings-section-notes')), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('settings-sheet-back')));
-    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-sheet-back')), findsNothing);
+    await _back(tester);
 
     expect(find.text('Paper and text'), findsNothing);
     expect(
@@ -178,8 +185,8 @@ void main() {
     );
   });
 
-  testWidgets("a category's bar titles it in the hand with a green Done, "
-      'while the list keeps its plain bar', (tester) async {
+  testWidgets("a category's bar is the list's: its title at the left and the "
+      'same plain Done, with no arrow', (tester) async {
     await _pumpPhone(tester);
     await _openSettings(tester);
     TextStyle style(String text) =>
@@ -187,10 +194,13 @@ void main() {
     final palette = tester.element(find.text('Done')).palette;
     expect(style('Settings').fontFamily, AppFonts.ui);
     expect(style('Done').color, palette.textPrimary);
+    final listTitle = style('Settings').fontSize;
 
     await _openCategory(tester, 'appearance');
     expect(style('Appearance').fontFamily, AppFonts.ui);
-    expect(style('Done').color, palette.accentText);
+    expect(style('Appearance').fontSize, listTitle);
+    expect(style('Done').color, palette.textPrimary);
+    expect(find.byKey(const ValueKey('settings-sheet-back')), findsNothing);
   });
 
   testWidgets('a switch inside a pushed category still changes the setting', (
@@ -503,5 +513,73 @@ void main() {
     await tester.pumpAndSettle();
     expect(voice.transcriptEngine, before);
     expect(find.byType(BottomSheet), findsOneWidget);
+  });
+
+  testWidgets('the sheet is the page, so its cards show on it, and Appearance '
+      'is the board\'s page', (tester) async {
+    await _pumpPhone(tester);
+    await _openSettings(tester);
+    final palette = tester
+        .element(find.byKey(const ValueKey('settings-sheet')))
+        .palette;
+    final sheet = tester.widget<DecoratedBox>(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('settings-sheet')),
+            matching: find.byType(DecoratedBox),
+          )
+          .first,
+    );
+    final decoration = sheet.decoration as BoxDecoration;
+    expect(decoration.color, palette.sidebarBackground);
+    expect(decoration.color, isNot(palette.cardBackground));
+    final edge = decoration.border! as Border;
+    expect(edge.top.width, 0.5);
+    expect(edge.left, BorderSide.none, reason: 'the top edge alone has a line');
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('settings-sheet')),
+        matching: find.byType(Divider),
+      ),
+      findsNothing,
+      reason: 'the index cards have no line between their rows',
+    );
+
+    await _openCategory(tester, 'appearance');
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('mode-setting')),
+        matching: find.byType(SettingsSegmented<AppearanceMode>),
+      ),
+      findsOneWidget,
+      reason: 'Mode is a segmented control, not three pictures',
+    );
+    expect(
+      find.byKey(const ValueKey('appearance-window-system')),
+      findsNothing,
+    );
+    for (final key in ['mode-setting', 'theme-setting', 'paper-setting']) {
+      expect(
+        tester
+            .getTopLeft(
+              find.descendant(
+                of: find.byKey(ValueKey(key)),
+                matching: find.byType(SettingsRowCopy),
+              ),
+            )
+            .dx,
+        34,
+        reason: '$key starts its words 14 inside a card, with no icon',
+      );
+    }
+    expect(find.text('The background behind your writing'), findsOneWidget);
+    expect(find.byKey(const ValueKey('appearance-preview')), findsNothing);
+    final mode = tester.getSize(
+      find.descendant(
+        of: find.byKey(const ValueKey('mode-setting')),
+        matching: find.byType(SettingsSegmented<AppearanceMode>),
+      ),
+    );
+    expect(mode.height, 32);
   });
 }

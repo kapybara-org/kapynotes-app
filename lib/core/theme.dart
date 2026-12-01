@@ -48,7 +48,14 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// 3:1 on a surface a ring can sit on.
   final Color focusRing;
   final Color selection;
+
+  /// A row, tile or cell under the pointer on a card or the page: a step
+  /// below [selectedBackground], so what is hovered never reads as chosen.
   final Color hover;
+
+  /// The same on the window, the rail's and sidebar's ground, which in light
+  /// sits a step darker than a card.
+  final Color windowHover;
   final Color paperFiber;
 
   /// The hairline under each row when the paper is ruled.
@@ -147,9 +154,12 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// A switch's thumb while it is on, standing on the sage track.
   final Color switchThumb;
 
-  /// The sunken track a segmented choice or a stepper sits in, below the
-  /// card it is on, and the raised segment that is chosen inside it.
+  /// The sunken well a stepper or a field sits in, below the card it is on.
   final Color wellBackground;
+
+  /// The track a segmented choice or a tag pill sits in, and the raised
+  /// segment that is chosen inside it.
+  final Color trackBackground;
   final Color segmentSelected;
 
   /// What casts every shadow, with its alpha as the strength: black in dark,
@@ -199,25 +209,18 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// strength so the dark values stay exact and light ones soften with it.
   Color shadowAt(int alpha) => shadow.withAlpha((shadow.a * alpha).round());
 
-  /// What every menu and popover stands on. In dark it is the raised fill: a
-  /// menu on the page's own colour reads as a hole cut in the card under it.
-  /// In light it is the page's white, which a menu's shadow already lifts.
-  Color get menuBackground =>
-      brightness == Brightness.dark ? controlBackground : surfaceBackground;
+  /// What every menu and popover stands on: the card colour, one step off
+  /// the window (Paper 1SUW-0, 1V10-0).
+  Color get menuBackground => cardBackground;
 
-  /// The soft shadow under a menu or popover, which is all that sets one off
-  /// from a card of the same fill behind it.
-  List<BoxShadow> get menuShadow => [
-    BoxShadow(
-      color: shadowAt(0x80),
-      offset: const Offset(0, 12),
-      blurRadius: 28,
-      spreadRadius: -14,
-    ),
-  ];
+  /// Menus and popovers are flat: no shadow in either theme.
+  List<BoxShadow> get menuShadow => const [];
 
-  /// The line round a menu or popover, the same one pixel in both themes.
-  BorderSide get menuEdge => BorderSide(color: separator);
+  /// The ring round a menu or popover: the in-card hairline, one pixel, so a
+  /// card-coloured menu still stands off a card-coloured note (Paper 1TGR-0's
+  /// bubble).
+  BorderSide get menuEdge =>
+      BorderSide(color: brightness == Brightness.dark ? pageBorder : separator);
 
   /// The find's match it is on, over the page. The others are [clay] at a
   /// fifth; this is the accent at over half, so the one you are on stands out
@@ -235,12 +238,11 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// What lifts a row, chip or cell off [surface]: [hoverWash] laid over it.
   Color highlightOn(Color surface) => Color.alphaBlend(hoverWash, surface);
 
-  /// What lifts a row, chip or cell off [menuBackground]: its hover, its
-  /// chosen choice. In dark the raised fill is the menu itself, so this is a
-  /// step above it; in light the raised fill already stands out on white.
-  Color get menuHighlight => brightness == Brightness.dark
-      ? highlightOn(controlBackground)
-      : controlBackground;
+  /// What lifts a row off [menuBackground]: its hover, its keyboard
+  /// highlight, its chosen choice. The pointer's wash on the card, so a row
+  /// the keys are on looks like the one under the pointer: about the
+  /// selected fill in both themes.
+  Color get menuHighlight => highlightOn(menuBackground);
 
   /// How much of the desktop the window's chrome lets through: a multiplier on
   /// the alpha of every [GlassSurface]. 1 is fully opaque.
@@ -281,15 +283,11 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// them off a wallpaper. Thinned with the rest of the chrome it also came
   /// out further through than the paper beside it — [translucency] sits a
   /// step below [paperTranslucency] — which read as the list being the more
-  /// transparent of the two rather than the steadier one.
-  ///
-  /// The 0.96 is not translucency. It is the shade the sidebar has always sat
-  /// at against the paper, resolved to a colour here rather than left as an
-  /// alpha for whatever happens to be behind the window.
-  Color get sidebarColor => Color.alphaBlend(
-    sidebarBackground.withMultipliedAlpha(0.96),
-    editorBackground,
-  );
+  /// transparent of the two rather than the steadier one. So it is the
+  /// window's own colour, as the rail beside it is, laid on the paper only to
+  /// stay solid.
+  Color get sidebarColor =>
+      Color.alphaBlend(sidebarBackground, editorBackground);
 
   /// The glass rim: a hairline of light along the top edge of a translucent
   /// surface, the way a real pane catches the light. Nothing in an opaque
@@ -403,6 +401,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     required this.focusRing,
     required this.selection,
     required this.hover,
+    required this.windowHover,
     required this.paperFiber,
     required this.paperRuling,
     required this.railBackground,
@@ -440,6 +439,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     required this.timelineLine,
     required this.switchThumb,
     required this.wellBackground,
+    required this.trackBackground,
     required this.segmentSelected,
     required this.shadow,
     required this.accent,
@@ -488,6 +488,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     Color? focusRing,
     Color? selection,
     Color? hover,
+    Color? windowHover,
     Color? paperFiber,
     Color? paperRuling,
     Color? railBackground,
@@ -525,6 +526,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     Color? timelineLine,
     Color? switchThumb,
     Color? wellBackground,
+    Color? trackBackground,
     Color? segmentSelected,
     Color? shadow,
     Color? accent,
@@ -570,6 +572,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     focusRing: focusRing ?? this.focusRing,
     selection: selection ?? this.selection,
     hover: hover ?? this.hover,
+    windowHover: windowHover ?? this.windowHover,
     paperFiber: paperFiber ?? this.paperFiber,
     paperRuling: paperRuling ?? this.paperRuling,
     railBackground: railBackground ?? this.railBackground,
@@ -607,6 +610,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     timelineLine: timelineLine ?? this.timelineLine,
     switchThumb: switchThumb ?? this.switchThumb,
     wellBackground: wellBackground ?? this.wellBackground,
+    trackBackground: trackBackground ?? this.trackBackground,
     segmentSelected: segmentSelected ?? this.segmentSelected,
     shadow: shadow ?? this.shadow,
     accent: accent ?? this.accent,
@@ -658,6 +662,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
       focusRing: mix(focusRing, other.focusRing),
       selection: mix(selection, other.selection),
       hover: mix(hover, other.hover),
+      windowHover: mix(windowHover, other.windowHover),
       paperFiber: mix(paperFiber, other.paperFiber),
       paperRuling: mix(paperRuling, other.paperRuling),
       railBackground: mix(railBackground, other.railBackground),
@@ -698,6 +703,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
       timelineLine: mix(timelineLine, other.timelineLine),
       switchThumb: mix(switchThumb, other.switchThumb),
       wellBackground: mix(wellBackground, other.wellBackground),
+      trackBackground: mix(trackBackground, other.trackBackground),
       segmentSelected: mix(segmentSelected, other.segmentSelected),
       shadow: mix(shadow, other.shadow),
       accent: mix(accent, other.accent),
@@ -762,41 +768,47 @@ class EditorMetrics {
   /// 14px after it.
   static const double quoteIndent = 17;
 
-  /// One row of writing: Paper's 28px line, and 27pt on a phone.
-  static double get lineHeight => AppPlatform.isMobile ? 27 : 28;
+  /// One row of writing: Refine D v2's 24px line (2KEM-0), and 29pt on a
+  /// phone (2IW2-0).
+  static double get lineHeight => AppPlatform.isMobile ? 29 : 24;
 
   /// The writing column on the page. A window narrower than this plus
   /// [padding] gives the column what it has.
   static const double columnWidth = 680;
 
   /// The note's first line, its title: 28 semibold, the one title on the
-  /// page, so it names the note without shouting over it. The meta row sits under it, 10 below the title and 24
-  /// above the body. On a tablet it keeps a second line's room for the tags;
-  /// a phone's facts and tags share one line, as M07 draws them.
+  /// page, so it names the note without shouting over it, on a 30 line drawn
+  /// 0.3 tighter (2KEM-0), and on a phone's 36 (2IW2-0). The meta row sits
+  /// under it, 10 below the title and 29 above the body on the page, 22 on a
+  /// phone. On a tablet it keeps a second line's room for the tags; a phone's
+  /// facts and tags share one line, as 2IW2-0 draws them.
   static const double titleFontSize = 28;
-  static const double titleRow = 32;
+  static double get titleRow => AppPlatform.isMobile ? 36 : 30;
+  static double get titleTracking => AppPlatform.isMobile ? 0 : -0.3;
   static const FontWeight titleWeight = FontWeight.w600;
   static const double metaGap = 10;
-  static double get metaRow => AppPlatform.isMobile ? 16 + 8 + 22 : 16;
-  static const double metaBottom = 24;
+  static double get metaRow => AppPlatform.isMobile ? 16 + 8 + 22 : 17.5;
+  static double get metaBottom => AppPlatform.isMobile ? 22 : 29;
   static double get titleReserve => metaGap + metaRow + metaBottom;
-  static const double phoneMetaRow = 22;
+  static const double phoneMetaRow = 16;
 
   /// While the page's days have the bar's top left, a filed note's folders
-  /// sit in a line of their own [pathGap] above its title.
+  /// sit in a line of their own [pathGap] above its title: 9 on the page,
+  /// where the board's 14 line sits in the middle of this 16 and 10 above the
+  /// title, and 6 on a phone.
   static const double pathRow = 16;
-  static const double pathGap = 8;
+  static double get pathGap => AppPlatform.isMobile ? 6 : 9;
 
-  /// A heading against 16px writing: on the page 22, 19 and 17, each in a
-  /// 28px line at the bottom of a row of 40 for the first level and 36 below
-  /// it, and a step smaller on a phone. Set with proportional leading, nearly
-  /// all of what the row adds goes above the words. Deeper levels are the
-  /// writing's own size. Every level stays well under the title.
+  /// A heading against Clean's writing: on the page 22, 19 and 17, each at
+  /// the bottom of a row of 40 for the first level and 36 below it, and a
+  /// step smaller on a phone. Set with proportional leading, nearly all of
+  /// what the row adds goes above the words. Deeper levels are the writing's
+  /// own size. Every level stays well under the title.
   static double headingFontSize(int level) => switch (level) {
     <= 1 => AppPlatform.isMobile ? 20 : 22,
     2 => AppPlatform.isMobile ? 18 : 19,
     3 => 17,
-    _ => 16,
+    _ => WritingFont.clean.editorSize,
   };
   static double headingRow(int level) => level <= 1 ? 40 : 36;
 
@@ -830,14 +842,11 @@ class EditorMetrics {
   static const double linkChipIcon = 14;
   static const double codeChipReach = 6;
 
-  static const EdgeInsets padding = EdgeInsets.symmetric(
-    horizontal: 28,
-    vertical: 20,
-  );
-  static const EdgeInsets phonePadding = EdgeInsets.symmetric(
-    horizontal: 20,
-    vertical: 14,
-  );
+  /// Round the writing column: a filed note's folders start 48 under the
+  /// bar on the page (2KEM-0), 47 for [pathRow]'s extra line above them, and
+  /// 22 under the tasks line on a phone (2IW2-0).
+  static const EdgeInsets padding = EdgeInsets.fromLTRB(28, 47, 28, 20);
+  static const EdgeInsets phonePadding = EdgeInsets.fromLTRB(20, 22, 20, 14);
 
   /// The editor's text style.
   ///
@@ -864,10 +873,7 @@ class EditorMetrics {
       wordSpacing: 0,
       fontWeight: FontWeight.w400,
       fontStyle: FontStyle.normal,
-      fontVariations: [
-        ...font.faceVariations,
-        if (color.computeLuminance() > 0.5) const FontVariation('wght', 370),
-      ],
+      fontVariations: font.faceVariations,
       textBaseline: TextBaseline.alphabetic,
       // A calculator column only lines up with tabular figures.
       fontFeatures: const [FontFeature.tabularFigures()],
@@ -937,6 +943,9 @@ class AppRadii {
   static const double group = 8;
   static const double surface = 12;
   static const double card = 14;
+
+  /// A menu, quick find or picker floating over the window.
+  static const double menu = 20;
   static const double phoneList = 18;
   static const double pill = 999;
 }
@@ -1710,7 +1719,11 @@ class KapyTheme {
     hairline: Color(0xFF262626),
     divider: Color(0xFF2E2E2E),
     chip: Color(0xFF262626),
-    switchOff: Color(0xFF333333),
+    switchOff: Color(0xFF2A2A2A),
+    hover: Color(0xFF1F1F1F),
+    windowHover: Color(0xFF1F1F1F),
+    track: Color(0xFF1E1E1E),
+    segment: Color(0xFF2A2A2A),
     ring: Color(0xFF5C5C5C),
     text: Color(0xFFEDEDED),
     title: Color(0xFFEDEDED),
@@ -1746,7 +1759,11 @@ class KapyTheme {
     hairline: Color(0xFFF0F0F0),
     divider: Color(0xFFE5E5E5),
     chip: Color(0xFFF1F1F1),
-    switchOff: Color(0xFFDCDCDC),
+    switchOff: Color(0xFFEDEDED),
+    hover: Color(0xFFF2F2F2),
+    windowHover: Color(0xFFEFEFEF),
+    track: Color(0xFFF1F1F1),
+    segment: Color(0xFFFFFFFF),
     ring: Color(0xFFA3A3A3),
     text: Color(0xFF171717),
     title: Color(0xFF171717),
@@ -2089,14 +2106,14 @@ class KapyTheme {
         surfaceTintColor: Colors.transparent,
         shadowColor: Colors.transparent,
         elevation: 0,
-        menuPadding: EdgeInsets.all(compactControls ? 6 : 8),
+        menuPadding: const EdgeInsets.all(4),
         position: PopupMenuPosition.under,
         textStyle: base.textTheme.bodyMedium?.copyWith(
           fontSize: AppTypeScale.control,
           color: palette.textPrimary,
         ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.surface),
+          borderRadius: BorderRadius.circular(AppRadii.menu),
           side: palette.menuEdge,
         ),
       ),
@@ -2419,6 +2436,10 @@ class _Tones {
     required this.divider,
     required this.chip,
     required this.switchOff,
+    required this.hover,
+    required this.windowHover,
+    required this.track,
+    required this.segment,
     required this.ring,
     required this.text,
     required this.title,
@@ -2457,6 +2478,16 @@ class _Tones {
   final Color chip;
   final Color switchOff;
 
+  /// A row, tile or cell under the pointer, on a card and on the window: a
+  /// step short of [selected], so what is hovered never reads as chosen.
+  final Color hover;
+  final Color windowHover;
+
+  /// The track a segmented choice or a tag pill sits in, and the segment
+  /// chosen inside it.
+  final Color track;
+  final Color segment;
+
   /// An empty checkbox's ring.
   final Color ring;
 
@@ -2494,6 +2525,10 @@ class _Tones {
         divider: move(divider),
         chip: move(chip),
         switchOff: move(switchOff),
+        hover: move(hover),
+        windowHover: move(windowHover),
+        track: move(track),
+        segment: move(segment),
         ring: move(ring),
         text: text,
         title: title,
@@ -2560,7 +2595,8 @@ CalcPalette _fromTones(_Tones t) {
     selectedBorder: accent,
     focusRing: _legible(accent, grounds, toward: t.text, ratio: 3),
     selection: accent.withAlpha(dark ? 0x4D : 0x40),
-    hover: t.selected,
+    hover: t.hover,
+    windowHover: t.windowHover,
     paperFiber: dark ? const Color(0x00000000) : t.tertiary.withAlpha(0x08),
     paperRuling: t.hairline,
     railBackground: t.window,
@@ -2572,7 +2608,7 @@ CalcPalette _fromTones(_Tones t) {
     keycapBackground: t.raised,
     keycapBorder: t.raised,
     keycapText: secondary,
-    scrim: dark ? const Color(0xB3000000) : t.text.withAlpha(0x33),
+    scrim: dark ? const Color(0xA3000000) : const Color(0x66000000),
     resultPillBackground: t.chip,
     resultPillText: t.text,
     totalPillBackground: t.accentFill,
@@ -2596,7 +2632,8 @@ CalcPalette _fromTones(_Tones t) {
     timelineLine: t.timeline,
     switchThumb: const Color(0xFFFFFFFF),
     wellBackground: t.raised,
-    segmentSelected: t.raised,
+    trackBackground: t.track,
+    segmentSelected: t.segment,
     shadow: dark ? const Color(0xFF000000) : t.text.withAlpha(0x66),
     accent: accent,
     onAccent: t.onAccent,

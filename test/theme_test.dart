@@ -492,7 +492,7 @@ void main() {
 
   test('handwritten editor face stays restrained', () {
     expect(WritingFont.handwritten.fontFamily, 'Shantell Sans');
-    expect(WritingFont.handwritten.editorSize, 16);
+    expect(WritingFont.handwritten.editorSize, 15);
     expect(WritingFont.handwritten.fontVariations, const [
       FontVariation('INFM', 16),
       FontVariation('BNCE', 0),
@@ -500,11 +500,11 @@ void main() {
     ]);
   });
 
-  test('mixed editor face writes in the interface face at 16', () {
+  test('mixed editor face writes in the interface face at 15 on the page', () {
     expect(WritingFont.mixed.label, 'Mixed');
     expect(WritingFont.mixed.fontFamily, AppFonts.ui);
     expect(WritingFont.mixed.fontFamilyFallback, AppFonts.uiFallback);
-    expect(WritingFont.mixed.editorSize, 16);
+    expect(WritingFont.mixed.editorSize, 15);
   });
 
   test('muted text holds 4.5:1 on every surface it sits on', () {
@@ -534,17 +534,20 @@ void main() {
     }
   });
 
-  test('every menu and popover stands on one surface: raised in dark, the page '
-      'in light, with the separator for its edge', () {
+  test('every menu and popover stands on the card, ringed by the in-card '
+      'hairline', () {
     for (final theme in AppTheme.values) {
       for (final side in Brightness.values) {
         final p = KapyTheme.palette(theme, side);
         expect(
           p.menuBackground,
-          side == Brightness.dark ? p.controlBackground : p.surfaceBackground,
+          p.cardBackground,
           reason: '${theme.name} ${side.name}',
         );
-        expect(p.menuEdge.color, p.separator);
+        expect(
+          p.menuEdge.color,
+          side == Brightness.dark ? p.pageBorder : p.separator,
+        );
         if (side == Brightness.dark) {
           expect(
             p.menuHighlight.computeLuminance(),
@@ -553,6 +556,7 @@ void main() {
           );
         }
         expect(p.menuEdge.width, 1);
+        expect(p.menuShadow, isEmpty);
         final popup =
             (side == Brightness.dark
                     ? KapyTheme.dark(theme: theme)

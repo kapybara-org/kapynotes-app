@@ -520,9 +520,9 @@ void main() {
       for (final name in ['Work', 'Clients']) {
         final style = tester.widget<Text>(onLine(name)).style!;
         expect(style.fontSize, 12, reason: name);
-        expect(style.height, 16 / 12, reason: name);
+        expect(style.height, 14 / 12, reason: name);
         expect(style.fontWeight, FontWeight.w400, reason: name);
-        expect(style.color, KapyTheme.darkPalette.textTertiary, reason: name);
+        expect(style.color, KapyTheme.darkPalette.textSecondary, reason: name);
       }
       // Path 16, 8, the title's 38, 10, then the meta row, all in one
       // column.
@@ -621,7 +621,7 @@ void main() {
       expect(page(), findsOneWidget);
       final bar = tester.getRect(find.byKey(const ValueKey('page-toolbar')));
       final month = find.byKey(const ValueKey('day-strip-month'));
-      expect(tester.getTopLeft(month).dx, bar.left + 10);
+      expect(tester.getTopLeft(month).dx, bar.left + 14);
       expect(
         find.descendant(of: month, matching: find.text('Aug–Sep')),
         findsOneWidget,
@@ -630,7 +630,7 @@ void main() {
         expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
       }
       final more = tester.getRect(find.byKey(const ValueKey('page-more')));
-      expect(more.right, bar.right - 12);
+      expect(more.right, bar.right - 10);
       expect(more.center.dy, bar.center.dy);
       expect(tester.getCenter(month).dy, bar.center.dy);
     });
@@ -640,7 +640,6 @@ void main() {
       tester,
     ) async {
       await pumpWindow(tester);
-      goldenPrefs.noteCards = false;
       final work = goldenFolders.create('Work')!;
       final clients = goldenFolders.create('Clients', parentId: work.id)!;
       final call = goldenNotes.create(
@@ -1462,18 +1461,19 @@ void main() {
       );
       expect(tester.getSize(rowOf(filed.id)).height, 32);
 
-      // KAP-408's switch: words alone, 32 tall, with no track round them.
+      // The switch is a 32 tall track, a note and a folder icon before the
+      // words, its sides 3 in from the track.
       final bar = find.byKey(const ValueKey('notes-folders-switch'));
       expect(tester.getSize(bar).height, 32);
       expect(
         find.descendant(of: bar, matching: find.byType(KapyIcon)),
-        findsNothing,
+        findsNWidgets(2),
       );
       expect(
         tester
             .getSize(find.byKey(const ValueKey('notes-switch-folders')))
             .height,
-        32,
+        26,
       );
     });
 

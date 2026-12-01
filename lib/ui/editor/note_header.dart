@@ -7,7 +7,6 @@ import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../data/folders.dart';
 import '../../sync/presence.dart';
-import '../checklist_pie.dart';
 import '../collaborator_colors.dart';
 import '../save_status.dart';
 import '../sidebar_timestamp.dart';
@@ -201,13 +200,11 @@ class NoteMetaRow extends StatelessWidget {
   /// come and go.
   Widget _build(BuildContext context, SaveState? save) {
     final palette = context.palette;
-    final quiet = TextStyle(
-      fontFamily: AppFonts.ui,
-      fontFamilyFallback: AppFonts.uiFallback,
-      fontSize: 13,
-      height: 16 / 13,
-      fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular),
+    final mobile = AppPlatform.isMobile;
+    final quiet = chromeStyle(
+      size: mobile ? 13 : 12,
+      line: mobile ? 16 : 14,
+      weight: AppWeight.regular,
       color: palette.textTertiary,
     );
     final strong = quiet.copyWith(
@@ -226,7 +223,6 @@ class NoteMetaRow extends StatelessWidget {
       if (painter.width <= width) totalWords = tied;
       painter.dispose();
     }
-    final mobile = AppPlatform.isMobile;
     final dot = Text('·', style: quiet.copyWith(color: palette.textDivider));
     final typingText = typingStatusText([for (final p in typing) p.name]);
     final progress = '$done of $tasks done';
@@ -285,27 +281,8 @@ class NoteMetaRow extends StatelessWidget {
           key: const ValueKey('note-edited'),
           style: quiet,
         ),
-      if (tasks > 0 && !mobile)
-        Text(progress, key: const ValueKey('note-progress'), style: quiet)
-      else if (tasks > 0)
-        Semantics(
-          label: progress,
-          excludeSemantics: true,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ChecklistPie(
-                key: const ValueKey('note-progress'),
-                done: done,
-                total: tasks,
-                fill: palette.accentFill,
-                check: palette.onAccent,
-              ),
-              const SizedBox(width: 6),
-              Text(progress, style: strong),
-            ],
-          ),
-        ),
+      if (tasks > 0 && !phone)
+        Text(progress, key: const ValueKey('note-progress'), style: quiet),
       if (totalWords case final totalWords?)
         _TotalHover(
           describe: describeTotal,

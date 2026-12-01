@@ -208,9 +208,14 @@ class _ResultChipState extends State<ResultChip> {
     // The figure a list of amounts builds up to gets the strongest pill.
     final total = widget.result.isTotal;
     final ink = total ? palette.totalPillText : palette.resultPillText;
+    // A phone's note lies on the canvas, a step under the pane a desktop's
+    // pill is drawn for, so its pill takes the raised fill the page's other
+    // chips have (2IW2-0 / 2J0E-0).
     final background = total
         ? palette.totalPillBackground
-        : palette.resultPillBackground;
+        : pill
+        ? palette.resultPillBackground
+        : palette.controlBackground;
     final fill = KapyTheme.fillStates(
       background,
       ink: ink,

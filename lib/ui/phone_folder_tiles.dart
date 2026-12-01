@@ -132,16 +132,31 @@ class _FolderTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Stack(
                       clipBehavior: Clip.none,
                       children: [
-                        KapyIcon(icon, size: 18, color: palette.textSecondary),
+                        Container(
+                          key: const ValueKey('folders-tile-icon'),
+                          width: 32,
+                          height: 32,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: palette.controlBackground,
+                            borderRadius: BorderRadius.circular(
+                              AppRadii.control,
+                            ),
+                          ),
+                          child: KapyIcon(
+                            icon,
+                            size: 18,
+                            color: palette.textSecondary,
+                          ),
+                        ),
                         if (invitations > 0)
                           Positioned(
-                            top: -8,
-                            right: -10,
+                            top: -6,
+                            right: -6,
                             child: Container(
                               key: const ValueKey('folders-shared-invitations'),
                               height: 16,

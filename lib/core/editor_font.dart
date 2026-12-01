@@ -1,5 +1,6 @@
 import 'dart:ui' show FontVariation;
 
+import 'platform.dart';
 import 'theme.dart';
 
 /// The typeface used on the writing surface.
@@ -68,14 +69,15 @@ extension WritingFontDetails on WritingFont {
 
   List<FontVariation> get faceVariations => fontVariations ?? const [];
 
-  /// Each face at the size that reads like Clean's 16: a compact mono face a
-  /// step smaller, and Geist Pixel, whose letters are small for their size,
-  /// two steps larger.
-  double get editorSize => switch (this) {
-    WritingFont.mixed => 16,
-    WritingFont.handwritten => 16,
-    WritingFont.clean => 16,
-    WritingFont.monospace => 14,
-    WritingFont.pixel => 18,
-  };
+  /// Each face at the size that reads like Clean's, which is 15 on the page
+  /// (2KEM-0) and 16 on a phone (2IW2-0): a compact mono face two steps
+  /// smaller, and Geist Pixel, whose letters are small for their size, two
+  /// steps larger (17 on the page, 2LQO-0).
+  double get editorSize =>
+      (AppPlatform.isMobile ? 16 : 15) +
+      switch (this) {
+        WritingFont.mixed || WritingFont.handwritten || WritingFont.clean => 0,
+        WritingFont.monospace => -2,
+        WritingFont.pixel => 2,
+      };
 }

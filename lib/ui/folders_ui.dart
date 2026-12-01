@@ -14,8 +14,7 @@ import 'editor/editor_context_menu.dart';
 import 'editor_panes.dart' show NoteDragData, NoteDraggable;
 import 'note_tabs.dart' show clickOpensTabBehind;
 import 'notes_grouping.dart' show NoteGroup;
-import 'notes_list.dart' show NoteCardFace, NotesGroupHeading, PickBox;
-import 'sharing_sheet.dart' show SharingSheetFrame;
+import 'notes_list.dart' show NotesGroupHeading, PickBox;
 import 'sidebar.dart' show SidebarEmpty;
 import 'tag_ui.dart' show TagPopover, notesCount;
 import 'tonal_button.dart';
@@ -33,8 +32,10 @@ TextStyle _chrome(
   color: color,
 );
 
-/// Where a tree row at [depth] starts: 8 in, and 16 more a level.
-double _indent(int depth) => 8 + (depth - 1) * 16.0;
+/// Where a tree row at [depth] starts: 8 in, 4 in a phone's card, and 16 more
+/// a level.
+double _indent(int depth, {bool phone = false}) =>
+    (phone ? 4 : 8) + (depth - 1) * 16.0;
 
 /// The room a tree row keeps before its icon for the chevron that opens a
 /// folder, its gap included: a 44 pt target on a phone, 12 and 8 beside the
@@ -155,6 +156,7 @@ class _NotesFoldersSwitchState extends State<NotesFoldersSwitch> {
     final folders = widget.folders;
     final onChanged = widget.onChanged;
     final palette = context.palette;
+    final dark = palette.brightness == Brightness.dark;
     Widget segment(bool forFolders) {
       final on = forFolders == folders;
       final colour = on || forFolders == _hovered
@@ -183,14 +185,63 @@ class _NotesFoldersSwitchState extends State<NotesFoldersSwitch> {
               child: Container(
                 decoration: on
                     ? BoxDecoration(
-                        color: palette.controlBackground,
+                        color: dark
+                            ? palette.selectedBackground
+                            : palette.segmentSelected,
                         borderRadius: BorderRadius.circular(AppRadii.control),
+                        boxShadow: dark
+                            ? null
+                            : [
+                                BoxShadow(
+                                  color: palette.separator,
+                                  spreadRadius: 0.5,
+                                ),
+                                const BoxShadow(
+                                  color: Color(0x0F000000),
+                                  offset: Offset(0, 1),
+                                  blurRadius: 2,
+                                ),
+                              ],
                       )
                     : null,
                 alignment: Alignment.center,
-                child: Text(
-                  forFolders ? 'Folders' : 'Notes',
-                  style: _chrome(13, 16, FontWeight.w400, colour),
+                // The icon gives way first in a narrow list or at a large
+                // text size, then the word ends in an ellipsis.
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    final label = forFolders ? 'Folders' : 'Notes';
+                    final style = _chrome(13, 15, FontWeight.w400, colour);
+                    final words = TextPainter(
+                      text: TextSpan(text: label, style: style),
+                      textScaler: MediaQuery.textScalerOf(context),
+                      textDirection: Directionality.of(context),
+                      maxLines: 1,
+                    )..layout();
+                    final roomy = box.maxWidth >= words.width + 14 + 7;
+                    words.dispose();
+                    return Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 7,
+                      children: [
+                        if (roomy)
+                          KapyIcon(
+                            forFolders
+                                ? KapyIcons.folderOutlined
+                                : KapyIcons.noteOutlined,
+                            size: 14,
+                            color: colour,
+                          ),
+                        Flexible(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: style,
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
             ),
@@ -204,25 +255,22 @@ class _NotesFoldersSwitchState extends State<NotesFoldersSwitch> {
       );
     }
 
+    // A sunken track, the card's colour in dark and the track's in light,
+    // with the chosen side raised in it.
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ColoredBox(
-            color: palette.separator,
-            child: SizedBox(height: AppHairline.of(context)),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            key: const ValueKey('notes-folders-switch'),
-            height: AppControlMetrics.scaleBar(context, 32),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [segment(false), segment(true)],
-            ),
-          ),
-        ],
+      padding: const EdgeInsets.fromLTRB(16, 0, 17, 16),
+      child: Container(
+        key: const ValueKey('notes-folders-switch'),
+        height: AppControlMetrics.scaleBar(context, 32),
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: dark ? palette.cardBackground : palette.trackBackground,
+          borderRadius: BorderRadius.circular(9),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [segment(false), segment(true)],
+        ),
       ),
     );
   }
@@ -382,7 +430,9 @@ class _FoldersTabState extends State<FoldersTab> {
   Widget _list() {
     final tree = folderLines(_store.tree, widget.notes, widget.open);
     final rows = <WidgetBuilder>[];
+    final card = <WidgetBuilder>[];
     void add(WidgetBuilder build, {double gap = 2}) {
+      if (widget.phone) return card.add(build);
       if (rows.isNotEmpty) rows.add((_) => SizedBox(height: gap));
       rows.add(
         (context) => Padding(
@@ -392,7 +442,8 @@ class _FoldersTabState extends State<FoldersTab> {
       );
     }
 
-    double inset(int depth) => _indent(depth) + _chevronSlot(widget.phone);
+    double inset(int depth) =>
+        _indent(depth, phone: widget.phone) + _chevronSlot(widget.phone);
 
     if (widget.header case final header?) rows.add((_) => header);
     Widget field(int depth, [String initial = '']) => _FolderNameField(
@@ -453,6 +504,15 @@ class _FoldersTabState extends State<FoldersTab> {
         case NoteLine(:final note, :final depth):
           add((_) => widget.noteRow(note, inset(depth)));
       }
+    }
+    for (final (index, build) in card.indexed) {
+      rows.add(
+        (context) => _CardSlice(
+          first: index == 0,
+          last: index == card.length - 1,
+          child: build(context),
+        ),
+      );
     }
     return ListView.builder(
       key: const ValueKey('folders-tab'),
@@ -551,14 +611,14 @@ class _FolderRowState extends State<_FolderRow> {
           child: Container(
             height: AppControlMetrics.scaleBar(context, phone ? 48 : 32),
             padding: EdgeInsets.only(
-              left: _indent(folder.depth),
-              right: hovering ? 4 : 8,
+              left: _indent(folder.depth, phone: phone),
+              right: phone ? 16 : (hovering ? 4 : 8),
             ),
             decoration: BoxDecoration(
               color: dropping || selected
                   ? palette.selectedBackground
                   : hovering
-                  ? palette.hover
+                  ? palette.windowHover
                   : null,
               borderRadius: BorderRadius.circular(AppRadii.control),
             ),
@@ -630,7 +690,7 @@ class _FolderRowState extends State<_FolderRow> {
                         '${line.count}',
                         style:
                             _chrome(
-                              12,
+                              phone ? 13 : 12,
                               16,
                               FontWeight.w400,
                               palette.textQuiet,
@@ -650,6 +710,32 @@ class _FolderRowState extends State<_FolderRow> {
       ),
     );
   }
+}
+
+/// A phone's folder list is one card, built a row at a time so a long tree
+/// stays lazy: the first row rounds its top and the last its foot.
+class _CardSlice extends StatelessWidget {
+  const _CardSlice({
+    required this.first,
+    required this.last,
+    required this.child,
+  });
+
+  final bool first;
+  final bool last;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 20),
+    child: ClipRRect(
+      borderRadius: BorderRadius.vertical(
+        top: Radius.circular(first ? AppRadii.phoneList : 0),
+        bottom: Radius.circular(last ? AppRadii.phoneList : 0),
+      ),
+      child: ColoredBox(color: context.palette.cardBackground, child: child),
+    ),
+  );
 }
 
 /// New folder, under the search field while the list shows the folders: as
@@ -860,7 +946,7 @@ class TreeNoteFace extends StatelessWidget {
         color: selected
             ? palette.selectedBackground
             : hovering
-            ? palette.hover
+            ? palette.windowHover
             : null,
         borderRadius: BorderRadius.circular(8),
       ),
@@ -1588,7 +1674,6 @@ class FolderPage extends StatelessWidget {
     required this.filed,
     required this.notes,
     required this.controls,
-    required this.cards,
     required this.group,
     required this.noteTile,
     required this.onTab,
@@ -1609,14 +1694,13 @@ class FolderPage extends StatelessWidget {
   /// The notes a folder may hold, as the notes list's filter narrows them.
   final List<Note> notes;
 
-  /// The notes list's filter and view switch.
+  /// The notes list's filter.
   final Widget controls;
-  final bool cards;
 
   /// [notes] in the notes list's groups: by day, unless it is set otherwise,
   /// with [context] the page's own, where the notes' tags are known. The page
   /// counts only what they list, so by day it leaves out a note given a later
-  /// day until its day, in its line and on its cards alike.
+  /// day until its day.
   final List<NoteGroup> Function(BuildContext context, List<Note> notes) group;
 
   /// A note's card, or its row in the list view, giving only its time under
@@ -1913,14 +1997,6 @@ class FolderPage extends StatelessWidget {
             ),
           );
           gap(8);
-          if (cards) {
-            grid(
-              each.notes.length,
-              NoteCardFace.height,
-              (at) => noteTile(each.notes[at], clockOnly: each.day != null),
-            );
-            continue;
-          }
           for (final (at, note) in each.notes.indexed) {
             if (at > 0) gap(2);
             rows.add(
@@ -2043,29 +2119,110 @@ Future<void> showAddNotesSheet(
   backgroundColor: Colors.transparent,
   elevation: 0,
   barrierColor: Theme.of(context).drawerTheme.scrimColor,
-  builder: (sheet) => SharingSheetFrame(
-    child: SizedBox(
-      height: MediaQuery.sizeOf(sheet).height * 0.72,
-      child: Material(
-        type: MaterialType.transparency,
-        child: ListenableBuilder(
-          listenable: changes,
-          builder: (sheet, _) => _AddNotesPanel(
-            key: const ValueKey('add-notes'),
-            folder: folder,
-            notes: notes(),
-            dateOf: dateOf,
-            phone: true,
-            onAdd: (noteIds) {
-              Navigator.pop(sheet);
-              onAdd(noteIds);
-            },
-          ),
-        ),
+  builder: (sheet) => _AddNotesSheet(
+    child: ListenableBuilder(
+      listenable: changes,
+      builder: (sheet, _) => _AddNotesPanel(
+        key: const ValueKey('add-notes'),
+        folder: folder,
+        notes: notes(),
+        dateOf: dateOf,
+        phone: true,
+        onAdd: (noteIds) {
+          Navigator.pop(sheet);
+          onAdd(noteIds);
+        },
       ),
     ),
   ),
 );
+
+/// The surface of Add notes on a phone: 572 of the board's 780, with 20
+/// rounded top corners and a 34 × 4 grabber, riding up over the keyboard.
+class _AddNotesSheet extends StatelessWidget {
+  const _AddNotesSheet({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final media = MediaQuery.of(context);
+    return Padding(
+      padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+      child: SizedBox(
+        height: media.size.height * 572 / 780,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: palette.cardBackground,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          ),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: palette.controlBackground,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                  child: const SizedBox(width: 34, height: 4),
+                ),
+              ),
+              Expanded(
+                child: Material(type: MaterialType.transparency, child: child),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A note's tick in Add notes on a phone: a 16 ring, or once ticked a filled
+/// 20 circle of the deeper orange with a white tick.
+class _AddTick extends StatelessWidget {
+  const _AddTick({required this.checked});
+
+  final bool checked;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return SizedBox(
+      width: 20,
+      height: 20,
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: checked
+            ? Container(
+                key: const ValueKey('add-tick-on'),
+                width: 20,
+                height: 20,
+                decoration: BoxDecoration(
+                  color: palette.accentFill,
+                  shape: BoxShape.circle,
+                ),
+                child: KapyIcon(
+                  KapyIcons.checkRounded,
+                  size: 14,
+                  color: palette.onAccent,
+                ),
+              )
+            : Container(
+                key: const ValueKey('add-tick-off'),
+                width: 16,
+                height: 16,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: palette.checkboxBorder, width: 1.5),
+                ),
+              ),
+      ),
+    );
+  }
+}
 
 /// Add notes beside a folder's page: the notes in no folder, newest first,
 /// found by what is in them, ticked by a click, and added to the folder
@@ -2173,14 +2330,14 @@ class _AddNotesPanelState extends State<_AddNotesPanel> {
           phone ? 22 : 20,
           FontWeight.w600,
           palette.textPrimary,
-          axis: AppWeight.regular,
+          axis: phone ? null : AppWeight.regular,
         ),
       ),
     );
     final onClose = widget.onClose;
     final header = phone
         ? Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 12, 0),
+            padding: const EdgeInsets.fromLTRB(20, 12, 12, 0),
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 44),
               child: Row(
@@ -2231,7 +2388,7 @@ class _AddNotesPanelState extends State<_AddNotesPanel> {
           ? Divider(
               height: AppHairline.of(context),
               thickness: AppHairline.of(context),
-              color: palette.separator,
+              color: palette.pageBorder,
             )
           : const SizedBox(height: 2),
       itemBuilder: (context, index) => _row(context, shown[index], ticked),
@@ -2260,7 +2417,7 @@ class _AddNotesPanelState extends State<_AddNotesPanel> {
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: phone
-                        ? const EdgeInsets.fromLTRB(20, 12, 20, 8)
+                        ? const EdgeInsets.fromLTRB(20, 10, 20, 2)
                         : const EdgeInsets.fromLTRB(12, 10, 12, 0),
                     child: _field(context),
                   ),
@@ -2312,23 +2469,25 @@ class _AddNotesPanelState extends State<_AddNotesPanel> {
     final palette = context.palette;
     final phone = widget.phone;
     final words = _chrome(
-      phone ? 16 : 13,
-      phone ? 20 : 18,
+      phone ? 15 : 13,
+      20,
       FontWeight.w400,
       palette.textPrimary,
     );
-    return Container(
+    final field = Container(
       // A phone's grows with the text size, as its search well does, and
       // its words take a tap anywhere in its height.
       height: phone ? null : AppControlMetrics.scaleBar(context, 32),
       constraints: BoxConstraints(minHeight: phone ? 44 : 0),
       padding: phone
-          ? const EdgeInsets.only(left: 14, right: 6)
+          ? const EdgeInsets.only(left: 12, right: 4)
           : const EdgeInsets.only(left: 10, right: 4),
-      decoration: BoxDecoration(
-        color: phone ? palette.fillControl : palette.controlBackground,
-        borderRadius: BorderRadius.circular(AppRadii.control),
-      ),
+      decoration: phone
+          ? null
+          : BoxDecoration(
+              color: palette.controlBackground,
+              borderRadius: BorderRadius.circular(AppRadii.control),
+            ),
       child: Row(
         children: [
           KapyIcon(
@@ -2336,7 +2495,7 @@ class _AddNotesPanelState extends State<_AddNotesPanel> {
             size: phone ? 16 : 14,
             color: palette.textTertiary,
           ),
-          const SizedBox(width: 8),
+          SizedBox(width: phone ? 10 : 8),
           Expanded(
             child: TextField(
               key: const ValueKey('add-notes-field'),
@@ -2367,6 +2526,23 @@ class _AddNotesPanelState extends State<_AddNotesPanel> {
         ],
       ),
     );
+    if (!phone) return field;
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: palette.fillControl,
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+          ),
+        ),
+        field,
+      ],
+    );
   }
 
   Widget _row(BuildContext context, Note note, List<String> ticked) {
@@ -2385,13 +2561,15 @@ class _AddNotesPanelState extends State<_AddNotesPanel> {
             onTap: tick,
             child: Container(
               constraints: BoxConstraints(
-                minHeight: AppControlMetrics.scaleBar(context, 52),
+                minHeight:
+                    AppControlMetrics.scaleBar(context, 52) -
+                    AppHairline.of(context),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
               child: Row(
                 children: [
-                  PickBox(checked: on),
-                  const SizedBox(width: 16),
+                  _AddTick(checked: on),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       note.title,
@@ -2498,21 +2676,38 @@ class _AddNotesPanelState extends State<_AddNotesPanel> {
   Widget _foot(BuildContext context, List<String> ticked) {
     final palette = context.palette;
     final phone = widget.phone;
-    final radius = BorderRadius.circular(AppRadii.control);
+    final media = MediaQuery.of(context);
+    final radius = BorderRadius.circular(
+      phone ? AppRadii.card : AppRadii.control,
+    );
     final ready = ticked.isNotEmpty;
     return DecoratedBox(
       decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: palette.separator)),
+        border: Border(
+          top: phone
+              ? BorderSide(
+                  color: palette.pageBorder,
+                  width: AppHairline.of(context),
+                )
+              : BorderSide(color: palette.separator),
+        ),
       ),
       child: Padding(
         padding: phone
-            ? const EdgeInsets.fromLTRB(20, 12, 20, 4)
+            ? EdgeInsets.fromLTRB(
+                20,
+                10,
+                20,
+                media.viewInsets.bottom > 0
+                    ? 10
+                    : media.padding.bottom.clamp(10, 30),
+              )
             : const EdgeInsets.all(12),
         child: Material(
-          color: ready
+          color: phone
+              ? palette.controlBackground
+              : ready
               ? palette.tonalBackground
-              : phone
-              ? palette.fillControl
               : palette.controlBackground,
           borderRadius: radius,
           child: InkWell(
@@ -2525,15 +2720,19 @@ class _AddNotesPanelState extends State<_AddNotesPanel> {
                   }
                 : null,
             child: SizedBox(
-              height: AppControlMetrics.scaleBar(context, phone ? 48 : 36),
+              height: AppControlMetrics.scaleBar(context, phone ? 50 : 36),
               child: Center(
                 child: Text(
                   ready ? 'Add ${notesCount(ticked.length)}' : 'Add notes',
                   style: _chrome(
                     phone ? 16 : 13,
                     phone ? 20 : 18,
-                    FontWeight.w400,
-                    ready ? palette.tonalForeground : palette.textTertiary,
+                    phone ? FontWeight.w600 : FontWeight.w400,
+                    !ready
+                        ? palette.textTertiary
+                        : phone
+                        ? palette.accentText
+                        : palette.tonalForeground,
                   ),
                 ),
               ),

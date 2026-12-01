@@ -59,10 +59,9 @@ void main() {
   final plus = find.byKey(const ValueKey('note-tabs-new'));
 
   testWidgets('each tab\'s icon, title and × sit on the row\'s middle line, '
-      'the active underline lies on its bottom edge, and the first icon '
-      'starts 18 in, where the header\'s month starts (KAP-433)', (
-    tester,
-  ) async {
+      'only the active tab sits in a 28 chip in the middle of the 40 row, and '
+      'the first icon starts 22 in, where 1Q0K-0 and 2KEM-0 start the '
+      'month (KAP-515)', (tester) async {
     await pumpRow(tester, tabsOf(['SnowAnalytics', 'Launch checklist', 'Q4']));
     final row = tester.getRect(find.byType(NoteTabRow));
     expect(row.height, NoteTabRow.height);
@@ -89,25 +88,37 @@ void main() {
                 .first,
           )
           .dx,
-      row.left + 18,
+      row.left + 22,
     );
 
-    final underline = find.descendant(
-      of: tab('t0'),
-      matching: find.byType(Positioned),
+    expect(row.height, 40);
+    Finder chip(String id) => find.descendant(
+      of: tab(id),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is Container &&
+            widget.decoration is BoxDecoration &&
+            (widget.decoration! as BoxDecoration).color != null,
+      ),
     );
-    expect(underline, findsOneWidget);
-    expect(tester.getRect(underline).bottom, row.bottom);
-    expect(tester.getRect(underline).height, 2);
+    expect(chip('t0'), findsOneWidget);
+    final fill = tester.getRect(chip('t0'));
+    expect(fill.height, 28);
+    expect(fill.center.dy, row.center.dy);
+    expect(fill.width, tester.getSize(tab('t0')).width);
+    final decoration =
+        tester.widget<Container>(chip('t0')).decoration! as BoxDecoration;
+    expect(
+      decoration.color,
+      KapyTheme.dark().extension<CalcPalette>()!.tonalBackground,
+    );
+    expect(decoration.borderRadius, BorderRadius.circular(6));
     for (final id in ['t1', 't2']) {
-      expect(
-        find.descendant(of: tab(id), matching: find.byType(Positioned)),
-        findsNothing,
-      );
+      expect(chip(id), findsNothing);
     }
   });
 
-  testWidgets('tabs are 16 apart, each × is a target of 24 or more, and a '
+  testWidgets('tabs are 2 apart, each × is a target of 24 or more, and a '
       'long title stops at the widest a title gets, with all of it on '
       'hover (KAP-433)', (tester) async {
     const long =
@@ -117,7 +128,7 @@ void main() {
     for (final (left, right) in [('t0', 't1'), ('t1', 't2')]) {
       expect(
         tester.getTopLeft(tab(right)).dx - tester.getTopRight(tab(left)).dx,
-        16,
+        2,
       );
     }
     for (final id in ['t0', 't1', 't2']) {

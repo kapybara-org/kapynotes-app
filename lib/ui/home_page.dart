@@ -3793,6 +3793,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Whether Kapy AI's panel is open, and the note it was opened from.
   final _kapyPanel = KapyAiPanelController();
 
+  /// The phone's Kapy AI page, where the bar's + starts a new chat.
+  final _kapyAiPage = GlobalKey<KapyAiPageState>();
+
   /// Which of the timeline's cards are open, for as long as the app runs.
   final _recapFolds = RecapFolds();
 
@@ -3838,7 +3841,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// it finds, and the rest offer to ask Kapy AI only while it can be asked.
   /// The list beside the rail just says Search.
   String get _searchPlaceholder => _kapyAiOn && _space != LibrarySpace.drawings
-      ? 'Search or Ask Kapy AI'
+      ? 'Search or ask Kapy AI'
       : _space == LibrarySpace.drawings
       ? 'Search drawings'
       : _offersFolders && !_usesCompactLayout
@@ -4035,7 +4038,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// The Sparkles button for a toolbar, or null where Kapy AI is not built.
-  /// In the page's bar it is a 32 control with a 16 icon, before More.
+  /// In the page's bar it is the bar's control with a 16 icon, before More.
   Widget? _kapyAiButton({
     required double extent,
     double gap = 0,
@@ -4052,7 +4055,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           .hintFor(ShortcutAction.toggleKapyAi)
           ?.displayLabel,
       extent: extent,
-      radius: pageBar ? 8 : 10,
+      radius: pageBar ? PageToolbar.buttonRadius : 10,
       iconSize: pageBar ? 16 : 17,
       trailingGap: gap,
       showsOpen: showsOpen,
@@ -4193,8 +4196,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     when: _when,
     onWhenChanged: _setWhen,
     today: dayShown(widget.notes.now(), widget.prefs.displayTime),
-    cards: widget.prefs.noteCards,
-    onCardsChanged: phone ? null : (cards) => widget.prefs.noteCards = cards,
     grouping: sort ? widget.prefs.notesGrouping : null,
     onGroupingChanged: sort
         ? (grouping) => widget.prefs.notesGrouping = grouping
@@ -4496,7 +4497,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Drawings beside the rail. A [phone] lists every drawing under Recent, so
   /// its Drawings counts them all.
   int _matchingCount({required bool phone}) {
-    final notes = _filtered(_collection);
+    final notes = _withoutTasksNote(_filtered(_collection));
     return (_space == LibrarySpace.notes ||
                 (_space == LibrarySpace.drawings && !phone)) &&
             widget.prefs.notesGrouping == NotesGrouping.byDate
@@ -4550,6 +4551,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _showSpace(LibrarySpace.notes);
       case PhoneTab.folders when again:
         _showFolders();
+      case PhoneTab.kapyAi when again:
+        _kapyAiPage.currentState?.showChats();
       case _:
         // Tasks is a page of Notes, so another tab leaves it too, with the
         // Notes list kept as it was.
@@ -4655,13 +4658,34 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (_canFile(note)) note,
   ];
 
+  /// [notes] as Home's Notes list holds them: without the note for tasks with
+  /// no note while it holds only tasks, which Tasks and search still open.
+  /// Pinned or filed, it was put on show on purpose, so it stays.
+  List<Note> _withoutTasksNote(List<Note> notes) {
+    final home = _taskController == null
+        ? null
+        : TaskBoard.homeIn(widget.notes.notes);
+    if (home == null ||
+        !TaskBoard.holdsOnlyTasks(home) ||
+        widget.notes.isPinned(home.id) ||
+        widget.folders?.tree.folderOf(home.id) != null) {
+      return notes;
+    }
+    return [
+      for (final note in notes)
+        if (note.id != home.id) note,
+    ];
+  }
+
   List<Note> get _visibleNotes {
-    final notes = _filtered(
-      _archiveMode
-          ? widget.notes.searchArchived(_archiveQuery)
-          : _specialMode
-          ? _collection
-          : widget.notes.search(''),
+    final notes = _withoutTasksNote(
+      _filtered(
+        _archiveMode
+            ? widget.notes.searchArchived(_archiveQuery)
+            : _specialMode
+            ? _collection
+            : widget.notes.search(''),
+      ),
     );
     if (!_showingPinnedOnly) return notes;
     final pinned = widget.notes.pinnedNoteIds;
@@ -4822,9 +4846,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             final assistant = listAsksKapy && listShown && selected == null
                 ? null
                 : _kapyAiButton(
-                    extent: AppPlatform.hasPointer
-                        ? 32
-                        : AppControlMetrics.iconButtonExtent,
+                    extent: PageToolbar.buttonExtent,
                     pageBar: true,
                   );
             Sidebar sidebar(double width) => Sidebar(
@@ -4894,7 +4916,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               onNewDrawing: () => _createNote(drawing: true),
               engine: widget.engines.engine,
               now: widget.notes.now,
-              cards: widget.prefs.noteCards,
               controls: _notesControls(
                 space,
                 sort: !_specialMode && !_showingPinnedOnly,
@@ -5691,7 +5712,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           _notesControls(LibrarySpace.notes, onFolder: true),
         ],
       ),
-      cards: widget.prefs.noteCards,
       group: (context, notes) => groupNotes(
         notes,
         widget.prefs.notesGrouping,
@@ -5713,11 +5733,23 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// When [note] last changed, as the notes list says it, which Add notes
   /// gives with its title.
-  String _changedOn(Note note) => SidebarTimestamp.glance(
-    note.updatedAt,
-    now: widget.notes.now(),
-    displayTime: widget.prefs.displayTime,
-  );
+  /// When a note in Add notes was last changed: the time today, the
+  /// weekday and the day within the week ("Tue 18"), then the date.
+  String _changedOn(Note note) {
+    final displayTime = widget.prefs.displayTime;
+    final day = dayShown(note.updatedAt, displayTime);
+    final today = dayShown(widget.notes.now(), displayTime);
+    final days = DateTime.utc(
+      today.year,
+      today.month,
+      today.day,
+    ).difference(DateTime.utc(day.year, day.month, day.day)).inDays;
+    return days == 0
+        ? SidebarTimestamp.clock(displayTime(note.updatedAt))
+        : days > 0 && days < 7
+        ? SidebarTimestamp.weekdayAndDay(day)
+        : SidebarTimestamp.briefDay(day, today: today);
+  }
 
   /// A folder card's menu on its folder's page.
   Future<void> _showFolderMenu(Folder folder, Offset at) async {
@@ -6033,7 +6065,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         child: child!,
       ),
       child: ColoredBox(
-        color: palette.isGlass ? Colors.transparent : palette.paperColor,
+        color: palette.isGlass ? Colors.transparent : palette.sidebarColor,
         child: ListenableBuilder(
           listenable: _toolbarSources,
           builder: (context, _) =>
@@ -6126,8 +6158,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ),
         if (ai != null)
           KapyAiPage(
+            key: _kapyAiPage,
             kapyAi: ai,
-            onOpenChat: _openKapyAi,
+            // The page is about no note, so neither is what it opens.
+            onOpenChat: () => _openKapyAi(aboutNote: false),
+            onManageAccounts: () => _manageKapyAccounts(ai),
             account: _phoneAccount(),
             now: widget.notes.now,
           ),
@@ -6150,10 +6185,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onCreate: tasks != null
           ? _createInSpace
           : ai != null
-          ? () {
-              ai.newChat();
-              _openKapyAi(typing: true, aboutNote: false);
-            }
+          ? () => _kapyAiPage.currentState?.newChat()
           : () => _createNote(drawing: _drawingsOnly),
       createActions: [
         const KapyMenuAction(
@@ -6369,10 +6401,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             !pinnedPage &&
             _sidebarTab == SidebarTab.mine,
       ),
-      // The Pinned page from View all is titled as Drawings is, and its
-      // arrow goes back to Home.
+      // The Pinned page from View all is titled in the hand, as Refine D sets
+      // a list's title, and its arrow goes back to Home.
       windowBar: pinnedPage
           ? PhoneListTitle(
+              handwritten: true,
               title: 'Pinned',
               count: notes.length,
               onBack: () => setState(() => _pinnedOnly = false),
@@ -6582,7 +6615,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         DateTime(shown!.year, shown.month, shown.day + days);
     return Builder(
       builder: (outer) => Scaffold(
-        backgroundColor: context.palette.paperColor,
+        backgroundColor: context.palette.sidebarColor,
         body: ListenableBuilder(
           listenable: _toolbarSources,
           builder: (context, _) {
@@ -6722,7 +6755,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     bool ahead = false,
     Widget? end,
   }) => ColoredBox(
-    color: context.palette.paperColor,
+    color: context.palette.sidebarColor,
     child: SafeArea(
       top: false,
       // The footer insets its own controls past the home indicator, as the

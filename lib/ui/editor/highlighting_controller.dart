@@ -908,7 +908,7 @@ class HighlightingController extends TextEditingController {
           fontSize: _hiddenFontSize,
           color: const Color(0x00000000),
           decoration: TextDecoration.none,
-          letterSpacing: stretch?.spacing,
+          letterSpacing: stretch?.spacing ?? 0,
         );
       } else {
         if (unpainted) {

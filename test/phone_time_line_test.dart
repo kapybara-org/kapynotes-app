@@ -61,7 +61,6 @@ void main() {
               'Share the board with Priya',
               'Check the tax line',
               'Note the discount',
-              'Close by the end of the month',
             ].join('\n'),
             const [],
             const [],

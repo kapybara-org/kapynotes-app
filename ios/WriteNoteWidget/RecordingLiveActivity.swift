@@ -13,17 +13,17 @@ enum RecordingCommands {
 /// QuickCapture.swift in the Runner target.
 private let recordingURL = URL(string: "kapynotes://recording")!
 
-/// The clay the app records in, and what sits on it.
-let recordingClay = dynamicColor(light: 0xD0663B, dark: 0xCF7A57)
-private let recordingOnClay = dynamicColor(light: 0xFCFAF4, dark: 0x1C1A17)
+/// The orange the app records in, and what sits on it.
+let recordingOrange = dynamicColor(light: 0xD9692A, dark: 0xE8772E)
+private let recordingOnOrange = dynamicColor(light: 0xFFFFFF, dark: 0x1A0E06)
 /// The quieter disc beside Stop: Pause, or Resume.
-private let recordingTonal = dynamicColor(light: 0xECE7DC, dark: 0x34302A)
+private let recordingTonal = dynamicColor(light: 0xEDEDED, dark: 0x34302A)
 
 /// The Dynamic Island is always black, so its colours never change.
-private let islandClay = Color(red: 0xCF / 255, green: 0x7A / 255, blue: 0x57 / 255)
-private let islandOnClay = Color(red: 0x1C / 255, green: 0x1A / 255, blue: 0x17 / 255)
+private let islandOrange = Color(red: 0xE8 / 255, green: 0x77 / 255, blue: 0x2E / 255)
+private let islandOnOrange = Color(red: 0x1A / 255, green: 0x0E / 255, blue: 0x06 / 255)
 private let islandTonal = Color(red: 0x2C / 255, green: 0x2A / 255, blue: 0x26 / 255)
-private let islandGrey = Color(red: 0x8A / 255, green: 0x84 / 255, blue: 0x78 / 255)
+private let islandGrey = Color(red: 0x7C / 255, green: 0x7C / 255, blue: 0x7B / 255)
 
 /// A voice recording carrying on away from the app, on the Lock Screen and
 /// in the Dynamic Island: the board "Recording away from the app", 1DX9-1.
@@ -38,7 +38,7 @@ struct RecordingLiveActivity: Widget {
         .widgetURL(recordingURL)
     } dynamicIsland: { context in
       DynamicIsland {
-        DynamicIslandExpandedRegion(.leading) {
+        DynamicIslandExpandedRegion(.leading, priority: 1) {
           RecordingIslandStatus(state: context.state)
         }
         DynamicIslandExpandedRegion(.trailing) {
@@ -56,7 +56,7 @@ struct RecordingLiveActivity: Widget {
         RecordingMic(state: context.state, size: 18)
       }
       .widgetURL(recordingURL)
-      .keylineTint(islandClay)
+      .keylineTint(islandOrange)
     }
   }
 }
@@ -94,8 +94,8 @@ struct RecordingCard: View {
           Spacer(minLength: 8)
           if #available(iOS 17.0, *) {
             RecordingButtons(
-              state: state, tonal: recordingTonal, onTonal: widgetText, clay: recordingClay,
-              onClay: recordingOnClay, disc: 36, spacing: 8)
+              state: state, tonal: recordingTonal, onTonal: widgetText, orange: recordingOrange,
+              onOrange: recordingOnOrange, disc: 36, spacing: 8)
           }
         }
         RecordingPhrase(
@@ -127,7 +127,7 @@ struct RecordingCard: View {
           .foregroundStyle(state.recording ? widgetText : widgetTextSecondary)
         Spacer(minLength: 8)
         if #available(iOS 17.0, *) {
-          RecordingButtons(state: state, tonal: recordingTonal, onTonal: widgetText, clay: recordingClay, onClay: recordingOnClay)
+          RecordingButtons(state: state, tonal: recordingTonal, onTonal: widgetText, orange: recordingOrange, onOrange: recordingOnOrange)
         }
       }
     }
@@ -192,14 +192,14 @@ struct RecordingTime: View {
   }
 }
 
-/// Filled clay while it records, an empty ring while it stands still.
+/// Filled orange while it records, an empty ring while it stands still.
 struct RecordingDot: View {
   let recording: Bool
 
   var body: some View {
     Group {
       if recording {
-        Circle().fill(recordingClay)
+        Circle().fill(recordingOrange)
       } else {
         Circle().strokeBorder(widgetTextSecondary, lineWidth: 1.5)
       }
@@ -220,7 +220,7 @@ struct RecordingMic: View {
       .renderingMode(.template)
       .resizable()
       .frame(width: size, height: size)
-      .foregroundStyle(state.recording ? islandClay : islandGrey)
+      .foregroundStyle(state.recording ? islandOrange : islandGrey)
   }
 }
 
@@ -248,6 +248,7 @@ struct RecordingIslandStatus: View {
         .font(WidgetFace.semibold(15))
         .foregroundStyle(Color.white)
         .lineLimit(1)
+        .minimumScaleFactor(0.8)
     }
     .padding(.leading, 6)
   }
@@ -285,7 +286,7 @@ struct RecordingIslandFooter: View {
         .lineLimit(1)
         Spacer(minLength: 8)
         if #available(iOS 17.0, *) {
-          RecordingButtons(state: state, tonal: islandTonal, onTonal: .white, clay: islandClay, onClay: islandOnClay)
+          RecordingButtons(state: state, tonal: islandTonal, onTonal: .white, orange: islandOrange, onOrange: islandOnOrange)
         }
       }
     }
@@ -299,8 +300,8 @@ struct RecordingButtons: View {
   let state: RecordingAttributes.ContentState
   let tonal: Color
   let onTonal: Color
-  let clay: Color
-  let onClay: Color
+  let orange: Color
+  let onOrange: Color
   /// Smaller beside the live card's words, which need the height.
   var disc: CGFloat = 44
   var spacing: CGFloat = 12
@@ -317,7 +318,7 @@ struct RecordingButtons: View {
         }
       }
       Button(intent: StopRecordingIntent()) {
-        RecordingDisc(glyph: "Stop", label: "Stop", fill: clay, ink: onClay, size: disc)
+        RecordingDisc(glyph: "Stop", label: "Stop", fill: orange, ink: onOrange, size: disc)
       }
     }
     .buttonStyle(.plain)

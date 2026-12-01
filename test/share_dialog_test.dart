@@ -882,7 +882,7 @@ void main() {
             tester,
           ) async {
             await openAt(tester);
-            final top = tester.getRect(frame).top;
+            final shown = tester.getRect(frame);
             await tester.tap(carolMenu());
             await tester.pumpAndSettle();
             await tester.tap(menuItem('Remove from this note'));
@@ -891,10 +891,23 @@ void main() {
             Toast.show(tester.element(done), 'Copied');
             await tester.pumpAndSettle();
             expect(surface, findsOneWidget);
-            expect(tester.getRect(frame).top, top);
+            expect(tester.getRect(frame), shown);
             await tester.tap(find.byKey(const ValueKey('sharing-ask-cancel')));
             await tester.pumpAndSettle();
-            expect(tester.getRect(frame).top, lessThan(top), reason: 'room');
+            if (platform == TargetPlatform.macOS) {
+              expect(tester.getRect(frame).top, shown.top);
+              expect(
+                tester.getRect(frame).height,
+                greaterThan(shown.height),
+                reason: 'room',
+              );
+            } else {
+              expect(
+                tester.getRect(frame).top,
+                lessThan(shown.top),
+                reason: 'room',
+              );
+            }
             await drain(tester);
           });
 
@@ -3022,9 +3035,8 @@ void main() {
   });
 
   testWidgets('on a Mac the same controls take S02’s sizes: a 32 field, a 28 '
-      'access track and Share in the sage tint, with the link as a row', (
-    tester,
-  ) async {
+      'access track and Share in the accent on a grey fill, with the link as '
+      'a row', (tester) async {
     late Note note;
     await tester.runAsync(() async {
       await alice.boot();
@@ -3048,7 +3060,7 @@ void main() {
           .style!
           .backgroundColor!
           .resolve({}),
-      palette.accentText.withValues(alpha: 0.16),
+      palette.textPrimary.withValues(alpha: 0.06),
     );
     expect(
       find.ancestor(
@@ -3057,6 +3069,56 @@ void main() {
       ),
       findsNothing,
     );
+  });
+
+  testWidgets('on a Mac the dialog sits 150 from the top with 20 corners, its '
+      'field is filled to 32 and the link switch is a 30 × 18 slot', (
+    tester,
+  ) async {
+    late Note note;
+    await tester.runAsync(() async {
+      await alice.boot();
+      note = alice.notes.create(body: 'Holiday budget');
+      await alice.sync.syncNow();
+    });
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1440, 900);
+    addTearDown(tester.view.reset);
+    await openSheet(tester, note, alice, joining: joiningOver(FakeSend()));
+
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('share-dialog'))).dy,
+      150,
+    );
+    final shape =
+        tester.widget<Dialog>(find.byType(Dialog)).shape!
+            as RoundedRectangleBorder;
+    expect(shape.borderRadius, BorderRadius.circular(20));
+    expect(shape.side, BorderSide.none);
+    expect(
+      tester
+          .getSize(
+            find.descendant(
+              of: find.byKey(const ValueKey('share-email')),
+              matching: find.byType(InputDecorator),
+            ),
+          )
+          .height,
+      32,
+    );
+    expect(
+      tester.getSize(
+        find.descendant(
+          of: find.byKey(const ValueKey('share-link-switch')),
+          matching: find.byType(AnimatedContainer),
+        ),
+      ),
+      const Size(30, 18),
+    );
+    final share = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('share-submit-Share')),
+    );
+    expect(share.style!.textStyle!.resolve({})!.fontWeight, FontWeight.w400);
   });
 
   testWidgets('on Windows the dialog names its route with its own title, '
@@ -4416,5 +4478,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('My notes'), findsNothing);
     expect(find.text('Only mine'), findsOneWidget);
+  });
+
+  testWidgets('the email field stays one line and drops a pasted newline', (
+    tester,
+  ) async {
+    late Note note;
+    await tester.runAsync(() async {
+      await alice.boot();
+      note = alice.notes.create(body: 'Holiday budget');
+      await alice.sync.syncNow();
+    });
+    await openSheet(tester, note, alice);
+    final field = find.byKey(const ValueKey('share-email'));
+    await tester.enterText(
+      field,
+      'priya.ramanathan@example.com, arjun.mehta@example.com, '
+      'luca.bianchi@example.com',
+    );
+    await tester.pumpAndSettle();
+    final editable = tester.widget<EditableText>(
+      find.descendant(of: field, matching: find.byType(EditableText)),
+    );
+    expect(editable.maxLines, 1);
+    await tester.enterText(field, 'bob@example.com\n');
+    await tester.pumpAndSettle();
+    expect(editable.controller.text.contains('\n'), isFalse);
   });
 }

@@ -524,25 +524,27 @@ void main() {
     );
   }
 
-  /// A card under a day heading gives only its time, after its ring where it
-  /// has one, as D03 and D04 draw them ("9:12", "○ 8:55"); a pinned card
+  /// A row under today's heading gives only its time, after its ring where
+  /// it has one, as D03 and D04 draw them ("9:12", "○ 8:55"); a pinned card
   /// keeps its day.
   void expectBoardDates(WidgetTester tester) {
     Finder card(String title) =>
         find.descendant(of: row(title), matching: find.byType(NoteCardFace));
+    Finder listed(String title) =>
+        find.descendant(of: row(title), matching: find.byType(NoteListRowFace));
     String time(String title) => SidebarTimestamp.clock(
       prefs.displayTime(
         notes.allNotes.singleWhere((note) => note.title == title).updatedAt,
       ),
     );
     for (final title in ['Call with Arjun', 'Quote for the deck']) {
-      expect(tester.widget<NoteCardFace>(card(title)).date, time(title));
+      expect(tester.widget<NoteListRowFace>(listed(title)).date, time(title));
     }
     expect(
       tester
           .getRect(
             find.descendant(
-              of: card('Call with Arjun'),
+              of: listed('Call with Arjun'),
               matching: find.byType(ChecklistPie),
             ),
           )
@@ -551,7 +553,7 @@ void main() {
         tester
             .getRect(
               find.descendant(
-                of: card('Call with Arjun'),
+                of: listed('Call with Arjun'),
                 matching: find.text(time('Call with Arjun')),
               ),
             )
@@ -576,7 +578,7 @@ void main() {
   );
 
   testWidgets("KAP-408's calm list: the View menu beside the search holds "
-      'Show, Media, Tags, Group by and Layout, one chip says what narrows the '
+      'Show, Media, Tags and Group by, one chip says what narrows the '
       'list, and the list keeps working at 400 px', (tester) async {
     await board(tester);
     final list = find.byType(Sidebar);
@@ -597,11 +599,20 @@ void main() {
     );
 
     await click(tester, view);
-    await click(tester, find.byKey(const ValueKey('notes-layout-list')));
+    expect(find.text('Layout'), findsNothing);
+    await click(tester, view);
     expect(menu, findsNothing);
+    // Cards are only Home's pinned row; every group under it is rows.
     expect(
       find.descendant(of: list, matching: find.byType(NoteCardFace)),
-      findsNothing,
+      findsNWidgets(2),
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('desktop-pinned-row')),
+        matching: find.byType(NoteCardFace),
+      ),
+      findsNWidgets(2),
     );
     // A checklist is the pie before a row's date, never words under it.
     expect(

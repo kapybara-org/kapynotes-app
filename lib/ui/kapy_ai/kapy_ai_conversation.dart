@@ -422,7 +422,7 @@ class _Question extends StatelessWidget {
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: palette.hover,
-              borderRadius: BorderRadius.circular(AppRadii.surface),
+              borderRadius: BorderRadius.circular(20),
             ),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -438,11 +438,11 @@ class _Question extends StatelessWidget {
         alignment: Alignment.centerRight,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: palette.kapyHighlight,
+            color: palette.controlBackground,
             borderRadius: const BorderRadius.only(
-              topLeft: Radius.circular(AppRadii.surface),
-              topRight: Radius.circular(14),
-              bottomLeft: Radius.circular(14),
+              topLeft: Radius.circular(AppRadii.card),
+              topRight: Radius.circular(AppRadii.card),
+              bottomLeft: Radius.circular(AppRadii.card),
               bottomRight: Radius.circular(4),
             ),
           ),
@@ -495,6 +495,19 @@ class _Answer extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final source = this.source;
+    final copy = KapyAiIconButton(
+      key: const ValueKey('kapy-ai-copy'),
+      icon: KapyIcons.copyRounded,
+      tooltip: 'Copy',
+      extent: 28,
+      iconSize: 15,
+      radius: AppRadii.control,
+      color: palette.textTertiary,
+      onPressed: () {
+        unawaited(Clipboard.setData(ClipboardData(text: message.text)));
+        Toast.show(context, 'Copied', icon: KapyIcons.copyRounded);
+      },
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -516,15 +529,22 @@ class _Answer extends StatelessWidget {
         ],
         if (!compact) ...[
           const SizedBox(height: 10),
+          // A note's panel (2KXQ-0) leads with Copy; a period chat (Q5N-0)
+          // leads with the model's icon and its line, Copy at the end.
           Row(
             children: [
+              if (period == null) copy,
               if (source != null) ...[
-                KapyIcon(
-                  kapyModelIcon(message.model!.kind),
-                  size: 12,
-                  color: palette.textTertiary,
-                ),
-                const SizedBox(width: 6),
+                if (period == null)
+                  const SizedBox(width: 6)
+                else ...[
+                  KapyIcon(
+                    kapyModelIcon(message.model!.kind),
+                    size: 12,
+                    color: palette.textTertiary,
+                  ),
+                  const SizedBox(width: 6),
+                ],
                 Expanded(
                   child: Text(
                     source,
@@ -534,24 +554,9 @@ class _Answer extends StatelessWidget {
                     style: kapyText(11.5, 16, palette.textTertiary),
                   ),
                 ),
-                const SizedBox(width: 6),
-              ] else
+              ] else if (period != null)
                 const Spacer(),
-              KapyAiIconButton(
-                key: const ValueKey('kapy-ai-copy'),
-                icon: KapyIcons.copyRounded,
-                tooltip: 'Copy',
-                extent: 28,
-                iconSize: 15,
-                radius: AppRadii.control,
-                color: palette.textTertiary,
-                onPressed: () {
-                  unawaited(
-                    Clipboard.setData(ClipboardData(text: message.text)),
-                  );
-                  Toast.show(context, 'Copied', icon: KapyIcons.copyRounded);
-                },
-              ),
+              if (period != null) ...[const SizedBox(width: 6), copy],
             ],
           ),
         ],
@@ -595,10 +600,7 @@ class _NotesRead extends StatelessWidget {
         ? 'Read the ${matching == 1 ? 'one $kind' : '$matching ${kind}s'}$from'
         : 'Read $read of the $matching ${kind}s$from';
     return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border.all(color: palette.separator),
-        borderRadius: BorderRadius.circular(AppRadii.surface),
-      ),
+      decoration: kapyCard(palette),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(4, 6, 4, 4),
         child: Column(
@@ -683,12 +685,19 @@ class _NoteRow extends StatelessWidget {
                       title == null
                           ? palette.textTertiary
                           : palette.textSubheading,
-                      weight: FontWeight.w500,
                     ),
                   ),
                 ),
                 const SizedBox(width: 8),
-                Text(day, style: kapyText(12, 16, palette.textTertiary)),
+                Text(
+                  day,
+                  style: kapyText(
+                    13,
+                    16,
+                    palette.textTertiary,
+                    weight: FontWeight.w600,
+                  ),
+                ),
               ],
             ),
           ),

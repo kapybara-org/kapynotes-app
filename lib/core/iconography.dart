@@ -70,45 +70,11 @@ class KapyIcons {
     HugeIcons.strokeRoundedRemove01,
   );
 
-  /// The boards' plain archive box, drawn on Hugeicons' 24-unit
-  /// stroke-rounded grid because the set has no lidded box without an arrow.
-  static const archiveOutlined = KapyIconData(0xE090, [
-    [
-      'path',
-      {
-        'key': '0',
-        'd':
-            'M4.5 3H19.5C20.0523 3 20.5 3.44772 20.5 4V5.5C20.5 6.05228 20.0523 6.5 19.5 6.5H4.5C3.94772 6.5 3.5 6.05228 3.5 5.5V4C3.5 3.44772 3.94772 3 4.5 3Z',
-        'stroke': 'currentColor',
-        'strokeWidth': '1.5',
-        'strokeLinecap': 'round',
-        'strokeLinejoin': 'round',
-      },
-    ],
-    [
-      'path',
-      {
-        'key': '1',
-        'd':
-            'M4.5 6.5V18C4.5 19.6569 5.84315 21 7.5 21H16.5C18.1569 21 19.5 19.6569 19.5 18V6.5',
-        'stroke': 'currentColor',
-        'strokeWidth': '1.5',
-        'strokeLinecap': 'round',
-        'strokeLinejoin': 'round',
-      },
-    ],
-    [
-      'path',
-      {
-        'key': '2',
-        'd': 'M10.5 11H13.5',
-        'stroke': 'currentColor',
-        'strokeWidth': '1.5',
-        'strokeLinecap': 'round',
-        'strokeLinejoin': 'round',
-      },
-    ],
-  ]);
+  /// The boards' archive box with an arrow into it (Paper 1SUY-0, 1V10-0).
+  static const archiveOutlined = KapyIconData(
+    0xE090,
+    HugeIcons.strokeRoundedArchive03,
+  );
   static const arrowBackRounded = KapyIconData(
     0xE004,
     HugeIcons.strokeRoundedArrowLeft02,
@@ -242,6 +208,12 @@ class KapyIcons {
     HugeIcons.strokeRoundedAlertCircle,
   );
   static const fireOutlined = KapyIconData(0xE091, HugeIcons.strokeRoundedFire);
+
+  /// The rail's Drawings: a circle and a square overlapping.
+  static const drawingsOutlined = KapyIconData(
+    0xE0F6,
+    HugeIcons.strokeRoundedDrawingMode,
+  );
   static const flagOutlined = KapyIconData(
     0xE025,
     HugeIcons.strokeRoundedFlag02,
@@ -521,7 +493,7 @@ class KapyIcons {
   );
   static const inlineCodeRounded = KapyIconData(
     0xE0DB,
-    HugeIcons.strokeRoundedSourceCode,
+    HugeIcons.strokeRoundedCode,
   );
   static const infiniteRounded = KapyIconData(
     0xE0E7,
@@ -531,7 +503,10 @@ class KapyIcons {
     0xE06F,
     HugeIcons.strokeRoundedMinusSign,
   );
-  static const codeRounded = KapyIconData(0xE070, HugeIcons.strokeRoundedCode);
+  static const codeRounded = KapyIconData(
+    0xE070,
+    HugeIcons.strokeRoundedSourceCode,
+  );
   static const tableRowAbove = KapyIconData(
     0xE073,
     HugeIcons.strokeRoundedInsertRowUp,
@@ -634,6 +609,12 @@ class KapyIcons {
   static const chatAddOutlined = KapyIconData(
     0xE0DD,
     HugeIcons.strokeRoundedBubbleChatAdd,
+  );
+
+  /// A phone's New chat on its Kapy AI page (2MVR-0).
+  static const messageAddOutlined = KapyIconData(
+    0xE0F7,
+    HugeIcons.strokeRoundedMessageAdd01,
   );
   static const chatEditOutlined = KapyIconData(
     0xE0DE,

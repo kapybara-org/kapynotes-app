@@ -3,6 +3,7 @@ import 'dart:ui' show Tristate;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/data/layout_prefs.dart' show NotesGrouping;
 import 'package:material_ui/material_ui.dart';
 
 import 'golden_test.dart'
@@ -190,11 +191,8 @@ void main() {
 
     await press(tester, labelled('View'));
     expect(find.byKey(const ValueKey('notes-filter-menu')), findsOneWidget);
-    await press(tester, labelled('Grid'));
-    expect(goldenPrefs.noteCards, isTrue);
-    await press(tester, labelled('View'));
-    await press(tester, labelled('List'));
-    expect(goldenPrefs.noteCards, isFalse);
+    await press(tester, labelled('By tag'));
+    expect(goldenPrefs.notesGrouping, NotesGrouping.byTag);
   });
 
   testPress('a kind of media in the notes filter is unticked and ticked '

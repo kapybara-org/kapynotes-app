@@ -478,9 +478,9 @@ class RenderMarkdownBackdrop extends RenderBox {
   }
 
   /// A task's box: how far in from where its item starts, and how big.
-  /// The page's is Paper's 20px box with a 6px corner.
+  /// A 16px ring, as 2KEM-0 and 2IW2-0 draw it on the page and on a phone.
   static const double _boxInset = 0;
-  static const double _boxSide = 20;
+  static const double _boxSide = 16;
 
   /// Paper's link chip is 28 tall.
   static const double _chipHeight = 28;

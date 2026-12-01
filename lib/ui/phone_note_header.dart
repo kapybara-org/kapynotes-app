@@ -41,8 +41,8 @@ class PhoneNoteHeader extends StatelessWidget {
   final KapyMenu menu;
   final void Function(String value, MenuSpot at) onMenu;
 
-  /// The note's day, which the day button shows, and today, which turns its
-  /// figure sage. Null on a page with no days, such as Shared's, which has no week.
+  /// The note's day, which the day button shows, and today. Null on a page
+  /// with no days, such as Shared's, which has no week.
   final DateTime? day;
   final DateTime? today;
 
@@ -103,7 +103,7 @@ class PhoneNoteHeader extends StatelessWidget {
                     children: [
                       _BackButton(onPressed: onBack),
                       const Spacer(),
-                      if (members.isNotEmpty)
+                      if (members.any((m) => m.userId != currentUserId))
                         Flexible(
                           child: Padding(
                             padding: const EdgeInsets.only(right: 6),
@@ -118,7 +118,6 @@ class PhoneNoteHeader extends StatelessWidget {
                       if (day != null && today != null)
                         _DayButton(
                           day: day,
-                          today: day == today,
                           open: open,
                           onPressed: onWeekToggled,
                         ),
@@ -197,7 +196,7 @@ class PhoneNoteHeaderEnd extends StatelessWidget {
     maxScaleFactor: 1.3,
     child: DecoratedBox(
       decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: context.palette.railBorder)),
+        border: Border(bottom: BorderSide(color: context.palette.pageBorder)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -266,18 +265,17 @@ class _BackButton extends StatelessWidget {
   }
 }
 
-/// The note's date in a small chip on the control fill, its figure sage on
-/// today's note, inside a 44 pt target: it opens and closes the week.
+/// The note's date in a 30 chip on the control fill, its figure in the
+/// text's colour on any day, as 2IW2-0 draws it, inside a 44 pt target: it
+/// opens and closes the week.
 class _DayButton extends StatelessWidget {
   const _DayButton({
     required this.day,
-    required this.today,
     required this.open,
     required this.onPressed,
   });
 
   final DateTime day;
-  final bool today;
   final bool open;
   final VoidCallback? onPressed;
 
@@ -300,21 +298,21 @@ class _DayButton extends StatelessWidget {
           child: Center(
             child: Container(
               key: const ValueKey('page-day-chip'),
-              constraints: const BoxConstraints(minWidth: 30, minHeight: 28),
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
               decoration: BoxDecoration(
                 color: palette.controlBackground,
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(7),
               ),
               child: Text(
                 textAlign: TextAlign.center,
                 '${day.day}',
                 maxLines: 1,
                 style: chromeStyle(
-                  size: AppTypeScale.control,
-                  line: 20,
+                  size: 14,
+                  line: 18,
                   weight: AppWeight.regular,
-                  color: today ? palette.accentText : palette.textPrimary,
+                  color: palette.textPrimary,
                   tabular: true,
                 ),
               ),
