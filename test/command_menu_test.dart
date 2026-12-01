@@ -953,6 +953,7 @@ void main() {
       for (final scope in ['all', 'notes', 'tasks', 'drawings']) {
         final pill = find.byKey(ValueKey('command-scope-$scope'));
         expect(tester.getSize(pill).height, greaterThanOrEqualTo(44));
+        expect(tester.getSize(pill).width, greaterThanOrEqualTo(44));
       }
       expect(find.byType(Keycap), findsNothing);
     });
