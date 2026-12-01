@@ -516,6 +516,23 @@ void main() {
       },
     );
 
+    test('a launch that finds the copy already made lets the recording go '
+        'from pending, so a later Off holds', () async {
+      await build().turnOn(hash);
+      // Killed after the copy was written, before it stopped being pending.
+      prefs.setNoisePending(hash, true);
+
+      final relaunched = build(background: background);
+      relaunched.resumePending();
+      await pumpUntil(() => prefs.noisePending.isEmpty);
+      relaunched.turnOff(hash);
+
+      build(background: background).resumePending();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(prefs.isNoiseOff(hash), isTrue);
+      expect(calls, isEmpty);
+    });
+
     test('a run the app went away in the middle of carries on at the next '
         'launch, from the pieces it had finished', () async {
       final store = _MemoryStore();

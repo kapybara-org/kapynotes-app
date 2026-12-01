@@ -175,8 +175,8 @@ class NoiseRemovals extends ChangeNotifier {
     // The app is going away: the next launch carries on.
     if (job.halted) return null;
     final made = await _existing(hash) != null;
+    prefs.setNoisePending(hash, false);
     if (job.shown) {
-      prefs.setNoisePending(hash, false);
       unawaited(background?.end(hash, removed: made && !job.stopped));
     }
     // Stopped once the copy was already written: kept, and the original
