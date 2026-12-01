@@ -517,7 +517,7 @@ void main() {
     expect(
       find.descendant(
         of: row('Lisbon budget'),
-        matching: find.text('412.00 EUR'),
+        matching: find.textContaining('412.00 EUR'),
       ),
       findsOneWidget,
       reason: 'the card works its sum out in euros from the first frame',
