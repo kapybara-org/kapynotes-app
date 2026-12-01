@@ -648,7 +648,7 @@ class _Hero extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: accent.withValues(alpha: 0.08),
-            border: Border.all(color: accent.withValues(alpha: 0.18)),
+            border: Border.all(color: context.palette.controlBorder),
             shape: BoxShape.circle,
           ),
           child: KapyIcon(
@@ -713,7 +713,7 @@ class _Owned extends StatelessWidget {
       decoration: BoxDecoration(
         color: accent.withValues(alpha: 0.07),
         border: Border.all(
-          color: accent.withValues(alpha: 0.22),
+          color: context.palette.controlBorder,
           width: AppHairline.of(context),
         ),
         borderRadius: BorderRadius.circular(AppRadii.surface),
@@ -788,7 +788,7 @@ class _Trying extends StatelessWidget {
       decoration: BoxDecoration(
         color: accent.withValues(alpha: 0.07),
         border: Border.all(
-          color: accent.withValues(alpha: 0.22),
+          color: context.palette.controlBorder,
           width: AppHairline.of(context),
         ),
         borderRadius: BorderRadius.circular(AppRadii.surface),
@@ -845,7 +845,7 @@ class _OwnedHere extends StatelessWidget {
       decoration: BoxDecoration(
         color: accent.withValues(alpha: 0.07),
         border: Border.all(
-          color: accent.withValues(alpha: 0.22),
+          color: context.palette.controlBorder,
           width: AppHairline.of(context),
         ),
         borderRadius: BorderRadius.circular(AppRadii.surface),

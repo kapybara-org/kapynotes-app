@@ -1372,7 +1372,7 @@ class _Plus extends StatelessWidget {
             decoration: BoxDecoration(
               color: ground,
               shape: BoxShape.circle,
-              border: Border.all(color: accent),
+              border: Border.all(color: context.palette.controlBorder),
             ),
             alignment: Alignment.center,
             child: KapyIcon(KapyIcons.addRounded, size: 12, color: accent),
