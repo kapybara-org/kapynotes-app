@@ -11,6 +11,7 @@ import '../../core/theme.dart';
 import '../../data/note_attachment.dart';
 import '../../speech/moments.dart' show formatVoiceDuration;
 import '../context_menu.dart';
+import 'card_mover.dart';
 import 'note_image_layout.dart';
 import 'placeholder_scale.dart';
 
@@ -179,6 +180,7 @@ class NoteVoiceChip extends StatefulWidget {
     this.onOpen,
     this.onRemove,
     this.onSeekFraction,
+    this.moves,
   });
 
   final NoteVoiceRef ref;
@@ -199,6 +201,9 @@ class NoteVoiceChip extends StatefulWidget {
   final VoidCallback? onOpen;
   final VoidCallback? onRemove;
   final ValueChanged<double>? onSeekFraction;
+
+  /// Null where the recording does not have its line to itself.
+  final CardMoves? moves;
 
   /// Whether the recording goes by its summary's title.
   bool get _titled =>
@@ -290,6 +295,10 @@ class _NoteVoiceChipState extends State<NoteVoiceChip> {
   Widget build(BuildContext context) {
     final chip = widget;
     final card = _gestures(context, _card(context));
+    final actions = {
+      ...?chip.moves?.semanticsActions,
+      const CustomSemanticsAction(label: 'Remove voice note'): ?chip.onRemove,
+    };
     return Semantics(
       label: [
         chip._name,
@@ -299,12 +308,7 @@ class _NoteVoiceChipState extends State<NoteVoiceChip> {
       ].join(', '),
       hint: chip._openHint,
       button: true,
-      customSemanticsActions: chip.onRemove == null
-          ? null
-          : {
-              const CustomSemanticsAction(label: 'Remove voice note'):
-                  chip.onRemove!,
-            },
+      customSemanticsActions: actions.isEmpty ? null : actions,
       child: Padding(
         padding: const EdgeInsets.only(bottom: noteImageGap),
         child: AppPlatform.hasPointer
@@ -682,23 +686,26 @@ class _NoteVoiceChipState extends State<NoteVoiceChip> {
         Listener(
           onPointerDown: (event) =>
               _pressOnControl = event.pointer == _controlPointer,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapDown: opens
-                ? (_) {
-                    if (!_pressOnControl) _setPressed(true);
-                  }
-                : null,
-            onTapUp: opens ? (_) => _setPressed(false) : null,
-            onTapCancel: opens ? () => _setPressed(false) : null,
-            onTap: chip.onOpen,
-            onSecondaryTapDown: chip.onRemove == null
+          child: CardMover(
+            moves: chip.moves,
+            onMenu: chip.onRemove == null
                 ? null
-                : (details) => _showMenu(context, details.globalPosition),
-            onLongPressStart: chip.onRemove == null
-                ? null
-                : (details) => _showMenu(context, details.globalPosition),
-            child: child,
+                : (position) => _showMenu(context, position),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: opens
+                  ? (_) {
+                      if (!_pressOnControl) _setPressed(true);
+                    }
+                  : null,
+              onTapUp: opens ? (_) => _setPressed(false) : null,
+              onTapCancel: opens ? () => _setPressed(false) : null,
+              onTap: chip.onOpen,
+              onSecondaryTapDown: chip.onRemove == null
+                  ? null
+                  : (details) => _showMenu(context, details.globalPosition),
+              child: child,
+            ),
           ),
         ),
       ),
@@ -725,12 +732,22 @@ class _NoteVoiceChipState extends State<NoteVoiceChip> {
     final choice = await showKapyContextMenu<String>(
       context: context,
       globalPosition: position,
-      items: const [
-        PopupMenuItem(value: 'open', height: 36, child: Text('Open')),
-        PopupMenuItem(value: 'remove', height: 36, child: Text('Remove')),
+      items: [
+        const PopupMenuItem(value: 'open', height: 36, child: Text('Open')),
+        if (widget.moves?.up != null)
+          const PopupMenuItem(value: 'up', height: 36, child: Text('Move up')),
+        if (widget.moves?.down != null)
+          const PopupMenuItem(
+            value: 'down',
+            height: 36,
+            child: Text('Move down'),
+          ),
+        const PopupMenuItem(value: 'remove', height: 36, child: Text('Remove')),
       ],
     );
     if (choice == 'open') widget.onOpen?.call();
+    if (choice == 'up') widget.moves?.up?.call();
+    if (choice == 'down') widget.moves?.down?.call();
     if (choice == 'remove') widget.onRemove?.call();
   }
 }
@@ -886,7 +903,7 @@ class _Waveform extends StatelessWidget {
         onSeekFraction == null ? null : 'Skip to a point',
         GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTapDown: onSeekFraction == null
+          onTapUp: onSeekFraction == null
               ? null
               : (details) => onSeekFraction!(
                   (details.localPosition.dx / constraints.maxWidth).clamp(
