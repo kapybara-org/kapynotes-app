@@ -595,6 +595,40 @@ void main() {
       expect(NoteGlance.of(budget, withRates).result, '412.00 EUR');
     });
 
+    test('a card gives the answer alone only for a line that works one '
+        'out, and keeps a stated value as written (KAP-550)', () {
+      final engine = CalcEngine(ratesPerUsd: const {'EUR': 0.86});
+      String? carded(String line) =>
+          NoteGlance.of(note('Note\n$line'), engine).carded;
+      for (final (line, shown) in const [
+        ('180 EUR + 232 EUR', '412.00 EUR'),
+        ('100 USD in EUR', '86.00 EUR'),
+        ('20% of 50', '10'),
+        ('sqrt(16)', '4'),
+        ('Coffee: 2 * 4.50', '9.00'),
+        ('2 x 3 widgets', '6'),
+        ('2 apples', '2 apples'),
+        ('rent = 1200', 'rent = 1200'),
+        ('3 days', '3 days'),
+        ('Today', 'Today'),
+        ('50%', '50%'),
+        ('412.00 EUR', '412.00 EUR'),
+        ('Coffee \$4.50', 'Coffee \$4.50'),
+        ('-5', '-5'),
+      ]) {
+        expect(carded(line), shown, reason: line);
+      }
+      final budget = NoteGlance.of(
+        note('Lisbon budget\n180 EUR + 232 EUR'),
+        engine,
+      );
+      expect(
+        budget.listed,
+        '180 EUR + 232 EUR = 412.00 EUR',
+        reason: 'a row keeps the line and its answer',
+      );
+    });
+
     test('every task line counts, ☐ and ☑ with markdown boxes, and a bare '
         'box counts as none', () {
       final glance = NoteGlance.of(
