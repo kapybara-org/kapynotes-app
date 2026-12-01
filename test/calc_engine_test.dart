@@ -1810,4 +1810,43 @@ void main() {
       expect(line('3 == 4'), 'false');
     });
   });
+
+  group('whether a line works its answer out (KAP-550)', () {
+    setUp(() => engine = CalcEngine(ratesPerUsd: _rates));
+    bool? calculates(String body) =>
+        engine.evaluateDocument(body).values.last.calculates;
+
+    test('arithmetic, conversions, functions, phrases and the total do', () {
+      for (final body in [
+        '2 + 3',
+        '100 usd in eur',
+        'sqrt(16)',
+        '20% of 50',
+        'days left in this month',
+        'x = 2 * 3',
+        '2 x 3 widgets',
+        'Coffee: 2 * 4.50',
+        '4\n5\ntotal',
+      ]) {
+        expect(calculates(body), isTrue, reason: body);
+      }
+    });
+
+    test('a value stated alone does not', () {
+      for (final body in [
+        '412.00 eur',
+        '2 apples',
+        'rent = 1200',
+        '3 days',
+        'today',
+        '50%',
+        '-5',
+        'pi',
+        '4pm',
+        'time in Tokyo',
+      ]) {
+        expect(calculates(body), isFalse, reason: body);
+      }
+    });
+  });
 }

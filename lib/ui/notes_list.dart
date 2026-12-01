@@ -65,6 +65,7 @@ class NoteGlance {
   const NoteGlance._({
     required this.line,
     required this.result,
+    required this.calculates,
     required this.done,
     required this.boxes,
     required this.media,
@@ -75,6 +76,10 @@ class NoteGlance {
 
   /// What [line] calculates to, when it is a calculation.
   final String? result;
+
+  /// Whether [line] works its answer out, rather than state one value as
+  /// "2 apples", "rent = 1200" or "Today" do.
+  final bool calculates;
 
   /// Ticked boxes, of [boxes] tasks in the whole note: its checklist lines
   /// as [taskLines] reads them for the header and Tasks, ☐ and ☑ or markdown
@@ -120,16 +125,16 @@ class NoteGlance {
               .trim();
       line = task == null ? text.replaceFirst(_marks, '') : text;
     }
+    final answer = at == null || engine == null
+        ? null
+        : engine.evaluateDocument(
+            lines.take(at + 1).join('\n'),
+            titled: true,
+          )[at];
     final glance = NoteGlance._(
       line: line,
-      result: at == null || engine == null
-          ? null
-          : engine
-                .evaluateDocument(
-                  lines.take(at + 1).join('\n'),
-                  titled: true,
-                )[at]
-                ?.text,
+      result: answer?.text,
+      calculates: answer?.calculates ?? false,
       done: tasks.where((task) => task.done).length,
       boxes: tasks.length,
       media: NoteMedia.inNote(note),
@@ -138,13 +143,15 @@ class NoteGlance {
     return glance;
   }
 
-  /// What a list shows of the note: its first line as written when that is
-  /// an amount, "412.00 EUR", and otherwise [preview].
-  String? get listed => figure ? line : preview;
+  /// What a list shows of the note: [preview] where [line] works its answer
+  /// out, "180 EUR + 232 EUR = 412.00 EUR", and otherwise [line] as written,
+  /// so "Coffee: 12.40" isn't said twice.
+  String? get listed => calculates ? preview : line;
 
-  /// What a card shows of the note, too narrow for a sum's working: a figure
-  /// as written, a sum's answer alone ("412.00 EUR"), or else [line].
-  String? get carded => figure ? line : result ?? line;
+  /// What a card shows of the note, too narrow for a sum's working: the
+  /// answer alone where [line] works one out, "412.00 EUR" for
+  /// "180 EUR + 232 EUR", and otherwise [line] as written.
+  String? get carded => calculates ? result ?? line : line;
 
   /// Whether [line] is a figure as written, such as "412.00 EUR".
   bool get figure {
