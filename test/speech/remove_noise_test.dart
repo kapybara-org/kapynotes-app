@@ -109,6 +109,28 @@ class _Denoise implements DenoiseRun {
   void cancel() {}
 }
 
+/// A run of Remove noise held at [value] of the way through.
+class _Counting extends NoiseRemovals {
+  _Counting({
+    required super.models,
+    required super.prefs,
+    required super.copies,
+    required super.originals,
+    required super.switched,
+  });
+
+  double value = 0.04;
+
+  void advance(double to) {
+    value = to;
+    notifyListeners();
+  }
+
+  @override
+  NoiseState stateOf(String hash) =>
+      NoiseState(NoiseStage.removing, progress: value);
+}
+
 final NoteVoiceRef ref = NoteVoiceRef(
   offset: 0,
   hash: hash,
@@ -356,6 +378,51 @@ void main() {
         expect(find.byTooltip('Noise removed'), findsOneWidget);
       },
     );
+  }
+
+  for (final (width, counted) in [(320.0, false), (900.0, true)]) {
+    testWidgets('on a phone ${width.toInt()} wide, the card '
+        '${counted ? 'counts' : 'does not count'} the whole run', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view.physicalSize = Size(width, 400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final removals = _Counting(
+        models: LocalModelStore(),
+        prefs: prefs,
+        copies: _Copies(made: false),
+        originals: (_) async => File('/tmp/original.m4a'),
+        switched: switched.add,
+      );
+      addTearDown(removals.dispose);
+      await tester.pumpWidget(
+        host(
+          removals,
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: NoteVoiceChip(
+              ref: ref,
+              state: VoiceChipState.done,
+              progress: const AlwaysStoppedAnimation<double?>(null),
+              playing: false,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      for (final (at, shown) in [(0.04, '4%'), (0.42, '42%'), (0.99, '99%')]) {
+        removals.advance(at);
+        await tester.pump();
+        expect(
+          find.text(counted ? 'Removing noise · $shown' : 'Removing noise…'),
+          findsOneWidget,
+          reason: 'at $shown',
+        );
+      }
+    });
   }
 
   testWidgets('the card shows the sign once the noise is removed', (

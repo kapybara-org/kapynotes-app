@@ -107,6 +107,11 @@ const _touchMetrics = _CardMetrics(
 const _transcribing = 'Transcribing…';
 const _summarising = 'Summarising…';
 
+/// What a recording says while its noise comes off: how far along where the
+/// line has room for the widest count, and without it where it has not.
+const _removingNoise = 'Removing noise…';
+String _removingNoiseAt(int percent) => 'Removing noise · $percent%';
+
 /// What the chip says about a recording beyond the recording itself.
 enum VoiceChipState {
   /// Nothing more is coming — no account, or transcription is off.
@@ -335,11 +340,12 @@ class _NoteVoiceChipState extends State<NoteVoiceChip> {
         ? NoiseRemovalScope.maybeOf(context)?.stateOf(chip.ref.hash)
         : null;
     final removing = noise?.isBusy ?? false;
-    final status = !removing
-        ? chip._status
-        : noise!.stage == NoiseStage.removing
-        ? 'Removing noise · ${(noise.progress * 100).floor()}%'
-        : 'Removing noise…';
+    final counting = removing && noise!.stage == NoiseStage.removing;
+    final status = counting
+        ? _removingNoiseAt((noise.progress * 100).floor())
+        : removing
+        ? _removingNoise
+        : chip._status;
     final statusStyle = _style(
       palette,
       metrics.lineSize,
@@ -387,6 +393,7 @@ class _NoteVoiceChipState extends State<NoteVoiceChip> {
                     metrics,
                     touch ? status : null,
                     statusStyle,
+                    counting: counting,
                   ),
                 ),
                 _playerLine(
@@ -411,13 +418,16 @@ class _NoteVoiceChipState extends State<NoteVoiceChip> {
   /// length, so there it sits at the end of this line instead, at least 2
   /// after the arrow's box: the box is mostly air on that side, so the arrow
   /// still reads 7 clear of the words, and the longest status fits a 320
-  /// card.
+  /// card. A run of Remove noise that is [counting] shows how far along it
+  /// is only where its widest count fits beside the name, so the line keeps
+  /// one form for the whole run and never cuts a number.
   Widget _nameLine(
     CalcPalette palette,
     _CardMetrics metrics,
     String? status,
-    TextStyle statusStyle,
-  ) {
+    TextStyle statusStyle, {
+    required bool counting,
+  }) {
     final name = Text(
       widget._name,
       maxLines: 1,
@@ -453,35 +463,56 @@ class _NoteVoiceChipState extends State<NoteVoiceChip> {
     }
     return ExcludeSemantics(
       child: LayoutBuilder(
-        builder: (context, constraints) => Row(
-          crossAxisAlignment: CrossAxisAlignment.baseline,
-          textBaseline: TextBaseline.alphabetic,
-          children: [
-            ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: constraints.maxWidth),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
+        builder: (context, constraints) {
+          String shown = status;
+          if (counting) {
+            final widest = TextPainter(
+              text: TextSpan(
+                style: DefaultTextStyle.of(context).style,
                 children: [
-                  Flexible(child: name),
-                  arrow,
+                  TextSpan(text: widget._name, style: name.style),
+                  TextSpan(text: _removingNoiseAt(100), style: statusStyle),
                 ],
               ),
-            ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(left: 2),
-                child: Text(
-                  status,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.end,
-                  style: statusStyle,
+              textDirection: Directionality.of(context),
+              textScaler: MediaQuery.textScalerOf(context),
+              maxLines: 1,
+            )..layout();
+            if (widest.width + 3 + metrics.chevron + 2 > constraints.maxWidth) {
+              shown = _removingNoise;
+            }
+            widest.dispose();
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: constraints.maxWidth),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(child: name),
+                    arrow,
+                  ],
                 ),
               ),
-            ),
-          ],
-        ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 2),
+                  child: Text(
+                    shown,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
+                    style: statusStyle,
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
