@@ -61,6 +61,10 @@ class Desk {
   /// The pictures and files the note holds, as the editor last reported them.
   List<NoteAttachmentRef> attachments = const [];
 
+  /// The note as the editor last wrote it to the store, which is what the
+  /// notes list shows.
+  String stored = '';
+
   bool get mac => defaultTargetPlatform == TargetPlatform.macOS;
   String get _platform => mac ? 'macos' : 'windows';
   String get text => note.controller.text;
@@ -89,6 +93,7 @@ class Desk {
     VideoShrinkQueue? videoShrinks,
   }) async {
     attachments = initialAttachments;
+    stored = body;
     AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     tester.view.physicalSize = window;
@@ -117,7 +122,10 @@ class Desk {
       readOnly: readOnly,
       now: now,
       autofocus: true,
-      onDocumentChanged: (_, _, refs, _) => attachments = refs,
+      onDocumentChanged: (text, _, refs, _) {
+        stored = text;
+        attachments = refs;
+      },
       onSettingsPressed: () {},
       writingFont: WritingFont.handwritten,
       shortcuts: shortcuts,

@@ -636,6 +636,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   int? _dismissedSlashStart;
   bool _slashMenuSyncScheduled = false;
 
+  /// Where a `/` typed to open the menu starts, until what follows it stops
+  /// being a search for a command. See [_heldSlash].
+  int? _typedSlashStart;
+
   /// The attachment list a programmatic edit has already worked out.
   ///
   /// Mirrors [_nextInsertedFormats]: an insert knows exactly where its images
@@ -1135,12 +1139,33 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// would delete them, and the sync layer would send those deletions to
   /// every device. The edit is merged onto the store's text instead, and the
   /// editor takes the result as soon as the keyboard allows.
+  ///
+  /// A `/` typed for the menu, and its search, stay out of it: see
+  /// [_heldSlash].
   void _commit(
     String text,
     List<NoteFormatRange> formats,
     List<NoteAttachmentRef> attachments, {
     TextEdit? edit,
   }) {
+    if (_heldSlash case final held? when text == _controller.text) {
+      final kept = text.replaceRange(held.start, held.end, '');
+      formats = rebaseNoteFormats(
+        oldText: text,
+        newText: kept,
+        formats: formats,
+        insertedFormats: const {},
+      );
+      attachments = rebaseNoteAttachments(
+        oldText: text,
+        newText: kept,
+        attachments: attachments,
+        selectionStart: held.start,
+        selectionEnd: held.end,
+      );
+      text = kept;
+      edit = null;
+    }
     final stored = _stored.body;
     if (stored == _storeBase) {
       _storeBase = text;
@@ -1439,6 +1464,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _scheduleSlashCommandMenuSync();
     _reportCaret(value.selection);
     final previous = _lastValue;
+    _followTypedSlash(previous, value);
     if (_applyingRemote) {
       _lastValue = value;
       return;
@@ -3810,8 +3836,67 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
+  /// The `/` just typed to open the menu and the search typed after it, while
+  /// the menu is still searching for it.
+  ///
+  /// It is the editor's alone, so the note in the store and in the list reads
+  /// as it did before the `/`. Picking a command replaces it and dismissing
+  /// the menu takes it back out; written on into something that is not a
+  /// command, as `/usr/bin`, it is ordinary text and goes to the store.
+  TextRange? get _heldSlash {
+    final invocation = slashCommandInvocation(_controller.value);
+    return invocation != null &&
+            invocation.range.start == _typedSlashStart &&
+            _slashCommandMenu.finds(invocation.query, _availableSlashCommands)
+        ? invocation.range
+        : null;
+  }
+
+  void _followTypedSlash(TextEditingValue previous, TextEditingValue value) {
+    final held = _typedSlashStart != null;
+    final invocation = slashCommandInvocation(value);
+    final typed =
+        !_applyingRemote &&
+        invocation != null &&
+        invocation.query.isEmpty &&
+        value.text.length == previous.text.length + 1 &&
+        insertedTextForChange(previous.text, value.text) == '/';
+    _typedSlashStart = typed || (held && invocation != null)
+        ? invocation.range.start
+        : null;
+    // The caret left the line: what it held is the note's now. A change to
+    // the text is written by the edit itself.
+    if (held &&
+        _typedSlashStart == null &&
+        !_applyingRemote &&
+        value.text == previous.text) {
+      _commit(value.text, _formats, _attachments);
+    }
+  }
+
+  /// Takes back out what [_heldSlash] holds, as one edit, so the note reads
+  /// as it did before the `/` and one Undo brings it back.
+  bool _dropTypedSlash() {
+    final held = _heldSlash;
+    _typedSlashStart = null;
+    if (held == null || widget.readOnly) return false;
+    _nextInsertedFormats = const {};
+    final value = replaceSlashCommandRange(_controller.value, held, '');
+    final field = _field;
+    if (field == null) {
+      _controller.value = value;
+    } else {
+      // A keyboard cause, so the field does not ask for the keyboard back
+      // when the menu was dismissed by leaving the note.
+      field.userUpdateTextEditingValue(value, SelectionChangedCause.keyboard);
+    }
+    return true;
+  }
+
   void _slashCommandMenuDismissed(bool userInitiated) {
-    if (userInitiated && _slashCommandWasTyped) {
+    final dropped =
+        (userInitiated || !_focusNode.hasFocus) && _dropTypedSlash();
+    if (userInitiated && _slashCommandWasTyped && !dropped) {
       _dismissedSlashStart = _slashCommandRange?.start;
     }
     // Closing the menu the "+" opened gives the keyboard back to the note.
@@ -3907,7 +3992,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (_requiresMarkdown(choice.type) && !markdown) {
       markdown = await _confirmMarkdown(_markdownFeatureName(choice.type));
       if (!markdown || !mounted) {
-        if (typed) _dismissedSlashStart = range.start;
+        if (mounted && typed && !_dropTypedSlash()) {
+          _dismissedSlashStart = range.start;
+        }
         return;
       }
     }
