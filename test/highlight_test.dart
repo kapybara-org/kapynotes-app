@@ -80,4 +80,12 @@ void main() {
     ]);
     expect(spans('2020–2024'), [('2020', HighlightKind.number)]);
   });
+
+  test('leaves a constant alone on a line uncolored, as prose', () {
+    final highlighter = Highlighter(CalcEngine().registry);
+    expect(highlighter.spans('e'), isEmpty);
+    expect(highlighter.spans('pi'), isEmpty);
+    final kinds = highlighter.spans('2 * pi').map((span) => span.kind).toList();
+    expect(kinds, contains(HighlightKind.constant));
+  });
 }

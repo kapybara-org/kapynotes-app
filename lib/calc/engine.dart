@@ -1098,6 +1098,15 @@ class CalcEngine {
     // Drop the trailing EOF.
     if (tokens.isNotEmpty) tokens.removeLast();
     if (tokens.isEmpty) return false;
+    // A constant alone on a line is a word, as a lone `e` is in a list or a
+    // sentence cut short. It still counts inside an expression, and a name
+    // the note defined is the note's own value.
+    if (tokens.length == 1 &&
+        tokens.single.type == TokenType.identifier &&
+        mathConstants.contains(tokens.single.text.toLowerCase()) &&
+        !isKnown(tokens.single.text)) {
+      return false;
+    }
 
     var hasNumber = false;
     var hasOperator = false;
