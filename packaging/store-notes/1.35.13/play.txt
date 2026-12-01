@@ -1,0 +1,6 @@
+A quieter look for text boxes and a few fixes.
+
+- Text boxes show a quiet grey edge instead of an orange border.
+- Tapping + opens the New menu on every tab. Start a new chat from the top of Kapy AI.
+- Note cards show a line's answer only when the line works something out, so "Coffee $4.50" stays as written.
+- In quick find, All is easier to tap.
