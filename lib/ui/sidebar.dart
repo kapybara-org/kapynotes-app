@@ -3878,10 +3878,14 @@ class _NoteRowState extends State<NoteRow> {
               row.size.width,
               MediaQuery.sizeOf(context).height,
             );
+      final note = this.context.findRenderObject() as RenderBox?;
       choice = await showKapyContextMenu<String>(
         context: context,
         globalPosition: position,
         preferredGlobalBounds: preferredBounds,
+        avoidGlobalBounds: note == null
+            ? null
+            : note.localToGlobal(Offset.zero) & note.size,
         items: kapyMenuItems(menu, key: _actionKey),
         onClosed: (placed) => spot = placed,
         minWidth: KapyContextMenuSurface.rowMenuWidth,
