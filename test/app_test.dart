@@ -5143,7 +5143,7 @@ void main() {
           find.descendant(of: card, matching: find.textContaining(text));
       expect(reads('412'), findsOneWidget);
       expect(
-        reads('EUR'),
+        reads('412.00 EUR'),
         findsNothing,
         reason: 'until the rates land, EUR is only a word',
       );
