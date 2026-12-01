@@ -257,6 +257,7 @@ void main() {
       await tester.pump();
       expect(saved.text, 'Solar\n[solar]\nOkay so for the solar.\n');
       expect(find.text(Note.untitled), findsNothing);
+      expect(tester.getTopLeft(chip('solar')).dy, cardTop);
     });
 
     testWidgets('a note started by recording opens as a new note does: its '
@@ -332,6 +333,18 @@ void main() {
         closeTo(lineTop(tester, 2) - 1, 1),
       );
       expect(haptics, contains('HapticFeedbackType.selectionClick'));
+      expect(
+        tester.getRect(lifted).overlaps(tester.getRect(dropLine)),
+        isFalse,
+      );
+      expect(
+        tester.widget<DecoratedBox>(dropLine).decoration,
+        isA<BoxDecoration>().having(
+          (box) => box.color,
+          'color',
+          tester.element(dropLine).palette.selectedBorder,
+        ),
+      );
 
       await gesture.up();
       await tester.pump();

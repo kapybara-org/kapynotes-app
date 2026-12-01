@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert' show utf8;
 import 'dart:io' show Directory, File;
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart'
@@ -3260,6 +3261,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     drag.lift.picture.dispose();
   }
 
+  /// How far a held card keeps from the line where it would land, so the
+  /// line shows at its edge and never across it.
+  static const double _cardLineClear = 6;
+
   /// The held card over the note, under the finger or the pointer, and the
   /// line where it would land.
   Widget _cardDragLayer(BuildContext context) {
@@ -3283,35 +3288,52 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final line = gapTop == null || gapTop < 0 || gapTop > box.size.height
         ? null
         : layer.globalToLocal(box.localToGlobal(Offset(0, gapTop)));
+    final picture = RawImage(
+      image: drag.lift.picture,
+      width: rect.width,
+      height: rect.height,
+      fit: BoxFit.fill,
+    );
+    var top = held.dy;
+    if (line != null &&
+        line.dy > top - _cardLineClear &&
+        line.dy < top + rect.height + _cardLineClear) {
+      top = line.dy - top < rect.height / 2
+          ? line.dy + _cardLineClear
+          : line.dy - rect.height - _cardLineClear;
+    }
     return IgnorePointer(
       child: Stack(
         children: [
           Positioned(
             left: held.dx,
-            top: held.dy,
+            top: top,
             width: rect.width,
             height: rect.height,
             child: Transform.scale(
               scale: 1.02,
-              child: DecoratedBox(
+              child: Stack(
                 key: const ValueKey('card-lifted'),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(AppRadii.control),
-                  boxShadow: [
-                    BoxShadow(
-                      color: palette.shadow,
-                      blurRadius: 18,
-                      offset: const Offset(0, 6),
+                clipBehavior: Clip.none,
+                children: [
+                  Transform.translate(
+                    offset: const Offset(0, 6),
+                    child: ImageFiltered(
+                      imageFilter: ImageFilter.blur(
+                        sigmaX: Shadow.convertRadiusToSigma(18),
+                        sigmaY: Shadow.convertRadiusToSigma(18),
+                      ),
+                      child: ColorFiltered(
+                        colorFilter: ColorFilter.mode(
+                          palette.shadow,
+                          BlendMode.srcIn,
+                        ),
+                        child: picture,
+                      ),
                     ),
-                  ],
-                ),
-                child: RawImage(
-                  image: drag.lift.picture,
-                  width: rect.width,
-                  height: rect.height,
-                  fit: BoxFit.fill,
-                  opacity: const AlwaysStoppedAnimation(0.9),
-                ),
+                  ),
+                  picture,
+                ],
               ),
             ),
           ),
@@ -3324,7 +3346,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               child: DecoratedBox(
                 key: const ValueKey('card-drop-line'),
                 decoration: BoxDecoration(
-                  color: palette.accent,
+                  color: palette.selectedBorder,
                   borderRadius: BorderRadius.circular(1),
                 ),
               ),
@@ -8277,6 +8299,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final newline = text.indexOf('\n');
     final end = newline < 0 ? text.length : newline;
     final words = text.substring(0, end);
+    if (_titleOverCards ||
+        (text.startsWith('\n') && _cardsOnLine(text, 1) > 0)) {
+      _titleKey = null;
+      return _title = _untitledTitle(style, strut, width, scaler);
+    }
     if (words.trim().isEmpty || pictures.any((offset) => offset < end)) {
       _titleKey = null;
       return _title = null;
@@ -8297,9 +8324,63 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       at += run.text?.length ?? 0;
     }
     if (at != trimmed.length) return _title = null;
+    return _title = _measureTitle(
+      full.style,
+      runs,
+      trimmed,
+      strut,
+      scaler,
+      width,
+      room,
+    );
+  }
 
+  Object? _untitledKey;
+  _TitleLayout? _untitled;
+
+  /// Where an unwritten title over the cards a note opens with falls: laid
+  /// out as [Note.untitled], which stands in for it until it is written, so
+  /// nothing moves when its first letter is.
+  _TitleLayout _untitledTitle(
+    TextStyle style,
+    StrutStyle strut,
+    double width,
+    TextScaler scaler,
+  ) {
+    final room = _titleRoom(scaler);
+    final key = (style, strut, width, scaler, widget.writingFont, room);
+    if ((_untitled, _untitledKey == key) case (final title?, true)) {
+      return title;
+    }
+    _untitledKey = key;
+    return _untitled = _measureTitle(
+      style,
+      [
+        TextSpan(
+          text: Note.untitled,
+          style: noteTitleStyle(style, writingFont: widget.writingFont),
+        ),
+      ],
+      Note.untitled,
+      strut,
+      scaler,
+      width,
+      room,
+    );
+  }
+
+  /// The title laid out from [runs], the text of its first line.
+  static _TitleLayout _measureTitle(
+    TextStyle? style,
+    List<TextSpan> runs,
+    String trimmed,
+    StrutStyle strut,
+    TextScaler scaler,
+    double width,
+    double room,
+  ) {
     final measured = TextSpan(
-      style: full.style,
+      style: style,
       children: [
         ...runs,
         const WidgetSpan(
@@ -8355,9 +8436,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           ),
         )
         .where((box) => box.bottom > row.top);
+    final height = painter.height;
     painter.dispose();
-    return _title = (
+    return (
       row: row,
+      height: height,
       below: below,
       word: wordBoxes.isEmpty
           ? null
@@ -8679,6 +8762,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     double drawnWidth,
     double viewportHeight,
     double inline,
+    double titleRoom,
   ) {
     final store = widget.images;
     if (_attachments.isEmpty || store == null) return const {};
@@ -8851,7 +8935,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     // A note that opens with cards keeps a line's room over them for its
     // title, where a tap opens that line.
     final leading = widget.readOnly ? 0 : _cardsOnLine(body, 0);
-    final room = EditorMetrics.lineHeight * widget.editorTextScale;
+    final room = titleRoom / inline;
     return {
       for (final MapEntry(key: offset, value: span) in spans.entries)
         offset: offset < leading
@@ -9071,6 +9155,17 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                     drawnWidth,
                     constraints.maxHeight,
                     textScaler.scale(writingSize) / writingSize,
+                    switch (_titleOverCards
+                        ? _untitledTitle(
+                            textStyle,
+                            strut,
+                            contentWidth,
+                            textScaler,
+                          )
+                        : null) {
+                      final title? => title.height + title.below,
+                      null => 0,
+                    },
                   ).entries)
                     key: (
                       width: math.min(value.width, attachmentWidth),
@@ -9097,7 +9192,12 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 );
                 // The title's line keeps the room under it, so the line
                 // under the title starts below the room.
-                final titleRoom = title?.below;
+                final text = _controller.text;
+                final titleRoom = title == null || _cardsOnLine(text, 0) > 0
+                    ? null
+                    : text.startsWith('\n')
+                    ? title.below + title.height - rowHeight
+                    : title.below;
                 if (_editingCell != null) {
                   WidgetsBinding.instance.addPostFrameCallback((_) {
                     if (mounted) _syncTableCellEditorPosition();
@@ -9331,9 +9431,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                                     child: Text(
                                       Note.untitled,
                                       key: const ValueKey('title-over-card'),
-                                      style: textStyle.copyWith(
-                                        color: palette.textTertiary,
-                                      ),
+                                      style: noteTitleStyle(
+                                        textStyle,
+                                        writingFont: widget.writingFont,
+                                      ).copyWith(color: palette.textTertiary),
                                       strutStyle: strut,
                                     ),
                                   ),
@@ -10448,7 +10549,7 @@ class _UnknownChip extends StatelessWidget {
 /// The note's title as laid out on the page: [row] is its last row and
 /// [word] its last word on that row. [below] is how far the title's line
 /// reaches past its last row to keep the room for the meta row.
-typedef _TitleLayout = ({Rect row, double below, Rect? word});
+typedef _TitleLayout = ({Rect row, double height, double below, Rect? word});
 
 /// An empty line with a "+" beside it: where it starts, its middle in the
 /// field, and whether the caret or the pointer is on it.

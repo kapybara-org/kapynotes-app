@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 import 'dart:ui' show PointerDeviceKind;
 
-import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/gestures.dart' show kLongPressTimeout, kSecondaryButton;
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +10,7 @@ import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/speech/moments.dart';
+import 'package:kapy_notes/ui/editor/card_mover.dart';
 import 'package:kapy_notes/ui/editor/voice_chip.dart';
 
 import '../kapy_icon_finder.dart';
@@ -42,6 +43,7 @@ Widget harness(
   VoidCallback? onPlayPause,
   VoidCallback? onRemove,
   ValueChanged<double>? onSeekFraction,
+  CardMoves? moves,
   double width = 400,
 }) => MaterialApp(
   theme: KapyTheme.dark(),
@@ -59,6 +61,7 @@ Widget harness(
         onPlayPause: onPlayPause,
         onRemove: onRemove,
         onSeekFraction: onSeekFraction,
+        moves: moves,
       ),
     ),
   ),
@@ -994,5 +997,36 @@ void main() {
       );
       expect(find.byKey(const ValueKey('remove-voice-note')), findsNothing);
     });
+  });
+
+  testWidgets('a press held on the bars picks the card up and skips nowhere, '
+      'and a tap there still skips', (tester) async {
+    final skips = <double>[];
+    var lifts = 0;
+    await tester.pumpWidget(
+      harness(
+        recording(),
+        onSeekFraction: skips.add,
+        moves: CardMoves(
+          lift: (lift) {
+            lifts++;
+            lift.picture.dispose();
+            lift.settled();
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final hold = await tester.startGesture(tester.getCenter(waveform()));
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 100));
+    await hold.up();
+    await tester.pumpAndSettle();
+    expect(lifts, 1);
+    expect(skips, isEmpty);
+
+    await tester.tap(waveform());
+    await tester.pumpAndSettle();
+    expect(skips, hasLength(1));
   });
 }

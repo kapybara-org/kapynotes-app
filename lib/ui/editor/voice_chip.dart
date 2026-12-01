@@ -903,7 +903,7 @@ class _Waveform extends StatelessWidget {
         onSeekFraction == null ? null : 'Skip to a point',
         GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTapDown: onSeekFraction == null
+          onTapUp: onSeekFraction == null
               ? null
               : (details) => onSeekFraction!(
                   (details.localPosition.dx / constraints.maxWidth).clamp(
