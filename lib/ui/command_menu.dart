@@ -1027,6 +1027,7 @@ class _CommandMenuState extends State<CommandMenu> {
                   onTap: () => _setScope(scope),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
+                      minWidth: AppControlMetrics.iconButtonExtent,
                       minHeight: AppControlMetrics.iconButtonExtent,
                     ),
                     child: Center(
