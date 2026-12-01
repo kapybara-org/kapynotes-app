@@ -401,7 +401,7 @@ class _EditorPaneFrameState extends State<EditorPaneFrame> {
                   decoration: BoxDecoration(
                     color: scheme.primary.withValues(alpha: 0.10),
                     border: Border.all(
-                      color: scheme.primary.withValues(alpha: 0.55),
+                      color: context.palette.selectedBorder,
                       width: 1.5,
                     ),
                     borderRadius: BorderRadius.circular(AppRadii.control),

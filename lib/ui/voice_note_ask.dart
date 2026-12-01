@@ -631,7 +631,7 @@ class _VoiceAskState extends State<VoiceAsk> {
               inputFormatters: [
                 LengthLimitingTextInputFormatter(instructionMaxChars),
               ],
-              cursorColor: palette.selectedBorder,
+              cursorColor: palette.accent,
               style: kapyText(13.5, 20, palette.textPrimary),
               decoration: InputDecoration.collapsed(
                 hintText: custom

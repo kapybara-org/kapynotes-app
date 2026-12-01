@@ -1337,7 +1337,7 @@ class _TableSizePicker extends StatelessWidget {
                                 ),
                                 border: Border.all(
                                   color: selected
-                                      ? Theme.of(context).colorScheme.primary
+                                      ? palette.selectedBorder
                                       : palette.controlBorder,
                                 ),
                               ),

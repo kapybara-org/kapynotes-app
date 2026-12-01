@@ -97,7 +97,12 @@ void main() {
         final hue = HSLColor.fromColor(p.accent).hue;
         expect(hue, inInclusiveRange(15, 30), reason: 'orange, never blue');
         expect(p.totalPillBackground, p.accentFill);
-        expect(p.selectedBorder, p.accent);
+        final edge = p.selectedBorder;
+        expect(
+          (edge.r - edge.g).abs() < 0.01 && (edge.g - edge.b).abs() < 0.01,
+          isTrue,
+          reason: 'a chosen outline is grey, never the accent',
+        );
         expect(
           _contrast(p.cardBackground, p.sidebarBackground),
           lessThan(1.25),

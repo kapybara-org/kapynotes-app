@@ -163,7 +163,7 @@ class _TranslatePickerState extends State<TranslatePicker> {
                     key: const ValueKey('voice-translate-search'),
                     contextMenuBuilder: kapyTextFieldMenu,
                     controller: _query,
-                    cursorColor: palette.selectedBorder,
+                    cursorColor: palette.accent,
                     style: kapyText(13.5, 20, palette.textPrimary),
                     decoration: InputDecoration.collapsed(
                       hintText: 'Search every language',

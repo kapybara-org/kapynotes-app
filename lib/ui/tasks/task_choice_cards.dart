@@ -28,6 +28,7 @@ class TaskInk {
     required this.secondary,
     required this.quiet,
     required this.sage,
+    required this.mark,
     required this.doneFill,
     required this.doneInk,
     required this.quietOnLift,
@@ -75,6 +76,7 @@ class TaskInk {
         secondary: secondary,
         quiet: palette.textTertiary,
         sage: legible(palette.accentText, palette.cardBackground),
+        mark: palette.selectedBorder,
         doneFill: doneFill,
         doneInk: legible(palette.accentText, doneFill),
         quietOnLift: secondary,
@@ -95,6 +97,7 @@ class TaskInk {
       secondary: palette.textSecondary,
       quiet: palette.textTertiary,
       sage: palette.accentText,
+      mark: palette.selectedBorder,
       doneFill: palette.accentFill,
       doneInk: palette.onAccent,
       quietOnLift: palette.textTertiary,
@@ -120,6 +123,9 @@ class TaskInk {
   final Color secondary;
   final Color quiet;
   final Color sage;
+
+  /// The outline round a card under the pointer, a picked one or the key's.
+  final Color mark;
   final Color doneFill;
 
   /// The phone's Done on [doneFill]: the accent on its wash in dark, white on
@@ -586,14 +592,14 @@ class _PairOptionState extends State<_PairOption> {
               color: lit && !phone ? ink.lifted : ink.fill,
               border: phone
                   ? null
-                  : Border.all(color: lit ? ink.sage : ink.edge),
+                  : Border.all(color: lit ? ink.mark : ink.edge),
               borderRadius: BorderRadius.circular(phone ? 8 : 7),
             ),
             foregroundDecoration: !phone
                 ? null
                 : widget.marked
                 ? BoxDecoration(
-                    border: Border.all(color: ink.sage),
+                    border: Border.all(color: ink.mark),
                     borderRadius: BorderRadius.circular(8),
                   )
                 : taskContrastEdge(context, 8),
@@ -741,7 +747,7 @@ class _StopButtonState extends State<_StopButton> {
                           bottom: -3,
                           child: DecoratedBox(
                             decoration: BoxDecoration(
-                              border: Border.all(color: ink.sage),
+                              border: Border.all(color: ink.mark),
                               borderRadius: BorderRadius.circular(6),
                             ),
                           ),

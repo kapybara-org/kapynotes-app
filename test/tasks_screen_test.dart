@@ -906,7 +906,7 @@ void main() {
         await mouse.addPointer(location: Offset.zero);
         await mouse.moveTo(tester.getCenter(start));
         await tester.pump();
-        expect(edgeOf('left'), ink.sage);
+        expect(edgeOf('left'), ink.mark);
         expect(edgeOf('right'), ink.edge);
         await mouse.moveTo(Offset.zero);
         await tester.pump();
@@ -927,7 +927,7 @@ void main() {
         // frame after.
         await tester.pump();
         await tester.pump();
-        expect(edgeOf('left'), ink.sage);
+        expect(edgeOf('left'), ink.mark);
         expect(edgeOf('right'), ink.edge);
 
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);

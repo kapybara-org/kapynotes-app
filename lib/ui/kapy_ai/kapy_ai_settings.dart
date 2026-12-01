@@ -374,7 +374,7 @@ class _KapyAccountRowState extends State<KapyAccountRow> {
             enableSuggestions: false,
             autocorrect: false,
             enabled: !_saving,
-            cursorColor: palette.selectedBorder,
+            cursorColor: palette.accent,
             style: TextStyle(
               fontFamily: AppFonts.mono,
               fontFamilyFallback: AppFonts.monoFallback,

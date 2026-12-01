@@ -866,7 +866,7 @@ class DrawingCanvasState extends State<DrawingCanvas> {
                   zoom: _zoom,
                   ink: ink,
                   grid: palette.textPrimary.withValues(alpha: 0.08),
-                  accent: Theme.of(context).colorScheme.primary,
+                  edge: palette.selectedBorder,
                   textStyle: _textStyle(context),
                 ),
               ),

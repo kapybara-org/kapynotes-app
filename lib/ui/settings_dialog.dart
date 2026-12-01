@@ -4360,9 +4360,7 @@ class _Keycap extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(AppRadii.control),
         border: Border.all(
-          color: recording
-              ? Theme.of(context).colorScheme.primary
-              : palette.switchTrackOff,
+          color: recording ? palette.selectedBorder : palette.switchTrackOff,
           width: recording ? 1.5 : 1,
         ),
       ),

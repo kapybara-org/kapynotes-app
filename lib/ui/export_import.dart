@@ -318,7 +318,7 @@ class _ModeChoice extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(AppRadii.control),
             border: Border.all(
-              color: selected ? scheme.primary : palette.controlBorder,
+              color: selected ? palette.selectedBorder : palette.controlBorder,
               width: selected ? 1.2 : 0.5,
             ),
           ),

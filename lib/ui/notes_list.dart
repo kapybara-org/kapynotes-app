@@ -249,7 +249,7 @@ class PickBox extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: checked ? palette.selectedBorder : null,
+        color: checked ? palette.accent : null,
         border: checked
             ? null
             : Border.all(color: palette.textTertiary, width: 1.5),
@@ -1232,7 +1232,7 @@ class _ThumbnailPainter extends CustomPainter {
       zoom: zoom,
       ink: ink,
       grid: const Color(0x00000000),
-      accent: ink,
+      edge: ink,
       textStyle: textStyle,
     ).paint(canvas, size);
   }
