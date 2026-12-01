@@ -161,13 +161,23 @@ void main() {
               .first,
         )
         .position;
+    // Opening a month on the rail can bring up its weeks, still folded, so the
+    // card tapped is what has to open, not the count of folded cards that has
+    // to drop.
     while (folded.evaluate().isNotEmpty) {
-      final left = folded.evaluate().length;
-      await tester.ensureVisible(folded.first);
+      final card = folded.first;
+      final key = tester.widget<RecapPeriodCard>(card).key;
+      await tester.ensureVisible(card);
       await tester.pumpAndSettle();
-      await tester.tap(folded.first);
+      await tester.tap(card);
       await tester.pumpAndSettle();
-      expect(folded.evaluate().length, lessThan(left));
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is RecapPeriodCard && !widget.open && widget.key == key,
+        ),
+        findsNothing,
+      );
     }
     position.jumpTo(position.minScrollExtent);
     await tester.pumpAndSettle();
