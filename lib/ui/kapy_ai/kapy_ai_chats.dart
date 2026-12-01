@@ -222,7 +222,7 @@ class _KapyAiChatsState extends State<KapyAiChats> {
       padding: const EdgeInsets.only(left: 9, right: 4),
       decoration: BoxDecoration(
         color: palette.editorBackground,
-        border: Border.all(color: palette.selectedBorder, width: 1.5),
+        border: Border.fromBorderSide(palette.focusEdge),
         borderRadius: BorderRadius.circular(AppRadii.control),
       ),
       child: Row(

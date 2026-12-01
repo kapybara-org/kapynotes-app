@@ -95,10 +95,10 @@ void main() {
       (filled.shape!.resolve({})! as RoundedRectangleBorder).borderRadius,
       BorderRadius.circular(AppRadii.control),
     );
-    // A quiet button is a fill with no border, and focus rings it in orange.
+    // A quiet button is a fill with no border, and focus rings it in grey.
     expect(outlined.side!.resolve({}), BorderSide.none);
     expect(outlined.backgroundColor!.resolve({}), palette.controlBackground);
-    // Keyboard focus is the shared accent ring, not a second border.
+    // Keyboard focus is the shared neutral ring, not a second border.
     expect(outlined.side!.resolve({WidgetState.focused}), BorderSide.none);
     expect(outlined.minimumSize!.resolve({})!.height, 36);
     expect(
@@ -121,11 +121,8 @@ void main() {
       BorderRadius.circular(AppRadii.control),
     );
     expect(border.resolve({}).borderSide.color, Colors.transparent);
-    expect(
-      border.resolve({WidgetState.focused}).borderSide.color,
-      palette.accent,
-    );
-    expect(border.resolve({WidgetState.focused}).borderSide.width, 1.25);
+    expect(border.resolve({WidgetState.focused}).borderSide, palette.focusEdge);
+    expect(palette.focusEdge.width, 1);
     expect(
       border.resolve({WidgetState.error}).borderSide.color,
       theme.colorScheme.error,
@@ -156,7 +153,7 @@ void main() {
   });
 
   testWidgets('a collapsed field stays borderless when focused, and a plain '
-      'one rings in orange', (tester) async {
+      'one takes the neutral focus edge', (tester) async {
     final collapsed = FocusNode();
     final plain = FocusNode();
     addTearDown(collapsed.dispose);
@@ -197,11 +194,11 @@ void main() {
     await tester.pump();
     final ring = (decorationOf('plain').border! as WidgetStateInputBorder)
         .resolve({WidgetState.focused});
-    expect(ring.borderSide.color, KapyTheme.lightPalette.accent);
+    expect(ring.borderSide, KapyTheme.lightPalette.focusEdge);
   });
 
   testWidgets('a field that brings its own outline shows the theme\'s sides '
-      'on it: none at rest, orange when focused', (tester) async {
+      'on it: none at rest, the neutral edge when focused', (tester) async {
     final own = FocusNode();
     final plain = FocusNode();
     addTearDown(own.dispose);

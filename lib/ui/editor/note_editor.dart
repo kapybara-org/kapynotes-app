@@ -7592,7 +7592,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       padding: TableGeometry.padding,
       cursorColor: accent,
       background: header ? palette.controlBackground : _ground(palette),
-      border: accent,
+      border: palette.focusRing,
       onChanged: _commitCellText,
       onDone: _closeCellEditor,
       onTapOutside: _cellTappedOutside,

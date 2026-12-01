@@ -2917,7 +2917,7 @@ class _MenuRowFrameState extends State<_MenuRowFrame> {
           padding: const EdgeInsets.symmetric(horizontal: 8),
           decoration: BoxDecoration(
             color: widget.fill ?? (lit ? palette.menuHighlight : null),
-            border: _focused ? Border.all(color: palette.selectedBorder) : null,
+            border: _focused ? Border.all(color: palette.focusRing) : null,
             borderRadius: BorderRadius.circular(AppRadii.control),
           ),
           child: widget.builder(lit),

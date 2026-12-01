@@ -2225,11 +2225,10 @@ class _Field extends StatelessWidget {
         prefixIconConstraints: const BoxConstraints(),
         filled: true,
         fillColor: palette.textPrimary.withValues(alpha: 0.04),
-        border: FieldFocusRing.border(
-          rest: border,
-          focused: border.copyWith(
-            borderSide: BorderSide(color: palette.selectedBorder, width: 0.75),
-          ),
+        border: WidgetStateInputBorder.resolveWith(
+          (states) => states.contains(WidgetState.focused)
+              ? border.copyWith(borderSide: palette.focusEdge)
+              : border,
         ),
       ),
     );

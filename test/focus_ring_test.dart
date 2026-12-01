@@ -128,9 +128,13 @@ String? _unseen(WidgetTester tester, FocusNode node) {
   return strokes.firstOrNull;
 }
 
+/// Whether [node] is a text field's, which the ring leaves to its own edge.
+bool _inField(FocusNode node) =>
+    node.context?.findAncestorStateOfType<EditableTextState>() != null;
+
 /// Checks the ring is drawn around [node], or the part of it a
-/// [FocusRingTarget] picks out, or the whole of its field when it is a text
-/// field's, and only just around it, in the theme's focus ring colour.
+/// [FocusRingTarget] picks out, and only just around it, in the theme's focus
+/// ring colour.
 void _expectRinged(WidgetTester tester, FocusNode node, {double width = 2}) {
   final ring = _painted(tester);
   expect(ring, isNotNull, reason: 'no ring around ${_name(node)}');
@@ -141,14 +145,11 @@ void _expectRinged(WidgetTester tester, FocusNode node, {double width = 2}) {
   expect(paint.color, isSameColorAs(colour));
   expect(paint.style, PaintingStyle.stroke);
   expect(paint.strokeWidth, width);
-  final field = node.context?.findAncestorStateOfType<State<TextField>>();
   final part = find.descendant(
     of: find.byElementPredicate((element) => element == node.context),
     matching: find.byType(FocusRingTarget),
   );
-  final marked = field != null
-      ? tester.getRect(find.byWidget(field.widget))
-      : part.evaluate().isEmpty
+  final marked = part.evaluate().isEmpty
       ? node.rect
       : tester.getRect(part.first);
   final window = Offset.zero & tester.view.physicalSize;
@@ -244,7 +245,7 @@ Future<List<FocusNode>> _round(
       return stops;
     }
     expect(_unseen(tester, node), isNull, reason: _name(node));
-    if (node is NoRingFocusNode) {
+    if (node is NoRingFocusNode || _inField(node)) {
       expect(_painted(tester), isNull, reason: 'a ring around ${_name(node)}');
     } else {
       _expectRinged(tester, node, width: width);
@@ -397,7 +398,7 @@ void main() {
 
       await _press(tester, back: true);
       expect(second.hasPrimaryFocus, isTrue);
-      _expectRinged(tester, second);
+      expect(_painted(tester), isNull, reason: 'a ring around a field');
 
       await tester.tap(find.byType(TextField).first);
       await tester.pump();
@@ -468,9 +469,8 @@ void main() {
 
   for (final dark in [false, true]) {
     testWidgets(
-      'a plain text field in the app theme shows the ring alone when a key '
-      'focused it and its orange border alone when a tap did, in '
-      '${dark ? 'dark' : 'light'}',
+      'a plain text field in the app theme shows its grey edge and no ring, '
+      'whether a key or a tap focused it, in ${dark ? 'dark' : 'light'}',
       (tester) async {
         final theme = dark ? KapyTheme.dark() : KapyTheme.light();
         final shot = GlobalKey();
@@ -523,41 +523,41 @@ void main() {
           );
         }
 
-        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-        await tester.pumpAndSettle();
-        var (ring, edge) = await marks();
-        expect(ring, palette.focusRing.toARGB32(), reason: 'a key: the ring');
-        expect(
-          edge,
-          palette.controlBackground.toARGB32(),
-          reason: 'a key: no border of its own',
-        );
+        bool grey(int argb) {
+          final colour = Color(argb);
+          return (colour.r - colour.g).abs() < 0.01 &&
+              (colour.g - colour.b).abs() < 0.01;
+        }
 
-        await tester.tap(find.byType(TextField));
-        await tester.pumpAndSettle();
-        (ring, edge) = await marks();
-        expect(
-          ring,
-          isNot(palette.focusRing.toARGB32()),
-          reason: 'a tap: no ring',
-        );
-        expect(
-          edge,
-          isNot(palette.controlBackground.toARGB32()),
-          reason: 'a tap: the orange border',
-        );
-
-        await tester.tapAt(const Offset(780, 780));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byType(TextField));
-        await tester.pumpAndSettle();
-        (ring, edge) = await marks();
-        expect(
-          ring,
-          isNot(palette.focusRing.toARGB32()),
-          reason: 'a tap again',
-        );
-        expect(edge, isNot(palette.controlBackground.toARGB32()));
+        final (rest, _) = await marks();
+        for (final (how, focus) in [
+          (
+            'a key',
+            () async {
+              await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+              await tester.pumpAndSettle();
+            },
+          ),
+          (
+            'a tap',
+            () async {
+              await tester.tapAt(const Offset(780, 780));
+              await tester.pumpAndSettle();
+              await tester.tap(find.byType(TextField));
+              await tester.pumpAndSettle();
+            },
+          ),
+        ]) {
+          await focus();
+          final (ring, edge) = await marks();
+          expect(ring, rest, reason: '$how: no ring');
+          expect(
+            edge,
+            isNot(palette.controlBackground.toARGB32()),
+            reason: '$how: the field shows its edge',
+          );
+          expect(grey(edge), isTrue, reason: '$how: a grey edge, never orange');
+        }
       },
       variant: TargetPlatformVariant.only(TargetPlatform.linux),
     );

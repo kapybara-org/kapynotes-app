@@ -18,7 +18,6 @@ InputDecoration kapyFieldDecoration(
   Color? fillColor,
   double? borderWidth,
   double? radius,
-  bool neutralFocus = false,
 
   /// The outline at rest, for a field whose fill alone marks it out.
   Color? borderColor,
@@ -60,12 +59,7 @@ InputDecoration kapyFieldDecoration(
             : border(error.withValues(alpha: 0.8));
       }
       if (!focused) return border(rest);
-      if (neutralFocus) return border(palette.controlBorder);
-      if (FieldFocusRing.showing) return border(rest);
-      return border(
-        palette.selectedBorder,
-        width: palette.increasedContrast ? 2 : 1.25,
-      );
+      return border(palette.focusEdge.color, width: palette.focusEdge.width);
     }),
   );
 }

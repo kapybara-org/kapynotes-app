@@ -113,8 +113,8 @@ void main() {
     expect(
       WidgetStateProperty.resolveAs<InputBorder>(decoration.border!, const {
         WidgetState.focused,
-      }).borderSide.color,
-      KapyTheme.darkPalette.controlBorder,
+      }).borderSide,
+      KapyTheme.darkPalette.focusEdge,
     );
   });
 

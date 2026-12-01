@@ -4436,7 +4436,6 @@ class _ShortcutFilter extends StatelessWidget {
                   fillColor: palette.surfaceBackground,
                   borderWidth: 1.5,
                   radius: AppRadii.control,
-                  neutralFocus: !pressing,
                   prefixIcon: Padding(
                     padding: const EdgeInsets.only(left: 10, right: 8),
                     child: KapyIcon(

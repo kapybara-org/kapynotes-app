@@ -1128,7 +1128,7 @@ class SettingsSwitch extends StatelessWidget {
                     foregroundDecoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(height / 2),
                       border: Border.all(
-                        color: focused ? palette.accent : Colors.transparent,
+                        color: focused ? palette.focusRing : Colors.transparent,
                         width: 1.5,
                         strokeAlign: BorderSide.strokeAlignOutside,
                       ),
