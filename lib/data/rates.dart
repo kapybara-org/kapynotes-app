@@ -118,7 +118,8 @@ class RateSnapshot {
 /// available with the network unplugged. A refresh only ever replaces good
 /// data with newer good data — a failed fetch changes nothing.
 class RatesRepository extends ChangeNotifier {
-  static const String _key = 'rates.v1';
+  /// Where the last rates fetched are kept, so a launch has them at once.
+  static const String storeKey = 'rates.v1';
   static const Duration staleAfter = Duration(hours: 6);
   static const Duration retryAfter = Duration(minutes: 15);
   static const Duration timeout = Duration(seconds: 8);
@@ -167,7 +168,9 @@ class RatesRepository extends ChangeNotifier {
   void loadCache() {
     if (_disposed || _cacheLoaded) return;
     _cacheLoaded = true;
-    _snapshot = RateSnapshot.fromJson(_store.read<Map<String, Object?>>(_key));
+    _snapshot = RateSnapshot.fromJson(
+      _store.read<Map<String, Object?>>(storeKey),
+    );
     notifyListeners();
   }
 
@@ -213,7 +216,7 @@ class RatesRepository extends ChangeNotifier {
           );
       if (_disposed || snapshot == null) return;
       _snapshot = snapshot;
-      _store.put(_key, snapshot.toJson());
+      _store.put(storeKey, snapshot.toJson());
     } catch (error) {
       // An unexpected repository failure must never displace the good cache.
       debugPrint('KapyNotes: rate refresh failed: $error');

@@ -514,6 +514,14 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     prefs.appearance = AppearanceMode.dark;
     await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: row('Lisbon budget'),
+        matching: find.text('412.00 EUR'),
+      ),
+      findsOneWidget,
+      reason: 'the card works its sum out in euros from the first frame',
+    );
   }
 
   /// A card under a day heading gives only its time, after its ring where it

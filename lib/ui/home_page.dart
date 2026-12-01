@@ -493,6 +493,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     ?widget.tasks,
     ?widget.days,
     ?widget.dayTabs,
+    // A card works its sum out with the calculator, which is rebuilt when the
+    // exchange rates land: without it a card kept "412" for "412.00 EUR".
+    widget.engines,
   ]);
 
   /// "Saving…" and "Saved" as the person writes, for the page's bar.
