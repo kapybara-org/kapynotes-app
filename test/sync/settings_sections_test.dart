@@ -479,7 +479,7 @@ void main() {
         return mark.decoration! as BoxDecoration;
       }
 
-      expect(ring('riverbank').border!.top.color, palette.accent);
+      expect(ring('riverbank').border!.top.color, palette.selectedBorder);
       expect(ring('graphite').border!.top.color, Colors.transparent);
     });
   }
