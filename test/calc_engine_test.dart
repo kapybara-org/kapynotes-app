@@ -1841,12 +1841,39 @@ void main() {
         'today',
         '50%',
         '-5',
-        'pi',
         '4pm',
         'time in Tokyo',
       ]) {
         expect(calculates(body), isFalse, reason: body);
       }
+    });
+  });
+
+  group('a constant alone on a line', () {
+    test('is text, with no answer', () {
+      for (final body in ['e', 'E', 'pi', 'tau', 'phi', 'inf', '= e', 'pi =']) {
+        expect(engine.evaluateDocument(body), isEmpty, reason: body);
+      }
+    });
+
+    test('stays out of the Total', () {
+      const body = '100 USD in INR\ne';
+      final summary = engine.evaluateDocumentWithSummary(body);
+      expect(summary.results.keys, [0]);
+      expect(summary.totalText, '8,000.00 INR');
+      expect(doc('$body\ntotal'), {0: '8,000.00 INR', 2: '8,000.00 INR'});
+    });
+
+    test('still counts inside an expression', () {
+      expect(line('e^2'), '7.389056');
+      expect(line('2 * pi'), '6.283185');
+      expect(line('100 * e'), '271.828183');
+      expect(line('-e'), '-2.718282');
+    });
+
+    test('a name the note gave a value keeps it', () {
+      expect(doc('e = 5\ne'), {0: '5', 1: '5'});
+      expect(doc('pi = 3\npi * 2'), {0: '3', 1: '6'});
     });
   });
 }

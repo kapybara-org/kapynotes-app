@@ -1179,4 +1179,82 @@ void main() {
       });
     }
   });
+
+  group('the note new tasks go into (KAP-562)', () {
+    late Note home;
+    late Note trip;
+
+    Future<void> setUpTasksNote(WidgetTester tester) async {
+      await setUpNotes(tester);
+      home = notes.create(body: 'Tasks\n☐ Call Arjun\n  Ring after lunch');
+      trip = notes.notes.firstWhere((note) => note.title == 'Trip budget');
+    }
+
+    testWidgets('Recent leaves it out, though it was opened last', (
+      tester,
+    ) async {
+      await setUpTasksNote(tester);
+      await pumpMenu(tester, recentIds: [home.id, trip.id]);
+
+      expect(find.text('Recent'), findsOneWidget);
+      expect(row('Trip budget'), findsOneWidget);
+      // Go to's Tasks alone.
+      expect(row('Tasks'), findsOneWidget);
+      expect(keycapOn(tester, 'Tasks'), '⌥⌘2');
+    });
+
+    testWidgets('a match for it opens Tasks, not the note', (tester) async {
+      await setUpTasksNote(tester);
+      await pumpMenu(tester);
+      await type(tester, 'lunch');
+
+      expect(row('Tasks'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: row('Tasks'),
+          matching: findKapyIcon(KapyIcons.tasksOutlined),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(row('Tasks'));
+      expect(chosen, isA<GoToChoice>());
+      expect((chosen! as GoToChoice).space, LibrarySpace.tasks);
+    });
+
+    testWidgets('another note still opens as a note beside it', (tester) async {
+      await setUpTasksNote(tester);
+      notes.updateBody(trip.id, '${trip.body}\nRing after lunch');
+      await pumpMenu(tester);
+      await type(tester, 'lunch');
+
+      await tester.tap(row('Trip budget'));
+      expect(chosen, isA<OpenNoteChoice>());
+      expect((chosen! as OpenNoteChoice).note.id, trip.id);
+    });
+
+    group('on a phone', () {
+      setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS);
+
+      testWidgets("Notes' Recent leaves it out", (tester) async {
+        await setUpTasksNote(tester);
+        await pumpMenu(tester, phone: true, recentIds: [home.id, trip.id]);
+        await tester.tap(find.byKey(const ValueKey('command-scope-notes')));
+        await tester.pumpAndSettle();
+
+        expect(row('Trip budget'), findsOneWidget);
+        expect(row('Tasks'), findsNothing);
+      });
+
+      testWidgets('a match for it opens Tasks', (tester) async {
+        await setUpTasksNote(tester);
+        await pumpMenu(tester, phone: true);
+        await type(tester, 'lunch');
+        await tester.testTextInput.receiveAction(TextInputAction.go);
+        await tester.pump();
+
+        expect(chosen, isA<GoToChoice>());
+        expect((chosen! as GoToChoice).space, LibrarySpace.tasks);
+      });
+    });
+  });
 }

@@ -116,6 +116,7 @@ Future<_Panel> _pumpPanel(WidgetTester tester, {required bool takesKey}) async {
           canEdit: (_) => true,
           inWindow: (act) async => act((
             openNote: (id) => opened.add('note $id'),
+            openNewNote: (id) => opened.add('new note $id'),
             openTasks: () => opened.add('tasks'),
             find: () => opened.add('find'),
             newTask: () => opened.add('new task'),

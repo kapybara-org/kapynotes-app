@@ -698,8 +698,8 @@ void main() {
       expect(pageTitle(tester), 'Work');
     });
 
-    testWidgets('a note made while a folder is in front goes into it and '
-        "takes the folder's place, and a deleted folder's tab closes", (
+    testWidgets('a note made while a folder is in front goes into it and opens '
+        "in a new tab beside the folder's, and a deleted folder's tab closes", (
       tester,
     ) async {
       await pumpWindow(tester);
@@ -716,12 +716,16 @@ void main() {
       );
       expect(goldenFolders.tree.folderOf(made.id), work.id);
       expect(page(), findsNothing);
+      expect(
+        [for (final tab in tester.widget<NoteTabRow>(tabRow()).tabs) tab.title],
+        ['Work', made.title],
+      );
 
       await tapKey(tester, 'folder-${personal.id}');
       expect(pageTitle(tester), 'Personal');
       goldenFolders.delete(personal.id);
       await tester.pumpAndSettle();
-      expect(page(), findsNothing);
+      expect(pageTitle(tester), 'Work');
       expect(tabRow(), findsNothing);
     });
 
@@ -874,16 +878,11 @@ void main() {
       return (menu, opened);
     }
 
-    /// The click is on the menu's top or bottom edge, within its width, so
-    /// on no item, and the list hangs from the menu's corner on the click's
+    /// The menu opens off the row, below it or above it, so the click is on
+    /// no item, and the list hangs from the menu's corner on the click's
     /// side of it.
     void expectHung(Rect menu, Rect opened, Offset click) {
-      expect(
-        click.dy == menu.top || click.dy == menu.bottom,
-        isTrue,
-        reason: '$menu has no edge at $click',
-      );
-      expect(click.dx, inInclusiveRange(menu.left, menu.right));
+      expect(menu.contains(click), isFalse, reason: '$menu covers $click');
       Offset corner(Rect rect) => Offset(
         click.dx > menu.center.dx ? rect.right : rect.left,
         click.dy > menu.center.dy ? rect.bottom : rect.top,

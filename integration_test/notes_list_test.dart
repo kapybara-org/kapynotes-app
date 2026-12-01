@@ -261,6 +261,8 @@ void main() {
     await click(tester, pageNew);
     expect(notes.notes, hasLength(before + 1));
     expect(notes.notes.first.isDrawing, isFalse);
+    notes.updateBody(notes.notes.first.id, 'Errands\nPost office');
+    await tester.pumpAndSettle();
 
     await click(tester, find.byKey(const ValueKey('rail-drawings')));
     besideShowList('New drawing');
@@ -1223,7 +1225,8 @@ void main() {
 
   /// Right-clicks [title]'s row near its end, light then dark, and takes its
   /// menu as [name]-menu and Move to folder…'s list as [name]-picker, which
-  /// hangs from the menu's top right corner inside the window. Esc closes it.
+  /// hangs from the menu's top right corner inside the window, or, where
+  /// that would cover the rail, from the list pane's left edge (KAP-564). Esc closes it.
   /// The menu's route cancels the right-click it opens under, and the live
   /// binding passes that cancel on only while device pointer events reach the
   /// app (KAPY-45). Without it the row keeps the press, and the dark pass's
@@ -1256,7 +1259,13 @@ void main() {
       await screenshot('notes-list-$name-menu-${mode.name}');
       await click(tester, find.byKey(ValueKey('folder-note-${id(title)}')));
       final opened = tester.getRect(picker);
-      expect(opened.topRight, sat.topRight, reason: name);
+      final pane = tester.getRect(find.byType(Sidebar));
+      expect(opened.top, sat.top, reason: name);
+      if (sat.right - opened.width >= pane.left) {
+        expect(opened.topRight, sat.topRight, reason: name);
+      } else {
+        expect(opened.left, pane.left, reason: name);
+      }
       expect(window.intersect(opened), opened, reason: name);
       await screenshot('notes-list-$name-picker-${mode.name}');
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);

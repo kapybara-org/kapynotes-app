@@ -255,12 +255,21 @@ class TaskBoard {
     return home;
   }
 
+  /// Whether a list, a count or a picker offers a note among [notes]: every
+  /// one but [homeIn]'s, the note new tasks go into, while it holds nothing
+  /// but tasks, which Tasks shows (KAP-562). Once the person writes anything
+  /// else in it, it is their note and lists like any other.
+  static bool Function(Note note) listsAsNote(Iterable<Note> notes) {
+    final home = homeIn(notes);
+    if (home == null || !holdsOnlyTasks(home)) return (_) => true;
+    return (note) => note.id != home.id;
+  }
+
   /// Whether [note] holds only its title line, tasks with the lines indented
   /// under them, and blank lines, so the person has written nothing there
   /// that they would look for as a note.
-  static bool holdsOnlyTasks(Note note) => _onlyTasks(note.body);
-
-  static bool _onlyTasks(String text) {
+  static bool holdsOnlyTasks(Note note) {
+    final text = note.body;
     final blocks = taskBlocks(text);
     var titled = false;
     var next = 0;

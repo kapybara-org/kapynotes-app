@@ -351,6 +351,26 @@ class SlashCommandMenuController extends ChangeNotifier {
     ];
   }
 
+  /// Whether [query], typed after "/", finds any of [available] here, so
+  /// what is typed is still a search for a command rather than writing.
+  bool finds(String query, Set<SlashCommandType> available) {
+    final words = query
+        .trim()
+        .toLowerCase()
+        .split(RegExp(r'\s+'))
+        .where((word) => word.isNotEmpty)
+        .toList(growable: false);
+    final grouped = available.contains(SlashCommandType.camera);
+    return _definitionsHere.any(
+      (definition) =>
+          available.contains(definition.type) &&
+          (definition.matches(words) ||
+              (grouped &&
+                  _isMedia(definition.type) &&
+                  words.every('media'.startsWith))),
+    );
+  }
+
   List<_SlashCommandDefinition> get _rows => [
     for (final command in _commands)
       if (command.group != _CommandGroup.insert) command,

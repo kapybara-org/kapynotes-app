@@ -732,16 +732,25 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       expect(find.byKey(const ValueKey('slash-command-menu')), findsNothing);
-      expect(controllerOf(tester).text, '/');
+      expect(
+        controllerOf(tester).text,
+        '',
+        reason: 'a "/" typed for the menu goes with it',
+      );
 
       await tester.enterNote('/table');
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const ValueKey('slash-command-menu')), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       await tester.pump();
       expect(
         find.byKey(const ValueKey('slash-command-menu')),
         findsNothing,
-        reason: 'Escape leaves this slash literal until it is removed',
+        reason: 'Escape leaves a slash line that arrived whole literal',
       );
+      expect(controllerOf(tester).text, '/table');
 
       await tester.enterNote('10 / 2');
       await tester.pump();

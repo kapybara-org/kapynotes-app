@@ -652,6 +652,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.desktopIntegration?.onOpenRequested = _beginOpenSession;
     widget.desktopIntegration?.window = (
       openNote: _openTaskNote,
+      openNewNote: _openNewNote,
       openTasks: () => _showSpace(LibrarySpace.tasks),
       find: () => unawaited(_openCommandMenu()),
       newTask: _newTask,
@@ -2403,9 +2404,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           Toast.show(context, folderRefusalText(refusal), isError: true);
         }
       }
-      if (!_workspace.openInNewTab(note.id)) return false;
-      _workspace.activateTab(_workspace.tabs.length - 1);
-      return true;
+      return _workspace.openInNewTab(note.id, front: true);
     }, focus: false);
   }
 
@@ -2428,6 +2427,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (days.setDay(note.id, picked) == false) {
       Toast.show(context, "Couldn't move this note. $_dayCap", isError: true);
     }
+  }
+
+  /// Shows a note just made. On a desktop it takes a tab of its own at the
+  /// end of the row, in front, and the tab it was made from stays open as it
+  /// was, the Welcome note's included. A phone or tablet has no tabs, and
+  /// Hidden Notes show none, so there it takes the place of the note on
+  /// screen.
+  void _showMade(String id) {
+    if (!AppPlatform.isDesktop || _specialMode) return _setSelectedId(id);
+    final previous = _selectedId;
+    _listWalkStart = null;
+    _workspace.openInNewTab(id, front: true);
+    _adoptWorkspaceSelection(previous);
   }
 
   /// Starts a new note, unless the one already open is a new note.
@@ -2504,6 +2516,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _select(id);
   }
 
+  /// Opens a note made outside the page, as the menu bar panel's capture field
+  /// makes one, in a tab of its own.
+  void _openNewNote(String id) {
+    if (widget.notes.byId(id) == null) return;
+    _showSpace(LibrarySpace.notes);
+    setState(() => _showMade(id));
+  }
+
   /// [body] is the note's first words, from the ⌘K menu's field. A note made
   /// while a folder's tab is in front, or a phone shows a folder, goes into
   /// that folder. One that isn't [titled] starts as an empty page rather than
@@ -2554,7 +2574,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _setDrawingsOnly(drawing);
       // And it is written on the page, so a list open over the page goes.
       _listOverlaid = false;
-      _setSelectedId(note.id);
+      _showMade(note.id);
       _phonePageOpen = true;
     });
     widget.prefs.lastOpenedNoteId = note.id;
@@ -3359,16 +3379,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// The notes a tag's count counts: the archived ones in Archive, the
   /// deleted ones in Recently deleted, and otherwise the rest, with Hidden's
   /// only while Hidden is open.
-  Set<String> _countedNoteIds() => {
-    for (final note
-        in _archiveMode || _trashMode
-            ? _collection
-            : [
-                ...widget.notes.notes,
-                if (_hiddenMode) ...widget.notes.hiddenNotes,
-              ])
-      if (_listsKind(note)) note.id,
-  };
+  Set<String> _countedNoteIds() {
+    final listed = _listsAsNote;
+    return {
+      for (final note
+          in _archiveMode || _trashMode
+              ? _collection
+              : [
+                  ...widget.notes.notes,
+                  if (_hiddenMode) ...widget.notes.hiddenNotes,
+                ])
+        if (_listsKind(note) && listed(note)) note.id,
+    };
+  }
 
   /// How many of those carry no tag, for No tag.
   int _untaggedCount() => _countedNoteIds()
@@ -4475,9 +4498,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             today: dayShown(widget.notes.now(), displayTime),
             firstWeekday: firstWeekday(context),
           );
+    final listed = _listsAsNote;
     return [
       for (final note in _narrowed(notes))
-        if (!_dayOfFreshNote.containsKey(note.id) &&
+        if (listed(note) &&
+            !_dayOfFreshNote.containsKey(note.id) &&
             (span == null ||
                 span.covers(
                   noteDay(note, displayTime, ownDay: _ownDayOf(note)),
@@ -4497,7 +4522,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Drawings beside the rail. A [phone] lists every drawing under Recent, so
   /// its Drawings counts them all.
   int _matchingCount({required bool phone}) {
-    final notes = _withoutTasksNote(_filtered(_collection));
+    final notes = _filtered(_collection);
     return (_space == LibrarySpace.notes ||
                 (_space == LibrarySpace.drawings && !phone)) &&
             widget.prefs.notesGrouping == NotesGrouping.byDate
@@ -4640,7 +4665,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       widget.folders != null &&
       !_specialMode &&
       !_usesCompactLayout &&
-      _canFile(note);
+      _canFile(note) &&
+      _listsAsNote(note);
 
   /// Whether folders hold [note]: one of the person's own notes, and not a
   /// drawing.
@@ -4651,41 +4677,30 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// The notes the folder tree files: the person's own, unfiltered. A
-  /// drawing, an archived or Hidden note and a note shared with them never
-  /// shows in a folder, so no count gives one away.
-  List<Note> get _folderNotes => [
-    for (final note in widget.notes.notes)
-      if (_canFile(note)) note,
-  ];
-
-  /// [notes] as Home's Notes list holds them: without the note for tasks with
-  /// no note while it holds only tasks, which Tasks and search still open.
-  /// Pinned or filed, it was put on show on purpose, so it stays.
-  List<Note> _withoutTasksNote(List<Note> notes) {
-    final home = _taskController == null
-        ? null
-        : TaskBoard.homeIn(widget.notes.notes);
-    if (home == null ||
-        !TaskBoard.holdsOnlyTasks(home) ||
-        widget.notes.isPinned(home.id) ||
-        widget.folders?.tree.folderOf(home.id) != null) {
-      return notes;
-    }
+  /// drawing, an archived or Hidden note, a note shared with them and the
+  /// note new tasks go into never show in a folder, so no count gives one
+  /// away.
+  List<Note> get _folderNotes {
+    final listed = _listsAsNote;
     return [
-      for (final note in notes)
-        if (note.id != home.id) note,
+      for (final note in widget.notes.notes)
+        if (_canFile(note) && listed(note)) note,
     ];
   }
 
+  /// [TaskBoard.listsAsNote] for the person's notes, while there is a Tasks
+  /// page to show the note new tasks go into.
+  bool Function(Note note) get _listsAsNote => _taskController == null
+      ? (_) => true
+      : TaskBoard.listsAsNote(widget.notes.notes);
+
   List<Note> get _visibleNotes {
-    final notes = _withoutTasksNote(
-      _filtered(
-        _archiveMode
-            ? widget.notes.searchArchived(_archiveQuery)
-            : _specialMode
-            ? _collection
-            : widget.notes.search(''),
-      ),
+    final notes = _filtered(
+      _archiveMode
+          ? widget.notes.searchArchived(_archiveQuery)
+          : _specialMode
+          ? _collection
+          : widget.notes.search(''),
     );
     if (!_showingPinnedOnly) return notes;
     final pinned = widget.notes.pinnedNoteIds;
@@ -4955,7 +4970,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   newFolder: _newFolder,
                   onMade: (folderId) {
                     widget.prefs.addNotesShown = true;
-                    _openFolder(folderId, behind: false);
+                    _dismissListOverlay();
+                    _changeTabs(
+                      _workspace.openNoteIds,
+                      () =>
+                          _workspace.openFolderInNewTab(folderId, front: true),
+                      focus: false,
+                    );
                   },
                 ),
                 null => null,
@@ -5400,7 +5421,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               label: note.isShared ? 'Sharing' : 'Share note',
               icon: KapyIcons.shareRounded,
             ),
-          if (widget.folders != null && !_specialMode && _canFile(note))
+          if (widget.folders != null &&
+              !_specialMode &&
+              _canFile(note) &&
+              _listsAsNote(note))
             const KapyMenuAction(
               value: 'folder',
               label: 'Move to folder…',

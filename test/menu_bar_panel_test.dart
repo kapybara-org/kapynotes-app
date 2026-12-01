@@ -180,6 +180,7 @@ void main() {
         ),
         inWindow: (act) async => act((
           openNote: (id) => window.add('note $id'),
+          openNewNote: (id) => window.add('new note $id'),
           openTasks: () => window.add('tasks'),
           find: () => window.add('find'),
           newTask: () => window.add('new task'),
@@ -354,7 +355,7 @@ void main() {
       await pumpPanel(tester);
       await type(tester, 'Trip to Goa');
       await press(tester, meta: true);
-      expect(window, ['note ${notes.notes.single.id}']);
+      expect(window, ['new note ${notes.notes.single.id}']);
     });
 
     testWidgets('an empty field saves nothing', (tester) async {
@@ -597,6 +598,18 @@ void main() {
         expect(find.byKey(ValueKey('menu-bar-pick-${note.id}')), findsNothing);
       }
     });
+
+    testWidgets('the note picker leaves out the Tasks note, which No note '
+        'already puts a task in (KAP-562)', (tester) async {
+      final mine = await withTasks('Groceries', []);
+      final home = await withTasks('Tasks', ['Call Arjun']);
+
+      await pumpPanel(tester);
+      await tester.tap(find.byKey(const ValueKey('menu-bar-note-chip')));
+      await settle(tester);
+      expect(find.byKey(ValueKey('menu-bar-pick-${mine.id}')), findsOneWidget);
+      expect(find.byKey(ValueKey('menu-bar-pick-${home.id}')), findsNothing);
+    });
   });
 
   group('the Tasks tab', () {
@@ -702,6 +715,20 @@ void main() {
   });
 
   group('the Notes tab', () {
+    testWidgets('the Tasks note is not a row, pinned or recent (KAP-562)', (
+      tester,
+    ) async {
+      final trip = notes.create(body: 'Trip to Goa');
+      later();
+      final home = await withTasks('Tasks', ['Call Arjun']);
+      notes.togglePinned(home.id);
+      await pumpPanel(tester);
+
+      expect(find.byKey(ValueKey('menu-bar-note-${trip.id}')), findsOneWidget);
+      expect(find.byKey(ValueKey('menu-bar-note-${home.id}')), findsNothing);
+      expect(find.text('Pinned'), findsNothing);
+    });
+
     testWidgets('pinned first, then recent, and a click opens the note', (
       tester,
     ) async {
