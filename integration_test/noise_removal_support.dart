@@ -4,10 +4,14 @@
 // and played. `flutter test` covers the same steps with stand-ins for every
 // one of them; this is where a platform's half could still be wrong.
 import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/audio/audio_decode.dart';
+import 'package:kapy_notes/audio/noise_background.dart';
 import 'package:kapy_notes/audio/noise_removal.dart';
 import 'package:kapy_notes/audio/noise_removals.dart';
 import 'package:kapy_notes/audio/voice_player.dart';
@@ -16,6 +20,8 @@ import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/voice_prefs.dart';
 import 'package:kapy_notes/speech/local_model_store.dart';
 import 'package:kapy_notes/speech/local_models.dart';
+
+import 'screenshot.dart';
 
 class _MemoryStore extends LocalStore {
   _MemoryStore() : super(fileName: 'remove-noise-integration.json');
@@ -78,4 +84,96 @@ Future<void> removeNoiseAndPlay(File recording, Directory temp) async {
   expect(player.duration, isNotNull, reason: 'the player could not read it');
   expect(player.duration!.inMilliseconds, closeTo(originalMs, 500));
   await player.stop();
+}
+
+/// [minutes] of hiss, encoded as a recording is, under [temp]: long enough
+/// that a run is still going once the app is out of sight.
+Future<File> longRecording(Directory temp, {int minutes = 15}) async {
+  final random = Random(11);
+  final samples = Int16List(minutes * 60 * 16000);
+  for (var i = 0; i < samples.length; i++) {
+    samples[i] = (3000 * (random.nextDouble() - 0.5)).round();
+  }
+  final pcm = await File(
+    '${temp.path}/long.pcm',
+  ).writeAsBytes(samples.buffer.asUint8List());
+  final recording = File('${temp.path}/long.m4a');
+  await const AacEncoder().encode(pcm, recording);
+  await pcm.delete();
+  return recording;
+}
+
+/// Removes the noise from [recording] the way a press on Remove noise does,
+/// with the app sent out of sight while it runs, and checks it went on
+/// there and finished: on Android in its foreground service, with the
+/// notification saying how far along it is and then that it is done; on an
+/// iPhone with the system's own progress.
+Future<void> removeNoiseOutOfSight(File recording, Directory temp) async {
+  final hash = sha256.convert(await recording.readAsBytes()).toString();
+  final noise = NoiseRemovals(
+    models: LocalModelStore(
+      catalogue: const [noiseRemovalModel],
+      directory: Directory('${temp.path}/models'),
+    ),
+    prefs: VoicePrefs(_MemoryStore()),
+    copies: CleanCopies(directory: Directory('${temp.path}/clean')),
+    originals: (_) async => recording,
+    switched: (_) {},
+    background: NoiseBackground(
+      describe: (_) => (name: 'Standup', noteId: null),
+    ),
+  );
+  addTearDown(noise.dispose);
+
+  Future<void> until(bool Function() done, String what) async {
+    for (var i = 0; i < 600 && !done(); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    expect(done(), isTrue, reason: what);
+  }
+
+  double progress() => noise.stateOf(hash).progress;
+  bool inFront() =>
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+
+  final run = noise.turnOn(hash);
+  await until(
+    () => noise.stateOf(hash).stage == NoiseStage.removing && progress() > 0.01,
+    'the run never got going',
+  );
+  if (Platform.isAndroid) {
+    expect(await deviceAction('foreground:NoiseRemovalService'), isNull);
+  }
+
+  // Away. Nothing here pumps a frame until the app is back: a phone draws
+  // none for an app out of sight.
+  expect(await deviceAction('other-app'), isNull);
+  await until(() => !inFront(), 'the app stayed in front');
+  final away = progress();
+  await Future<void>.delayed(const Duration(seconds: 5));
+  expect(progress(), greaterThan(away), reason: 'it stopped out of sight');
+  if (Platform.isAndroid) {
+    expect(await deviceAction('notification:Removing noise · '), isNull);
+    expect(await deviceAction('shade'), isNull);
+    await deviceShot('remove-noise-away');
+    expect(await deviceAction('collapse'), isNull);
+  } else {
+    await deviceShot('remove-noise-away', island: true);
+  }
+
+  final problem = await run.timeout(const Duration(minutes: 8));
+  expect(problem, isNull, reason: 'Remove noise gave up: $problem');
+  expect(noise.stateOf(hash).stage, NoiseStage.on);
+  expect(await noise.playable(hash), isNotNull, reason: 'no clean copy');
+  if (Platform.isAndroid) {
+    expect(await deviceAction('foreground:NoiseRemovalService'), isNotNull);
+    expect(await deviceAction('notification:Noise removed'), isNull);
+    expect(await deviceAction('shade'), isNull);
+    await deviceShot('remove-noise-done');
+    expect(await deviceAction('collapse'), isNull);
+  } else {
+    await deviceShot('remove-noise-done', island: true);
+  }
+  expect(await deviceAction('back'), isNull);
+  await until(inFront, 'the app did not come back');
 }

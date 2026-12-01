@@ -847,7 +847,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// one being read — the same note the widget would have opened.
   Future<void> _runWidgetAction(LaunchIntent intent) async {
     if (!mounted || intent == LaunchIntent.open) return;
-    if (intent == LaunchIntent.recording) return _showRecordingNote();
+    if (intent == LaunchIntent.recording) {
+      return _showNoteFromOutside(widget.recording?.session?.noteId);
+    }
+    if (intent == LaunchIntent.noiseRemoved) {
+      return _showNoteFromOutside(QuickCapture.takeNoiseNote());
+    }
     if (Onboarding.holdsOnlyWelcome(widget.notes)) {
       _createNoteNow();
       await WidgetsBinding.instance.endOfFrame;
@@ -858,6 +863,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case LaunchIntent.open:
       case LaunchIntent.continueWriting:
       case LaunchIntent.recording:
+      case LaunchIntent.noiseRemoved:
         return;
       case LaunchIntent.capture:
         await _takePhotoOrVideo();
@@ -866,11 +872,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  /// A tap on the recording's notification or Live Activity: the note being
-  /// recorded into, on screen. Never a hidden note from outside Hidden Notes,
-  /// which only their own gate opens; the app simply comes back as it was.
-  void _showRecordingNote() {
-    final id = widget.recording?.session?.noteId;
+  /// A tap on a notification or the Live Activity: the note being recorded
+  /// into, or the one whose noise was removed, on screen. Never a hidden note
+  /// from outside Hidden Notes, which only their own gate opens; the app
+  /// simply comes back as it was.
+  void _showNoteFromOutside(String? id) {
     final note = id == null ? null : widget.notes.byId(id);
     if (id == null ||
         note == null ||

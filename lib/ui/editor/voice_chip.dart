@@ -331,11 +331,15 @@ class _NoteVoiceChipState extends State<NoteVoiceChip> {
     final metrics = touch ? _touchMetrics : _pointerMetrics;
     final removable = chip.onRemove != null && !touch;
     final lit = chip.onOpen != null && (_hovered || _pressed);
-    final removing =
-        chip._status == null &&
-        (NoiseRemovalScope.maybeOf(context)?.stateOf(chip.ref.hash).isBusy ??
-            false);
-    final status = removing ? 'Removing noise…' : chip._status;
+    final noise = chip._status == null
+        ? NoiseRemovalScope.maybeOf(context)?.stateOf(chip.ref.hash)
+        : null;
+    final removing = noise?.isBusy ?? false;
+    final status = !removing
+        ? chip._status
+        : noise!.stage == NoiseStage.removing
+        ? 'Removing noise · ${(noise.progress * 100).floor()}%'
+        : 'Removing noise…';
     final statusStyle = _style(
       palette,
       metrics.lineSize,

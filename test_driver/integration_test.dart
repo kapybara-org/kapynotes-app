@@ -282,6 +282,12 @@ Future<String?> _act(String device, String action) async {
     return _tapLabel(device, action.substring(7), expand: true);
   }
   if (action == 'tap-again') return _tapAgain(device);
+  if (action.startsWith('foreground:')) {
+    return _inForeground(device, action.substring(11));
+  }
+  if (action.startsWith('notification:')) {
+    return _notified(device, action.substring(13));
+  }
   return switch (action) {
     'keyboard-shown' => _keyboardShown(device),
     'grant' => adbBoth(
@@ -291,6 +297,7 @@ Future<String?> _act(String device, String action) async {
     'lock' => _lock(device),
     'wake' => adb(['input', 'keyevent', 'KEYCODE_WAKEUP']),
     'collapse' => adb(['cmd', 'statusbar', 'collapse']),
+    'shade' => adb(['cmd', 'statusbar', 'expand-notifications']),
     'unlock' => _unlock(device),
     'other-app' => adb(['am', 'start', '-a', 'android.settings.SETTINGS']),
     'film' => _film(device),
@@ -304,6 +311,36 @@ Future<String?> _act(String device, String action) async {
     ]),
     _ => Future.value('no such action: $action'),
   };
+}
+
+/// Null when the app's [service] is running in the foreground on [device],
+/// else why not.
+Future<String?> _inForeground(String device, String service) async {
+  final state = await _adbShell(device, [
+    'dumpsys',
+    'activity',
+    'services',
+    '$_app/.$service',
+  ]);
+  return '${state.stdout}'.contains('isForeground=true')
+      ? null
+      : '$service is not running in the foreground';
+}
+
+/// Null when a notification of the app's on [device] says [text], else why
+/// not. Read unredacted, so a private notification's words count.
+Future<String?> _notified(String device, String text) async {
+  final shown = await _adbShell(device, [
+    'dumpsys',
+    'notification',
+    '--noredact',
+  ]);
+  final ours = '${shown.stdout}'
+      .split('NotificationRecord(')
+      .where((record) => record.contains('pkg=$_app'));
+  return ours.any((record) => record.contains(text))
+      ? null
+      : 'no notification says "$text"';
 }
 
 /// Null when Android's input method says its keyboard is on [device]'s

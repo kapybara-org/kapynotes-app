@@ -27,6 +27,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Removing noise from a recording with the screen off or another app
+         in front: NoiseRemovalService, of type mediaProcessing on Android 15
+         and later and dataSync before it. Notifications are never asked for
+         on its account. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <!-- Android 16's Live Update: the recording notification at the top of
          the lock screen and as a status-bar chip, asked for only while live
          translation is showing its words there. A normal permission, granted
@@ -108,6 +114,14 @@
             android:name=".RecordingService"
             android:exported="false"
             android:foregroundServiceType="microphone"
+            android:stopWithTask="true" />
+        <!-- Noise being removed from a recording while the app is out of
+             sight. Stops with the task, like the recording; the next launch
+             carries the run on from the pieces it finished. -->
+        <service
+            android:name=".NoiseRemovalService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProcessing|dataSync"
             android:stopWithTask="true" />
         <!-- The square widget, one action of the three. Not exported: the
              launcher and the keyguard bind widget providers through the
