@@ -9,10 +9,9 @@
 // The list comes a day at a time (#203): Today, Yesterday, then the older
 // day, each row under its own day with its time, and a tagged row with its
 // dot after the time. Home is the timeline's rail, which gives only this
-// week its own day headings and folds earlier weeks into cards, so which of
-// Yesterday and the older day sit on it depends on the weekday of the run:
-// the list opens every card, and the test reads the days as the rail names
-// them. Pinned (KAP-302) is a row of cards over the days,
+// week its own day headings and folds earlier weeks into cards: the list
+// opens every card, and the test reads the days as the rail names them, on a
+// clock fixed at a Tuesday. Pinned (KAP-302) is a row of cards over the days,
 // with View all and its count, which opens every pinned note as rows;
 // Back returns to Notes: the page's arrow and a swipe in from the left edge
 // on both phones, and Android's system back. Folders lists only folders, and
@@ -58,7 +57,11 @@ class _MemoryStore extends LocalStore {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  final today = DateTime.now();
+  // A Tuesday in the middle of a month, so which days the rail names, and
+  // which sit under a week's or a month's card, never depends on the day the
+  // test runs: Yesterday is this week's and the older day is a Saturday of
+  // the week before.
+  final today = DateTime(2026, 11, 17, 12);
   final older = DateTime(today.year, today.month, today.day - 3);
   late LayoutPrefs prefs;
 
@@ -227,20 +230,9 @@ void main() {
     // Pinned's count is View all's badge, not the heading's (KAP-418).
     expect(days[0], 'Pinned');
     expect(days[1], startsWith('Today '));
-    // Weeks start on Sunday, as the test locale's do. A day of an earlier
-    // week is under its card, named by its weekday and date alone.
-    final yesterday = DateTime(today.year, today.month, today.day - 1);
-    final weekStart = DateTime(
-      today.year,
-      today.month,
-      today.day - today.weekday % 7,
-    );
-    expect(
-      days[2],
-      yesterday.isBefore(weekStart)
-          ? endsWith(' ${yesterday.day}')
-          : startsWith('Yesterday '),
-    );
+    expect(days[2], startsWith('Yesterday '));
+    // The older day is in an earlier week, under its card, named by its
+    // weekday and date alone.
     expect(days[3], endsWith(' ${older.day}'));
     final tops = [
       for (var i = 0; i < days.length; i++)
