@@ -1,0 +1,6 @@
+A careful polish of every screen.
+
+- Every screen matches its design more closely.
+- The widgets match the rest of the app.
+- Tasks you add on the Tasks page no longer put a Tasks note in your Notes list.
+- A note card's money total shows its currency, such as 412.00 EUR.
