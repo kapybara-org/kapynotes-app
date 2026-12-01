@@ -88,7 +88,9 @@ class ResultChip extends StatefulWidget {
     final painter = TextPainter(
       text: TextSpan(
         text: result.text,
-        style: DefaultTextStyle.of(context).style.merge(_textStyle()),
+        style: DefaultTextStyle.of(
+          context,
+        ).style.merge(_textStyle()),
       ),
       textDirection: TextDirection.ltr,
       textScaler: scaler,
@@ -123,7 +125,9 @@ class ResultChip extends StatefulWidget {
     final painter = TextPainter(
       text: TextSpan(
         text: result.text,
-        style: DefaultTextStyle.of(context).style.merge(_textStyle()),
+        style: DefaultTextStyle.of(
+          context,
+        ).style.merge(_textStyle()),
       ),
       textDirection: TextDirection.ltr,
       textScaler: scaler,
