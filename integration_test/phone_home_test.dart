@@ -7,12 +7,12 @@
 //     --dart-define=KAPYNOTES_SYNC=false
 //
 // The list comes a day at a time (#203): Today, Yesterday, then the older
-// day, each row under its own day with its time, and a tagged row with its
-// dot after the time. Home is the timeline's rail, which gives only this
-// week its own day headings and folds earlier weeks into cards: the list
-// opens every card, and the test reads the days as the rail names them, on a
-// clock fixed at a Tuesday. Pinned (KAP-302) is a row of cards over the days,
-// with View all and its count, which opens every pinned note as rows;
+// day, each row under its own day with its time, or with its weekday under a
+// day before today's (15O3-0), and a tagged row with its dots before it. Home
+// is the timeline's rail, which gives only this week its own day headings and
+// folds earlier weeks into cards: the list opens every card, and the test
+// reads the days as the rail names them, on a clock fixed at a Tuesday.
+// Pinned (KAP-302) is a row of cards over the days, with View all and its count, which opens every pinned note as rows;
 // Back returns to Notes: the page's arrow and a swipe in from the left edge
 // on both phones, and Android's system back. Folders lists only folders, and
 // a folder's Add notes is a sheet of the notes in no folder (KAP-342). Each
@@ -242,16 +242,18 @@ void main() {
     expect(tester.getTopLeft(pinnedCards).dy, greaterThan(tops[0]));
     expect(tester.getBottomLeft(pinnedCards).dy, lessThan(tops[1]));
 
-    for (final (title, day, time) in [
+    // Today's rows keep their time. A row under an earlier day's heading names
+    // its weekday, as the heading names the day (15O3-0).
+    for (final (title, day, stamp) in [
       ('Call with Arjun', 0, '9:12'),
-      ('Groceries', 1, '18:40'),
-      ('Offsite agenda', 2, '10:00'),
+      ('Groceries', 1, 'Mon'),
+      ('Offsite agenda', 2, 'Sat'),
     ]) {
       final top = tester.getTopLeft(row(title)).dy;
       expect(top, greaterThan(tops[day + 1]), reason: title);
       if (day < 2) expect(top, lessThan(tops[day + 2]), reason: title);
       expect(
-        find.descendant(of: row(title), matching: find.text(time)),
+        find.descendant(of: row(title), matching: find.text(stamp)),
         findsOneWidget,
         reason: title,
       );
@@ -261,15 +263,14 @@ void main() {
       matching: find.byType(TagDots),
     );
     expect(dots, findsOneWidget);
+    // On Home's rows the dots come before the date; only a page's rows, as
+    // Pinned's, keep them after it in a slot of their own.
     expect(
-      tester.getTopLeft(dots).dx,
-      greaterThan(
+      tester.getTopRight(dots).dx,
+      lessThan(
         tester
-            .getTopRight(
-              find.descendant(
-                of: row('Groceries'),
-                matching: find.text('18:40'),
-              ),
+            .getTopLeft(
+              find.descendant(of: row('Groceries'), matching: find.text('Mon')),
             )
             .dx,
       ),
