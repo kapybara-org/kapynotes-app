@@ -5136,21 +5136,27 @@ void main() {
           ),
         ),
       );
-      notes.create(body: 'Lisbon budget\n180 EUR + 232 EUR');
+      final pinned = notes.create(body: 'Lisbon budget\n180 EUR + 232 EUR');
+      notes.create(body: 'Trip budget\n180 EUR + 232 EUR');
+      notes.pinAll([pinned.id], pinned: true);
       await pumpApp(tester, size: const Size(1400, 800));
-      final card = find.widgetWithText(NoteRow, 'Lisbon budget');
-      Finder reads(String text) =>
-          find.descendant(of: card, matching: find.textContaining(text));
-      expect(reads('412'), findsOneWidget);
+      Finder reads(Type face, String text) =>
+          find.descendant(of: find.byType(face), matching: find.text(text));
       expect(
-        reads('412.00 EUR'),
-        findsNothing,
-        reason: 'until the rates land, EUR is only a word',
+        reads(NoteCardFace, '412'),
+        findsOneWidget,
+        reason: 'a card gives the answer alone',
       );
+      expect(reads(NoteListRowFace, '180 EUR + 232 EUR = 412'), findsOneWidget);
 
       await tester.runAsync(rates.refresh);
       await tester.pump();
-      expect(reads('412.00 EUR'), findsOneWidget);
+      expect(reads(NoteCardFace, '412.00 EUR'), findsOneWidget);
+      expect(
+        reads(NoteListRowFace, '180 EUR + 232 EUR = 412.00 EUR'),
+        findsOneWidget,
+        reason: 'a row keeps the line and its answer',
+      );
     });
 
     // What heads the list, top to bottom: a day's or letter's heading, and

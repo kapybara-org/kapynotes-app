@@ -142,6 +142,10 @@ class NoteGlance {
   /// an amount, "412.00 EUR", and otherwise [preview].
   String? get listed => figure ? line : preview;
 
+  /// What a card shows of the note, too narrow for a sum's working: a figure
+  /// as written, a sum's answer alone ("412.00 EUR"), or else [line].
+  String? get carded => figure ? line : result ?? line;
+
   /// Whether [line] is a figure as written, such as "412.00 EUR".
   bool get figure {
     final line = this.line;
@@ -328,7 +332,7 @@ class NoteCardFace extends StatelessWidget {
     final marked = selected || this.picking == true;
     final fill = _cardFill(palette, selected: marked, hovering: hovering);
     final glance = this.glance;
-    final text = snippet ?? glance.listed;
+    final text = snippet ?? glance.carded;
     final picking = this.picking;
     final types = [
       for (final kind in NoteMedia.values.reversed)
@@ -508,7 +512,7 @@ class PhoneCardFace extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           Text(
-            glance.listed ?? '',
+            glance.carded ?? '',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: uiStyle(
