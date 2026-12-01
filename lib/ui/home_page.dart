@@ -3793,7 +3793,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Whether Kapy AI's panel is open, and the note it was opened from.
   final _kapyPanel = KapyAiPanelController();
 
-  /// The phone's Kapy AI page, where the bar's + starts a new chat.
+  /// The phone's Kapy AI page, whose header's New chat starts a new chat.
   final _kapyAiPage = GlobalKey<KapyAiPageState>();
 
   /// Which of the timeline's cards are open, for as long as the app runs.
