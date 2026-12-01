@@ -674,11 +674,10 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
             color: palette.cardBackground,
             borderRadius: BorderRadius.circular(AppRadii.control),
             boxShadow: [
-              if (focused)
-                BoxShadow(
-                  color: palette.focusRing,
-                  spreadRadius: palette.focusEdge.width,
-                ),
+              if (focused) ...[
+                BoxShadow(color: sage.withValues(alpha: 0.2), spreadRadius: 3),
+                BoxShadow(color: sage, spreadRadius: 1),
+              ],
             ],
           ),
           child: Row(
