@@ -8299,8 +8299,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final newline = text.indexOf('\n');
     final end = newline < 0 ? text.length : newline;
     final words = text.substring(0, end);
-    if (_titleOverCards ||
-        (text.startsWith('\n') && _cardsOnLine(text, 1) > 0)) {
+    if (_titleOverCards) {
       _titleKey = null;
       return _title = _untitledTitle(style, strut, width, scaler);
     }

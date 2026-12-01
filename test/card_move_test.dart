@@ -219,6 +219,22 @@ void main() {
   group('the title over a card', () {
     const sanjay = '$anchor\nOkay so for the solar.\n';
 
+    testWidgets('a read-only note with an empty line over its card keeps '
+        'only that line over it, with no room for a title', (tester) async {
+      Future<double> cardTop(String body) async {
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(
+          harness(body, voices(body, ['solar']), Saved(), readOnly: true),
+        );
+        await tester.pump();
+        return tester.getTopLeft(chip('solar')).dy;
+      }
+
+      final top = await cardTop(sanjay);
+      final row = lineTop(tester, 2) - lineTop(tester, 1);
+      expect(await cardTop('\n$sanjay'), closeTo(top + row, 0.5));
+    });
+
     test('the note keeps its name from its words until it has a title', () {
       Note note(String body) => Note(
         id: 'n',
