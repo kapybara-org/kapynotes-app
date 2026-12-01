@@ -123,7 +123,7 @@ void main() {
             find.byKey(const ValueKey('kapy-ai-page-new-chat-target')),
             find.byKey(const ValueKey('kapy-ai-page-ask')),
             if (!empty) ...[
-              find.byKey(const ValueKey('sidebar-search-box')),
+              find.byKey(const ValueKey('sidebar-search-target')),
               find.byKey(const ValueKey('kapy-ai-page-chat-a')),
             ],
           ];
