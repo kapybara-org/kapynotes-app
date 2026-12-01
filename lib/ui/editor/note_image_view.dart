@@ -13,6 +13,7 @@ import '../../data/blob_store.dart';
 import '../../images/note_image_provider.dart';
 import '../context_menu.dart';
 import '../tonal_button.dart';
+import 'card_mover.dart';
 import 'note_image_layout.dart';
 import 'placeholder_scale.dart';
 
@@ -50,6 +51,7 @@ class NoteImageView extends StatefulWidget {
     this.onResizeEnd,
     this.onRemove,
     this.onRetry,
+    this.moves,
   });
 
   final NoteImageRef ref;
@@ -83,6 +85,9 @@ class NoteImageView extends StatefulWidget {
 
   /// Fetches a pasted picture again after its download failed.
   final VoidCallback? onRetry;
+
+  /// Null for a picture that shares its line, a tile in a gallery.
+  final CardMoves? moves;
 
   @override
   State<NoteImageView> createState() => _NoteImageViewState();
@@ -134,6 +139,37 @@ class _NoteImageViewState extends State<NoteImageView> {
     // right-click.
     WidgetsBinding.instance.scheduleFrame();
   }
+
+  PopupMenuItem<String> _moveItem(
+    String value,
+    String label,
+    KapyIconData icon,
+    CalcPalette palette,
+  ) => PopupMenuItem(
+    value: value,
+    height: 36,
+    child: Row(
+      children: [
+        KapyIcon(
+          icon,
+          size: AppControlMetrics.iconControl,
+          color: palette.textSecondary,
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: AppTypeScale.control,
+              color: palette.textPrimary,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 
   Future<void> _showMenu(Offset position) async {
     if (!_hasMenu) return;
@@ -233,6 +269,10 @@ class _NoteImageViewState extends State<NoteImageView> {
                 ],
               ),
             ),
+        if (widget.moves?.up != null)
+          _moveItem('up', 'Move up', KapyIcons.chevronUpRounded, palette),
+        if (widget.moves?.down != null)
+          _moveItem('down', 'Move down', KapyIcons.chevronDownRounded, palette),
         if (widget.onRemove != null)
           PopupMenuItem(
             value: 'remove',
@@ -268,6 +308,14 @@ class _NoteImageViewState extends State<NoteImageView> {
     }
     if (choice == 'copy') {
       widget.onCopy?.call();
+      return;
+    }
+    if (choice == 'up') {
+      widget.moves?.up?.call();
+      return;
+    }
+    if (choice == 'down') {
+      widget.moves?.down?.call();
       return;
     }
     if (choice == 'remove') {
@@ -398,75 +446,83 @@ class _NoteImageViewState extends State<NoteImageView> {
         cursor: widget.onSelect == null && widget.onOpen == null
             ? MouseCursor.defer
             : SystemMouseCursors.click,
-        child: GestureDetector(
-          onTap: widget.onSelect == null && widget.onOpen == null ? null : _tap,
-          onSecondaryTapUp: !_hasMenu
-              ? null
-              : (details) => _selectAndShowMenu(details.globalPosition),
-          onLongPressStart: !_hasMenu
-              ? null
-              : (details) => _selectAndShowMenu(details.globalPosition),
-          child: SizedBox(
-            width: widget.box.width,
-            height: widget.box.height,
-            child: Stack(
-              children: [
-                Positioned.fill(child: media),
-                if (widget.selected)
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        key: const ValueKey('selected-image-outline'),
-                        decoration: BoxDecoration(
-                          borderRadius: radius,
-                          border: Border.all(
-                            color: context.palette.selectedBorder,
-                            width: 2,
+        child: CardMover(
+          moves: widget.moves,
+          onMenu: _hasMenu ? _selectAndShowMenu : null,
+          child: GestureDetector(
+            onTap: widget.onSelect == null && widget.onOpen == null
+                ? null
+                : _tap,
+            onSecondaryTapUp: !_hasMenu
+                ? null
+                : (details) => _selectAndShowMenu(details.globalPosition),
+            child: SizedBox(
+              width: widget.box.width,
+              height: widget.box.height,
+              child: Stack(
+                children: [
+                  Positioned.fill(child: media),
+                  if (widget.selected)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          key: const ValueKey('selected-image-outline'),
+                          decoration: BoxDecoration(
+                            borderRadius: radius,
+                            border: Border.all(
+                              color: context.palette.selectedBorder,
+                              width: 2,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                if (widget.onRemove != null)
-                  Positioned(
-                    top: 6,
-                    right: 6,
-                    child: PlaceholderTooltip(
-                      message: 'Remove image',
-                      child: IconButton(
-                        key: ValueKey(
-                          'remove-image-${widget.ref.hash}-${widget.ref.offset}',
-                        ),
-                        onPressed: widget.onRemove,
-                        icon: const KapyIcon(KapyIcons.closeRounded, size: 17),
-                        color: Colors.white,
-                        style: IconButton.styleFrom(
-                          backgroundColor: Colors.black.withValues(alpha: 0.58),
-                          minimumSize: const Size.square(30),
-                          maximumSize: const Size.square(30),
-                          padding: EdgeInsets.zero,
+                  if (widget.onRemove != null)
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: PlaceholderTooltip(
+                        message: 'Remove image',
+                        child: IconButton(
+                          key: ValueKey(
+                            'remove-image-${widget.ref.hash}-${widget.ref.offset}',
+                          ),
+                          onPressed: widget.onRemove,
+                          icon: const KapyIcon(
+                            KapyIcons.closeRounded,
+                            size: 17,
+                          ),
+                          color: Colors.white,
+                          style: IconButton.styleFrom(
+                            backgroundColor: Colors.black.withValues(
+                              alpha: 0.58,
+                            ),
+                            minimumSize: const Size.square(30),
+                            maximumSize: const Size.square(30),
+                            padding: EdgeInsets.zero,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                if (_showsHandle)
-                  Positioned(
-                    top: 0,
-                    bottom: 0,
-                    right: 0,
-                    child: _WidthHandle(
-                      key: const ValueKey('image-width-handle'),
-                      active: _dragging,
-                      onDragStart: () => setState(() => _dragging = true),
-                      onDrag: _drag,
-                      onDragEnd: () {
-                        if (!_dragging) return;
-                        setState(() => _dragging = false);
-                        widget.onResizeEnd?.call();
-                      },
+                  if (_showsHandle)
+                    Positioned(
+                      top: 0,
+                      bottom: 0,
+                      right: 0,
+                      child: _WidthHandle(
+                        key: const ValueKey('image-width-handle'),
+                        active: _dragging,
+                        onDragStart: () => setState(() => _dragging = true),
+                        onDrag: _drag,
+                        onDragEnd: () {
+                          if (!_dragging) return;
+                          setState(() => _dragging = false);
+                          widget.onResizeEnd?.call();
+                        },
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

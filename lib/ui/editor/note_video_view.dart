@@ -14,6 +14,7 @@ import '../../data/blob_store.dart';
 import '../../data/note_attachment.dart';
 import '../../images/note_image_provider.dart';
 import '../settings_rows.dart';
+import 'card_mover.dart';
 import 'note_image_layout.dart';
 import 'placeholder_scale.dart';
 
@@ -31,6 +32,7 @@ class NoteVideoView extends StatefulWidget {
     this.fetch,
     this.uploadProgress,
     this.onRemove,
+    this.moves,
   });
 
   final NoteVideoRef ref;
@@ -39,6 +41,7 @@ class NoteVideoView extends StatefulWidget {
   final NoteImageFetcher? fetch;
   final ValueListenable<double?>? uploadProgress;
   final VoidCallback? onRemove;
+  final CardMoves? moves;
 
   @override
   State<NoteVideoView> createState() => _NoteVideoViewState();
@@ -301,37 +304,45 @@ class _NoteVideoViewState extends State<NoteVideoView> {
             : SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hovering = true),
         onExit: (_) => setState(() => _hovering = false),
-        child: GestureDetector(
-          onTap: _togglePlayback,
-          child: SizedBox(
-            width: widget.box.width,
-            height: widget.box.height,
-            child: Stack(
-              children: [
-                Positioned.fill(child: media),
-                if (widget.onRemove != null)
-                  Positioned(
-                    top: 6,
-                    right: 6,
-                    child: PlaceholderTooltip(
-                      message: 'Remove video',
-                      child: IconButton(
-                        key: ValueKey(
-                          'remove-video-${widget.ref.hash}-${widget.ref.offset}',
-                        ),
-                        onPressed: widget.onRemove,
-                        icon: const KapyIcon(KapyIcons.closeRounded, size: 17),
-                        color: Colors.white,
-                        style: IconButton.styleFrom(
-                          backgroundColor: Colors.black.withValues(alpha: 0.58),
-                          minimumSize: const Size.square(30),
-                          maximumSize: const Size.square(30),
-                          padding: EdgeInsets.zero,
+        child: CardMover(
+          moves: widget.moves,
+          child: GestureDetector(
+            onTap: _togglePlayback,
+            child: SizedBox(
+              width: widget.box.width,
+              height: widget.box.height,
+              child: Stack(
+                children: [
+                  Positioned.fill(child: media),
+                  if (widget.onRemove != null)
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: PlaceholderTooltip(
+                        message: 'Remove video',
+                        child: IconButton(
+                          key: ValueKey(
+                            'remove-video-${widget.ref.hash}-${widget.ref.offset}',
+                          ),
+                          onPressed: widget.onRemove,
+                          icon: const KapyIcon(
+                            KapyIcons.closeRounded,
+                            size: 17,
+                          ),
+                          color: Colors.white,
+                          style: IconButton.styleFrom(
+                            backgroundColor: Colors.black.withValues(
+                              alpha: 0.58,
+                            ),
+                            minimumSize: const Size.square(30),
+                            maximumSize: const Size.square(30),
+                            padding: EdgeInsets.zero,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
