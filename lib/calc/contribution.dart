@@ -3,10 +3,14 @@ import 'value.dart';
 
 /// What a note's total says about one line it left out, or could not join.
 class CountNote {
-  CountNote(String text, {this.mark = false}) : _build = (() => text);
+  CountNote(String text, {this.mark = false, this.into})
+    : _build = (() => text);
 
   /// A note whose text is worked out only when it is first read.
-  CountNote.lazy(this._build, {this.mark = false});
+  CountNote.lazy(this._build, {this.mark = false}) : into = null;
+
+  /// The unit of the total the line could not be added to, as `mm`.
+  final String? into;
 
   final String Function() _build;
 

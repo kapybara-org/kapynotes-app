@@ -705,6 +705,114 @@ void main() {
     );
   });
 
+  group('a note an answer read opens where it lives', () {
+    late String pricing;
+    late String sketch;
+    late String gone;
+
+    /// Today's note open, and an answer that read Pricing from Archive, a
+    /// drawing, and a note deleted since.
+    Future<void> answered(
+      WidgetTester tester, {
+      Size size = const Size(1500, 800),
+      TargetPlatform platform = TargetPlatform.macOS,
+    }) async {
+      pricing = notes.create(body: 'Pricing\nThree tiers, annual first').id;
+      notes.archive(pricing);
+      sketch = notes.create(drawing: true).id;
+      gone = notes.create(body: 'dfgdfgdfgdf\nA stray post').id;
+      notes.trashAll([gone]);
+      notes.create(body: '3 phase requirements\n2 x 63amp TPN MCB');
+      final at = DateTime(2026, 11, 17, 16, 41);
+      ai.set(
+        current: KapyChat(
+          id: 'c',
+          title: 'Phases',
+          createdAt: at,
+          updatedAt: at,
+          model: KapyModel.cloud,
+          messages: [
+            KapyMessage(id: 'q', role: KapyRole.user, text: 'Phases?', at: at),
+            KapyMessage(
+              id: 'a',
+              role: KapyRole.assistant,
+              text: 'Three tiers.',
+              at: at,
+              model: KapyModel.cloud,
+              matching: 3,
+              read: [
+                for (final id in [pricing, sketch, gone])
+                  KapyNoteRef(noteId: id, title: 'Read', edited: at),
+              ],
+            ),
+          ],
+        ),
+      );
+      await _pump(tester, size: size, platform: platform);
+      await tester.tap(_button);
+      await tester.pumpAndSettle();
+    }
+
+    Finder row(String id) => find.byKey(ValueKey('kapy-ai-read-$id'));
+    final pricingOnPage = find.byWidgetPredicate(
+      (widget) =>
+          widget is NoteField &&
+          widget.controller.text.contains('Three tiers, annual first'),
+    );
+
+    testWidgets('an archived note says so, and a deleted one is gone', (
+      tester,
+    ) async {
+      await answered(tester);
+      expect(
+        find.descendant(of: row(pricing), matching: find.text('Archived')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: row(gone), matching: find.text('dfgdfgdfgdf')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: row(gone),
+          matching: find.text('Note not available'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('on a Mac, Archive and Drawings open on the note', (
+      tester,
+    ) async {
+      await answered(tester);
+      await tester.tap(row(pricing));
+      await tester.pumpAndSettle();
+      expect(find.text('No note selected'), findsNothing);
+      expect(pricingOnPage, findsOneWidget);
+
+      await tester.tap(row(sketch));
+      await tester.pumpAndSettle();
+      expect(find.text('No note selected'), findsNothing);
+      expect(find.byKey(const ValueKey('drawing-surface')), findsOneWidget);
+    });
+
+    testWidgets('on a phone, the sheet goes and the note opens', (
+      tester,
+    ) async {
+      ai = FakeKapyAi(pro: true)..set(model: KapyModel.cloud);
+      await answered(
+        tester,
+        size: const Size(402, 874),
+        platform: TargetPlatform.iOS,
+      );
+      await tester.tap(row(pricing));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('kapy-ai-sheet')), findsNothing);
+      expect(find.text('No note selected'), findsNothing);
+      expect(pricingOnPage, findsOneWidget);
+    });
+  });
+
   group('a phone’s sheet over the note (M10)', () {
     const question = 'What is left on this note?';
     const answer =
@@ -1718,6 +1826,74 @@ void main() {
       );
       await tester.tap(find.text('Check again'));
       expect(ai.calls, ['checkCodex']);
+      await tester.pump(const Duration(milliseconds: 600));
+    });
+
+    test('a tool that cannot be used says why, in plain words', () {
+      for (final (trouble, line) in [
+        (null, 'Signed out. Sign in there, then check again'),
+        (
+          KapyToolTrouble.signedOut,
+          'Signed out. Sign in there, then check again',
+        ),
+        (
+          KapyToolTrouble.unsupportedVersion,
+          'This version is newer than Kapy Notes knows. '
+              'Update Kapy Notes, then check again',
+        ),
+        (
+          KapyToolTrouble.couldNotRun,
+          'Kapy Notes couldn’t start it. Check again',
+        ),
+        (KapyToolTrouble.tooSlow, 'It took too long to answer. Check again'),
+      ]) {
+        expect(
+          kapyAccountLine(
+            KapyAccountState(
+              kind: KapyAccountKind.claudeCode,
+              status: KapyAccountStatus.error,
+              trouble: trouble,
+            ),
+          ),
+          line,
+          reason: '$trouble',
+        );
+      }
+    });
+
+    testWidgets('Check again shows it is looking, then what it found', (
+      tester,
+    ) async {
+      const signedOut = 'Signed out. Sign in there, then check again';
+      ai = FakeKapyAi(
+        accountList: const [
+          KapyAccountState(
+            kind: KapyAccountKind.claudeCode,
+            status: KapyAccountStatus.error,
+            trouble: KapyToolTrouble.signedOut,
+          ),
+        ],
+      );
+      await _openSettings(
+        tester,
+        kapyAi: ai,
+        reveal: 'kapy-account-claudeCode',
+      );
+      expect(find.text(signedOut), findsOneWidget);
+
+      await tester.tap(find.text('Check again'));
+      await tester.pump();
+      expect(ai.calls, ['checkClaudeCode']);
+      expect(find.text('Checking…'), findsOneWidget);
+      expect(find.text(signedOut), findsNothing);
+      await tester.tap(find.text('Check again'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(ai.calls, ['checkClaudeCode']);
+      expect(find.text('Checking…'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Checking…'), findsNothing);
+      expect(find.text(signedOut), findsOneWidget);
     });
 
     testWidgets('a found Codex has a switch for whether Kapy may use it', (

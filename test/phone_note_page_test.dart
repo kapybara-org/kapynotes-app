@@ -5,10 +5,13 @@ import 'package:flutter/gestures.dart' show kLongPressTimeout;
 import 'package:flutter/rendering.dart' show RenderAnimatedOpacity;
 import 'package:flutter/semantics.dart'
     show CustomSemanticsAction, SemanticsAction, SemanticsNode;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ui/compact_icon_button.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/audio/voice_recording_controller.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/system_region.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -19,6 +22,7 @@ import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/print/print_fonts.dart';
 import 'package:kapy_notes/sync/account.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_store.dart';
@@ -250,6 +254,56 @@ void main() {
       expect(header, findsNothing);
       expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
     });
+
+    testWidgets(
+      'a note with a calculation has its switch before Kapy AI from 360 pt '
+      'up, and in the menu alone on a narrower phone (KAP-601)',
+      (tester) async {
+        final seeded = store.data['notes.v1']! as List;
+        final arjun = seeded.indexWhere((n) => (n as Map)['id'] == 'arjun');
+        seeded[arjun] = _note(
+          'arjun',
+          'Call with Arjun\n40 × 12\n☐ Send the deck',
+          DateTime(2025, 11, 19, 8, 55),
+        );
+        final calculations = find.descendant(
+          of: header,
+          matching: find.byKey(const ValueKey('note-calculations')),
+        );
+
+        await pump(tester, width: 375);
+        expect(openNoteBody(tester), startsWith('Call with Arjun'));
+        expect(calculations, findsOneWidget);
+        expect(
+          find.descendant(
+            of: calculations,
+            matching: findKapyIcon(KapyIcons.calculatorOutlined),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester.widget<CompactIconButton>(calculations).foregroundColor,
+          isNull,
+        );
+        await tester.tap(calculations);
+        await tester.pumpAndSettle();
+        expect(notes.calculationsHidden('arjun'), isTrue);
+        expect(
+          tester.widget<CompactIconButton>(calculations).foregroundColor,
+          isNotNull,
+          reason: 'the off look',
+        );
+
+        await pump(tester, width: 359);
+        expect(calculations, findsNothing);
+        await openMore(tester);
+        await tester.tap(find.byKey(const ValueKey('page-more-calculations')));
+        await tester.pumpAndSettle();
+        expect(notes.calculationsHidden('arjun'), isFalse);
+        await openMore(tester);
+        expect(find.text('Hide calculations'), findsOneWidget);
+      },
+    );
 
     testWidgets('the whole page lies on the canvas, not the pane, the header '
         'with it, and its paper is told so (N1, 2IW2-0 / 2J0E-0)', (
@@ -1367,6 +1421,7 @@ void main() {
       'undate',
       'pin',
       'share',
+      'print',
       'folder',
       'tags',
       'hide',
@@ -1375,8 +1430,8 @@ void main() {
     ];
     Finder item(String value) => find.byKey(ValueKey('page-more-$value'));
 
-    testWidgets("lists M09's nine in their four groups, Move to another day "
-        'first and Share among them', (tester) async {
+    testWidgets("lists M09's nine and Print in their four groups, Move to "
+        'another day first and Share and Print among them', (tester) async {
       seed();
       await pump(tester, account: await signedOut(tester));
       await open(tester, 21);
@@ -1388,13 +1443,14 @@ void main() {
       double divider(int index) =>
           tester.getRect(find.byType(PopupMenuDivider).at(index)).center.dy;
       expect(divider(0), inExclusiveRange(tops[1], tops[2]));
-      expect(divider(1), inExclusiveRange(tops[5], tops[6]));
-      expect(divider(2), inExclusiveRange(tops[6], tops[7]));
+      expect(divider(1), inExclusiveRange(tops[6], tops[7]));
+      expect(divider(2), inExclusiveRange(tops[7], tops[8]));
       for (final (value, label) in [
         ('day', 'Move to another day'),
         ('undate', 'Remove day'),
         ('pin', 'Pin note'),
         ('share', 'Share note'),
+        ('print', 'Print'),
         ('folder', 'Move to folder…'),
         ('tags', 'Tags…'),
         ('hide', 'Move to Hidden Notes'),
@@ -1444,6 +1500,51 @@ void main() {
       await pick('share');
       expect(find.byType(SettingsDialog), findsOneWidget);
       expect(find.text('Sign in first to share this note'), findsOneWidget);
+    });
+
+    testWidgets('Print hands the note to the print window', (tester) async {
+      const printing = MethodChannel('net.nfet.printing');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final names = <Object?>[];
+      messenger.setMockMethodCallHandler(printing, (call) async {
+        switch (call.method) {
+          case 'printingInfo':
+            return {'canPrint': true};
+          case 'printPdf':
+            final args = call.arguments as Map;
+            names.add(args['name']);
+            scheduleMicrotask(
+              () => messenger.handlePlatformMessage(
+                printing.name,
+                printing.codec.encodeMethodCall(
+                  MethodCall('onCompleted', {
+                    'job': args['job'],
+                    'completed': false,
+                  }),
+                ),
+                (_) {},
+              ),
+            );
+            return 1;
+        }
+        return null;
+      });
+      messenger.setMockMethodCallHandler(
+        SystemRegion.channel,
+        (_) async => null,
+      );
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(printing, null);
+        messenger.setMockMethodCallHandler(SystemRegion.channel, null);
+      });
+      await tester.runAsync(PrintFonts.load);
+      seed();
+      await pump(tester);
+      await open(tester, 21);
+      await openMore(tester);
+      await tester.tap(item('print'));
+      await tester.pumpAndSettle();
+      expect(names, [notes.notes.firstWhere((n) => n.id == 'renewal').title]);
     });
 
     testWidgets('Move to another day is a sheet under its name, with the '

@@ -179,7 +179,23 @@ class CloudUsage {
 /// Codex and Claude Code are desktop only; phones offer only OpenRouter.
 enum KapyAccountKind { codex, claudeCode, openRouter }
 
+/// [KapyAccountStatus.connecting] is Codex or Claude Code being looked for.
 enum KapyAccountStatus { notConnected, connecting, connected, error }
+
+/// Why Codex or Claude Code, found on this computer, cannot be used.
+enum KapyToolTrouble {
+  /// It ran and said nobody is signed in.
+  signedOut,
+
+  /// A newer Codex than the one the app has read.
+  unsupportedVersion,
+
+  /// It could not be started, or ended without saying anything usable.
+  couldNotRun,
+
+  /// It did not answer before the timeout.
+  tooSlow,
+}
 
 @immutable
 class KapyAccountState {
@@ -189,10 +205,14 @@ class KapyAccountState {
     this.models = const [],
     this.detail,
     this.enabled = true,
+    this.trouble,
   });
 
   final KapyAccountKind kind;
   final KapyAccountStatus status;
+
+  /// Why Codex or Claude Code is an error. Null otherwise.
+  final KapyToolTrouble? trouble;
 
   /// The models this account offers, by name. Empty unless connected.
   final List<KapyModel> models;
