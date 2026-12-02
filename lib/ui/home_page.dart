@@ -390,6 +390,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// default, and only the day button closes it (M11).
   bool _phoneWeekOpen = true;
 
+  /// The notes whose editor found a calculation, answered or hidden, which
+  /// are the only ones that offer to hide or show them (KAP-601).
+  final Set<String> _calculating = {};
+
   bool get _showingPinnedOnly =>
       _pinnedOnly && !_specialMode && widget.notes.pinnedNoteIds.isNotEmpty;
 
@@ -5129,6 +5133,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                     currentUserId:
                                         widget.account?.sharing?.userId ?? '',
                                     onShare: _shareSelected,
+                                    calculations: _folderInFront == null
+                                        ? _calculationsButton(
+                                            selected,
+                                            phone: false,
+                                            extent: PageToolbar.buttonExtent,
+                                            radius: PageToolbar.buttonRadius,
+                                            iconSize: 16,
+                                          )
+                                        : null,
                                     assistant: assistant,
                                     actions: _folderInFront == null
                                         ? null
@@ -5307,6 +5320,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         enabled: canSplit,
       ),
       ?_onTopAction,
+      ?_calculationsAction(note, phone: false),
       if (note != null && !_specialMode)
         KapyMenuAction(
           value: 'pin',
@@ -5413,6 +5427,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ],
         ],
         [
+          ?_calculationsAction(note, phone: true),
           if (!_specialMode)
             KapyMenuAction(
               value: 'pin',
@@ -5501,6 +5516,60 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Does what the page's More menu names: the window's own actions, then
   /// the folder's in front or the open note's. [at] is where a list or a
   /// field it opens goes.
+  /// Hide calculations or Show calculations, for a note that has one while
+  /// its page shows answers at all: a phone always does, a desktop unless
+  /// they are off for the whole app.
+  KapyMenuAction? _calculationsAction(Note? note, {required bool phone}) {
+    if (note == null ||
+        !(phone || widget.prefs.resultsVisible) ||
+        !_calculating.contains(note.id)) {
+      return null;
+    }
+    final hidden = widget.notes.calculationsHidden(note.id);
+    return KapyMenuAction(
+      value: 'calculations',
+      label: hidden ? 'Show calculations' : 'Hide calculations',
+      icon: KapyIcons.calculatorOutlined,
+    );
+  }
+
+  /// The note's calculations switch for a bar: the calculator, struck
+  /// through while they are hidden, and a tooltip for what a press does.
+  Widget? _calculationsButton(
+    Note? note, {
+    required bool phone,
+    required double extent,
+    required double radius,
+    required double iconSize,
+  }) {
+    final action = _calculationsAction(note, phone: phone);
+    if (note == null || action == null) return null;
+    final hidden = widget.notes.calculationsHidden(note.id);
+    return CompactIconButton(
+      key: const ValueKey('note-calculations'),
+      tooltip: action.label,
+      extent: extent,
+      radius: radius,
+      onPressed: () => _toggleCalculations(note.id),
+      icon: KapyIcon(
+        hidden ? KapyIcons.calculatorOffOutlined : KapyIcons.calculatorOutlined,
+        size: iconSize,
+      ),
+    );
+  }
+
+  void _sayCalculates(String id, bool calculates) {
+    if (calculates == _calculating.contains(id)) return;
+    setState(() => calculates ? _calculating.add(id) : _calculating.remove(id));
+  }
+
+  void _toggleCalculations(String id) => setState(
+    () => widget.notes.setCalculationsHidden(
+      id,
+      hidden: !widget.notes.calculationsHidden(id),
+    ),
+  );
+
   void _runPageAction(String action, Note? note, MenuSpot at) {
     switch (action) {
       case 'split':
@@ -5516,6 +5585,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     if (note == null) return;
     switch (action) {
+      case 'calculations':
+        _toggleCalculations(note.id);
       case 'day':
         unawaited(_moveToAnotherDay(note));
       case 'undate':
@@ -6863,6 +6934,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       present: _selectedPresence,
       currentUserId: widget.account?.sharing?.userId ?? '',
       onMembers: _shareSelected,
+      calculations: _calculationsButton(
+        note,
+        phone: true,
+        extent: AppControlMetrics.iconButtonExtent,
+        radius: 10,
+        iconSize: AppControlMetrics.iconAction,
+      ),
       assistant: _kapyAiButton(
         extent: AppControlMetrics.iconButtonExtent,
         gap: 2,
@@ -7209,6 +7287,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           highlighter: widget.engines.highlighter,
           keepResultRoom: true,
           resultsVisible: true,
+          calculationsHidden: widget.notes.calculationsHidden(note.id),
+          onCalculations: (calculates) => _sayCalculates(note.id, calculates),
           autofocus: ready,
           startAtEnd: ready,
           namedByPerson: !(_namer?.willName(note) ?? false),
@@ -7314,6 +7394,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           engine: widget.engines.engine,
           highlighter: widget.engines.highlighter,
           resultsVisible: widget.prefs.resultsVisible,
+          calculationsHidden: widget.notes.calculationsHidden(note.id),
+          onCalculations: (calculates) => _sayCalculates(note.id, calculates),
           autofocus:
               active && !_selectionAutofocusSuppressed && _readyToTypeIn(note),
           startAtEnd: active && _readyToTypeIn(note),

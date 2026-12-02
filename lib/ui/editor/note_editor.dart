@@ -210,6 +210,8 @@ class NoteEditor extends StatefulWidget {
     this.cramped = false,
     this.phone = false,
     required this.resultsVisible,
+    this.calculationsHidden = false,
+    this.onCalculations,
     required this.onDocumentChanged,
     this.storedDocument,
     required this.onSettingsPressed,
@@ -394,6 +396,14 @@ class NoteEditor extends StatefulWidget {
   /// from More rather than from a + Tag of their own.
   final bool phone;
   final bool resultsVisible;
+
+  /// This note's own switch, on top of [resultsVisible]: its answers and its
+  /// total stay out of sight while the words stay as they are.
+  final bool calculationsHidden;
+
+  /// Says whether the note has a calculation, answered or hidden, whenever
+  /// that changes, so the switch for it shows only where it does something.
+  final ValueChanged<bool>? onCalculations;
   final NoteDocumentChanged onDocumentChanged;
 
   /// The note as the store holds it this instant, which can be a frame ahead
@@ -607,6 +617,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   final ValueNotifier<Offset?> _remoteHover = ValueNotifier<Offset?>(null);
 
   Map<int, LineResult> _results = const {};
+
+  /// The last [NoteEditor.onCalculations] answer, for the note it was about.
+  (String, bool)? _calculationsSaid;
   String? _totalText;
   String Function()? _describeTotal;
   bool _totalLeavesOut = false;
@@ -7243,6 +7256,16 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       titled: true,
     );
     _results = evaluation.results;
+    final calculates = _results.isNotEmpty;
+    if (_calculationsSaid != (widget.noteId, calculates)) {
+      _calculationsSaid = (widget.noteId, calculates);
+      final onCalculations = widget.onCalculations;
+      if (onCalculations != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) onCalculations(calculates);
+        });
+      }
+    }
     _totalText = evaluation.totalText;
     _describeTotal = evaluation.describeTotal;
     _totalLeavesOut = evaluation.totalLeavesOut;
@@ -8639,7 +8662,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
             today: displayTime(now),
             done: checklist.done,
             tasks: checklist.total,
-            total: _totalText,
+            total: widget.calculationsHidden ? null : _totalText,
             describeTotal: _describeTotal,
             totalLeavesOut: _totalLeavesOut,
             typing: widget.typing,
@@ -9158,7 +9181,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 // Results take width only from their own lines, so prose,
                 // checklists, and journals keep the full writing width.
                 final resultsVisible =
-                    widget.resultsVisible && _results.isNotEmpty;
+                    widget.resultsVisible &&
+                    !widget.calculationsHidden &&
+                    _results.isNotEmpty;
                 final textPaneWidth = constraints.maxWidth;
 
                 // The page centres a column of [EditorMetrics.columnWidth].

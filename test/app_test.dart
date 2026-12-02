@@ -9411,6 +9411,119 @@ void main() {
     expect(find.byKey(const ValueKey('notes-filter-hidden')), findsOneWidget);
   });
 
+  group("a note's calculations switch (KAP-601)", () {
+    final calculations = find.byKey(const ValueKey('note-calculations'));
+    const budget = 'Budget\nrent 1200\nfood 300 + 50\nsalary 9226\ntotal';
+
+    testWidgets(
+      'hides and shows the answers and total of the note in front, from its '
+      'bar and its More, with every word kept',
+      (tester) async {
+        asDesktop();
+        await pumpApp(tester, size: const Size(1400, 800));
+        final note = notes.create(body: budget);
+        notes.create(body: 'Plain\nJust words');
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(NoteRow, 'Budget'));
+        await tester.pumpAndSettle();
+        expect(find.byType(ResultChip), findsWidgets);
+        expect(find.byTooltip('Hide calculations'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: calculations,
+            matching: findKapyIcon(KapyIcons.calculatorOutlined),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(calculations);
+        await tester.pumpAndSettle();
+
+        expect(notes.calculationsHidden(note.id), isTrue);
+        expect(find.byType(ResultChip), findsNothing);
+        expect(find.text('10,776'), findsNothing);
+        expect(openNoteBody(tester), budget);
+        expect(notes.byId(note.id)!.body, budget);
+        expect(find.byTooltip('Show calculations'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: calculations,
+            matching: findKapyIcon(KapyIcons.calculatorOffOutlined),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('page-more')));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('page-more-calculations')),
+            matching: find.text('Show calculations'),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const ValueKey('page-more-calculations')));
+        await tester.pumpAndSettle();
+        expect(notes.calculationsHidden(note.id), isFalse);
+        expect(find.byType(ResultChip), findsWidgets);
+
+        await tester.tap(find.widgetWithText(NoteRow, 'Plain'));
+        await tester.pumpAndSettle();
+        expect(calculations, findsNothing);
+        await tester.tap(find.byKey(const ValueKey('page-more')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('page-more-calculations')),
+          findsNothing,
+        );
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'a calculation typed into a note whose calculations are hidden brings '
+      'the struck switch straight away, with no answer',
+      (tester) async {
+        asDesktop();
+        await pumpApp(tester, size: const Size(1400, 800));
+        final note = notes.create(body: 'Budget\nJust words');
+        notes.setCalculationsHidden(note.id, hidden: true);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(NoteRow, 'Budget'));
+        await tester.pumpAndSettle();
+        expect(calculations, findsNothing);
+
+        openNoteField(tester).controller.text = 'Budget\nJust words\n2 + 2';
+        await tester.pumpAndSettle();
+
+        expect(find.byTooltip('Show calculations'), findsOneWidget);
+        expect(find.byType(ResultChip), findsNothing);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'with answers off for the whole app, no note offers the switch',
+      (tester) async {
+        asDesktop();
+        prefs.resultsVisible = false;
+        await pumpApp(tester, size: const Size(1400, 800));
+        notes.create(body: budget);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(NoteRow, 'Budget'));
+        await tester.pumpAndSettle();
+        expect(calculations, findsNothing);
+        await tester.tap(find.byKey(const ValueKey('page-more')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('page-more-calculations')),
+          findsNothing,
+        );
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    );
+  });
+
   testWidgets('system image UI does not close an unlocked hidden note', (
     tester,
   ) async {

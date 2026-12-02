@@ -29,6 +29,7 @@ class PhoneNoteHeader extends StatelessWidget {
     this.present = const [],
     this.currentUserId = '',
     this.onMembers,
+    this.calculations,
     this.assistant,
     this.typing = false,
   });
@@ -58,6 +59,10 @@ class PhoneNoteHeader extends StatelessWidget {
   final VoidCallback? onMembers;
 
   /// Kapy AI's button, between the day and More. Null where it is off.
+  /// The note's calculations switch, before Kapy AI on a phone at least
+  /// [calculationsRoom] wide; narrower, it is in the menu only (KAP-601).
+  final Widget? calculations;
+
   final Widget? assistant;
 
   /// While a note with words in it is being typed in (M08) the row of
@@ -66,6 +71,11 @@ class PhoneNoteHeader extends StatelessWidget {
 
   /// The row of buttons, and the line that opens the tasks.
   static const double rowHeight = 52;
+
+  /// The narrowest phone that takes the calculations switch beside Back, the
+  /// day, Kapy AI and More with the avatars still in sight. An iPhone SE
+  /// (375) has it; a 320 pt phone keeps it in the menu.
+  static const double calculationsRoom = 360;
   static const double tasksHeight = 44;
 
   /// "2 tasks on Fri 21" for a day still to come, whose waiting tasks it
@@ -84,6 +94,9 @@ class PhoneNoteHeader extends StatelessWidget {
     final today = this.today;
     final week = this.week;
     final open = weekOpen && week != null;
+    final calculations = MediaQuery.sizeOf(context).width >= calculationsRoom
+        ? this.calculations
+        : null;
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.3,
       child: KeyedSubtree(
@@ -121,6 +134,7 @@ class PhoneNoteHeader extends StatelessWidget {
                           open: open,
                           onPressed: onWeekToggled,
                         ),
+                      ?calculations,
                       ?assistant,
                       Builder(
                         builder: (button) => CompactIconButton(
