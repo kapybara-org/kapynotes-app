@@ -236,7 +236,8 @@ List<String> _seen(DocumentEvaluation evaluation) => [
 String _result(int index, LineResult result) =>
     '$index: line ${result.line}, ${result.text} | ${result.copyText} | '
     '${result.grouping} | total ${result.isTotal} | ${result.kind} | '
-    '${result.tooltipText} | ${result.count?.mark} | ${_value(result.value)}';
+    '${result.words} | ${result.count?.text} | ${result.count?.mark} | '
+    'shows ${result.shows} | ${_value(result.value)}';
 
 String _value(CalcValue? value) => switch (value) {
   null => 'none',

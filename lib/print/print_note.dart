@@ -19,6 +19,7 @@ Future<bool> printNote(
   Note note, {
   required bool markdown,
   required bool showResults,
+  required bool calculationsHidden,
   required CalcEngine engine,
   required WritingFont writingFont,
   required PrintImageBytes imageBytes,
@@ -33,6 +34,7 @@ Future<bool> printNote(
       note,
       markdown: markdown,
       showResults: showResults,
+      calculationsHidden: calculationsHidden,
       engine: engine,
       day: day,
     );

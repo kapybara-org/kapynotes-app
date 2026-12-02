@@ -24,24 +24,32 @@ class NotePrint {
 
   String get titleText => title.map((run) => run.text).join().trim();
 
-  /// Reads [note]. Calculator results print only when [showResults] says the
-  /// note shows them. [day] is the day the note was given, where it has one.
+  /// Reads [note]. Calculator results print only where the note shows them:
+  /// while [showResults] is on, the note's own calculations aren't hidden
+  /// ([calculationsHidden]), and only on the lines that show one. [day] is
+  /// the day the note was given, where it has one.
   factory NotePrint.read(
     Note note, {
     required bool markdown,
     required bool showResults,
+    required bool calculationsHidden,
     required CalcEngine engine,
     DateTime? day,
   }) {
     final whole = MarkdownAnalyzer().analyze(note.body);
     final analysis = markdown ? whole : whole.tablesOnly;
-    final results = showResults && !note.isDrawing
-        ? engine
-              .evaluateDocumentWithSummary(
-                analysis.calculatorText,
-                titled: true,
-              )
-              .results
+    final results = showResults && !calculationsHidden && !note.isDrawing
+        ? {
+            for (final MapEntry(key: line, value: result)
+                in engine
+                    .evaluateDocumentWithSummary(
+                      analysis.calculatorText,
+                      titled: true,
+                    )
+                    .results
+                    .entries)
+              if (result.shows) line: result,
+          }
         : const <int, LineResult>{};
     return _Reader(note, analysis, results).read(describeDate(note, day));
   }

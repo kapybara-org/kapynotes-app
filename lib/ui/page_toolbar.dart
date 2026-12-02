@@ -79,6 +79,7 @@ class PageToolbar extends StatelessWidget {
     this.present = const [],
     this.currentUserId = '',
     this.onShare,
+    this.calculations,
     this.assistant,
     this.moreActions = const [],
     this.onMore,
@@ -136,6 +137,10 @@ class PageToolbar extends StatelessWidget {
   /// Opens the note's sharing from the avatars of the people it is shared
   /// with. Share itself is the first of More's actions.
   final VoidCallback? onShare;
+
+  /// The open note's calculations switch, before Kapy AI, while the note has
+  /// a calculation (KAP-601).
+  final Widget? calculations;
 
   /// Kapy AI's button, before More. It hides while Kapy AI is off.
   final Widget? assistant;
@@ -321,14 +326,16 @@ class PageToolbar extends StatelessWidget {
     );
   }
 
-  /// The save status, then the collaborators, giving way first, Kapy AI
-  /// behind its hairline, and More last. The save status keeps its width
-  /// while its words come and go, so it goes before the collaborators, and
-  /// its empty room never opens between them and the buttons.
+  /// The save status, then the collaborators, giving way first, the
+  /// calculations switch, Kapy AI behind its hairline, and More last. The
+  /// save status keeps its width while its words come and go, so it goes
+  /// before the collaborators, and its empty room never opens between them
+  /// and the buttons.
   List<Widget> _actions(double width, double extent) {
     final updates = this.updates;
     final actions = this.actions;
     final onMore = this.onMore;
+    final calculations = this.calculations;
     final assistant = this.assistant;
     final save = this.save;
     return [
@@ -365,9 +372,10 @@ class PageToolbar extends StatelessWidget {
           gap: 8,
         ),
       ...?actions,
+      if (calculations != null) ...[calculations, const SizedBox(width: 4)],
       ?assistant,
       if (onMore != null) ...[
-        if (assistant != null)
+        if (assistant != null || calculations != null)
           const SizedBox(width: 4)
         else if (actions?.isNotEmpty ?? false)
           const SizedBox(width: 8),

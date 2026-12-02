@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'ast.dart';
 import 'contribution.dart';
 import 'evaluator.dart';
@@ -36,13 +38,16 @@ class LineResult {
   /// one value as `2 apples`, `rent = 1200`, `3 days` or `today` do.
   final bool calculates;
 
-  /// Number-system-aware words and scale context, prepared only if a visible
-  /// chip needs them. Long notes should not spell every off-screen result on
-  /// each keystroke.
-  late final String tooltipText = [
-    ResultFormatter.tooltip(value, grouping: grouping),
-    ?count?.text,
-  ].join('\n');
+  /// Whether the note shows the result beside the line. A line that only
+  /// states its value, as `Clips: 25mm` does, already says it, so it shows
+  /// nothing unless a total line in the note counts it. A line that works its
+  /// answer out, gives a name a value with `=`, or is a date and nothing
+  /// else, as `next friday` is, shows it.
+  final bool shows;
+
+  /// The result in words for its chip's hover, `2 crore`, when it is big
+  /// enough for words to help. Worked out only when a chip is hovered.
+  late final String? words = ResultFormatter.words(value, grouping: grouping);
 
   LineResult({
     required this.line,
@@ -53,19 +58,24 @@ class LineResult {
     this.isTotal = false,
     this.count,
     this.calculates = false,
+    this.shows = true,
   });
 
   /// The same result with what the total says about it.
-  LineResult withCount(CountNote count) => LineResult(
-    line: line,
-    value: value,
-    text: text,
-    copyText: copyText,
-    grouping: grouping,
-    isTotal: isTotal,
-    count: count,
-    calculates: calculates,
-  );
+  LineResult withCount(CountNote count) => _copy(count: count, shows: shows);
+
+  LineResult _copy({required CountNote? count, required bool shows}) =>
+      LineResult(
+        line: line,
+        value: value,
+        text: text,
+        copyText: copyText,
+        grouping: grouping,
+        isTotal: isTotal,
+        count: count,
+        calculates: calculates,
+        shows: shows,
+      );
 
   ResultKind get kind => value.kind;
 }
@@ -233,6 +243,7 @@ class CalcEngine {
       timeZoneId: timeZoneId,
     );
     final results = <int, LineResult>{};
+    final dates = <int>{};
     final pass = _memo.begin(body);
     final cover = _coverByTotal(pass.lines, titled: titled);
 
@@ -240,6 +251,10 @@ class CalcEngine {
       final evaluated = _evaluateLine(pass, i, evaluator, scope, cover[i]);
       if (evaluated == null || (titled && i == 0)) continue;
       results[i] = evaluated.result;
+      if (evaluated.result.value is DateTimeValue &&
+          evaluated.node is! AssignNode) {
+        dates.add(i);
+      }
       // Aggregate readouts, including conversions such as `total to usd`,
       // report the total without becoming another entry in it.
       if (!evaluated.isAggregateReadout) {
@@ -258,6 +273,46 @@ class CalcEngine {
       }
     }
     _memo.end(pass);
+    final totalLines = [
+      for (final MapEntry(key: line, value: result) in results.entries)
+        if (result.isTotal) line,
+    ];
+    final lastTotal = totalLines.isEmpty ? -1 : totalLines.reduce(math.max);
+    final counted = {
+      for (final entry in scope.counted)
+        if (entry.line < lastTotal) entry.line,
+    };
+    final quiet = {
+      for (final MapEntry(key: line, value: result) in results.entries)
+        if (!result.calculates &&
+            !dates.contains(line) &&
+            !counted.contains(line) &&
+            !_givesAName(pass.lines[line]))
+          line,
+    };
+    // With no total line, the note's own total adds what the note shows and
+    // the money it states; a size that shows nothing adds nothing. A plain
+    // number is money in a total of money, as `rent: 1200` under `5 lakh
+    // INR` is, and adds nothing to any other.
+    if (lastTotal < 0) {
+      scope.drop({
+        for (final line in quiet)
+          if (results[line]!.value case QuantityValue(
+            :final unit,
+          ) when !unit.isCurrency)
+            line,
+      });
+      if (!scope.totalsMoney) {
+        scope.drop({
+          for (final line in quiet)
+            if (results[line]!.value is! QuantityValue) line,
+        });
+      }
+    }
+    for (final line in quiet) {
+      final result = results[line]!;
+      results[line] = result._copy(count: result.count, shows: false);
+    }
     final notes = scope.notes();
     final describe = scope.runningSum == null
         ? null
@@ -284,6 +339,11 @@ class CalcEngine {
       grouping: grouping,
     );
   }
+
+  /// Whether [line] gives a name its value with `=`, as `flights = 412` does.
+  static bool _givesAName(String line) => Lexer(line).tokenize().any(
+    (token) => token.type == TokenType.operator && token.text == '=',
+  );
 
   /// The amounts, and the lines left out, that a total's hover names before it
   /// says how many more there are.
@@ -407,10 +467,15 @@ class CalcEngine {
       _keepColonNameALabel(source, scope);
       return whole;
     }
-    return _labelledAssignment(source, index, evaluator, scope) ??
+    final assigned = _labelledAssignment(source, index, evaluator, scope);
+    if (assigned != null) return assigned;
+    final labelled =
         _explicitLabel(source, index, evaluator, scope) ??
         _labelledArithmetic(source, index, evaluator, scope) ??
         _labelledAmount(source, index, evaluator, scope, cover: cover);
+    // `Team sync: next friday` says when; only a line that is a date and
+    // nothing else asks for one.
+    return labelled?.result.value is DateTimeValue ? null : labelled;
   }
 
   /// A line that reads the note's total, as `total`, `= sum` or
@@ -1010,6 +1075,13 @@ class CalcEngine {
       }
     }
     if (dropped.isEmpty) return null;
+    // `15 x Clips(25mm)`: with the words gone, the bracket would sit against
+    // the count and multiply it, which nobody wrote.
+    for (var i = 1; i < tokens.length; i++) {
+      if (tokens[i].type == TokenType.lparen && dropped.contains(i - 1)) {
+        return null;
+      }
+    }
 
     final evaluated = _evaluateExpression(
       '$head${_withoutTokens(source, tokens, dropped)}',
