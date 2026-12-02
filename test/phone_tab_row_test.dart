@@ -1,0 +1,162 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/note.dart';
+import 'package:kapy_notes/ui/phone_tab_row.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'test_fonts.dart';
+
+void main() {
+  setUpAll(loadTestFonts);
+  setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS);
+  tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
+  final at = DateTime(2026, 12, 2);
+  Note note(String id, String body) =>
+      Note(id: id, body: body, createdAt: at, updatedAt: at);
+
+  final calls = <String>[];
+  setUp(calls.clear);
+
+  Future<void> pumpRow(
+    WidgetTester tester, {
+    required List<Note> notes,
+    int pinned = 0,
+    String? open,
+  }) async {
+    tester.view.physicalSize = const Size(430, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.light(),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: PhoneTabRow(
+              notes: notes,
+              pinned: pinned,
+              open: open,
+              onOpen: (id) => calls.add('open $id'),
+              onClose: (id) => calls.add('close $id'),
+              onNew: () => calls.add('new'),
+              onList: () => calls.add('list'),
+              onPin: (id, {required pin}) =>
+                  calls.add(pin ? 'pin $id' : 'unpin $id'),
+              onMove: (id, to) => calls.add('move $id $to'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Finder tab(String id) => find.byKey(ValueKey('phone-tab-$id'));
+  Finder close(String id) => find.byKey(ValueKey('close-phone-tab-$id'));
+  Finder count(String text) => find.descendant(
+    of: find.byKey(const ValueKey('phone-tabs-count')),
+    matching: find.text(text),
+  );
+
+  testWidgets('one open note is a row of one tab, with its × and no count', (
+    tester,
+  ) async {
+    await pumpRow(tester, notes: [note('a', 'Alpha')], open: 'a');
+
+    expect(find.byKey(const ValueKey('phone-tabs')), findsOneWidget);
+    expect(tab('a'), findsOneWidget);
+    expect(find.text('Alpha'), findsOneWidget);
+    expect(close('a'), findsOneWidget);
+    expect(find.byKey(const ValueKey('phone-tabs-count')), findsNothing);
+    expect(tester.getSize(find.byType(PhoneTabRow)).height, PhoneTabRow.height);
+  });
+
+  testWidgets('only the open tab carries the ×, and a tab pressed opens it', (
+    tester,
+  ) async {
+    await pumpRow(
+      tester,
+      notes: [note('a', 'Alpha'), note('b', 'Beta'), note('c', 'Gamma')],
+      open: 'b',
+    );
+
+    expect(close('a'), findsNothing);
+    expect(close('b'), findsOneWidget);
+    expect(close('c'), findsNothing);
+
+    await tester.tap(tab('c'));
+    await tester.pumpAndSettle();
+    await tester.tap(close('b'));
+    await tester.pumpAndSettle();
+    expect(calls, ['open c', 'close b']);
+  });
+
+  testWidgets('the + makes a new note, and a row too long to show every tab '
+      'has a count that opens the list', (tester) async {
+    await pumpRow(
+      tester,
+      notes: [for (var i = 0; i < 9; i++) note('n$i', 'Note number $i')],
+      open: 'n0',
+    );
+
+    await tester.tap(find.byKey(const ValueKey('phone-tabs-new')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('phone-tabs-count')));
+    await tester.pumpAndSettle();
+    expect(calls, ['new', 'list']);
+    expect(count('9'), findsOneWidget);
+  });
+
+  testWidgets('a hold on a tab offers Pin tab and Close tab', (tester) async {
+    await pumpRow(
+      tester,
+      notes: [note('a', 'Alpha'), note('b', 'Beta')],
+      open: 'a',
+    );
+
+    await tester.longPress(tab('b'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pin tab'), findsOneWidget);
+    expect(find.text('Unpin tab'), findsNothing);
+    expect(find.text('Close tab'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('phone-tab-menu-pin')));
+    await tester.pumpAndSettle();
+    expect(calls, ['pin b']);
+
+    await tester.longPress(tab('b'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('phone-tab-menu-close')));
+    await tester.pumpAndSettle();
+    expect(calls, ['pin b', 'close b'], reason: 'any tab closes from its menu');
+  });
+
+  testWidgets('a pinned tab offers Unpin tab, and a pin shows on it', (
+    tester,
+  ) async {
+    await pumpRow(
+      tester,
+      notes: [note('a', 'Alpha'), note('b', 'Beta')],
+      pinned: 1,
+      open: 'b',
+    );
+    expect(
+      find.descendant(
+        of: tab('a'),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is KapyIcon && widget.icon == KapyIcons.pinOutlined,
+        ),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.longPress(tab('a'));
+    await tester.pumpAndSettle();
+    expect(find.text('Unpin tab'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('phone-tab-menu-pin')));
+    await tester.pumpAndSettle();
+    expect(calls, ['unpin a']);
+  });
+}

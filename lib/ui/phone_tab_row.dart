@@ -14,30 +14,33 @@ import 'compact_icon_button.dart';
 import 'context_menu.dart';
 import 'sidebar_timestamp.dart';
 
-/// A day's notes as tabs under a phone note's week (A1 to A8): a row that
-/// glides sideways and keeps the open tab in view, with a fade at an end
-/// that has more tabs past it, the count of the day's notes once they don't
-/// all fit, which lists them all, and + at the end, which never scrolls away.
+/// The open notes as tabs under a phone note's header: a row that glides
+/// sideways and keeps the open tab in view, with a fade at an end that has
+/// more tabs past it, the count of the tabs once they don't all fit, which
+/// lists them all, and + at the end, which never scrolls away. The open tab
+/// is underlined and carries the × that closes it.
 ///
 /// A hold lifts a tab. Let go and it offers Pin tab, or Unpin tab on a
-/// pinned one; slide instead and the tab follows the finger while the others
-/// make room, and near either end the row glides on by itself. Pinned tabs
-/// come first, each with a small pin, and a drag keeps a tab among its kind.
-class DayTabsRow extends StatefulWidget {
-  const DayTabsRow({
+/// pinned one, and Close tab; slide instead and the tab follows the finger
+/// while the others make room, and near either end the row glides on by
+/// itself. Pinned tabs come first, each with a small pin, and a drag keeps a
+/// tab among its kind.
+class PhoneTabRow extends StatefulWidget {
+  const PhoneTabRow({
     super.key,
     required this.notes,
     required this.pinned,
     required this.open,
     required this.onOpen,
+    required this.onClose,
     required this.onNew,
     required this.onList,
     required this.onPin,
     required this.onMove,
   });
 
-  /// The day's notes in the order their tabs show, the first [pinned] of
-  /// them pinned.
+  /// The open notes in the order their tabs show, the first [pinned] of them
+  /// pinned.
   final List<Note> notes;
   final int pinned;
 
@@ -46,10 +49,13 @@ class DayTabsRow extends StatefulWidget {
 
   final ValueChanged<String> onOpen;
 
-  /// + : a new note on the day, as a tab at the end.
+  /// The × on the open tab, and Close tab.
+  final ValueChanged<String> onClose;
+
+  /// + : a new note in a new tab.
   final VoidCallback onNew;
 
-  /// The count: every note on the day, in a list.
+  /// The count: every tab, in a list.
   final VoidCallback onList;
 
   /// Pin tab, or with [pin] false Unpin tab.
@@ -62,7 +68,7 @@ class DayTabsRow extends StatefulWidget {
   static const double height = 44;
 
   @override
-  State<DayTabsRow> createState() => _DayTabsRowState();
+  State<PhoneTabRow> createState() => _PhoneTabRowState();
 }
 
 /// A tab held and slid along the row: its note, the finger along the row,
@@ -70,7 +76,7 @@ class DayTabsRow extends StatefulWidget {
 /// it goes to if let go now.
 typedef _Drag = ({String id, double finger, double grab, int to});
 
-class _DayTabsRowState extends State<DayTabsRow>
+class _PhoneTabRowState extends State<PhoneTabRow>
     with SingleTickerProviderStateMixin {
   /// The room before the first tab and after the last, between two tabs, a
   /// fade at either end, and the widest a title runs before it is cut short.
@@ -79,6 +85,10 @@ class _DayTabsRowState extends State<DayTabsRow>
   static const double _gap = 18;
   static const double _fade = 44;
   static const double _titleMax = 180;
+
+  /// The open tab's ×: its target, and the room between it and the title.
+  static const double _closeExtent = 24;
+  static const double _closeGap = 2;
 
   /// How far a held finger moves before the tab follows it.
   static const double _slop = 8;
@@ -123,9 +133,9 @@ class _DayTabsRowState extends State<DayTabsRow>
   }
 
   @override
-  void didUpdateWidget(DayTabsRow oldWidget) {
+  void didUpdateWidget(PhoneTabRow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    int openAt(DayTabsRow row) =>
+    int openAt(PhoneTabRow row) =>
         row.notes.indexWhere((note) => note.id == row.open);
     final titles = _titlesUpToOpen();
     if (widget.open != oldWidget.open ||
@@ -175,7 +185,7 @@ class _DayTabsRowState extends State<DayTabsRow>
     )..layout();
     final width = math.min(painter.width, _titleMax);
     painter.dispose();
-    return (pinned ? 13 + 4 : 0) + width;
+    return (pinned ? 13 + 4 : 0) + width + (open ? _closeGap + _closeExtent : 0);
   }
 
   List<double> _widths(BuildContext context) => [
@@ -191,7 +201,7 @@ class _DayTabsRowState extends State<DayTabsRow>
   /// The room a tab of [width] takes to press: half a gap either side, and
   /// never under 44.
   static double _slot(double width) =>
-      math.max(width + _gap, DayTabsRow.height);
+      math.max(width + _gap, PhoneTabRow.height);
 
   /// Where the tab at [index] begins along the row's tabs.
   static double _leftOf(List<double> widths, int index) {
@@ -370,7 +380,7 @@ class _DayTabsRowState extends State<DayTabsRow>
     final screen = MediaQuery.sizeOf(context);
     final choice = await showKapyContextMenu<String>(
       context: context,
-      globalPosition: area.localToGlobal(Offset(right, DayTabsRow.height + 4)),
+      globalPosition: area.localToGlobal(Offset(right, PhoneTabRow.height + 4)),
       preferredGlobalBounds: Rect.fromLTRB(
         12,
         0,
@@ -387,16 +397,26 @@ class _DayTabsRowState extends State<DayTabsRow>
                 label: pinned ? 'Unpin tab' : 'Pin tab',
                 icon: KapyIcons.pinOutlined,
               ),
+              const KapyMenuAction(
+                value: 'close',
+                label: 'Close tab',
+                icon: KapyIcons.closeRounded,
+              ),
             ],
           ],
         ),
-        key: (value) => 'day-tab-$value',
+        key: (value) => 'phone-tab-menu-$value',
         height: 44,
       ),
     );
     if (!mounted) return;
     _drop();
-    if (choice == 'pin') widget.onPin(note.id, pin: !pinned);
+    switch (choice) {
+      case 'pin':
+        widget.onPin(note.id, pin: !pinned);
+      case 'close':
+        widget.onClose(note.id);
+    }
   }
 
   void _drop() {
@@ -433,6 +453,7 @@ class _DayTabsRowState extends State<DayTabsRow>
     Note note, {
     required bool open,
     required bool pinned,
+    bool closes = false,
   }) {
     final palette = context.palette;
     return Row(
@@ -456,9 +477,34 @@ class _DayTabsRowState extends State<DayTabsRow>
             style: _titleStyle(context, open: open),
           ),
         ),
+        if (open) ...[
+          const SizedBox(width: _closeGap),
+          closes
+              ? Tooltip(
+                  message: 'Close tab',
+                  child: GestureDetector(
+                    key: ValueKey('close-phone-tab-${note.id}'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => widget.onClose(note.id),
+                    child: _closeMark(palette),
+                  ),
+                )
+              : _closeMark(palette),
+        ],
       ],
     );
   }
+
+  Widget _closeMark(CalcPalette palette) => SizedBox.square(
+    dimension: _closeExtent,
+    child: Center(
+      child: KapyIcon(
+        KapyIcons.closeRounded,
+        size: 14,
+        color: palette.textSecondary,
+      ),
+    ),
+  );
 
   Widget _tab(
     BuildContext context,
@@ -473,7 +519,7 @@ class _DayTabsRowState extends State<DayTabsRow>
     final first = pinned ? 0 : widget.pinned;
     final last = pinned ? widget.pinned - 1 : widget.notes.length - 1;
     return Semantics(
-      key: ValueKey('day-tab-${note.id}'),
+      key: ValueKey('phone-tab-${note.id}'),
       button: true,
       selected: open,
       label: pinned ? '${note.title}, pinned' : note.title,
@@ -481,6 +527,8 @@ class _DayTabsRowState extends State<DayTabsRow>
       customSemanticsActions: {
         CustomSemanticsAction(label: pinned ? 'Unpin tab' : 'Pin tab'): () =>
             widget.onPin(note.id, pin: !pinned),
+        const CustomSemanticsAction(label: 'Close tab'): () =>
+            widget.onClose(note.id),
         if (index > first)
           const CustomSemanticsAction(label: 'Move left'): () =>
               widget.onMove(note.id, index - 1),
@@ -498,7 +546,7 @@ class _DayTabsRowState extends State<DayTabsRow>
         onLongPressCancel: _drop,
         child: SizedBox(
           width: _slot(width),
-          height: DayTabsRow.height,
+          height: PhoneTabRow.height,
           child: Opacity(
             opacity: dragged ? 0 : 1,
             child: Center(
@@ -514,10 +562,16 @@ class _DayTabsRowState extends State<DayTabsRow>
                       child: DecoratedBox(decoration: _card(context)),
                     ),
                   SizedBox(
-                    height: DayTabsRow.height,
+                    height: PhoneTabRow.height,
                     child: Center(
                       widthFactor: 1,
-                      child: _label(context, note, open: open, pinned: pinned),
+                      child: _label(
+                        context,
+                        note,
+                        open: open,
+                        pinned: pinned,
+                        closes: true,
+                      ),
                     ),
                   ),
                   if (open)
@@ -607,9 +661,9 @@ class _DayTabsRowState extends State<DayTabsRow>
           if (_moreAfter) _fadeAt(context, start: false),
           if (chipLeft != null)
             Positioned(
-              key: const ValueKey('day-tab-dragged'),
+              key: const ValueKey('phone-tab-dragged'),
               left: chipLeft,
-              top: (DayTabsRow.height - 36) / 2,
+              top: (PhoneTabRow.height - 36) / 2,
               height: 36,
               child: IgnorePointer(
                 child: Container(
@@ -637,17 +691,17 @@ class _DayTabsRowState extends State<DayTabsRow>
     final count = widget.notes.length;
     return Semantics(
       button: true,
-      label: 'All $count notes on this day',
+      label: 'All $count tabs',
       excludeSemantics: true,
       onTap: widget.onList,
       child: GestureDetector(
-        key: const ValueKey('day-tabs-count'),
+        key: const ValueKey('phone-tabs-count'),
         behavior: HitTestBehavior.opaque,
         onTap: widget.onList,
         child: ConstrainedBox(
           constraints: const BoxConstraints(
-            minWidth: DayTabsRow.height,
-            minHeight: DayTabsRow.height,
+            minWidth: PhoneTabRow.height,
+            minHeight: PhoneTabRow.height,
           ),
           child: Center(
             child: Container(
@@ -695,13 +749,13 @@ class _DayTabsRowState extends State<DayTabsRow>
         _gap +
         widths.fold(0.0, (sum, width) => sum + _slot(width));
     return SizedBox(
-      key: const ValueKey('day-tabs'),
-      height: DayTabsRow.height,
+      key: const ValueKey('phone-tabs'),
+      height: PhoneTabRow.height,
       child: LayoutBuilder(
         builder: (context, constraints) => Row(
           children: [
             Expanded(child: _tabs(context, widths)),
-            if (content > constraints.maxWidth - DayTabsRow.height)
+            if (content > constraints.maxWidth - PhoneTabRow.height)
               Visibility(
                 visible: _drag == null,
                 maintainSize: true,
@@ -710,9 +764,9 @@ class _DayTabsRowState extends State<DayTabsRow>
                 child: _count(context),
               ),
             CompactIconButton(
-              key: const ValueKey('day-tabs-new'),
-              tooltip: 'New note on this day',
-              extent: DayTabsRow.height,
+              key: const ValueKey('phone-tabs-new'),
+              tooltip: 'New note',
+              extent: PhoneTabRow.height,
               radius: 10,
               onPressed: widget.onNew,
               icon: KapyIcon(
@@ -728,12 +782,13 @@ class _DayTabsRowState extends State<DayTabsRow>
   }
 }
 
-/// Every note on [day] in a sheet (A4), in the order of its tabs, scrolled to
-/// [open], which has a tick, each with the time it was started. A tap picks a
-/// note and closes the sheet; a swipe down, or a tap above it, closes it.
-Future<String?> showDayNotes(
+/// [notes] in a sheet (A4) headed [title], scrolled to [open], which has a
+/// tick, each with the time it was started: a day's notes, or the open tabs.
+/// A tap picks a note and closes the sheet; a swipe down, or a tap above it,
+/// closes it.
+Future<String?> showNotesSheet(
   BuildContext context, {
-  required DateTime day,
+  required String title,
   required List<Note> notes,
   required String? open,
   required DateTime Function(DateTime) displayTime,
@@ -769,7 +824,7 @@ Future<String?> showDayNotes(
           if (to > 0) scroll.jumpTo(to);
         });
         return DecoratedBox(
-          key: const ValueKey('day-notes-sheet'),
+          key: const ValueKey('notes-sheet'),
           decoration: BoxDecoration(
             color: palette.paperColor,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
@@ -796,7 +851,7 @@ Future<String?> showDayNotes(
                   children: [
                     Flexible(
                       child: Text(
-                        SidebarTimestamp.fullDay(day),
+                        title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: chromeStyle(
@@ -835,7 +890,7 @@ Future<String?> showDayNotes(
                     return Semantics(
                       selected: note.id == open,
                       child: InkWell(
-                        key: ValueKey('day-notes-${note.id}'),
+                        key: ValueKey('notes-sheet-${note.id}'),
                         onTap: () => Navigator.of(sheet).pop(note.id),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 20),
