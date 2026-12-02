@@ -2761,7 +2761,7 @@ void main() {
     expect(heading.style?.fontFamily, WritingFont.handwritten.fontFamily);
     expect(
       heading.style?.fontVariations,
-      WritingFont.handwritten.fontVariations,
+      EditorMetrics.writingWeight(WritingFont.handwritten, FontWeight.w600),
     );
     expect(heading.style?.fontSize, EditorMetrics.titleFontSize);
     expect(bodyText.style?.fontFamily, WritingFont.mixed.fontFamily);

@@ -1003,7 +1003,7 @@ class SettingsStepper extends StatelessWidget {
                   fontFamilyFallback: AppFonts.uiFallback,
                   fontSize: 12,
                   fontWeight: AppWeight.font(AppWeight.regular),
-                  fontVariations: AppWeight.wght(AppWeight.regular),
+                  fontVariations: AppWeight.wght(AppWeight.regular, size: 12),
                   fontFeatures: const [FontFeature.tabularFigures()],
                   color: palette.textPrimary,
                 ),

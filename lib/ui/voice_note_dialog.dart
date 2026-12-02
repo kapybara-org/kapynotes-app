@@ -822,6 +822,7 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
                         ),
                         fontVariations: AppWeight.wght(
                           lit ? AppWeight.semibold : AppWeight.regular,
+                          size: AppTypeScale.caption,
                         ),
                         color: lit || cited
                             ? palette.accentText
@@ -1569,7 +1570,10 @@ class _NoisePill extends StatelessWidget {
             style: TextStyle(
               fontSize: AppTypeScale.caption,
               fontWeight: AppWeight.font(AppWeight.regular),
-              fontVariations: AppWeight.wght(AppWeight.regular),
+              fontVariations: AppWeight.wght(
+                AppWeight.regular,
+                size: AppTypeScale.caption,
+              ),
               color: color,
             ),
           ),
@@ -1761,7 +1765,10 @@ class _SpeedPill extends StatelessWidget {
               style: TextStyle(
                 fontSize: AppTypeScale.caption,
                 fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(AppWeight.regular),
+                fontVariations: AppWeight.wght(
+                  AppWeight.regular,
+                  size: AppTypeScale.caption,
+                ),
                 color: palette.textSecondary,
               ),
             ),
@@ -1865,6 +1872,7 @@ class _SwitchRow extends StatelessWidget {
                                   fontWeight: AppWeight.font(AppWeight.regular),
                                   fontVariations: AppWeight.wght(
                                     AppWeight.regular,
+                                    size: 12.5,
                                   ),
                                   color: colour,
                                 ),
@@ -2223,7 +2231,10 @@ class _SpeakerLabel extends StatelessWidget {
           style: TextStyle(
             fontSize: AppTypeScale.caption,
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: AppWeight.wght(
+              AppWeight.regular,
+              size: AppTypeScale.caption,
+            ),
             color: palette.textSecondary,
           ),
         ),
@@ -2279,7 +2290,10 @@ class _QuietButton extends StatelessWidget {
               style: TextStyle(
                 fontSize: AppTypeScale.caption,
                 fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(AppWeight.regular),
+                fontVariations: AppWeight.wght(
+                  AppWeight.regular,
+                  size: AppTypeScale.caption,
+                ),
                 color: palette.textSecondary,
               ),
             ),

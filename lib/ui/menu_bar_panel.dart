@@ -889,7 +889,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
     final link = style.copyWith(
       color: palette.textSecondary,
       fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular),
+      fontVariations: AppWeight.wght(AppWeight.regular, size: 11.5),
     );
     final notes = _tab == _Tab.notes;
     final Widget? line = switch (_notice) {
@@ -995,7 +995,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                   fontSize: 12,
                   height: 16 / 12,
                   fontWeight: AppWeight.font(AppWeight.regular),
-                  fontVariations: AppWeight.wght(AppWeight.regular),
+                  fontVariations: AppWeight.wght(AppWeight.regular, size: 12),
                   color: palette.textSecondary,
                 ),
               ),
@@ -1067,7 +1067,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
       fontSize: 12,
       height: 16 / 12,
       fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular),
+      fontVariations: AppWeight.wght(AppWeight.regular, size: 12),
       color: palette.textSecondary,
     );
     final children = <Widget>[];
@@ -1492,7 +1492,7 @@ class _TaskRow extends StatelessWidget {
                     fontSize: 12,
                     height: 15 / 12,
                     fontWeight: AppWeight.font(AppWeight.regular),
-                    fontVariations: AppWeight.wght(AppWeight.regular),
+                    fontVariations: AppWeight.wght(AppWeight.regular, size: 12),
                     color: palette.textSecondary,
                   ),
                 ),
