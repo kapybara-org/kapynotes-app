@@ -1,0 +1,7 @@
+Move recordings and pictures, and a few fixes.
+
+- Hold a recording, picture, video or file and drag it to move it, or use Move up and Move down in its menu.
+- A note that starts with a recording or picture has a line above it for a title.
+- A lone e or pi on a line stays as text.
+- Closing the / menu without picking anything removes the / and what you typed to search.
+- The note behind the Tasks page stays out of your notes list until you write in it yourself.
