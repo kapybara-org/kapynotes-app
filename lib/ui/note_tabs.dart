@@ -1,7 +1,7 @@
 import 'dart:async';
+import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show kMiddleMouseButton;
-import 'package:flutter/rendering.dart' show RenderProxyBox;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart'
     show CustomSemanticsAction, SemanticsService;
 import 'package:flutter/services.dart'
@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import 'context_menu.dart';
+import 'editor_panes.dart' show NoteDragData, NoteDragFeedback;
 
 /// Whether the click under way asks for a tab behind the one in front:
 /// ⌘-click on a Mac and Ctrl-click elsewhere, as a browser opens a link.
@@ -29,6 +30,7 @@ class NoteTab {
     required this.title,
     required this.icon,
     this.pinned,
+    this.noteId,
   });
 
   final String id;
@@ -40,6 +42,10 @@ class NoteTab {
   /// Whether one of a day's tabs is pinned, which puts a pin in its icon's
   /// place. Null for a tab that isn't one of a day's, which has no pin.
   final bool? pinned;
+
+  /// The note the tab holds on its own, which dragging the tab to the editor
+  /// opens in a pane. Null for a folder, or notes side by side in one tab.
+  final String? noteId;
 }
 
 /// The page header's second row: the open notes, one tab each, and + after
@@ -68,6 +74,7 @@ class NoteTabRow extends StatefulWidget {
     required this.onCloseOthers,
     this.onPin,
     this.onMove,
+    this.onOpenToSide,
     this.closeShortcut,
     this.onNew,
     this.newShortcut,
@@ -102,6 +109,11 @@ class NoteTabRow extends StatefulWidget {
   /// where they are.
   final bool Function(String id, int to)? onMove;
 
+  /// Opens the note of the tab [id] beside the note in front, in a pane of
+  /// its own, as Alt with a click or Enter does. Offered for the tabs that
+  /// hold a note of their own but the one in front. Null leaves it out.
+  final ValueChanged<String>? onOpenToSide;
+
   /// The keys that close the active tab, as a keycap prints them.
   final String? closeShortcut;
 
@@ -121,11 +133,17 @@ class NoteTabRow extends StatefulWidget {
   State<NoteTabRow> createState() => _NoteTabRowState();
 }
 
-/// A tab being dragged along the row.
-class _TabDrag {
-  const _TabDrag(this.tab);
+/// A tab being dragged: along the row, or as the note it holds to the editor,
+/// where the panes take it as they take a note dragged from the list. A tab
+/// with no note of its own carries none, so no pane takes it.
+class _TabDrag extends NoteDragData {
+  _TabDrag(this.tab) : super(noteId: tab.noteId ?? '', title: tab.title);
 
   final NoteTab tab;
+}
+
+class _OpenToSideIntent extends Intent {
+  const _OpenToSideIntent();
 }
 
 class _MoveTabIntent extends Intent {
@@ -144,8 +162,20 @@ class _NoteTabRowState extends State<NoteTabRow> {
   /// pointer, so the mark alone shows where it would land.
   bool _dragging = false;
 
+  /// Where in the tab the pointer took hold of it, and where the pointer is
+  /// now: the copy and the place it would take both follow from them.
+  Offset _grab = Offset.zero;
+  final ValueNotifier<Offset> _pointer = ValueNotifier(Offset.zero);
+
+  @override
+  void dispose() {
+    _pointer.dispose();
+    super.dispose();
+  }
+
   Rect _bounds() {
-    final box = context.findRenderObject() as RenderBox;
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return Rect.zero;
     return box.localToGlobal(Offset.zero) & box.size;
   }
 
@@ -295,7 +325,8 @@ class _NoteTabRowState extends State<NoteTabRow> {
           final (:others, :at, :low, :high) = placeOf(tab);
           final box = this.context.findRenderObject() as RenderBox;
           final middle =
-              box.globalToLocal(details.offset).dx +
+              box.globalToLocal(details.offset).dx -
+              _grab.dx +
               _TabChip.widthFor(labelOf(tab)) / 2;
           final place = others
               .where(
@@ -388,10 +419,21 @@ class _NoteTabRowState extends State<NoteTabRow> {
                               ),
                               _ => null,
                             },
+                            onOpenToSide:
+                                tab.noteId != null &&
+                                    tab.id != widget.activeId &&
+                                    widget.onOpenToSide != null
+                                ? () => widget.onOpenToSide!(tab.id)
+                                : null,
                             drag: onMove == null ? null : _TabDrag(tab),
                             dragging: _dragging,
                             dragBounds: _bounds,
-                            onDragStart: () => setState(() => _dragging = true),
+                            pointer: _pointer,
+                            onDragStart: (grab, pointer) => setState(() {
+                              _grab = grab;
+                              _pointer.value = pointer;
+                              _dragging = true;
+                            }),
                             onDragEnd: () => setState(() {
                               _dragging = false;
                               _mark = null;
@@ -532,9 +574,11 @@ class _TabChip extends StatefulWidget {
     required this.onCloseOthers,
     required this.closeShortcut,
     required this.onPin,
+    required this.onOpenToSide,
     required this.drag,
     required this.dragging,
     required this.dragBounds,
+    required this.pointer,
     required this.onDragStart,
     required this.onDragEnd,
     required this.onMoveLeft,
@@ -555,6 +599,9 @@ class _TabChip extends StatefulWidget {
   /// Pins the tab, or unpins a pinned one. Null where it has no pin.
   final VoidCallback? onPin;
 
+  /// Opens the tab's note beside the one in front. Null where it has none.
+  final VoidCallback? onOpenToSide;
+
   /// What the tab carries while it is dragged. Null where tabs don't move.
   final _TabDrag? drag;
 
@@ -564,7 +611,11 @@ class _TabChip extends StatefulWidget {
   /// Where the row is on screen, which the copy being dragged stays inside.
   final Rect Function() dragBounds;
 
-  final VoidCallback onDragStart;
+  /// Where the pointer is while the tab is dragged.
+  final ValueNotifier<Offset> pointer;
+
+  /// A drag began: where in the tab the pointer took hold, and where it is.
+  final void Function(Offset grab, Offset pointer) onDragStart;
 
   /// A drag of the tab ended, wherever it was let go.
   final VoidCallback onDragEnd;
@@ -631,69 +682,102 @@ class _TabChipState extends State<_TabChip> {
     }
   }
 
-  /// [face] as something to drag along the row, the tab left faint where it
-  /// was and a quiet copy of it following the pointer.
+  Offset _grab = Offset.zero;
+
+  /// Picks the tab, or with Alt held opens its note to the side, as a click
+  /// or Enter on a note in the list does.
+  void _select() {
+    if (widget.onOpenToSide case final side?
+        when HardwareKeyboard.instance.isAltPressed) {
+      return side();
+    }
+    widget.onSelect();
+  }
+
+  /// [face] as something to drag, the tab left faint where it was. Over the
+  /// row a quiet copy of the tab hangs under it, following the pointer along
+  /// the row; over the editor, a card with its title follows the pointer as
+  /// a note dragged from the list does.
   Widget _lifted(Widget face) {
     final drag = widget.drag;
     if (drag == null) return face;
-    final palette = context.palette;
-    return Draggable<_TabDrag>(
+    return _TabDraggable(
       data: drag,
-      axis: Axis.horizontal,
+      // The panes read the pointer, so the pointer is the anchor.
+      dragAnchorStrategy: (draggable, context, position) {
+        final box = context.findRenderObject() as RenderBox;
+        _grab = box.globalToLocal(position);
+        widget.onDragStart(_grab, position);
+        return Offset.zero;
+      },
       maxSimultaneousDrags: 1,
-      onDragStarted: widget.onDragStart,
-      onDragEnd: (_) => widget.onDragEnd(),
+      onDragUpdate: (details) => widget.pointer.value = details.globalPosition,
+      // These come even once the tab is gone, as when a pane takes its note.
+      onDragCompleted: widget.onDragEnd,
+      onDraggableCanceled: (_, _) => widget.onDragEnd(),
       childWhenDragging: Opacity(opacity: 0.4, child: face),
-      feedback: SizedBox(
-        width: _TabChip.widthFor(widget.labelWidth),
-        height: AppControlMetrics.scaleBar(context, NoteTabRow.height),
-        // Hangs under the row, so the mark in the row's gap stays in view.
-        child: _KeepInside(
-          bounds: widget.dragBounds,
-          child: Transform.translate(
-            offset: const Offset(0, 24),
+      feedback: ValueListenableBuilder<Offset>(
+        valueListenable: widget.pointer,
+        builder: (context, pointer, _) {
+          final bounds = widget.dragBounds();
+          if (pointer.dy < bounds.top || pointer.dy > bounds.bottom) {
+            return NoteDragFeedback(title: widget.tab.title);
+          }
+          final palette = context.palette;
+          final width = _TabChip.widthFor(widget.labelWidth);
+          final left = (pointer.dx - _grab.dx).clamp(
+            bounds.left,
+            math.max(bounds.left, bounds.right - width),
+          );
+          // Hangs under the row, so the mark in the row's gap stays in view.
+          return Transform.translate(
+            offset: Offset(
+              left - pointer.dx,
+              bounds.top +
+                  (bounds.height - _TabChip.chipHeight) / 2 +
+                  24 -
+                  pointer.dy,
+            ),
             child: Material(
               type: MaterialType.transparency,
-              child: Center(
-                child: Container(
-                  width: _TabChip.widthFor(widget.labelWidth),
-                  height: _TabChip.chipHeight,
-                  padding: const EdgeInsets.only(left: 10),
-                  decoration: BoxDecoration(
-                    color: palette.controlBackground,
-                    border: Border.all(
-                      color: palette.controlBorder,
-                      width: AppHairline.of(context),
+              child: Container(
+                width: width,
+                height: _TabChip.chipHeight,
+                padding: const EdgeInsets.only(left: 10),
+                decoration: BoxDecoration(
+                  color: palette.controlBackground,
+                  border: Border.all(
+                    color: palette.controlBorder,
+                    width: AppHairline.of(context),
+                  ),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Row(
+                  children: [
+                    KapyIcon(
+                      widget.tab.pinned == true
+                          ? KapyIcons.pinOutlined
+                          : widget.tab.icon,
+                      size: 14,
+                      color: palette.textSecondary,
                     ),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Row(
-                    children: [
-                      KapyIcon(
-                        widget.tab.pinned == true
-                            ? KapyIcons.pinOutlined
-                            : widget.tab.icon,
-                        size: 14,
-                        color: palette.textSecondary,
+                    const SizedBox(width: 6),
+                    SizedBox(
+                      width: widget.labelWidth,
+                      child: Text(
+                        widget.tab.title,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: NoteTabRow._labelStyle(palette.textPrimary),
                       ),
-                      const SizedBox(width: 6),
-                      SizedBox(
-                        width: widget.labelWidth,
-                        child: Text(
-                          widget.tab.title,
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.ellipsis,
-                          style: NoteTabRow._labelStyle(palette.textPrimary),
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       ),
       child: face,
     );
@@ -724,6 +808,8 @@ class _TabChipState extends State<_TabChip> {
         CustomSemanticsAction(
           label: widget.tab.pinned == true ? 'Unpin tab' : 'Pin tab',
         ): ?widget.onPin,
+        const CustomSemanticsAction(label: 'Open to the side'):
+            ?widget.onOpenToSide,
         const CustomSemanticsAction(label: 'Move tab left'): ?widget.onMoveLeft,
         const CustomSemanticsAction(label: 'Move tab right'):
             ?widget.onMoveRight,
@@ -743,10 +829,15 @@ class _TabChipState extends State<_TabChip> {
             ): _MoveTabIntent(
               by,
             ),
+          const SingleActivator(LogicalKeyboardKey.enter, alt: true):
+              const _OpenToSideIntent(),
         },
         actions: {
           ActivateIntent: CallbackAction<ActivateIntent>(
-            onInvoke: (_) => widget.onSelect(),
+            onInvoke: (_) => _select(),
+          ),
+          _OpenToSideIntent: CallbackAction<_OpenToSideIntent>(
+            onInvoke: (_) => widget.onOpenToSide?.call(),
           ),
           _MoveTabIntent: CallbackAction<_MoveTabIntent>(
             onInvoke: (intent) => intent.by < 0
@@ -761,7 +852,7 @@ class _TabChipState extends State<_TabChip> {
           },
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: widget.onSelect,
+            onTap: _select,
             onSecondaryTapUp: (details) =>
                 unawaited(_showMenu(details.globalPosition)),
             child: MouseRegion(
@@ -1097,40 +1188,51 @@ class _FoldedTabRow extends StatelessWidget {
   }
 }
 
-/// Paints [child] shifted sideways, where it would leave [bounds], to stay
-/// inside them: the copy of a tab being dragged never leaves the tab row.
-class _KeepInside extends SingleChildRenderObjectWidget {
-  const _KeepInside({required this.bounds, required Widget child})
-    : super(child: child);
-
-  final Rect Function() bounds;
+class _TabDraggable extends Draggable<_TabDrag> {
+  const _TabDraggable({
+    super.data,
+    super.dragAnchorStrategy,
+    super.maxSimultaneousDrags,
+    super.onDragUpdate,
+    super.onDragCompleted,
+    super.onDraggableCanceled,
+    super.childWhenDragging,
+    required super.feedback,
+    required super.child,
+  });
 
   @override
-  RenderObject createRenderObject(BuildContext context) =>
-      _RenderKeepInside(bounds);
-
-  @override
-  void updateRenderObject(
-    BuildContext context,
-    _RenderKeepInside renderObject,
-  ) => renderObject.bounds = bounds;
+  MultiDragGestureRecognizer createRecognizer(
+    GestureMultiDragStartCallback onStart,
+  ) =>
+      _TabDragRecognizer(allowedButtonsFilter: allowedButtonsFilter)
+        ..onStart = onStart;
 }
 
-class _RenderKeepInside extends RenderProxyBox {
-  _RenderKeepInside(this.bounds);
-
-  Rect Function() bounds;
+/// Starts a drag once the pointer has moved past the slop in any direction,
+/// so a click that doesn't move still picks the tab.
+class _TabDragRecognizer extends MultiDragGestureRecognizer {
+  _TabDragRecognizer({super.allowedButtonsFilter}) : super(debugOwner: null);
 
   @override
-  void paint(PaintingContext context, Offset offset) {
-    final inside = bounds();
-    final left = localToGlobal(Offset.zero).dx;
-    final within = left.clamp(
-      inside.left,
-      inside.right < inside.left + size.width
-          ? inside.left
-          : inside.right - size.width,
-    );
-    super.paint(context, offset + Offset(within - left, 0));
+  MultiDragPointerState createNewPointerState(PointerDownEvent event) =>
+      _TabDragPointerState(event.position, event.kind, gestureSettings);
+
+  @override
+  String get debugDescription => 'tab drag';
+}
+
+class _TabDragPointerState extends MultiDragPointerState {
+  _TabDragPointerState(super.initialPosition, super.kind, super.settings);
+
+  @override
+  void checkForResolutionAfterMove() {
+    if (pendingDelta!.distance > computeHitSlop(kind, gestureSettings)) {
+      resolve(GestureDisposition.accepted);
+    }
   }
+
+  @override
+  void accepted(GestureMultiDragStartCallback starter) =>
+      starter(initialPosition);
 }

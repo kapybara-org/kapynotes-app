@@ -5595,6 +5595,296 @@ void main() {
       await tester.runAsync(recording.cancel);
       await tester.pump(const Duration(seconds: 10));
     });
+
+    /// Holds the tab titled [title] with a mouse and moves it a little, so
+    /// the drag has begun.
+    Future<TestGesture> holdTab(WidgetTester tester, String title) async {
+      final gesture = await tester.startGesture(
+        tester.getCenter(tab(title)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await gesture.moveBy(const Offset(12, 0));
+      await tester.pump();
+      return gesture;
+    }
+
+    Future<void> letGo(WidgetTester tester, TestGesture gesture) async {
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    Offset onRow(WidgetTester tester, double dx) => Offset(
+      tester.getTopLeft(tabRow()).dx + dx,
+      tester.getCenter(tabRow()).dy,
+    );
+
+    Future<void> fourNotes(WidgetTester tester) async {
+      await threeNotes(tester);
+      notes.create(body: 'Fourth note');
+      await tester.pumpAndSettle();
+    }
+
+    Offset spotIn(WidgetTester tester, int pane, PaneDropZone zone) {
+      final rect = tester.getRect(find.byType(EditorPaneFrame).at(pane));
+      return switch (zone) {
+        PaneDropZone.left => rect.centerLeft + const Offset(24, 0),
+        PaneDropZone.center => rect.center,
+        PaneDropZone.right => rect.centerRight - const Offset(24, 0),
+      };
+    }
+
+    List<String> panesOf(WidgetTester tester) => [
+      for (var i = 0; i < find.byType(EditorPaneFrame).evaluate().length; i++)
+        bodyInPane(tester, i),
+    ];
+
+    testWidgets('a tab dragged along the row takes the place it is let go '
+        'in, with the tab in front staying in front (KAP-349)', (tester) async {
+      await threeNotes(tester);
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Second note'));
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Third note'));
+      final row = tabTitles(tester);
+      expect(row, hasLength(3));
+      expect(row.first, 'First note');
+
+      final gesture = await holdTab(tester, row.last);
+      await gesture.moveTo(onRow(tester, 14));
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('tab-drop-mark')),
+        findsOneWidget,
+        reason: 'a mark says where it lands',
+      );
+      expect(
+        find.byType(NoteDragFeedback),
+        findsNothing,
+        reason: 'over the row it is a copy of the tab',
+      );
+      await letGo(tester, gesture);
+      expect(tabTitles(tester), [row.last, row.first, row[1]]);
+      expect(openNoteBody(tester), 'First note');
+      expect(find.byKey(const ValueKey('tab-drop-mark')), findsNothing);
+    });
+
+    testWidgets('a tab moves a place with Shift and ⌘ and an arrow while it '
+        'has the keyboard, no further than the pinned line (KAP-349)', (
+      tester,
+    ) async {
+      await threeNotes(tester);
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Second note'));
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Third note'));
+      final row = tabTitles(tester);
+
+      Future<void> move(String title, LogicalKeyboardKey arrow) async {
+        Focus.of(tester.element(tab(title))).requestFocus();
+        await tester.pump();
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(arrow);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+        await tester.pumpAndSettle();
+      }
+
+      tester.takeAnnouncements();
+      await move(row.last, LogicalKeyboardKey.arrowLeft);
+      expect(tabTitles(tester), [row.first, row.last, row[1]]);
+      expect(
+        tester.takeAnnouncements(),
+        contains(isAccessibilityAnnouncement('Moved to 2 of 3')),
+      );
+      expect(openNoteBody(tester), 'First note');
+
+      // The front tab, pinned, stays first: nothing passes it.
+      await tester.tap(tab(row.first), buttons: kSecondaryButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pin tab'));
+      await tester.pumpAndSettle();
+      await move(row.last, LogicalKeyboardKey.arrowLeft);
+      expect(tabTitles(tester), [row.first, row.last, row[1]]);
+      expect(tester.takeAnnouncements(), isEmpty);
+      await move(row.last, LogicalKeyboardKey.arrowRight);
+      expect(tabTitles(tester), [row.first, row[1], row.last]);
+    });
+
+    testWidgets('a tab dragged to the edge of the editor opens its note in a '
+        'new pane on that side, and to the middle, in place (KAP-349)', (
+      tester,
+    ) async {
+      await fourNotes(tester);
+      Future<void> dragInto(
+        String title,
+        PaneDropZone zone,
+        String promise, {
+        int pane = 0,
+      }) async {
+        final gesture = await holdTab(tester, title);
+        await gesture.moveTo(spotIn(tester, pane, zone));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.text(promise), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(NoteDragFeedback),
+            matching: find.text(title),
+          ),
+          findsOneWidget,
+          reason: 'a card with its title follows the pointer over the editor',
+        );
+        await letGo(tester, gesture);
+        expect(find.text(promise), findsNothing);
+      }
+
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Second note'));
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Third note'));
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Fourth note'));
+      expect(tabTitles(tester), hasLength(4));
+
+      await dragInto('Second note', PaneDropZone.right, 'Open on the right');
+      expect(panesOf(tester), ['First note', 'Second note']);
+      expect(tabTitles(tester), hasLength(3), reason: 'its own tab went');
+
+      await dragInto('Third note', PaneDropZone.left, 'Open on the left');
+      expect(panesOf(tester), ['Third note', 'First note', 'Second note']);
+      expect(tabTitles(tester), hasLength(2));
+
+      // Three open leave no room beside a pane: an edge means the pane.
+      await dragInto('Fourth note', PaneDropZone.right, 'Open here', pane: 1);
+      expect(panesOf(tester), ['Third note', 'Fourth note', 'Second note']);
+      expect(tabTitles(tester), hasLength(1));
+      expect(
+        notes.notes.where((note) => note.isArchived || note.isTrashed),
+        isEmpty,
+        reason: 'the note the pane gave up is still in the list',
+      );
+    });
+
+    testWidgets('a tab dragged into the middle of the editor opens its note '
+        'there (KAP-349)', (tester) async {
+      await threeNotes(tester);
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Second note'));
+      final gesture = await holdTab(tester, 'Second note');
+      await gesture.moveTo(spotIn(tester, 0, PaneDropZone.center));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Open here'), findsOneWidget);
+      await letGo(tester, gesture);
+      expect(panesOf(tester), ['Second note']);
+      expect(tabTitles(tester), ['Second note']);
+    });
+
+    testWidgets('a tab let go over its own note, or holding no note of its '
+        'own, promises nothing and changes nothing (KAP-349)', (tester) async {
+      await threeNotes(tester);
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Second note'));
+      await tester.tap(tab('Second note'));
+      await tester.pumpAndSettle();
+      await press(tester, ShortcutAction.splitEditor);
+      await tester.tap(find.widgetWithText(NoteRow, 'Third note'));
+      await tester.pumpAndSettle();
+      await tester.tap(tab('First note'));
+      await tester.pumpAndSettle();
+      expect(panesOf(tester), ['First note']);
+      final before = tabTitles(tester);
+      expect(before, hasLength(2));
+
+      // A tab of notes side by side has no one note to give.
+      var gesture = await holdTab(tester, before.last);
+      for (final zone in PaneDropZone.values) {
+        await gesture.moveTo(spotIn(tester, 0, zone));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        for (final promise in [
+          'Open here',
+          'Open on the left',
+          'Open on the right',
+        ]) {
+          expect(find.text(promise), findsNothing, reason: '$promise $zone');
+        }
+      }
+      await letGo(tester, gesture);
+      expect(tabTitles(tester), before);
+      expect(panesOf(tester), ['First note']);
+
+      // And the tab in front, over its own pane.
+      gesture = await holdTab(tester, 'First note');
+      await gesture.moveTo(spotIn(tester, 0, PaneDropZone.right));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Open on the right'), findsNothing);
+      await letGo(tester, gesture);
+      expect(tabTitles(tester), before);
+      expect(panesOf(tester), ['First note']);
+    });
+
+    testWidgets('Alt with a click or Enter on a tab, or the tab\'s own action '
+        'for a screen reader, sends its note to a pane beside the one in '
+        'front, the way a drag does (KAP-349)', (tester) async {
+      final handle = tester.ensureSemantics();
+      await fourNotes(tester);
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Second note'));
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Third note'));
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Fourth note'));
+      final row = tabTitles(tester);
+      expect(row, hasLength(4));
+
+      // The tab in front has nothing to send beside itself.
+      final front = tester.semantics.find(
+        find.descendant(of: tabRow(), matching: find.text(row.first)).first,
+      );
+      expect([
+        for (final id
+            in front.getSemanticsData().customSemanticsActionIds ??
+                const <int>[])
+          CustomSemanticsAction.getAction(id)!.label,
+      ], isNot(contains('Open to the side')));
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.tap(tab(row[1]));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.pumpAndSettle();
+      expect(panesOf(tester), [row.first, row[1]]);
+      expect(tabTitles(tester), hasLength(3), reason: 'its own tab went');
+
+      final next = tabTitles(tester)[1];
+      Focus.of(tester.element(tab(next))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.pumpAndSettle();
+      expect(panesOf(tester), hasLength(3));
+      expect(tabTitles(tester), hasLength(2));
+
+      // With three panes there is no room beside one: the note takes the
+      // place of the pane beside the focused one, and none is lost.
+      final last = tabTitles(tester)[1];
+      final tabNode = tester.semantics.find(
+        find.descendant(of: tabRow(), matching: find.text(last)).first,
+      );
+      final action = [
+        for (final id
+            in tabNode.getSemanticsData().customSemanticsActionIds ??
+                const <int>[])
+          if (CustomSemanticsAction.getAction(id)!.label == 'Open to the side')
+            id,
+      ];
+      expect(action, hasLength(1));
+      tabNode.owner!.performAction(
+        tabNode.id,
+        SemanticsAction.customAction,
+        action.single,
+      );
+      await tester.pumpAndSettle();
+      expect(panesOf(tester), hasLength(3));
+      expect(panesOf(tester), contains(last));
+      expect(tabTitles(tester), hasLength(1));
+      expect(
+        notes.notes.where((note) => note.isArchived || note.isTrashed),
+        isEmpty,
+      );
+      handle.dispose();
+    });
   });
 
   group('with no microphone (KAP-372)', () {

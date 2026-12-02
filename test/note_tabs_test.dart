@@ -6,6 +6,8 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/ui/editor_panes.dart'
+    show NoteDragData, NoteDragFeedback;
 import 'package:kapy_notes/ui/focus_ring.dart';
 import 'package:kapy_notes/ui/note_tabs.dart';
 import 'package:material_ui/material_ui.dart';
@@ -677,6 +679,78 @@ void main() {
       await gesture.up();
       await tester.pumpAndSettle();
       expect(moves, [('t0', 2)]);
+    });
+
+    testWidgets('a tab dragged off the row carries its note, as a note from '
+        'the list does, and a tab that holds no one note carries none', (
+      tester,
+    ) async {
+      final dropped = <NoteDragData>[];
+      tester.view.physicalSize = const Size(700, 400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: Column(
+              children: [
+                NoteTabRow(
+                  tabs: const [
+                    NoteTab(
+                      id: 'a',
+                      title: 'Alpha',
+                      icon: KapyIcons.noteOutlined,
+                      noteId: 'note-a',
+                    ),
+                    NoteTab(
+                      id: 'b',
+                      title: 'Bravo',
+                      icon: KapyIcons.noteOutlined,
+                    ),
+                  ],
+                  activeId: 'a',
+                  recentIds: const ['a', 'b'],
+                  onSelect: (_) {},
+                  onClose: (_) {},
+                  onCloseOthers: (_) {},
+                  onMove: (_, _) => true,
+                ),
+                Expanded(
+                  child: DragTarget<NoteDragData>(
+                    onAcceptWithDetails: (details) => dropped.add(details.data),
+                    builder: (context, _, _) => const SizedBox.expand(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      for (final (id, title) in [('a', 'Alpha'), ('b', 'Bravo')]) {
+        // Straight down, which a drag along the row would not begin with.
+        final gesture = await tester.startGesture(
+          tester.getCenter(tab(id)),
+          kind: PointerDeviceKind.mouse,
+        );
+        await gesture.moveBy(const Offset(0, 12));
+        await tester.pump();
+        await gesture.moveTo(const Offset(350, 250));
+        await tester.pump();
+        expect(
+          find.descendant(
+            of: find.byType(NoteDragFeedback),
+            matching: find.text(title),
+          ),
+          findsOneWidget,
+        );
+        expect(mark, findsNothing);
+        await gesture.up();
+        await tester.pumpAndSettle();
+      }
+      expect([for (final data in dropped) data.noteId], ['note-a', '']);
+      expect([for (final data in dropped) data.title], ['Alpha', 'Bravo']);
     });
 
     testWidgets('without onMove a tab has nothing to drag', (tester) async {
