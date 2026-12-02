@@ -953,6 +953,75 @@ void main() {
       }
     });
 
+    testWidgets('sit 8 before Kapy AI, whatever the save status says, with '
+        'its room kept before them (KAP-606)', (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      final avatars = find.byKey(const ValueKey('toolbar-members'));
+      for (final width in [1440.0, 700.0, 480.0]) {
+        for (final phase in [SavePhase.rest, SavePhase.saved]) {
+          for (final assistant in [true, false]) {
+            final at = '$width, ${phase.name}, assistant: $assistant';
+            tester.view.physicalSize = Size(width, 300);
+            await tester.pumpWidget(
+              harness(
+                toolbar(
+                  listVisible: width > 600,
+                  members: members,
+                  save: (status: _Saying(phase), problem: null),
+                  assistant: assistant
+                      ? const SizedBox(key: ai, width: 28, height: 28)
+                      : null,
+                ),
+                width: width,
+              ),
+            );
+            final next = assistant ? find.byKey(ai) : more;
+            expect(
+              tester.getTopLeft(next).dx - tester.getTopRight(avatars).dx,
+              closeTo(8, 0.01),
+              reason: at,
+            );
+            if (saved.evaluate().isNotEmpty) {
+              expect(
+                tester.getTopRight(saved).dx,
+                lessThanOrEqualTo(tester.getTopLeft(avatars).dx - 12),
+                reason: at,
+              );
+            }
+          }
+        }
+      }
+    });
+
+    testWidgets('name each face to its left, clear of the tabs below', (
+      tester,
+    ) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1016, 300);
+      await tester.pumpWidget(harness(toolbar(members: members)));
+      final face = find.byKey(const ValueKey('member-avatar-pankaj'));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: Offset.zero);
+      await mouse.moveTo(tester.getCenter(face));
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+
+      final tip = find.ancestor(
+        of: find.text('Pankaj\nCan edit'),
+        matching: find.byType(DecoratedBox),
+      );
+      final rect = tester.getRect(tip.first);
+      expect(rect.right, lessThanOrEqualTo(tester.getTopLeft(face).dx));
+      expect(rect.bottom, lessThanOrEqualTo(tester.getBottomLeft(bar).dy));
+      expect(
+        rect.center.dy,
+        closeTo(tester.getCenter(face).dy, 1),
+        reason: 'level with the face',
+      );
+    });
+
     testWidgets('give way, and the days with them, before More leaves the '
         'bar', (tester) async {
       addTearDown(tester.view.reset);

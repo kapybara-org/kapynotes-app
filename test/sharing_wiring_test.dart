@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +23,7 @@ import 'package:kapy_notes/sync/sync_api.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/member_avatars.dart' show AvatarStack;
+import 'package:kapy_notes/ui/note_tabs.dart' show TabRowReveal;
 import 'package:kapy_notes/ui/notes_list.dart'
     show NoteCardFace, NoteListRowFace, NotesShow;
 import 'package:kapy_notes/ui/phone_home_header.dart';
@@ -445,6 +447,56 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
     });
   }
+
+  testWidgets("a shared note's faces sit with the buttons on the right, in "
+      'Shared and My notes, with and without tabs (KAP-606)', (tester) async {
+    await signIn(tester);
+    await shareWithPriya(tester);
+    await priyaShares(tester);
+    await pumpApp(tester, phone: false);
+
+    final avatars = find.byKey(const ValueKey('toolbar-members'));
+    final more = find.byKey(const ValueKey('page-more'));
+    bool tabsShown() =>
+        tester.widget<TabRowReveal>(find.byType(TabRowReveal)).shown;
+    void flushRight(String where) {
+      expect(avatars, findsOneWidget, reason: where);
+      expect(
+        tester.getTopLeft(more).dx - tester.getTopRight(avatars).dx,
+        closeTo(8, 0.01),
+        reason: where,
+      );
+    }
+
+    Future<void> open(String title, {bool newTab = false}) async {
+      await tester.tap(
+        find.descendant(of: find.byType(Sidebar), matching: find.text(title)),
+        buttons: newTab ? kMiddleMouseButton : kPrimaryButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await openTab(tester, SidebarTab.shared, phone: false);
+    await open('Packing list');
+    expect(tabsShown(), isFalse);
+    flushRight('Shared, no tabs');
+
+    await openTab(tester, SidebarTab.mine, phone: false);
+    await open('Trip budget');
+    expect(tabsShown(), isFalse);
+    flushRight('My notes, no tabs');
+
+    await open('Bank details', newTab: true);
+    expect(tabsShown(), isTrue);
+    flushRight('My notes, with tabs');
+
+    await openTab(tester, SidebarTab.shared, phone: false);
+    await open('Packing list');
+    expect(tabsShown(), isTrue);
+    flushRight('Shared, with tabs');
+    await tester.pump(const Duration(seconds: 2));
+  });
 
   testWidgets(
     'a note Kapy AI read from Shared opens in Shared, from My notes',

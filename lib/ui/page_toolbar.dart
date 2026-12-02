@@ -321,8 +321,10 @@ class PageToolbar extends StatelessWidget {
     );
   }
 
-  /// The collaborators, giving way first, then the save status, Kapy AI
-  /// behind its hairline, and More last.
+  /// The save status, then the collaborators, giving way first, Kapy AI
+  /// behind its hairline, and More last. The save status keeps its width
+  /// while its words come and go, so it goes before the collaborators, and
+  /// its empty room never opens between them and the buttons.
   List<Widget> _actions(double width, double extent) {
     final updates = this.updates;
     final actions = this.actions;
@@ -330,6 +332,17 @@ class PageToolbar extends StatelessWidget {
     final assistant = this.assistant;
     final save = this.save;
     return [
+      if (actions == null &&
+          noteOpen &&
+          savedFits(width, unloadedPictures: unloadedPictures)) ...[
+        if (unloadedPictures > 0)
+          UnloadedPicturesStatus(
+            count: unloadedPictures,
+            onPressed: onShowUnloadedPicture,
+          )
+        else if (save != null)
+          _Saved(save),
+      ],
       if (actions == null && members.any((m) => m.userId != currentUserId))
         Flexible(
           child: ConstrainedBox(
@@ -351,20 +364,7 @@ class PageToolbar extends StatelessWidget {
           wide: width >= _updateLabelWidth,
           gap: 8,
         ),
-      if (actions != null)
-        ...actions
-      else ...[
-        if (noteOpen &&
-            savedFits(width, unloadedPictures: unloadedPictures)) ...[
-          if (unloadedPictures > 0)
-            UnloadedPicturesStatus(
-              count: unloadedPictures,
-              onPressed: onShowUnloadedPicture,
-            )
-          else if (save != null)
-            _Saved(save),
-        ],
-      ],
+      ...?actions,
       ?assistant,
       if (onMore != null) ...[
         if (assistant != null)
@@ -823,9 +823,9 @@ class _Level extends StatelessWidget {
   }
 }
 
-/// The save status in the bar, 12 before Kapy AI or More, so the tonal box
-/// Kapy AI takes while its panel is open, or on hover, never crowds the
-/// words. The slot is always the widest notice, so Saving and Saved coming
+/// The save status in the bar, 12 before the collaborators, Kapy AI or More,
+/// so the tonal box Kapy AI takes while its panel is open, or on hover, never
+/// crowds the words. The slot is always the widest notice, so Saving and Saved coming
 /// and going never move the week or the avatars. The words sit on the right
 /// of that slot, which keeps them 12 before what follows.
 class _Saved extends StatelessWidget {
