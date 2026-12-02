@@ -1273,7 +1273,6 @@ extension on Sidebar {
     onOpenToSide: onOpenToSide == null ? null : () => onOpenToSide!(note.id),
     drag: _dragOf(note),
     openElsewhere: openElsewhereIds.contains(note.id),
-    ofPickedDay: ofPickedDay?.call(note) ?? false,
     revealed: note.id == revealId,
     onOpenInNewTab: onOpenInNewTab == null
         ? null
@@ -1593,11 +1592,18 @@ extension on Sidebar {
           ? context.palette.controlBorder
           : context.palette.pageBorder;
       final radius = phone ? AppRadii.phoneList : AppRadii.card;
+      // The picked day's notes in a run of rows ringed together, the card
+      // keeping its own fill (2UVS-0).
+      bool picked(int index) =>
+          index >= 0 &&
+          index < list.length &&
+          (ofPickedDay?.call(list[index]) ?? false);
       Widget carded(
         BuildContext context,
         Widget child, {
         bool first = false,
         bool last = false,
+        int? index,
       }) {
         if (bare) {
           return Padding(
@@ -1615,17 +1621,29 @@ extension on Sidebar {
             child: child,
           ),
         );
+        final edged = CustomPaint(
+          foregroundPainter: _CardEdge(
+            listCardEdge(context.palette).last.color,
+            radius: radius,
+            first: first,
+            last: last,
+          ),
+          child: slice,
+        );
         return Padding(
           padding: EdgeInsets.only(left: margin + lead, right: end),
-          child: CustomPaint(
-            foregroundPainter: _CardEdge(
-              listCardEdge(context.palette).last.color,
-              radius: radius,
-              first: first,
-              last: last,
-            ),
-            child: slice,
-          ),
+          child: index == null || !picked(index)
+              ? edged
+              : CustomPaint(
+                  foregroundPainter: _CardEdge(
+                    context.palette.checkboxBorder,
+                    radius: radius,
+                    first: !picked(index - 1),
+                    last: !picked(index + 1),
+                    width: 1,
+                  ),
+                  child: edged,
+                ),
         );
       }
 
@@ -1666,6 +1684,7 @@ extension on Sidebar {
                   ),
             first: index == 0,
             last: index == list.length - 1,
+            index: index,
           ),
         );
       }
@@ -3429,7 +3448,6 @@ class NoteRow extends StatefulWidget {
     this.drag,
     this.openElsewhere = false,
     this.onPage = false,
-    this.ofPickedDay = false,
     this.revealed = false,
     this.onOpenInNewTab,
     this.tabbed = false,
@@ -3513,10 +3531,6 @@ class NoteRow extends StatefulWidget {
   /// A phone's row straight on the page, as Pinned's and Shared's boards
   /// (20DM-0, 21JR-0) draw it: 12 above and below and a regular title.
   final bool onPage;
-
-  /// Whether the note is on the day last picked in the page's week: lit as
-  /// a hovered row is, and scrolled into view once it opens from there.
-  final bool ofPickedDay;
 
   /// Whether the row scrolls into view, once, as it comes to this.
   final bool revealed;
@@ -4006,7 +4020,7 @@ class _NoteRowState extends State<NoteRow> {
     // highlight only once it is one of them.
     final selected = widget.selected && !widget.selecting;
     final ringed = widget.openElsewhere && !widget.selected;
-    final lit = _hovering || widget.ofPickedDay;
+    final lit = _hovering;
     final face = switch (widget.style) {
       NoteRowStyle.phoneCard => PhoneCardFace(
         note: note,
@@ -4884,16 +4898,18 @@ class _CardEdge extends CustomPainter {
     required this.radius,
     required this.first,
     required this.last,
+    this.width = 0.5,
   });
 
   final Color color;
   final double radius;
   final bool first;
   final bool last;
+  final double width;
 
   @override
   void paint(Canvas canvas, Size size) {
-    const ring = 0.5;
+    final ring = width;
     canvas.clipRect(
       Rect.fromLTRB(
         -ring,
@@ -4927,6 +4943,7 @@ class _CardEdge extends CustomPainter {
   @override
   bool shouldRepaint(_CardEdge old) =>
       old.color != color ||
+      old.width != width ||
       old.radius != radius ||
       old.first != first ||
       old.last != last;

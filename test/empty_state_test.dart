@@ -37,4 +37,20 @@ void main() {
       expect(created, before + 1, reason: '$width');
     }
   });
+
+  testWidgets('with no notes in the list it leaves out the hint at the list, '
+      'and New note is a quiet chip rather than a filled button', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.dark(),
+        home: Scaffold(body: EmptyState(onCreate: () {}, hint: false)),
+      ),
+    );
+    expect(find.text('No note open'), findsOneWidget);
+    expect(find.text('Pick a note on the left to open it.'), findsNothing);
+    expect(find.byType(FilledButton), findsNothing);
+    expect(find.byKey(const ValueKey('empty-new-note')), findsOneWidget);
+  });
 }

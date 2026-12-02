@@ -328,7 +328,7 @@ Finder settingsAffordance() => find.byWidgetPredicate(
 /// The empty state's own New note, rather than the one over the notes list.
 Finder emptyStateNewNote() => find.descendant(
   of: find.byType(EmptyState),
-  matching: find.widgetWithText(FilledButton, 'New note'),
+  matching: find.byKey(const ValueKey('empty-new-note')),
 );
 
 /// The name of the space the notes list is showing, in the bar over it.
@@ -5722,10 +5722,15 @@ void main() {
           )
           .first,
     );
-    List<String> lit(WidgetTester tester) => [
-      for (final row in tester.widgetList<NoteRow>(find.byType(NoteRow)))
-        if (row.ofPickedDay) row.note.title,
-    ];
+    List<String> lit(WidgetTester tester) {
+      final ofPickedDay = tester
+          .widget<Sidebar>(find.byType(Sidebar))
+          .ofPickedDay;
+      return [
+        for (final row in tester.widgetList<NoteRow>(find.byType(NoteRow)))
+          if (ofPickedDay?.call(row.note) ?? false) row.note.title,
+      ];
+    }
 
     /// The titles of the tabs, in the row's order.
     List<String> tabTitles(WidgetTester tester) => [

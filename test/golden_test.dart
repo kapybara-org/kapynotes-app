@@ -1131,12 +1131,14 @@ void main() {
       size: const Size(1280, 800),
       brightness: Brightness.dark,
       withWeek: true,
+      withDays: true,
     );
     await tester.tap(find.byKey(const ValueKey('day-strip-2026-8-30')));
     await tester.pumpAndSettle();
     tester.view.physicalSize = const Size(820, 800);
     await tester.pumpAndSettle();
     expect(find.text('No notes on Sun 30'), findsOneWidget);
+    expect(find.text('New note'), findsWidgets);
     await expectLater(
       find.byType(KapyNotesApp),
       matchesGoldenFile('goldens/desktop_dark_narrow_notice.png'),
@@ -1593,6 +1595,8 @@ void main() {
       goldenTags.setTags(note.id, [for (final tag in tags) tag.id]);
     }
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Groceries').first);
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('notes-view')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('notes-filter-tags')));
@@ -1649,6 +1653,8 @@ void main() {
       final note = goldenNotes.create(body: body);
       if (index > 2) goldenNotes.togglePinned(note.id);
     }
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Groceries').first);
     await tester.pumpAndSettle();
     await expectLater(
       find.byType(KapyNotesApp),

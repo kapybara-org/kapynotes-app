@@ -5518,7 +5518,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_specialMode) {
       final selected = widget.notes.byId(_selectedId);
       return selected == null
-          ? EmptyState(onCreate: _createNote)
+          ? EmptyState(onCreate: _createNote, hint: _visibleNotes.isNotEmpty)
           : _withTrashBar(
               selected,
               _buildEditor(
@@ -7059,7 +7059,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               .hintFor(ShortcutAction.newNote)
               ?.keycapLabel,
         )
-      : EmptyState(onCreate: _createNote);
+      : EmptyState(onCreate: _createNote, hint: _visibleNotes.isNotEmpty);
 
   Widget _buildDrawing(Note note, {VoidCallback? onFocus}) {
     final canWrite = _canWriteNote(note);
