@@ -43,6 +43,27 @@ Future<void> screenshot(String name, {bool device = false}) async {
       'bytes': png!.buffer.asUint8List(),
     },
   );
+  final testView = binding.platformDispatcher.implicitView!;
+  final ratio = testView.devicePixelRatio;
+  final size = testView.physicalSize;
+  testView.devicePixelRatio = ratio * 2;
+  testView.physicalSize = size * 2;
+  await binding.pump();
+  await binding.pump(const Duration(milliseconds: 50));
+  final bigView = binding.renderViews.first;
+  final big = await (bigView.debugLayer! as OffsetLayer).toImage(
+    bigView.paintBounds,
+  );
+  final bigPng = await big.toByteData(format: ui.ImageByteFormat.png);
+  big.dispose();
+  (reportData['screenshots'] as List<dynamic>).add(<String, dynamic>{
+    'screenshotName': '$name-2x',
+    'bytes': bigPng!.buffer.asUint8List(),
+  });
+  testView.resetDevicePixelRatio();
+  testView.resetPhysicalSize();
+  await binding.pump();
+  await binding.pump(const Duration(milliseconds: 50));
   if (device) await deviceShot(name);
 }
 
