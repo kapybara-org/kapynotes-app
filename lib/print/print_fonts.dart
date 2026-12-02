@@ -15,11 +15,11 @@ class PrintFonts {
 
   final Map<String, PrintFace> _faces;
 
-  static Future<PrintFonts>? _loaded;
+  static PrintFonts? _loaded;
 
   /// Read once per run of the app, the first time a note is printed.
-  static Future<PrintFonts> load([AssetBundle? bundle]) =>
-      _loaded ??= _load(bundle ?? rootBundle);
+  static Future<PrintFonts> load([AssetBundle? bundle]) async =>
+      _loaded ??= await _load(bundle ?? rootBundle);
 
   static const _files = [
     'Geist-400',

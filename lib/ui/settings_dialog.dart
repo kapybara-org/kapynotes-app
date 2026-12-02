@@ -3857,6 +3857,7 @@ extension on ShortcutAction {
     ShortcutAction.newTask ||
     ShortcutAction.newDrawing ||
     ShortcutAction.deleteNote ||
+    ShortcutAction.printNote ||
     ShortcutAction.toggleKapyAi => _ShortcutGroup.notesAndSearch,
     ShortcutAction.goBack ||
     ShortcutAction.goForward ||

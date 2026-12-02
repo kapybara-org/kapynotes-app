@@ -64,6 +64,7 @@ import '../recaps/recap_period.dart';
 import '../recaps/recap_timeline.dart' show RecapFolds;
 import '../core/file_export.dart' show FileExportOutcome;
 import '../core/text_file_export.dart';
+import '../core/mac_file_menu.dart';
 import 'recaps/recap_drawer.dart';
 import 'recaps/recap_rail.dart';
 import '../sync/aead.dart';
@@ -83,6 +84,7 @@ import '../data/writing_streak.dart';
 import '../images/camera_capture.dart';
 import '../images/desktop_camera.dart';
 import '../images/image_picker.dart';
+import '../print/print_note.dart';
 import '../video/video_picker.dart';
 import '../video/video_shrink.dart';
 import 'desktop_camera_window.dart';
@@ -2619,6 +2621,33 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return !_limitHolds(note);
   }
 
+  /// Prints the open note, or null when no note is open.
+  VoidCallback? get _printOpenNote {
+    final note = _shownNote(_selectedId);
+    return note == null ? null : () => unawaited(_printNote(note));
+  }
+
+  Future<void> _printNote(Note note) async {
+    final blobs = widget.notes.blobs;
+    final fetch = widget.account?.imageFetch;
+    final printed = await printNote(
+      note,
+      markdown: widget.prefs.markdownEnabled,
+      showResults: widget.prefs.resultsVisible,
+      engine: widget.engines.engine,
+      writingFont: widget.prefs.writingFont,
+      day: _ownDayOf(note),
+      imageBytes: (hash) async =>
+          await blobs.read(hash) ?? await fetch?.call(hash),
+    );
+    if (printed || !mounted) return;
+    Toast.show(
+      context,
+      "This device can't print",
+      icon: KapyIcons.errorOutlined,
+    );
+  }
+
   /// What the archive shortcut does to the note that is open.
   ///
   /// The rule the notes list follows too: the key does what that note's own
@@ -4795,6 +4824,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 ? widget.prefs.toggleAlwaysOnTop
                 : null,
             onDeleteNote: _removeOpenNote,
+            onPrintNote: _tasksMode ? null : _printOpenNote,
             onToggleKapyAi: _kapyAi == null ? null : _toggleKapyAi,
             child: content,
           ),
@@ -5298,6 +5328,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           enabled: _shareSelected != null,
         ),
       KapyMenuAction(
+        value: 'print',
+        label: 'Print…',
+        icon: KapyIcons.printerOutlined,
+        hint: widget.shortcuts.hintFor(ShortcutAction.printNote)?.keycapLabel,
+        enabled: note != null,
+      ),
+      KapyMenuAction(
         value: 'split',
         label: canSplit ? 'Split view' : splitBlocker ?? 'Split view',
         icon: KapyIcons.viewColumnOutlined,
@@ -5427,6 +5464,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               label: note.isShared ? 'Sharing' : 'Share note',
               icon: KapyIcons.shareRounded,
             ),
+          const KapyMenuAction(
+            value: 'print',
+            label: 'Print',
+            icon: KapyIcons.printerOutlined,
+          ),
           if (widget.folders != null &&
               !_specialMode &&
               _canFile(note) &&
@@ -5524,6 +5566,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _togglePinnedNote(note.id);
       case 'share':
         _shareNote(note.id);
+      case 'print':
+        unawaited(_printNote(note));
       case 'folder':
         unawaited(moveNotesToFolder(context, at, widget.folders!, [note.id]));
       case 'tags':
@@ -7462,6 +7506,7 @@ class _DesktopShortcuts extends StatelessWidget {
     required this.onToggleResults,
     required this.onToggleAlwaysOnTop,
     required this.onDeleteNote,
+    required this.onPrintNote,
     required this.onToggleKapyAi,
     required this.shortcuts,
   });
@@ -7550,6 +7595,7 @@ class _DesktopShortcuts extends StatelessWidget {
   final VoidCallback onToggleResults;
   final VoidCallback? onToggleAlwaysOnTop;
   final VoidCallback? onDeleteNote;
+  final VoidCallback? onPrintNote;
 
   /// Null where Kapy AI is not built in, which leaves its chord unbound.
   final VoidCallback? onToggleKapyAi;
@@ -7623,6 +7669,8 @@ class _DesktopShortcuts extends StatelessWidget {
             ?onToggleAlwaysOnTop,
         ?shortcuts.bindingFor(ShortcutAction.deleteNote)?.activator:
             ?onDeleteNote,
+        ?shortcuts.bindingFor(ShortcutAction.printNote)?.activator:
+            ?onPrintNote,
         ?shortcuts.bindingFor(ShortcutAction.toggleKapyAi)?.activator:
             ?onToggleKapyAi,
         // A Mac's other next and previous tab, as Safari and Xcode have it:
@@ -7649,7 +7697,19 @@ class _DesktopShortcuts extends StatelessWidget {
         node: focusNode,
         autofocus: true,
         onKeyEvent: _pairKey,
-        child: child,
+        child: AppPlatform.isMacOS
+            ? MacFileMenu(
+                shortcuts: shortcuts,
+                commands: {
+                  ShortcutAction.newNote: onNewNote,
+                  ShortcutAction.newDrawing: onNewDrawing,
+                  ShortcutAction.closeTab: onCloseTab,
+                  ShortcutAction.reopenTab: onReopenTab,
+                  ShortcutAction.printNote: onPrintNote,
+                },
+                child: child,
+              )
+            : child,
       ),
     );
   }
