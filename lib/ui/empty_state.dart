@@ -110,35 +110,38 @@ class EmptyState extends StatelessWidget {
           Material(
             color: palette.controlBackground,
             borderRadius: BorderRadius.circular(7),
-            child: InkWell(
-              key: const ValueKey('empty-new-note'),
-              onTap: onCreate,
-              borderRadius: BorderRadius.circular(7),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 6,
-                  children: [
-                    KapyIcon(
-                      KapyIcons.addRounded,
-                      size: 14,
-                      color: palette.textPrimary,
-                    ),
-                    Text(
-                      'New note',
-                      style: TextStyle(
-                        fontSize: AppTypeScale.control,
-                        height: 18 / 13,
-                        fontWeight: AppWeight.font(AppWeight.regular),
-                        fontVariations: AppWeight.wght(AppWeight.regular),
+            child: Semantics(
+              button: true,
+              child: InkWell(
+                key: const ValueKey('empty-new-note'),
+                onTap: onCreate,
+                borderRadius: BorderRadius.circular(7),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 6,
+                    children: [
+                      KapyIcon(
+                        KapyIcons.addRounded,
+                        size: 14,
                         color: palette.textPrimary,
                       ),
-                    ),
-                  ],
+                      Text(
+                        'New note',
+                        style: TextStyle(
+                          fontSize: AppTypeScale.control,
+                          height: 18 / 13,
+                          fontWeight: AppWeight.font(AppWeight.regular),
+                          fontVariations: AppWeight.wght(AppWeight.regular),
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

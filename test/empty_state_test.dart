@@ -52,5 +52,11 @@ void main() {
     expect(find.text('Pick a note on the left to open it.'), findsNothing);
     expect(find.byType(FilledButton), findsNothing);
     expect(find.byKey(const ValueKey('empty-new-note')), findsOneWidget);
+    final semantics = tester.ensureSemantics();
+    expect(
+      tester.getSemantics(find.byKey(const ValueKey('empty-new-note'))),
+      isSemantics(label: 'New note', isButton: true, hasTapAction: true),
+    );
+    semantics.dispose();
   });
 }
