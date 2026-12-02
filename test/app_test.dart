@@ -45,6 +45,9 @@ import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/print/print_fonts.dart';
+import 'package:pdf/pdf.dart' show PdfPageFormat;
+import 'package:kapy_notes/core/system_region.dart';
 import 'package:kapy_notes/data/stamped.dart';
 import 'package:kapy_notes/data/writing_streak.dart';
 import 'package:kapy_notes/images/camera_capture.dart';
@@ -10115,6 +10118,167 @@ void main() {
         }
       });
     }
+  });
+
+  group('Print', () {
+    const printing = MethodChannel('net.nfet.printing');
+
+    /// The system's print window as the printing plugin reaches it: whether
+    /// this device can print, and each document handed to it, with its name
+    /// and paper. A job closes at once, as if the person pressed Cancel.
+    List<Map<Object?, Object?>> printer(
+      WidgetTester tester, {
+      bool canPrint = true,
+      String? region,
+    }) {
+      final jobs = <Map<Object?, Object?>>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        SystemRegion.channel,
+        (_) async => region,
+      );
+      messenger.setMockMethodCallHandler(printing, (call) async {
+        switch (call.method) {
+          case 'printingInfo':
+            return {'canPrint': canPrint};
+          case 'printPdf':
+            final args = call.arguments as Map;
+            jobs.add(args);
+            scheduleMicrotask(
+              () => messenger.handlePlatformMessage(
+                printing.name,
+                printing.codec.encodeMethodCall(
+                  MethodCall('onCompleted', {
+                    'job': args['job'],
+                    'completed': false,
+                  }),
+                ),
+                (_) {},
+              ),
+            );
+            return 1;
+        }
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(printing, null);
+        messenger.setMockMethodCallHandler(SystemRegion.channel, null);
+      });
+      return jobs;
+    }
+
+    Future<void> openNote(WidgetTester tester, TargetPlatform platform) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      // The bundled fonts are read for real, which a widget test's clock
+      // never lets finish, so they're read ahead, outside it.
+      await tester.runAsync(PrintFonts.load);
+      await pumpApp(tester);
+      notes.create(body: 'Lisbon trip\nFlights 420');
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(NoteRow, 'Lisbon trip'));
+      await tester.pumpAndSettle();
+    }
+
+    for (final platform in [
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+    ]) {
+      testWidgets('${platform == TargetPlatform.macOS ? "Cmd" : "Ctrl"}+P '
+          'hands the open note to the print window on ${platform.name}', (
+        tester,
+      ) async {
+        final jobs = printer(tester);
+        await openNote(tester, platform);
+        final binding = shortcuts.bindingFor(ShortcutAction.printNote)!;
+        expect(binding.logicalKey, LogicalKeyboardKey.keyP);
+        expect(binding.meta, platform == TargetPlatform.macOS);
+        expect(binding.control, platform != TargetPlatform.macOS);
+
+        await pressShortcut(tester, binding);
+        await tester.pumpAndSettle();
+        expect(jobs.map((job) => job['name']), ['Lisbon trip']);
+      });
+    }
+
+    testWidgets("Print… sits after Share in the note's menu, shows its keys, "
+        'and prints', (tester) async {
+      final jobs = printer(tester);
+      await openNote(tester, TargetPlatform.macOS);
+      await tester.tap(find.byKey(const ValueKey('page-more')));
+      await tester.pumpAndSettle();
+
+      final item = find.byKey(const ValueKey('page-more-print'));
+      expect(
+        find.descendant(of: item, matching: find.text('Print…')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: item, matching: find.text('⌘P')),
+        findsOneWidget,
+      );
+      expect(
+        tester.getRect(item).top,
+        greaterThan(
+          tester.getRect(find.byKey(const ValueKey('page-more-share'))).top,
+        ),
+      );
+
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+      expect(jobs.map((job) => job['name']), ['Lisbon trip']);
+    });
+
+    for (final (region, paper, name) in [
+      ('US', PdfPageFormat.letter, 'Letter'),
+      ('IN', PdfPageFormat.a4, 'A4'),
+      (null, PdfPageFormat.a4, 'A4'),
+    ]) {
+      testWidgets('the print window starts on $name where the region is '
+          '$region', (tester) async {
+        final jobs = printer(tester, region: region);
+        await openNote(tester, TargetPlatform.macOS);
+        await pressShortcut(
+          tester,
+          shortcuts.bindingFor(ShortcutAction.printNote)!,
+        );
+        await tester.pumpAndSettle();
+        expect(jobs.single['width'], paper.width);
+        expect(jobs.single['height'], paper.height);
+      });
+    }
+
+    testWidgets("a device that can't print says so, and opens nothing", (
+      tester,
+    ) async {
+      final jobs = printer(tester, canPrint: false);
+      await openNote(tester, TargetPlatform.linux);
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.printNote)!,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text("This device can't print"), findsOneWidget);
+      expect(jobs, isEmpty);
+      Toast.debugTimeUp();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('with no note open, Print does nothing', (tester) async {
+      final jobs = printer(tester);
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await pumpApp(tester);
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.printNote)!,
+      );
+      await tester.pumpAndSettle();
+      expect(jobs, isEmpty);
+      expect(find.text("This device can't print"), findsNothing);
+    });
   });
 
   group('the Delete key in the notes list', () {
