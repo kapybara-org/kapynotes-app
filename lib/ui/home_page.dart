@@ -4143,11 +4143,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     required ValueChanged<String> onOpenNote,
     bool compact = false,
     bool inSheet = false,
+    bool besideChats = false,
     VoidCallback? onExpand,
   }) => KapyAiPanel(
     kapyAi: ai,
     compact: compact,
     inSheet: inSheet,
+    besideChats: besideChats,
     onExpand: onExpand,
     controller: _kapyPanel,
     noteTitle: _kapyNoteTitle,
@@ -6043,6 +6045,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     ),
                     child: _kapyAiPanel(
                       ai,
+                      besideChats: chats,
                       onClose: _kapyPanel.close,
                       onOpenNote: (id) {
                         if (chats) _selectTouchSpace(TouchSpace.notes);

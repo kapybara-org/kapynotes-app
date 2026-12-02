@@ -338,6 +338,13 @@ void main() {
       findsNothing,
       reason: "the conversation's field is the only one",
     );
+    expect(find.byKey(const ValueKey('kapy-ai-chat-title')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('kapy-ai-new-chat')),
+      findsNothing,
+      reason: 'New chat is the chats column\'s alone',
+    );
+    expect(find.byKey(const ValueKey('kapy-ai-chats')), findsNothing);
     expect(tester.testTextInput.isVisible, isFalse);
     expect(tester.getRect(_panel).right, 951 - 84);
     tester.view.viewInsets = const FakeViewPadding(bottom: 228);

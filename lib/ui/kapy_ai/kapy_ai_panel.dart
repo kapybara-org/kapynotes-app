@@ -135,10 +135,16 @@ class KapyAiPanel extends StatefulWidget {
     this.now = DateTime.now,
     this.compact = false,
     this.inSheet = false,
+    this.besideChats = false,
     this.onExpand,
   });
 
   final bool compact;
+
+  /// In the regular layout's main pane, opened from the rail, with the chats
+  /// in the column beside it: the header is the open chat's title alone, as
+  /// the chats, New chat and the way out are the column's and the rail's.
+  final bool besideChats;
 
   /// On a phone's sheet, pulled up to full height or resting. Docked beside
   /// or over the page, on a desktop or a tablet, it is D10's panel.
@@ -603,6 +609,36 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   /// clock beside a note (2KXO-0), a clock for a period (Q5N-0).
   Widget _header() {
     final palette = context.palette;
+    if (widget.besideChats) {
+      return Container(
+        key: const ValueKey('kapy-ai-chat-title'),
+        height: 52,
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        alignment: AlignmentDirectional.centerStart,
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: palette.pageBorder,
+              width: AppHairline.of(context),
+            ),
+          ),
+        ),
+        child: Semantics(
+          header: true,
+          child: Text(
+            _ai.current?.title ?? 'New chat',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: kapyText(
+              17,
+              22,
+              palette.textHeading,
+              weight: FontWeight.w600,
+            ),
+          ),
+        ),
+      );
+    }
     final docked = !widget.inSheet;
     final period = widget.controller.period != null;
     const button = (extent: 28.0, radius: 6.0);

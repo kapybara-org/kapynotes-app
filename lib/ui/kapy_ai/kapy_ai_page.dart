@@ -315,7 +315,9 @@ class KapyAiPageState extends State<KapyAiPage> {
       child: Text(
         'Ask about anything in your notes',
         textAlign: TextAlign.center,
-        style: handAccent(palette),
+        style: widget.onNewChat == null
+            ? handAccent(palette)
+            : kapyText(15, 20, palette.textSecondary),
       ),
     ),
   );
@@ -403,37 +405,46 @@ class KapyAiPageState extends State<KapyAiPage> {
       now.month,
       now.day,
     ).difference(DateTime.utc(at.year, at.month, at.day));
-    return InkWell(
-      key: ValueKey('kapy-ai-page-chat-${chat.id}'),
-      onTap: () => _open(chat),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 44),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  chat.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: kapyText(
-                    16,
-                    22,
-                    palette.textPrimary,
-                    weight: FontWeight.w500,
+    final open = widget.onNewChat != null && chat.id == _ai.current?.id;
+    return Material(
+      color: open ? palette.selectedBackground : Colors.transparent,
+      child: InkWell(
+        key: ValueKey('kapy-ai-page-chat-${chat.id}'),
+        onTap: () => _open(chat),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    chat.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: kapyText(
+                      16,
+                      22,
+                      palette.textPrimary,
+                      weight: FontWeight.w500,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                days.inDays <= 1
-                    ? SidebarTimestamp.clock(at)
-                    : SidebarTimestamp.briefDay(at, today: now),
-                maxLines: 1,
-                style: metaStyle(13, 16, palette.textTertiary, tabular: true),
-              ),
-            ],
+                const SizedBox(width: 12),
+                Text(
+                  days.inDays <= 1
+                      ? SidebarTimestamp.clock(at)
+                      : SidebarTimestamp.briefDay(at, today: now),
+                  maxLines: 1,
+                  style: metaStyle(
+                    13,
+                    16,
+                    open ? palette.textSecondary : palette.textTertiary,
+                    tabular: true,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
