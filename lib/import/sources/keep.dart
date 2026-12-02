@@ -323,6 +323,11 @@ class _ZipEntries extends _Entries {
   Future<Uint8List> load(String name) async {
     final file = _archive.findFile(name);
     if (file == null) throw FileSystemException('Missing entry', name);
+    // bzip2 decodes whole before it writes out, past any cap; Takeout only
+    // stores or deflates.
+    if (file.compression == CompressionType.bzip2) {
+      throw FormatException('Compressed in a way Takeout never uses', name);
+    }
     final out = _Capped(file.size);
     file.writeContent(out);
     return out.getBytes();

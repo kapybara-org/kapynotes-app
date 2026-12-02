@@ -297,6 +297,34 @@ void main() {
     await expectLater(file.read(), throwsFormatException);
   });
 
+  test('a bzip2 entry, which would decode whole first, is refused', () async {
+    final archive = Archive()
+      ..addFile(
+        ArchiveFile.string(
+          'Takeout/Keep/Packed.json',
+          _json({
+            'textContent': 'Look',
+            'attachments': [
+              {
+                'filePath': 'packed.bin',
+                'mimetype': 'application/octet-stream',
+              },
+            ],
+          }),
+        ),
+      )
+      ..addFile(
+        ArchiveFile.bytes('Takeout/Keep/packed.bin', Uint8List(1000))
+          ..compression = CompressionType.bzip2,
+      );
+    final zip = File('${_temp().path}/takeout.zip')
+      ..writeAsBytesSync(ZipEncoder().encodeBytes(archive));
+
+    final read = await source.read([ImportInput(zip.path)]);
+    final file = read.notes.single.content.files.single.file;
+    await expectLater(file.read(), throwsFormatException);
+  });
+
   test('skips a damaged note but reads the rest', () async {
     final dir = _temp();
     File('${dir.path}/bad.json').writeAsStringSync('{"title": ');
