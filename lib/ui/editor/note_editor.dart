@@ -10095,9 +10095,15 @@ class _Placeholder extends StatelessWidget {
                         ),
                         const TextSpan(text: 'Try a few things\n'),
                         const TextSpan(text: 'Make text '),
-                        const TextSpan(
+                        TextSpan(
                           text: 'bold',
-                          style: TextStyle(fontWeight: FontWeight.w700),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontVariations: EditorMetrics.writingWeight(
+                              writingFont,
+                              FontWeight.w700,
+                            ),
+                          ),
                         ),
                         const TextSpan(text: ' or '),
                         const TextSpan(

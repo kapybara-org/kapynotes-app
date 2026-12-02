@@ -877,13 +877,25 @@ class EditorMetrics {
       wordSpacing: 0,
       fontWeight: FontWeight.w400,
       fontStyle: FontStyle.normal,
-      fontVariations: font.faceVariations,
+      fontVariations: writingWeight(font, FontWeight.w400),
       textBaseline: TextBaseline.alphabetic,
       // A calculator column only lines up with tabular figures.
       fontFeatures: const [FontFeature.tabularFigures()],
       leadingDistribution: TextLeadingDistribution.even,
     );
   }
+
+  /// [font]'s axes with `wght` at [weight] as [AppWeight.drawn] draws it,
+  /// for every run of writing that sets a weight: the page's text, its
+  /// title, headings and bold. A child run inherits its parent's `wght`, so
+  /// one that changes the weight sets both.
+  static List<FontVariation> writingWeight(
+    WritingFont? font,
+    FontWeight weight,
+  ) => AppWeight.variations(
+    AppWeight.drawn(weight.value.toDouble()),
+    extra: font?.faceVariations ?? const [],
+  );
 
   static const double cursorWidth = 1.7;
 
