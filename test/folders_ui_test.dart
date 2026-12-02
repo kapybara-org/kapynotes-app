@@ -1284,6 +1284,28 @@ void main() {
       expect(goldenFolders.tree.folderOf(loose.id), isNull);
     });
 
+    for (final (choice, key) in [
+      ('New folder inside', 'new-folder'),
+      ('Rename', 'rename-folder'),
+    ]) {
+      testWidgets('$choice from a folder row\'s menu gives its name field the '
+          'keyboard (KAP-594)', (tester) async {
+        await pumpWindow(tester);
+        final work = goldenFolders.create('Work')!;
+        await tester.pumpAndSettle();
+        await tapKey(tester, 'notes-switch-folders');
+
+        await rightClick(tester, find.byKey(ValueKey('folder-${work.id}')));
+        await tapKey(tester, '$key-${work.id}');
+
+        final field = find.descendant(
+          of: find.byKey(const ValueKey('folder-name-field')),
+          matching: find.byType(EditableText),
+        );
+        expect(tester.widget<EditableText>(field).focusNode.hasFocus, isTrue);
+      }, variant: TargetPlatformVariant.desktop());
+    }
+
     testWidgets("a folder card's menu and the page's More act on that folder, "
         'naming it in a field where the menu was', (tester) async {
       await pumpWindow(tester);
