@@ -370,10 +370,15 @@ void main() {
         expect(find.text('Removing noise · 47%'), findsOneWidget);
 
         denoise!.gate.complete();
-        for (var i = 0; i < 50 && removals.stateOf(hash).isBusy; i++) {
+        for (
+          var i = 0;
+          i < 50 && removals.stateOf(hash).stage != NoiseStage.on;
+          i++
+        ) {
           await settle(tester);
         }
         expect(removals.stateOf(hash).stage, NoiseStage.on);
+        await tester.pump();
         expect(switched, [hash]);
         expect(find.byTooltip('Noise removed'), findsOneWidget);
       },
