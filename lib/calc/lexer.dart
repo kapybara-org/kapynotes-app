@@ -251,8 +251,9 @@ class Lexer {
   /// and an attached `k`, `M` or `mn` magnitude suffix. Uppercase `K` remains
   /// kelvin. A lone `m` is metres, `6mm wire: 20m`, except after a currency
   /// sign, where `$20m` is twenty million. A comma only counts as a
-  /// separator when the digits after it complete a grouped integer — `1,250` and the Indian `12,34,567` are
-  /// single numbers, while `max(1, 250)` stays two arguments.
+  /// separator when the digits after it complete a grouped integer —
+  /// `1,250` and the Indian `12,34,567` are single numbers, while
+  /// `max(1, 250)` stays two arguments.
   Token _number(int start) {
     final buffer = StringBuffer();
     while (_pos < source.length) {
