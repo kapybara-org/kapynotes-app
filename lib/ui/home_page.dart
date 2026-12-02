@@ -34,7 +34,6 @@ import '../data/attachment_limits.dart';
 import '../data/auto_titles.dart';
 import '../data/daily_separator.dart';
 import '../data/editor_workspace.dart';
-import '../data/day_tabs.dart';
 import '../data/folders.dart';
 import '../data/note_days.dart';
 import '../data/layout_prefs.dart';
@@ -198,7 +197,6 @@ class HomePage extends StatefulWidget {
     this.tags,
     this.folders,
     this.days,
-    this.dayTabs,
     required this.store,
     this.welcomeNoteId,
     this.launchIntent = LaunchIntent.open,
@@ -248,7 +246,6 @@ class HomePage extends StatefulWidget {
 
   /// The order a person put each day's notes in as a phone's tabs, and the
   /// tabs they pinned. Null keeps every day in the order its notes came.
-  final DayTabsStore? dayTabs;
   final LocalStore store;
 
   /// The welcome note seeded by this launch, if this launch seeded one.
