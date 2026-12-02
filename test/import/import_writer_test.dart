@@ -103,6 +103,40 @@ void main() {
         stopped: stopped,
       );
 
+  test(
+    'past the folder cap, notes still come in and wait in My notes',
+    () async {
+      final full = folders.create('Full')!;
+      expect(
+        folders.file([
+          for (var i = 0; i < folderRecordsMax - 2; i++) 'filed-$i',
+        ], full.id),
+        isNull,
+      );
+      expect(folders.room, 1);
+
+      final result = await write(
+        plan(
+          ImportRead(
+            app: ImportApp.evernote,
+            notes: [
+              _note('a'),
+              _note('b'),
+              _note('c', folder: ['Trips']),
+            ],
+          ),
+        ),
+      );
+
+      expect(result.made, hasLength(3));
+      expect(result.unfiled, 3);
+      for (final id in result.made) {
+        expect(notes.byId(id), isNotNull);
+      }
+      expect(folders.room, 0);
+    },
+  );
+
   test('an imported id is a v4 UUID that stays the same for its key', () {
     final a = notes.importedId('evernote:Work/Plan');
     expect(a, matches(_uuid4));
