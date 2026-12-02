@@ -237,6 +237,18 @@ void main() {
     expect(pages.pictures.single, hasLength(2));
   });
 
+  testWidgets('words written without spaces the font cannot draw, as '
+      'Japanese, become a picture a word, so the line wraps on the page', (
+    tester,
+  ) async {
+    final pages = await _pages(
+      tester,
+      'Trip\n${'東京で友達と会って、美味しいラーメンを食べました。' * 12}',
+    );
+    expect(pages.length, 1);
+    expect(pages.pictures.single.length, greaterThan(12));
+  });
+
   testWidgets('a drawing prints its strokes as lines, not as a picture', (
     tester,
   ) async {

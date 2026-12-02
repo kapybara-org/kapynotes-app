@@ -261,10 +261,37 @@ class _Layout {
     var start = 0;
     for (var i = 1; i <= runes.length; i++) {
       if (i < runes.length && drawn[i] == drawn[start]) continue;
-      pieces.add((String.fromCharCodes(runes.sublist(start, i)), drawn[start]));
+      final piece = String.fromCharCodes(runes.sublist(start, i));
+      if (drawn[start]) {
+        pieces.add((piece, true));
+      } else {
+        for (final word in _words(piece, look)) {
+          pieces.add((word, false));
+        }
+      }
       start = i;
     }
     return pieces;
+  }
+
+  /// [text] in the words the text engine breaks it at, so a script written
+  /// without spaces, as Chinese, Japanese or Thai, wraps as other words do
+  /// rather than running off the page as one picture.
+  List<String> _words(String text, _Look look) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: _flutterStyle(look)),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final words = <String>[];
+    var start = 0;
+    while (start < text.length) {
+      final end = painter.getWordBoundary(TextPosition(offset: start)).end;
+      final stop = end > start ? end : start + 1;
+      words.add(text.substring(start, stop));
+      start = stop;
+    }
+    painter.dispose();
+    return words;
   }
 
   String _rasterKey(String text, _Look look) => '${look.hashCode}|$text';
@@ -280,7 +307,10 @@ class _Layout {
       fontFamily: face.fontFamily,
       fontFamilyFallback: face.fontFamilyFallback,
       fontSize: look.size,
-      fontWeight: look.bold ? FontWeight.w600 : FontWeight.w400,
+      fontWeight: AppWeight.named(
+        look.bold ? AppWeight.semibold : AppWeight.regular,
+      ),
+      fontVariations: face.faceVariations,
       fontStyle: look.italic ? FontStyle.italic : FontStyle.normal,
       color: Color(look.color.toInt()),
     );
