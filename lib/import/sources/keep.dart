@@ -49,6 +49,7 @@ class KeepSource extends ImportSource {
     final skipped = <ImportSkip>[];
     final keys = <String, int>{};
     var found = false;
+    final open = <_Entries>[];
 
     for (final input in inputs) {
       final _Entries entries;
@@ -86,7 +87,11 @@ class KeepSource extends ImportSource {
         final seen = keys.update(note.key, (n) => n + 1, ifAbsent: () => 1);
         notes.add(seen == 1 ? note : _renamed(note, '${note.key}~$seen'));
       }
-      if (entries.pending == 0) entries.release();
+      if (entries.pending == 0) {
+        entries.release();
+      } else {
+        open.add(entries);
+      }
     }
 
     if (!found) throw const ImportNotThisApp(ImportApp.keep);
@@ -95,6 +100,11 @@ class KeepSource extends ImportSource {
       notes: notes,
       skipped: skipped,
       inputNames: [for (final input in inputs) input.name],
+      cleanUp: () async {
+        for (final entries in open) {
+          entries.release();
+        }
+      },
     );
   }
 

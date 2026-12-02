@@ -149,7 +149,7 @@ void main() {
           cleaningNote.content.text,
           contains('Errands · $label\n☐ Pick up dry cleaning'),
         );
-        expect(cleaningNote.content.text, contains('\n\t☐ Bring receipt'));
+        expect(cleaningNote.content.text, contains('\n  ☐ Bring receipt'));
         expect(cleaningNote.tags, ['town', 'travel']);
         expect(
           cleaningNote.createdAt,
@@ -172,9 +172,9 @@ void main() {
         expect(
           note.content.text,
           'Errands · ${importDayLabel(packingDay, now)}'
-          '${packingDay == cleaningDay ? '\n☐ Pick up dry cleaning\n\t☐ Bring receipt' : ''}'
+          '${packingDay == cleaningDay ? '\n☐ Pick up dry cleaning\n  ☐ Bring receipt' : ''}'
           '\n☐ Packing list · ${_hm(packing.hour * 60 + packing.minute)}'
-          '\n\t☑ Charger\n\t☐ Toothbrush\n\t☐ Book',
+          '\n  ☑ Charger\n  ☐ Toothbrush\n  ☐ Book',
         );
         expect(note.tasks, packingDay == cleaningDay ? 6 : 4);
       },
@@ -220,7 +220,7 @@ void main() {
         ]);
         expect(
           read.notes.single.content.text,
-          'L\n☐ Parent\n\t☐ Child\n\t\t☐ Grandchild\n\t☐ Second child\n☐ Other',
+          'L\n☐ Parent\n  ☐ Child\n    ☐ Grandchild\n  ☐ Second child\n☐ Other',
         );
       },
     );
@@ -246,7 +246,7 @@ void main() {
       final read = await source.read([
         _backup([_task('a', 'A', parent: 'b'), _task('b', 'B', parent: 'a')]),
       ]);
-      expect(read.notes.single.content.text, 'L\n☐ A\n\t☐ B');
+      expect(read.notes.single.content.text, 'L\n☐ A\n  ☐ B');
     });
 
     test(
@@ -271,7 +271,7 @@ void main() {
         ]);
         expect(
           read.notes.single.content.text,
-          'L\n☐ Pack\n\tRemember the keys\n\t☑ Charger\n\t☐ Book\n☐ Text\n\t▪ not a subtask\n\tsecond line',
+          'L\n☐ Pack\n  Remember the keys\n  ☑ Charger\n  ☐ Book\n☐ Text\n  ▪ not a subtask\n  second line',
         );
       },
     );

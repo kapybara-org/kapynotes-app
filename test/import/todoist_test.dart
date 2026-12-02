@@ -106,7 +106,7 @@ void main() {
         final dec6 = byKey(read, 'todoist:2203306141:day:2026-12-06');
         expect(
           dec6.content.text,
-          'Home · Sun 6 Dec\nRepairs\n☐ Fix the tap · 18:30\n\tKitchen, left side\n\t☐ Buy washer',
+          'Home · Sun 6 Dec\nRepairs\n☐ Fix the tap · 18:30\n  Kitchen, left side\n  ☐ Buy washer',
         );
         expect(dec6.day, DateTime(2026, 12, 6));
         expect(dec6.tasks, 2);
@@ -115,7 +115,7 @@ void main() {
         final dec10 = byKey(read, 'todoist:2203306141:day:2026-12-10');
         expect(
           dec10.content.text,
-          'Home · Thu 10 Dec\n☐ Pay electricity bill\n\tAccount no. is on the last bill [[file https://files.todoist.com/abc/bill.pdf]]',
+          'Home · Thu 10 Dec\n☐ Pay electricity bill\n  Account no. is on the last bill [[file https://files.todoist.com/abc/bill.pdf]]',
         );
         expect(dec10.day, DateTime(2026, 12, 10));
       },
@@ -292,7 +292,7 @@ void main() {
       ]);
       expect(
         notes.single.content.text,
-        'P\n☐ L1\n\t☐ L2\n\t\t☐ L3\n\t\t\t☐ L4\n\t\t\t\t☐ L5\n\t\t\t\t☐ Deep\n☐ Odd',
+        'P\n☐ L1\n  ☐ L2\n    ☐ L3\n      ☐ L4\n        ☐ L5\n        ☐ Deep\n☐ Odd',
       );
     });
 
@@ -306,7 +306,7 @@ void main() {
       ]);
       expect(
         notes.single.content.text,
-        'P\n☐ Fix\n\tleft side\n\tfirst comment\n\tsecond comment\n☐ Next',
+        'P\n☐ Fix\n  left side\n  first comment\n  second comment\n☐ Next',
       );
     });
 

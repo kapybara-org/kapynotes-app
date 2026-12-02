@@ -60,6 +60,7 @@ class EvernoteSource extends ImportSource {
       skipped: run.skipped,
       cutOff: run.cutOff,
       inputNames: run.inputNames,
+      cleanUp: run.cleanUp,
     );
   }
 }
@@ -171,6 +172,12 @@ class _Run {
     if (!sawRoot) return;
     inputNames.add(input.name);
     if (!closed) cutOff.add(input.name);
+  }
+
+  Future<void> cleanUp() async {
+    final temp = _temp;
+    _temp = null;
+    if (temp != null && await temp.exists()) await temp.delete(recursive: true);
   }
 
   Future<String> _nextTemp() async {
