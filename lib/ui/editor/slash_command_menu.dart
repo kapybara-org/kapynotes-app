@@ -1350,7 +1350,7 @@ class _TableSizePicker extends StatelessWidget {
                               duration: const Duration(milliseconds: 70),
                               decoration: BoxDecoration(
                                 color: selected
-                                    ? Theme.of(context).colorScheme.primary
+                                    ? palette.selectedBorder
                                     : palette.menuHighlight,
                                 borderRadius: BorderRadius.circular(
                                   AppRadii.small,

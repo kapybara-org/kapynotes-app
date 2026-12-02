@@ -1434,6 +1434,12 @@ final _shortcutMarker = RegExp(
   r'^[ \t]*(?:> ?)*(#{1,6}|[-*+]|[0-9]{1,9}[.)]|>|\[[ xX]?\])$',
 );
 
+/// A task's box typed at the start of a numbered item, or of a bullet typed
+/// at the start of a bulleted one: `2. [ ]`, `2. - [x]`, `- - [ ]`.
+final _taskInItem = RegExp(
+  r'^([ \t]*(?:> ?)*)(?:[-*+] [-*+]|[0-9]{1,9}[.)](?: [-*+])?) (\[[ xX]?\])$',
+);
+
 /// A line that opens a fenced code block, from its first column.
 final _fenceLine = RegExp(r'^ {0,3}(?:`{3,}[^`]*|~{3,}.*)$');
 
@@ -1452,6 +1458,9 @@ String _escaped(String marker) {
 /// * A space after a marker at the start of a line — `# `, `- `, `* `,
 ///   `+ `, `1. `, `> ` — is left as typed, since markdown already reads it
 ///   as structure. `[] `, `[ ] ` and `[x] ` become a task, ticked for `x`.
+///   Typed at the start of a list item, as `- [ ] ` is on the line Return
+///   continued a list with, they make that item the task, in place of its
+///   bullet or number, rather than a task inside it.
 /// * Return at the end of a code fence the writer has just typed writes the
 ///   closing fence too, with the caret between, so the rest of the note does
 ///   not turn into code.
@@ -1545,17 +1554,18 @@ TextEditingValue? _markerTyped(
   MarkdownShortcut shortcut,
 ) {
   final old = oldValue.text;
-  final marker = _shortcutMarker.firstMatch(
-    old.substring(lineStart, caret),
-  )?[1];
+  final line = old.substring(lineStart, caret);
+  final item = _taskInItem.firstMatch(line);
+  final marker = item?[2] ?? _shortcutMarker.firstMatch(line)?[1];
   if (marker == null) return null;
   final markerStart = caret - marker.length;
+  final from = item == null ? markerStart : lineStart + item[1]!.length;
   var made = newValue;
   if (marker.startsWith('[')) {
     final task = marker.length == 3 && marker[1] != ' ' ? '- [x] ' : '- [ ] ';
     made = TextEditingValue(
-      text: old.replaceRange(markerStart, caret, task),
-      selection: TextSelection.collapsed(offset: markerStart + task.length),
+      text: old.replaceRange(from, caret, task),
+      selection: TextSelection.collapsed(offset: from + task.length),
     );
   }
   final at = made.selection.baseOffset;
