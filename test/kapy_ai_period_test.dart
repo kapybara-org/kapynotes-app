@@ -81,7 +81,7 @@ Future<(FakeKapyAi, KapyAiPanelController)> _open(
             child: KapyAiPanel(
               kapyAi: ai,
               controller: controller,
-              noteTitle: (id) => 'Note $id',
+              noteOf: (id) => (title: 'Note $id', archived: false),
               onOpenNote: (_) {},
               onManageAccounts: () {},
               onClose: controller.close,
