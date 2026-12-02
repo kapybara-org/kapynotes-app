@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/data/editor_workspace.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/note_drawing.dart';
+import 'package:kapy_notes/data/note_format.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/notes_store.dart';
@@ -1337,6 +1338,131 @@ void main() {
       await settle(server);
       expect(server.calls.sublist(from), [...one, ...one]);
     });
+  });
+
+  group('a large paste into a note that has synced', () {
+    // The server's limit on one sealed op, `OP_MAX_BYTES`.
+    const opMax = 64 * 1024;
+
+    /// Pastes [paste] between [before] and [after] in a note both devices
+    /// already hold, and checks it reaches the other device as ops the
+    /// server takes, with nothing shown as wrong.
+    Future<void> pasteGoesUp(
+      String paste, {
+      String before = 'Shopping\n',
+      String after = '\nThe end',
+    }) async {
+      final one = Device(server, name: 'one');
+      final two = Device(server, name: 'two');
+      await one.boot();
+      await two.boot();
+      final note = one.notes.create(body: '$before$after');
+      await one.sync.syncNow();
+      await two.sync.syncNow();
+      final opsBefore = server.opsIn(one.personalId).length;
+      final snapshotsBefore = server.snapshotsIn(one.personalId).length;
+
+      one.notes.updateBody(note.id, '$before$paste$after');
+      await one.sync.syncNow();
+      // One entry goes per send; the rest follow on their own.
+      await settle(server);
+
+      expect(server.refusals, isEmpty);
+      expect(one.sync.lastError, isNull);
+      expect(one.sync.status, SyncStatus.idle);
+      expect(one.sync.pendingCount, 0);
+      final ops = server.opsIn(one.personalId);
+      expect(ops.length, greaterThan(opsBefore), reason: 'went up as ops');
+      expect(server.snapshotsIn(one.personalId), hasLength(snapshotsBefore));
+      for (final op in ops) {
+        expect(op.payload.cipherText.length, lessThanOrEqualTo(opMax));
+      }
+
+      await two.sync.syncNow();
+      expect(two.bodyOf(note.id), '$before$paste$after');
+      one.dispose();
+      two.dispose();
+    }
+
+    String ascii(int length) {
+      final line = StringBuffer();
+      for (var i = 0; line.length < length; i++) {
+        line.write('Line $i of the pasted block.\n');
+      }
+      return line.toString().substring(0, length);
+    }
+
+    test('200 KB mid-note goes up in ops under the limit, quietly', () async {
+      await pasteGoesUp(ascii(200 * 1024));
+    });
+
+    test('just under, at and just over the limit', () async {
+      for (final size in [opMax - 1, opMax, opMax + 1]) {
+        server = FakeServer();
+        await pasteGoesUp(ascii(size));
+      }
+    });
+
+    test('text that takes several bytes a character', () async {
+      // Three bytes each, and four for a pair of code units that a cut
+      // could fall between.
+      await pasteGoesUp('漢字' * (opMax ~/ 3));
+      server = FakeServer();
+      await pasteGoesUp('😀a' * (opMax ~/ 3));
+    });
+
+    test('at the start and at the end of a note', () async {
+      await pasteGoesUp(ascii(100 * 1024), before: '');
+      server = FakeServer();
+      await pasteGoesUp(ascii(100 * 1024), after: '');
+    });
+
+    test(
+      'formatting too long for one op sends the whole note, quietly',
+      () async {
+        final one = Device(server, name: 'one');
+        final two = Device(server, name: 'two');
+        await one.boot();
+        await two.boot();
+        final note = one.notes.create(body: 'Shopping');
+        await one.sync.syncNow();
+        await two.sync.syncNow();
+        final seeded = server.snapshotsIn(one.personalId).values.single.seq;
+
+        // Every other word bold: one register the size of the whole list.
+        final body = 'word ' * 8000;
+        one.notes.updateDocument(note.id, body, [
+          for (var i = 0; i < 8000; i += 2)
+            NoteFormatRange(
+              start: i * 5,
+              end: i * 5 + 4,
+              format: NoteFormat.bold,
+            ),
+        ]);
+        await one.sync.syncNow();
+        await settle(server);
+
+        expect(server.refusals, isEmpty);
+        expect(one.sync.lastError, isNull);
+        expect(one.sync.status, SyncStatus.idle);
+        expect(one.sync.pendingCount, 0);
+        expect(
+          server.opsIn(one.personalId).where((op) => op.seq > seeded),
+          isEmpty,
+        );
+        expect(
+          server.snapshotsIn(one.personalId).values.single.seq,
+          greaterThan(seeded),
+          reason: 'a snapshot replaced the seed',
+        );
+
+        await two.sync.syncNow();
+        expect(two.bodyOf(note.id), body);
+        expect(two.notes.byId(note.id)!.formats, hasLength(4000));
+        one.dispose();
+        two.dispose();
+      },
+    );
   });
 
   group('status', () {

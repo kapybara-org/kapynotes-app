@@ -105,11 +105,12 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
   /// device that never ran one keeps it owed.
   static bool logRepairEnabled = false;
 
-  /// How much plaintext one entry may gather from typing before the next
-  /// keystroke starts another. Well under the server's limit on one sealed
-  /// op, `OP_MAX_BYTES` (64 KB): an hour typed offline, or a drawing moved
-  /// wholesale, used to grow one entry past it, which the server refused.
-  static const int coalesceLimit = 48 * 1024;
+  /// How much plaintext one entry may hold before the next op starts
+  /// another. Well under the server's limit on one sealed op,
+  /// `OP_MAX_BYTES` (64 KB): an hour typed offline, a drawing moved
+  /// wholesale, or a long paste, which the document cuts into inserts this
+  /// size, goes up as several entries rather than one the server refuses.
+  static const int coalesceLimit = NoteDoc.maxOpBytes;
 
   SyncService({
     required NotesStore notes,
@@ -1368,44 +1369,40 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
     } else if (record.offline) {
       // What changed while nothing synced is in the document and in no op,
       // so the document goes whole.
-      if (_missesOpIn(record, spaceId)) {
-        _queueStateOps(record, spaceId);
-      } else {
-        record.outbox.add(
-          OutboxEntry(
-            id: _nextRequestId(),
-            spaceId: spaceId,
-            snapshot: record.doc.toSnapshot(),
-            covers: _state.cursorFor(spaceId),
-          ),
-        );
-        record.opsSinceSnapshot = 0;
-        record.ownOpsSinceSnapshot = 0;
-      }
+      _queueWhole(record, spaceId);
     } else if (ops.isNotEmpty) {
-      record.opsSinceSnapshot++;
-      record.ownOpsSinceSnapshot++;
-      // Coalesce with a batch never sent: a burst of typing is one op. Never
-      // with one that went out and was not answered — the server may have
-      // it, and would take it back as a retry and drop what was added.
-      final last = record.outbox.isEmpty ? null : record.outbox.last;
-      final bytes = utf8.encode(jsonEncode(ops)).length;
-      if (last != null &&
-          !last.sent &&
-          last.ops != null &&
-          last.spaceId == spaceId &&
-          last.plainBytes + bytes <= coalesceLimit) {
-        last.ops!.addAll(ops);
-        last.plainBytes += bytes;
+      final sizes = [for (final op in ops) utf8.encode(jsonEncode(op)).length];
+      if (sizes.any((bytes) => bytes > coalesceLimit)) {
+        // One op too big for any entry, such as the formats of a long
+        // pasted note, which cannot be cut: the document goes whole.
+        _queueWhole(record, spaceId);
       } else {
-        record.outbox.add(
-          OutboxEntry(
-            id: _nextRequestId(),
-            spaceId: spaceId,
-            ops: List<Object?>.of(ops),
-            deviceSeq: ++record.deviceSeq,
-          )..plainBytes = bytes,
-        );
+        record.opsSinceSnapshot++;
+        record.ownOpsSinceSnapshot++;
+        for (var i = 0; i < ops.length; i++) {
+          // Coalesce with a batch never sent: a burst of typing is one op.
+          // Never with one that went out and was not answered — the server
+          // may have it, and would take it back as a retry and drop what was
+          // added.
+          final last = record.outbox.isEmpty ? null : record.outbox.last;
+          if (last != null &&
+              !last.sent &&
+              last.ops != null &&
+              last.spaceId == spaceId &&
+              last.plainBytes + sizes[i] <= coalesceLimit) {
+            last.ops!.add(ops[i]);
+            last.plainBytes += sizes[i];
+          } else {
+            record.outbox.add(
+              OutboxEntry(
+                id: _nextRequestId(),
+                spaceId: spaceId,
+                ops: [ops[i]],
+                deviceSeq: ++record.deviceSeq,
+              )..plainBytes = sizes[i],
+            );
+          }
+        }
       }
       changed = true;
     }
@@ -2135,6 +2132,25 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
   /// that space as a snapshot until the op is read.
   bool _missesOpIn(DocRecord record, String spaceId) =>
       record.unreadSeq != null && record.unreadSpaceId == spaceId;
+
+  /// Queues the whole of [record] for [spaceId]: a snapshot, or ordinary ops
+  /// while it misses an op there.
+  void _queueWhole(DocRecord record, String spaceId) {
+    if (_missesOpIn(record, spaceId)) {
+      _queueStateOps(record, spaceId);
+      return;
+    }
+    record.outbox.add(
+      OutboxEntry(
+        id: _nextRequestId(),
+        spaceId: spaceId,
+        snapshot: record.doc.toSnapshot(),
+        covers: _state.cursorFor(spaceId),
+      ),
+    );
+    record.opsSinceSnapshot = 0;
+    record.ownOpsSinceSnapshot = 0;
+  }
 
   /// Queues the whole of [record] for [spaceId] as ordinary ops, which
   /// replace and drop nothing on the server.
