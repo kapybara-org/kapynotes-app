@@ -307,6 +307,7 @@ jobs:
           done
           dpkg-deb -c "$deb" > deb-contents.txt
           for path in ./usr/bin/kapynotes ./usr/lib/kapynotes/kapynotes ./usr/lib/kapynotes/lib/libapp.so \
+            ./usr/lib/kapynotes/lib/libpdfium.so \
             ./usr/lib/kapynotes/libexec/ffmpeg \
             ./usr/share/applications/com.kapybara.kapynotes.desktop \
             ./usr/share/metainfo/com.kapybara.kapynotes.metainfo.xml \
@@ -317,6 +318,10 @@ jobs:
           ! grep -q 'libdartjni.so' deb-contents.txt
           tar -tzf "$tarball" | grep -qx 'kapynotes/kapynotes'
           tar -tzf "$tarball" | grep -qx 'kapynotes/libexec/ffmpeg'
+          # printing's PDFium, which the plugin cannot load without.
+          tar -tzf "$tarball" | grep -qx 'kapynotes/lib/libpdfium.so'
+          (cd notices && "../$appimage" --appimage-extract 'usr/lib/kapynotes/lib/libpdfium.so' >/dev/null)
+          test -f notices/squashfs-root/usr/lib/kapynotes/lib/libpdfium.so
           # Every package's notice gives the app's source at the tag and the
           # archive holding the source of its GPL and LGPL parts, and ships
           # those licences in full; the portable ones list each library they

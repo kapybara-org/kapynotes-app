@@ -94,6 +94,7 @@ check_libraries() {
     fi
   done < <(find "$root" -type f)
   [[ -z "$bad" ]] || fail "libraries missing for ELFs under $root"
+  [[ -f "$root/lib/libpdfium.so" ]] || fail "$root/lib/libpdfium.so missing; printing needs it"
   echo "  every shipped ELF resolves its libraries"
 }
 
