@@ -27,10 +27,10 @@ String? indianLine(String source) => CalcEngine(
   grouping: DigitGrouping.indian,
 ).evaluateDocument(source)[0]?.text;
 
-String? tooltip(String source, {DigitGrouping? grouping}) => CalcEngine(
+String? words(String source, {DigitGrouping? grouping}) => CalcEngine(
   ratesPerUsd: _rates,
   grouping: grouping ?? DigitGrouping.international,
-).evaluateDocument(source)[0]?.tooltipText;
+).evaluateDocument(source)[0]?.words;
 
 CalcEngine clockEngine() => CalcEngine(
   ratesPerUsd: _rates,
@@ -54,7 +54,7 @@ void main() {
     test('the title adds nothing to a total, even as a plain number', () {
       expect(titled('100\n20\n30\ntotal'), {1: '20', 2: '30', 3: '50'});
       final footer = engine.evaluateDocumentWithSummary(
-        '100\n20\n30',
+        '100\n20 * 1\n30 * 1',
         titled: true,
       );
       expect(footer.totalText, '50');
@@ -94,7 +94,9 @@ void main() {
       expect(doc('300.50\n1,000.10\ntotal')[2], '1,300.60');
       expect(doc('300.50 EUR\n1,000.10 EUR\ntotal')[2], '1,300.60 EUR');
       expect(doc('w = 300.50\nw'), {0: '300.50', 1: '300.50'});
-      final summary = engine.evaluateDocumentWithSummary('300.50\n1,000.10');
+      final summary = engine.evaluateDocumentWithSummary(
+        'a = 300.50\nb = 1,000.10',
+      );
       expect(summary.totalText, '1,300.60');
       expect(summary.results[0]!.copyText, '300.50');
     });
@@ -126,7 +128,10 @@ void main() {
     test('understands attached thousand and million suffixes', () {
       expect(line('6k'), '6,000');
       expect(line('6k usd'), '6,000.00 USD');
-      expect(line('6m'), '6,000,000');
+      expect(line('6M'), '6,000,000');
+      expect(line('6mn'), '6,000,000');
+      expect(line('\$6m'), '6,000,000.00 USD', reason: 'after money, millions');
+      expect(line('6m'), '6 m', reason: 'an attached m is metres');
       expect(line('2.5M USD'), '2,500,000.00 USD');
       expect(line('6K'), '6,000', reason: 'attached, K is thousands');
       expect(line('6 K'), '6 K', reason: 'a spaced K remains kelvin');
@@ -159,40 +164,24 @@ void main() {
     test('carries the grouping into the running total', () {
       final evaluation = CalcEngine(
         grouping: DigitGrouping.indian,
-      ).evaluateDocumentWithSummary('40,00,000\n30,00,000');
+      ).evaluateDocumentWithSummary('a = 40,00,000\nb = 30,00,000');
       expect(evaluation.totalText, '70,00,000');
     });
 
-    test('explains large results in international words and millions', () {
-      expect(
-        tooltip('12345678'),
-        'Twelve million three hundred forty-five thousand six hundred '
-        'seventy-eight\n12.345678 million\nClick to copy',
-      );
+    test('says a big result in words once, in its short form', () {
+      expect(words('12345678'), '12.35 million');
+      expect(words('2500000000'), '2.5 billion');
+      expect(words('-12345678'), '-12.35 million');
+      expect(words('12345678 inr'), '12.35 million INR');
+      expect(words('20000000', grouping: DigitGrouping.indian), '2 crore');
+      expect(words('7000000', grouping: DigitGrouping.indian), '70 lakh');
     });
 
-    test('explains large results in Indian words and crores', () {
-      expect(
-        tooltip('12345678', grouping: DigitGrouping.indian),
-        'One crore twenty-three lakh forty-five thousand six hundred '
-        'seventy-eight\n1.234568 crore\nClick to copy',
-      );
-      expect(
-        tooltip('7000000', grouping: DigitGrouping.indian),
-        'Seventy lakh\n0.7 crore\nClick to copy',
-      );
-    });
-
-    test('keeps decimals, signs, and units in result explanations', () {
-      expect(
-        tooltip('-1200.5 km'),
-        'Negative one thousand two hundred point five km\nClick to copy',
-      );
-      expect(
-        tooltip('12345678 inr'),
-        'Twelve million three hundred forty-five thousand six hundred '
-        'seventy-eight INR\n12.345678 million INR\nClick to copy',
-      );
+    test('says nothing in words below a million', () {
+      expect(words('999999'), isNull);
+      expect(words('999999', grouping: DigitGrouping.indian), isNull);
+      expect(words('-1200.5 km'), isNull);
+      expect(words('1.375 kg'), isNull);
     });
 
     test('reads binary, octal and hexadecimal literals', () {
@@ -388,10 +377,6 @@ void main() {
       expect(line('1.5 mi + 1 km in km'), '3.41 km', reason: 'mixed units');
       expect(line('9 km in miles'), '5.59 mi');
       expect(line('1.1234567 kg'), '1.123457 kg', reason: 'six at most');
-      expect(
-        tooltip('1.375 kg'),
-        'One point three seven five kg\nClick to copy',
-      );
     });
 
     test(
@@ -399,9 +384,15 @@ void main() {
       () {
         const recipe = 'Flour 1.375 kg\nSugar 0.25 kg';
         expect(doc('$recipe\ntotal')[2], '1.625 kg');
-        final summary = engine.evaluateDocumentWithSummary(recipe);
-        expect(summary.totalText, '1.625 kg');
-        expect(summary.totalDetail, contains('line 1 1.375 kg'));
+        expect(
+          engine.evaluateDocumentWithSummary(recipe).totalText,
+          isNull,
+          reason: 'stated sizes add up only under a total line',
+        );
+        expect(
+          engine.evaluateDocumentWithSummary('$recipe\ntotal').totalDetail,
+          contains('line 1 1.375 kg'),
+        );
         expect(
           engine.evaluateDocumentWithSummary('1.375 kg + 2 kg').totalText,
           '3.375 kg',
@@ -415,19 +406,12 @@ void main() {
       },
     );
 
-    test(
-      'says and copies a rounded measurement as it is shown, and in full',
-      () {
-        expect(
-          tooltip('9 km in miles'),
-          'Five point five nine mi\nClick to copy',
-        );
-        expect(
-          engine.evaluateDocument('9 km in miles')[0]!.copyText,
-          '5.59234073014 mi',
-        );
-      },
-    );
+    test('copies a rounded measurement in full', () {
+      expect(
+        engine.evaluateDocument('9 km in miles')[0]!.copyText,
+        '5.59234073014 mi',
+      );
+    });
 
     test('converts length', () {
       expect(line('10 km to miles'), '6.21 mi');
@@ -719,7 +703,9 @@ void main() {
     test(
       'exposes the final running total without double-counting readouts',
       () {
-        final result = engine.evaluateDocumentWithSummary('10\n20\navg');
+        final result = engine.evaluateDocumentWithSummary(
+          'a = 10\nb = 20\navg',
+        );
 
         expect(result.results[2]!.text, '15');
         expect(result.totalText, '30');
@@ -764,9 +750,9 @@ void main() {
     });
 
     test('leaves out a line that reads prev, sum or avg', () {
-      expect(total('10\n20\nprev * 2'), '30');
-      expect(total('10\n20\nsum + 5'), '30');
-      expect(total('10\n20\navg * 4'), '30');
+      expect(total('a = 10\nb = 20\nprev * 2'), '30');
+      expect(total('a = 10\nb = 20\nsum + 5'), '30');
+      expect(total('a = 10\nb = 20\navg * 4'), '30');
     });
 
     test('does not count a readout or conversion of a derived value', () {
@@ -911,12 +897,17 @@ void main() {
     test('totals in money when any line has a currency amount', () {
       const grocery = 'Flour 2 kg \$3\nSugar 1 kg \$2';
       expect(total(grocery), '5.00 USD');
-      const mixed = '2 kg\n\$3\n1 kg\n\$2';
+      const mixed = 'a = 2 kg\n\$3\nb = 1 kg\n\$2';
       expect(total(mixed), '5.00 USD');
       expect(marked(mixed, 0), isTrue);
       expect(hover(mixed, 0), "Not in the total: kg doesn't add to USD");
-      expect(total('2 kg\n3 kg'), '5 kg', reason: 'no money, first unit');
-      expect(total('2 kg\n3 km'), '2 kg');
+      expect(read(mixed).results[0]!.count!.into, 'USD');
+      expect(
+        total('a = 2 kg\nb = 3 kg'),
+        '5 kg',
+        reason: 'no money, first unit',
+      );
+      expect(total('a = 2 kg\nb = 3 km'), '2 kg');
     });
 
     test('names a bounded number of amounts in the total hover', () {
@@ -925,7 +916,7 @@ void main() {
       expect(detail, startsWith('25 amounts\n'));
       expect(detail, contains('a20 20, and 5 more'));
       expect(detail, isNot(contains('a21')));
-      final unjoined = [for (var i = 1; i <= 25; i++) '$i kg'].join('\n');
+      final unjoined = [for (var i = 1; i <= 25; i++) 'k$i = $i kg'].join('\n');
       final left = read('\$1\n$unjoined').totalDetail!;
       expect(left, contains('and 5 more'));
     });
@@ -1101,8 +1092,8 @@ void main() {
         final again = read(body);
         expect(again.totalDetail, fresh.totalDetail, reason: body);
         expect(
-          again.results.map((k, v) => MapEntry(k, v.tooltipText)),
-          fresh.results.map((k, v) => MapEntry(k, v.tooltipText)),
+          again.results.map((k, v) => MapEntry(k, (v.words, v.count?.text))),
+          fresh.results.map((k, v) => MapEntry(k, (v.words, v.count?.text))),
           reason: body,
         );
       }
@@ -1856,7 +1847,8 @@ void main() {
         engine
             .evaluateDocumentWithSummary('Shopping\n12 mangoes\n13 bananas')
             .totalText,
-        '25',
+        isNull,
+        reason: 'counts that show nothing add up only under a total line',
       );
     });
   });
@@ -1979,6 +1971,107 @@ void main() {
     test('a name the note gave a value keeps it', () {
       expect(doc('e = 5\ne'), {0: '5', 1: '5'});
       expect(doc('pi = 3\npi * 2'), {0: '3', 1: '6'});
+    });
+  });
+
+  group('a line shows its result only when it works one out (KAP-604)', () {
+    Map<int, String> shown(String body) => {
+      for (final MapEntry(key: line, value: result)
+          in engine.evaluateDocumentWithSummary(body).results.entries)
+        if (result.shows) line: result.text,
+    };
+
+    const electrician =
+        'My vs electrician requirements\n'
+        '- **UECO box:** 1, next to the meter, where the service cable lands.\n'
+        '- 1 x 100A 4-pole isolator\n'
+        '- 3 x 100A kit-kat fuses: #Check that 100A matches your load\n'
+        '- 6mm 4-core 3-Phase Wire: 20m #Confirm it is enough\n'
+        '- 1 x Clips & Fastners: 25mm\n'
+        '- 4 x Pipes: 1inch\n'
+        '- 1 x 6mm copper bundle - 90mm\n'
+        '- 1 x 10mm 4-core 3-Phase Wire: 25m\n'
+        '- 15 x Clips(25mm)';
+
+    test("Sanjay's electrician note shows no result and no total", () {
+      final evaluation = engine.evaluateDocumentWithSummary(
+        electrician,
+        titled: true,
+      );
+      expect(evaluation.results.values.where((r) => r.shows), isEmpty);
+      expect(evaluation.totalText, isNull);
+    });
+
+    test('an attached m is metres, and millions need M, mn or money', () {
+      expect(line('20m'), '20 m');
+      expect(line('Wire: 20m'), '20 m');
+      expect(line('20M'), '20,000,000');
+      expect(line('20mn'), '20,000,000');
+      expect(line('\$20m'), '20,000,000.00 USD');
+      expect(line('20 m + 5 m'), '25 m');
+    });
+
+    test('an x multiplies only between two amounts', () {
+      expect(line('3 x 4'), '12');
+      expect(line('15 x Clips(25mm)'), '25 mm');
+      expect(line('1 x Clips & Fastners: 25mm'), '25 mm');
+      expect(shown('15 x Clips(25mm)'), isEmpty);
+    });
+
+    test('a line that only states a value shows nothing', () {
+      expect(
+        shown('Clips: 25mm\nRun 5 km\n12 mangoes\nmilk \$3\n100'),
+        isEmpty,
+      );
+    });
+
+    test(
+      'a line that works its answer out, or gives a name a value, shows it',
+      () {
+        expect(shown('food 300 + 50'), {0: '350'});
+        expect(shown('hotel = 7 * 128'), {0: '896'});
+        expect(shown('flights = 412'), {0: '412'});
+        expect(shown('looker connector = 29 usd'), {0: '29.00 USD'});
+        expect(shown('5 m to cm'), {0: '500 cm'});
+      },
+    );
+
+    test('a stated line shows its value when a total line counts it', () {
+      expect(shown('food: 300\nrent: 1200\ntotal'), {
+        0: '300',
+        1: '1,200',
+        2: '1,500',
+      });
+      expect(
+        shown('total\nfood: 300'),
+        isNot(contains(1)),
+        reason: 'the total is above it',
+      );
+    });
+
+    test('a date shows only when the line is the date and nothing else', () {
+      final clock = clockEngine();
+      Iterable<int> showing(String body) => clock
+          .evaluateDocumentWithSummary(body)
+          .results
+          .entries
+          .where((entry) => entry.value.shows)
+          .map((entry) => entry.key);
+      expect(showing('today'), [0]);
+      expect(showing('deadline = today'), [0]);
+      expect(showing('Meeting: today'), isEmpty);
+      expect(showing('Team sync: today'), isEmpty);
+      expect(showing('call him today'), isEmpty);
+    });
+
+    test('the header total adds what shows and the money a note states', () {
+      String? total(String body) =>
+          engine.evaluateDocumentWithSummary(body).totalText;
+      expect(total('milk \$3\neggs \$4'), '7.00 USD');
+      expect(total('Clips: 25mm\nPipes: 1inch'), isNull);
+      expect(total('Clips: 25mm\na = 2 + 3'), '5');
+      expect(total('5 lakh INR\nrent: 1200\nfood: 300'), '501,500.00 INR');
+      expect(total('Rent: 1200\nfood: 300'), isNull);
     });
   });
 }

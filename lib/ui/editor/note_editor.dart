@@ -832,6 +832,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (oldWidget.writingFont != widget.writingFont) {
       _controller.writingFont = widget.writingFont;
     }
+    if (oldWidget.resultsVisible != widget.resultsVisible ||
+        oldWidget.calculationsHidden != widget.calculationsHidden) {
+      _colourCalculations();
+    }
     if (oldWidget.markdownEnabled != widget.markdownEnabled) {
       _controller.markdown = widget.markdownEnabled;
       // A bold switched on for the next word, or a heading carried to the
@@ -7255,8 +7259,13 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       _controller.calculatorTextFor(_controller.text),
       titled: true,
     );
-    _results = evaluation.results;
-    final calculates = _results.isNotEmpty;
+    _results = {
+      for (final MapEntry(key: line, value: result)
+          in evaluation.results.entries)
+        if (result.shows) line: result,
+    };
+    _colourCalculations();
+    final calculates = _results.isNotEmpty || evaluation.totalText != null;
     if (_calculationsSaid != (widget.noteId, calculates)) {
       _calculationsSaid = (widget.noteId, calculates);
       final onCalculations = widget.onCalculations;
@@ -7270,6 +7279,13 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _describeTotal = evaluation.describeTotal;
     _totalLeavesOut = evaluation.totalLeavesOut;
   }
+
+  /// Draws the lines whose results show in the calculator's colours, and
+  /// none while the results are hidden.
+  void _colourCalculations() => _controller.calculating =
+      widget.resultsVisible && !widget.calculationsHidden
+      ? _results.keys.toSet()
+      : const {};
 
   static DateTime _localTime(DateTime value) => value.toLocal();
 

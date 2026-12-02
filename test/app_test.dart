@@ -3954,10 +3954,7 @@ void main() {
     await tester.enterNote('Revenue\nrev = 7000000');
     await tester.pumpAndSettle();
     expect(find.widgetWithText(ResultChip, '7,000,000'), findsOneWidget);
-    expect(
-      find.byTooltip('Seven million\n7 million\nClick to copy'),
-      findsOneWidget,
-    );
+    expect(find.byTooltip('7 million\nClick to copy'), findsOneWidget);
 
     await openSettings(tester, section: SettingsSection.notes);
     final indian = find.byKey(const ValueKey('number-system-indian'));
@@ -3972,10 +3969,7 @@ void main() {
 
     // The open note re-evaluates against the new engine without being touched.
     expect(find.widgetWithText(ResultChip, '70,00,000'), findsOneWidget);
-    expect(
-      find.byTooltip('Seventy lakh\n0.7 crore\nClick to copy'),
-      findsOneWidget,
-    );
+    expect(find.byTooltip('70 lakh\nClick to copy'), findsOneWidget);
     expect(
       tester
           .widget<Text>(find.byKey(const ValueKey('note-total')))
@@ -11314,7 +11308,7 @@ void main() {
       final keys = RegExp(r'Ctrl|Cmd|Alt \+|Option \+|[⌘⌥⌃⇧]');
       List<String> tooltips() => [
         for (final tooltip in tester.widgetList<Tooltip>(find.byType(Tooltip)))
-          tooltip.message ?? '',
+          tooltip.message ?? tooltip.richMessage?.toPlainText() ?? '',
       ];
       void expectNoKeys() {
         expect(tooltips().where(keys.hasMatch), isEmpty);
@@ -11332,7 +11326,7 @@ void main() {
       expect(find.byKey(const ValueKey('phone-format-bar')), findsOneWidget);
       expect(find.semantics.byLabel('Bold'), findsOneWidget);
       expect(
-        tooltips().where((message) => message.endsWith('\nTap to copy')),
+        tooltips().where((message) => message.endsWith('Tap to copy')),
         isNotEmpty,
       );
       expect(tooltips().where((message) => message.contains('Click')), isEmpty);
@@ -17981,7 +17975,7 @@ void main() {
     void expectNoKeys(String where) {
       final shown = [
         for (final tooltip in tester.widgetList<Tooltip>(find.byType(Tooltip)))
-          tooltip.message ?? '',
+          tooltip.message ?? tooltip.richMessage?.toPlainText() ?? '',
         for (final text in tester.widgetList<Text>(find.byType(Text)))
           text.data ?? text.textSpan?.toPlainText() ?? '',
         for (final rich in tester.widgetList<RichText>(find.byType(RichText)))

@@ -105,12 +105,14 @@ void main() {
     const text = 'fare = 1200 JPY\nfare * 2';
     HighlightingController controllerWith(Highlighter highlighter) =>
         HighlightingController(
-          highlighter: highlighter,
-          palette: KapyTheme.lightPalette,
-          writingFont: WritingFont.mixed,
-          markdown: true,
-          text: text,
-        )..spellingSuggestions = const [];
+            highlighter: highlighter,
+            palette: KapyTheme.lightPalette,
+            writingFont: WritingFont.mixed,
+            markdown: true,
+            text: text,
+          )
+          ..calculating = const {0, 1}
+          ..spellingSuggestions = const [];
     Highlighter withRates(Map<String, double> rates) =>
         Highlighter(CalcEngine(ratesPerUsd: rates).registry);
     final controller = controllerWith(withRates(const {}));

@@ -231,6 +231,18 @@ class CalcScope {
     }
   }
 
+  /// Whether the total so far is an amount of money.
+  bool get totalsMoney => _total is QuantityValue && _inMoney;
+
+  /// Takes the amounts of [lines] out of the total, as though those lines
+  /// had added nothing.
+  void drop(Set<int> lines) {
+    if (lines.isEmpty) return;
+    _entries.removeWhere((entry) => lines.contains(entry.line));
+    _skipped.removeWhere((line, _) => lines.contains(line));
+    _stale = true;
+  }
+
   void _retire(CountedAmount entry, String reason) {
     entry.live = false;
     entry.note = CountNote('Not in the total: $reason');
@@ -313,11 +325,13 @@ class CalcScope {
         notes[entry.line] = CountNote(
           "Not in the total: ${amount.unit.format()} doesn't add to $into",
           mark: true,
+          into: into,
         );
       } else if (total is QuantityValue && !_adds(entry, total)) {
         notes[entry.line] = CountNote(
           "Not in the total: it has no unit, so it doesn't add to ${total.unit.format()}",
           mark: true,
+          into: total.unit.format(),
         );
       }
     }
