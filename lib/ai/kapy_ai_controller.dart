@@ -883,12 +883,17 @@ class KapyAiController extends KapyAi {
       (message) => message.read.any((ref) => hidden.contains(ref.noteId)),
     );
     final earlier = cut < 0 ? before : before.sublist(0, cut);
+    final chip = voice == null && period == null && _heldNoteId != null
+        ? read.firstOrNull
+        : null;
     final text = await _engineFor(using).answer(
       using,
       AnswerRequest(
-        question: period == null
-            ? question.text
-            : kapyPeriodQuestion(period, question.text),
+        question: period != null
+            ? kapyPeriodQuestion(period, question.text)
+            : chip != null
+            ? kapyAboutQuestion(kapyNoteLine(chip.title), question.text)
+            : question.text,
         notes: read,
         history: [
           for (final message in earlier.sublist(
