@@ -76,6 +76,8 @@ ThemeData _themed(Brightness brightness, CalcPalette? palette) {
   return palette == null ? theme : theme.copyWith(extensions: [palette]);
 }
 
+var scaled2x = false;
+
 void main() {
   setUpAll(loadTestFonts);
 
@@ -187,8 +189,10 @@ void main() {
     // Loaded inside the test's fake clock: a future made in setUp is never
     // awaited to the end in here.
     await library.load();
-    tester.view.physicalSize = const Size(1440, 2400);
-    tester.view.devicePixelRatio = 2;
+    tester.view.physicalSize = scaled2x
+        ? const Size(1440, 2400)
+        : const Size(360, 600);
+    tester.view.devicePixelRatio = scaled2x ? 2 : 1;
     addTearDown(tester.view.reset);
     final panel = MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -211,6 +215,8 @@ void main() {
                 View(view: _PanelView(tester.view), child: panel),
               ],
             )
+          : !scaled2x
+          ? panel
           : Directionality(
               textDirection: TextDirection.ltr,
               child: Align(
@@ -1209,6 +1215,8 @@ void main() {
   });
 
   group('goldens', () {
+    setUp(() => scaled2x = true);
+    tearDown(() => scaled2x = false);
     Future<void> golden(
       WidgetTester tester,
       String name, {
