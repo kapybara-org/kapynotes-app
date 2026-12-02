@@ -825,9 +825,9 @@ class _Level extends StatelessWidget {
 
 /// The save status in the bar, 12 before the collaborators, Kapy AI or More,
 /// so the tonal box Kapy AI takes while its panel is open, or on hover, never
-/// crowds the words. The slot is always the widest notice, so Saving and Saved coming
-/// and going never move the week or the avatars. The words sit on the right
-/// of that slot, which keeps them 12 before what follows.
+/// crowds the words. The slot is always the widest notice, so Saving and
+/// Saved coming and going never move the week or the avatars. The words sit
+/// on the right of that slot, which keeps them 12 before what follows.
 class _Saved extends StatelessWidget {
   const _Saved(this.save);
 
