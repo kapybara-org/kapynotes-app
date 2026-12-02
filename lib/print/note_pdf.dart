@@ -48,6 +48,9 @@ Future<Uint8List> buildNotePdf(
 const PdfColor _ink = PdfColor.fromInt(0xFF1A1A1A);
 const PdfColor _soft = PdfColor.fromInt(0xFF5E5E5E);
 const PdfColor _faint = PdfColor.fromInt(0xFF8C8C8C);
+
+/// The corner a picture, a table and a code block share.
+const _corner = pw.Radius.circular(4);
 const PdfColor _hairline = PdfColor.fromInt(0xFFDADADA);
 const PdfColor _leader = PdfColor.fromInt(0xFFE3E3E3);
 const PdfColor _wash = PdfColor.fromInt(0xFFF1F1F1);
@@ -460,6 +463,16 @@ class _Layout {
     for (var i = 0; i < blocks.length; i++) {
       final block = blocks[i];
       final next = i + 1 < blocks.length ? blocks[i + 1] : null;
+      // A heading brings its own space above it, so an empty line before one
+      // adds none.
+      if (block is PrintLine &&
+          block.marker == null &&
+          block.quote == 0 &&
+          block.runs.every((run) => run.text.trim().isEmpty) &&
+          next is PrintLine &&
+          next.kind == PrintLineKind.heading) {
+        continue;
+      }
       // A heading moves to the next page with the line after it, when that
       // line is short enough to go along.
       if (block is PrintLine &&
@@ -606,7 +619,7 @@ class _Layout {
             overflow: pw.TextOverflow.span,
           );
     final top = line.kind == PrintLineKind.heading
-        ? look.size * (line.level <= 1 ? 0.75 : 0.6)
+        ? look.size * (line.level <= 1 ? 1.3 : 1.15)
         : 0.0;
 
     final bottom = look.size * 0.3;
@@ -779,81 +792,88 @@ class _Layout {
     };
     return pw.Padding(
       padding: pw.EdgeInsets.symmetric(vertical: size * 0.5),
-      child: pw.Table(
-        border: const pw.TableBorder(
-          left: pw.BorderSide(color: _hairline, width: 0.5),
-          right: pw.BorderSide(color: _hairline, width: 0.5),
-          top: pw.BorderSide(color: _hairline, width: 0.5),
-          bottom: pw.BorderSide(color: _hairline, width: 0.5),
-          horizontalInside: pw.BorderSide(color: _hairline, width: 0.5),
+      child: pw.DecoratedBox(
+        decoration: const pw.BoxDecoration(
+          border: pw.Border.fromBorderSide(
+            pw.BorderSide(color: _hairline, width: 0.5),
+          ),
+          borderRadius: pw.BorderRadius.all(_corner),
         ),
-        columnWidths: {
-          for (var i = 0; i < columns; i++) i: pw.FlexColumnWidth(widths[i]),
-        },
-        children: [
-          for (final (index, row) in table.rows.indexed)
-            pw.TableRow(
-              repeat: index == 0,
-              decoration: index == 0
-                  ? const pw.BoxDecoration(color: _headerWash)
-                  : null,
-              children: [
-                for (var column = 0; column < columns; column++)
-                  pw.Container(
-                    padding: const pw.EdgeInsets.symmetric(
-                      horizontal: 7,
-                      vertical: 4.5,
-                    ),
-                    alignment: align(column),
-                    child: pw.RichText(
-                      textAlign: switch (align(column)) {
-                        pw.Alignment.centerRight => pw.TextAlign.right,
-                        pw.Alignment.center => pw.TextAlign.center,
-                        _ => pw.TextAlign.left,
-                      },
-                      text: pw.TextSpan(
-                        children: column < row.length
-                            ? _spans(row[column], _cellLook(header: index == 0))
-                            : const [],
+        child: pw.Table(
+          border: const pw.TableBorder(
+            horizontalInside: pw.BorderSide(color: _hairline, width: 0.5),
+          ),
+          columnWidths: {
+            for (var i = 0; i < columns; i++) i: pw.FlexColumnWidth(widths[i]),
+          },
+          children: [
+            for (final (index, row) in table.rows.indexed)
+              pw.TableRow(
+                repeat: index == 0,
+                decoration: index == 0
+                    ? const pw.BoxDecoration(
+                        color: _headerWash,
+                        borderRadius: pw.BorderRadius.vertical(top: _corner),
+                      )
+                    : null,
+                children: [
+                  for (var column = 0; column < columns; column++)
+                    pw.Container(
+                      padding: const pw.EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 4.5,
+                      ),
+                      alignment: align(column),
+                      child: pw.RichText(
+                        textAlign: switch (align(column)) {
+                          pw.Alignment.centerRight => pw.TextAlign.right,
+                          pw.Alignment.center => pw.TextAlign.center,
+                          _ => pw.TextAlign.left,
+                        },
+                        text: pw.TextSpan(
+                          children: column < row.length
+                              ? _spans(
+                                  row[column],
+                                  _cellLook(header: index == 0),
+                                )
+                              : const [],
+                        ),
                       ),
                     ),
-                  ),
-              ],
-            ),
-        ],
+                ],
+              ),
+          ],
+        ),
       ),
     );
   }
 
   pw.Widget _code(PrintCode code) {
-    const side = pw.BorderSide(color: _hairline, width: 0.5);
     final style = _textStyle(codeLook);
     return pw.Padding(
       padding: pw.EdgeInsets.symmetric(vertical: size * 0.4),
-      child: pw.Column(
-        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-        children: [
-          for (final (index, line) in code.lines.indexed)
-            pw.Container(
-              padding: pw.EdgeInsets.fromLTRB(
-                9,
-                index == 0 ? 7 : 0.75,
-                9,
-                index == code.lines.length - 1 ? 7 : 0.75,
-              ),
-              decoration: pw.BoxDecoration(
-                border: pw.Border(
-                  left: side,
-                  right: side,
-                  top: index == 0 ? side : pw.BorderSide.none,
-                  bottom: index == code.lines.length - 1
-                      ? side
-                      : pw.BorderSide.none,
+      child: pw.DecoratedBox(
+        decoration: const pw.BoxDecoration(
+          border: pw.Border.fromBorderSide(
+            pw.BorderSide(color: _hairline, width: 0.5),
+          ),
+          borderRadius: pw.BorderRadius.all(_corner),
+        ),
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            for (final (index, line) in code.lines.indexed)
+              pw.Container(
+                padding: pw.EdgeInsets.fromLTRB(
+                  9,
+                  index == 0 ? 7 : 0.75,
+                  9,
+                  index == code.lines.length - 1 ? 7 : 0.75,
                 ),
+                child: pw.Text(line.isEmpty ? ' ' : line, style: style),
               ),
-              child: pw.Text(line.isEmpty ? ' ' : line, style: style),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -874,8 +894,8 @@ class _Layout {
     return pw.Padding(
       padding: pw.EdgeInsets.symmetric(vertical: size * 0.5),
       child: pw.ClipRRect(
-        horizontalRadius: 4,
-        verticalRadius: 4,
+        horizontalRadius: _corner.x,
+        verticalRadius: _corner.y,
         child: provider == null
             ? pw.Container(
                 width: width,
