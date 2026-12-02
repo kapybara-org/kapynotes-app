@@ -61,21 +61,12 @@ class RecapState {
 
 /// A row on the timeline's rail, top to bottom.
 sealed class RecapRow {
-  const RecapRow(this.depth);
-
-  /// How many opened cards it sits in: 0 on the rail itself.
-  final int depth;
+  const RecapRow();
 }
 
 /// A day's heading and its notes, in the order they were given.
 class RecapDayRow extends RecapRow {
-  const RecapDayRow(
-    this.period,
-    this.counts,
-    this.state,
-    this.notes, {
-    required int depth,
-  }) : super(depth);
+  const RecapDayRow(this.period, this.counts, this.state, this.notes);
 
   final RecapPeriod period;
   final RecapCounts counts;
@@ -83,16 +74,15 @@ class RecapDayRow extends RecapRow {
   final List<Note> notes;
 }
 
-/// An earlier week, month or year folded into one card, or its header when
-/// [open], with its days, weeks or months under it one [depth] deeper.
+/// An earlier month or year folded into one card, or its header when [open],
+/// with its days or months under it.
 class RecapGroupRow extends RecapRow {
   const RecapGroupRow(
     this.period,
     this.counts,
     this.state, {
     required this.open,
-    required int depth,
-  }) : super(depth);
+  });
 
   final RecapPeriod period;
 
@@ -106,7 +96,7 @@ class RecapGroupRow extends RecapRow {
 /// row and "Earlier in 2026" the year's, both still going; "Earlier years"
 /// has no [period].
 class RecapSectionRow extends RecapRow {
-  const RecapSectionRow(this.period, this.counts, this.state) : super(0);
+  const RecapSectionRow(this.period, this.counts, this.state);
 
   final RecapPeriod? period;
   final RecapCounts? counts;
@@ -251,7 +241,7 @@ class RecapTimeline {
   /// The rows the rail draws, with the cards [folds] has open opened.
   List<RecapRow> rows(RecapFolds folds) {
     final rows = <RecapRow>[];
-    _addDays(rows, week, 0);
+    _addDays(rows, week);
     void heading(RecapPeriod? period) => rows.add(
       RecapSectionRow(
         period,
@@ -263,13 +253,13 @@ class RecapTimeline {
       if (cards.isEmpty) return;
       heading(period);
       for (final card in cards) {
-        _addCard(rows, folds, card, 0);
+        _addCard(rows, folds, card);
       }
     }
 
     if (_hasEarlierDays(month)) {
       heading(month.first == year.first ? year : month);
-      _addDays(rows, month, 0);
+      _addDays(rows, month);
     }
     if (month.first != year.first) section(year, _monthsIn(year.first.year));
     section(null, [
@@ -334,31 +324,20 @@ class RecapTimeline {
         : const RecapState._(RecapStage.ready);
   }
 
-  void _addCard(
-    List<RecapRow> rows,
-    RecapFolds folds,
-    RecapPeriod period,
-    int depth,
-  ) {
+  void _addCard(List<RecapRow> rows, RecapFolds folds, RecapPeriod period) {
     final open = folds.isOpen(period);
     rows.add(
-      RecapGroupRow(
-        period,
-        countsOf(period),
-        stateOf(period),
-        open: open,
-        depth: depth,
-      ),
+      RecapGroupRow(period, countsOf(period), stateOf(period), open: open),
     );
     if (!open) return;
     switch (period.kind) {
       case RecapKind.day || RecapKind.week:
         break;
       case RecapKind.month:
-        _addDays(rows, period, depth + 1);
+        _addDays(rows, period);
       case RecapKind.year:
         for (final month in _monthsIn(period.first.year)) {
-          _addCard(rows, folds, month, depth + 1);
+          _addCard(rows, folds, month);
         }
     }
   }
@@ -366,7 +345,7 @@ class RecapTimeline {
   /// [span]'s days that have notes, newest first: up to today for this
   /// week, and before this week for an earlier span, whose days in this
   /// week are on the rail already.
-  void _addDays(List<RecapRow> rows, RecapPeriod span, int depth) {
+  void _addDays(List<RecapRow> rows, RecapPeriod span) {
     final last = span == week ? today : _beforeThisWeek(span);
     for (
       var day = last;
@@ -382,7 +361,6 @@ class RecapTimeline {
           countsOf(period),
           stateOf(period),
           List.unmodifiable(notes),
-          depth: depth,
         ),
       );
     }

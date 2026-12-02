@@ -470,6 +470,7 @@ class _RecapDrawerState extends State<RecapDrawer> {
       button: true,
       enabled: enabled,
       label: words,
+      onTap: enabled ? () => _stepPeriod(back: back) : null,
       excludeSemantics: true,
       child: Tooltip(
         message: words,

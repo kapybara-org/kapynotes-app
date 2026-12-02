@@ -176,6 +176,18 @@ void main() {
     expect(live('recap-step-next'), isFalse);
   });
 
+  testWidgets('a screen reader can press the step buttons', (tester) async {
+    await start(tester);
+    await open(tester, w.day);
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Next day')),
+      isSemantics(isButton: true, hasTapAction: true),
+    );
+    tester.semantics.tap(find.semantics.byLabel('Next day'));
+    await tester.pumpAndSettle();
+    expect(text('Today so far · Tuesday, 17 November'), findsOneWidget);
+  });
+
   testWidgets('a long span keeps each day with its month', (tester) async {
     await start(tester);
     expect(

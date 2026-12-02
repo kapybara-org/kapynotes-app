@@ -15,22 +15,41 @@ String _iso(DateTime day) =>
     '${day.day.toString().padLeft(2, '0')}';
 
 /// The rows as lines: a day with its notes, a card folded (+) or open (-),
-/// and a section heading, each indented by its depth.
-List<String> _lay(List<RecapRow> rows) => [
-  for (final row in rows)
-    switch (row) {
-      RecapDayRow() =>
-        '${'  ' * row.depth}day ${_iso(row.period.first)} '
-            '${row.notes.map((note) => note.id).join(',')}',
-      RecapGroupRow() =>
-        '${'  ' * row.depth}${row.open ? '-' : '+'} '
-            '${row.period.kind.name} ${_iso(row.period.first)}',
-      RecapSectionRow(:final period) =>
-        period == null
-            ? 'earlier years'
-            : 'earlier ${period.kind.name} ${_iso(period.first)}',
-    },
-];
+/// and a section heading, each indented once for every open card above it
+/// that holds it.
+List<String> _lay(List<RecapRow> rows) {
+  final open = <RecapPeriod>[];
+  String indent(RecapPeriod period) {
+    while (open.isNotEmpty &&
+        (period.first.isBefore(open.last.first) ||
+            period.last.isAfter(open.last.last))) {
+      open.removeLast();
+    }
+    return '  ' * open.length;
+  }
+
+  return [
+    for (final row in rows)
+      switch (row) {
+        RecapDayRow(:final period) =>
+          '${indent(period)}day ${_iso(period.first)} '
+              '${row.notes.map((note) => note.id).join(',')}',
+        RecapGroupRow(:final period) => () {
+          final line =
+              '${indent(period)}${row.open ? '-' : '+'} '
+              '${period.kind.name} ${_iso(period.first)}';
+          if (row.open) open.add(period);
+          return line;
+        }(),
+        RecapSectionRow(:final period) => () {
+          open.clear();
+          return period == null
+              ? 'earlier years'
+              : 'earlier ${period.kind.name} ${_iso(period.first)}';
+        }(),
+      },
+  ];
+}
 
 RecapPeriod _of(int year, int month, int day, RecapKind kind) =>
     RecapPeriod.containing(

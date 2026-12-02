@@ -170,7 +170,8 @@ class _RowLinePainter extends CustomPainter {
 }
 
 /// What sits on the rail beside a row: a dot for a day, larger for today; a
-/// firm ring for a month; an orange mark for a year. Weeks have no row. Each covers the rail behind it, and none reaches a screen reader.
+/// firm ring for a month; an orange mark for a year. Weeks have no row.
+/// Each covers the rail behind it, and none reaches a screen reader.
 class RecapNode extends StatelessWidget {
   const RecapNode({
     super.key,
