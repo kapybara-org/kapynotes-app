@@ -141,6 +141,7 @@ import 'tag_colours.dart';
 import 'tag_ui.dart';
 import 'spaces_rail.dart';
 import 'split_view.dart';
+import 'import/import_drop_target.dart';
 import 'import/import_notes.dart';
 import '../import/import_model.dart' show ImportInput;
 import 'draw/drawing_canvas.dart';
@@ -437,6 +438,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _listOverlaid = false;
 
   bool _settingsOpen = false;
+
+  /// Whether Import is showing, so a second drop doesn't open another.
+  bool _importOpen = false;
   bool _archiveMode = false;
   bool _hiddenMode = false;
   bool _trashMode = false;
@@ -2230,6 +2234,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// the window. Show notes closes Import and Settings and opens the folder
   /// the import went into.
   void _importNotes({List<ImportInput> dropped = const []}) {
+    if (_importOpen) return;
+    _importOpen = true;
     unawaited(
       showImportNotes(
         context,
@@ -2244,7 +2250,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           Navigator.of(context).popUntil((route) => route.isFirst);
           _openFolder(folderId, behind: false);
         },
-      ),
+      ).whenComplete(() => _importOpen = false),
     );
   }
 
@@ -4754,10 +4760,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         );
         // Over the open note, and wherever no closer place takes them, a
         // swipe and the mouse's Back and Forward walk the notes shown.
-        final content = BackForwardArea(
-          steps: _pageSteps,
-          onStep: _stepNotesShown,
-          child: page,
+        final content = ImportDropTarget(
+          onFiles: (inputs) => _importNotes(dropped: inputs),
+          child: BackForwardArea(
+            steps: _pageSteps,
+            onStep: _stepNotesShown,
+            child: page,
+          ),
         );
 
         if (!AppPlatform.isDesktop) return content;

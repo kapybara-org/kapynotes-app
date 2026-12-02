@@ -27,12 +27,38 @@ class ImageDropTarget extends StatefulWidget {
   final ValueChanged<List<XFile>> onFiles;
   final bool enabled;
 
+  static final Set<_ImageDropTargetState> _shown = {};
+
+  /// Whether a note's page takes a drop at [global], which then attaches to
+  /// the note rather than doing anything else.
+  static bool covers(Offset global) {
+    for (final state in _shown) {
+      if (!state.widget.enabled) continue;
+      final box = state.context.findRenderObject();
+      if (box is! RenderBox || !box.attached || !box.hasSize) continue;
+      if (box.paintBounds.contains(box.globalToLocal(global))) return true;
+    }
+    return false;
+  }
+
   @override
   State<ImageDropTarget> createState() => _ImageDropTargetState();
 }
 
 class _ImageDropTargetState extends State<ImageDropTarget> {
   bool _hovering = false;
+
+  @override
+  void initState() {
+    super.initState();
+    ImageDropTarget._shown.add(this);
+  }
+
+  @override
+  void dispose() {
+    ImageDropTarget._shown.remove(this);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
