@@ -2208,11 +2208,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// A later day picked in the week and its notes, which wait off the list
   /// until their day and so show over the whole list while the day stays
-  /// picked. A pinned one is under Pinned already.
+  /// picked. A pinned one is under Pinned already, and grouped by tag or by
+  /// title the list keeps them in their groups.
   ({DateTime day, List<Note> notes})? get _pickedLater {
     final day = _pickedDay;
     if (day == null ||
         _specialMode ||
+        widget.prefs.notesGrouping != NotesGrouping.byDate ||
         _when != NotesWhen.anyTime ||
         filtersNarrowed(show: _show, media: _mediaFilter, tags: _tagFilter)) {
       return null;

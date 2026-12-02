@@ -5914,6 +5914,30 @@ void main() {
       expect(find.widgetWithText(NoteRow, 'Pricing ideas'), findsNothing);
     });
 
+    for (final grouping in [NotesGrouping.byTag, NotesGrouping.aToZ]) {
+      testWidgets(
+        'grouped ${grouping.name}, a later day picked leaves its note in its '
+        'group, once, with no heading for the day over the list',
+        (tester) async {
+          final days = NoteDayStore(store);
+          await days.load();
+          await library(tester, days: days);
+          days.setDay('Pricing ideas', DateTime(2026, 11, 21));
+          prefs.notesGrouping = grouping;
+          await tester.pumpAndSettle();
+          expect(find.widgetWithText(NoteRow, 'Pricing ideas'), findsOneWidget);
+
+          await tap(tester, day(21));
+          expect(
+            find.byKey(const ValueKey('sidebar-group-picked-later')),
+            findsNothing,
+          );
+          expect(find.widgetWithText(NoteRow, 'Pricing ideas'), findsOneWidget);
+          expect(lit(tester), ['Pricing ideas']);
+        },
+      );
+    }
+
     testWidgets("a later day's note past the week is found from ⌘K, and the "
         'month picks its day without opening it', (tester) async {
       final days = NoteDayStore(store);
