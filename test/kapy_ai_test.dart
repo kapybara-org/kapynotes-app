@@ -5,12 +5,15 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/recaps/recap_period.dart';
 import 'package:kapy_notes/ui/back_forward.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_chats.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_markdown.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart';
 import 'package:kapy_notes/ui/kapy_ai/punycode.dart';
+import 'package:kapy_notes/ui/page_toolbar.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_kapy_ai.dart';
@@ -311,7 +314,9 @@ void main() {
     }
 
     testWidgets('docked, the header is D10’s: a handwritten title, the '
-        'notes-history icon and a hairline', (tester) async {
+        'notes-history icon on 28 buttons and a one-pixel hairline', (
+      tester,
+    ) async {
       final controller = KapyAiPanelController()..open(noteId: 'n1');
       addTearDown(controller.dispose);
       await tester.pumpWidget(_harness(_panel(FakeKapyAi(), controller)));
@@ -329,7 +334,7 @@ void main() {
       expect(title.style?.height, 22 / 17);
       expect(
         title.style?.fontVariations,
-        contains(const FontVariation('wght', 500)),
+        contains(FontVariation('wght', AppWeight.drawn(500))),
       );
       expect(title.style?.color, palette.textPrimary);
 
@@ -338,12 +343,50 @@ void main() {
       );
       expect(icon.icon.paths, same(HugeIcons.strokeRoundedTransactionHistory));
       expect(icon.size, 17);
+      for (final key in [
+        'kapy-ai-chats',
+        'kapy-ai-new-chat',
+        'kapy-ai-close',
+      ]) {
+        expect(
+          tester.getSize(find.byKey(ValueKey(key))),
+          const Size.square(28),
+        );
+      }
 
       expect(
         hairlineOf(tester, chats),
-        Border(bottom: BorderSide(color: palette.separator)),
+        Border(
+          bottom: BorderSide(
+            color: palette.pageBorder,
+            width: 1 / tester.view.devicePixelRatio,
+          ),
+        ),
       );
       expect(tester.getSize(headerOf(chats)).height, 52);
+    });
+
+    testWidgets('docked for a period, the chats icon is the clock (Q5N-0)', (
+      tester,
+    ) async {
+      final controller = KapyAiPanelController()
+        ..open(
+          period: RecapPeriod.containing(
+            DateTime(2026, 11, 17),
+            RecapKind.week,
+            firstWeekday: DateTime.monday,
+          ),
+        );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(FakeKapyAi(), controller)));
+
+      final icon = tester.widget<KapyIcon>(
+        find.descendant(
+          of: find.byKey(const ValueKey('kapy-ai-chats')),
+          matching: find.byType(KapyIcon),
+        ),
+      );
+      expect(icon.icon, KapyIcons.scheduleRounded);
     });
 
     for (final platform in [TargetPlatform.macOS, TargetPlatform.iOS]) {
@@ -380,8 +423,9 @@ void main() {
         ),
       );
       expect(title.style?.fontFamily, AppFonts.ui);
-      expect(title.style?.fontSize, AppTypeScale.title);
-      expect(title.style?.height, 20 / AppTypeScale.title);
+      final heading = surfaceTitleStyle(tester.element(chats).palette);
+      expect(title.style?.fontSize, heading.fontSize);
+      expect(title.style?.height, heading.height);
       expect(title.style?.fontWeight, FontWeight.w600);
       expect(
         find.descendant(
@@ -416,7 +460,10 @@ void main() {
         find.descendant(of: row, matching: find.text('Kapy AI')),
       );
       expect(title.style?.fontFamily, AppFonts.ui);
-      expect(title.style?.fontSize, AppTypeScale.title);
+      expect(
+        title.style?.fontSize,
+        surfaceTitleStyle(tester.element(close).palette).fontSize,
+      );
       expect(title.style?.color, tester.element(close).palette.textHeading);
       expect(title.style?.fontWeight, FontWeight.w600);
       expect(
@@ -552,6 +599,61 @@ void main() {
       expect(find.text('Codex on this Mac'), findsOneWidget);
       expect(find.text('Claude Code on this Mac'), findsOneWidget);
       expect(find.text('Through your key'), findsOneWidget);
+    });
+  });
+
+  group('dock', () {
+    testWidgets('while the panel is open beside the page, its bar leaves out '
+        'the list\'s New and keeps the way back to the list (D10)', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final controller = KapyAiPanelController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: KapyAiDock(
+              kapyAi: FakeKapyAi(),
+              controller: controller,
+              panel: const SizedBox.expand(),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: PageToolbar(
+                  path: const PagePath(
+                    icon: KapyIcons.noteOutlined,
+                    root: 'Notes',
+                  ),
+                  listVisible: false,
+                  onShowList: () {},
+                  create: (
+                    label: 'New note',
+                    tooltip: 'New note',
+                    onPressed: () {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      const newNote = ValueKey('page-new');
+      const showList = ValueKey('page-show-list');
+      expect(find.byKey(newNote), findsOneWidget);
+
+      controller.open(noteId: 'n1');
+      await tester.pump();
+      expect(find.byKey(newNote), findsNothing);
+      expect(find.byKey(showList), findsOneWidget);
+
+      controller.close();
+      await tester.pump();
+      expect(find.byKey(newNote), findsOneWidget);
     });
   });
 
@@ -1244,6 +1346,53 @@ void main() {
           onUpgrade: wired ? () => taps.add('upgrade') : null,
         );
       }
+
+      testWidgets('one button is the main one and every other way is quiet', (
+        tester,
+      ) async {
+        final kinds = {
+          for (final (signIn, upgrade) in [
+            (true, true),
+            (false, true),
+            (true, false),
+            (false, false),
+          ])
+            (signIn, upgrade): <String, String>{},
+        };
+        for (final MapEntry(key: (signIn, upgrade), value: seen)
+            in kinds.entries) {
+          await locked(tester, signIn: signIn, upgrade: upgrade);
+          for (final button in tester.widgetList<KapyAiButton>(
+            find.byType(KapyAiButton),
+          )) {
+            seen[button.label] = button.filled
+                ? 'filled'
+                : button.quiet
+                ? 'quiet'
+                : 'outlined';
+          }
+        }
+        expect(kinds[(true, true)], {
+          'Sign in': 'filled',
+          'Upgrade': 'quiet',
+          'Use your own account': 'quiet',
+          'Use Apple Intelligence': 'quiet',
+        });
+        expect(kinds[(false, true)], {
+          'Upgrade': 'filled',
+          'Use your own account': 'quiet',
+          'Use Apple Intelligence': 'quiet',
+        });
+        expect(kinds[(true, false)], {
+          'Sign in': 'filled',
+          'Use your own account': 'quiet',
+          'Use Apple Intelligence': 'quiet',
+        });
+        expect(kinds[(false, false)], {
+          'Use your own account': 'quiet',
+          'Use Apple Intelligence': 'quiet',
+        });
+      });
 
       testWidgets('signed out: Sign in, Upgrade and their own account', (
         tester,

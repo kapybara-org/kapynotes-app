@@ -66,6 +66,26 @@ void main() {
     expect(onDisk(), typed.toString());
   });
 
+  test('what older builds kept and nothing reads goes as the store loads, '
+      'and from the file with the next write', () async {
+    File('${root.path}/old.json').writeAsStringSync(
+      jsonEncode({
+        'dayTabs.v1': {
+          'days': ['2026-11-18'],
+        },
+        'kept': 1,
+      }),
+    );
+    final old = LocalStore(fileName: 'old.json');
+    await old.load();
+    expect(old.data, {'kept': 1});
+
+    await old.flush();
+    expect(jsonDecode(File('${root.path}/old.json').readAsStringSync()), {
+      'kept': 1,
+    });
+  });
+
   test('flush writes at once and leaves nothing waiting', () async {
     store.put('note', 'hello');
     await store.flush();

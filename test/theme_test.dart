@@ -95,10 +95,10 @@ void main() {
       (filled.shape!.resolve({})! as RoundedRectangleBorder).borderRadius,
       BorderRadius.circular(AppRadii.control),
     );
-    // A quiet button is a fill with no border, and focus rings it in orange.
+    // A quiet button is a fill with no border, and focus rings it in grey.
     expect(outlined.side!.resolve({}), BorderSide.none);
     expect(outlined.backgroundColor!.resolve({}), palette.controlBackground);
-    // Keyboard focus is the shared accent ring, not a second border.
+    // Keyboard focus is the shared neutral ring, not a second border.
     expect(outlined.side!.resolve({WidgetState.focused}), BorderSide.none);
     expect(outlined.minimumSize!.resolve({})!.height, 36);
     expect(
@@ -121,11 +121,8 @@ void main() {
       BorderRadius.circular(AppRadii.control),
     );
     expect(border.resolve({}).borderSide.color, Colors.transparent);
-    expect(
-      border.resolve({WidgetState.focused}).borderSide.color,
-      palette.accent,
-    );
-    expect(border.resolve({WidgetState.focused}).borderSide.width, 1.25);
+    expect(border.resolve({WidgetState.focused}).borderSide, palette.focusEdge);
+    expect(palette.focusEdge.width, 1);
     expect(
       border.resolve({WidgetState.error}).borderSide.color,
       theme.colorScheme.error,
@@ -156,7 +153,7 @@ void main() {
   });
 
   testWidgets('a collapsed field stays borderless when focused, and a plain '
-      'one rings in orange', (tester) async {
+      'one takes the neutral focus edge', (tester) async {
     final collapsed = FocusNode();
     final plain = FocusNode();
     addTearDown(collapsed.dispose);
@@ -197,11 +194,11 @@ void main() {
     await tester.pump();
     final ring = (decorationOf('plain').border! as WidgetStateInputBorder)
         .resolve({WidgetState.focused});
-    expect(ring.borderSide.color, KapyTheme.lightPalette.accent);
+    expect(ring.borderSide, KapyTheme.lightPalette.focusEdge);
   });
 
   testWidgets('a field that brings its own outline shows the theme\'s sides '
-      'on it: none at rest, orange when focused', (tester) async {
+      'on it: none at rest, the neutral edge when focused', (tester) async {
     final own = FocusNode();
     final plain = FocusNode();
     addTearDown(own.dispose);
@@ -492,7 +489,7 @@ void main() {
 
   test('handwritten editor face stays restrained', () {
     expect(WritingFont.handwritten.fontFamily, 'Shantell Sans');
-    expect(WritingFont.handwritten.editorSize, 16);
+    expect(WritingFont.handwritten.editorSize, 15);
     expect(WritingFont.handwritten.fontVariations, const [
       FontVariation('INFM', 16),
       FontVariation('BNCE', 0),
@@ -500,11 +497,11 @@ void main() {
     ]);
   });
 
-  test('mixed editor face writes in the interface face at 16', () {
+  test('mixed editor face writes in the interface face at 15 on the page', () {
     expect(WritingFont.mixed.label, 'Mixed');
     expect(WritingFont.mixed.fontFamily, AppFonts.ui);
     expect(WritingFont.mixed.fontFamilyFallback, AppFonts.uiFallback);
-    expect(WritingFont.mixed.editorSize, 16);
+    expect(WritingFont.mixed.editorSize, 15);
   });
 
   test('muted text holds 4.5:1 on every surface it sits on', () {
@@ -534,17 +531,20 @@ void main() {
     }
   });
 
-  test('every menu and popover stands on one surface: raised in dark, the page '
-      'in light, with the separator for its edge', () {
+  test('every menu and popover stands on the card, ringed by the in-card '
+      'hairline', () {
     for (final theme in AppTheme.values) {
       for (final side in Brightness.values) {
         final p = KapyTheme.palette(theme, side);
         expect(
           p.menuBackground,
-          side == Brightness.dark ? p.controlBackground : p.surfaceBackground,
+          p.cardBackground,
           reason: '${theme.name} ${side.name}',
         );
-        expect(p.menuEdge.color, p.separator);
+        expect(
+          p.menuEdge.color,
+          side == Brightness.dark ? p.pageBorder : p.separator,
+        );
         if (side == Brightness.dark) {
           expect(
             p.menuHighlight.computeLuminance(),
@@ -553,6 +553,7 @@ void main() {
           );
         }
         expect(p.menuEdge.width, 1);
+        expect(p.menuShadow, isEmpty);
         final popup =
             (side == Brightness.dark
                     ? KapyTheme.dark(theme: theme)

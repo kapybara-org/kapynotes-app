@@ -170,7 +170,10 @@ class _RemoteCaretLayerState extends State<RemoteCaretLayer> {
           TextStyle(
             fontSize: AppTypeScale.caption,
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: AppWeight.wght(
+              AppWeight.regular,
+              size: AppTypeScale.caption,
+            ),
             color: const Color(0xFFFFFFFF),
             height: 1.25,
             decoration: TextDecoration.none,

@@ -407,14 +407,17 @@ class CalcScope {
       identical(a, b) ||
       switch ((a, b)) {
         (NumberValue x, NumberValue y) =>
-          _sameNumber(x.value, y.value) && x.decimals == y.decimals,
+          _sameNumber(x.value, y.value) &&
+              x.decimals == y.decimals &&
+              x.places == y.places,
         (FormattedNumberValue x, FormattedNumberValue y) =>
           x.notation == y.notation && _sameNumber(x.value, y.value),
         (PercentValue x, PercentValue y) => _sameNumber(x.fraction, y.fraction),
         (QuantityValue x, QuantityValue y) =>
           _sameNumber(x.value, y.value) &&
               _sameUnit(x.unit, y.unit) &&
-              x.decimals == y.decimals,
+              x.decimals == y.decimals &&
+              x.places == y.places,
         (BooleanValue x, BooleanValue y) => x.value == y.value,
         (PhraseValue x, PhraseValue y) => x.text == y.text,
         (DateTimeValue x, DateTimeValue y) =>
@@ -517,7 +520,7 @@ class Evaluator {
   CalcValue evaluate(Node node) {
     switch (node) {
       case NumberNode():
-        return NumberValue(node.value, node.decimals);
+        return NumberValue(node.value, node.decimals, node.decimals);
 
       case IdentifierNode():
         return _identifier(node.name);
@@ -531,12 +534,14 @@ class Evaluator {
             magnitude.value,
             magnitude.unit * unit,
             magnitude.decimals,
+            magnitude.places,
           );
         }
         return QuantityValue(
           Arith.scalar(magnitude),
           unit,
           Arith.decimals(magnitude),
+          Arith.places(magnitude),
         );
 
       case PercentNode():
@@ -568,7 +573,12 @@ class Evaluator {
           _ => false,
         };
         if (readout && value is NumberValue && target.isCurrency) {
-          return QuantityValue(value.value, target, value.decimals);
+          return QuantityValue(
+            value.value,
+            target,
+            value.decimals,
+            value.places,
+          );
         }
         if (target.simple?.rated == false) {
           throw CalcError('no exchange rate for ${target.simple!.symbol}');

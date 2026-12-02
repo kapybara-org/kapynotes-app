@@ -423,8 +423,9 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             onPressed: () => Navigator.of(context).pop(false),
             child: const Text('Cancel'),
           ),
-          TextButton(
+          FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
+            style: KapyTheme.destructiveButton(context),
             child: const Text('Remove'),
           ),
         ],
@@ -486,16 +487,10 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                 focusNode: _searchFocus,
                 textInputAction: TextInputAction.search,
                 onTapOutside: (_) => _searchFocus.unfocus(),
-                style: TextStyle(
-                  fontSize: 16,
-                  color: context.palette.textPrimary,
-                ),
+                style: taskText(15, 20, context.palette.textPrimary),
                 decoration: InputDecoration.collapsed(
                   hintText: 'Search tasks',
-                  hintStyle: TextStyle(
-                    fontSize: 16,
-                    color: context.palette.textTertiary,
-                  ),
+                  hintStyle: taskText(15, 20, context.palette.textTertiary),
                 ),
               ),
               trailing: onFilter == null
@@ -518,7 +513,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                 ? constraints.maxWidth - 42
                 : math.min(680.0, constraints.maxWidth - 48),
           );
-          return SingleChildScrollView(
+          final scroll = SingleChildScrollView(
             controller: widget.scrollController,
             padding: EdgeInsets.only(
               top: phone ? 0 : 20,
@@ -550,6 +545,28 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                 ),
               ],
             ),
+          );
+          if (!_blank(board)) return scroll;
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              scroll,
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      top: SidebarSearchField.phoneExtent(
+                        MediaQuery.textScalerOf(context),
+                      ),
+                      bottom: 40,
+                    ),
+                    child: const Center(
+                      child: _NoTasks('No tasks yet', blank: true),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           );
         },
       );
@@ -754,7 +771,23 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// A phone's Tasks page with nothing on it: no Today line, only "No tasks
+  /// yet" in the middle of the page (2O5P-0).
+  bool _blank(TaskBoard board) =>
+      widget.phone &&
+      !widget.sheet &&
+      !widget.filter.done &&
+      _query.isEmpty &&
+      _open(board).isEmpty &&
+      _waiting(board).isEmpty &&
+      !board.done.any(
+        (item) =>
+            (_noteId == null || item.note.id == _noteId) &&
+            !item.doneAt!.isBefore(_visitDay),
+      );
+
   Widget _today(TaskBoard board) {
+    if (_blank(board)) return const SizedBox.shrink();
     final ink = TaskInk.of(context);
     final phone = widget.phone;
     final now = _tasks.now();
@@ -815,7 +848,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
           else if (!phone)
             _addRow(board),
         ],
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
         if (searching &&
             !staged &&
             upNext.isEmpty &&
@@ -827,14 +860,9 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
           switch (stage) {
             EmptyStage() => Padding(
               padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
-              child: Text(
-                done.isNotEmpty
-                    ? 'Nothing left to do today.'
-                    : phone && !widget.sheet
-                    ? 'Nothing on the list.\nTap + to add a task.'
-                    : 'Nothing on the list.',
-                key: const ValueKey('tasks-empty'),
-                style: handAccent(context.palette),
+              child: _NoTasks(
+                done.isNotEmpty ? 'Nothing left to do today.' : 'No tasks yet',
+                phone: phone,
               ),
             ),
             PairStage() => TaskPairCard(
@@ -880,23 +908,31 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
           ),
         if (upNext.isNotEmpty) ...[
           _Heading('Up next', phone: phone),
-          for (final (index, item) in upNext)
-            _row(board, item, part: _Part.upNext, index: index),
+          _PhoneCard(
+            phone: phone,
+            rows: [
+              for (final (index, item) in upNext)
+                _row(board, item, part: _Part.upNext, index: index),
+            ],
+          ),
         ],
         if (rest.isNotEmpty || done.isNotEmpty)
           Container(
-            margin: EdgeInsets.only(
-              top: upNext.isEmpty ? (phone ? 12 : 12) : (phone ? 4 : 0),
-            ),
+            margin: EdgeInsets.only(top: upNext.isEmpty ? 12 : (phone ? 4 : 0)),
             padding: EdgeInsets.only(top: upNext.isEmpty ? 0 : 8),
             decoration: BoxDecoration(
               border: upNext.isEmpty
                   ? null
-                  : Border(top: BorderSide(color: ink.hairline)),
+                  : Border(
+                      top: BorderSide(
+                        color: context.palette.pageBorder,
+                        width: AppHairline.of(context),
+                      ),
+                    ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
+            child: _PhoneCard(
+              phone: phone,
+              rows: [
                 for (final (index, item) in rest)
                   _row(board, item, part: _Part.rest, index: index),
                 for (final (index, item) in done)
@@ -986,7 +1022,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
         key: _composerKey,
         padding: const EdgeInsets.fromLTRB(12, 6, 12, 6),
         decoration: BoxDecoration(
-          color: context.palette.paperColor,
+          color: TaskInk.of(context).card,
           border: Border(
             top: BorderSide(
               color: TaskInk.of(context).hairline,
@@ -1045,13 +1081,13 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                   final titleStyle = uiStyle(
                     32,
                     40,
-                    FontWeight.w700,
+                    FontWeight.w600,
                     palette.textPrimary,
                   );
                   final countStyle = uiStyle(
                     13,
                     16,
-                    FontWeight.w600,
+                    FontWeight.w400,
                     palette.textTertiary,
                   );
                   final countText = '${board.done.length} completed';
@@ -1109,7 +1145,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
                 const SizedBox(width: 8),
                 Text(
                   '${items.length}',
-                  style: uiStyle(12, 16, FontWeight.w600, palette.textTertiary),
+                  style: uiStyle(12, 16, FontWeight.w400, palette.textTertiary),
                 ),
               ],
             ),
@@ -1119,6 +1155,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               key: ValueKey(item.id),
               item: item,
               label: board.isHome(item) ? null : widget.labelOf(item.note),
+              phone: widget.phone,
               onUntick: _tasks.canEdit(item.note)
                   ? () => unawaited(_tasks.setDone(item, done: false))
                   : null,
@@ -1149,10 +1186,69 @@ class _Heading extends StatelessWidget {
         child: Text(
           text,
           style: phone
-              ? taskText(13, 18, ink.quiet, 520)
-              : taskText(12, 16, ink.quiet, 520),
+              ? taskText(13, 18, ink.quiet)
+              : taskText(12, 16, ink.quiet),
         ),
       ),
+    );
+  }
+}
+
+/// What Today says with nothing on it: "No tasks yet" or "Nothing left to do
+/// today.". A phone's blank page centres it with how to add one (2O5P-0).
+class _NoTasks extends StatelessWidget {
+  const _NoTasks(this.text, {this.phone = true, this.blank = false});
+
+  final String text;
+  final bool phone;
+
+  /// Centred on a phone's blank page, with "Tap + to add a task." under it.
+  final bool blank;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = TaskInk.of(context);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: blank
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
+      spacing: 4,
+      children: [
+        Text(
+          text,
+          key: const ValueKey('tasks-empty'),
+          style: phone
+              ? taskText(17, 22, ink.text, 600)
+              : taskText(15, 20, ink.text, 600),
+        ),
+        if (blank)
+          Text('Tap + to add a task.', style: taskText(15, 20, ink.secondary)),
+      ],
+    );
+  }
+}
+
+/// A phone's rows in a card, as Refine D v2 draws Up next (2MND-0); on a
+/// window the rows sit on the page.
+class _PhoneCard extends StatelessWidget {
+  const _PhoneCard({required this.phone, required this.rows});
+
+  final bool phone;
+  final List<Widget> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final column = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: rows,
+    );
+    if (!phone || rows.isEmpty) return column;
+    return Container(
+      padding: const EdgeInsets.only(left: 2, right: 16),
+      clipBehavior: Clip.antiAlias,
+      decoration: taskCard(context),
+      child: column,
     );
   }
 }
@@ -1306,9 +1402,10 @@ class _FilterMenuRow extends StatelessWidget {
   }
 }
 
-/// Adding a task: a quiet filled row, always open, with the note it goes
-/// into and the key that reaches it. Enter adds and keeps the field for the
-/// next one; Escape leaves.
+/// Adding a task: a quiet row in the card's colour, always open, with the
+/// note it goes into and the key that reaches it. On a phone it is the bar
+/// over the keyboard, with no + (2NTB-0). Enter adds and keeps the field for
+/// the next one; Escape leaves.
 class _AddRow extends StatelessWidget {
   const _AddRow({
     required this.phone,
@@ -1349,23 +1446,29 @@ class _AddRow extends StatelessWidget {
     return Container(
       key: const ValueKey('tasks-add-row'),
       constraints: BoxConstraints(minHeight: phone ? 44 : 40),
-      padding: EdgeInsets.only(left: phone ? 14 : 12, right: phone ? 6 : 8),
-      decoration: BoxDecoration(
-        color: ink.card,
-        borderRadius: BorderRadius.circular(AppRadii.control),
-      ),
-      foregroundDecoration: taskContrastEdge(context, AppRadii.control),
+      padding: EdgeInsets.only(left: 12, right: phone ? 0 : 8),
+      decoration: phone
+          ? null
+          : BoxDecoration(
+              color: ink.card,
+              borderRadius: BorderRadius.circular(AppRadii.control),
+            ),
+      foregroundDecoration: phone
+          ? null
+          : taskContrastEdge(context, AppRadii.control),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final stacked =
               phone && MediaQuery.textScalerOf(context).scale(13) > 13 * 1.5;
           final entry = [
-            KapyIcon(
-              KapyIcons.addRounded,
-              size: 16,
-              color: focused ? ink.sage : ink.quiet,
-            ),
-            const SizedBox(width: 10),
+            if (!phone) ...[
+              KapyIcon(
+                KapyIcons.addRounded,
+                size: 16,
+                color: focused ? ink.sage : ink.quiet,
+              ),
+              const SizedBox(width: 10),
+            ],
             Expanded(
               child: CallbackShortcuts(
                 bindings: {
@@ -1402,7 +1505,7 @@ class _AddRow extends StatelessWidget {
             labelOf: labelOf,
             choices: choices,
             onChoose: onChoose,
-            chevron: !focused,
+            chevron: phone || !focused,
             phone: phone,
             maxWidth: stacked
                 ? constraints.maxWidth - 26
@@ -1414,7 +1517,7 @@ class _AddRow extends StatelessWidget {
               children: [
                 Row(children: entry),
                 Padding(
-                  padding: const EdgeInsets.only(left: 26, bottom: 8),
+                  padding: EdgeInsets.only(left: phone ? 0 : 26, bottom: 8),
                   child: picker,
                 ),
               ],
@@ -1480,7 +1583,7 @@ class _NotePicker extends StatelessWidget {
   Widget build(BuildContext context) {
     final ink = TaskInk.of(context);
     final target = this.target;
-    final radius = phone ? AppRadii.control : AppRadii.control;
+    final radius = phone ? 7.0 : 6.0;
     return Tooltip(
       message: 'Add to a note',
       child: InkWell(
@@ -1495,7 +1598,7 @@ class _NotePicker extends StatelessWidget {
             heightFactor: 1,
             child: Container(
               constraints: BoxConstraints(
-                minHeight: phone ? 32 : 28,
+                minHeight: phone ? 30 : 28,
                 maxWidth: maxWidth,
               ),
               padding: EdgeInsets.only(
@@ -1503,14 +1606,14 @@ class _NotePicker extends StatelessWidget {
                 right: phone ? 10 : 8,
               ),
               decoration: BoxDecoration(
-                color: ink.lifted,
+                color: ink.fill,
                 borderRadius: BorderRadius.circular(radius),
               ),
               foregroundDecoration: taskContrastEdge(context, radius),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  NoteSwatch(note: target, size: phone ? 13 : 8),
+                  NoteSwatch(note: target, size: phone ? 16 : 8, round: phone),
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text(
@@ -1519,7 +1622,7 @@ class _NotePicker extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: phone
                           ? taskText(13, 18, ink.secondary)
-                          : taskText(12, 16, ink.secondary, 500),
+                          : taskText(12, 16, ink.secondary),
                     ),
                   ),
                   if (chevron) ...[
@@ -1672,7 +1775,7 @@ class _TaskRowState extends State<_TaskRow> {
     final row = ConstrainedBox(
       constraints: BoxConstraints(minHeight: touch ? 44 : 36),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        padding: const EdgeInsets.only(left: 8, right: 10),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final words = GestureDetector(
@@ -1723,7 +1826,7 @@ class _TaskRowState extends State<_TaskRow> {
                   label: item.words,
                   checked: done,
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: under || below
                       ? Column(
@@ -1858,7 +1961,7 @@ class _TaskRowState extends State<_TaskRow> {
   }
 }
 
-/// An open task's box, as the boards draw it.
+/// A task's box in a row, open or done.
 class _RowBox extends StatelessWidget {
   const _RowBox({
     required this.onPressed,
@@ -1877,8 +1980,6 @@ class _RowBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ink = TaskInk.of(context);
-    final size = phone ? 20.0 : 16.0;
     return Semantics(
       checked: checked,
       label: label,
@@ -1893,28 +1994,10 @@ class _RowBox extends StatelessWidget {
         child: SizedBox(
           width: phone ? 44 : 20,
           height: phone ? 44 : 28,
-          child: Align(
-            alignment: phone ? Alignment.centerLeft : Alignment.center,
+          child: Center(
             child: Opacity(
               opacity: onPressed == null ? lockedBoxOpacity : 1,
-              child: Container(
-                width: size,
-                height: size,
-                decoration: BoxDecoration(
-                  color: checked ? context.palette.accentFill : null,
-                  border: checked
-                      ? null
-                      : Border.all(color: ink.quiet, width: phone ? 1.5 : 1.25),
-                  borderRadius: BorderRadius.circular(phone ? 5 : 4),
-                ),
-                child: checked
-                    ? KapyIcon(
-                        KapyIcons.checkRounded,
-                        size: phone ? 14 : 12,
-                        color: context.palette.onAccent,
-                      )
-                    : null,
-              ),
+              child: TaskTick(done: checked),
             ),
           ),
         ),
@@ -1945,10 +2028,7 @@ class _RowButton extends StatelessWidget {
       radius: 4,
       padding: 9,
       children: [
-        Text(
-          label,
-          style: taskText(12, 16, strong ? ink.text : ink.secondary, 500),
-        ),
+        Text(label, style: taskText(12, 16, strong ? ink.text : ink.secondary)),
       ],
     );
   }
@@ -1959,12 +2039,14 @@ class _DoneRow extends StatelessWidget {
     super.key,
     required this.item,
     required this.label,
+    required this.phone,
     required this.onUntick,
     required this.onOpenNote,
   });
 
   final TaskItem item;
   final String? label;
+  final bool phone;
   final VoidCallback? onUntick;
   final VoidCallback onOpenNote;
 
@@ -1975,11 +2057,16 @@ class _DoneRow extends StatelessWidget {
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 38),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10),
+        padding: EdgeInsets.only(left: phone ? 2 : 10, right: 10),
         child: Row(
           children: [
-            _Box(done: true, onPressed: onUntick, label: item.words),
-            const SizedBox(width: 12),
+            _RowBox(
+              checked: true,
+              onPressed: onUntick,
+              label: item.words,
+              phone: phone,
+            ),
+            SizedBox(width: phone ? 0 : 12),
             Expanded(
               child: LayoutBuilder(
                 builder: (context, constraints) {
@@ -2045,57 +2132,6 @@ class _DoneRow extends StatelessWidget {
   }
 }
 
-class _Box extends StatelessWidget {
-  const _Box({
-    required this.done,
-    required this.onPressed,
-    required this.label,
-  });
-
-  final bool done;
-
-  /// Null on a note shared to view only: the box is drawn faint and takes no
-  /// tap.
-  final VoidCallback? onPressed;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Semantics(
-      checked: done,
-      label: label,
-      button: true,
-      enabled: onPressed != null,
-      child: InkResponse(
-        onTap: onPressed,
-        radius: 16,
-        child: Opacity(
-          opacity: onPressed == null ? lockedBoxOpacity : 1,
-          child: Container(
-            width: 20,
-            height: 20,
-            decoration: BoxDecoration(
-              color: done ? palette.accentFill : palette.editorBackground,
-              border: done
-                  ? null
-                  : Border.all(color: palette.checkboxBorder, width: 1.5),
-              shape: BoxShape.circle,
-            ),
-            child: done
-                ? KapyIcon(
-                    KapyIcons.checkRounded,
-                    size: 14,
-                    color: palette.onAccent,
-                  )
-                : null,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// A phone's line over Today: "Today" with the date, and how many of
 /// today's are done at the far end.
 class _PhoneTodayTitle extends StatelessWidget {
@@ -2116,8 +2152,8 @@ class _PhoneTodayTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ink = TaskInk.of(context);
-    final titleStyle = dayTitleStyle(ink.text);
-    final quiet = metaStyle(13, 16, ink.quiet);
+    final titleStyle = taskText(17, 22, ink.secondary, 600);
+    final quiet = metaStyle(13, 15, ink.quiet);
     final dayText = SidebarTimestamp.dayAndDate(now);
     final countText = '$done of $total done';
     final title = Semantics(
@@ -2225,12 +2261,7 @@ class _PhoneTaskRow extends StatelessWidget {
                 widthFactor: 1,
                 child: Text(
                   text,
-                  style: taskText(
-                    13,
-                    18,
-                    strong ? ink.text : ink.secondary,
-                    500,
-                  ),
+                  style: taskText(13, 18, strong ? ink.text : ink.secondary),
                 ),
               ),
             ),
@@ -2292,6 +2323,7 @@ class _PhoneTaskRow extends StatelessWidget {
                               16,
                               22,
                               done || stale ? ink.quiet : ink.text,
+                              done || stale ? 400 : 500,
                             ),
                           ),
                           Wrap(
@@ -2354,7 +2386,7 @@ class TasksTodayCrumb extends StatelessWidget {
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: taskText(13, 18, ink.text, 500),
+              style: taskText(13, 18, ink.text),
             ),
           ),
         ),
@@ -2408,6 +2440,9 @@ class TasksBandActions extends StatelessWidget {
               total: total,
               fill: context.palette.accentFill,
               check: context.palette.onAccent,
+              track: context.palette.brightness == Brightness.dark
+                  ? null
+                  : context.palette.textSecondary,
             ),
             const SizedBox(width: 6),
             ExcludeSemantics(
@@ -2437,10 +2472,7 @@ class TasksBandActions extends StatelessWidget {
                   color: ink.secondary,
                 ),
                 const SizedBox(width: 6),
-                Text(
-                  'Choose again',
-                  style: taskText(13, 18, ink.secondary, 500),
-                ),
+                Text('Choose again', style: taskText(13, 18, ink.secondary)),
               ],
             ),
           ],

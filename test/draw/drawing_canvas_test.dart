@@ -37,6 +37,7 @@ class _HostState extends State<_Host> {
       body: DrawingCanvas(
         drawing: drawing,
         title: title,
+        edited: 'Edited today, 9:41',
         writingFont: widget.writingFont ?? WritingFont.clean,
         onChanged: (next) => setState(() {
           drawing = next;
@@ -249,16 +250,19 @@ void main() {
         .widget<TextField>(find.byKey(const ValueKey('drawing-title')))
         .style!;
 
-    testWidgets('the title is set in the interface face, as a note\'s is, with the '
-        'default writing font', (tester) async {
-      await _pump(tester);
-      final style = titleStyle(tester);
-      expect(style.fontFamily, AppFonts.ui);
-      expect(style.fontSize, EditorMetrics.titleFontSize);
-      expect(style.fontSize! * style.height!, EditorMetrics.titleRow);
-      expect(style.fontWeight, FontWeight.w600);
-      expect(style.color, KapyTheme.lightPalette.textPrimary);
-    });
+    testWidgets(
+      'the title is set in the interface face, as a note\'s is, with the '
+      'default writing font',
+      (tester) async {
+        await _pump(tester);
+        final style = titleStyle(tester);
+        expect(style.fontFamily, AppFonts.ui);
+        expect(style.fontSize, 30);
+        expect(style.fontSize! * style.height!, 38);
+        expect(style.fontWeight, FontWeight.w600);
+        expect(style.color, KapyTheme.lightPalette.textPrimary);
+      },
+    );
 
     testWidgets('a writing font picked in Settings titles the drawing too', (
       tester,
@@ -276,9 +280,65 @@ void main() {
         );
         expect(style.fontFamily, family, reason: font.name);
         expect(style.fontWeight, EditorMetrics.titleWeight, reason: font.name);
-        expect(style.fontSize, note.fontSize, reason: font.name);
+        expect(style.fontSize, 30, reason: font.name);
         expect(style.fontVariations, note.fontVariations, reason: font.name);
       }
+    });
+  });
+
+  group('the page chrome', () {
+    setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS);
+    tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
+    testWidgets('the edited line is 12 / 16 with the small-text tracking', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        initial: NoteDrawing([
+          DrawElement(
+            id: 'a',
+            kind: DrawKind.line,
+            points: const [0, 0, 10, 10],
+            z: 0,
+          ),
+        ]),
+      );
+      final style = tester.widget<Text>(find.textContaining('1 shape')).style!;
+      expect(style.fontSize, 12);
+      expect(style.fontSize! * style.height!, 16);
+      expect(style.letterSpacing, 0.15);
+    });
+
+    testWidgets('the zoom label is 12 / 16 semibold', (tester) async {
+      await _pump(tester);
+      final style = tester.widget<Text>(find.text('100%')).style;
+      final resolved = DefaultTextStyle.of(
+        tester.element(find.text('100%')),
+      ).style;
+      expect(style?.fontSize ?? resolved.fontSize, 12);
+      expect(resolved.fontWeight, FontWeight.w600);
+    });
+
+    testWidgets('the dock is a 14 radius surface with a faint ring, 19 above '
+        'the bottom', (tester) async {
+      await _pump(tester);
+      final dock = find.byWidgetPredicate(
+        (widget) =>
+            widget is Container &&
+            widget.decoration is BoxDecoration &&
+            (widget.decoration! as BoxDecoration).borderRadius ==
+                BorderRadius.circular(14),
+      );
+      final decoration =
+          tester.widget<Container>(dock.first).decoration! as BoxDecoration;
+      expect(decoration.boxShadow, hasLength(1));
+      expect(decoration.border!.top.width, lessThanOrEqualTo(1));
+      expect(
+        tester.getBottomLeft(find.byType(DrawingCanvas)).dy -
+            tester.getBottomLeft(dock.first).dy,
+        19,
+      );
     });
   });
 
@@ -331,7 +391,7 @@ void main() {
               zoom: zoom,
               ink: const Color(0xFF000000),
               grid: const Color(0x14000000),
-              accent: const Color(0xFF000000),
+              edge: const Color(0xFF000000),
               textStyle: const TextStyle(),
             ),
           );

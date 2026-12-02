@@ -15,6 +15,7 @@ import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/checklist_pie.dart';
 import 'package:kapy_notes/ui/keycap.dart';
 import 'package:kapy_notes/ui/note_day_scope.dart';
+import 'package:kapy_notes/ui/sidebar.dart' show SidebarSearchField;
 import 'package:kapy_notes/ui/tasks/task_choice.dart';
 import 'package:kapy_notes/ui/tasks/task_choice_cards.dart';
 import 'package:kapy_notes/ui/tasks/task_details_sheet.dart';
@@ -260,7 +261,9 @@ void main() {
       await setUpTasks(tester, errands);
       await pumpScreen(tester, phone: true, onFilter: (_) {});
       expect(
-        tester.getSize(find.byKey(const ValueKey('sidebar-search-box'))).height,
+        tester
+            .getSize(find.byKey(const ValueKey('sidebar-search-target')))
+            .height,
         greaterThanOrEqualTo(44),
       );
       expect(find.bySemanticsLabel('Search tasks'), findsOneWidget);
@@ -575,6 +578,39 @@ void main() {
       expect(find.byKey(const ValueKey('tasks-filters')), findsOneWidget);
     });
 
+    testWidgets("every task's box is the 16 px circle, open or ticked on the "
+        'page and ticked in the Done view, on a phone and on the desktop', (
+      tester,
+    ) async {
+      await setUpTasks(tester, errands);
+      await tester.runAsync(
+        () => tasks.setDone(item('Pay the rent'), done: true),
+      );
+      for (final phone in [true, false]) {
+        for (final (filter, done) in [
+          (const TaskFilter.all(), {false, true}),
+          (const TaskFilter.done(), {true}),
+        ]) {
+          await pumpScreen(
+            tester,
+            phone: phone,
+            filter: filter,
+            onFilter: (_) {},
+          );
+          final ticks = find.byType(TaskTick).evaluate();
+          final reason = 'phone: $phone, filter: $filter';
+          expect(
+            {for (final tick in ticks) (tick.widget as TaskTick).done},
+            done,
+            reason: reason,
+          );
+          for (final tick in ticks) {
+            expect(tick.size, const Size.square(16), reason: reason);
+          }
+        }
+      }
+    });
+
     testWidgets('Clear empties the search and keeps the keyboard up, from a '
         '32 pt button', (tester) async {
       await setUpTasks(tester, errands);
@@ -617,9 +653,8 @@ void main() {
       expect(dot, findsOneWidget);
     });
 
-    testWidgets('M13a: one hairline, after the last Up next row, full width', (
-      tester,
-    ) async {
+    testWidgets('M13a: one hairline in the hairline colour, one pixel thick, '
+        'after the last Up next row, full width', (tester) async {
       await setUpTasks(tester, '$errands\n☐ Water the plants\n☐ Fix the bike');
       await pumpScreen(tester, phone: true);
       await tester.tap(find.byKey(const ValueKey('tasks-pair-right')));
@@ -639,7 +674,8 @@ void main() {
               border: Border(top: BorderSide(:final color, :final width)),
             ),
           ) =>
-            color == palette.separator && width == 1,
+            color == palette.pageBorder &&
+                width == 1 / tester.view.devicePixelRatio,
           _ => false,
         },
       );
@@ -870,7 +906,7 @@ void main() {
         await mouse.addPointer(location: Offset.zero);
         await mouse.moveTo(tester.getCenter(start));
         await tester.pump();
-        expect(edgeOf('left'), ink.sage);
+        expect(edgeOf('left'), ink.mark);
         expect(edgeOf('right'), ink.edge);
         await mouse.moveTo(Offset.zero);
         await tester.pump();
@@ -891,7 +927,7 @@ void main() {
         // frame after.
         await tester.pump();
         await tester.pump();
-        expect(edgeOf('left'), ink.sage);
+        expect(edgeOf('left'), ink.mark);
         expect(edgeOf('right'), ink.edge);
 
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
@@ -1046,6 +1082,25 @@ void main() {
       );
       await settle(tester);
     });
+
+    for (final theme in [KapyTheme.dark(), KapyTheme.light()]) {
+      testWidgets("${theme.brightness.name}: Done's tick is the accent, as "
+          'the board draws it (2L9H-0, 2L2Y-0)', (tester) async {
+        await setUpTasks(tester, 'Errands\n☐ One\n☐ Two');
+        tasks.doNow(tasks.read().open[0]);
+        await pumpScreen(tester, theme: theme);
+
+        final tick = tester.widget<KapyIcon>(
+          find.descendant(
+            of: find.byKey(const ValueKey('tasks-done')),
+            matching: find.byType(KapyIcon),
+          ),
+        );
+        expect(tick.icon, KapyIcons.checkRounded);
+        expect(tick.color, theme.extension<CalcPalette>()!.accent);
+        await settle(tester);
+      });
+    }
   });
 
   testWidgets('in the evening, with something finished and nothing chosen, '
@@ -1372,25 +1427,67 @@ void main() {
       await tasks.finish(tasks.read().open.single);
       await settle(tester);
       expect(find.text('Nothing left to do today.'), findsOneWidget);
-      expect(find.text('Nothing on the list.'), findsNothing);
+      expect(find.text('No tasks yet'), findsNothing);
       expect(box('One'), findsOneWidget);
       await settle(tester);
     });
   });
 
-  testWidgets('nothing on the list says so, with no pair', (tester) async {
+  testWidgets('nothing on the list says No tasks yet in Geist, with no pair', (
+    tester,
+  ) async {
     await setUpTasks(tester, 'Errands\n☑ Done');
     await pumpScreen(tester);
-    expect(find.text('Nothing on the list.'), findsOneWidget);
+    final empty = find.text('No tasks yet');
+    expect(empty, findsOneWidget);
+    expect(tester.widget<Text>(empty).style!.fontFamily, AppFonts.ui);
+    expect(find.text('Nothing on the list.'), findsNothing);
     expect(find.byKey(const ValueKey('tasks-pair')), findsNothing);
     await settle(tester);
   });
 
+  testWidgets('the add row and Do now sit in the card colour, Do now with a '
+      '0.5 px ring around it at radius 14 and a faint shadow in light '
+      '(2L9H-0, 2L2Y-0)', (tester) async {
+    await setUpTasks(tester, errands);
+    tasks.doNow(item('Book flights'));
+    for (final (theme, ring, shadow) in [
+      (KapyTheme.dark(), const Color(0x12FFFFFF), false),
+      (KapyTheme.light(), const Color(0x0F000000), true),
+    ]) {
+      await pumpScreen(tester, theme: theme);
+      final palette = theme.extension<CalcPalette>()!;
+      final add =
+          tester
+                  .widget<Container>(
+                    find.byKey(const ValueKey('tasks-add-row')),
+                  )
+                  .decoration!
+              as BoxDecoration;
+      expect(add.color, palette.cardBackground);
+      final card =
+          tester
+                  .widget<Container>(find.byKey(const ValueKey('tasks-do-now')))
+                  .decoration!
+              as BoxDecoration;
+      expect(card.color, palette.cardBackground);
+      expect(card.borderRadius, BorderRadius.circular(14));
+      expect(card.boxShadow!.last, BoxShadow(color: ring, spreadRadius: 0.5));
+      expect(card.boxShadow, hasLength(shadow ? 2 : 1));
+      final doNow = tester.widget<Text>(find.text('Do now'));
+      expect(
+        doNow.style!.fontVariations!.firstWhere((v) => v.axis == 'wght').value,
+        AppWeight.drawn(AppWeight.regular),
+      );
+    }
+    await settle(tester);
+  });
+
   group('the band', () {
-    Future<void> pumpBand(WidgetTester tester) async {
+    Future<void> pumpBand(WidgetTester tester, {ThemeData? theme}) async {
       await tester.pumpWidget(
         MaterialApp(
-          theme: KapyTheme.dark(),
+          theme: theme ?? KapyTheme.dark(),
           home: Scaffold(
             body: Row(
               children: [
@@ -1428,6 +1525,34 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await settle(tester);
     });
+
+    for (final theme in [KapyTheme.dark(), KapyTheme.light()]) {
+      testWidgets("${theme.brightness.name}: the pie's ring is the board's, "
+          '1.5 wide, the off track on dark and the secondary ink on light '
+          '(2L9H-0, 2L2Y-0)', (tester) async {
+        await setUpTasks(tester, errands);
+        await pumpBand(tester, theme: theme);
+
+        final palette = theme.extension<CalcPalette>()!;
+        expect(
+          tester.renderObject(
+            find.descendant(
+              of: find.byType(ChecklistPie),
+              matching: find.byType(CustomPaint),
+            ),
+          ),
+          paints..circle(
+            radius: 6.25,
+            color: theme.brightness == Brightness.dark
+                ? palette.switchTrackOff
+                : palette.textSecondary,
+            strokeWidth: 1.5,
+            style: PaintingStyle.stroke,
+          ),
+        );
+        await settle(tester);
+      });
+    }
   });
 
   group('over an empty list', () {
@@ -1461,20 +1586,106 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets("a phone's Today has no count, and the first task brings it "
-        'back', (tester) async {
+    testWidgets("a phone's blank page has no Today line, only No tasks yet "
+        'in Geist in the middle, and the first task brings Today and its '
+        'count back (2O5P-0)', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       await setUpTasks(tester, 'Errands\n☑ Done');
-      await pumpScreen(tester, phone: true);
-      expect(find.text('Today'), findsOneWidget);
+      await pumpScreen(tester, phone: true, size: const Size(393, 752));
+      expect(find.text('Today'), findsNothing);
       expect(find.byKey(phoneCount), findsNothing);
       expect(find.textContaining('of 0 done'), findsNothing);
+      expect(find.text('Nothing on the list.'), findsNothing);
+      final title = find.text('No tasks yet');
+      final hint = find.text('Tap + to add a task.');
+      expect(title, findsOneWidget);
+      expect(hint, findsOneWidget);
+      final style = tester.widget<Text>(title).style!;
+      expect(style.fontFamily, AppFonts.ui);
+      expect(style.fontSize, 17);
+      final screen = tester.getRect(find.byType(TasksScreen));
+      expect(screen.height, 752);
+      expect(tester.getCenter(title).dx, closeTo(screen.center.dx, 0.5));
+      expect(tester.getCenter(hint).dx, closeTo(screen.center.dx, 0.5));
+      final middle =
+          (tester.getRect(title).top + tester.getRect(hint).bottom) / 2;
+      final search = tester.getRect(find.byType(SidebarSearchField));
+      expect(
+        middle,
+        closeTo((search.bottom + screen.bottom - 40) / 2, 1),
+        reason:
+            'centred under the search row, over 40 of padding at the '
+            "page's foot (2O9L-0)",
+      );
+      expect(
+        middle + 100,
+        closeTo(483, 1),
+        reason:
+            "a 752 tall page under a 100 tall header: the board's 483 of 852",
+      );
 
       notes.create(body: 'Chores\n☐ One');
       await tester.runAsync(tasks.reconcileNow);
       await settle(tester);
+      expect(find.text('Today'), findsOneWidget);
       expect(find.text('0 of 1 done'), findsOneWidget);
+      expect(title, findsNothing);
+    });
+
+    testWidgets('with the keyboard up over a page shorter than half the '
+        'screen, No tasks yet stays on it, centred, and a drag that starts '
+        'on it still reaches the list', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.devicePixelRatio = 1;
+      tester.view.viewInsets = const FakeViewPadding(bottom: 500);
+      addTearDown(tester.view.reset);
+      await setUpTasks(tester, 'Errands\n☑ Done');
+      await pumpScreen(tester, phone: true, size: const Size(393, 852));
+
+      final page = tester.getRect(find.byType(TasksScreen));
+      expect(page.height, lessThan(852 / 2));
+      final title = tester.getRect(find.text('No tasks yet'));
+      final hint = tester.getRect(find.text('Tap + to add a task.'));
+      expect(title.top, greaterThanOrEqualTo(page.top));
+      expect(hint.bottom, lessThanOrEqualTo(page.bottom));
+      final search = tester.getRect(find.byType(SidebarSearchField));
+      expect(
+        (title.top + hint.bottom) / 2,
+        closeTo((search.bottom + page.bottom - 40) / 2, 1),
+      );
+      expect(title.center.dx, closeTo(page.center.dx, 0.5));
+
+      final scrollable = find
+          .descendant(
+            of: find.byType(SingleChildScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      final hits = tester
+          .hitTestOnBinding(title.center)
+          .path
+          .map((entry) => entry.target)
+          .toList();
+      expect(
+        hits,
+        contains(
+          tester.renderObject(
+            find
+                .descendant(
+                  of: scrollable,
+                  matching: find.byType(RawGestureDetector),
+                )
+                .first,
+          ),
+        ),
+      );
+      await settle(tester);
     });
   });
 
@@ -1488,6 +1699,28 @@ void main() {
       of: find.byKey(ValueKey('phone-task-${item.id}')),
       matching: find.text(item.words),
     );
+
+    testWidgets("Done's untick is the open rows' 44 pt target, in their "
+        'place, with the words where theirs start', (tester) async {
+      await setUpTasks(tester, errands);
+      final rent = item('Pay the rent');
+      await tester.runAsync(() => tasks.setDone(rent, done: true));
+      await pumpScreen(tester, phone: true);
+      final open = tasks.read().open.firstWhere(
+        (item) => phoneBox(item).evaluate().isNotEmpty,
+      );
+      final openBox = tester.getRect(phoneBox(open));
+      final openWords = tester.getRect(words(open)).left;
+
+      await pumpScreen(tester, phone: true, filter: const TaskFilter.done());
+      final doneBox = tester.getRect(box('Pay the rent'));
+      expect(doneBox.size, const Size(44, 44));
+      expect(doneBox.left, openBox.left);
+      expect(tester.getRect(find.text('Pay the rent')).left, openWords);
+      await tester.tap(box('Pay the rent'));
+      await settle(tester);
+      expect(tasks.read().open.last.words, 'Pay the rent');
+    });
 
     testWidgets('a task sent to the end shows ↺ with what it means', (
       tester,
@@ -1590,8 +1823,8 @@ void main() {
     });
 
     testWidgets(
-      'the card with First on your list is radius 12 on the raised fill, '
-      '14 in at the top and 16 at the sides and bottom',
+      'the card with First on your list is the card colour with a 0.5 px '
+      'ring at radius 14, 16 in at the top, sides and bottom (2MND-0)',
       (tester) async {
         await setUpTasks(tester, errands);
         await pumpScreen(tester, phone: true);
@@ -1604,7 +1837,7 @@ void main() {
         final card = tester.widget<Container>(pair);
         expect(
           card.padding,
-          const EdgeInsets.fromLTRB(16, 14, 16, 3),
+          const EdgeInsets.fromLTRB(16, 16, 16, 3),
           reason:
               'Stop choosing\'s 44 pt target holds the other 13 at the bottom',
         );
@@ -1614,15 +1847,18 @@ void main() {
           16,
         );
         final fill = card.decoration! as BoxDecoration;
-        expect(fill.borderRadius, BorderRadius.circular(12));
-        expect(fill.color, KapyTheme.darkPalette.wellBackground);
+        expect(fill.borderRadius, BorderRadius.circular(14));
+        expect(fill.color, KapyTheme.darkPalette.cardBackground);
+        expect(fill.boxShadow, [
+          const BoxShadow(color: Color(0x12FFFFFF), spreadRadius: 0.5),
+        ]);
         await settle(tester);
       },
     );
 
-    testWidgets('the note picker sits inside Add a task at its right end: a '
-        '32 high, radius 7 control on the lifted fill, in a 44 high, radius 7, '
-        'raised field', (tester) async {
+    testWidgets('the note picker sits at the right end of the bar over the '
+        'keyboard: a 30 high, radius 7 control on the control fill, in a 44 '
+        'high row with no field or + of its own (2NTB-0)', (tester) async {
       await setUpTasks(tester, errands);
       await pumpScreen(tester, phone: true);
       addFocus.requestFocus();
@@ -1631,10 +1867,17 @@ void main() {
 
       final palette = KapyTheme.darkPalette;
       final row = find.byKey(const ValueKey('tasks-add-row'));
-      final field = tester.widget<Container>(row).decoration! as BoxDecoration;
+      expect(tester.widget<Container>(row).decoration, isNull);
       expect(tester.getSize(row).height, 44);
-      expect(field.borderRadius, BorderRadius.circular(AppRadii.control));
-      expect(field.color, palette.wellBackground);
+      expect(
+        find.descendant(
+          of: row,
+          matching: find.byWidgetPredicate(
+            (w) => w is KapyIcon && w.icon == KapyIcons.addRounded,
+          ),
+        ),
+        findsNothing,
+      );
       final chip = find
           .descendant(
             of: find.byKey(const ValueKey('tasks-note-picker')),
@@ -1643,9 +1886,9 @@ void main() {
           .first;
       final control =
           tester.widget<Container>(chip).decoration! as BoxDecoration;
-      expect(tester.getSize(chip).height, 32);
-      expect(control.borderRadius, BorderRadius.circular(AppRadii.control));
-      expect(control.color, TaskInk.of(tester.element(chip)).lifted);
+      expect(tester.getSize(chip).height, 30);
+      expect(control.borderRadius, BorderRadius.circular(7));
+      expect(control.color, palette.controlBackground);
       final outer = tester.getRect(row);
       final inner = tester.getRect(chip);
       expect(outer.contains(inner.topLeft), isTrue);
@@ -2073,7 +2316,8 @@ void main() {
     });
 
     testWidgets('Increase contrast outlines the add row and its note chip in '
-        'the theme\'s contrast line, and moves nothing', (tester) async {
+        "the theme's contrast line, and moves nothing; a phone's add bar is a "
+        'plain strip, so only its chip is outlined', (tester) async {
       await canonical(tester);
       for (final phone in [false, true]) {
         final rects = <bool, List<Rect>>{};
@@ -2091,7 +2335,10 @@ void main() {
           }
           final line = theme.extension<CalcPalette>()!.controlBorder;
           rects[increaseContrast] = [];
-          for (final key in ['tasks-add-row', 'tasks-note-picker']) {
+          for (final key in [
+            if (!phone) 'tasks-add-row',
+            'tasks-note-picker',
+          ]) {
             final control = find
                 .descendant(
                   of: find.byKey(ValueKey(key)),

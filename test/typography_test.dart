@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/font_licenses.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/editor/editor_formatting.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,8 +14,8 @@ void main() {
   final darkInk = KapyTheme.darkPalette.textPrimary;
   final lightInk = KapyTheme.lightPalette.textPrimary;
 
-  bool lightened(TextStyle style) =>
-      style.fontVariations?.any((v) => v.axis == 'wght') ?? false;
+  double? wght(TextStyle style) =>
+      style.fontVariations?.where((v) => v.axis == 'wght').firstOrNull?.value;
 
   test('writing is set at the regular weight in whole pixels', () {
     for (final font in WritingFont.values) {
@@ -22,30 +23,62 @@ void main() {
       expect(style.fontWeight, FontWeight.w400, reason: font.name);
       expect(style.fontSize! % 1, 0, reason: font.name);
     }
-    expect(EditorMetrics.textStyle(lightInk, WritingFont.clean).fontSize, 16);
+    expect(EditorMetrics.textStyle(lightInk, WritingFont.clean).fontSize, 15);
   });
 
-  test('only light ink on dark paper is drawn a step lighter', () {
-    final dark = EditorMetrics.textStyle(darkInk, WritingFont.clean);
-    expect(dark.fontVariations, contains(const FontVariation('wght', 370)));
+  test('writing is drawn at 400 on dark paper as on light, as 2KEM-0 draws '
+      'it', () {
+    for (final ink in [darkInk, lightInk]) {
+      expect(
+        wght(EditorMetrics.textStyle(ink, WritingFont.clean)),
+        AppWeight.drawn(400),
+      );
+    }
+  });
+
+  test('on a Mac in dark, the page is drawn lighter like the interface, '
+      'its title and headings a step above', () {
+    final view =
+        TestWidgetsFlutterBinding.instance.platformDispatcher.implicitView!;
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    AppWeight.mode = ThemeMode.dark;
+    view.devicePixelRatio = 2;
+    addTearDown(() {
+      AppPlatform.debugTargetPlatformOverride = null;
+      AppWeight.mode = ThemeMode.system;
+      view.resetDevicePixelRatio();
+    });
+    final base = EditorMetrics.textStyle(darkInk, WritingFont.handwritten);
+    expect(wght(base), 250);
     expect(
-      lightened(EditorMetrics.textStyle(lightInk, WritingFont.clean)),
-      isFalse,
+      base.fontVariations,
+      containsAll(WritingFont.handwritten.faceVariations),
     );
+    expect(
+      wght(noteTitleStyle(base, writingFont: WritingFont.handwritten)),
+      450,
+    );
+    expect(
+      wght(markdownHeadingStyle(base, 2, writingFont: WritingFont.handwritten)),
+      450,
+    );
+    expect(EditorMetrics.writingWeight(WritingFont.clean, FontWeight.w600), [
+      const FontVariation('wght', 450),
+    ]);
   });
 
-  test('a face keeps its own variations under the lighter dark weight', () {
+  test('a face keeps its own variations on dark paper', () {
     final dark = EditorMetrics.textStyle(darkInk, WritingFont.handwritten);
     for (final own in WritingFont.handwritten.faceVariations) {
       expect(dark.fontVariations, contains(own));
     }
   });
 
-  test('the title and headings are not lightened in dark', () {
+  test('the title and headings are drawn at 600 in dark', () {
     for (final font in WritingFont.values) {
       final base = EditorMetrics.textStyle(darkInk, font);
       final title = noteTitleStyle(base, writingFont: font);
-      expect(lightened(title), isFalse, reason: font.name);
+      expect(wght(title), AppWeight.drawn(600), reason: font.name);
       for (final level in [1, 2, 3, 4]) {
         final heading = markdownHeadingStyle(base, level, writingFont: font);
         expect(
@@ -53,7 +86,11 @@ void main() {
           FontWeight.w600,
           reason: '${font.name} h$level',
         );
-        expect(lightened(heading), isFalse, reason: '${font.name} h$level');
+        expect(
+          wght(heading),
+          AppWeight.drawn(600),
+          reason: '${font.name} h$level',
+        );
       }
     }
   });
@@ -65,7 +102,7 @@ void main() {
     expect(title.fontWeight, FontWeight.w600);
     expect(title.fontFamilyFallback!.first, AppFonts.uiFallback.first);
     expect(title.fontSize, 28);
-    expect(title.fontSize! / base.fontSize!, inInclusiveRange(1.5, 1.8));
+    expect(title.fontSize! / base.fontSize!, inInclusiveRange(1.5, 1.9));
   });
 
   test("a writing font the person picked titles the note too", () {
@@ -81,14 +118,19 @@ void main() {
     }
   });
 
-  test('Pixel sets the whole note in Geist Pixel at 18, with Geist drawing '
-      'what it lacks', () {
+  test('Pixel sets the whole note in Geist Pixel at 17 on the page, with Geist '
+      'drawing what it lacks, and its title at 29 in its one weight '
+      '(2LQO-0)', () {
     final base = EditorMetrics.textStyle(lightInk, WritingFont.pixel);
     expect(base.fontFamily, 'Geist Pixel');
     expect(base.fontFamilyFallback!.first, AppFonts.ui);
-    expect(base.fontSize, 18);
+    expect(base.fontSize, 17);
     final title = noteTitleStyle(base, writingFont: WritingFont.pixel);
     expect(title.fontFamily, 'Geist Pixel');
+    expect(title.fontSize, 29);
+    expect(title.fontSize! * title.height!, closeTo(30, 0.001));
+    expect(title.fontWeight, FontWeight.w400);
+    expect(title.letterSpacing, -0.26);
     expect(title.fontFamilyFallback!.first, AppFonts.ui);
   });
 
@@ -159,7 +201,6 @@ void main() {
       AppTypeScale.result,
       AppTypeScale.control,
       AppTypeScale.title,
-      AppTypeScale.heading,
       AppTypeScale.spaceTitle,
       AppTypeScale.wordmark,
       AppTypeScale.display,

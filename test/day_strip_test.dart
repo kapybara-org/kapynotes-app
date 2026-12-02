@@ -32,7 +32,6 @@ void main() {
     double room = 1200,
     DateTime? Function(Note note)? ownDay,
     bool phone = false,
-    bool opensTabs = false,
   }) async {
     final picks = <(DateTime, List<String>)>[];
     var current = picked;
@@ -63,7 +62,6 @@ void main() {
                   ownDay: ownDay,
                   compact: compact,
                   phone: phone,
-                  opensTabs: opensTabs,
                 ),
               ),
             ),
@@ -335,44 +333,27 @@ void main() {
     expect(day(19), findsNothing);
   });
 
-  testWidgets('a day says it opens its notes as tabs, and once picked that '
-      'it brings the tabs back', (tester) async {
+  testWidgets('a day has no hint and no tooltip about tabs, picked or not, '
+      'and the picked one is only marked selected', (tester) async {
     final semantics = tester.ensureSemantics();
     final picks = await pumpStrip(
       tester,
-      opensTabs: true,
       notes: [
         note('standup', 'Standup notes', DateTime(2026, 11, 18, 10, 5)),
         note('ideas', 'Book ideas', DateTime(2026, 11, 18, 22, 10)),
         note('pricing', 'Pricing ideas', DateTime(2026, 11, 17, 16, 20)),
       ],
     );
-    expect(
-      tester.getSemantics(day(18)),
-      isSemantics(hint: 'Opens its notes as tabs'),
-    );
-    expect(tester.getSemantics(day(17)), isSemantics(hint: 'Opens its note'));
-    expect(
-      tester.getSemantics(day(16)),
-      isSemantics(hint: 'Opens a page to write on it'),
-    );
-    expect(find.byTooltip('Back to your tabs'), findsNothing);
+    expect(tester.getSemantics(day(18)), isSemantics(hint: ''));
+    expect(tester.getSemantics(day(16)), isSemantics(hint: ''));
 
-    // A click picks the day with all its notes, and lists none of them.
     await tap(tester, day(18));
     expect(picks.single.$1, DateTime(2026, 11, 18));
     expect(picks.single.$2, ['standup', 'ideas']);
-    expect(find.text('Wednesday, 18 November'), findsNothing);
+    expect(tester.getSemantics(day(18)), isSemantics(isSelected: true));
     expect(
-      tester.getSemantics(day(18)),
-      isSemantics(isSelected: true, hint: 'Back to your tabs'),
-    );
-    expect(
-      find.descendant(
-        of: day(18),
-        matching: find.byTooltip('Back to your tabs'),
-      ),
-      findsOneWidget,
+      find.descendant(of: day(18), matching: find.byType(Tooltip)),
+      findsNothing,
     );
     semantics.dispose();
   });
@@ -460,5 +441,46 @@ void main() {
         }
       }
     }
+  });
+
+  testWidgets('each day hugs its label in a 26 cell, 4 from the next; only '
+      'the filled day reads in the text colour, and the dots are quiet, as '
+      '2KEM-0 draws the week (KAP-515)', (tester) async {
+    await pumpStrip(
+      tester,
+      notes: [note('a', 'A', thursday), note('b', 'B', DateTime(2026, 11, 18))],
+    );
+    final palette = tester.element(day(19)).palette;
+    Color labelOf(int date) => tester
+        .widget<Text>(
+          find.descendant(of: day(date), matching: find.byType(Text)),
+        )
+        .style!
+        .color!;
+    Color dotOf(int date) =>
+        (tester.widget<Container>(dotsOf(day(date)).first).decoration!
+                as BoxDecoration)
+            .color!;
+
+    expect(tester.getSize(day(19)).height, 26);
+    expect(tester.getTopLeft(day(19)).dx - tester.getTopRight(day(18)).dx, 4);
+    final label = tester.getSize(
+      find.descendant(of: day(19), matching: find.byType(Text)),
+    );
+    expect(tester.getSize(day(19)).width, closeTo(label.width + 20, 0.01));
+    expect(labelOf(19), palette.tonalForeground);
+    expect(labelOf(18), palette.textSecondary);
+    expect(dotOf(19), palette.textSecondary);
+    expect(dotOf(18), palette.textDivider);
+  });
+
+  testWidgets('at 2× text the week gives up days rather than run past its '
+      'room', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pumpStrip(tester, room: 560);
+    expect(tester.takeException(), isNull);
+    expect(day(19), findsOneWidget);
+    expect(day(16), findsNothing);
   });
 }

@@ -374,7 +374,7 @@ class _KapyAccountRowState extends State<KapyAccountRow> {
             enableSuggestions: false,
             autocorrect: false,
             enabled: !_saving,
-            cursorColor: palette.selectedBorder,
+            cursorColor: palette.accent,
             style: TextStyle(
               fontFamily: AppFonts.mono,
               fontFamilyFallback: AppFonts.monoFallback,
@@ -396,19 +396,13 @@ class _KapyAccountRowState extends State<KapyAccountRow> {
                 vertical: 11,
               ),
               border: WidgetStateInputBorder.resolveWith((states) {
-                final focused =
-                    states.contains(WidgetState.focused) &&
-                    !FieldFocusRing.showing;
                 return OutlineInputBorder(
                   borderRadius: BorderRadius.circular(AppRadii.control),
                   borderSide: states.contains(WidgetState.disabled)
                       ? BorderSide.none
-                      : BorderSide(
-                          color: focused
-                              ? palette.selectedBorder
-                              : palette.separator,
-                          width: focused ? 1.5 : 1,
-                        ),
+                      : states.contains(WidgetState.focused)
+                      ? palette.focusEdge
+                      : BorderSide(color: palette.separator),
                 );
               }),
             ),

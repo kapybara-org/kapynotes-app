@@ -118,15 +118,7 @@ class _TranslatePickerState extends State<TranslatePicker> {
           child: Row(
             children: [
               Expanded(
-                child: Text(
-                  'Translate to…',
-                  style: kapyText(
-                    15,
-                    20,
-                    palette.textPrimary,
-                    weight: FontWeight.w600,
-                  ),
-                ),
+                child: Text('Translate to…', style: surfaceTitleStyle(palette)),
               ),
               SizedBox(
                 width: 176,
@@ -171,7 +163,7 @@ class _TranslatePickerState extends State<TranslatePicker> {
                     key: const ValueKey('voice-translate-search'),
                     contextMenuBuilder: kapyTextFieldMenu,
                     controller: _query,
-                    cursorColor: palette.selectedBorder,
+                    cursorColor: palette.accent,
                     style: kapyText(13.5, 20, palette.textPrimary),
                     decoration: InputDecoration.collapsed(
                       hintText: 'Search every language',

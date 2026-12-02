@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/attachment_limits.dart';
@@ -25,6 +25,7 @@ class FakeShrinker implements VideoShrinker {
   final progress = <String, ValueChanged<double>>{};
   int? free = 10 * 1024 * mb;
   final plans = <ShrinkPlan>[];
+  bool canShrinkResult = true;
 
   /// How big each copy comes out, in turn; 3 bytes once these run out.
   final sizes = <int>[];
@@ -53,6 +54,9 @@ class FakeShrinker implements VideoShrinker {
         ..closeSync();
     });
   }
+
+  @override
+  Future<bool> canShrink(String path) async => canShrinkResult;
 
   @override
   Future<void> cancel(String id) async {
@@ -287,8 +291,81 @@ void main() {
         expect([for (final v in sorted.long) v.name], ['long.mov', 'hour.mov']);
         expect(sorted.long.first.plan, isNotNull);
         expect(sorted.long.last.plan, isNull);
+        expect(sorted.long.every((video) => video.phoneCanShrink), isTrue);
       },
     );
+
+    test(
+      'a long video this phone cannot convert is told apart up front',
+      () async {
+        final long = await sized('hdr.mov', 312 * mb);
+        final sorted = await sortLongVideos(
+          [long],
+          attachmentMaxBytes: proAttachmentMaxBytes,
+          metadataReader: (_) async => const VideoMetadata(
+            width: 1920,
+            height: 1080,
+            durationMs: 312000,
+          ),
+          canShrink: (_) async => false,
+        );
+        final video = sorted.long.single;
+        expect(video.plan, isNotNull);
+        expect(video.phoneCanShrink, isFalse);
+        expect(video.canOffer, isFalse);
+        expect(
+          cannotShrinkMessage(video, attachmentMaxBytes: proAttachmentMaxBytes),
+          'hdr.mov is too big to add, and this phone can\'t make a smaller '
+          'copy of it. Try a shorter clip, under 100 MB.',
+        );
+      },
+    );
+  });
+
+  group('the phone channel', () {
+    testWidgets('a video this phone cannot convert is read as unsupported', (
+      tester,
+    ) async {
+      final calls = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('kapynotes/video_shrink'),
+            (call) async {
+              calls.add(call.method);
+              if (call.method == 'canShrink') return false;
+              throw PlatformException(code: 'unsupported');
+            },
+          );
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+              const MethodChannel('kapynotes/video_shrink'),
+              null,
+            ),
+      );
+      final shrinker = PlatformVideoShrinker();
+      expect(await shrinker.canShrink('/a.mov'), isFalse);
+      await expectLater(
+        shrinker.shrink(
+          id: 'a',
+          source: '/a.mov',
+          output: '/b.mp4',
+          plan: planShrink(
+            durationMs: 5 * minute,
+            attachmentMaxBytes: proAttachmentMaxBytes,
+          )!,
+          onProgress: (_) {},
+        ),
+        throwsA(
+          isA<ShrinkFailed>().having(
+            (failed) => failed.reason,
+            'reason',
+            ShrinkFailure.unsupported,
+          ),
+        ),
+      );
+      expect(calls, ['canShrink', 'shrink']);
+    });
   });
 
   group('the queue', () {
@@ -485,6 +562,18 @@ void main() {
       expect(published, isEmpty);
     });
 
+    test('a phone that cannot convert the video fails it for good', () async {
+      final jobs = await prepare([longVideo('a.mov', durationMs: 5 * minute)]);
+      queue.start(jobs);
+      await settle();
+      shrinker.pending[jobs.single.hash]!.completeError(
+        const ShrinkFailed(ShrinkFailure.unsupported),
+      );
+      await settle();
+      expect(jobs.single.failure.value, ShrinkFailure.unsupported);
+      expect(published, isEmpty);
+    });
+
     test(
       'a copy that will not open as a video fails rather than landing',
       () async {
@@ -531,6 +620,37 @@ void main() {
           ),
         ),
       ),
+    );
+
+    testWidgets(
+      'a video this phone cannot convert says so and offers no Try again',
+      (tester) async {
+        final jobs = await tester.runAsync(() async {
+          final folder = await Directory.systemTemp.createTemp('kapy-card');
+          addTearDown(() => folder.delete(recursive: true));
+          return VideoShrinkQueue(
+            shrinker: FakeShrinker(),
+            publish: (_, _, _) {},
+          ).prepare(
+            [longVideo('a.mov', durationMs: 5 * minute)],
+            noteId: 'note',
+            store: BlobStore(directory: folder),
+            attachmentMaxBytes: proAttachmentMaxBytes,
+          );
+        });
+        jobs!.single.failure.value = ShrinkFailure.unsupported;
+        await show(tester, jobs.single);
+        expect(find.text('Could not make a smaller copy'), findsOneWidget);
+        expect(
+          find.text(
+            'This phone can\'t make a smaller copy of this video. A shorter '
+            'clip, under 100 MB, goes in as it is.',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Try again'), findsNothing);
+        expect(find.text('Remove'), findsOneWidget);
+      },
     );
 
     testWidgets(

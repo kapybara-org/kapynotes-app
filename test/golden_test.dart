@@ -17,7 +17,6 @@ import 'package:kapy_notes/data/auto_titles.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/note.dart';
-import 'package:kapy_notes/data/day_tabs.dart';
 import 'package:kapy_notes/data/note_days.dart';
 import 'package:kapy_notes/data/note_drawing.dart';
 import 'package:kapy_notes/data/notes_store.dart';
@@ -126,7 +125,6 @@ Future<void> pumpForGolden(
 
   /// Drawings in the store, the newest pinned, for the Drawings space.
   bool withDrawings = false,
-  bool cards = true,
 
   /// Tasks on the rail, read from the notes' checklist lines.
   bool withTasks = false,
@@ -143,9 +141,6 @@ Future<void> pumpForGolden(
 
   /// The notes' own days, for Tasks' Later row.
   NoteDayStore? days,
-
-  /// The order a person gave a day's tabs, and their pins.
-  DayTabsStore? dayTabs,
 
   /// M01's Today: three notes written this morning, one holding a
   /// recording, one a checklist and a tag, one words alone.
@@ -387,7 +382,6 @@ Future<void> pumpForGolden(
   // opened at least once. A new install starts with it closed, which is what
   // the first-launch images ask for.
   if (prefs.sidebarVisible != sidebarVisible) prefs.toggleSidebar();
-  prefs.noteCards = cards;
   if (withDrawings) _seedDrawings(notes);
   if (withNote) {
     final note = notes.create();
@@ -418,7 +412,6 @@ Future<void> pumpForGolden(
       tags: goldenTags,
       folders: goldenFolders,
       days: withDays ? goldenDays : days,
-      dayTabs: dayTabs,
       tasks: tasks,
       titleModel: _GoldenTitles(),
     ),
@@ -950,6 +943,7 @@ void main() {
       brightness: Brightness.dark,
     );
     await fillAndOpenArchive(tester);
+    expect(find.text('Archived Notes'), findsNothing);
     await expectLater(
       find.byType(KapyNotesApp),
       matchesGoldenFile('goldens/desktop_dark_archive.png'),
@@ -1125,7 +1119,7 @@ void main() {
     );
   });
 
-  // Mon 31 picked, so its notes are the tabs and the notice offers Undo, in a
+  // Sun 30 picked, a day with no notes, so the notice offers New note, in a
   // window then narrowed to 820, where the list beside the page leaves it
   // 408. The notice centres on the page, clear of the list's Notes and
   // Folders switch, which it covered when it centred on the window.
@@ -1137,12 +1131,14 @@ void main() {
       size: const Size(1280, 800),
       brightness: Brightness.dark,
       withWeek: true,
+      withDays: true,
     );
-    await tester.tap(find.byKey(const ValueKey('day-strip-2026-8-31')));
+    await tester.tap(find.byKey(const ValueKey('day-strip-2026-8-30')));
     await tester.pumpAndSettle();
     tester.view.physicalSize = const Size(820, 800);
     await tester.pumpAndSettle();
-    expect(find.text("Opened yesterday's 3 notes"), findsOneWidget);
+    expect(find.text('No notes on Sun 30'), findsOneWidget);
+    expect(find.text('New note'), findsWidgets);
     await expectLater(
       find.byType(KapyNotesApp),
       matchesGoldenFile('goldens/desktop_dark_narrow_notice.png'),
@@ -1250,7 +1246,6 @@ void main() {
       brightness: Brightness.dark,
       withNote: false,
       withDrawings: true,
-      cards: false,
     );
     await _openDrawings(tester, open: 'Garden plan');
     await expectLater(
@@ -1449,8 +1444,8 @@ void main() {
   // The pinned cards Paper's 5TS-0 draws: a checklist under a title too
   // long for one line, View all at the heading's end, and amounts in mono.
   // r5's week in row 1, to header r3 and Day cell r2: Mon 31 picked, so its
-  // notes are the tabs, lit in the whole list, with the notice that offers
-  // Undo, and the fill has left today, whose weekday stays sage.
+  // notes are lit in the whole list while the tab and the note stay as they
+  // were, and the fill has left today, whose weekday stays sage.
   for (final brightness in Brightness.values) {
     testWidgets('desktop ${brightness.name} week, a day picked', (
       tester,
@@ -1491,16 +1486,31 @@ void main() {
     );
   });
 
-  /// Mon 31's notes with Gym plan's tab pinned.
-  Future<DayTabsStore> gymPinned() async {
-    final dayTabs = DayTabsStore(MemoryStore());
-    await dayTabs.load();
-    dayTabs.pin(DateTime(2026, 8, 31), ['standup', 'gym', 'books'], 'gym');
-    return dayTabs;
-  }
-
   Finder tabTitled(String title) =>
       find.descendant(of: find.byType(NoteTabRow), matching: find.text(title));
+
+  /// Mon 31 picked, with the tab the app opened on closed, then Standup
+  /// notes, Gym plan and Book ideas opened from the list, one tab each, and
+  /// Gym plan's tab pinned from its menu.
+  Future<void> openThreePinGym(WidgetTester tester) async {
+    await tester.tap(find.byKey(const ValueKey('day-strip-2026-8-31')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      tabTitled('Lisbon trip budget'),
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Close tab'));
+    await tester.pumpAndSettle();
+    for (final title in ['Standup notes', 'Gym plan', 'Book ideas']) {
+      await tester.tap(find.widgetWithText(NoteRow, title));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(tabTitled('Gym plan'), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pin tab'));
+    await tester.pumpAndSettle();
+  }
 
   // Mon 31 picked with Gym plan pinned: its tab first, a pin in its icon's
   // place, its × as on any tab, and its menu, opened from the tab's right
@@ -1514,10 +1524,8 @@ void main() {
         size: const Size(1280, 800),
         brightness: brightness,
         withWeek: true,
-        dayTabs: await gymPinned(),
       );
-      await tester.tap(find.byKey(const ValueKey('day-strip-2026-8-31')));
-      await tester.pumpAndSettle();
+      await openThreePinGym(tester);
       final tab = tester.getRect(
         find.ancestor(
           of: tabTitled('Gym plan'),
@@ -1541,10 +1549,9 @@ void main() {
     });
   }
 
-  // The same day after the window narrows to 852, too narrow for its three
-  // tabs beside + and for the strip's days. Gym plan, pinned, stays on the
-  // row though it is the least recently used, and Standup notes folds into
-  // "1 more" in its place.
+  // The same tabs after the window narrows to 852, too narrow for all three
+  // beside + and for the strip's days. Gym plan, pinned, stays on the row
+  // beside Book ideas, the open tab, and Standup notes folds into "1 more".
   testWidgets('desktop dark week, a pinned tab in a narrow window', (
     tester,
   ) async {
@@ -1553,17 +1560,9 @@ void main() {
       size: const Size(1280, 800),
       brightness: Brightness.dark,
       withWeek: true,
-      dayTabs: await gymPinned(),
     );
-    await tester.tap(find.byKey(const ValueKey('day-strip-2026-8-31')));
-    await tester.pumpAndSettle();
+    await openThreePinGym(tester);
     tester.view.physicalSize = const Size(852, 800);
-    await tester.pumpAndSettle();
-    await tester.tap(tabTitled('Standup notes'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('1 more'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Book ideas').last);
     await tester.pumpAndSettle();
     expect(tabTitled('Gym plan'), findsOneWidget);
     expect(tabTitled('Book ideas'), findsOneWidget);
@@ -1595,6 +1594,8 @@ void main() {
       final note = goldenNotes.create(body: body);
       goldenTags.setTags(note.id, [for (final tag in tags) tag.id]);
     }
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Groceries').first);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('notes-view')));
     await tester.pumpAndSettle();
@@ -1652,6 +1653,8 @@ void main() {
       final note = goldenNotes.create(body: body);
       if (index > 2) goldenNotes.togglePinned(note.id);
     }
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Groceries').first);
     await tester.pumpAndSettle();
     await expectLater(
       find.byType(KapyNotesApp),

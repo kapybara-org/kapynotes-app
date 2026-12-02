@@ -24,7 +24,6 @@ import 'join/joining_ui.dart';
 import 'join/space_link_panel.dart';
 import 'profile_avatar.dart';
 import 'safety_dialogs.dart';
-import 'settings_rows.dart' show SettingsSwitch;
 import 'sharing_sheet.dart';
 
 /// The share sheet for one note: who can see it, and what each of them may do.
@@ -763,8 +762,10 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
         const SizedBox(height: 12),
         Text(
           'They’ll get an email and see it in Shared',
-          style: TextStyle(
-            fontSize: AppTypeScale.caption,
+          style: chromeStyle(
+            size: AppTypeScale.caption,
+            line: null,
+            weight: AppWeight.regular,
             color: context.palette.textTertiary,
           ),
         ),
@@ -879,10 +880,11 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
       Text(
         'Only ${space.shortNameOf(space.ownerId)} can add people or change '
         'access.',
-        style: TextStyle(
-          fontSize: AppTypeScale.caption,
+        style: chromeStyle(
+          size: AppTypeScale.caption,
+          line: AppTypeScale.caption * 1.4,
+          weight: AppWeight.regular,
           color: context.palette.textTertiary,
-          height: 1.4,
         ),
       ),
       if (_error case final error?) ...[
@@ -1504,14 +1506,15 @@ class _SheetScaffold extends StatelessWidget {
     );
     if (asSheet) return SharingSheetFrame(child: _OnPhone(child: content));
     return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(
-          color: context.palette.textPrimary.withValues(alpha: 0.08),
-          width: AppHairline.of(context),
-        ),
+      alignment: Alignment.topCenter,
+      elevation: 0,
+      insetPadding: EdgeInsets.fromLTRB(
+        20,
+        ((MediaQuery.sizeOf(context).height - 520) / 2).clamp(24, 150),
+        20,
+        24,
       ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       clipBehavior: Clip.antiAlias,
       child: Semantics(
         scopesRoute: true,
@@ -1653,10 +1656,11 @@ class _Intro extends StatelessWidget {
                   Expanded(
                     child: Text(
                       text,
-                      style: TextStyle(
-                        fontSize: AppTypeScale.small,
+                      style: chromeStyle(
+                        size: AppTypeScale.small,
+                        line: AppTypeScale.small * 1.4,
+                        weight: AppWeight.regular,
                         color: palette.textSecondary,
-                        height: 1.4,
                       ),
                     ),
                   ),
@@ -2227,21 +2231,17 @@ class _EmailField extends StatelessWidget {
       onChanged: onChanged,
       onSubmitted: (_) => onSubmit?.call(),
       style: text,
+      textAlignVertical: TextAlignVertical.center,
       cursorColor: palette.accentText,
       cursorWidth: 1.5,
       decoration: InputDecoration(
         hintText: hint,
         hintStyle: text.copyWith(color: palette.textTertiary),
-        isDense: true,
+        isCollapsed: true,
+        constraints: BoxConstraints.tightFor(height: phone ? 44 : 32),
         filled: true,
         fillColor: palette.textPrimary.withValues(alpha: 0.04),
-        constraints: BoxConstraints.tightFor(height: phone ? 44 : 32),
-        contentPadding: EdgeInsets.fromLTRB(
-          0,
-          phone ? 12 : 7,
-          phone ? 12 : 10,
-          phone ? 12 : 7,
-        ),
+        contentPadding: EdgeInsets.fromLTRB(0, 0, phone ? 12 : 10, 0),
         prefixIcon: Padding(
           padding: EdgeInsets.only(left: phone ? 12 : 10, right: 8),
           child: KapyIcon(
@@ -2251,14 +2251,10 @@ class _EmailField extends StatelessWidget {
           ),
         ),
         prefixIconConstraints: const BoxConstraints(),
-        border: FieldFocusRing.border(
-          rest: border(),
-          focused: border(
-            BorderSide(
-              color: palette.selectedBorder,
-              width: palette.increasedContrast ? 2 : 1.25,
-            ),
-          ),
+        border: WidgetStateInputBorder.resolveWith(
+          (states) => states.contains(WidgetState.focused)
+              ? border(palette.focusEdge)
+              : border(),
         ),
       ),
     );
@@ -2357,8 +2353,10 @@ class _SuggestionRow extends StatelessWidget {
                     person.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: AppTypeScale.control,
+                    style: chromeStyle(
+                      size: AppTypeScale.control,
+                      line: null,
+                      weight: AppWeight.regular,
                       color: palette.textPrimary,
                     ),
                   ),
@@ -2366,8 +2364,10 @@ class _SuggestionRow extends StatelessWidget {
                     person.email,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: AppTypeScale.caption,
+                    style: chromeStyle(
+                      size: AppTypeScale.caption,
+                      line: null,
+                      weight: AppWeight.regular,
                       color: palette.textTertiary,
                     ),
                   ),
@@ -2411,8 +2411,10 @@ class _Chips extends StatelessWidget {
                 children: [
                   Text(
                     email,
-                    style: TextStyle(
-                      fontSize: AppTypeScale.caption,
+                    style: chromeStyle(
+                      size: AppTypeScale.caption,
+                      line: null,
+                      weight: AppWeight.regular,
                       color: palette.textPrimary,
                     ),
                   ),
@@ -2485,10 +2487,11 @@ class _ScopeChoice extends StatelessWidget {
           Text(
             '$noteTitle is shared with $shared together with '
             '${_othersPhrase(others)}. Give $who:',
-            style: TextStyle(
-              fontSize: AppTypeScale.small,
+            style: chromeStyle(
+              size: AppTypeScale.small,
+              line: AppTypeScale.small * 1.4,
+              weight: AppWeight.regular,
               color: palette.textSecondary,
-              height: 1.4,
             ),
           ),
           const SizedBox(height: 6),
@@ -2560,8 +2563,10 @@ class _ChoiceRow extends StatelessWidget {
             Expanded(
               child: Text(
                 label,
-                style: TextStyle(
-                  fontSize: AppTypeScale.control,
+                style: chromeStyle(
+                  size: AppTypeScale.control,
+                  line: null,
+                  weight: AppWeight.regular,
                   color: palette.textPrimary,
                 ),
               ),
@@ -2605,7 +2610,9 @@ class _AccessAndShare extends StatelessWidget {
           key: ValueKey('share-submit-$action'),
           onPressed: enabled ? onShare : null,
           style: FilledButton.styleFrom(
-            backgroundColor: palette.accentText.withValues(alpha: 0.16),
+            backgroundColor: phone
+                ? palette.accentText.withValues(alpha: 0.16)
+                : palette.textPrimary.withValues(alpha: 0.06),
             foregroundColor: palette.accentText,
             disabledBackgroundColor: palette.textPrimary.withValues(
               alpha: 0.04,
@@ -2622,7 +2629,7 @@ class _AccessAndShare extends StatelessWidget {
             textStyle: chromeStyle(
               size: phone ? 15 : 13,
               line: phone ? 20 : 18,
-              weight: AppWeight.semibold,
+              weight: phone ? AppWeight.semibold : AppWeight.regular,
               color: palette.accentText,
             ),
           ),
@@ -2736,7 +2743,7 @@ class _LinkRow extends StatelessWidget {
                     key: const ValueKey('share-link-switch'),
                     onTap: enabled ? () => onToggle(!on) : null,
                     behavior: HitTestBehavior.opaque,
-                    child: SettingsSwitch(value: on, enabled: enabled),
+                    child: _LinkSwitch(value: on, enabled: enabled),
                   ),
                 ),
               ],
@@ -2776,6 +2783,52 @@ class _LinkRow extends StatelessWidget {
   static String _linkRoleLabel(JoinLink link) => link.role == SpaceRole.viewer
       ? 'Anyone with the link can view'
       : 'Anyone with the link can edit';
+}
+
+/// The invite link's switch: a 30 × 18 slot with a 14 knob, quiet when off.
+class _LinkSwitch extends StatelessWidget {
+  const _LinkSwitch({required this.value, required this.enabled});
+
+  final bool value;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Semantics(
+      toggled: value,
+      enabled: enabled,
+      child: Opacity(
+        opacity: enabled ? 1 : 0.45,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOutCubic,
+          width: 30,
+          height: 18,
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
+            color: value
+                ? palette.accentFill
+                : palette.textPrimary.withValues(alpha: 0.07),
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: AnimatedAlign(
+            duration: const Duration(milliseconds: 140),
+            curve: Curves.easeOutCubic,
+            alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+            child: Container(
+              width: 14,
+              height: 14,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: value ? palette.switchThumb : palette.textSecondary,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _Banner extends StatelessWidget {
@@ -2826,10 +2879,11 @@ class _Banner extends StatelessWidget {
                 Expanded(
                   child: Text(
                     text,
-                    style: TextStyle(
-                      fontSize: AppTypeScale.small,
+                    style: chromeStyle(
+                      size: AppTypeScale.small,
+                      line: AppTypeScale.small * 1.45,
+                      weight: AppWeight.regular,
                       color: palette.textSecondary,
-                      height: 1.45,
                     ),
                   ),
                 ),
@@ -2884,8 +2938,10 @@ class _StatePanel extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             title,
-            style: TextStyle(
-              fontSize: AppTypeScale.control,
+            style: chromeStyle(
+              size: AppTypeScale.control,
+              line: null,
+              weight: AppWeight.regular,
               color: palette.textPrimary,
             ),
           ),
@@ -2959,10 +3015,11 @@ class _Message extends StatelessWidget {
             Expanded(
               child: Text(
                 text,
-                style: TextStyle(
-                  fontSize: AppTypeScale.small,
+                style: chromeStyle(
+                  size: AppTypeScale.small,
+                  line: AppTypeScale.small * 1.4,
+                  weight: AppWeight.regular,
                   color: isError ? color : palette.textSecondary,
-                  height: 1.4,
                 ),
               ),
             ),
@@ -2978,8 +3035,9 @@ String _firstName(String name, String fallback) {
   return first.isEmpty ? fallback : first;
 }
 
-TextStyle _bodyStyle(BuildContext context) => TextStyle(
-  fontSize: AppTypeScale.control,
+TextStyle _bodyStyle(BuildContext context) => chromeStyle(
+  size: AppTypeScale.control,
+  line: AppTypeScale.control * 1.4,
+  weight: AppWeight.regular,
   color: context.palette.textPrimary,
-  height: 1.4,
 );

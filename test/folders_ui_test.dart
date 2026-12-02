@@ -1,5 +1,8 @@
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, kMiddleMouseButton, kSecondaryButton;
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -15,7 +18,7 @@ import 'package:kapy_notes/ui/editor_panes.dart' show NoteDragFeedback;
 import 'package:kapy_notes/ui/folders_ui.dart';
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
 import 'package:kapy_notes/ui/notes_list.dart'
-    show NoteCardFace, NoteListRowFace, NotesGroupHeading;
+    show NoteCardFace, NoteListRowFace, NotesFilterChip, NotesGroupHeading;
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -28,6 +31,7 @@ import 'golden_test.dart'
         goldenPrefs,
         goldenTags,
         pumpForGolden;
+import 'support/confirm_buttons.dart';
 import 'test_fonts.dart';
 
 void main() {
@@ -244,9 +248,10 @@ void main() {
       expect(goldenPrefs.openFolders, isEmpty);
     });
 
-    testWidgets('a click on a folder shows it in the tab in front and opens it '
-        'in the tree; its page has its folders as cards and its notes at any '
-        'depth, and its cards and Back move between folders', (tester) async {
+    testWidgets('a click on a folder opens it in a tab and in the tree; its '
+        'page has its folders as cards and its notes at any depth, and its '
+        'cards open folders in new tabs after it, and Back moves between '
+        'them', (tester) async {
       await pumpWindow(tester);
       final work = goldenFolders.create('Work')!;
       final clients = goldenFolders.create('Clients', parentId: work.id)!;
@@ -297,15 +302,17 @@ void main() {
         onPage(find.text('2 notes and 1 folder, in Work')),
         findsOneWidget,
       );
-      expect(tabRow(), findsNothing, reason: 'it showed in the same tab');
+      expect(tabTitles(tester), ['Work', 'Clients']);
 
       await press(tester, ShortcutAction.goBack);
       expect(pageTitle(tester), 'Work');
+      expect(tabTitles(tester), ['Work', 'Clients']);
 
       await tester.tap(onPage(rowOf(roadmap.id)));
       await tester.pumpAndSettle();
       expect(page(), findsNothing);
       expect(openNoteBody(tester), 'Roadmap');
+      expect(tabTitles(tester), ['Work', 'Roadmap', 'Clients']);
 
       await press(tester, ShortcutAction.goBack);
       expect(pageTitle(tester), 'Work');
@@ -447,7 +454,8 @@ void main() {
     });
 
     testWidgets('⌘-click or a middle click on a folder opens it in a tab '
-        'behind, once, under its icon and name', (tester) async {
+        'behind, right after the one in front, once, under its icon and '
+        'name', (tester) async {
       await pumpWindow(tester);
       final work = goldenFolders.create('Work')!;
       final personal = goldenFolders.create('Personal')!;
@@ -473,11 +481,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       await commandClick(tester, find.byKey(ValueKey('folder-${work.id}')));
-      expect(tabTitles(tester), ['Dentist', 'Work', 'Personal']);
+      expect(tabTitles(tester), ['Dentist', 'Personal', 'Work']);
 
       goldenFolders.rename(work.id, 'Office');
       await tester.pumpAndSettle();
-      expect(tabTitles(tester), ['Dentist', 'Office', 'Personal']);
+      expect(tabTitles(tester), ['Dentist', 'Personal', 'Office']);
 
       await tester.tap(
         find.descendant(of: tabRow(), matching: find.text('Office')),
@@ -519,9 +527,9 @@ void main() {
       for (final name in ['Work', 'Clients']) {
         final style = tester.widget<Text>(onLine(name)).style!;
         expect(style.fontSize, 12, reason: name);
-        expect(style.height, 16 / 12, reason: name);
+        expect(style.height, 14 / 12, reason: name);
         expect(style.fontWeight, FontWeight.w400, reason: name);
-        expect(style.color, KapyTheme.darkPalette.textTertiary, reason: name);
+        expect(style.color, KapyTheme.darkPalette.textSecondary, reason: name);
       }
       // Path 16, 8, the title's 38, 10, then the meta row, all in one
       // column.
@@ -541,7 +549,12 @@ void main() {
       expect(openNoteBody(tester), 'Call with Arjun\nAgenda');
 
       await commandClick(tester, onLine('Clients'));
-      expect(tabTitles(tester), ['Call with Arjun', 'Clients']);
+      expect(tabTitles(tester), [
+        'Dentist',
+        'Call with Arjun',
+        'Clients',
+        'Work',
+      ]);
       expect(page(), findsNothing);
       expect(openNoteBody(tester), 'Call with Arjun\nAgenda');
 
@@ -551,7 +564,12 @@ void main() {
         kind: PointerDeviceKind.mouse,
       );
       await tester.pumpAndSettle();
-      expect(tabTitles(tester), ['Call with Arjun', 'Clients', 'Work']);
+      expect(tabTitles(tester), [
+        'Dentist',
+        'Call with Arjun',
+        'Clients',
+        'Work',
+      ]);
       expect(openNoteBody(tester), 'Call with Arjun\nAgenda');
     });
 
@@ -620,7 +638,7 @@ void main() {
       expect(page(), findsOneWidget);
       final bar = tester.getRect(find.byKey(const ValueKey('page-toolbar')));
       final month = find.byKey(const ValueKey('day-strip-month'));
-      expect(tester.getTopLeft(month).dx, bar.left + 10);
+      expect(tester.getTopLeft(month).dx, bar.left + 14);
       expect(
         find.descendant(of: month, matching: find.text('Aug–Sep')),
         findsOneWidget,
@@ -629,7 +647,7 @@ void main() {
         expect(find.byKey(ValueKey(key)), findsNothing, reason: key);
       }
       final more = tester.getRect(find.byKey(const ValueKey('page-more')));
-      expect(more.right, bar.right - 12);
+      expect(more.right, bar.right - 10);
       expect(more.center.dy, bar.center.dy);
       expect(tester.getCenter(month).dy, bar.center.dy);
     });
@@ -639,7 +657,6 @@ void main() {
       tester,
     ) async {
       await pumpWindow(tester);
-      goldenPrefs.noteCards = false;
       final work = goldenFolders.create('Work')!;
       final clients = goldenFolders.create('Clients', parentId: work.id)!;
       final call = goldenNotes.create(
@@ -677,9 +694,7 @@ void main() {
       );
     });
 
-    testWidgets('⌘K shows a folder in the tab in front, from Archive too', (
-      tester,
-    ) async {
+    testWidgets('⌘K opens a folder in a tab, from Archive too', (tester) async {
       await pumpWindow(tester);
       final work = goldenFolders.create('Work')!;
       goldenNotes.archive(goldenNotes.create(body: 'Old receipts').id);
@@ -698,10 +713,9 @@ void main() {
       expect(pageTitle(tester), 'Work');
     });
 
-    testWidgets('a note made while a folder is in front goes into it and '
-        "takes the folder's place, and a deleted folder's tab closes", (
-      tester,
-    ) async {
+    testWidgets('a note made while a folder is in front goes into it and opens '
+        "in a new tab beside the folder's, and a deleted folder's tab closes "
+        'with the tab beside it in front', (tester) async {
       await pumpWindow(tester);
       final work = goldenFolders.create('Work')!;
       final personal = goldenFolders.create('Personal')!;
@@ -716,13 +730,17 @@ void main() {
       );
       expect(goldenFolders.tree.folderOf(made.id), work.id);
       expect(page(), findsNothing);
+      expect(
+        [for (final tab in tester.widget<NoteTabRow>(tabRow()).tabs) tab.title],
+        ['Work', made.title],
+      );
 
       await tapKey(tester, 'folder-${personal.id}');
       expect(pageTitle(tester), 'Personal');
       goldenFolders.delete(personal.id);
       await tester.pumpAndSettle();
       expect(page(), findsNothing);
-      expect(tabRow(), findsNothing);
+      expect(tabTitles(tester), ['Work', made.title]);
     });
 
     testWidgets('New folder names a folder in place, says there why a name '
@@ -780,6 +798,10 @@ void main() {
       expect(
         find.text('Its 1 note and 2 folders move to My notes.'),
         findsOneWidget,
+      );
+      expectDestructive(
+        tester,
+        find.byKey(const ValueKey('folder-delete-confirm')),
       );
       await tapKey(tester, 'folder-delete-confirm');
       expect(names(null), ['Clients', 'Suppliers']);
@@ -870,16 +892,11 @@ void main() {
       return (menu, opened);
     }
 
-    /// The click is on the menu's top or bottom edge, within its width, so
-    /// on no item, and the list hangs from the menu's corner on the click's
+    /// The menu opens off the row, below it or above it, so the click is on
+    /// no item, and the list hangs from the menu's corner on the click's
     /// side of it.
     void expectHung(Rect menu, Rect opened, Offset click) {
-      expect(
-        click.dy == menu.top || click.dy == menu.bottom,
-        isTrue,
-        reason: '$menu has no edge at $click',
-      );
-      expect(click.dx, inInclusiveRange(menu.left, menu.right));
+      expect(menu.contains(click), isFalse, reason: '$menu covers $click');
       Offset corner(Rect rect) => Offset(
         click.dx > menu.center.dx ? rect.right : rect.left,
         click.dy > menu.center.dy ? rect.bottom : rect.top,
@@ -1278,6 +1295,28 @@ void main() {
       expect(goldenFolders.tree.folderOf(loose.id), isNull);
     });
 
+    for (final (choice, key) in [
+      ('New folder inside', 'new-folder'),
+      ('Rename', 'rename-folder'),
+    ]) {
+      testWidgets('$choice from a folder row\'s menu gives its name field the '
+          'keyboard (KAP-594)', (tester) async {
+        await pumpWindow(tester);
+        final work = goldenFolders.create('Work')!;
+        await tester.pumpAndSettle();
+        await tapKey(tester, 'notes-switch-folders');
+
+        await rightClick(tester, find.byKey(ValueKey('folder-${work.id}')));
+        await tapKey(tester, '$key-${work.id}');
+
+        final field = find.descendant(
+          of: find.byKey(const ValueKey('folder-name-field')),
+          matching: find.byType(EditableText),
+        );
+        expect(tester.widget<EditableText>(field).focusNode.hasFocus, isTrue);
+      }, variant: TargetPlatformVariant.desktop());
+    }
+
     testWidgets("a folder card's menu and the page's More act on that folder, "
         'naming it in a field where the menu was', (tester) async {
       await pumpWindow(tester);
@@ -1457,18 +1496,19 @@ void main() {
       );
       expect(tester.getSize(rowOf(filed.id)).height, 32);
 
-      // KAP-408's switch: words alone, 32 tall, with no track round them.
+      // The switch is a 32 tall track, a note and a folder icon before the
+      // words, its sides 3 in from the track.
       final bar = find.byKey(const ValueKey('notes-folders-switch'));
       expect(tester.getSize(bar).height, 32);
       expect(
         find.descendant(of: bar, matching: find.byType(KapyIcon)),
-        findsNothing,
+        findsNWidgets(2),
       );
       expect(
         tester
             .getSize(find.byKey(const ValueKey('notes-switch-folders')))
             .height,
-        32,
+        26,
       );
     });
 
@@ -1657,6 +1697,113 @@ void main() {
       await tapKey(tester, 'folder-page-add-notes');
       expect(panel, findsOneWidget);
       expect(goldenPrefs.addNotesShown, isTrue);
+    });
+
+    group('the title line of a folder page', () {
+      const longName = 'Work projects for the quarter';
+      final add = find.byKey(const ValueKey('folder-page-add-notes'));
+      final title = find.byKey(const ValueKey('folder-page-title'));
+
+      Future<void> pumpPage(
+        WidgetTester tester,
+        String name,
+        double width,
+      ) async {
+        await pumpForGolden(
+          tester,
+          size: const Size(1440, 900),
+          brightness: Brightness.light,
+          withNote: false,
+          platform: debugDefaultTargetPlatformOverride,
+        );
+        final folder = goldenFolders.create(name)!;
+        goldenNotes.create(body: 'Dentist');
+        goldenPrefs.addNotesShown = false;
+        await tester.pumpAndSettle();
+        await openFolder(tester, folder);
+        tester.view.physicalSize = Size(width, 700);
+        await tester.pumpAndSettle();
+      }
+
+      Finder label() =>
+          find.descendant(of: add, matching: find.text('Add notes'));
+
+      bool cut(WidgetTester tester) =>
+          tester.renderObject<RenderParagraph>(title).didExceedMaxLines;
+
+      testWidgets('where the name and the labelled button both fit, Add '
+          'notes keeps its label and the name its whole line', (tester) async {
+        await pumpPage(tester, 'Work', 600);
+        expect(label(), findsOneWidget);
+        expect(cut(tester), isFalse);
+        expect(tester.getSize(add).height, 30);
+      }, variant: TargetPlatformVariant.desktop());
+
+      testWidgets('a short name keeps the label even at 400', (tester) async {
+        await pumpPage(tester, 'Q1', 400);
+        expect(label(), findsOneWidget);
+        expect(cut(tester), isFalse);
+      }, variant: TargetPlatformVariant.desktop());
+
+      testWidgets('where they would not, Add notes is an icon with its label '
+          'in a tooltip, as tall as before, and the name keeps the room', (
+        tester,
+      ) async {
+        await pumpPage(tester, longName, 400);
+        expect(label(), findsNothing);
+        expect(tester.getSize(add).height, 30);
+        expect(
+          find.descendant(
+            of: find.byType(FolderPage),
+            matching: find.byTooltip('Add notes'),
+          ),
+          findsOneWidget,
+        );
+        expect(tester.getSemantics(add).label, 'Add notes');
+        expect(tester.getSize(title).width, greaterThan(100));
+        expect(
+          tester.getTopRight(title).dx + 12,
+          tester.getTopLeft(find.byKey(const ValueKey('notes-view'))).dx,
+        );
+      }, variant: TargetPlatformVariant.desktop());
+
+      testWidgets('a name too long even beside the icons ends in an '
+          'ellipsis, the buttons still icons', (tester) async {
+        await pumpPage(tester, '$longName and the year after it', 600);
+        expect(cut(tester), isTrue);
+        expect(label(), findsNothing);
+        expect(find.byTooltip('Add notes'), findsOneWidget);
+      }, variant: TargetPlatformVariant.desktop());
+
+      testWidgets('the icons do what the labelled buttons did', (tester) async {
+        await pumpPage(tester, longName, 400);
+        await tester.tap(find.byKey(const ValueKey('notes-view')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('notes-filter-menu')), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+        expect(goldenPrefs.addNotesShown, isTrue);
+        expect(panel, findsOneWidget);
+      }, variant: TargetPlatformVariant.desktop());
+
+      testWidgets('a filter chip gives way to the name, down to its ×', (
+        tester,
+      ) async {
+        await pumpPage(tester, longName, 400);
+        final bare = tester.getSize(title).width;
+        await tapKey(tester, 'notes-view');
+        await tapKey(tester, 'media-filter-voice');
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        final chip = find.byKey(const ValueKey('notes-filter-chip'));
+        expect(chip, findsOneWidget);
+        expect(tester.getSize(chip).width, NotesFilterChip.least);
+        expect(tester.getSize(title).width, bare - 8 - NotesFilterChip.least);
+        expect(tester.takeException(), isNull);
+      }, variant: TargetPlatformVariant.desktop());
     });
 
     testWidgets('where the page would keep less than 360 beside it, Add '

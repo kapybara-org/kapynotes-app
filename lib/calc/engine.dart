@@ -31,6 +31,11 @@ class LineResult {
   /// a line that reads the total, what is.
   final CountNote? count;
 
+  /// Whether the line works its answer out, with arithmetic, a conversion,
+  /// a function, a percentage phrase or the note's total, rather than state
+  /// one value as `2 apples`, `rent = 1200`, `3 days` or `today` do.
+  final bool calculates;
+
   /// Number-system-aware words and scale context, prepared only if a visible
   /// chip needs them. Long notes should not spell every off-screen result on
   /// each keystroke.
@@ -47,6 +52,7 @@ class LineResult {
     this.grouping = DigitGrouping.international,
     this.isTotal = false,
     this.count,
+    this.calculates = false,
   });
 
   /// The same result with what the total says about it.
@@ -58,6 +64,7 @@ class LineResult {
     grouping: grouping,
     isTotal: isTotal,
     count: count,
+    calculates: calculates,
   );
 
   ResultKind get kind => value.kind;
@@ -150,6 +157,7 @@ class _EvaluatedLine {
       copyText: result.copyText,
       grouping: result.grouping,
       isTotal: result.isTotal,
+      calculates: result.calculates,
     ),
     isAggregateReadout: isAggregateReadout,
     node: node,
@@ -640,6 +648,7 @@ class CalcEngine {
             text: ResultFormatter.display(temporal, grouping: grouping),
             copyText: ResultFormatter.copy(temporal),
             grouping: grouping,
+            calculates: temporal is! DateTimeValue,
           ),
           isAggregateReadout: false,
         );
@@ -666,6 +675,7 @@ class CalcEngine {
             text: ResultFormatter.display(phrase, grouping: grouping),
             copyText: ResultFormatter.copy(phrase),
             grouping: grouping,
+            calculates: true,
           ),
           isAggregateReadout: false,
         );
@@ -684,6 +694,7 @@ class CalcEngine {
           copyText: ResultFormatter.copy(value),
           grouping: grouping,
           isTotal: _isTotalReadout(node, scope),
+          calculates: _calculates(node),
         ),
         isAggregateReadout: _isAggregateReadout(node, scope),
         node: node,
@@ -695,6 +706,25 @@ class CalcEngine {
       return null;
     }
   }
+
+  /// Whether [node] works something out rather than states one value: a
+  /// signed number, an amount, a percentage or a name read alone does not,
+  /// except the note's running total.
+  static bool _calculates(Node node) => switch (node) {
+    NumberNode() => false,
+    IdentifierNode(:final name) => aggregateNames.contains(name.toLowerCase()),
+    QuantityNode(:final magnitude) => _calculates(magnitude),
+    PercentNode(:final operand) => _calculates(operand),
+    UnaryNode(:final op, :final operand) =>
+      !const ['-', '+', '−'].contains(op) || _calculates(operand),
+    AssignNode(:final value) => _calculates(value),
+    BinaryNode() ||
+    CallNode() ||
+    ConvertNode() ||
+    FormatNode() ||
+    AsPercentOfNode() ||
+    SolvePercentNode() => true,
+  };
 
   /// Reads `Coffee $4.50`, `Run 5 km`, or `Model 7 inverter 850 usd`: a
   /// human label followed by an amount that says what it is.
@@ -713,10 +743,12 @@ class CalcEngine {
   /// [head] is an assignment the amount is given to, `name =`, kept in front
   /// of whatever is evaluated.
   ///
-  /// The one place a bare trailing number is taken is a block a total line
-  /// closes, [cover]: there `rent 1200` above `total` is an amount in the
-  /// list. Even there a label that ends the way a sentence, a date or a
-  /// numbering does, `Meeting at 3`, `Nov 27`, `Chapter 12`, is refused.
+  /// A sum after a label, `food 300 + 50`, is worked out wherever it is, as
+  /// `food: 300 + 50` is. The one place a bare trailing number is taken is a
+  /// block a total line closes, [cover]: there `rent 1200` above `total` is
+  /// an amount in the list. Either way a label that ends the way a sentence,
+  /// a date or a numbering does, `Meeting at 3`, `Nov 27`, `Chapter 12`, is
+  /// refused.
   _EvaluatedLine? _labelledAmount(
     String source,
     int index,
@@ -750,38 +782,70 @@ class CalcEngine {
       if (kind == ResultKind.currency || kind == ResultKind.unit) {
         return evaluated;
       }
-      if (cover != _Cover.none &&
+      if ((cover != _Cover.none || evaluated.result.calculates) &&
           evaluated.result.value is NumberValue &&
-          _namesAPlainAmount(tokens, i, scope, heading: cover == _Cover.top)) {
+          _namesAnAmount(
+            tokens,
+            i,
+            scope,
+            heading: cover == _Cover.top,
+            calculates: evaluated.result.calculates,
+          )) {
         return evaluated;
       }
     }
     return null;
   }
 
-  /// Whether the words before [at] in [tokens] name the plain number from
-  /// [at] on: only words before it, the last of them none that would make
-  /// the number a time, a date or a place in a sequence.
-  bool _namesAPlainAmount(
+  /// Whether the words before [at] in [tokens] name the amount from [at]
+  /// on: only words before it, the last of them none that would make the
+  /// number a time, a date or a place in a sequence. The amount is a plain
+  /// number, or with [calculates] a sum worked out from numbers, as
+  /// `food 300 + 50` is.
+  bool _namesAnAmount(
     List<Token> tokens,
     int at,
     CalcScope scope, {
     required bool heading,
+    required bool calculates,
   }) {
-    if (tokens[at].type != TokenType.number ||
+    if ((tokens[at].type != TokenType.number &&
+            !(calculates && tokens[at].type == TokenType.lparen)) ||
         (heading && _isThisYearish(tokens[at].text, scope))) {
       return false;
     }
     for (final token in tokens.skip(at)) {
       if (token.type != TokenType.number &&
-          token.type != TokenType.identifier) {
+          token.type != TokenType.identifier &&
+          !(calculates &&
+              const [
+                TokenType.operator,
+                TokenType.percent,
+                TokenType.lparen,
+                TokenType.rparen,
+              ].contains(token.type))) {
+        return false;
+      }
+    }
+    // A dash or a slash written tight between two numbers, `10-20`,
+    // `555-1234`, `12/25` or `4/5`, is a range, a phone number, a date or a
+    // score after a label, not a sum to count.
+    for (var i = at; calculates && i + 2 < tokens.length; i++) {
+      final (from, dash, to) = (tokens[i], tokens[i + 1], tokens[i + 2]);
+      if (from.type == TokenType.number &&
+          dash.type == TokenType.operator &&
+          const ['-', '−', '–', '/'].contains(dash.text) &&
+          to.type == TokenType.number &&
+          from.end == dash.start &&
+          dash.end == to.start) {
         return false;
       }
     }
     Token? last;
     for (final token in tokens.take(at)) {
       if (token.type == TokenType.identifier &&
-          !token.text.contains(RegExp(r'[0-9]'))) {
+          !token.text.contains(RegExp(r'[0-9]')) &&
+          token.text.contains(RegExp(r'\p{L}', unicode: true))) {
         last = token;
       } else if (token.type != TokenType.operator ||
           !const ['-', '−'].contains(token.text)) {
@@ -1068,6 +1132,15 @@ class CalcEngine {
     // Drop the trailing EOF.
     if (tokens.isNotEmpty) tokens.removeLast();
     if (tokens.isEmpty) return false;
+    // A constant alone on a line is a word, as a lone `e` is in a list or a
+    // sentence cut short. It still counts inside an expression, and a name
+    // the note defined is the note's own value.
+    if (tokens.length == 1 &&
+        tokens.single.type == TokenType.identifier &&
+        mathConstants.contains(tokens.single.text.toLowerCase()) &&
+        !isKnown(tokens.single.text)) {
+      return false;
+    }
 
     var hasNumber = false;
     var hasOperator = false;

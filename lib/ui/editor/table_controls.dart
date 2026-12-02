@@ -20,12 +20,17 @@ class TableFrame {
     required this.table,
     required this.rowEdges,
     required this.columnEdges,
+    required this.columnLimits,
   });
 
   /// Where the table's source starts, which is how the editor finds it again.
   final int table;
   final List<double> rowEdges;
   final List<double> columnEdges;
+
+  /// How narrow and how wide each column may be dragged: its longest word
+  /// whole, and the room the other columns' longest words leave.
+  final List<({double min, double max})> columnLimits;
 
   int get rows => rowEdges.length - 1;
   int get columns => columnEdges.length - 1;
@@ -339,7 +344,10 @@ class _MenuHeadingState extends State<_MenuHeading> {
       style: TextStyle(
         fontSize: AppTypeScale.caption,
         fontWeight: AppWeight.font(AppWeight.regular),
-        fontVariations: AppWeight.wght(AppWeight.regular),
+        fontVariations: AppWeight.wght(
+          AppWeight.regular,
+          size: AppTypeScale.caption,
+        ),
         color: context.palette.textTertiary,
       ),
     ),
@@ -481,6 +489,7 @@ class TableControlsLayer extends StatefulWidget {
     required this.controller,
     required this.editing,
     required this.touch,
+    required this.ground,
     required this.onInsert,
     required this.onMove,
     required this.onResize,
@@ -500,6 +509,10 @@ class TableControlsLayer extends StatefulWidget {
   /// there is no pointer to hover with.
   final ({int table, int row, int column})? editing;
   final bool touch;
+
+  /// What the note is written on, which a grip's chip and a "+" are filled
+  /// with so they sit on the page rather than over it.
+  final Color ground;
 
   /// Adds an empty row or column so that it becomes number [at].
   final void Function(TableFrame frame, TableAxis axis, int at) onInsert;
@@ -536,7 +549,14 @@ class TableControlsLayer extends StatefulWidget {
 }
 
 typedef _Drag = ({int table, TableAxis axis, int from, Offset pointer});
-typedef _Resize = ({int table, int column, double start, double width});
+typedef _Resize = ({
+  int table,
+  int column,
+  double start,
+  double width,
+  double min,
+  double max,
+});
 
 class _TableControlsLayerState extends State<TableControlsLayer> {
   Offset? _pointer;
@@ -681,6 +701,8 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
         column: column,
         start: x,
         width: frame.columnEdges[column + 1] - frame.columnEdges[column],
+        min: frame.columnLimits[column].min,
+        max: frame.columnLimits[column].max,
       );
       _resizeDelta = 0;
     });
@@ -703,7 +725,7 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
   }
 
   static double _resizedWidth(_Resize resize, double delta) =>
-      (resize.width + delta).clamp(48, double.infinity);
+      (resize.width + delta).clamp(resize.min, resize.max);
 
   /// Escape lets go of a drag or a resize, leaving the table as it was.
   bool _escape(KeyEvent event) {
@@ -797,7 +819,6 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
 
   List<Widget> _controls(BuildContext context, Offset origin) {
     final palette = context.palette;
-    final accent = Theme.of(context).colorScheme.primary;
     final selected = widget.controller.selected;
     final drag = _drag;
     final resize = _resize;
@@ -814,7 +835,7 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
 
     Widget rule(Rect rect) => Positioned.fromRect(
       rect: local(rect),
-      child: IgnorePointer(child: ColoredBox(color: accent)),
+      child: IgnorePointer(child: ColoredBox(color: palette.selectedBorder)),
     );
 
     Widget tint(TableFrame frame, TableAxis axis, int index) =>
@@ -853,6 +874,7 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
             minHeight: rect.height,
             maxHeight: rect.height,
             child: _Grip(
+              ground: widget.ground,
               chip: widget.touch
                   ? Alignment(
                       (_chipCenter(frame, axis, band).dx - rect.left) /
@@ -1020,6 +1042,7 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
                 ),
               ),
               child: _Plus(
+                ground: widget.ground,
                 key: ValueKey('table-row-gap-$rowGap'),
                 label: 'Insert row here',
                 onTap: () => widget.onInsert(frame, TableAxis.row, rowGap),
@@ -1041,6 +1064,7 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
                 ),
               ),
               child: _Plus(
+                ground: widget.ground,
                 key: ValueKey('table-column-gap-$columnGap'),
                 label: 'Insert column here',
                 onTap: () =>
@@ -1208,6 +1232,7 @@ class _Grip extends StatefulWidget {
     required this.chip,
     required this.selected,
     required this.touch,
+    required this.ground,
     required this.label,
     required this.onTap,
     required this.onDragStart,
@@ -1223,6 +1248,7 @@ class _Grip extends StatefulWidget {
   final Alignment chip;
   final bool selected;
   final bool touch;
+  final Color ground;
   final String label;
   final VoidCallback onTap;
   final ValueChanged<Offset>? onDragStart;
@@ -1254,7 +1280,7 @@ class _GripState extends State<_Grip> {
             ? palette.selectedBackground
             : _hovered
             ? palette.hover
-            : palette.paperColor,
+            : widget.ground,
         border: Border.all(
           color: widget.selected
               ? palette.selectedBorder
@@ -1322,14 +1348,19 @@ class _GripState extends State<_Grip> {
 
 /// The "+" where two rows or two columns meet.
 class _Plus extends StatelessWidget {
-  const _Plus({super.key, required this.label, required this.onTap});
+  const _Plus({
+    super.key,
+    required this.ground,
+    required this.label,
+    required this.onTap,
+  });
 
+  final Color ground;
   final String label;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     final accent = Theme.of(context).colorScheme.primary;
     return Semantics(
       button: true,
@@ -1341,9 +1372,9 @@ class _Plus extends StatelessWidget {
           onTap: onTap,
           child: Container(
             decoration: BoxDecoration(
-              color: palette.paperColor,
+              color: ground,
               shape: BoxShape.circle,
-              border: Border.all(color: accent),
+              border: Border.all(color: context.palette.controlBorder),
             ),
             alignment: Alignment.center,
             child: KapyIcon(KapyIcons.addRounded, size: 12, color: accent),

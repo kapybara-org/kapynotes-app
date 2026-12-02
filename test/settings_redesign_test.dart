@@ -270,7 +270,7 @@ void main() {
       find.descendant(
         of: toggle,
         matching: find.text(
-          'Deleted notes wait 30 days in Recently deleted. Deleting several '
+          'Deleted notes stay in Recently deleted for 30 days. Deleting several '
           'at once always asks.',
         ),
       ),

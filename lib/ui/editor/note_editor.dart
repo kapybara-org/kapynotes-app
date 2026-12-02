@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:convert' show utf8;
 import 'dart:io' show Directory, File;
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart'
     show
+        GestureBinding,
         PointerDeviceKind,
         computeHitSlop,
         kDoubleTapTimeout,
@@ -48,6 +50,7 @@ import '../page_turn.dart' show HiddenWhileTurning, PageTurn;
 import '../celebrate.dart';
 import '../kapy_cursor_peek.dart';
 import '../kapy_page_peek.dart';
+import 'card_mover.dart';
 import 'editor_formatting.dart';
 import 'highlighting_controller.dart';
 import 'link_popover.dart';
@@ -636,6 +639,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   int? _dismissedSlashStart;
   bool _slashMenuSyncScheduled = false;
 
+  /// Where a `/` typed to open the menu starts, and what it was typed over,
+  /// until what follows it stops being a search for a command. See
+  /// [_heldSlash].
+  ({int start, String replaced})? _typedSlash;
+
   /// The attachment list a programmatic edit has already worked out.
   ///
   /// Mirrors [_nextInsertedFormats]: an insert knows exactly where its images
@@ -680,6 +688,30 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// since retyped.
   final List<({String textBefore, NoteAttachmentRef ref})> _removedRefs = [];
   static const int _maxRemovedRefs = 20;
+
+  /// Card moves, kept so Undo and Redo can carry the attachments and styles
+  /// across them. A move rewrites every line between where the card was and
+  /// where it went, and a diff of that drops every card in between; two cards
+  /// that trade places leave the text as it was, so only these say which
+  /// went where.
+  final List<_CardMove> _cardMoves = [];
+
+  /// Moves Undo took back here rather than in the field's history, for Redo.
+  final List<_CardMove> _cardMovesUndone = [];
+  static const int _maxCardMoves = 20;
+
+  /// Set for an edit that carries its own styles, so the line the caret is
+  /// on keeps its paragraph style.
+  bool _keepParagraphs = false;
+
+  /// The card being held, while it is.
+  _CardDrag? _cardDrag;
+  OverlayEntry? _cardLayer;
+  Timer? _cardScroll;
+  double _cardScrollSpeed = 0;
+
+  /// How wide the writing column is, which a dragged card's drop line spans.
+  double _cardColumn = 0;
 
   /// The last converted paste, until the note holds anything else: its wash
   /// fades over what it wrote, and while [_pasteChipShown] its chip offers
@@ -864,6 +896,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _releaseCardDrag();
     WidgetsBinding.instance.removeObserver(this);
     _lineMarkSources.removeListener(_scheduleLineMarks);
     _lineMarks.dispose();
@@ -1135,12 +1168,34 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// would delete them, and the sync layer would send those deletions to
   /// every device. The edit is merged onto the store's text instead, and the
   /// editor takes the result as soon as the keyboard allows.
+  ///
+  /// A `/` typed for the menu, and its search, stay out of it: see
+  /// [_heldSlash].
   void _commit(
     String text,
     List<NoteFormatRange> formats,
     List<NoteAttachmentRef> attachments, {
     TextEdit? edit,
   }) {
+    if (_heldSlash case final held? when text == _controller.text) {
+      final range = held.range;
+      final kept = text.replaceRange(range.start, range.end, held.replaced);
+      formats = rebaseNoteFormats(
+        oldText: text,
+        newText: kept,
+        formats: formats,
+        insertedFormats: const {},
+      );
+      attachments = rebaseNoteAttachments(
+        oldText: text,
+        newText: kept,
+        attachments: attachments,
+        selectionStart: range.start,
+        selectionEnd: range.end,
+      );
+      text = kept;
+      edit = null;
+    }
     final stored = _stored.body;
     if (stored == _storeBase) {
       _storeBase = text;
@@ -1438,7 +1493,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     }
     _scheduleSlashCommandMenuSync();
     _reportCaret(value.selection);
+    if (_cardDrag != null && value.text != _lastValue.text) {
+      _endCardDrag(drop: false);
+    }
     final previous = _lastValue;
+    _followTypedSlash(previous, value);
     if (_applyingRemote) {
       _lastValue = value;
       return;
@@ -1509,6 +1568,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (insertedText.contains('\n')) {
       insertedFormats.removeWhere((format) => format.isParagraph);
     }
+    if (_nextAttachments == null) _takeCardMove(previous.text, value.text);
     final forcedAttachments = _nextAttachments;
     _nextAttachments = null;
     var updatedAttachments =
@@ -1528,6 +1588,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     updatedAttachments = _restoreUndone(value.text, updatedAttachments);
     final forcedFormats = _nextFormats;
     _nextFormats = null;
+    final keepParagraphs = _keepParagraphs;
+    _keepParagraphs = false;
     var updatedFormats =
         forcedFormats ??
         rebaseNoteFormats(
@@ -1540,6 +1602,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     // heading applied before markdown was switched on still draws, but no
     // longer hands a subtitle to the line after it.
     if (!widget.markdownEnabled &&
+        !keepParagraphs &&
         insertedText.contains('\n') &&
         value.selection.isValid) {
       // A heading naturally introduces a subtitle. That new style remains
@@ -1686,6 +1749,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           : () => widget.onOpenVoiceNote!(ref),
       onRemove: widget.readOnly ? null : () => removeAttachment(ref.offset),
       onSeekFraction: player == null ? null : (f) => _seekVoice(ref, f),
+      moves: _cardMovesFor(ref),
     );
   }
 
@@ -2917,6 +2981,453 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _commit(_controller.text, _formats, _attachments);
   }
 
+  /// How a card that has its line to itself moves, or null for one that
+  /// shares its line, as pictures side by side do, and in a note that is
+  /// only read.
+  CardMoves? _cardMovesFor(NoteAttachmentRef ref) {
+    if (widget.readOnly) return null;
+    final text = _controller.text;
+    final line = cardLineOf(text, ref.offset);
+    if (line == null) return null;
+    return CardMoves(
+      lift: (lift) => _liftCard(ref.offset, lift),
+      up: line > _firstCardGap(text) ? () => _moveCardBy(ref.offset, -1) : null,
+      down: line + 2 <= lastCardGap(text)
+          ? () => _moveCardBy(ref.offset, 1)
+          : null,
+    );
+  }
+
+  /// Moves the card at [anchor] one line up or down: past the line above it,
+  /// or the line below.
+  void _moveCardBy(int anchor, int lines) {
+    final line = cardLineOf(_controller.text, anchor);
+    if (line == null) return;
+    _moveCard(line, lines < 0 ? line - 1 : line + 2);
+  }
+
+  /// Moves the card alone on [line] to [gap], the gap above that line, as
+  /// one edit that Undo takes back whole. Everything else keeps its words,
+  /// its styles and its place among the other lines.
+  void _moveCard(int line, int gap) {
+    if (widget.readOnly) return;
+    final before = _controller.value;
+    final moved = moveCardLine(before.text, _attachments, line: line, gap: gap);
+    if (moved == null) return;
+    final formats = normalizeNoteFormats([
+      for (final range in _formats)
+        NoteFormatRange(
+          start: moved.map(range.start),
+          end: moved.map(range.end - 1) + 1,
+          format: range.format,
+        ),
+    ], moved.body.length);
+    // The field's history keeps only values with a caret, so a move in a note
+    // that has none yet, and one that leaves the text as it was, are taken
+    // back here rather than by it.
+    final own = moved.body == before.text || !before.selection.isValid;
+    _cardMoves.add((
+      own: own,
+      before: before.text,
+      after: moved.body,
+      refsBefore: _attachments,
+      refsAfter: moved.attachments,
+      formatsBefore: _formats,
+      formatsAfter: formats,
+    ));
+    if (_cardMoves.length > _maxCardMoves) _cardMoves.removeAt(0);
+    _cardMovesUndone.clear();
+    if (moved.body == before.text) {
+      _placeCards(moved.attachments);
+    } else {
+      _nextAttachments = moved.attachments;
+      _nextFormats = formats;
+      _nextInsertedFormats = const {};
+      _keepParagraphs = true;
+      final selection = before.selection;
+      _controller.value = TextEditingValue(
+        text: moved.body,
+        selection: selection.isValid
+            ? TextSelection(
+                baseOffset: moved.map(selection.baseOffset),
+                extentOffset: moved.map(selection.extentOffset),
+              )
+            : selection,
+      );
+    }
+    // With a keyboard, so Undo is a keystroke away. A phone's keyboard stays
+    // as it was.
+    if (AppPlatform.hasPointer) _focusNode.requestFocus();
+  }
+
+  /// Undo or Redo stepping over a card's move: the attachments and styles
+  /// go back to where that side of the move had them.
+  void _takeCardMove(String from, String to) {
+    for (final move in _cardMoves.reversed) {
+      final (refs, formats) = from == move.after && to == move.before
+          ? (move.refsBefore, move.formatsBefore)
+          : from == move.before && to == move.after
+          ? (move.refsAfter, move.formatsAfter)
+          : (null, null);
+      if (refs == null || formats == null) continue;
+      _nextAttachments = _carryRefs(refs, to);
+      _nextFormats = formats;
+      _keepParagraphs = true;
+      return;
+    }
+  }
+
+  /// Undo, or Redo, for a card move the field's history doesn't hold: two
+  /// cards that traded places, which leaves the text as it was, or a move in
+  /// a note that had no caret yet.
+  bool _undoCardMove({required bool redo}) {
+    if (widget.readOnly) return false;
+    final text = _controller.text;
+    final from = redo ? _cardMovesUndone : _cardMoves;
+    final index = from.lastIndexWhere(
+      (move) =>
+          move.own &&
+          (redo ? move.before : move.after) == text &&
+          _samePlaces(_attachments, redo ? move.refsBefore : move.refsAfter),
+    );
+    if (index < 0) return false;
+    final move = from.removeAt(index);
+    (redo ? _cardMoves : _cardMovesUndone).add(move);
+    final to = redo ? move.after : move.before;
+    final refs = _carryRefs(redo ? move.refsAfter : move.refsBefore, to);
+    if (to == text) {
+      _placeCards(refs);
+    } else {
+      _nextAttachments = refs;
+      _nextFormats = redo ? move.formatsAfter : move.formatsBefore;
+      _nextInsertedFormats = const {};
+      _keepParagraphs = true;
+      _controller.value = TextEditingValue(
+        text: to,
+        selection: const TextSelection.collapsed(offset: -1),
+      );
+    }
+    return true;
+  }
+
+  static bool _samePlaces(
+    List<NoteAttachmentRef> a,
+    List<NoteAttachmentRef> b,
+  ) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].offset != b[i].offset || a[i].hash != b[i].hash) return false;
+    }
+    return true;
+  }
+
+  /// The attachments as [placed] has them, each as it is now: a recording
+  /// transcribed since it moved keeps its words.
+  List<NoteAttachmentRef> _carryRefs(
+    List<NoteAttachmentRef> placed,
+    String text,
+  ) {
+    final now = [..._attachments];
+    return normalizeNoteAttachments([
+      for (final ref in placed)
+        switch (now.indexWhere(
+          (current) =>
+              current.hash == ref.hash &&
+              current.runtimeType == ref.runtimeType,
+        )) {
+          -1 => ref,
+          final index => now.removeAt(index).copyWith(offset: ref.offset),
+        },
+    ], text);
+  }
+
+  /// Cards that changed places without the text changing.
+  void _placeCards(List<NoteAttachmentRef> attachments) {
+    setState(() => _attachments = attachments);
+    _commit(_controller.text, _formats, attachments);
+  }
+
+  /// Picks up the card at [anchor]. From here the pointer that holds it is
+  /// followed wherever it goes, even off the card, until it lets go.
+  void _liftCard(int anchor, CardLift lift) {
+    final line = cardLineOf(_controller.text, anchor);
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
+    if (_cardDrag != null || line == null || overlay == null) {
+      lift.picture.dispose();
+      lift.settled();
+      return;
+    }
+    ContextMenuController.removeAny();
+    _cardDrag = _CardDrag(line, lift);
+    GestureBinding.instance.pointerRouter.addRoute(lift.pointer, _followCard);
+    unawaited(HapticFeedback.mediumImpact());
+    overlay.insert(_cardLayer = OverlayEntry(builder: _cardDragLayer));
+    _placeCard();
+  }
+
+  void _followCard(PointerEvent event) {
+    final drag = _cardDrag;
+    if (drag == null) return;
+    switch (event) {
+      case PointerMoveEvent(:final position):
+        drag.position = position;
+        drag.moved =
+            drag.moved || (position - drag.lift.position).distance > kTouchSlop;
+        _placeCard();
+      case PointerUpEvent():
+        _endCardDrag(drop: true);
+      case PointerCancelEvent():
+        _endCardDrag(drop: false);
+      default:
+    }
+  }
+
+  /// Works out where the held card would land, and scrolls the note while
+  /// it is held near the top or the bottom.
+  void _placeCard() {
+    final drag = _cardDrag;
+    final field = _field;
+    final box = field?.box;
+    if (drag == null || field == null || box == null) return;
+    if (drag.moved) {
+      final y = box.globalToLocal(drag.position).dy;
+      final line = field.lines.lineAt(field.positionAt(drag.position).offset);
+      final top = field.lineTop(line);
+      final bottom = field.lineTop(line + 1);
+      final below = top != null && bottom != null && y > (top + bottom) / 2;
+      final text = field.lines.text;
+      final gap = math.max(
+        _firstCardGap(text),
+        math.min(below ? line + 1 : line, lastCardGap(text)),
+      );
+      final next = gap == drag.line || gap == drag.line + 1 || _splitsBlock(gap)
+          ? null
+          : gap;
+      if (next != drag.gap) {
+        drag.gap = next;
+        if (next != null) unawaited(HapticFeedback.selectionClick());
+      }
+      _scrollForCard(y, box.size.height);
+    }
+    _cardLayer?.markNeedsBuild();
+  }
+
+  /// Whether a card put at [gap] would cut a table or a code block in two.
+  bool _splitsBlock(int gap) {
+    final lines = _field?.lines;
+    if (lines == null || gap <= 0 || gap >= lines.length) return false;
+    final at = lines.startOf(gap);
+    final markdown = _controller.markdownFor(_controller.text);
+    return markdown.tables.any(
+          (table) => table.start < at && at <= table.end,
+        ) ||
+        markdown.blocks.any(
+          (block) =>
+              block.kind == MarkdownBlockKind.code &&
+              block.start < at &&
+              at <= block.end,
+        );
+  }
+
+  /// Scrolls the note under a card held within reach of its top or bottom
+  /// edge, faster the closer it is.
+  void _scrollForCard(double y, double height) {
+    const edge = 56.0;
+    const fastest = 16.0;
+    _cardScrollSpeed = y < edge
+        ? -fastest * math.min(1, (edge - y) / edge)
+        : y > height - edge
+        ? fastest * math.min(1, (y - height + edge) / edge)
+        : 0;
+    if (_cardScrollSpeed == 0) {
+      _cardScroll?.cancel();
+      _cardScroll = null;
+      return;
+    }
+    _cardScroll ??= Timer.periodic(const Duration(milliseconds: 16), (_) {
+      if (_cardDrag == null || !_scrollController.hasClients) return;
+      final position = _scrollController.position;
+      final to = (position.pixels + _cardScrollSpeed).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+      if (to == position.pixels) return;
+      position.jumpTo(to);
+      _placeCard();
+    });
+  }
+
+  /// Puts the held card down: where it was dragged to when [drop], and back
+  /// where it was otherwise. One let go without moving opens its menu.
+  void _endCardDrag({required bool drop}) {
+    final drag = _cardDrag;
+    if (drag == null) return;
+    _releaseCardDrag();
+    drag.lift.settled();
+    if (!drop) return;
+    if (!drag.moved) {
+      drag.lift.menu?.call(drag.lift.position);
+      return;
+    }
+    final gap = drag.gap;
+    if (gap != null) _moveCard(drag.line, gap);
+  }
+
+  void _releaseCardDrag() {
+    final drag = _cardDrag;
+    if (drag == null) return;
+    _cardDrag = null;
+    GestureBinding.instance.pointerRouter.removeRoute(
+      drag.lift.pointer,
+      _followCard,
+    );
+    _cardScroll?.cancel();
+    _cardScroll = null;
+    _cardLayer
+      ?..remove()
+      ..dispose();
+    _cardLayer = null;
+    drag.lift.picture.dispose();
+  }
+
+  /// How far a held card keeps from the line where it would land, so the
+  /// line shows at its edge and never across it.
+  static const double _cardLineClear = 6;
+
+  /// The held card over the note, under the finger or the pointer, and the
+  /// line where it would land.
+  Widget _cardDragLayer(BuildContext context) {
+    final drag = _cardDrag;
+    final field = _field;
+    final box = field?.box;
+    final layer = Overlay.of(
+      context,
+      rootOverlay: true,
+    ).context.findRenderObject();
+    if (drag == null || field == null || box == null || layer is! RenderBox) {
+      return const SizedBox.shrink();
+    }
+    final palette = context.palette;
+    final rect = drag.lift.rect;
+    final held = layer.globalToLocal(
+      drag.position - (drag.lift.position - rect.topLeft),
+    );
+    final gap = drag.gap;
+    final gapTop = gap == null ? null : field.lineTop(gap);
+    final line = gapTop == null || gapTop < 0 || gapTop > box.size.height
+        ? null
+        : layer.globalToLocal(box.localToGlobal(Offset(0, gapTop)));
+    final picture = RawImage(
+      image: drag.lift.picture,
+      width: rect.width,
+      height: rect.height,
+      fit: BoxFit.fill,
+    );
+    var top = held.dy;
+    if (line != null &&
+        line.dy > top - _cardLineClear &&
+        line.dy < top + rect.height + _cardLineClear) {
+      top = line.dy - top < rect.height / 2
+          ? line.dy + _cardLineClear
+          : line.dy - rect.height - _cardLineClear;
+    }
+    return IgnorePointer(
+      child: Stack(
+        children: [
+          Positioned(
+            left: held.dx,
+            top: top,
+            width: rect.width,
+            height: rect.height,
+            child: Transform.scale(
+              scale: 1.02,
+              child: Stack(
+                key: const ValueKey('card-lifted'),
+                clipBehavior: Clip.none,
+                children: [
+                  Transform.translate(
+                    offset: const Offset(0, 6),
+                    child: ImageFiltered(
+                      imageFilter: ImageFilter.blur(
+                        sigmaX: Shadow.convertRadiusToSigma(18),
+                        sigmaY: Shadow.convertRadiusToSigma(18),
+                      ),
+                      child: ColorFiltered(
+                        colorFilter: ColorFilter.mode(
+                          palette.shadow,
+                          BlendMode.srcIn,
+                        ),
+                        child: picture,
+                      ),
+                    ),
+                  ),
+                  picture,
+                ],
+              ),
+            ),
+          ),
+          if (line != null)
+            Positioned(
+              left: line.dx,
+              top: line.dy - 1,
+              width: _cardColumn,
+              height: 2,
+              child: DecoratedBox(
+                key: const ValueKey('card-drop-line'),
+                decoration: BoxDecoration(
+                  color: palette.selectedBorder,
+                  borderRadius: BorderRadius.circular(1),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// The highest gap a card can move to: over the first line only when that
+  /// line holds cards too, and never over a title.
+  static int _firstCardGap(String text) => _cardsOnLine(text, 0) > 0 ? 0 : 1;
+
+  /// How many cards make up the line of [text] at [start], or 0 when it
+  /// holds anything else or nothing.
+  static int _cardsOnLine(String text, int start) {
+    final end = text.indexOf('\n', start);
+    final line = text.substring(start, end < 0 ? text.length : end);
+    return line.runes.every((rune) => rune == 0xFFFC) ? line.length : 0;
+  }
+
+  /// Whether the note opens with cards, or with an empty line over them:
+  /// where its title goes, which says so until it is written.
+  bool get _titleOverCards {
+    if (widget.readOnly) return false;
+    final text = _controller.text;
+    return _cardsOnLine(text, 0) > 0 ||
+        (text.startsWith('\n') && _cardsOnLine(text, 1) > 0);
+  }
+
+  /// Opens an empty first line above the card a note starts with, for its
+  /// title, and puts the caret in it.
+  void _openTitleAboveCard() {
+    if (widget.readOnly) return;
+    _nextAttachments = [
+      for (final ref in _attachments) ref.copyWith(offset: ref.offset + 1),
+    ];
+    _nextInsertedFormats = const {};
+    _keepParagraphs = true;
+    final value = TextEditingValue(
+      text: '\n${_controller.text}',
+      selection: const TextSelection.collapsed(offset: 0),
+    );
+    final field = _field;
+    if (field != null) {
+      field.userUpdateTextEditingValue(value, SelectionChangedCause.keyboard);
+    } else {
+      _controller.value = value;
+    }
+    focusHere();
+  }
+
   /// Removes the image anchored at [offset], placeholder and all.
   ///
   /// The character is what an image *is*, so this is a text edit and takes the
@@ -2946,7 +3457,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     );
     final field = _field;
     if (field != null) {
-      field.userUpdateTextEditingValue(value, SelectionChangedCause.toolbar);
+      // A keyboard cause, not the toolbar's: it puts the caret where the
+      // picture was without the teardrop handle Android draws for any other
+      // cause. The focus is asked for just below.
+      field.userUpdateTextEditingValue(value, SelectionChangedCause.keyboard);
     } else {
       _controller.value = value;
     }
@@ -3298,6 +3812,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         files,
         attachmentMaxBytes: attachmentMaxBytes,
         metadataReader: shrinks.metadataReader,
+        canShrink: shrinks.shrinker.canShrink,
       );
       if (!mounted) return;
       if (attachmentMaxBytes >= proAttachmentMaxBytes) {
@@ -3308,6 +3823,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         proCopies = {
           for (final video in sorted.long)
             if (video.bytes > maxVideoSourceBytesFor(pro) &&
+                video.phoneCanShrink &&
                 planShrink(
                       durationMs: video.metadata.durationMs,
                       attachmentMaxBytes: pro,
@@ -3334,17 +3850,21 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     int attachmentMaxBytes,
   ) async {
     final shrinks = widget.videoShrinks!;
-    final tooLong = [
+    final refused = [
       for (final video in long)
-        if (video.plan == null) video,
+        if (!video.canOffer) video,
     ];
-    if (tooLong.isNotEmpty) {
+    if (refused.isNotEmpty) {
+      final first = refused.first;
+      final words = first.plan == null
+          ? tooLongToShrinkMessage
+          : cannotShrinkMessage;
       Toast.show(
         context,
-        tooLongToShrinkMessage(
-          tooLong.first,
+        words(
+          first,
           attachmentMaxBytes: attachmentMaxBytes,
-          others: tooLong.length - 1,
+          others: refused.length - 1,
         ),
         icon: KapyIcons.errorOutlined,
         isError: true,
@@ -3354,7 +3874,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final jobs = await shrinks.prepare(
       [
         for (final video in long)
-          if (video.plan != null) video,
+          if (video.canOffer) video,
       ],
       noteId: widget.noteId,
       store: store,
@@ -3801,8 +4321,86 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
+  /// The `/` just typed to open the menu and the search typed after it, while
+  /// the menu is still searching for it.
+  ///
+  /// It is the editor's alone, so the note in the store and in the list reads
+  /// as it did before the `/`. Picking a command replaces it and dismissing
+  /// the menu takes it back out; written on into something that is not a
+  /// command, as `/usr/bin`, it is ordinary text and goes to the store.
+  /// A `/` typed over a selection, such as a new note's taken title, holds
+  /// what it replaced, so both read as they did before it. One typed over a
+  /// card is ordinary text, as the store cannot hold the card's place
+  /// without the card.
+  ({TextRange range, String replaced})? get _heldSlash {
+    final typed = _typedSlash;
+    final invocation = slashCommandInvocation(_controller.value);
+    return typed != null &&
+            invocation != null &&
+            invocation.range.start == typed.start &&
+            _slashCommandMenu.finds(invocation.query, _availableSlashCommands)
+        ? (range: invocation.range, replaced: typed.replaced)
+        : null;
+  }
+
+  void _followTypedSlash(TextEditingValue previous, TextEditingValue value) {
+    final held = _typedSlash;
+    final invocation = slashCommandInvocation(value);
+    final over = previous.selection;
+    final typed =
+        !_applyingRemote &&
+        invocation != null &&
+        invocation.query.isEmpty &&
+        over.isValid &&
+        invocation.range.start == over.start &&
+        value.text == previous.text.replaceRange(over.start, over.end, '/') &&
+        !over.textInside(previous.text).contains(NoteAttachmentRef.placeholder);
+    final replaced = typed ? over.textInside(previous.text) : held?.replaced;
+    _typedSlash = invocation != null && replaced != null
+        ? (start: invocation.range.start, replaced: replaced)
+        : null;
+    // The caret left the line: what it held is the note's now. A change to
+    // the text is written by the edit itself.
+    if (held != null &&
+        _typedSlash == null &&
+        !_applyingRemote &&
+        value.text == previous.text) {
+      _commit(value.text, _formats, _attachments);
+    }
+  }
+
+  /// Takes back out what [_heldSlash] holds, as one edit, so the note reads
+  /// as it did before the `/` and one Undo brings it back.
+  bool _dropTypedSlash() {
+    final held = _heldSlash;
+    _typedSlash = null;
+    if (held == null || widget.readOnly) return false;
+    _nextInsertedFormats = const {};
+    final start = held.range.start;
+    final value = replaceSlashCommandRange(
+      _controller.value,
+      held.range,
+      held.replaced,
+      selection: TextSelection(
+        baseOffset: start,
+        extentOffset: start + held.replaced.length,
+      ),
+    );
+    final field = _field;
+    if (field == null) {
+      _controller.value = value;
+    } else {
+      // A keyboard cause, so the field does not ask for the keyboard back
+      // when the menu was dismissed by leaving the note.
+      field.userUpdateTextEditingValue(value, SelectionChangedCause.keyboard);
+    }
+    return true;
+  }
+
   void _slashCommandMenuDismissed(bool userInitiated) {
-    if (userInitiated && _slashCommandWasTyped) {
+    final dropped =
+        (userInitiated || !_focusNode.hasFocus) && _dropTypedSlash();
+    if (userInitiated && _slashCommandWasTyped && !dropped) {
       _dismissedSlashStart = _slashCommandRange?.start;
     }
     // Closing the menu the "+" opened gives the keyboard back to the note.
@@ -3898,7 +4496,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (_requiresMarkdown(choice.type) && !markdown) {
       markdown = await _confirmMarkdown(_markdownFeatureName(choice.type));
       if (!markdown || !mounted) {
-        if (typed) _dismissedSlashStart = range.start;
+        if (mounted && typed && !_dropTypedSlash()) {
+          _dismissedSlashStart = range.start;
+        }
         return;
       }
     }
@@ -6772,6 +7372,13 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           table: table.start,
           rowEdges: rowEdges,
           columnEdges: columnEdges,
+          columnLimits: [
+            for (var c = 0; c < geometry.columns.length; c++)
+              (
+                min: geometry.minimums[c],
+                max: geometry.maximumWidth(c) ?? double.infinity,
+              ),
+          ],
         ),
       );
     }
@@ -7519,6 +8126,19 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     });
   }
 
+  /// What the page is written on: the pane on a desktop, and on a phone the
+  /// window's canvas, as the phone boards draw the note page.
+  Color _ground(CalcPalette palette) =>
+      widget.phone ? palette.sidebarColor : palette.paperColor;
+
+  /// Paper's cells are 15px words on 20px lines in rows of 36 against Clean's
+  /// writing, and a number in one is set in the mono face at 14. A cell being
+  /// typed in is set the same, so it wraps where the grid does.
+  static TextStyle _cellStyle(TextStyle writing) => writing.copyWith(
+    fontSize: writing.fontSize! * 15 / WritingFont.clean.editorSize,
+    height: 20 / 15,
+  );
+
   void _showCellEditor(
     MarkdownTable table,
     int row,
@@ -7537,10 +8157,12 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final accent = Theme.of(context).colorScheme.primary;
     final alignment = _tableColumnAlignment(table, column);
     final header = table.rows[row].header;
-    final base = EditorMetrics.textStyle(
-      palette.textPrimary,
-      widget.writingFont,
-      editorScale: widget.editorTextScale,
+    final base = _cellStyle(
+      EditorMetrics.textStyle(
+        palette.textPrimary,
+        widget.writingFont,
+        editorScale: widget.editorTextScale,
+      ),
     );
     _cellEditor.show(
       context,
@@ -7560,8 +8182,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       },
       padding: TableGeometry.padding,
       cursorColor: accent,
-      background: header ? palette.controlBackground : palette.paperColor,
-      border: accent,
+      background: header ? palette.controlBackground : _ground(palette),
+      border: palette.focusRing,
       onChanged: _commitCellText,
       onDone: _closeCellEditor,
       onTapOutside: _cellTappedOutside,
@@ -7583,6 +8205,16 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       ),
       onUndo: () => _undoTableEdit(redo: false),
       onRedo: () => _undoTableEdit(redo: true),
+      intoNote: [
+        for (final action in const [
+          ShortcutAction.insertImage,
+          ShortcutAction.insertVideo,
+          ShortcutAction.insertFile,
+          ShortcutAction.openCamera,
+          ShortcutAction.recordVoiceNote,
+        ])
+          ?widget.shortcuts.bindingFor(action)?.activator,
+      ],
     );
     if (moved) _ensureCellVisible();
   }
@@ -7790,6 +8422,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final newline = text.indexOf('\n');
     final end = newline < 0 ? text.length : newline;
     final words = text.substring(0, end);
+    if (_titleOverCards) {
+      _titleKey = null;
+      return _title = _untitledTitle(style, strut, width, scaler);
+    }
     if (words.trim().isEmpty || pictures.any((offset) => offset < end)) {
       _titleKey = null;
       return _title = null;
@@ -7810,9 +8446,63 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       at += run.text?.length ?? 0;
     }
     if (at != trimmed.length) return _title = null;
+    return _title = _measureTitle(
+      full.style,
+      runs,
+      trimmed,
+      strut,
+      scaler,
+      width,
+      room,
+    );
+  }
 
+  Object? _untitledKey;
+  _TitleLayout? _untitled;
+
+  /// Where an unwritten title over the cards a note opens with falls: laid
+  /// out as [Note.untitled], which stands in for it until it is written, so
+  /// nothing moves when its first letter is.
+  _TitleLayout _untitledTitle(
+    TextStyle style,
+    StrutStyle strut,
+    double width,
+    TextScaler scaler,
+  ) {
+    final room = _titleRoom(scaler);
+    final key = (style, strut, width, scaler, widget.writingFont, room);
+    if ((_untitled, _untitledKey == key) case (final title?, true)) {
+      return title;
+    }
+    _untitledKey = key;
+    return _untitled = _measureTitle(
+      style,
+      [
+        TextSpan(
+          text: Note.untitled,
+          style: noteTitleStyle(style, writingFont: widget.writingFont),
+        ),
+      ],
+      Note.untitled,
+      strut,
+      scaler,
+      width,
+      room,
+    );
+  }
+
+  /// The title laid out from [runs], the text of its first line.
+  static _TitleLayout _measureTitle(
+    TextStyle? style,
+    List<TextSpan> runs,
+    String trimmed,
+    StrutStyle strut,
+    TextScaler scaler,
+    double width,
+    double room,
+  ) {
     final measured = TextSpan(
-      style: full.style,
+      style: style,
       children: [
         ...runs,
         const WidgetSpan(
@@ -7868,9 +8558,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           ),
         )
         .where((box) => box.bottom > row.top);
+    final height = painter.height;
     painter.dispose();
-    return _title = (
+    return (
       row: row,
+      height: height,
       below: below,
       word: wordBoxes.isEmpty
           ? null
@@ -8006,7 +8698,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
             for (final mark in _lineMarks.value) ...[
               if (AppPlatform.hasPointer)
                 Positioned(
-                  left: padding.left - _lineCommandsExtent - 12,
+                  left: math.max(
+                    padding.left - _lineCommandsExtent - 12,
+                    (padding.left - _lineCommandsExtent) / 2,
+                  ),
                   top: y + mark.middle - _lineCommandsExtent / 2,
                   child: Semantics(
                     button: true,
@@ -8189,6 +8884,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     double drawnWidth,
     double viewportHeight,
     double inline,
+    double titleRoom,
   ) {
     final store = widget.images;
     if (_attachments.isEmpty || store == null) return const {};
@@ -8239,6 +8935,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               onRemove: widget.readOnly
                   ? null
                   : () => removeAttachment(ref.offset),
+              moves: _cardMovesFor(ref),
             ),
           ),
         );
@@ -8285,6 +8982,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                   onRemove: widget.readOnly
                       ? null
                       : () => removeAttachment(ref.offset),
+                  moves: _cardMovesFor(ref),
                 ),
         );
         continue;
@@ -8293,7 +8991,13 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         spans[ref.offset] = (
           width: columnWidth,
           height: _UnknownChip.height + noteImageGap,
-          child: SizedBox(width: columnWidth, child: const _UnknownChip()),
+          child: SizedBox(
+            width: columnWidth,
+            child: CardMover(
+              moves: _cardMovesFor(ref),
+              child: const _UnknownChip(),
+            ),
+          ),
         );
         continue;
       }
@@ -8346,16 +9050,48 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           onRetry: widget.readOnly || ref.src == null
               ? null
               : () => _retryPastedImage(ref),
+          moves: _cardMovesFor(ref),
         ),
       );
     }
+    // A note that opens with cards keeps a line's room over them for its
+    // title, where a tap opens that line.
+    final leading = widget.readOnly ? 0 : _cardsOnLine(body, 0);
+    final room = titleRoom / inline;
     return {
       for (final MapEntry(key: offset, value: span) in spans.entries)
-        offset: (
-          width: span.width * inline,
-          height: span.height * inline,
-          child: span.child,
-        ),
+        offset: offset < leading
+            ? (
+                width: span.width * inline,
+                height: (span.height + room) * inline,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (offset == 0)
+                      Semantics(
+                        button: true,
+                        label: 'Add a title',
+                        onTap: _openTitleAboveCard,
+                        excludeSemantics: true,
+                        child: GestureDetector(
+                          key: const ValueKey('title-above-card'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: _openTitleAboveCard,
+                          child: SizedBox(width: span.width, height: room),
+                        ),
+                      )
+                    else
+                      SizedBox(height: room),
+                    span.child,
+                  ],
+                ),
+              )
+            : (
+                width: span.width * inline,
+                height: span.height * inline,
+                child: span.child,
+              ),
     };
   }
 
@@ -8402,7 +9138,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     // picture over a note and having to aim at the caret would be worse than
     // useless. Where it goes is decided by the caret already in the note.
     final page = Container(
-      color: palette.paperColor,
+      color: _ground(palette),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -8456,6 +9192,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 // told of them stays [attachmentWidth] wide, so the line under
                 // one survives; the attachment itself is drawn the column wide.
                 final drawnWidth = contentWidth;
+                _cardColumn = drawnWidth;
 
                 final markdown = _controller.markdownFor(_controller.text);
                 // Markdown is shown as written only in a note being edited:
@@ -8478,12 +9215,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 final rowHeight = textScaler.scale(
                   EditorMetrics.lineHeight * widget.editorTextScale,
                 );
-                // Paper's cells are 15px words on 20px lines in rows of 36,
-                // and a number in one is set in the mono face at 14.
-                final cellStyle = textStyle.copyWith(
-                  fontSize: textStyle.fontSize! * 15 / 16,
-                  height: 20 / 15,
-                );
+                final cellStyle = _cellStyle(textStyle);
                 _tableGrids = {
                   for (final table in markdown.tables)
                     table: _tableGeometry.of(
@@ -8545,6 +9277,17 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                     drawnWidth,
                     constraints.maxHeight,
                     textScaler.scale(writingSize) / writingSize,
+                    switch (_titleOverCards
+                        ? _untitledTitle(
+                            textStyle,
+                            strut,
+                            contentWidth,
+                            textScaler,
+                          )
+                        : null) {
+                      final title? => title.height + title.below,
+                      null => 0,
+                    },
                   ).entries)
                     key: (
                       width: math.min(value.width, attachmentWidth),
@@ -8571,7 +9314,12 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 );
                 // The title's line keeps the room under it, so the line
                 // under the title starts below the room.
-                final titleRoom = title?.below;
+                final text = _controller.text;
+                final titleRoom = title == null || _cardsOnLine(text, 0) > 0
+                    ? null
+                    : text.startsWith('\n')
+                    ? title.below + title.height - rowHeight
+                    : title.below;
                 if (_editingCell != null) {
                   WidgetsBinding.instance.addPostFrameCallback((_) {
                     if (mounted) _syncTableCellEditorPosition();
@@ -8610,6 +9358,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                               width: textPaneWidth,
                               child: NotebookPaper(
                                 style: widget.paperStyle,
+                                canvas: widget.phone,
                                 lineHeight: rowHeight,
                                 topInset:
                                     padding.top +
@@ -8762,6 +9511,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                               null => null,
                             },
                             touch: !AppPlatform.hasPointer,
+                            ground: _ground(palette),
                             onInsert: _insertTableLine,
                             onMove: _moveTableLine,
                             onResize: _resizeTableColumn,
@@ -8786,6 +9536,35 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                         ),
                       if (!widget.readOnly)
                         Positioned.fill(child: _emptyLineMarks(padding)),
+                      if (_titleOverCards)
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: ListenableBuilder(
+                              listenable: _scrollController,
+                              builder: (context, _) => Stack(
+                                children: [
+                                  Positioned(
+                                    left: padding.left,
+                                    top:
+                                        padding.top -
+                                        (_scrollController.hasClients
+                                            ? _scrollController.offset
+                                            : 0),
+                                    child: Text(
+                                      Note.untitled,
+                                      key: const ValueKey('title-over-card'),
+                                      style: noteTitleStyle(
+                                        textStyle,
+                                        writingFont: widget.writingFont,
+                                      ).copyWith(color: palette.textTertiary),
+                                      strutStyle: strut,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                       if (widget.markdownEnabled)
                         Positioned.fill(
                           child: _codeHeaders(
@@ -8950,7 +9729,12 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
             onKeyEvent: _handleEditorKey,
             child: Actions(
               actions: {
-                UndoTextIntent: _ShortcutUndoAction(_undoMarkdownShortcut),
+                UndoTextIntent: _UndoFirstAction<UndoTextIntent>(
+                  () => _undoMarkdownShortcut() || _undoCardMove(redo: false),
+                ),
+                RedoTextIntent: _UndoFirstAction<RedoTextIntent>(
+                  () => _undoCardMove(redo: true),
+                ),
               },
               child: _textField(textStyle, strut, columnWidth, trailingOf),
             ),
@@ -9342,9 +10126,15 @@ class _Placeholder extends StatelessWidget {
                         ),
                         const TextSpan(text: 'Try a few things\n'),
                         const TextSpan(text: 'Make text '),
-                        const TextSpan(
+                        TextSpan(
                           text: 'bold',
-                          style: TextStyle(fontWeight: FontWeight.w700),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontVariations: EditorMetrics.writingWeight(
+                              writingFont,
+                              FontWeight.w700,
+                            ),
+                          ),
                         ),
                         const TextSpan(text: ' or '),
                         const TextSpan(
@@ -9516,18 +10306,44 @@ class _MarkdownShortcutFormatter extends TextInputFormatter {
   ) => markdownShortcutEdit(oldValue, newValue, markdown, shortcut) ?? newValue;
 }
 
-/// Undo, unless a markdown shortcut was the last thing typed: then what was
-/// typed comes back as plain text, as Backspace would give it.
-class _ShortcutUndoAction extends ContextAction<UndoTextIntent> {
-  _ShortcutUndoAction(this.undoShortcut);
+/// Undo or Redo, unless [first] takes it: a markdown shortcut that was the
+/// last thing typed comes back as plain text, as Backspace would give it, and
+/// a card move the field's history doesn't hold goes back.
+class _UndoFirstAction<T extends Intent> extends ContextAction<T> {
+  _UndoFirstAction(this.first);
 
-  final bool Function() undoShortcut;
+  final bool Function() first;
 
   @override
-  Object? invoke(UndoTextIntent intent, [BuildContext? context]) {
-    if (undoShortcut()) return null;
+  Object? invoke(T intent, [BuildContext? context]) {
+    if (first()) return null;
     return callingAction?.invoke(intent);
   }
+}
+
+/// A card move as Undo and Redo see it: the note on either side of it, and
+/// whether they take it back themselves rather than the field's history.
+typedef _CardMove = ({
+  bool own,
+  String before,
+  String after,
+  List<NoteAttachmentRef> refsBefore,
+  List<NoteAttachmentRef> refsAfter,
+  List<NoteFormatRange> formatsBefore,
+  List<NoteFormatRange> formatsAfter,
+});
+
+/// A card being held: the line it came from and where it would land.
+class _CardDrag {
+  _CardDrag(this.line, this.lift)
+    : position = lift.position,
+      moved = lift.dragging;
+
+  final int line;
+  final CardLift lift;
+  Offset position;
+  bool moved;
+  int? gap;
 }
 
 /// Keystrokes that act on a line's hidden markdown as one piece: Backspace
@@ -9861,7 +10677,7 @@ class _UnknownChip extends StatelessWidget {
 /// The note's title as laid out on the page: [row] is its last row and
 /// [word] its last word on that row. [below] is how far the title's line
 /// reaches past its last row to keep the room for the meta row.
-typedef _TitleLayout = ({Rect row, double below, Rect? word});
+typedef _TitleLayout = ({Rect row, double height, double below, Rect? word});
 
 /// An empty line with a "+" beside it: where it starts, its middle in the
 /// field, and whether the caret or the pointer is on it.
@@ -9897,7 +10713,7 @@ class _CodeBlockHeader extends StatelessWidget {
                 fontFamilyFallback: AppFonts.monoFallback,
                 fontSize: 11.5,
                 fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(AppWeight.regular),
+                fontVariations: AppWeight.wght(AppWeight.regular, size: 11.5),
                 color: quiet,
               ),
             ),
@@ -9924,7 +10740,10 @@ class _CodeBlockHeader extends StatelessWidget {
                         fontFamily: AppFonts.ui,
                         fontSize: 12,
                         fontWeight: AppWeight.font(AppWeight.regular),
-                        fontVariations: AppWeight.wght(AppWeight.regular),
+                        fontVariations: AppWeight.wght(
+                          AppWeight.regular,
+                          size: 12,
+                        ),
                         color: quiet,
                       ),
                     ),

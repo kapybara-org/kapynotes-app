@@ -331,44 +331,44 @@ class RecapDayTitle extends StatelessWidget {
       color: palette.textPrimary,
       tabular: true,
     );
+    final words = Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: labelStyle,
+    );
     return Semantics(
       header: true,
       label: [label, ?date].join(', '),
       excludeSemantics: true,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.baseline,
-        textBaseline: TextBaseline.alphabetic,
-        spacing: 6,
-        children: [
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: labelStyle,
+      // The date keeps the label's line, so the two share a whole-pixel
+      // baseline as they did as one line of text. Where both don't fit, as
+      // at large text, the date goes under the label rather than cut it
+      // (KAP-527): two of the label's lines are the heading's height.
+      child: date == null
+          ? words
+          : Wrap(
+              spacing: 6,
+              children: [
+                words,
+                Text(
+                  date,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  strutStyle: StrutStyle.fromTextStyle(
+                    labelStyle,
+                    forceStrutHeight: true,
+                  ),
+                  style: chromeStyle(
+                    size: 15,
+                    line: 22,
+                    weight: AppWeight.regular,
+                    color: palette.textTertiary,
+                    tabular: true,
+                  ),
+                ),
+              ],
             ),
-          ),
-          // Only the label gives way, as Home's other headings do (KAP-485).
-          // On a phone the date keeps the label's line, so the two share a
-          // whole-pixel baseline as they did as one line of text.
-          if (date != null)
-            Text(
-              date,
-              maxLines: 1,
-              strutStyle: phone
-                  ? StrutStyle.fromTextStyle(labelStyle, forceStrutHeight: true)
-                  : null,
-              style: chromeStyle(
-                size: 15,
-                line: 22,
-                weight: AppWeight.regular,
-                color: palette.textTertiary,
-                tabular: true,
-              ),
-            ),
-        ],
-      ),
     );
   }
 }

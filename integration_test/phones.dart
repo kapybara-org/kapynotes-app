@@ -1,5 +1,6 @@
-// Every phone integration test in one app, so Phones' iOS job builds it once
-// and tool/ci/phone_screenshots.sh drives each file against that build:
+// Every phone integration test in one app, so Phones' iOS and Android jobs
+// build it once and tool/ci/phone_screenshots.sh drives each file against that
+// build. On iOS:
 //
 //   flutter build ios --simulator --debug --target integration_test/phones.dart \
 //     --dart-define=KAPYNOTES_PHONE_TEST_FILE=/tmp/phone-test
@@ -13,6 +14,17 @@
 // simulator doesn't pass SIMCTL_CHILD_ variables through flutter drive to the
 // app. Each file still runs in a fresh install of the app, as it does under
 // its own build.
+//
+// An emulator's app can't read the host's files, so on Android the script
+// sets the system property debug.kapynotes.phone_test to the test's name
+// before each drive (adb shell setprop), and the app reads it back:
+//
+//   flutter build apk --debug --target-platform android-x64 \
+//     --target integration_test/phones.dart
+//   adb shell setprop debug.kapynotes.phone_test phone_about
+//   flutter drive --driver test_driver/integration_test.dart \
+//     --target integration_test/phones.dart -d emulator-5554 \
+//     --use-application-binary build/app/outputs/flutter-apk/app-debug.apk
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -25,6 +37,7 @@ import 'phone_about_test.dart' as phone_about;
 import 'phone_back_test.dart' as phone_back;
 import 'phone_bar_android_test.dart' as phone_bar_android;
 import 'phone_camera_test.dart' as phone_camera;
+import 'phone_card_move_test.dart' as phone_card_move;
 import 'phone_format_bar_test.dart' as phone_format_bar;
 import 'phone_home_test.dart' as phone_home;
 import 'phone_keyboard_test.dart' as phone_keyboard;
@@ -54,6 +67,7 @@ const _tests = <String, void Function()>{
   'phone_back': phone_back.main,
   'phone_bar_android': phone_bar_android.main,
   'phone_camera': phone_camera.main,
+  'phone_card_move': phone_card_move.main,
   'phone_format_bar': phone_format_bar.main,
   'phone_home': phone_home.main,
   'phone_keyboard': phone_keyboard.main,
@@ -78,17 +92,26 @@ const _tests = <String, void Function()>{
 
 const _pick = String.fromEnvironment('KAPYNOTES_PHONE_TEST_FILE');
 
-void main() {
+const _property = 'debug.kapynotes.phone_test';
+
+String? _chosen() {
+  if (Platform.isAndroid) {
+    return '${Process.runSync('getprop', [_property]).stdout}'.trim();
+  }
   final file = File(_pick);
-  final name = _pick.isNotEmpty && file.existsSync()
+  return _pick.isNotEmpty && file.existsSync()
       ? file.readAsStringSync().trim()
       : null;
+}
+
+void main() {
+  final name = _chosen();
   final test = _tests[name];
   if (test != null) return test();
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   testWidgets('integration_test/phones.dart', (_) async {
     fail(
-      '${_pick.isEmpty ? 'No KAPYNOTES_PHONE_TEST_FILE' : _pick} names '
+      '${Platform.isAndroid ? _property : _pick} names '
       '${name ?? 'no test'}, which is not one of '
       '${_tests.keys.join(', ')}.',
     );

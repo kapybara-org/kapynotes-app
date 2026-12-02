@@ -151,9 +151,10 @@ class _AskFirstState extends State<_AskFirst> {
     final palette = context.palette;
     final option = widget.option;
     if (!AppPlatform.isMobile) {
-      final style = TextStyle(
-        fontSize: AppTypeScale.control,
-        height: 1.4,
+      final style = chromeStyle(
+        size: AppTypeScale.control,
+        line: AppTypeScale.control * 1.4,
+        weight: AppWeight.regular,
         color: palette.textPrimary,
       );
       return AlertDialog(
@@ -184,7 +185,7 @@ class _AskFirstState extends State<_AskFirst> {
             onPressed: () => Navigator.of(context).pop(),
             child: const Text('Cancel'),
           ),
-          TextButton(
+          FilledButton(
             key: const ValueKey('sharing-ask-ok'),
             onPressed: _answer,
             child: Text(widget.action),
@@ -212,20 +213,20 @@ class _AskFirstState extends State<_AskFirst> {
         children: [
           Text(
             widget.title,
-            style: TextStyle(
-              fontSize: 17,
-              height: 22 / 17,
-              fontWeight: AppWeight.font(AppWeight.regular),
-              fontVariations: AppWeight.wght(AppWeight.regular),
+            style: chromeStyle(
+              size: 17,
+              line: 22,
+              weight: AppWeight.regular,
               color: palette.textPrimary,
             ),
           ),
           const SizedBox(height: 10),
           Text(
             widget.body,
-            style: TextStyle(
-              fontSize: 15,
-              height: 22 / 15,
+            style: chromeStyle(
+              size: 15,
+              line: 22,
+              weight: AppWeight.regular,
               color: palette.textSecondary,
             ),
           ),

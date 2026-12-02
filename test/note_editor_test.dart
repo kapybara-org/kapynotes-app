@@ -1357,7 +1357,7 @@ void main() {
       (span) => span.text == 'example.com/docs?q=notes',
     );
     expect(address.style!.fontFamily, AppFonts.ui);
-    expect(address.style!.fontSize, 12.5);
+    expect(address.style!.fontSize, 15 * 12.5 / 16);
     expect(address.style!.decoration, TextDecoration.none);
     // The full stop after it is the sentence's, not the address's.
     final period = runs.firstWhere((span) => span.text == '.');
@@ -2761,7 +2761,7 @@ void main() {
     expect(heading.style?.fontFamily, WritingFont.handwritten.fontFamily);
     expect(
       heading.style?.fontVariations,
-      WritingFont.handwritten.fontVariations,
+      EditorMetrics.writingWeight(WritingFont.handwritten, FontWeight.w600),
     );
     expect(heading.style?.fontSize, EditorMetrics.titleFontSize);
     expect(bodyText.style?.fontFamily, WritingFont.mixed.fontFamily);
@@ -3057,6 +3057,62 @@ void main() {
     expect(target.height, greaterThanOrEqualTo(44));
   });
 
+  testWidgets("a phone's result pill takes the raised fill of the canvas it "
+      "lies on, and a desktop's keeps the pane's chip (2J0E-0)", (
+    tester,
+  ) async {
+    final results = CalcEngine().evaluateDocument('a = 12\nb = 30\ntotal');
+    for (final theme in [KapyTheme.light(), KapyTheme.dark()]) {
+      for (final look in ResultChipLook.values) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: Scaffold(
+              body: Column(
+                children: [
+                  for (final line in [0, 2])
+                    ResultChip(
+                      result: results[line]!,
+                      collapsedWidth: 200,
+                      look: look,
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+        final palette = tester.element(find.byType(Scaffold)).palette;
+        Color fillOf(String text) =>
+            (tester
+                        .widget<AnimatedContainer>(
+                          find.descendant(
+                            of: find.ancestor(
+                              of: find.text(text),
+                              matching: find.byType(ResultChip),
+                            ),
+                            matching: find.byType(AnimatedContainer),
+                          ),
+                        )
+                        .decoration!
+                    as BoxDecoration)
+                .color!;
+        expect(
+          fillOf('12'),
+          look == ResultChipLook.rail
+              ? palette.controlBackground
+              : palette.resultPillBackground,
+          reason: '$look ${palette.brightness}',
+        );
+        expect(fillOf('42'), palette.totalPillBackground);
+      }
+    }
+    expect(
+      KapyTheme.lightPalette.controlBackground,
+      const Color(0xFFEDEDED),
+      reason: "2J0E-0's fill on #F4F4F4",
+    );
+  });
+
   for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
     testWidgets('a phone on ${platform.name} draws results in the desktop\'s '
         'pills, with a total in the strong one', (tester) async {
@@ -3083,7 +3139,7 @@ void main() {
       expect(decorationOf('42').color, palette.totalPillBackground);
       expect(styleOf('42').color, palette.totalPillText);
       for (final text in ['12', '30']) {
-        expect(decorationOf(text).color, palette.resultPillBackground);
+        expect(decorationOf(text).color, palette.controlBackground);
         expect(styleOf(text).color, palette.resultPillText);
       }
       for (final text in ['12', '30', '42']) {
@@ -3471,8 +3527,8 @@ void main() {
     }
   }
 
-  testWidgets('the line under a desktop title starts where it always has, '
-      '82 pt down at 1× text (KAP-450)', (tester) async {
+  testWidgets('the line under a desktop title starts where 2KEM-0 puts it, '
+      '86.5 pt down at 1× text (KAP-450, KAP-515)', (tester) async {
     tester.view.physicalSize = const Size(760, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -3482,7 +3538,7 @@ void main() {
     final body = NoteDriver(
       tester,
     ).boxesFor(const TextSelection(baseOffset: 19, extentOffset: 20)).first;
-    expect(body.top, closeTo(82, 0.01));
+    expect(body.top, closeTo(86.5, 0.5));
   });
 
   for (final (phone, scale, width, title) in [
@@ -3562,7 +3618,8 @@ void main() {
     for (final scale in [1.0, 1.5, 2.0]) {
       testWidgets(
         'a phone header Total at ${width.round()} pt and $scale× text '
-        'fits the line or wraps, and the other facts stay (KAP-449)',
+        'fits the line or wraps, and the other facts stay, with no tally of '
+        'the ticks, which 2IW2-0 leaves off (KAP-449, KAP-515)',
         (tester) async {
           AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
           addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -3583,7 +3640,8 @@ void main() {
           await tester.pumpAndSettle();
 
           expect(tester.takeException(), isNull);
-          for (final key in ['note-edited', 'note-progress', 'note-total']) {
+          expect(find.byKey(const ValueKey('note-progress')), findsNothing);
+          for (final key in ['note-edited', 'note-total']) {
             final rect = tester.getRect(find.byKey(ValueKey(key)));
             expect(rect.width, greaterThan(0), reason: '$key is shown');
             expect(rect.left, greaterThanOrEqualTo(0), reason: key);

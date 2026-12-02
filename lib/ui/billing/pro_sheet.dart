@@ -481,7 +481,10 @@ class _ProSheetState extends State<ProSheet> {
     final style = TextStyle(
       fontSize: AppTypeScale.caption,
       fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular),
+      fontVariations: AppWeight.wght(
+        AppWeight.regular,
+        size: AppTypeScale.caption,
+      ),
       color: palette.textTertiary,
     );
     return Column(
@@ -564,7 +567,10 @@ ButtonStyle _quietButtonStyle(BuildContext context) => TextButton.styleFrom(
   textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
     fontSize: AppTypeScale.caption,
     fontWeight: AppWeight.font(AppWeight.regular),
-    fontVariations: AppWeight.wght(AppWeight.regular),
+    fontVariations: AppWeight.wght(
+      AppWeight.regular,
+      size: AppTypeScale.caption,
+    ),
   ),
 );
 
@@ -648,7 +654,7 @@ class _Hero extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: accent.withValues(alpha: 0.08),
-            border: Border.all(color: accent.withValues(alpha: 0.18)),
+            border: Border.all(color: context.palette.controlBorder),
             shape: BoxShape.circle,
           ),
           child: KapyIcon(
@@ -713,7 +719,7 @@ class _Owned extends StatelessWidget {
       decoration: BoxDecoration(
         color: accent.withValues(alpha: 0.07),
         border: Border.all(
-          color: accent.withValues(alpha: 0.22),
+          color: context.palette.controlBorder,
           width: AppHairline.of(context),
         ),
         borderRadius: BorderRadius.circular(AppRadii.surface),
@@ -788,7 +794,7 @@ class _Trying extends StatelessWidget {
       decoration: BoxDecoration(
         color: accent.withValues(alpha: 0.07),
         border: Border.all(
-          color: accent.withValues(alpha: 0.22),
+          color: context.palette.controlBorder,
           width: AppHairline.of(context),
         ),
         borderRadius: BorderRadius.circular(AppRadii.surface),
@@ -845,7 +851,7 @@ class _OwnedHere extends StatelessWidget {
       decoration: BoxDecoration(
         color: accent.withValues(alpha: 0.07),
         border: Border.all(
-          color: accent.withValues(alpha: 0.22),
+          color: context.palette.controlBorder,
           width: AppHairline.of(context),
         ),
         borderRadius: BorderRadius.circular(AppRadii.surface),
@@ -895,7 +901,10 @@ class _SectionLabel extends StatelessWidget {
     style: TextStyle(
       fontSize: AppTypeScale.caption,
       fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular),
+      fontVariations: AppWeight.wght(
+        AppWeight.regular,
+        size: AppTypeScale.caption,
+      ),
       color: context.palette.textTertiary,
     ),
   );

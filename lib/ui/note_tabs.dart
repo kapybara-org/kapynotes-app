@@ -54,9 +54,8 @@ class NoteTab {
 /// A tab drags along the row, a mark showing where it lands, or moves a place
 /// with Shift and ⌘ (Ctrl elsewhere) and the arrow keys while it has the
 /// keyboard, or with a screen reader's Move tab left and Move tab right.
-/// Where the tabs are a day's, a pinned tab stays among the pinned and an
-/// unpinned one among the rest of the day's, and a tab that isn't one of the
-/// day's stays after them: a drop across one of those lines lands at its end.
+/// A pinned tab stays among the pinned and any other among the rest: a drop
+/// across that line lands at the end of its own side.
 /// A folded tab moves only once it is back on the row.
 class NoteTabRow extends StatefulWidget {
   const NoteTabRow({
@@ -74,13 +73,13 @@ class NoteTabRow extends StatefulWidget {
     this.newShortcut,
   });
 
-  static const double height = 36;
+  static const double height = 40;
 
   /// The widest a title gets before it is cut short.
   static const double maxLabelWidth = 160;
 
-  static const double _inset = 16;
-  static const double _gap = 16;
+  static const double _inset = 12;
+  static const double _gap = 2;
 
   /// Between the last tab, or "N more", and +.
   static const double _newGap = 8;
@@ -112,13 +111,8 @@ class NoteTabRow extends StatefulWidget {
   /// The keys that do what + does, as a keycap prints them.
   final String? newShortcut;
 
-  static TextStyle _labelStyle(Color color, {bool active = false}) =>
-      chromeStyle(
-        size: 13,
-        line: 16,
-        weight: active ? AppWeight.regular : AppWeight.regular,
-        color: color,
-      );
+  static TextStyle _labelStyle(Color color) =>
+      chromeStyle(size: 13, line: 18, weight: AppWeight.regular, color: color);
 
   static TextStyle _moreStyle(Color color) =>
       chromeStyle(size: 12, line: 16, weight: AppWeight.regular, color: color);
@@ -174,10 +168,7 @@ class _NoteTabRowState extends State<NoteTabRow> {
       return width;
     }
 
-    final labelStyle = NoteTabRow._labelStyle(
-      palette.textPrimary,
-      active: true,
-    );
+    final labelStyle = NoteTabRow._labelStyle(palette.textPrimary);
     final titles = {
       for (final tab in tabs) tab.id: textWidth(tab.title, labelStyle),
     };
@@ -228,12 +219,8 @@ class _NoteTabRowState extends State<NoteTabRow> {
             if (!shown.contains(tab)) tab,
         ];
 
-        // A day's pinned tabs, then the rest of its tabs, then any other.
-        int rank(NoteTab tab) => switch (tab.pinned) {
-          true => 0,
-          false => 1,
-          null => 2,
-        };
+        // Pinned tabs come first, and a tab stays among its own.
+        int rank(NoteTab tab) => tab.pinned == true ? 0 : 1;
 
         // The places [tab] may take among the tabs shown without it: place 0
         // is before the first of them and place n after the nth.
@@ -342,9 +329,6 @@ class _NoteTabRowState extends State<NoteTabRow> {
           container: true,
           explicitChildNodes: true,
           label: 'Open notes',
-          // A DecoratedBox rather than a Container's decoration, which would
-          // pad the tabs off the hairline: the active tab's underline lies on
-          // it.
           child: DecoratedBox(
             decoration: BoxDecoration(
               border: Border(
@@ -590,12 +574,12 @@ class _TabChip extends StatefulWidget {
   final VoidCallback? onMoveLeft;
   final VoidCallback? onMoveRight;
 
-  /// 2 · icon 16 · 8 · the label · 2 · the × in its 24.
-  static double widthFor(double labelWidth) => labelWidth + 52;
+  /// 10 · icon 14 · 6 · the label · the × in its 24 · 4, so the × sits 6
+  /// after the label and 10 in from the edge, as 1Q0K-0 draws a tab.
+  static double widthFor(double labelWidth) => labelWidth + 58;
 
-  /// From the tab's left edge to the end of its label: the underline stops
-  /// short of the ×.
-  static double underlineFor(double labelWidth) => labelWidth + 26;
+  /// How tall the active tab's chip is, in the middle of the row.
+  static const double chipHeight = 28;
 
   @override
   State<_TabChip> createState() => _TabChipState();
@@ -672,8 +656,9 @@ class _TabChipState extends State<_TabChip> {
               type: MaterialType.transparency,
               child: Center(
                 child: Container(
-                  height: 28,
-                  padding: const EdgeInsets.only(left: 2),
+                  width: _TabChip.widthFor(widget.labelWidth),
+                  height: _TabChip.chipHeight,
+                  padding: const EdgeInsets.only(left: 10),
                   decoration: BoxDecoration(
                     color: palette.controlBackground,
                     border: Border.all(
@@ -688,10 +673,10 @@ class _TabChipState extends State<_TabChip> {
                         widget.tab.pinned == true
                             ? KapyIcons.pinOutlined
                             : widget.tab.icon,
-                        size: 16,
+                        size: 14,
                         color: palette.textSecondary,
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
                       SizedBox(
                         width: widget.labelWidth,
                         child: Text(
@@ -727,7 +712,6 @@ class _TabChipState extends State<_TabChip> {
       overflow: TextOverflow.ellipsis,
       style: NoteTabRow._labelStyle(
         lit ? palette.textPrimary : palette.textSecondary,
-        active: active,
       ),
     );
     return Semantics(
@@ -790,22 +774,32 @@ class _TabChipState extends State<_TabChip> {
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
+                      if (active)
+                        Center(
+                          child: Container(
+                            height: _TabChip.chipHeight,
+                            decoration: BoxDecoration(
+                              color: palette.tonalBackground,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                          ),
+                        ),
                       Padding(
-                        padding: const EdgeInsets.only(left: 2),
+                        padding: const EdgeInsets.only(left: 10, right: 4),
                         child: Row(
                           children: [
                             KapyIcon(
                               widget.tab.pinned == true
                                   ? KapyIcons.pinOutlined
                                   : widget.tab.icon,
-                              size: 16,
+                              size: 14,
                               color: active
                                   ? palette.textPrimary
                                   : hovered
                                   ? palette.textSecondary
                                   : palette.textTertiary,
                             ),
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 6),
                             SizedBox(
                               width: widget.labelWidth,
                               child: widget.cut
@@ -815,7 +809,6 @@ class _TabChipState extends State<_TabChip> {
                                     )
                                   : title,
                             ),
-                            const SizedBox(width: 2),
                             Tooltip(
                               message: [
                                 'Close tab',
@@ -862,19 +855,6 @@ class _TabChipState extends State<_TabChip> {
                           ],
                         ),
                       ),
-                      if (active)
-                        Positioned(
-                          left: 0,
-                          bottom: 0,
-                          width: _TabChip.underlineFor(widget.labelWidth),
-                          height: 2,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: palette.selectedBorder,
-                              borderRadius: BorderRadius.circular(1),
-                            ),
-                          ),
-                        ),
                     ],
                   ),
                 ),

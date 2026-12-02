@@ -216,18 +216,20 @@ class SettingsSearchField extends StatelessWidget {
             enableSuggestions: false,
             textInputAction: TextInputAction.search,
             onSubmitted: (_) => onSubmitted(),
-            style: TextStyle(
-              fontSize: 12.5,
-              height: 16 / 12.5,
+            style: chromeStyle(
+              size: 12.5,
+              line: 14.5,
+              weight: AppWeight.regular,
               color: palette.textPrimary,
             ),
             cursorHeight: 14,
             decoration: kapyFieldDecoration(
               context,
               hintText: 'Search',
-              hintStyle: TextStyle(
-                fontSize: 12.5,
-                height: 16 / 12.5,
+              hintStyle: chromeStyle(
+                size: 12.5,
+                line: 14.5,
+                weight: AppWeight.regular,
                 color: palette.textSecondary,
               ),
               fillColor: palette.cardBackground,
@@ -236,7 +238,7 @@ class SettingsSearchField extends StatelessWidget {
                   : Colors.transparent,
               borderWidth: palette.increasedContrast ? 1 : 0,
               radius: AppRadii.control,
-              neutralFocus: true,
+              caretFocus: true,
               // InputDecorator gives its prefix the whole adornment slot.
               // Center loosens those constraints so the glyph keeps its
               // intended size.

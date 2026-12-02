@@ -1767,6 +1767,36 @@ void main() {
       expect(find.byType(NoteImageView), findsOneWidget);
     });
 
+    for (final target in [TargetPlatform.android, TargetPlatform.iOS]) {
+      testWidgets(
+        'leaves the caret with no handle after a picture is removed, on '
+        '${target.name}',
+        (tester) async {
+          debugDefaultTargetPlatformOverride = target;
+          addTearDown(() => debugDefaultTargetPlatformOverride = null);
+          final editorKey = GlobalKey<NoteEditorState>();
+          await tester.pumpWidget(
+            harness(
+              'one\n$anchor\ntwo',
+              attachments: [at(4)],
+              editorKey: editorKey,
+            ),
+          );
+          await tester.pump();
+          expect(find.byType(NoteImageView), findsOneWidget);
+
+          editorKey.currentState!.removeAttachment(4);
+          await tester.pump();
+
+          expect(find.byType(NoteImageView), findsNothing);
+          final field = tester.state<NoteFieldState>(find.byType(NoteField));
+          expect(field.handlesWanted, isFalse);
+          expect(field.widget.focusNode.hasFocus, isTrue);
+          debugDefaultTargetPlatformOverride = null;
+        },
+      );
+    }
+
     testWidgets('removeAttachment deletes the right one of three', (
       tester,
     ) async {

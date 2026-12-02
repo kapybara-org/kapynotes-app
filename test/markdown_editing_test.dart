@@ -568,6 +568,38 @@ void main() {
       expect(type('- []|', ' '), '- [] |', reason: 'already an item');
       expect(type('a []|', ' '), 'a [] |');
     });
+
+    test('typed at the start of a list item, makes that item the task '
+        '(KAP-582)', () {
+      expect(type('- milk\n- |', '- [ ] '), '- milk\n- [ ] |');
+      expect(type('- milk\n- |', '- [x] '), '- milk\n- [x] |');
+      expect(type('- milk\n- |', '[ ] '), '- milk\n- [ ] |');
+      expect(type('* milk\n* |', '+ [ ] '), '* milk\n- [ ] |');
+      expect(type('1. milk\n2. |', '- [ ] '), '1. milk\n- [ ] |');
+      expect(type('1. milk\n2. |', '[x] '), '1. milk\n- [x] |');
+      expect(type('7) milk\n8) |', '[ ] '), '7) milk\n- [ ] |');
+      expect(type('  - |', '- [ ] '), '  - [ ] |', reason: 'nested');
+      expect(type('> - |', '- [ ] '), '> - [ ] |', reason: 'quoted');
+      expect(type('- |', '- '), '- - |', reason: 'a bullet alone nests');
+      expect(
+        type('- milk|', ' [ ] '),
+        '- milk [ ] |',
+        reason:
+            'not at the '
+            'start',
+      );
+    });
+
+    test('Backspace straight after one in a list item gives back the box '
+        'as typed', () {
+      expect(typeThenBackspace('- |', '- [ ] '), '- - \\[ ] |');
+    });
+
+    test('outside a list, typed as before', () {
+      expect(type('|', '- [ ] '), '- [ ] |');
+      expect(type('|', '- [x] '), '- [x] |');
+      expect(type('Note\n|', '[ ] '), 'Note\n- [ ] |');
+    });
   });
 
   group('shortcuts', () {

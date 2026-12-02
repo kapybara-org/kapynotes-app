@@ -12,21 +12,23 @@ import 'task_choice.dart';
 import 'task_marks.dart';
 import 'task_details_sheet.dart';
 
-/// The Tasks boards' colours (KAPY-62, row D), each the nearest of the
-/// palette's own. In dark, the few the palette has no role for are steps off
-/// the card, worked out from the neutral ladder's steps.
+/// The Tasks boards' colours (KAPY-62, row D; Refine D v2), each the nearest
+/// of the palette's own. In dark, the few the palette has no role for are
+/// steps off the well, worked out from the neutral ladder's steps.
 class TaskInk {
   const TaskInk._({
     required this.card,
+    required this.ring,
+    required this.fill,
     required this.raised,
     required this.lifted,
     required this.rowHover,
-    required this.button,
     required this.chip,
     required this.text,
     required this.secondary,
     required this.quiet,
     required this.sage,
+    required this.mark,
     required this.doneFill,
     required this.doneInk,
     required this.quietOnLift,
@@ -37,11 +39,12 @@ class TaskInk {
 
   factory TaskInk.of(BuildContext context) {
     final palette = context.palette;
+    final contrast = palette.increasedContrast;
     if (palette.brightness == Brightness.dark) {
-      final card = palette.wellBackground;
+      final well = palette.wellBackground;
       final text = palette.textPrimary;
       Color step(Color toward, double amount) => Color(
-        Color.alphaBlend(toward.withValues(alpha: amount), card).toARGB32(),
+        Color.alphaBlend(toward.withValues(alpha: amount), well).toARGB32(),
       );
       final chip = step(text, 0.0817);
       final doneFill = step(palette.accentText, 0.09);
@@ -61,18 +64,19 @@ class TaskInk {
       }
 
       final secondary = legible(palette.textSecondary, chip);
-      final contrast = palette.increasedContrast;
       return TaskInk._(
-        card: card,
+        card: palette.cardBackground,
+        ring: contrast ? palette.controlBorder : const Color(0x12FFFFFF),
+        fill: palette.controlBackground,
         raised: step(text, 0.05),
         lifted: step(text, 0.06),
         rowHover: palette.hover,
-        button: step(text, 0.07),
         chip: chip,
         text: text,
         secondary: secondary,
         quiet: palette.textTertiary,
-        sage: legible(palette.accentText, card),
+        sage: legible(palette.accentText, palette.cardBackground),
+        mark: palette.selectedBorder,
         doneFill: doneFill,
         doneInk: legible(palette.accentText, doneFill),
         quietOnLift: secondary,
@@ -82,16 +86,18 @@ class TaskInk {
       );
     }
     return TaskInk._(
-      card: palette.wellBackground,
+      card: palette.cardBackground,
+      ring: contrast ? palette.controlBorder : const Color(0x0F000000),
+      fill: palette.controlBackground,
       raised: palette.cardBackground,
       lifted: palette.sidebarBackground,
       rowHover: palette.hover,
-      button: palette.controlBackground,
       chip: palette.selectedBackground,
       text: palette.textPrimary,
       secondary: palette.textSecondary,
       quiet: palette.textTertiary,
       sage: palette.accentText,
+      mark: palette.selectedBorder,
       doneFill: palette.accentFill,
       doneInk: palette.onAccent,
       quietOnLift: palette.textTertiary,
@@ -101,16 +107,25 @@ class TaskInk {
     );
   }
 
+  /// A Tasks card: Do now, the pair and the add row sit in the card colour.
   final Color card;
+
+  /// The card's 0.5 px ring.
+  final Color ring;
+
+  /// A control's fill on a card: a pair's choice, Done, the note picker.
+  final Color fill;
   final Color raised;
   final Color lifted;
   final Color rowHover;
-  final Color button;
   final Color chip;
   final Color text;
   final Color secondary;
   final Color quiet;
   final Color sage;
+
+  /// The outline round a card under the pointer, a picked one or the key's.
+  final Color mark;
   final Color doneFill;
 
   /// The phone's Done on [doneFill]: the accent on its wash in dark, white on
@@ -124,6 +139,26 @@ class TaskInk {
   final Color edge;
   final Color keyEdge;
   final Color hairline;
+}
+
+/// A Tasks card as Refine D v2 draws Do now (2L9H-0, 2L2Y-0, 2MND-0): the
+/// card colour with a 0.5 px ring just outside it, and in light a faint
+/// shadow under it.
+BoxDecoration taskCard(BuildContext context) {
+  final ink = TaskInk.of(context);
+  return BoxDecoration(
+    color: ink.card,
+    borderRadius: BorderRadius.circular(14),
+    boxShadow: [
+      if (context.palette.brightness == Brightness.light)
+        const BoxShadow(
+          color: Color(0x0A000000),
+          offset: Offset(0, 1),
+          blurRadius: 2,
+        ),
+      BoxShadow(color: ink.ring, spreadRadius: 0.5),
+    ],
+  );
 }
 
 /// Increase contrast's 1 px outline for a Tasks control of [radius], drawn
@@ -336,9 +371,7 @@ class _TaskPairCardState extends State<TaskPairCard> {
       header: true,
       child: Text(
         'Which is more important?',
-        style: phone
-            ? taskText(15, 20, ink.text, 500)
-            : taskText(15, 22, ink.text, 520),
+        style: phone ? taskText(15, 20, ink.text) : taskText(15, 22, ink.text),
       ),
     );
     final progress = Stack(
@@ -402,12 +435,9 @@ class _TaskPairCardState extends State<TaskPairCard> {
     return Container(
       key: const ValueKey('tasks-pair'),
       padding: phone
-          ? const EdgeInsets.fromLTRB(16, 14, 16, 3)
+          ? const EdgeInsets.fromLTRB(16, 16, 16, 3)
           : const EdgeInsets.fromLTRB(16, 16, 16, 10),
-      decoration: BoxDecoration(
-        color: ink.card,
-        borderRadius: BorderRadius.circular(phone ? 12 : 10),
-      ),
+      decoration: taskCard(context),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final beside =
@@ -418,7 +448,7 @@ class _TaskPairCardState extends State<TaskPairCard> {
                       16;
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: phone ? 10 : 12,
+            spacing: 12,
             children: [
               if (done != null && done.doneAt != null)
                 Row(
@@ -557,25 +587,22 @@ class _PairOptionState extends State<_PairOption> {
           onTap: widget.onPressed,
           child: Container(
             constraints: BoxConstraints(minHeight: phone ? 44 : 0),
-            padding: EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: phone ? 10 : 12,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
-              color: phone || lit ? ink.lifted : ink.raised,
+              color: lit && !phone ? ink.lifted : ink.fill,
               border: phone
                   ? null
-                  : Border.all(color: lit ? ink.sage : ink.edge),
-              borderRadius: BorderRadius.circular(phone ? 10 : 8),
+                  : Border.all(color: lit ? ink.mark : ink.edge),
+              borderRadius: BorderRadius.circular(phone ? 8 : 7),
             ),
             foregroundDecoration: !phone
                 ? null
                 : widget.marked
                 ? BoxDecoration(
-                    border: Border.all(color: ink.sage),
-                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: ink.mark),
+                    borderRadius: BorderRadius.circular(8),
                   )
-                : taskContrastEdge(context, 10),
+                : taskContrastEdge(context, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
@@ -587,7 +614,6 @@ class _PairOptionState extends State<_PairOption> {
                     12,
                     16,
                     phone ? ink.secondary : ink.quietOnLift,
-                    520,
                   ),
                 ),
                 Text(
@@ -596,7 +622,7 @@ class _PairOptionState extends State<_PairOption> {
                   overflow: TextOverflow.ellipsis,
                   style: phone
                       ? taskText(16, 22, ink.text, 500)
-                      : taskText(14, 20, ink.text, 500),
+                      : taskText(14, 20, ink.text),
                 ),
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
@@ -721,7 +747,7 @@ class _StopButtonState extends State<_StopButton> {
                           bottom: -3,
                           child: DecoratedBox(
                             decoration: BoxDecoration(
-                              border: Border.all(color: ink.sage),
+                              border: Border.all(color: ink.mark),
                               borderRadius: BorderRadius.circular(6),
                             ),
                           ),
@@ -887,7 +913,7 @@ class TaskDoNowCard extends StatelessWidget {
             'Not finished',
             style: phone
                 ? taskText(15, 20, ink.text, 500)
-                : taskText(13, 18, ink.secondary, 500),
+                : taskText(13, 18, ink.secondary),
           ),
         ),
       ],
@@ -899,7 +925,7 @@ class TaskDoNowCard extends StatelessWidget {
             key: const ValueKey('tasks-done'),
             semantics: 'Done',
             onPressed: onDone,
-            fill: phone ? ink.doneFill : ink.button,
+            fill: phone ? ink.doneFill : ink.fill,
             height: phone ? 44 : 32,
             innerHeight: phone ? 36 : 32,
             radius: phone ? 8 : 6,
@@ -908,7 +934,7 @@ class TaskDoNowCard extends StatelessWidget {
               KapyIcon(
                 KapyIcons.checkRounded,
                 size: phone ? 16 : 14,
-                color: phone ? ink.doneInk : ink.text,
+                color: phone ? ink.doneInk : context.palette.accent,
               ),
               const SizedBox(width: 6),
               Flexible(
@@ -916,7 +942,7 @@ class TaskDoNowCard extends StatelessWidget {
                   'Done',
                   style: phone
                       ? taskText(15, 20, ink.doneInk, 500)
-                      : taskText(13, 18, ink.text, 500),
+                      : taskText(13, 18, ink.text),
                 ),
               ),
               if (!phone && doneShortcut != null) ...[
@@ -936,8 +962,8 @@ class TaskDoNowCard extends StatelessWidget {
           child: Text(
             'Do now',
             style: phone
-                ? taskText(13, 18, ink.sage, 520)
-                : taskText(12, 16, ink.sage, 520),
+                ? taskText(13, 18, ink.sage)
+                : taskText(12, 16, ink.sage),
           ),
         ),
         SizedBox(height: phone ? 4 : 6),
@@ -950,8 +976,8 @@ class TaskDoNowCard extends StatelessWidget {
             child: Text(
               item.words,
               style: phone
-                  ? taskText(17, 22, ink.text, 500)
-                  : taskText(15, 20, ink.text, 500),
+                  ? taskText(17, 22, ink.text)
+                  : taskText(15, 20, ink.text),
             ),
           ),
         ),
@@ -1008,10 +1034,7 @@ class TaskDoNowCard extends StatelessWidget {
       padding: phone
           ? const EdgeInsets.all(16)
           : const EdgeInsets.fromLTRB(16, 14, 14, 14),
-      decoration: BoxDecoration(
-        color: ink.card,
-        borderRadius: BorderRadius.circular(12),
-      ),
+      decoration: taskCard(context),
       child: phone
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1087,10 +1110,7 @@ class TaskEveningCard extends StatelessWidget {
     return Container(
       key: const ValueKey('tasks-evening'),
       padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
-      decoration: BoxDecoration(
-        color: ink.card,
-        borderRadius: BorderRadius.circular(phone ? 12 : 10),
-      ),
+      decoration: taskCard(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

@@ -36,4 +36,12 @@
     <!-- What a locked phone set to hide sensitive content shows in place of
          the live translation. -->
     <string name="recording_live_hidden">Unlock to see the live text</string>
+
+    <!-- Remove noise carrying on out of sight, and the setting it is listed
+         under. -->
+    <string name="noise_channel">Remove noise</string>
+    <string name="noise_channel_description">Shows noise being removed from a recording while the app is out of sight, and when it is done.</string>
+    <string name="noise_removing">Removing noise · %1$d%%</string>
+    <string name="noise_and_more">%1$s and %2$d more</string>
+    <string name="noise_removed">Noise removed</string>
 </resources>

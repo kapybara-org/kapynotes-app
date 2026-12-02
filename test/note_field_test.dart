@@ -8,6 +8,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart' show SemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/type_ahead.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/calc/highlight.dart';
 import 'package:kapy_notes/core/editor_font.dart';
@@ -1183,6 +1184,29 @@ void main() {
       expect(field.layout.marks.caretColor, color);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
+
+  testWidgets(
+    'typing draws one frame a key, with no second one for an overlay that '
+    'shows nothing (KAP-518)',
+    (tester) async {
+      final field = await _pumpField(tester, _note(10));
+      await _click(
+        tester,
+        tester.getTopLeft(find.byType(NoteField)) + const Offset(30, 10),
+      );
+      await tester.pumpAndSettle();
+      for (var key = 0; key < 3; key++) {
+        field.userUpdateTextEditingValue(
+          typedInto(field.widget.controller.value, 'x'),
+          SelectionChangedCause.keyboard,
+        );
+        await tester.pump();
+        expect(tester.binding.hasScheduledFrame, isFalse, reason: 'key $key');
+      }
+      expect(field.widget.controller.text, contains('xxx'));
+    },
+    variant: TargetPlatformVariant.desktop(),
   );
 
   testWidgets('elsewhere the caret goes on blinking while the field waits', (

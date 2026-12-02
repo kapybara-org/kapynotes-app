@@ -401,7 +401,7 @@ class _EditorPaneFrameState extends State<EditorPaneFrame> {
                   decoration: BoxDecoration(
                     color: scheme.primary.withValues(alpha: 0.10),
                     border: Border.all(
-                      color: scheme.primary.withValues(alpha: 0.55),
+                      color: context.palette.selectedBorder,
                       width: 1.5,
                     ),
                     borderRadius: BorderRadius.circular(AppRadii.control),
@@ -426,7 +426,10 @@ class _EditorPaneFrameState extends State<EditorPaneFrame> {
                             style: TextStyle(
                               fontSize: AppTypeScale.small,
                               fontWeight: AppWeight.font(AppWeight.regular),
-                              fontVariations: AppWeight.wght(AppWeight.regular),
+                              fontVariations: AppWeight.wght(
+                                AppWeight.regular,
+                                size: AppTypeScale.small,
+                              ),
                               color: scheme.onPrimary,
                             ),
                           ),
@@ -554,7 +557,10 @@ class _PaneHeaderState extends State<_PaneHeader> {
                             fontSize: AppTypeScale.small,
                             height: 1,
                             fontWeight: AppWeight.font(AppWeight.regular),
-                            fontVariations: AppWeight.wght(AppWeight.regular),
+                            fontVariations: AppWeight.wght(
+                              AppWeight.regular,
+                              size: AppTypeScale.small,
+                            ),
                             fontStyle: title == null ? FontStyle.italic : null,
                             color: widget.active
                                 ? palette.textPrimary

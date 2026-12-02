@@ -132,7 +132,7 @@ void main() {
     );
   });
 
-  testWidgets('icons and captions rest in T2, light to T1 under the pointer, '
+  testWidgets('icons and captions rest in T2, stay T2 under the pointer, '
       'and take the tonal ink when open', (tester) async {
     final palette = KapyTheme.darkPalette;
     await tester.pumpWidget(harness(rail()));
@@ -147,7 +147,7 @@ void main() {
         .style
         ?.color;
 
-    expect(icon(drawings, KapyIcons.penRounded), palette.textSecondary);
+    expect(icon(drawings, KapyIcons.drawingsOutlined), palette.textSecondary);
     expect(caption(drawings), palette.textSecondary);
     expect(
       icon(find.byKey(const ValueKey('rail-notes')), KapyIcons.noteOutlined),
@@ -165,8 +165,26 @@ void main() {
     addTearDown(mouse.removePointer);
     await mouse.addPointer(location: tester.getCenter(drawings));
     await tester.pumpAndSettle();
-    expect(icon(drawings, KapyIcons.penRounded), palette.textPrimary);
-    expect(caption(drawings), palette.textPrimary);
+    expect(icon(drawings, KapyIcons.drawingsOutlined), palette.textSecondary);
+    expect(caption(drawings), palette.textSecondary);
+  });
+
+  testWidgets("Shared's badge sits on its tile's top corner, as the board "
+      'draws it', (tester) async {
+    await tester.pumpWidget(harness(rail(invitations: 2)));
+    final tile = tester.getRect(
+      find.descendant(
+        of: find.byKey(const ValueKey('rail-shared')),
+        matching: find.byType(AnimatedContainer),
+      ),
+    );
+    final badge = tester.getRect(
+      find.byKey(const ValueKey('rail-shared-badge')),
+    );
+    expect(badge.left - tile.left, moreOrLessEquals(34));
+    expect(badge.top - tile.top, moreOrLessEquals(0));
+    expect(badge.width, moreOrLessEquals(18));
+    expect(badge.height, 18);
   });
 
   testWidgets('Hidden and the archive are filter choices, not places', (
@@ -284,25 +302,93 @@ void main() {
       expect(face().border, isNull);
     });
 
-    testWidgets('its dot says how sync is doing', (tester) async {
+    testWidgets('carries no dot while sync is fine, and a dot for every '
+        'problem', (tester) async {
       Future<void> pumpWith(SyncStatus? status) => tester.pumpWidget(
         harness(rail(onAccountPressed: () {}, user: user, syncStatus: status)),
       );
+      const fine = [SyncStatus.idle, SyncStatus.syncing];
+      const waiting = [SyncStatus.offline, SyncStatus.keysChanged];
+      const problems = [
+        SyncStatus.signedOut,
+        SyncStatus.locked,
+        SyncStatus.outdated,
+        SyncStatus.failed,
+      ];
+      expect([
+        ...fine,
+        ...waiting,
+        ...problems,
+      ], unorderedEquals(SyncStatus.values));
 
       await pumpWith(null);
       expect(dot(tester), isNull);
-
-      await pumpWith(SyncStatus.idle);
-      final scheme = Theme.of(
+      for (final status in fine) {
+        await pumpWith(status);
+        expect(dot(tester), isNull, reason: status.name);
+      }
+      for (final status in waiting) {
+        await pumpWith(status);
+        expect(
+          dot(tester),
+          KapyTheme.darkPalette.textTertiary,
+          reason: status.name,
+        );
+      }
+      final error = Theme.of(
         tester.element(find.byKey(const ValueKey('rail-account'))),
-      ).colorScheme;
-      expect(dot(tester), scheme.primary);
+      ).colorScheme.error;
+      for (final status in problems) {
+        await pumpWith(status);
+        expect(dot(tester), error, reason: status.name);
+      }
+    });
 
-      await pumpWith(SyncStatus.offline);
-      expect(dot(tester), isNot(anyOf(scheme.primary, scheme.error)));
+    testWidgets("is the board's 28 circle with a 12 letter, 20 from the "
+        'bottom, under the gear and the streak at its spacing', (tester) async {
+      await tester.pumpWidget(
+        harness(
+          rail(
+            streak: const WritingStreak(days: 1, wroteToday: true),
+            onAccountPressed: () {},
+            user: user,
+            syncStatus: SyncStatus.idle,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-      await pumpWith(SyncStatus.failed);
-      expect(dot(tester), scheme.error);
+      final account = tester.getRect(
+        find.byKey(const ValueKey('account-circle')),
+      );
+      expect(account.size, const Size.square(28));
+      final letter = tester.widget<Text>(find.text('S')).style!;
+      expect(letter.fontSize, 12);
+      expect(letter.height, 14 / 12);
+      expect(letter.letterSpacing, 0);
+
+      final streak = find.byKey(const ValueKey('rail-streak'));
+      final settings = tester.getRect(
+        find.byKey(const ValueKey('rail-settings')),
+      );
+      expect(
+        tester.getRect(find.byType(SpacesRail)).bottom - account.bottom,
+        20,
+      );
+      expect(account.top - settings.bottom, 11);
+      expect(settings.top - tester.getRect(streak).bottom, 10.5);
+      expect(
+        tester.getTopLeft(find.text('1 day')).dy -
+            tester
+                .getRect(
+                  find.descendant(
+                    of: streak,
+                    matching: findKapyIcon(KapyIcons.fireOutlined),
+                  ),
+                )
+                .bottom,
+        3,
+      );
     });
   });
 
@@ -343,4 +429,38 @@ void main() {
       );
     });
   }
+
+  testWidgets(
+    "the account letter is round(0.43 x the circle), regular, untracked (D7)",
+    (tester) async {
+      for (final (extent, size) in [
+        (AccountAvatar.railExtent, 12.0),
+        (AccountAvatar.phoneExtent, 14.0),
+      ]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KapyTheme.dark(),
+            home: Scaffold(
+              body: Center(
+                child: AccountAvatar(
+                  onPressed: () {},
+                  extent: extent,
+                  user: const AccountUser(
+                    id: 'u1',
+                    email: 'sam@example.com',
+                    emailVerified: true,
+                    name: 'Sam Rivera',
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        final style = tester.widget<Text>(find.text('S')).style!;
+        expect(style.fontSize, size, reason: 'at $extent');
+        expect(style.letterSpacing, 0);
+        expect(style.fontWeight, AppWeight.font(AppWeight.regular));
+      }
+    },
+  );
 }

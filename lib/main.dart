@@ -21,7 +21,6 @@ import 'core/font_licenses.dart';
 import 'core/platform.dart';
 import 'core/quick_capture.dart';
 import 'core/window_placement.dart';
-import 'data/day_tabs.dart';
 import 'data/folders.dart';
 import 'data/note_days.dart';
 import 'data/layout_prefs.dart';
@@ -91,7 +90,6 @@ Future<void> main([List<String> args = const []]) async {
   final tags = TagStore(store);
   final folders = FolderStore(store);
   final days = NoteDayStore(store);
-  final dayTabs = DayTabsStore(store);
   // Kapy AI's chats: on this device, and synced while signed in with Pro.
   final chats = KapyChatBook(store, ready: () => notes.isLoaded);
   if (AppPlatform.isIOS) {
@@ -119,7 +117,6 @@ Future<void> main([List<String> args = const []]) async {
           tags: tags,
           folders: folders,
           days: days,
-          dayTabs: dayTabs,
           chats: chats,
         )
       : null;
@@ -194,7 +191,6 @@ Future<void> main([List<String> args = const []]) async {
       tags: tags,
       folders: folders,
       days: days,
-      dayTabs: dayTabs,
       chats: chats,
       // Here, where no test runs: see KapyNotesApp.deepLinks.
       deepLinks: DeepLinks.platform(),
@@ -216,7 +212,9 @@ Future<void> main([List<String> args = const []]) async {
 Future<void> _configureWindow(LayoutPrefs prefs) async {
   final options = WindowOptions(
     size: prefs.windowSize,
-    minimumSize: LayoutPrefs.minimumWindowSize,
+    // Linux gets it from DesktopIntegration, through its runner: the plugin's
+    // own call is the one that loses 52 px of it (LinuxDesktop.setMinimumSize).
+    minimumSize: AppPlatform.isLinux ? null : LayoutPrefs.minimumWindowSize,
     title: 'Kapy Notes',
     backgroundColor: Colors.transparent,
     skipTaskbar: false,

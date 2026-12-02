@@ -39,7 +39,6 @@ import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
-import 'package:kapy_notes/data/day_tabs.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -118,13 +117,11 @@ void main() {
     notes = NotesStore(store, now: () => clock);
     final tags = TagStore(store);
     final days = NoteDayStore(store);
-    final dayTabs = DayTabsStore(store);
     prefs = LayoutPrefs(store)..load();
     shortcuts = ShortcutPrefs(store)..load();
     await notes.load();
     await tags.load();
     await days.load();
-    await dayTabs.load();
     final folders = file == null ? null : FolderStore(store);
     await folders?.load();
     for (final body in bodies) {
@@ -151,7 +148,6 @@ void main() {
         shortcuts: shortcuts,
         tags: tags,
         days: days,
-        dayTabs: dayTabs,
         tasks: tasks,
         folders: folders,
         kapyAi: FakeKapyAi(),
@@ -190,10 +186,11 @@ void main() {
 
   Finder row(String title) => find.widgetWithText(NoteRow, title);
 
-  testWidgets('Ask Kapy sits left of New note, names itself, and opens '
-      'Kapy AI on the note shown', (tester) async {
-    await launch(tester, bodies: ['Trip budget\nFlights for two']);
+  testWidgets('Ask Kapy sits left of New note while no note is open, names '
+      'itself, and opens Kapy AI', (tester) async {
+    await launch(tester, bodies: []);
     final ask = find.byKey(const ValueKey('sidebar-ask-kapy'));
+    expect(find.byKey(const ValueKey('page-kapy-ai')), findsNothing);
     final newNote = find.byKey(const ValueKey('sidebar-new-note'));
     expect(ask, findsOneWidget);
     expect(tester.getRect(ask).right, tester.getRect(newNote).left);
@@ -216,7 +213,6 @@ void main() {
     final panel = find.byKey(const ValueKey('kapy-ai-panel'));
     await click(tester, ask);
     expect(panel, findsOneWidget);
-    expect(find.text('This note · Trip budget'), findsOneWidget);
     await shot(tester, 'ask-kapy-panel');
 
     await click(tester, ask);
@@ -261,6 +257,8 @@ void main() {
     await click(tester, pageNew);
     expect(notes.notes, hasLength(before + 1));
     expect(notes.notes.first.isDrawing, isFalse);
+    notes.updateBody(notes.notes.first.id, 'Errands\nPost office');
+    await tester.pumpAndSettle();
 
     await click(tester, find.byKey(const ValueKey('rail-drawings')));
     besideShowList('New drawing');
@@ -514,27 +512,37 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     prefs.appearance = AppearanceMode.dark;
     await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: row('Lisbon budget'),
+        matching: find.text('412.00 EUR'),
+      ),
+      findsOneWidget,
+      reason: 'the card works its sum out in euros from the first frame',
+    );
   }
 
-  /// A card under a day heading gives only its time, after its ring where it
-  /// has one, as D03 and D04 draw them ("9:12", "○ 8:55"); a pinned card
+  /// A row under today's heading gives only its time, after its ring where
+  /// it has one, as D03 and D04 draw them ("9:12", "○ 8:55"); a pinned card
   /// keeps its day.
   void expectBoardDates(WidgetTester tester) {
     Finder card(String title) =>
         find.descendant(of: row(title), matching: find.byType(NoteCardFace));
+    Finder listed(String title) =>
+        find.descendant(of: row(title), matching: find.byType(NoteListRowFace));
     String time(String title) => SidebarTimestamp.clock(
       prefs.displayTime(
         notes.allNotes.singleWhere((note) => note.title == title).updatedAt,
       ),
     );
     for (final title in ['Call with Arjun', 'Quote for the deck']) {
-      expect(tester.widget<NoteCardFace>(card(title)).date, time(title));
+      expect(tester.widget<NoteListRowFace>(listed(title)).date, time(title));
     }
     expect(
       tester
           .getRect(
             find.descendant(
-              of: card('Call with Arjun'),
+              of: listed('Call with Arjun'),
               matching: find.byType(ChecklistPie),
             ),
           )
@@ -543,7 +551,7 @@ void main() {
         tester
             .getRect(
               find.descendant(
-                of: card('Call with Arjun'),
+                of: listed('Call with Arjun'),
                 matching: find.text(time('Call with Arjun')),
               ),
             )
@@ -568,7 +576,7 @@ void main() {
   );
 
   testWidgets("KAP-408's calm list: the View menu beside the search holds "
-      'Show, Media, Tags, Group by and Layout, one chip says what narrows the '
+      'Show, Media, Tags and Group by, one chip says what narrows the '
       'list, and the list keeps working at 400 px', (tester) async {
     await board(tester);
     final list = find.byType(Sidebar);
@@ -589,11 +597,20 @@ void main() {
     );
 
     await click(tester, view);
-    await click(tester, find.byKey(const ValueKey('notes-layout-list')));
+    expect(find.text('Layout'), findsNothing);
+    await click(tester, view);
     expect(menu, findsNothing);
+    // Cards are only Home's pinned row; every group under it is rows.
     expect(
       find.descendant(of: list, matching: find.byType(NoteCardFace)),
-      findsNothing,
+      findsNWidgets(2),
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('desktop-pinned-row')),
+        matching: find.byType(NoteCardFace),
+      ),
+      findsNWidgets(2),
     );
     // A checklist is the pie before a row's date, never words under it.
     expect(
@@ -655,7 +672,7 @@ void main() {
     expectBoardDates(tester);
     await click(tester, row('Call with Arjun'));
     final tabs = find.byType(NoteTabRow);
-    expect(tabs, findsNothing, reason: 'one note open has no tab row');
+    expect(tabs, findsOneWidget, reason: 'the row shows from one tab');
 
     await tester.tap(
       row('Quote for the deck'),
@@ -697,9 +714,13 @@ void main() {
               (widget.key! as ValueKey<String>).value.startsWith('note-tab-'),
         ),
       ),
-      findsNWidgets(2),
+      findsNWidgets(3),
     );
-    for (final title in ['Call with Arjun', 'Quote for the deck']) {
+    for (final title in [
+      'Morning pages',
+      'Call with Arjun',
+      'Quote for the deck',
+    ]) {
       expect(
         find.descendant(of: tabs, matching: find.text(title)),
         findsOneWidget,
@@ -709,10 +730,13 @@ void main() {
     await boardShot(tester, 'd03-two-tabs');
   });
 
-  // The Friday note (PFP-0): the board picks Fri 21 in the week and its note
-  // opens, though the list leaves it out until its day.
+  // The Friday note (PFP-0): the list leaves it out until its day, and the
+  // board picks Fri 21 in the week, which shows it over the list under its
+  // day, ringed, while the note on screen stays (KAPY-129). A click opens it.
   testWidgets("The Friday note's board: the day after tomorrow picked in the "
-      'week opens its note, which stays off the list', (tester) async {
+      'week shows its note over the list, and a click opens it', (
+    tester,
+  ) async {
     await board(tester);
     final now = notes.now();
     final friday = DateTime(now.year, now.month, now.day + 2);
@@ -744,12 +768,23 @@ void main() {
         ValueKey('day-strip-${friday.year}-${friday.month}-${friday.day}'),
       ),
     );
-    expect(row('Renewal notes'), findsNothing);
+    expect(row('Renewal notes'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('sidebar-group-picked-later')),
+      findsOneWidget,
+    );
     expect(today, findsOneWidget, reason: 'the list stays whole');
     expect(
       find.descendant(of: list, matching: find.text('Call with Arjun')),
       findsOneWidget,
     );
+    expect(
+      tester.widget<NoteField>(openNote).controller.text,
+      startsWith('Morning pages\n'),
+    );
+    await boardShot(tester, 'pfp-friday-picked');
+
+    await click(tester, row('Renewal notes'));
     expect(
       tester.widget<NoteField>(openNote).controller.text,
       startsWith('Renewal notes\n'),
@@ -770,12 +805,10 @@ void main() {
     await boardShot(tester, 'pfp-friday-note');
   });
 
-  // A day picked in the week (KAP-339): its notes take the place of the
-  // tabs, one to a tab in the day's own order where it has one, pinned first
-  // (KAP-348), and otherwise the earliest written first, with the first in
-  // front, and a click on the day picked brings back the tabs from before.
-  testWidgets("A day's notes as the tabs: today picked opens its notes, and "
-      'a second click brings back the tab from before', (tester) async {
+  // A day picked in the week (KAPY-129) only moves the list: it lights the
+  // day's notes there and opens, closes and switches no tab.
+  testWidgets('A day picked in the week lights its notes in the list and '
+      'leaves the tabs and the note alone', (tester) async {
     await board(tester);
     await click(tester, row('Call with Arjun'));
     final now = notes.now();
@@ -783,70 +816,68 @@ void main() {
       ValueKey('day-strip-${now.year}-${now.month}-${now.day}'),
     );
     final tabs = find.byType(NoteTabRow);
-
-    await click(tester, today);
-    expect(tabs, findsOneWidget);
-    final titles = [
+    List<String> titles() => [
       for (final tab in tester.widget<NoteTabRow>(tabs).tabs) tab.title,
     ];
-    expect(titles, contains('Reading list'));
-    expect(titles, isNot(contains('Renewal notes')));
-    expect(
-      tester.widget<NoteField>(openNote).controller.text,
-      startsWith('${titles.first}\n'),
-    );
-    await boardShot(tester, 'day-tabs');
+    expect(titles(), ['Morning pages', 'Call with Arjun']);
 
     await click(tester, today);
-    expect(tabs, findsNothing);
+    expect(titles(), ['Morning pages', 'Call with Arjun']);
     expect(
       tester.widget<NoteField>(openNote).controller.text,
       startsWith('Call with Arjun\n'),
     );
+    expect(tester.getSemantics(today), isSemantics(isSelected: true));
+    await boardShot(tester, 'day-picked');
   });
 
-  // A day's tab pinned from its menu (KAP-348): it comes to the front with a
-  // pin in its icon's place and keeps its ×, and Unpin tab gives it back its
-  // icon where it is. The menu is the tab in front's, so it shows Close tab's
-  // keys.
-  testWidgets("A day's tab menu: Pin tab brings the tab to the front with a "
-      'pin, and Unpin tab takes the pin away', (tester) async {
+  // A tab pinned from its menu: it comes to the front with a pin in its
+  // icon's place and keeps its ×, and Unpin tab gives it back its icon where
+  // it is.
+  testWidgets("A tab's menu: Pin tab brings the tab to the front with a pin, "
+      'and Unpin tab takes the pin away', (tester) async {
     await board(tester);
     await click(tester, row('Call with Arjun'));
-    final now = notes.now();
-    await click(
-      tester,
-      find.byKey(ValueKey('day-strip-${now.year}-${now.month}-${now.day}')),
-    );
+    await click(tester, row('Reading list'));
     final tabs = find.byType(NoteTabRow);
     List<NoteTab> shown() => tester.widget<NoteTabRow>(tabs).tabs;
     Finder tab(String title) =>
         find.descendant(of: tabs, matching: find.text(title));
-    final title = shown()[1].title;
+    expect(
+      [for (final each in shown()) each.title],
+      ['Morning pages', 'Call with Arjun', 'Reading list'],
+    );
     expect([for (final each in shown()) each.pinned], everyElement(isFalse));
 
-    await click(tester, tab(title));
-    await tester.tap(tab(title), buttons: kSecondaryButton, kind: mouse);
+    await tester.tap(
+      tab('Reading list'),
+      buttons: kSecondaryButton,
+      kind: mouse,
+    );
     await tester.pumpAndSettle();
     expect(find.text('Pin tab'), findsOneWidget);
     expect(find.text('Close tab'), findsOneWidget);
-    await boardShot(tester, 'day-tab-menu');
+    await boardShot(tester, 'tab-menu');
 
     await click(tester, find.text('Pin tab'));
-    expect(shown().first.title, title);
+    expect(shown().first.title, 'Reading list');
     expect(shown().first.pinned, isTrue);
     expect(
       tester.widget<NoteField>(openNote).controller.text,
-      startsWith('$title\n'),
+      startsWith('Reading list\n'),
     );
-    await boardShot(tester, 'day-tab-pinned');
+    await boardShot(tester, 'tab-pinned');
 
-    await tester.tap(tab(title), buttons: kSecondaryButton, kind: mouse);
+    await tester.tap(
+      tab('Reading list'),
+      buttons: kSecondaryButton,
+      kind: mouse,
+    );
     await tester.pumpAndSettle();
     await click(tester, find.text('Unpin tab'));
-    expect(shown().first.title, title);
+    expect(shown().first.title, 'Reading list');
     expect(shown().first.pinned, isFalse);
-    await boardShot(tester, 'day-tab-unpinned');
+    await boardShot(tester, 'tab-unpinned');
   });
 
   testWidgets("D07's board: + Tag lists every tag in its colour, the note's "
@@ -1204,7 +1235,8 @@ void main() {
 
   /// Right-clicks [title]'s row near its end, light then dark, and takes its
   /// menu as [name]-menu and Move to folder…'s list as [name]-picker, which
-  /// hangs from the menu's top right corner inside the window. Esc closes it.
+  /// hangs from the menu's top right corner inside the window, or, where
+  /// that would cover the rail, from the list pane's left edge (KAP-564). Esc closes it.
   /// The menu's route cancels the right-click it opens under, and the live
   /// binding passes that cancel on only while device pointer events reach the
   /// app (KAPY-45). Without it the row keeps the press, and the dark pass's
@@ -1237,7 +1269,13 @@ void main() {
       await screenshot('notes-list-$name-menu-${mode.name}');
       await click(tester, find.byKey(ValueKey('folder-note-${id(title)}')));
       final opened = tester.getRect(picker);
-      expect(opened.topRight, sat.topRight, reason: name);
+      final pane = tester.getRect(find.byType(Sidebar));
+      expect(opened.top, sat.top, reason: name);
+      if (sat.right - opened.width >= pane.left) {
+        expect(opened.topRight, sat.topRight, reason: name);
+      } else {
+        expect(opened.left, pane.left, reason: name);
+      }
       expect(window.intersect(opened), opened, reason: name);
       await screenshot('notes-list-$name-picker-${mode.name}');
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);

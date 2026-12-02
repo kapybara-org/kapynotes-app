@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../core/appearance.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
-import 'tag_colours.dart';
 
 /// Appearance's mode as three small windows: System, half light and half
 /// dark, then Light and Dark, each in the chosen theme's own colours. A
@@ -31,11 +30,7 @@ class AppearanceModes extends StatelessWidget {
     final pointer = AppPlatform.hasPointer;
     final light = KapyTheme.palette(theme, Brightness.light);
     final dark = KapyTheme.palette(theme, Brightness.dark);
-    final lights = [
-      Theme.of(context).colorScheme.error,
-      TagColour.mustard.dot(ground),
-      TagColour.sage.dot(ground),
-    ];
+    const lights = [Color(0xFFFF5F57), Color(0xFFFEBC2E), Color(0xFF28C840)];
     final (width, height) = pointer ? (36.0, 24.0) : (48.0, 32.0);
 
     Widget window(AppearanceMode mode) {
@@ -64,7 +59,7 @@ class AppearanceModes extends StatelessWidget {
         foregroundDecoration: BoxDecoration(
           borderRadius: BorderRadius.circular(5),
           border: Border.all(
-            color: chosen ? ground.accent : ground.switchTrackOff,
+            color: chosen ? ground.selectedBorder : ground.switchTrackOff,
             width: chosen ? _ring : 1,
             strokeAlign: BorderSide.strokeAlignOutside,
           ),
@@ -213,13 +208,14 @@ class ThemeSwatches extends StatelessWidget {
             onTap: () => onSelected(theme),
             customBorder: const CircleBorder(),
             child: Container(
-              width: size + 8,
-              height: size + 8,
+              width: size + 6,
+              height: size + 6,
+              margin: const EdgeInsets.symmetric(horizontal: 1),
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: chosen ? palette.accent : Colors.transparent,
+                  color: chosen ? palette.selectedBorder : Colors.transparent,
                   width: 1.5,
                 ),
               ),
@@ -240,9 +236,10 @@ class ThemeSwatches extends StatelessWidget {
               selected.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: pointer ? 13 : 15,
-                height: 18 / (pointer ? 13 : 15),
+              style: chromeStyle(
+                size: pointer ? 13 : 15,
+                line: pointer ? 15 : 20,
+                weight: AppWeight.regular,
                 color: palette.textSecondary,
               ),
             ),

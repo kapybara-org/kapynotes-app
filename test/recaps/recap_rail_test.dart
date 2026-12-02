@@ -1,9 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/period_scope.dart';
+import 'package:kapy_notes/core/iconography.dart' show KapyIcon;
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/task_board.dart';
 import 'package:kapy_notes/recaps/recap_period.dart';
+import 'package:kapy_notes/ui/notes_list.dart' show NoteCardFace;
 import 'package:kapy_notes/ui/recaps/recap_rail.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:material_ui/material_ui.dart';
@@ -74,13 +76,17 @@ void main() {
             matching: find.byType(RecapDayTitle),
           );
           expect(tester.widget<RecapDayTitle>(today).label, 'Today');
-          expect(find.text('Morning pages'), findsOneWidget);
+          final morning = find.descendant(
+            of: find.byType(Sidebar),
+            matching: find.text('Morning pages'),
+          );
+          expect(morning, findsOneWidget);
           expect(find.text('Week note 8'), findsNothing);
 
           final column = phone ? 24.0 : 20.0;
           final rail = tester.getRect(find.byType(RecapRailLine).first);
           final node = tester.getRect(find.byType(RecapNode).first);
-          final title = tester.getTopLeft(find.text('Morning pages'));
+          final title = tester.getTopLeft(morning);
           expect(title.dx, greaterThan(node.right));
           expect(
             node.center.dx - rail.left,
@@ -120,27 +126,41 @@ void main() {
       );
     }
 
-    for (final rows in [true, false]) {
-      testWidgets(
-        "on a desktop the word Pinned starts where the days' words do "
-        "(${rows ? 'rows' : 'cards'})",
-        (tester) async {
-          final app = TimelineApp()..sample();
-          await app.pump(tester, phone: false, rows: rows);
-          app.notes.pinAll(['arjun'], pinned: true);
-          await tester.pumpAndSettle();
-          final pinned = find.descendant(
-            of: _key('sidebar-pinned-heading'),
-            matching: find.text('Pinned'),
-          );
-          final today = find.descendant(
-            of: _key('recap-heading-day-2026-11-19'),
-            matching: find.text('Today'),
-          );
-          expect(tester.getTopLeft(pinned).dx, tester.getTopLeft(today).dx);
-        },
-      );
-    }
+    testWidgets(
+      "on a desktop the pin sits 16 in from the list's margin, the word "
+      "Pinned 34 in, 2 short of the days' words, and the cards at the margin "
+      'with their titles 14 in',
+      (tester) async {
+        final app = TimelineApp()..sample();
+        await app.pump(tester, phone: false);
+        app.notes.pinAll(['arjun'], pinned: true);
+        await tester.pumpAndSettle();
+        final edge = tester.getTopLeft(find.byType(Sidebar)).dx;
+        final heading = _key('sidebar-pinned-heading');
+        final pinned = find.descendant(
+          of: heading,
+          matching: find.text('Pinned'),
+        );
+        final today = find.descendant(
+          of: _key('recap-heading-day-2026-11-19'),
+          matching: find.text('Today'),
+        );
+        final pin = find.descendant(
+          of: heading,
+          matching: find.byType(KapyIcon),
+        );
+        final card = find.byType(NoteCardFace);
+        const margin = 16;
+        expect(tester.getTopLeft(pin).dx, edge + margin + 16);
+        expect(tester.getTopLeft(pinned).dx, edge + margin + 34);
+        expect(tester.getTopLeft(today).dx, edge + margin + 36);
+        expect(tester.getTopLeft(card).dx, edge + margin);
+        expect(
+          tester.getTopLeft(find.text('Call with Arjun')).dx,
+          edge + margin + 14,
+        );
+      },
+    );
 
     testWidgets('a card opens on a tap to what it holds, and folds again', (
       tester,
@@ -191,7 +211,13 @@ void main() {
       final october = _key('recap-card-month-2026-10-1');
       await _reach(tester, october);
       expect(tester.getSemantics(october).label, endsWith(', open'));
-      await _reach(tester, find.text('October 4'));
+      await _reach(
+        tester,
+        find.descendant(
+          of: find.byType(Sidebar),
+          matching: find.text('October 4'),
+        ),
+      );
       expect(find.text('October 4'), findsWidgets);
       expect(_key('recap-card-month-2026-9-1'), findsOneWidget);
       expect(
@@ -331,6 +357,7 @@ void main() {
         'there is', (tester) async {
       final app = TimelineApp()..sample();
       await app.pump(tester, phone: true);
+      await _reach(tester, _key('recap-icon-day-2026-11-16'));
       await tester.tap(_key('recap-icon-day-2026-11-16'));
       await tester.pumpAndSettle();
       expect(_key('recap-drawer'), findsOneWidget);

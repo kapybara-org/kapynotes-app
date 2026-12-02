@@ -347,7 +347,7 @@ class Phrases {
     }
     if ((match = _thousands.firstMatch(text)) != null) {
       final amount = double.parse(match!.group(2)!) * 1000;
-      return evaluate('${match.group(1) ?? ''}$amount');
+      return evaluate('${match.group(1) ?? ''}${_trim(amount)}');
     }
     if ((match = _codeShorthand.firstMatch(text)) != null) {
       final scale = switch (match!.group(3)) {
@@ -356,7 +356,7 @@ class Phrases {
         _ => 1.0,
       };
       final value = evaluate(
-        '${double.parse(match.group(2)!) * scale} ${match.group(1)}',
+        '${_trim(double.parse(match.group(2)!) * scale)} ${match.group(1)}',
       );
       return value is QuantityValue && value.unit.isCurrency ? value : null;
     }

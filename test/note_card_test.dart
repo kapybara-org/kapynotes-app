@@ -1,4 +1,6 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note.dart';
@@ -142,10 +144,23 @@ void main() {
         await fill(theme, hovering: true),
         Color.alphaBlend(palette.fillRest, palette.cardBackground).toARGB32(),
       );
+      final dark = palette.brightness == Brightness.dark;
+      final selected = await fill(theme, selected: true);
       expect(
-        await fill(theme, selected: true),
-        palette.selectedBackground.toARGB32(),
+        selected,
+        (dark
+                ? palette.selectedBackground
+                : Color.alphaBlend(
+                    palette.textPrimary.withValues(alpha: 0.12),
+                    palette.cardBackground,
+                  ))
+            .toARGB32(),
       );
+      if (dark) continue;
+      // In light, the open card stands out from both the white it rests on
+      // and the sidebar beside it, instead of nearly matching the sidebar.
+      expect(Color(selected).r * 255, inInclusiveRange(224, 232));
+      expect(selected, isNot(palette.sidebarBackground.toARGB32()));
     }
   });
 
@@ -165,7 +180,7 @@ void main() {
     expect(styleOf(tester, 'Today, 11:15').color, palette.textTertiary);
   });
 
-  testWidgets('a tag gives a card its dot and its name, never its colour', (
+  testWidgets('a tag gives a card its dot, never its name or its colour', (
     tester,
   ) async {
     await pumpCard(
@@ -175,10 +190,9 @@ void main() {
     );
 
     expect(card(tester).color, palette.cardBackground);
-    expect(find.text('Travel'), findsOneWidget);
+    expect(find.text('Travel'), findsNothing);
     expect(find.text('Money'), findsNothing);
-    expect(styleOf(tester, 'Travel').color, palette.textTertiary);
-    expect(tester.getSize(find.byType(TagDots)).width, TagDots.widthFor(2));
+    expect(tester.getSize(find.byType(TagDots)).width, 2 * TagDots.size + 4);
   });
 
   List<Rect> dotRects(WidgetTester tester) => [
@@ -189,7 +203,7 @@ void main() {
       tester.getRect(find.byWidget(element.widget)),
   ];
 
-  testWidgets('on the Mac a card draws its tags as 6 px dots, 2 apart, with '
+  testWidgets('on the Mac a card draws its tags as 6 px dots, 4 apart, with '
       'no ring', (tester) async {
     await pumpCard(
       tester,
@@ -199,8 +213,7 @@ void main() {
 
     final dots = dotRects(tester);
     expect(dots.map((dot) => dot.size), [const Size(6, 6), const Size(6, 6)]);
-    expect(dots[1].left - dots[0].right, 2);
-    expect(TagDots.widthFor(2), 14);
+    expect(dots[1].left - dots[0].right, 4);
     for (final box in tester.widgetList<Container>(
       find.descendant(
         of: find.byType(TagDots),
@@ -238,7 +251,54 @@ void main() {
     expect(title.height, 22 / AppTypeScale.row);
   });
 
-  testWidgets('on a phone the dots stay 8 px and 4 apart', (tester) async {
+  testWidgets("a phone's row keeps its time beside the title, and at large "
+      'text drops it under the title so the title has the whole line', (
+    tester,
+  ) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    final row = note('Welcome to Kapy Notes\nThis note is also a calculator');
+    for (final scale in [1.0, 1.6]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: MediaQuery(
+            data: MediaQueryData(
+              size: const Size(360, 640),
+              textScaler: TextScaler.linear(scale),
+            ),
+            child: Material(
+              child: NoteListRowFace(
+                note: row,
+                glance: NoteGlance.of(row, null),
+                date: '14:30',
+                selected: false,
+                hovering: false,
+                touch: true,
+              ),
+            ),
+          ),
+        ),
+      );
+      final title = tester.getRect(find.text('Welcome to Kapy Notes'));
+      final time = tester.getRect(find.text('14:30'));
+      if (scale == 1.0) {
+        expect(time.top, lessThan(title.bottom), reason: 'beside at 1x');
+        expect(time.left, greaterThan(title.right));
+        continue;
+      }
+      expect(time.top, greaterThanOrEqualTo(title.bottom - 1));
+      expect(time.left, title.left);
+      final words = tester.renderObject<RenderParagraph>(
+        find.text('Welcome to Kapy Notes'),
+      );
+      expect(words.didExceedMaxLines, isFalse);
+    }
+  });
+
+  testWidgets('on a phone the dots are 6 px and 4 apart (2MF7-0)', (
+    tester,
+  ) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     await tester.pumpWidget(
@@ -249,12 +309,12 @@ void main() {
     );
 
     final dots = dotRects(tester);
-    expect(dots.map((dot) => dot.size), [const Size(8, 8), const Size(8, 8)]);
+    expect(dots.map((dot) => dot.size), [const Size(6, 6), const Size(6, 6)]);
     expect(dots[1].left - dots[0].right, 4);
-    expect(TagDots.widthFor(2), 20);
+    expect(TagDots.widthFor(2), 16);
   });
 
-  testWidgets('a phone row with three tags shows two dots, 20 wide', (
+  testWidgets('a phone row with three tags shows two dots 5 apart, 17 wide', (
     tester,
   ) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
@@ -284,8 +344,55 @@ void main() {
     );
 
     expect(dotRects(tester), hasLength(2));
-    expect(tester.getSize(find.byType(TagDots)).width, 20);
+    expect(tester.getSize(find.byType(TagDots)).width, 17);
   });
+
+  testWidgets(
+    "a row on the page puts its dots after the date in a 20 slot, and a "
+    "figure's preview in the title's ink (20DM-0)",
+    (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      Future<void> pump(Note row, List<TagMark> tags) => tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Material(
+            child: TagMarks(
+              marksOf: (_) => tags,
+              child: NoteListRowFace(
+                note: row,
+                glance: NoteGlance.of(row, null),
+                date: '2 Nov',
+                selected: false,
+                hovering: false,
+                touch: true,
+                onPage: true,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await pump(note('Lisbon budget\n412.00 EUR'), const [travel, money]);
+      final slot = tester.getRect(find.byKey(const ValueKey('note-row-dots')));
+      expect(slot.width, 20);
+      expect(slot.left - tester.getRect(find.text('2 Nov')).right, 8);
+      expect(dotRects(tester).first.left, slot.left);
+      final palette = tester.element(find.byType(NoteListRowFace)).palette;
+      expect(styleOf(tester, '412.00 EUR').color, palette.textPrimary);
+
+      await pump(note('Reading list\nThe Overstory, Piranesi'), const []);
+      expect(
+        tester.getSize(find.byKey(const ValueKey('note-row-dots'))).width,
+        20,
+        reason: 'the slot holds its room on a row with no tags',
+      );
+      expect(
+        styleOf(tester, 'The Overstory, Piranesi').color,
+        palette.textSecondary,
+      );
+    },
+  );
 
   testWidgets("a card's preview line is Figtree 12/16 at 400 in T2", (
     tester,
@@ -319,7 +426,42 @@ void main() {
     expect(card(tester).color, palette.selectedBackground);
     expect(card(tester).border, isNull);
     expect(styleOf(tester, 'Today, 11:15').color, palette.textSecondary);
-    expect(styleOf(tester, 'Travel').color, palette.textSecondary);
+  });
+
+  testWidgets('a pinned card on a phone puts its pick box in front of the '
+      'title, as the rows do, and keeps the title clear of it', (tester) async {
+    for (final picking in [null, true]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Material(
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: SizedBox(
+                width: 300,
+                child: PhoneCardFace(
+                  note: note('Lisbon trip budget\nFlights for two'),
+                  glance: NoteGlance.of(note('Lisbon trip budget'), null),
+                  date: 'Today, 15:38',
+                  selected: false,
+                  picking: picking,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final title = tester.getRect(find.text('Lisbon trip budget').first);
+      final box = find.byType(PickBox);
+      if (picking == null) {
+        expect(box, findsNothing);
+        continue;
+      }
+      final pick = tester.getRect(box);
+      expect(pick.right, lessThan(title.left));
+      expect(pick.center.dy, closeTo(title.center.dy, 2));
+      expect(title.right, lessThanOrEqualTo(300 - 12));
+    }
   });
 
   testWidgets('a section label is 12/16 at 400 in T2, its count in the '
@@ -361,9 +503,8 @@ void main() {
     expect(fallback.style?.fontStyle, FontStyle.italic);
   });
 
-  testWidgets('a meta row short of room drops the tag name before the time', (
-    tester,
-  ) async {
+  testWidgets('a meta row short of room gives its day for its date, and keeps '
+      'its dot and never names the tag', (tester) async {
     final seen = <(bool, bool)>{};
     for (var width = 400.0; width >= 90; width -= 4) {
       await pumpCard(
@@ -374,11 +515,12 @@ void main() {
       );
       final named = find.text('Travel').evaluate().isNotEmpty;
       final timed = find.text('Today, 11:15').evaluate().isNotEmpty;
-      expect(!timed && named, isFalse, reason: 'at $width');
+      expect(named, isFalse, reason: 'at $width');
+      expect(find.byType(TagDot), findsOneWidget, reason: 'at $width');
       expect(tester.takeException(), isNull, reason: 'at $width');
       seen.add((named, timed));
     }
-    expect(seen, containsAll({(true, true), (false, true), (false, false)}));
+    expect(seen, containsAll({(false, true), (false, false)}));
   });
 
   testWidgets('a task\'s note square takes its first tag\'s dot', (
@@ -440,6 +582,75 @@ void main() {
         ),
       ),
     );
+
+    test('a money sum reads in its currency, and again once the rates '
+        'arrive (KAP-548)', () {
+      final budget = note('Lisbon budget\n180 EUR + 232 EUR');
+      expect(
+        NoteGlance.of(budget, CalcEngine(ratesPerUsd: const {})).result,
+        '412',
+        reason: 'without rates a currency code is only a word',
+      );
+      final withRates = CalcEngine(ratesPerUsd: const {'EUR': 0.86});
+      expect(NoteGlance.of(budget, withRates).result, '412.00 EUR');
+    });
+
+    test('a card gives the answer alone only for a line that works one '
+        'out, and keeps a stated value as written (KAP-550)', () {
+      final engine = CalcEngine(ratesPerUsd: const {'EUR': 0.86});
+      String? carded(String line) =>
+          NoteGlance.of(note('Note\n$line'), engine).carded;
+      for (final (line, shown) in const [
+        ('180 EUR + 232 EUR', '412.00 EUR'),
+        ('100 USD in EUR', '86.00 EUR'),
+        ('20% of 50', '10'),
+        ('sqrt(16)', '4'),
+        ('Coffee: 2 * 4.50', '9.00'),
+        ('2 x 3 widgets', '6'),
+        ('2 apples', '2 apples'),
+        ('rent = 1200', 'rent = 1200'),
+        ('3 days', '3 days'),
+        ('Today', 'Today'),
+        ('50%', '50%'),
+        ('412.00 EUR', '412.00 EUR'),
+        ('Coffee \$4.50', 'Coffee \$4.50'),
+        ('-5', '-5'),
+      ]) {
+        expect(carded(line), shown, reason: line);
+      }
+      final budget = NoteGlance.of(
+        note('Lisbon budget\n180 EUR + 232 EUR'),
+        engine,
+      );
+      expect(
+        budget.listed,
+        '180 EUR + 232 EUR = 412.00 EUR',
+        reason: 'a row keeps the line and its answer',
+      );
+    });
+
+    test('a row gives a line its answer only when the line works one out, '
+        'and says a stated value once (KAP-550)', () {
+      final engine = CalcEngine(ratesPerUsd: const {'EUR': 0.86});
+      String? listed(String line) =>
+          NoteGlance.of(note('Note\n$line'), engine).listed;
+      for (final (line, shown) in const [
+        ('180 EUR + 232 EUR', '180 EUR + 232 EUR = 412.00 EUR'),
+        ('100 USD in EUR', '100 USD in EUR = 86.00 EUR'),
+        ('x = 2 + 3', 'x = 5'),
+        ('Coffee: 2 * 4.50', 'Coffee: 2 * 4.50 = 9.00'),
+        ('Coffee: 12.40', 'Coffee: 12.40'),
+        ('2 apples', '2 apples'),
+        ('rent = 1200', 'rent = 1200'),
+        ('3 days', '3 days'),
+        ('Today', 'Today'),
+        ('50%', '50%'),
+        ('412.00 EUR', '412.00 EUR'),
+        ('Pack the bags', 'Pack the bags'),
+      ]) {
+        expect(listed(line), shown, reason: line);
+      }
+    });
 
     test('every task line counts, ☐ and ☑ with markdown boxes, and a bare '
         'box counts as none', () {
@@ -543,5 +754,104 @@ void main() {
         (1, 2, 'Renewal notes | 11:15 | Send the scope | 1 of 2'),
       );
     });
+  });
+
+  group("a phone's pinned card (2MF7-0)", () {
+    Future<void> pumpPhoneCard(WidgetTester tester, Note note) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Material(
+            child: TagMarks(
+              marksOf: (_) => const [travel, money],
+              child: Center(
+                child: Builder(
+                  builder: (context) => SizedBox(
+                    width: 158,
+                    height: PhoneCardFace.height(context),
+                    child: PhoneCardFace(
+                      note: note,
+                      glance: NoteGlance.of(note, null),
+                      date: '2 Nov',
+                      selected: false,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    testWidgets('is 100 tall on the card fill with its edge: the title 16/20 '
+        'at 16, 16, the money line as written in T2, and the tags as dots '
+        'alone', (tester) async {
+      await pumpPhoneCard(tester, note('Lisbon budget\n412.00 EUR'));
+      final face = find.byType(PhoneCardFace);
+      final box = tester.getRect(face);
+      expect(box.height, 100);
+      final decoration =
+          tester
+                  .widget<Container>(
+                    find
+                        .descendant(of: face, matching: find.byType(Container))
+                        .first,
+                  )
+                  .decoration!
+              as BoxDecoration;
+      expect(decoration.color, palette.cardBackground);
+      expect(decoration.boxShadow, listCardEdge(palette));
+
+      final title = find.text('Lisbon budget');
+      expect(tester.getTopLeft(title) - box.topLeft, const Offset(16, 16));
+      expect(styleOf(tester, 'Lisbon budget').fontSize, 16);
+      expect(styleOf(tester, 'Lisbon budget').height, 20 / 16);
+      final money = styleOf(tester, '412.00 EUR');
+      expect(money.fontSize, 13);
+      expect(money.color, palette.textSecondary);
+      expect(tester.getTopLeft(find.text('412.00 EUR')).dy - box.top, 38);
+      expect(tester.getTopLeft(find.text('2 Nov')).dy - box.top, 70);
+
+      expect(find.text('Travel'), findsNothing, reason: 'no tag name');
+      final dots = tester
+          .widgetList<TagDot>(find.byType(TagDot))
+          .map((dot) => dot.size);
+      expect(dots, [6, 6]);
+    });
+  });
+
+  testWidgets("a phone's drawing row rounds its picture by 6 and sets its "
+      'date in tabular figures (20AF-0)', (tester) async {
+    final drawing = note('Shelf plan');
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.dark(),
+        home: Material(
+          child: PhoneDrawingRowFace(
+            note: drawing,
+            date: 'Today, 9:41',
+            selected: false,
+            hovering: false,
+          ),
+        ),
+      ),
+    );
+    final picture =
+        tester
+                .widget<Container>(
+                  find.byKey(const ValueKey('phone-drawing-thumbnail')),
+                )
+                .decoration!
+            as BoxDecoration;
+    expect(picture.borderRadius, BorderRadius.circular(6));
+    expect(
+      styleOf(tester, 'Today, 9:41').fontFeatures,
+      contains(const FontFeature.tabularFigures()),
+    );
   });
 }

@@ -739,7 +739,7 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
               onPressed: () => Navigator.of(context).pop(false),
               child: const Text('Later'),
             ),
-            TextButton(
+            FilledButton(
               onPressed: () => Navigator.of(context).pop(true),
               child: const Text('Regenerate'),
             ),
@@ -822,6 +822,7 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
                         ),
                         fontVariations: AppWeight.wght(
                           lit ? AppWeight.semibold : AppWeight.regular,
+                          size: AppTypeScale.caption,
                         ),
                         color: lit || cited
                             ? palette.accentText
@@ -1150,8 +1151,9 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
             onPressed: () => Navigator.of(context).pop(false),
             child: const Text('Cancel'),
           ),
-          TextButton(
+          FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
+            style: KapyTheme.destructiveButton(context),
             child: const Text('Delete'),
           ),
         ],
@@ -1215,13 +1217,7 @@ class _Header extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 17,
-                    height: 22 / 17,
-                    fontWeight: AppWeight.font(AppWeight.semibold),
-                    fontVariations: AppWeight.wght(AppWeight.semibold),
-                    color: palette.textPrimary,
-                  ),
+                  style: surfaceTitleStyle(palette),
                 ),
                 const SizedBox(height: 3),
                 Text(
@@ -1574,7 +1570,10 @@ class _NoisePill extends StatelessWidget {
             style: TextStyle(
               fontSize: AppTypeScale.caption,
               fontWeight: AppWeight.font(AppWeight.regular),
-              fontVariations: AppWeight.wght(AppWeight.regular),
+              fontVariations: AppWeight.wght(
+                AppWeight.regular,
+                size: AppTypeScale.caption,
+              ),
               color: color,
             ),
           ),
@@ -1766,7 +1765,10 @@ class _SpeedPill extends StatelessWidget {
               style: TextStyle(
                 fontSize: AppTypeScale.caption,
                 fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(AppWeight.regular),
+                fontVariations: AppWeight.wght(
+                  AppWeight.regular,
+                  size: AppTypeScale.caption,
+                ),
                 color: palette.textSecondary,
               ),
             ),
@@ -1870,6 +1872,7 @@ class _SwitchRow extends StatelessWidget {
                                   fontWeight: AppWeight.font(AppWeight.regular),
                                   fontVariations: AppWeight.wght(
                                     AppWeight.regular,
+                                    size: 12.5,
                                   ),
                                   color: colour,
                                 ),
@@ -2228,7 +2231,10 @@ class _SpeakerLabel extends StatelessWidget {
           style: TextStyle(
             fontSize: AppTypeScale.caption,
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: AppWeight.wght(
+              AppWeight.regular,
+              size: AppTypeScale.caption,
+            ),
             color: palette.textSecondary,
           ),
         ),
@@ -2284,7 +2290,10 @@ class _QuietButton extends StatelessWidget {
               style: TextStyle(
                 fontSize: AppTypeScale.caption,
                 fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(AppWeight.regular),
+                fontVariations: AppWeight.wght(
+                  AppWeight.regular,
+                  size: AppTypeScale.caption,
+                ),
                 color: palette.textSecondary,
               ),
             ),

@@ -275,6 +275,28 @@ void main() {
       tester.getRect(find.text('Call with Arjun')).top -
           tester.getRect(first).top,
       12,
+      reason:
+          "a Shared row on the page has 12 over its title, as 21JR-0 "
+          'draws it',
+    );
+    final face = find
+        .descendant(
+          of: find.descendant(
+            of: group,
+            matching: find.byKey(
+              const ValueKey('share-face-priya@example.com'),
+            ),
+          ),
+          matching: find.byType(Container),
+        )
+        .first;
+    expect(
+      ((tester.widget<Container>(face).decoration! as BoxDecoration).border!
+              as Border)
+          .top
+          .color,
+      palette.sidebarColor,
+      reason: 'the faces ring themselves in the canvas they stand on',
     );
     for (final dy in [box.top + 1, box.bottom - 1]) {
       opened = null;
@@ -402,6 +424,17 @@ void main() {
       tester.getSize(heading('From Wen')).height,
       19 + paragraph.size.height + 1,
     );
+  });
+
+  testWidgets('at 1.3× text the search field reads just Search, so it is not '
+      'cut short', (tester) async {
+    await shareAround(tester);
+    await pumpPage(tester, onOpenPerson: (_) {});
+    expect(find.text('Search shared notes'), findsOneWidget);
+
+    await pumpPage(tester, onOpenPerson: (_) {}, textScale: 1.3);
+    expect(find.text('Search shared notes'), findsNothing);
+    expect(find.text('Search'), findsOneWidget);
   });
 
   testWidgets('an invitation’s Decline and Accept are set in Figtree, as the '

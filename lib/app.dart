@@ -15,6 +15,7 @@ import 'core/popup_keyboard.dart';
 import 'core/phone_keyboard.dart';
 import 'core/appearance.dart';
 import 'core/desktop_integration.dart';
+import 'audio/noise_background.dart';
 import 'audio/noise_removal.dart';
 import 'audio/noise_removals.dart';
 import 'audio/recording_file.dart';
@@ -42,7 +43,6 @@ import 'core/toast.dart';
 import 'core/window_material.dart';
 import 'data/auto_titles.dart';
 import 'data/engine_provider.dart';
-import 'data/day_tabs.dart';
 import 'data/folders.dart';
 import 'data/note_days.dart';
 import 'ui/note_day_scope.dart';
@@ -51,6 +51,7 @@ import 'data/local_store.dart';
 import 'data/tags.dart';
 import 'data/task_library.dart';
 import 'data/note.dart';
+import 'data/note_attachment.dart';
 import 'data/notes_store.dart';
 import 'data/onboarding.dart';
 import 'data/rates.dart';
@@ -104,7 +105,6 @@ class KapyNotesApp extends StatefulWidget {
     this.tags,
     this.folders,
     this.days,
-    this.dayTabs,
     this.chats,
     this.recording,
     this.kapyAi,
@@ -147,7 +147,6 @@ class KapyNotesApp extends StatefulWidget {
 
   /// The order a person put each day's notes in as tabs on a phone, and the
   /// tabs they pinned; null leaves the order out.
-  final DayTabsStore? dayTabs;
 
   /// Kapy AI's chats, which the account syncs; Kapy AI keeps its own where
   /// this is left out.
@@ -244,6 +243,21 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     files: (hash) async =>
         await _noise?.playable(hash) ?? await _openRecording(hash),
   );
+
+  /// A recording as Remove noise shows it outside the app: named as its card
+  /// names it, and opened from there in its note. A recording in no note on
+  /// the open lists, a hidden note's among them, goes by "Voice note" and
+  /// opens nothing, so nothing of a hidden note shows on a locked phone.
+  NoiseRecording _describeRecording(String hash) {
+    for (final note in widget.notes.notes) {
+      for (final ref in note.attachments) {
+        if (ref is! NoteVoiceRef || ref.hash != hash) continue;
+        final title = ref.summary?.title.trim() ?? '';
+        return (name: title.isEmpty ? 'Voice note' : title, noteId: note.id);
+      }
+    }
+    return (name: 'Voice note', noteId: null);
+  }
 
   Future<File?> _openRecording(String hash) => openRecording(
     hash,
@@ -387,6 +401,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         copies: widget.notes.cleanCopies,
         originals: _openRecording,
         switched: (hash) => unawaited(_player.reopen(hash)),
+        background: AppPlatform.isMobile && !AppPlatform.isFlutterTest
+            ? NoiseBackground(describe: _describeRecording)
+            : null,
       );
     }
     // Each model is offered only where this build carries something that
@@ -498,9 +515,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     return TaskBoard.read(
       entries: tasks?.index.entries ?? const [],
       notes: widget.notes.notes,
-      docOf: (id) => tasks != null && tasks.isLoaded
-          ? tasks.docs.get(id)?.doc
-          : null,
+      docOf: (id) =>
+          tasks != null && tasks.isLoaded ? tasks.docs.get(id)?.doc : null,
     );
   }
 
@@ -592,6 +608,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       );
     }
     _ready = true;
+    _noise?.resumePending();
     // Behind the editor's first two frames, never in front of them: the
     // editor asks for focus after its first, so the second is the one with
     // the caret in it and the keyboard on its way, which is all a tap on a
@@ -776,10 +793,11 @@ class _KapyNotesAppState extends State<KapyNotesApp>
           .highContrast;
 
   /// The themes a window wears now. Increase contrast follows the system
-  /// until the switch in Settings says otherwise.
+  /// until the switch in Settings says otherwise. Its mode is the one text
+  /// weighs itself for: see [AppWeight.drawn].
   WindowLook _look({bool transparency = false}) {
     final prefs = widget.prefs;
-    return KapyTheme.window(
+    final look = KapyTheme.window(
       mode: prefs.appearance,
       theme: prefs.theme,
       night: prefs.nightTheme,
@@ -788,10 +806,29 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       transparency: transparency && prefs.transparencyEnabled,
       amount: prefs.transparencyAmount,
     );
+    AppWeight.mode = look.mode;
+    return look;
+  }
+
+  /// The pixel density text was last weighed for. A window moved between a
+  /// Retina screen and a standard one rebuilds, so [AppWeight.drawn] weighs
+  /// its text again.
+  double? _pixelRatio =
+      WidgetsBinding.instance.platformDispatcher.implicitView?.devicePixelRatio;
+
+  @override
+  void didChangeMetrics() {
+    final ratio = WidgetsBinding
+        .instance
+        .platformDispatcher
+        .implicitView
+        ?.devicePixelRatio;
+    if (ratio != _pixelRatio) setState(() => _pixelRatio = ratio);
   }
 
   @override
   void dispose() {
+    AppWeight.mode = ThemeMode.system;
     WidgetsBinding.instance.removeObserver(this);
     widget.prefs.transparencyListenable.removeListener(_applyWindowMaterial);
     widget.prefs.transparencyAmountListenable.removeListener(
@@ -997,7 +1034,6 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                   tags: widget.tags,
                   folders: widget.folders,
                   days: widget.days,
-                  dayTabs: widget.dayTabs,
                   store: widget.store,
                   welcomeNoteId: _welcomeNoteId,
                   launchIntent: _launchIntent,

@@ -266,11 +266,11 @@ class _SelectionBubbleOverlay extends StatelessWidget {
   );
 }
 
-/// Over the selection's first line, or under its last where there is no room
-/// above, within the note's own pane. Writing and reading go on below a
-/// selection, the next line is where the next click goes, so the bubble keeps
-/// off it. Text ▾ opens away from the selection where it fits, or else past
-/// the selection on its far side, so the words it would change stay in view.
+/// Under the selection's last line, 9 left of where that line's selection
+/// starts (Paper 1TGR-0), or over its first line where there is no room
+/// below, within the note's own pane, so it never covers the line above.
+/// Text ▾ opens away from the selection where it fits, or else past the
+/// selection on its far side, so the words it would change stay in view.
 /// Only when neither fits does it open toward the side with more room.
 class _BubbleLayout extends MultiChildLayoutDelegate {
   _BubbleLayout({
@@ -288,7 +288,8 @@ class _BubbleLayout extends MultiChildLayoutDelegate {
   static const bubble = 'bubble';
   static const menu = 'menu';
   static const double _margin = 8;
-  static const double _gap = 8;
+  static const double _gap = 6;
+  static const double _lead = 9;
   static const double _menuGap = 6;
 
   @override
@@ -306,21 +307,13 @@ class _BubbleLayout extends MultiChildLayoutDelegate {
     final right = math.min(size.width, within.right) - _margin;
     final bubbleSize = layoutChild(bubble, loose);
     final placedAbove =
-        above.top - _gap - bubbleSize.height >= top ||
-        below.bottom + _gap + bubbleSize.height > bottom;
+        below.bottom + _gap + bubbleSize.height > bottom &&
+        above.top - _gap - bubbleSize.height >= top;
     final line = placedAbove ? above : below;
     final y = placedAbove
-        ? _clamp(
-            above.top - _gap - bubbleSize.height,
-            top,
-            bottom - bubbleSize.height,
-          )
-        : below.bottom + _gap;
-    final x = _clamp(
-      line.center.dx - bubbleSize.width / 2,
-      left,
-      right - bubbleSize.width,
-    );
+        ? above.top - _gap - bubbleSize.height
+        : _clamp(below.bottom + _gap, top, bottom - bubbleSize.height);
+    final x = _clamp(line.left - _lead, left, right - bubbleSize.width);
     positionChild(bubble, Offset(x, y));
 
     if (!hasChild(menu)) return;
@@ -363,17 +356,9 @@ class _BubbleLayout extends MultiChildLayoutDelegate {
 }
 
 BoxDecoration _surface(CalcPalette palette, double radius) => BoxDecoration(
-  color: palette.controlBackground,
+  color: palette.menuBackground,
   borderRadius: BorderRadius.circular(radius),
-  border: Border.all(color: palette.separator),
-  boxShadow: const [
-    BoxShadow(
-      color: Color(0x80000000),
-      offset: Offset(0, 12),
-      blurRadius: 28,
-      spreadRadius: -14,
-    ),
-  ],
+  border: Border.fromBorderSide(palette.menuEdge),
 );
 
 class _Bubble extends StatelessWidget {
@@ -396,12 +381,7 @@ class _Bubble extends StatelessWidget {
               spacing: 2,
               children: [
                 _BlockButton(controller: controller),
-                Container(
-                  width: 1,
-                  height: 18,
-                  margin: const EdgeInsets.symmetric(horizontal: 3),
-                  color: palette.separator,
-                ),
+                const SizedBox(width: 7),
                 for (final action in controller._actions)
                   _BubbleIconButton(
                     key: ValueKey('selection-${action.name}'),
@@ -436,9 +416,7 @@ class _BlockButton extends StatelessWidget {
       onTap: controller.toggleBlocks,
       child: Material(
         color: open
-            ? palette.highlightOn(
-                palette.highlightOn(palette.controlBackground),
-              )
+            ? palette.highlightOn(palette.menuHighlight)
             : Colors.transparent,
         borderRadius: BorderRadius.circular(AppRadii.control),
         child: InkWell(
@@ -455,16 +433,16 @@ class _BlockButton extends StatelessWidget {
               children: [
                 Text(
                   controller._block,
-                  style: TextStyle(
+                  style: chromeStyle(
+                    size: AppTypeScale.control,
+                    line: 16,
+                    weight: AppWeight.regular,
                     color: palette.textPrimary,
-                    fontSize: AppTypeScale.small,
-                    fontWeight: AppWeight.font(AppWeight.regular),
-                    fontVariations: AppWeight.wght(AppWeight.regular),
                   ),
                 ),
                 KapyIcon(
                   KapyIcons.chevronDownRounded,
-                  size: 14,
+                  size: 12,
                   color: palette.textSecondary,
                 ),
               ],
@@ -506,9 +484,7 @@ class _BubbleIconButton extends StatelessWidget {
         message: shortcut == null ? label : '$label  $shortcut',
         child: Material(
           color: active
-              ? palette.highlightOn(
-                  palette.highlightOn(palette.controlBackground),
-                )
+              ? palette.highlightOn(palette.menuHighlight)
               : Colors.transparent,
           borderRadius: BorderRadius.circular(AppRadii.control),
           child: InkWell(
@@ -541,11 +517,11 @@ class _LinkField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final style = TextStyle(
+    final style = chromeStyle(
+      size: AppTypeScale.control,
+      line: 16,
+      weight: AppWeight.regular,
       color: palette.textPrimary,
-      fontSize: AppTypeScale.small,
-      fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular),
     );
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -622,7 +598,10 @@ class _LinkField extends StatelessWidget {
                         color: palette.tonalForeground,
                         fontSize: AppTypeScale.caption,
                         fontWeight: AppWeight.font(AppWeight.regular),
-                        fontVariations: AppWeight.wght(AppWeight.regular),
+                        fontVariations: AppWeight.wght(
+                          AppWeight.regular,
+                          size: AppTypeScale.caption,
+                        ),
                       ),
                     ),
                     const Keycap('↵'),
@@ -655,11 +634,11 @@ class _BlockMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final quiet = TextStyle(
+    final quiet = chromeStyle(
+      size: AppTypeScale.caption,
+      line: 16,
+      weight: AppWeight.regular,
       color: palette.textTertiary,
-      fontSize: AppTypeScale.caption,
-      fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular),
     );
     return Material(
       type: MaterialType.transparency,
@@ -667,7 +646,7 @@ class _BlockMenu extends StatelessWidget {
         key: const ValueKey('selection-block-menu'),
         width: 236,
         padding: const EdgeInsets.all(6),
-        decoration: _surface(palette, 12),
+        decoration: _surface(palette, AppRadii.menu),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -678,15 +657,7 @@ class _BlockMenu extends StatelessWidget {
                 header: true,
                 label: 'Turn into',
                 excludeSemantics: true,
-                child: Text(
-                  'Turn into',
-                  style: TextStyle(
-                    color: palette.textSecondary,
-                    fontSize: AppTypeScale.caption,
-                    fontWeight: AppWeight.font(AppWeight.regular),
-                    fontVariations: AppWeight.wght(AppWeight.regular),
-                  ),
-                ),
+                child: Text('Turn into', style: quiet),
               ),
             ),
             for (final block in controller._blocks)
@@ -705,7 +676,7 @@ class _BlockMenu extends StatelessWidget {
                     onTap: () => controller._choose(block),
                     child: Material(
                       color: current
-                          ? palette.selectedBackground
+                          ? palette.menuHighlight
                           : Colors.transparent,
                       borderRadius: BorderRadius.circular(AppRadii.control),
                       child: InkWell(
@@ -731,15 +702,11 @@ class _BlockMenu extends StatelessWidget {
                                   block.label,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
+                                  style: chromeStyle(
+                                    size: AppTypeScale.body,
+                                    line: 16,
+                                    weight: AppWeight.regular,
                                     color: palette.textPrimary,
-                                    fontSize: AppTypeScale.body,
-                                    fontWeight: AppWeight.font(
-                                      AppWeight.regular,
-                                    ),
-                                    fontVariations: AppWeight.wght(
-                                      AppWeight.regular,
-                                    ),
                                   ),
                                 ),
                               ),

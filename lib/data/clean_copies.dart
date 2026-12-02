@@ -45,6 +45,13 @@ class CleanCopies {
     return File('${(await _dir()).path}/$hash${NoteVoiceRef.voiceExtension}');
   }
 
+  /// Where a run making the copy of [hash] keeps the pieces it has cleaned,
+  /// until the copy is written (see NoiseRemover).
+  Future<Directory> piecesFor(String hash) async {
+    if (!_hash.hasMatch(hash)) throw ArgumentError.value(hash, 'hash');
+    return Directory('${(await _dir()).path}/$hash.pieces');
+  }
+
   /// The copy, if this device has made one.
   Future<File?> existing(String hash) async {
     final file = await fileFor(hash);
@@ -52,13 +59,28 @@ class CleanCopies {
   }
 
   /// Deletes every copy whose recording no note refers to, and any debris of
-  /// a run that died, and reports the bytes reclaimed.
+  /// a run that died, and reports the bytes reclaimed. A run's pieces are
+  /// kept while its recording is live, for the launch that picks it up.
   Future<int> sweep(Set<String> live) async {
     var reclaimed = 0;
     try {
       final dir = await _dir();
       if (!await dir.exists()) return 0;
       await for (final entity in dir.list()) {
+        if (entity is Directory) {
+          final hash = entity.uri.pathSegments
+              .lastWhere((segment) => segment.isNotEmpty)
+              .split('.')
+              .first;
+          if (live.contains(hash)) continue;
+          final modified = (await entity.stat()).modified;
+          if (_now().difference(modified) < sweepGrace) continue;
+          await for (final file in entity.list(recursive: true)) {
+            if (file is File) reclaimed += await file.length();
+          }
+          await entity.delete(recursive: true);
+          continue;
+        }
         if (entity is! File) continue;
         final name = entity.uri.pathSegments.last;
         final hash = name.split('.').first;

@@ -70,8 +70,15 @@ class VideoShrinkCard extends StatelessWidget {
                             'Even made smaller, it does not fit in '
                                 '${job.attachmentMaxBytes ~/ (1024 * 1024)} '
                                 'MB. Try a shorter video.',
+                          ShrinkFailure.unsupported =>
+                            'This phone can\'t make a smaller copy of this '
+                                'video. A shorter clip, under '
+                                '${job.attachmentMaxBytes ~/ (1024 * 1024)} MB, '
+                                'goes in as it is.',
                         },
-                        retry: failure != ShrinkFailure.tooBig,
+                        retry:
+                            failure != ShrinkFailure.tooBig &&
+                            failure != ShrinkFailure.unsupported,
                       ),
               ),
           ],

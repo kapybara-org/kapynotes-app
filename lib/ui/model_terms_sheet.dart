@@ -69,7 +69,7 @@ class _ModelTermsDialog extends StatelessWidget {
           onPressed: () => Navigator.of(context).pop(false),
           child: const Text('Cancel'),
         ),
-        TextButton(
+        FilledButton(
           key: const ValueKey('model-terms-accept'),
           onPressed: () => Navigator.of(context).pop(true),
           child: const Text('Agree and download'),

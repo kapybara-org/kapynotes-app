@@ -283,6 +283,121 @@ void main() {
     });
   });
 
+  group('NoiseRemover in pieces', () {
+    late CleanCopies copies;
+    late Int16List input;
+    late FakeDecoder decoder;
+    late int starts;
+
+    Future<void> copyEncode(File pcm, File destination) =>
+        pcm.copy(destination.path);
+
+    setUp(() {
+      copies = CleanCopies(directory: Directory('${dir.path}/clean'));
+      input = speech(16000 * 7 + 8000);
+      decoder = FakeDecoder(dir, input);
+      starts = 0;
+    });
+
+    NoiseRemover remover({void Function(int start)? started}) => NoiseRemover(
+      copies: copies,
+      decoder: decoder,
+      encode: copyEncode,
+      piece: 32000,
+      start: ({required model, required input, required output}) {
+        final run = DenoiseRun.start(
+          model: model,
+          input: input,
+          output: output,
+        );
+        final count = starts++;
+        started?.call(count);
+        return run;
+      },
+    );
+
+    NoiseRemovalRun clean(NoiseRemover remover) => remover.clean(
+      recording: File('${dir.path}/original.m4a'),
+      hash: hash,
+      model: File(identityModel),
+    );
+
+    test('joins its pieces into what one pass would have written', () async {
+      final copy = await clean(remover()).done;
+      expect(starts, 4, reason: 'seven and a half seconds, two at a time');
+      expectShifted(input, readPcm(copy));
+      expect(
+        Directory(
+          '${dir.path}/clean',
+        ).listSync().map((f) => f.uri.pathSegments.last),
+        ['$hash.m4a'],
+      );
+    });
+
+    test(
+      'a halted run keeps the pieces it finished, and the next carries on',
+      () async {
+        late NoiseRemovalRun first;
+        first = clean(
+          remover(
+            started: (start) {
+              if (start == 2) first.halt();
+            },
+          ),
+        );
+        await expectLater(
+          first.done,
+          throwsA(
+            isA<NoiseRemovalException>().having(
+              (e) => e.failure,
+              'failure',
+              NoiseRemovalFailure.halted,
+            ),
+          ),
+        );
+        final pieces = await copies.piecesFor(hash);
+        expect(pieces.listSync().map((f) => f.uri.pathSegments.last).toSet(), {
+          '0.pcm',
+          '1.pcm',
+        });
+        expect(await copies.existing(hash), isNull);
+        expect(dir.listSync().whereType<File>(), isEmpty);
+
+        starts = 0;
+        final copy = await clean(remover()).done;
+        expect(starts, 2, reason: 'only the two pieces it had not finished');
+        expectShifted(input, readPcm(copy));
+        expect(pieces.existsSync(), isFalse);
+      },
+    );
+
+    test('a cancelled run throws its pieces away', () async {
+      late NoiseRemovalRun run;
+      run = clean(
+        remover(
+          started: (start) {
+            if (start == 2) run.cancel();
+          },
+        ),
+      );
+      await expectLater(run.done, throwsA(isA<NoiseRemovalException>()));
+      expect((await copies.piecesFor(hash)).existsSync(), isFalse);
+      expect(dir.listSync().whereType<File>(), isEmpty);
+    });
+
+    test('says how far along it is across the pieces', () async {
+      final run = clean(remover());
+      final seen = <double>[];
+      run.progress.addListener(() => seen.add(run.progress.value));
+      await run.done;
+      expect(seen, isNotEmpty);
+      for (var i = 1; i < seen.length; i++) {
+        expect(seen[i], greaterThanOrEqualTo(seen[i - 1]));
+      }
+      expect(seen.last, 1.0);
+    });
+  });
+
   group('CleanCopies', () {
     test('refuses anything but a hash as a name', () async {
       final copies = CleanCopies(directory: dir);
@@ -309,6 +424,25 @@ void main() {
         expect(dir.listSync().map((f) => f.uri.pathSegments.last), [
           '$live.m4a',
         ]);
+      },
+    );
+
+    test(
+      'keeps a live recording\'s pieces for the next launch, and sweeps a dead one\'s',
+      () async {
+        var now = DateTime.now();
+        final copies = CleanCopies(directory: dir, now: () => now);
+        final live = 'aa' * 32, dead = 'dd' * 32;
+        for (final hash in [live, dead]) {
+          final pieces = await copies.piecesFor(hash);
+          await pieces.create(recursive: true);
+          await File('${pieces.path}/0.pcm').writeAsBytes([1, 2, 3, 4, 5]);
+        }
+        expect(await copies.sweep({live}), 0, reason: 'still fresh');
+        now = now.add(const Duration(minutes: 11));
+        expect(await copies.sweep({live}), 5);
+        expect((await copies.piecesFor(live)).existsSync(), isTrue);
+        expect((await copies.piecesFor(dead)).existsSync(), isFalse);
       },
     );
   });

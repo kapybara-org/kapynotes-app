@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show SemanticsRole;
 
 import 'package:material_ui/material_ui.dart';
@@ -14,15 +15,19 @@ import '../core/toast.dart';
 /// its final geometry from the first frame and only fades it in quickly.
 ///
 /// [onClosed] is told where the menu sat as it closes, for a list or a field
-/// its choice opens to take its place.
+/// its choice opens to take its place. [preferredGlobalBounds] is the pane
+/// the menu, and what it opens, stay inside, and [avoidGlobalBounds] is the
+/// row it was opened on, which the menu leaves uncovered.
 Future<T?> showKapyContextMenu<T>({
   required BuildContext context,
   required Offset globalPosition,
   required List<PopupMenuEntry<T>> items,
   Rect? preferredGlobalBounds,
+  Rect? avoidGlobalBounds,
   bool requestFocus = true,
   bool useRootNavigator = false,
   ValueSetter<MenuSpot>? onClosed,
+  double minWidth = 144,
 }) async {
   assert(items.isNotEmpty);
   final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
@@ -37,9 +42,18 @@ Future<T?> showKapyContextMenu<T>({
     );
   }
 
+  Rect? avoidBounds;
+  if (avoidGlobalBounds case final bounds?) {
+    avoidBounds = Rect.fromPoints(
+      overlay.globalToLocal(bounds.topLeft),
+      overlay.globalToLocal(bounds.bottomRight),
+    );
+  }
+
   final route = _KapyContextMenuRoute<T>(
     position: overlay.globalToLocal(globalPosition),
     preferredBounds: preferredBounds,
+    avoidBounds: avoidBounds,
     items: items,
     capturedThemes: InheritedTheme.capture(
       from: context,
@@ -47,6 +61,7 @@ Future<T?> showKapyContextMenu<T>({
     ),
     barrierLabel: MaterialLocalizations.of(context).menuDismissLabel,
     requestFocus: requestFocus,
+    minWidth: minWidth,
   );
   final choice = await navigator.push<T>(route);
   final menu = route.surface.currentContext?.findRenderObject() as RenderBox?;
@@ -58,6 +73,7 @@ Future<T?> showKapyContextMenu<T>({
         globalPosition.dx > bounds.center.dx ? 1 : -1,
         globalPosition.dy > bounds.center.dy ? 1 : -1,
       ),
+      within: preferredGlobalBounds,
     ));
   }
   return choice;
@@ -98,46 +114,39 @@ class KapyContextMenuSurface extends StatelessWidget {
   const KapyContextMenuSurface({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.symmetric(vertical: 4),
+    this.padding = const EdgeInsets.all(4),
+    this.minWidth = 144,
   });
 
-  /// As wide as its longest line where there is a pointer, so every label
-  /// shows in full beside its shortcut. On touch, wide enough for a phone's
-  /// longer labels, which have no shortcut beside them.
-  static BoxConstraints get constraints => BoxConstraints(
-    minWidth: 144,
-    maxWidth: AppPlatform.hasPointer ? 320 : 256,
-  );
+  /// A note's row menu at Paper's width: 232 with a pointer (1SUW-0) and 236
+  /// on touch (1ZXC-0). Every other menu sizes to its longest line.
+  static double get rowMenuWidth => AppPlatform.hasPointer ? 232 : 236;
 
   final Widget child;
   final EdgeInsetsGeometry padding;
+  final double minWidth;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     return ConstrainedBox(
-      constraints: constraints,
+      constraints: BoxConstraints(
+        minWidth: minWidth,
+        maxWidth: AppPlatform.hasPointer ? 320 : 256,
+      ),
       child: IntrinsicWidth(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(AppRadii.control),
-            boxShadow: palette.menuShadow,
+        child: Material(
+          color: palette.menuBackground,
+          elevation: 0,
+          shadowColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadii.menu),
+            side: palette.menuEdge,
           ),
-          child: Material(
-            color: palette.menuBackground,
-            elevation: 0,
-            shadowColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(AppRadii.control),
-              side: palette.menuEdge,
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Theme(
-              data: Theme.of(
-                context,
-              ).copyWith(hoverColor: palette.menuHighlight),
-              child: Padding(padding: padding, child: child),
-            ),
+          clipBehavior: Clip.antiAlias,
+          child: Theme(
+            data: Theme.of(context).copyWith(hoverColor: palette.menuHighlight),
+            child: Padding(padding: padding, child: child),
           ),
         ),
       ),
@@ -149,14 +158,18 @@ class _KapyContextMenuRoute<T> extends PopupRoute<T> with ToastMenuRoute<T> {
   _KapyContextMenuRoute({
     required this.position,
     required this.preferredBounds,
+    required this.avoidBounds,
     required this.items,
     required this.capturedThemes,
     required this.barrierLabel,
     required bool requestFocus,
+    required this.minWidth,
   }) : super(requestFocus: requestFocus);
 
   final Offset position;
+  final double minWidth;
   final Rect? preferredBounds;
+  final Rect? avoidBounds;
   final List<PopupMenuEntry<T>> items;
   final CapturedThemes capturedThemes;
 
@@ -195,6 +208,7 @@ class _KapyContextMenuRoute<T> extends PopupRoute<T> with ToastMenuRoute<T> {
         delegate: KapyMenuLayout(
           position: position,
           preferredBounds: preferredBounds,
+          avoidBounds: avoidBounds,
           mediaPadding: mediaPadding,
         ),
         child: KeyedSubtree(
@@ -202,9 +216,10 @@ class _KapyContextMenuRoute<T> extends PopupRoute<T> with ToastMenuRoute<T> {
           child: capturedThemes.wrap(
             KapyContextMenuSurface(
               key: const ValueKey('kapy-context-menu'),
+              minWidth: minWidth,
               padding:
                   PopupMenuTheme.of(context).menuPadding ??
-                  const EdgeInsets.symmetric(vertical: 4),
+                  const EdgeInsets.all(4),
               child: Semantics(
                 role: SemanticsRole.menu,
                 scopesRoute: true,
@@ -247,19 +262,27 @@ class _KapyContextMenuRoute<T> extends PopupRoute<T> with ToastMenuRoute<T> {
 /// from the click while the notes list, [preferredBounds], holds it, from
 /// the right when it doesn't fit on the left, and inside the list when it
 /// fits on neither, unless it is beside the pointer, where it keeps clear of
-/// the pointer even if that is outside the list.
+/// the pointer even if that is outside the list. A list narrower than the
+/// menu holds its left edge and lets the menu run on to the right, so it
+/// never covers what is beside the list on the left.
+///
+/// A menu given [avoidBounds], the row it was opened on, starts below that
+/// row, or ends above it when only that fits, so the row stays in view.
 class KapyMenuLayout extends SingleChildLayoutDelegate {
   const KapyMenuLayout({
     required this.position,
     required this.mediaPadding,
     this.preferredBounds,
+    this.avoidBounds,
   });
 
   static const _preferredGap = 4.0;
   static const _pointerGap = 1.0;
+  static const _labelRoom = 280.0;
 
   final Offset position;
   final Rect? preferredBounds;
+  final Rect? avoidBounds;
   final EdgeInsets mediaPadding;
 
   @override
@@ -273,10 +296,15 @@ class KapyMenuLayout extends SingleChildLayoutDelegate {
       constraints.biggest,
     ).deflate(_clear(mediaPadding));
     // Narrower than the room on the side with more, so it can open beside
-    // the pointer instead of sliding back over it.
+    // the pointer instead of sliding back over it, but never narrower than
+    // the longest label a menu is likely to hold: in a 400 px window, a click
+    // near the middle leaves each side too little for "Move to Hidden Notes".
     return loose.copyWith(
       maxWidth: (left > right ? left : right)
-          .clamp(0.0, loose.maxWidth)
+          .clamp(
+            loose.maxWidth < _labelRoom ? loose.maxWidth : _labelRoom,
+            loose.maxWidth,
+          )
           .toDouble(),
     );
   }
@@ -288,8 +316,13 @@ class KapyMenuLayout extends SingleChildLayoutDelegate {
     final list = preferredBounds?.intersect(safe);
     final holds =
         list != null && list.width >= childSize.width + _preferredGap * 2;
-    final fitsBelow = childSize.height <= safe.bottom - dy;
-    final fitsAbove = childSize.height <= dy - safe.top;
+    final avoid = avoidBounds;
+    final below = avoid == null
+        ? dy
+        : math.max(dy, avoid.bottom + _preferredGap);
+    final above = avoid == null ? dy : math.min(dy, avoid.top - _preferredGap);
+    final fitsBelow = childSize.height <= safe.bottom - below;
+    final fitsAbove = childSize.height <= above - safe.top;
     final beside = !fitsBelow && !fitsAbove;
     final right = beside ? dx + _pointerGap : dx;
     final left = dx - childSize.width;
@@ -312,12 +345,19 @@ class KapyMenuLayout extends SingleChildLayoutDelegate {
               list.left + _preferredGap,
               list.right - childSize.width - _preferredGap,
             );
+    } else if (list != null && !holds) {
+      final edge = list.left + _preferredGap;
+      x = right.clamp(edge, math.max(edge, safe.right - childSize.width));
     } else {
       x = fitsRight ? right : left;
     }
     return Offset(
       x.clamp(safe.left, safe.right - childSize.width).toDouble(),
-      (fitsBelow || !fitsAbove ? dy : dy - childSize.height)
+      (fitsBelow
+              ? below
+              : fitsAbove
+              ? above - childSize.height
+              : dy)
           .clamp(safe.top, safe.bottom - childSize.height)
           .toDouble(),
     );
@@ -327,6 +367,7 @@ class KapyMenuLayout extends SingleChildLayoutDelegate {
   bool shouldRelayout(KapyMenuLayout oldDelegate) =>
       position != oldDelegate.position ||
       preferredBounds != oldDelegate.preferredBounds ||
+      avoidBounds != oldDelegate.avoidBounds ||
       mediaPadding != oldDelegate.mediaPadding;
 }
 
@@ -337,16 +378,18 @@ EdgeInsets _clear(EdgeInsets mediaPadding) =>
 
 /// Where a menu sat, and the corner it hung from: the one at the point it
 /// opened at. A list or a field one of its choices opens hangs from the same
-/// corner, so it opens where the menu was.
-typedef MenuSpot = ({Rect bounds, Alignment corner});
+/// corner, so it opens where the menu was. [within] is the pane the menu
+/// kept to, which the list or the field keeps to as well.
+typedef MenuSpot = ({Rect bounds, Alignment corner, Rect? within});
 
 /// The spot for a list with no menu before it: [point], with the list
 /// growing right and down from there.
 MenuSpot spotAt(Offset point) =>
-    (bounds: point & Size.zero, corner: Alignment.topLeft);
+    (bounds: point & Size.zero, corner: Alignment.topLeft, within: null);
 
 /// Lays a list or a field out from its [spot], growing away from the spot's
-/// corner, and keeps it inside the window as a menu is kept.
+/// corner, and keeps it inside the window as a menu is kept, and inside the
+/// spot's pane when the pane is wide enough to hold it.
 class PopoverAtSpot extends SingleChildLayoutDelegate {
   const PopoverAtSpot(this.spot, {required this.mediaPadding});
 
@@ -379,10 +422,13 @@ class PopoverAtSpot extends SingleChildLayoutDelegate {
   @override
   Offset getPositionForChild(Size size, Size childSize) {
     final safe = _clear(mediaPadding).deflateRect(Offset.zero & size);
-    final (:bounds, :corner) = spot;
+    final (:bounds, :corner, :within) = spot;
     final at = corner.withinRect(bounds) - corner.alongSize(childSize);
+    final holds = within != null && within.width >= childSize.width;
+    final left = math.max(safe.left, within?.left ?? safe.left);
+    final right = holds ? math.min(safe.right, within.right) : safe.right;
     return Offset(
-      at.dx.clamp(safe.left, safe.right - childSize.width).toDouble(),
+      at.dx.clamp(left, math.max(left, right - childSize.width)).toDouble(),
       at.dy.clamp(safe.top, safe.bottom - childSize.height).toDouble(),
     );
   }
@@ -422,12 +468,13 @@ class KapyMenuAction {
 typedef KapyMenu = ({String? heading, List<List<KapyMenuAction>> groups});
 
 /// [menu]'s lines for [showKapyContextMenu]: its heading, then its groups
-/// with a rule between each. [key] names a line by its action's value, and
-/// [height] is each line's: a phone's are 44 to tap.
+/// with a hairline between each, 4 above and below it. [key] names a line by
+/// its action's value, and [height] is each line's: 32 with a pointer
+/// (1SUW-0), and taller on a phone to tap.
 List<PopupMenuEntry<String>> kapyMenuItems(
   KapyMenu menu, {
   required String Function(String value) key,
-  double height = 36,
+  double height = 32,
 }) {
   final groups = [
     for (final group in menu.groups)
@@ -442,6 +489,7 @@ List<PopupMenuEntry<String>> kapyMenuItems(
           key: ValueKey(key(action.value)),
           value: action.value,
           height: height,
+          padding: KapyMenuActionRow.inset,
           child: KapyMenuActionRow(action, touch: false),
         ),
     ],
@@ -470,13 +518,15 @@ class _KapyMenuHeadingState extends State<_KapyMenuHeading> {
   Widget build(BuildContext context) => Semantics(
     header: true,
     child: Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
       child: Text(
         widget.label,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: AppTypeScale.small,
+        style: chromeStyle(
+          size: AppTypeScale.small,
+          line: 16,
+          weight: AppWeight.regular,
           color: context.palette.textTertiary,
         ),
       ),
@@ -490,6 +540,10 @@ class KapyMenuActionRow extends StatelessWidget {
 
   final KapyMenuAction action;
   final bool touch;
+
+  /// A menu line's padding either side: with the menu's own 4, its icon sits
+  /// 12 in and its label 36 (1SUW-0).
+  static const inset = EdgeInsets.symmetric(horizontal: 8);
 
   @override
   Widget build(BuildContext context) {
@@ -510,14 +564,16 @@ class KapyMenuActionRow extends StatelessWidget {
               ? foreground
               : palette.textSecondary,
         ),
-        SizedBox(width: touch ? 14 : 10),
+        SizedBox(width: touch ? 14 : 8),
         Expanded(
           child: Text(
             action.label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: touch ? AppTypeScale.body : AppTypeScale.control,
+            style: chromeStyle(
+              size: touch ? AppTypeScale.body : AppTypeScale.control,
+              line: AppPlatform.hasPointer ? 16 : 20,
+              weight: AppWeight.regular,
               color: foreground,
             ),
           ),
@@ -527,8 +583,10 @@ class KapyMenuActionRow extends StatelessWidget {
           Text(
             hint,
             maxLines: 1,
-            style: TextStyle(
-              fontSize: AppTypeScale.control,
+            style: chromeStyle(
+              size: AppTypeScale.control,
+              line: AppPlatform.hasPointer ? 16 : 20,
+              weight: AppWeight.regular,
               color: palette.textTertiary,
             ),
           ),

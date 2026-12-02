@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -25,7 +26,6 @@ import 'sidebar_timestamp.dart';
 import 'spaces_rail.dart';
 import 'tag_colours.dart';
 import 'tag_ui.dart';
-import 'tasks/task_marks.dart';
 
 /// What a row of the ⌘K menu asks for. [showCommandMenu] returns it and the
 /// home page carries it out.
@@ -195,7 +195,7 @@ Future<CommandChoice?> showCommandMenu(
       MaterialPageRoute<CommandChoice>(
         fullscreenDialog: true,
         builder: (context) => Scaffold(
-          backgroundColor: palette.paperColor,
+          backgroundColor: palette.sidebarBackground,
           body: SafeArea(child: build(context)),
         ),
       ),
@@ -208,7 +208,7 @@ Future<CommandChoice?> showCommandMenu(
       isScrollControlled: true,
       useSafeArea: true,
       routeSettings: const TypingPopupSettings(),
-      backgroundColor: palette.paperColor,
+      backgroundColor: palette.sidebarBackground,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(14)),
       ),
@@ -413,15 +413,33 @@ class _CommandMenuState extends State<CommandMenu> {
       ? null
       : _keycap(ShortcutAction.newNote);
 
-  String _date(Note note) => SidebarTimestamp.glance(
-    note.updatedAt,
-    now: widget.notes.now(),
-    displayTime: widget.displayTime,
-    today: true,
-  ).replaceFirst(' · ', ', ');
+  /// When a result was last changed, as Paper 1V10-0 writes it: the weekday
+  /// and the day within a week ("Sun 16"), then the day and the month
+  /// ("29 Sep"), with the year only when it is not this one.
+  String _date(Note note) {
+    final shown = widget.displayTime(note.updatedAt);
+    final now = widget.displayTime(widget.notes.now());
+    final days = DateTime.utc(
+      now.year,
+      now.month,
+      now.day,
+    ).difference(DateTime.utc(shown.year, shown.month, shown.day)).inDays;
+    if (days.abs() < 7) return SidebarTimestamp.weekdayAndDay(shown);
+    final date = '${shown.day} ${SidebarTimestamp.shortMonth(shown)}';
+    return shown.year == now.year ? date : '$date ${shown.year}';
+  }
 
-  _Line _noteRow(Note note, {String? detail}) => _Line.row(
-    icon: note.isHidden
+  /// [TaskBoard.listsAsNote] while there are tasks to show.
+  bool Function(Note note) get _listsAsNote => widget.tasks == null
+      ? (_) => true
+      : TaskBoard.listsAsNote(widget.notes.notes);
+
+  /// A note as a result. The note new tasks go into opens Tasks, which
+  /// shows what it holds.
+  _Line _noteRow(Note note, {String? detail, bool asNote = true}) => _Line.row(
+    icon: !asNote
+        ? KapyIcons.tasksOutlined
+        : note.isHidden
         ? KapyIcons.lockRounded
         : note.isDrawing
         ? KapyIcons.penRounded
@@ -430,7 +448,9 @@ class _CommandMenuState extends State<CommandMenu> {
     detail: detail,
     trailing: _date(note),
     noteId: note.id,
-    choice: OpenNoteChoice(note),
+    choice: asNote
+        ? OpenNoteChoice(note)
+        : const GoToChoice(LibrarySpace.tasks),
   );
 
   _Line _taskRow(TaskItem task) => _Line.row(
@@ -471,10 +491,12 @@ class _CommandMenuState extends State<CommandMenu> {
 
   List<_Line> _beforeTyping() {
     final notes = widget.notes;
+    final listed = _listsAsNote;
     final recent = [
       for (final id in widget.recentIds)
         if (notes.byId(id) case final note?
-            when !note.isArchived &&
+            when listed(note) &&
+                !note.isArchived &&
                 !note.isTrashed &&
                 (!note.isHidden || widget.hiddenUnlocked) &&
                 switch (_scope) {
@@ -584,6 +606,7 @@ class _CommandMenuState extends State<CommandMenu> {
       if (widget.hiddenUnlocked) ...notes.searchHidden(text),
     ];
     final written = found.where((note) => !note.isDrawing);
+    final listed = _listsAsNote;
     final drawings = found.where((note) => note.isDrawing);
     final terms = noteSearchTerms(text);
     final tasks = [
@@ -651,7 +674,7 @@ class _CommandMenuState extends State<CommandMenu> {
       if (_shows(_Scope.notes) && written.isNotEmpty) ...[
         const _Line.heading('Notes'),
         for (final note in written.take(CommandMenu.perKind))
-          _noteRow(note, detail: note.matchSnippet(text)),
+          _noteRow(note, detail: note.matchSnippet(text), asNote: listed(note)),
       ],
       if (all && tree != null && folders.isNotEmpty) ...[
         const _Line.heading('Folders'),
@@ -688,6 +711,13 @@ class _CommandMenuState extends State<CommandMenu> {
       if (!make || _shows(_Scope.notes))
         _Line.row(
           icon: KapyIcons.noteOutlined,
+          leading: make
+              ? KapyIcon(
+                  KapyIcons.addRounded,
+                  size: 18,
+                  color: context.palette.accent,
+                )
+              : null,
           title: make ? 'New note “$text”' : 'New note: $text',
           keycap: _newNoteKey,
           choice: NewNoteChoice(text),
@@ -803,14 +833,13 @@ class _CommandMenuState extends State<CommandMenu> {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final dark = palette.brightness == Brightness.dark;
     final top = commandMenuTop(MediaQuery.sizeOf(context));
     final terms = noteSearchTerms(_field.text);
     if (widget.phone) {
       final picker = _picker;
       final page = Material(
         key: const ValueKey('command-menu'),
-        color: palette.paperColor,
+        color: palette.sidebarBackground,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -818,16 +847,13 @@ class _CommandMenuState extends State<CommandMenu> {
             if (picker == null) _scopePills(palette),
             Expanded(
               child: picker != null
-                  ? Column(children: [_tagList(picker, palette, dark)])
+                  ? Column(children: [_tagList(picker, palette)])
                   : ListView(
                       controller: _scroll,
                       keyboardDismissBehavior:
                           ScrollViewKeyboardDismissBehavior.onDrag,
-                      padding: const EdgeInsets.fromLTRB(8, 4, 8, 16),
-                      children: [
-                        for (var index = 0; index < _lines.length; index++)
-                          _line(index, terms, palette, dark),
-                      ],
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                      children: _phoneGroups(terms, palette),
                     ),
             ),
           ],
@@ -847,23 +873,10 @@ class _CommandMenuState extends State<CommandMenu> {
             key: const ValueKey('command-menu'),
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
-              color: dark
-                  ? palette.controlBackground
-                  : palette.surfaceBackground,
-              border: Border.all(color: palette.separator),
-              borderRadius: BorderRadius.circular(AppRadii.surface),
-              boxShadow: [
-                BoxShadow(
-                  color: palette.shadow.withValues(alpha: dark ? 0.5 : 0.2),
-                  offset: const Offset(0, 24),
-                  blurRadius: 64,
-                ),
-                BoxShadow(
-                  color: palette.shadow.withValues(alpha: dark ? 0.3 : 0.12),
-                  offset: const Offset(0, 2),
-                  blurRadius: 6,
-                ),
-              ],
+              color: palette.menuBackground,
+              border: Border.fromBorderSide(palette.menuEdge),
+              borderRadius: BorderRadius.circular(AppRadii.menu),
+              boxShadow: palette.menuShadow,
             ),
             child: Material(
               type: MaterialType.transparency,
@@ -873,7 +886,7 @@ class _CommandMenuState extends State<CommandMenu> {
                 children: [
                   _searchField(palette),
                   if (_picker case final picker?)
-                    _tagList(picker, palette, dark)
+                    _tagList(picker, palette)
                   else
                     Flexible(
                       child: SingleChildScrollView(
@@ -883,7 +896,7 @@ class _CommandMenuState extends State<CommandMenu> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             for (var index = 0; index < _lines.length; index++)
-                              _line(index, terms, palette, dark),
+                              _line(index, terms, palette),
                           ],
                         ),
                       ),
@@ -902,21 +915,22 @@ class _CommandMenuState extends State<CommandMenu> {
     return Stack(children: [menu, host((index) => _settings = index)]);
   }
 
-  /// A phone's field: a well with the sage ring of focus, then Cancel, or
-  /// Android's back arrow before it.
+  /// A phone's field: a quiet well in the fill, then Cancel, or Android's
+  /// back arrow before it (Paper 1ZKN-0).
   Widget _phoneField(CalcPalette palette) {
     final picker = _picker;
-    final sage = Theme.of(context).colorScheme.primary;
     final android = AppPlatform.isAndroid;
-    final style = TextStyle(
-      fontSize: 16,
-      height: 20 / 16,
+    final style = chromeStyle(
+      size: 15,
+      line: 20,
+      weight: AppWeight.regular,
       color: palette.textPrimary,
     );
     void close() => unawaited(Navigator.of(context).maybePop());
     return Padding(
-      padding: EdgeInsets.fromLTRB(android ? 4 : 16, 12, android ? 16 : 4, 4),
+      padding: EdgeInsets.fromLTRB(android ? 4 : 20, 12, 20, 5),
       child: Row(
+        spacing: android ? 0 : 12,
         children: [
           if (android)
             CompactIconButton(
@@ -930,12 +944,11 @@ class _CommandMenuState extends State<CommandMenu> {
           Expanded(
             child: KeepsKeyboard(
               child: Container(
-                height: 40,
+                height: 36,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 decoration: BoxDecoration(
-                  color: palette.wellBackground,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: sage, width: 1.5),
+                  color: palette.controlBackground,
+                  borderRadius: BorderRadius.circular(AppRadii.control),
                 ),
                 child: Row(
                   spacing: 8,
@@ -986,13 +999,18 @@ class _CommandMenuState extends State<CommandMenu> {
             TextButton(
               key: const ValueKey('command-menu-cancel'),
               onPressed: close,
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(0, 44),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
               child: Text(
                 'Cancel',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: AppWeight.font(AppWeight.regular),
-                  fontVariations: AppWeight.wght(AppWeight.regular),
-                  color: palette.accentText,
+                style: chromeStyle(
+                  size: 15,
+                  line: 20,
+                  weight: AppWeight.regular,
+                  color: palette.textSecondary,
                 ),
               ),
             ),
@@ -1002,11 +1020,13 @@ class _CommandMenuState extends State<CommandMenu> {
   }
 
   /// All, Notes, Tasks, Drawings: what a phone's results are narrowed to.
+  /// The one chosen sits on the fill; the others are its words alone.
   Widget _scopePills(CalcPalette palette) => SingleChildScrollView(
     scrollDirection: Axis.horizontal,
-    padding: const EdgeInsets.symmetric(horizontal: 16),
-    child: Row(
-      spacing: 8,
+    child: _ScopeRow(
+      inset: 16,
+      gap: 4,
+      target: AppControlMetrics.iconButtonExtent,
       children: [
         for (final scope in _Scope.values)
           if (scope != _Scope.tasks || widget.tasks != null)
@@ -1028,24 +1048,26 @@ class _CommandMenuState extends State<CommandMenu> {
                     child: Center(
                       child: Container(
                         constraints: const BoxConstraints(minHeight: 30),
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        alignment: Alignment.center,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
                         decoration: BoxDecoration(
-                          color: scope == _scope ? palette.textPrimary : null,
-                          border: scope == _scope
-                              ? null
-                              : Border.all(color: palette.controlBorder),
-                          borderRadius: BorderRadius.circular(999),
+                          color: scope == _scope
+                              ? palette.controlBackground
+                              : null,
+                          borderRadius: BorderRadius.circular(AppRadii.control),
                         ),
-                        child: Text(
-                          scope.label,
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: AppWeight.font(AppWeight.regular),
-                            fontVariations: AppWeight.wght(AppWeight.regular),
-                            color: scope == _scope
-                                ? palette.paperColor
-                                : palette.textPrimary,
+                        child: Align(
+                          widthFactor: 1,
+                          heightFactor: 1,
+                          child: Text(
+                            scope.label,
+                            style: chromeStyle(
+                              size: 13,
+                              line: 18,
+                              weight: AppWeight.regular,
+                              color: scope == _scope
+                                  ? palette.textPrimary
+                                  : palette.textSecondary,
+                            ),
                           ),
                         ),
                       ),
@@ -1057,6 +1079,48 @@ class _CommandMenuState extends State<CommandMenu> {
       ],
     ),
   );
+
+  /// A phone's results: each heading's rows in one card on the window
+  /// colour, a hairline between them (Paper 1ZKN-0).
+  List<Widget> _phoneGroups(List<String> terms, CalcPalette palette) {
+    final rule = BorderSide(
+      color: palette.pageBorder,
+      width: AppHairline.of(context),
+    );
+    final groups = <Widget>[];
+    for (var index = 0; index < _lines.length;) {
+      if (_lines[index].heading != null) {
+        groups.add(_line(index++, terms, palette));
+        continue;
+      }
+      final rows = <Widget>[];
+      for (; index < _lines.length && _lines[index].heading == null; index++) {
+        final row = _line(index, terms, palette);
+        rows.add(
+          rows.isEmpty
+              ? row
+              : DecoratedBox(
+                  decoration: BoxDecoration(border: Border(top: rule)),
+                  child: row,
+                ),
+        );
+      }
+      groups.add(
+        Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: palette.cardBackground,
+            borderRadius: BorderRadius.circular(AppRadii.menu),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: rows,
+          ),
+        ),
+      );
+    }
+    return groups;
+  }
 
   void _setScope(_Scope scope) {
     if (scope == _scope) return;
@@ -1074,23 +1138,26 @@ class _CommandMenuState extends State<CommandMenu> {
 
   Widget _searchField(CalcPalette palette) {
     final picker = _picker;
-    final style = TextStyle(
-      fontSize: 16,
-      height: 20 / 16,
+    final style = chromeStyle(
+      size: 16,
+      line: 20,
+      weight: AppWeight.regular,
       color: palette.textPrimary,
     );
     return Container(
       height: 56,
       padding: const EdgeInsets.symmetric(horizontal: 18),
       decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: palette.separator)),
+        border: Border(
+          bottom: palette.menuEdge.copyWith(width: AppHairline.of(context)),
+        ),
       ),
       child: Row(
         spacing: 12,
         children: [
           KapyIcon(
             KapyIcons.searchRounded,
-            size: AppControlMetrics.iconSearch,
+            size: 18,
             color: palette.textSecondary,
           ),
           if (picker != null)
@@ -1103,11 +1170,10 @@ class _CommandMenuState extends State<CommandMenu> {
               ),
               child: Text(
                 'Tag note · ${widget.tagNote!.title}',
-                style: TextStyle(
-                  fontSize: 12,
-                  height: 16 / 12,
-                  fontWeight: AppWeight.font(AppWeight.regular),
-                  fontVariations: AppWeight.wght(AppWeight.regular),
+                style: chromeStyle(
+                  size: 12,
+                  line: 16,
+                  weight: AppWeight.regular,
                   color: palette.textPrimary,
                 ),
               ),
@@ -1165,35 +1231,42 @@ class _CommandMenuState extends State<CommandMenu> {
     );
   }
 
-  Widget _line(int index, List<String> terms, CalcPalette palette, bool dark) {
+  Widget _line(int index, List<String> terms, CalcPalette palette) {
+    final phone = widget.phone;
     final line = _lines[index];
     if (line.heading case final heading?) {
       return Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+        padding: phone
+            ? EdgeInsets.fromLTRB(0, index == 0 ? 11 : 14, 0, 6)
+            : const EdgeInsets.fromLTRB(12, 10, 12, 4),
         child: Text(
           heading,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 12,
-            height: 16 / 12,
-            fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+          style: chromeStyle(
+            size: phone ? 13 : 12,
+            line: phone ? 18 : 16,
+            weight: AppWeight.regular,
             color: palette.textTertiary,
           ),
         ),
       );
     }
-    final lit = index == _highlight;
+    final lit = !phone && index == _highlight;
     final mark = line.noteId == null
         ? null
         : TagMarks.of(context, line.noteId!).firstOrNull;
     final detail = line.detail;
     final task = line.task;
+    final taskMark = task == null || phone
+        ? null
+        : TagMarks.of(context, task.id).firstOrNull;
     final item = line.item;
     final done = item != null && _done.contains(item.id);
     final trailing = line.trailing;
     final keycap = line.keycap;
+    final below = phone && task != null ? widget.taskLabel(task) : detail;
+    final inset = phone ? 16.0 : 12.0;
     return MouseRegion(
       onEnter: (_) => setState(() => _highlight = index),
       child: GestureDetector(
@@ -1203,23 +1276,23 @@ class _CommandMenuState extends State<CommandMenu> {
         child: Container(
           key: ValueKey('command-menu-row-${line.title}'),
           constraints: BoxConstraints(
-            minHeight: widget.phone
-                ? (detail == null ? 44 : 56)
-                : (detail == null ? 40 : 52),
+            minHeight: phone
+                ? (below == null ? 44 : 56)
+                : (below == null ? 40 : 52),
           ),
-          margin: EdgeInsets.only(top: line.muted ? 4 : 0),
-          padding: EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: detail == null ? 0 : 8,
+          margin: EdgeInsets.only(top: line.muted && !phone ? 4 : 0),
+          padding: EdgeInsets.fromLTRB(
+            item == null ? inset : 0,
+            below == null ? 0 : 8,
+            inset,
+            below == null ? 0 : 8,
           ),
           decoration: BoxDecoration(
-            color: lit
-                ? (dark ? palette.separator : palette.controlBackground)
-                : null,
-            borderRadius: BorderRadius.circular(AppRadii.control),
+            color: lit ? palette.menuHighlight : null,
+            borderRadius: BorderRadius.circular(10),
           ),
           child: Row(
-            spacing: 12,
+            spacing: item == null ? 12 : 0,
             children: [
               if (item != null)
                 Semantics(
@@ -1233,27 +1306,30 @@ class _CommandMenuState extends State<CommandMenu> {
                     onTap: () => _tick(item),
                     child: SizedBox.square(
                       dimension: AppControlMetrics.iconButtonExtent,
-                      child: Center(
-                        child: Container(
-                          width: 20,
-                          height: 20,
-                          decoration: BoxDecoration(
-                            color: done ? palette.accentFill : null,
-                            border: Border.all(
-                              color: done
-                                  ? palette.accentFill
-                                  : palette.checkboxBorder,
-                              width: 1.5,
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 16, right: 12),
+                        child: Center(
+                          child: Container(
+                            width: 16,
+                            height: 16,
+                            decoration: BoxDecoration(
+                              color: done ? palette.accentFill : null,
+                              border: Border.all(
+                                color: done
+                                    ? palette.accentFill
+                                    : palette.checkboxBorder,
+                                width: 1.5,
+                              ),
+                              shape: BoxShape.circle,
                             ),
-                            shape: BoxShape.circle,
+                            child: done
+                                ? KapyIcon(
+                                    KapyIcons.checkRounded,
+                                    size: 11,
+                                    color: palette.onAccent,
+                                  )
+                                : null,
                           ),
-                          child: done
-                              ? KapyIcon(
-                                  KapyIcons.checkRounded,
-                                  size: 14,
-                                  color: palette.onAccent,
-                                )
-                              : null,
                         ),
                       ),
                     ),
@@ -1263,7 +1339,7 @@ class _CommandMenuState extends State<CommandMenu> {
                 line.leading ??
                     KapyIcon(
                       line.icon!,
-                      size: 16,
+                      size: phone ? 18 : 16,
                       color: lit ? palette.textPrimary : palette.textSecondary,
                     ),
               Expanded(
@@ -1279,55 +1355,70 @@ class _CommandMenuState extends State<CommandMenu> {
                             _marked(
                               line.title,
                               switch (line.choice) {
-                                OpenNoteChoice() || OpenTaskChoice() => terms,
+                                OpenNoteChoice(:final note)
+                                    when !note.isDrawing =>
+                                  terms,
+                                OpenTaskChoice() when phone => terms,
                                 _ => const [],
                               },
-                              TextStyle(
-                                fontSize: 14,
-                                height: 18 / 14,
-                                fontWeight: AppWeight.font(
-                                  lit ? AppWeight.regular : AppWeight.regular,
-                                ),
-                                fontVariations: AppWeight.wght(
-                                  lit ? AppWeight.regular : AppWeight.regular,
-                                ),
+                              chromeStyle(
+                                size: phone ? 16 : 14,
+                                line: phone ? 22 : 18,
+                                weight: AppWeight.regular,
                                 color: line.muted || done
                                     ? palette.textSecondary
                                     : palette.textPrimary,
+                              ).copyWith(
                                 decoration: done
                                     ? TextDecoration.lineThrough
                                     : null,
                               ),
                               palette,
+                              weight: phone
+                                  ? AppWeight.semibold
+                                  : AppWeight.regular,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        if (task != null) ...[
+                        if (task != null && !phone) ...[
                           const SizedBox(width: 10),
-                          NoteSwatch(note: task, size: 8),
-                          const SizedBox(width: 6),
+                          if (taskMark != null) ...[
+                            TagDot(taskMark.colour, size: TagDots.size),
+                            const SizedBox(width: 6),
+                          ],
                           Flexible(
                             child: Text(
                               widget.taskLabel(task),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: metaStyle(12.5, 16, palette.textSecondary),
+                              style: chromeStyle(
+                                size: 13,
+                                line: 18,
+                                weight: AppWeight.regular,
+                                color: palette.textSecondary,
+                              ),
                             ),
                           ),
                         ],
                       ],
                     ),
-                    if (detail != null)
+                    if (below != null)
                       Text.rich(
                         _marked(
-                          detail,
-                          line.choice is RevealSettingChoice ? const [] : terms,
-                          TextStyle(
-                            fontSize: 13,
-                            height: 17 / 13,
-                            color: palette.textSecondary,
+                          below,
+                          detail == null || line.choice is RevealSettingChoice
+                              ? const []
+                              : terms,
+                          chromeStyle(
+                            size: 13,
+                            line: phone ? 16 : 17,
+                            weight: AppWeight.regular,
+                            color: phone
+                                ? palette.textTertiary
+                                : palette.textSecondary,
+                            tabular: true,
                           ),
                           palette,
                         ),
@@ -1337,15 +1428,24 @@ class _CommandMenuState extends State<CommandMenu> {
                   ],
                 ),
               ),
-              if (mark != null) TagDot(mark.colour),
-              if (trailing != null)
-                Text(
-                  trailing,
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 16 / 12,
-                    color: palette.textTertiary,
-                  ),
+              if (mark != null || trailing != null)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: phone ? 6 : 12,
+                  children: [
+                    if (mark != null) TagDot(mark.colour, size: TagDots.size),
+                    if (trailing != null)
+                      Text(
+                        trailing,
+                        style: chromeStyle(
+                          size: phone ? 13 : 12,
+                          line: 16,
+                          weight: AppWeight.regular,
+                          color: palette.textTertiary,
+                          tabular: true,
+                        ),
+                      ),
+                  ],
                 ),
               if (keycap != null && AppPlatform.hasPointer)
                 Keycap(keycap, plain: true),
@@ -1356,14 +1456,15 @@ class _CommandMenuState extends State<CommandMenu> {
     );
   }
 
-  /// [text] with every place a search word turns up in the accent, so a
-  /// result shows why it matched.
+  /// [text] with every place a search word turns up in the accent, at
+  /// [weight], so a result shows why it matched.
   static TextSpan _marked(
     String text,
     List<String> terms,
     TextStyle style,
-    CalcPalette palette,
-  ) {
+    CalcPalette palette, {
+    double weight = AppWeight.regular,
+  }) {
     if (terms.isEmpty || text.isEmpty) {
       return TextSpan(text: text, style: style);
     }
@@ -1380,8 +1481,8 @@ class _CommandMenuState extends State<CommandMenu> {
     }
     final mark = TextStyle(
       color: palette.accentText,
-      fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular),
+      fontWeight: AppWeight.font(weight),
+      fontVariations: AppWeight.wght(weight),
     );
     final spans = <TextSpan>[];
     var start = 0;
@@ -1400,7 +1501,7 @@ class _CommandMenuState extends State<CommandMenu> {
 
   /// The open note's tags in the menu's own rows: ticks for the ones it
   /// carries, ↵ to tick or untick, and the same refusals as + Tag.
-  Widget _tagList(TagPickerController picker, CalcPalette palette, bool dark) {
+  Widget _tagList(TagPickerController picker, CalcPalette palette) {
     return Flexible(
       child: ListenableBuilder(
         listenable: Listenable.merge([picker.shelf.store, picker]),
@@ -1427,10 +1528,8 @@ class _CommandMenuState extends State<CommandMenu> {
                   height: 40,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   decoration: BoxDecoration(
-                    color: index == picker.at
-                        ? (dark ? palette.separator : palette.controlBackground)
-                        : null,
-                    borderRadius: BorderRadius.circular(AppRadii.control),
+                    color: index == picker.at ? palette.menuHighlight : null,
+                    borderRadius: BorderRadius.circular(10),
                   ),
                   child: Row(
                     spacing: 12,
@@ -1441,11 +1540,10 @@ class _CommandMenuState extends State<CommandMenu> {
                           label,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 14,
-                            height: 18 / 14,
-                            fontWeight: AppWeight.font(AppWeight.regular),
-                            fontVariations: AppWeight.wght(AppWeight.regular),
+                          style: chromeStyle(
+                            size: 14,
+                            line: 18,
+                            weight: AppWeight.regular,
                             color: palette.textPrimary,
                           ),
                         ),
@@ -1453,10 +1551,12 @@ class _CommandMenuState extends State<CommandMenu> {
                       if (count != null)
                         Text(
                           count,
-                          style: TextStyle(
-                            fontSize: 12,
-                            height: 16 / 12,
+                          style: chromeStyle(
+                            size: 12,
+                            line: 16,
+                            weight: AppWeight.regular,
                             color: palette.textTertiary,
+                            tabular: true,
                           ),
                         ),
                       SizedBox(
@@ -1485,9 +1585,10 @@ class _CommandMenuState extends State<CommandMenu> {
                     padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
                     child: Text(
                       'Shared note: your tags and their colours show only to you.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 16 / 12,
+                      style: chromeStyle(
+                        size: 12,
+                        line: 16,
+                        weight: AppWeight.regular,
                         color: palette.textTertiary,
                       ),
                     ),
@@ -1520,11 +1621,10 @@ class _CommandMenuState extends State<CommandMenu> {
                     child: Text(
                       problem,
                       key: const ValueKey('tag-picker-problem'),
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 16 / 12,
-                        fontWeight: AppWeight.font(AppWeight.regular),
-                        fontVariations: AppWeight.wght(AppWeight.regular),
+                      style: chromeStyle(
+                        size: 12,
+                        line: 16,
+                        weight: AppWeight.regular,
                         color: Theme.of(context).colorScheme.error,
                       ),
                     ),
@@ -1545,9 +1645,10 @@ class _CommandMenuState extends State<CommandMenu> {
         Keycap(key, plain: true),
         Text(
           label,
-          style: TextStyle(
-            fontSize: 12,
-            height: 16 / 12,
+          style: chromeStyle(
+            size: 12,
+            line: 16,
+            weight: AppWeight.regular,
             color: palette.textTertiary,
           ),
         ),
@@ -1557,7 +1658,9 @@ class _CommandMenuState extends State<CommandMenu> {
       height: 42,
       padding: const EdgeInsets.symmetric(horizontal: 16),
       decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: palette.separator)),
+        border: Border(
+          top: palette.menuEdge.copyWith(width: AppHairline.of(context)),
+        ),
       ),
       child: Row(
         spacing: 16,
@@ -1586,4 +1689,127 @@ enum _Scope {
   const _Scope(this.label);
 
   final String label;
+}
+
+/// A phone's scope pills, [gap] apart and [inset] from each edge where Paper
+/// draws them (1ZKN-0), each with a tap target at least [target] wide. A pill
+/// narrower than that stays where it is drawn, and its target reaches out
+/// evenly on both sides into the gaps.
+class _ScopeRow extends MultiChildRenderObjectWidget {
+  const _ScopeRow({
+    required this.inset,
+    required this.gap,
+    required this.target,
+    super.children,
+  });
+
+  final double inset;
+  final double gap;
+  final double target;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderScopeRow(inset, gap, target);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderScopeRow renderObject) =>
+      renderObject
+        ..inset = inset
+        ..gap = gap
+        ..target = target;
+}
+
+class _ScopeRowParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderScopeRow extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _ScopeRowParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _ScopeRowParentData> {
+  _RenderScopeRow(this._inset, this._gap, this._target);
+
+  double _inset;
+  set inset(double value) {
+    if (value == _inset) return;
+    _inset = value;
+    markNeedsLayout();
+  }
+
+  double _gap;
+  set gap(double value) {
+    if (value == _gap) return;
+    _gap = value;
+    markNeedsLayout();
+  }
+
+  double _target;
+  set target(double value) {
+    if (value == _target) return;
+    _target = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _ScopeRowParentData) {
+      child.parentData = _ScopeRowParentData();
+    }
+  }
+
+  double _width(double Function(RenderBox child) pill) {
+    final pills = getChildrenAsList();
+    if (pills.isEmpty) return 2 * _inset;
+    return 2 * _inset +
+        _gap * (pills.length - 1) +
+        pills.fold(0.0, (sum, child) => sum + pill(child));
+  }
+
+  double _height(double Function(RenderBox child) of) =>
+      getChildrenAsList().fold(0.0, (most, child) => math.max(most, of(child)));
+
+  @override
+  double computeMinIntrinsicWidth(double height) =>
+      _width((child) => child.getMaxIntrinsicWidth(height));
+
+  @override
+  double computeMaxIntrinsicWidth(double height) =>
+      _width((child) => child.getMaxIntrinsicWidth(height));
+
+  @override
+  double computeMinIntrinsicHeight(double width) =>
+      _height((child) => child.getMinIntrinsicHeight(double.infinity));
+
+  @override
+  double computeMaxIntrinsicHeight(double width) =>
+      _height((child) => child.getMaxIntrinsicHeight(double.infinity));
+
+  @override
+  void performLayout() {
+    var x = _inset;
+    var height = 0.0;
+    for (final child in getChildrenAsList()) {
+      final pill = child.getMaxIntrinsicWidth(double.infinity);
+      final box = math.max(pill, _target);
+      child.layout(BoxConstraints.tightFor(width: box), parentUsesSize: true);
+      (child.parentData! as _ScopeRowParentData).offset = Offset(
+        x - (box - pill) / 2,
+        0,
+      );
+      height = math.max(height, child.size.height);
+      x += pill + _gap;
+    }
+    size = constraints.constrain(
+      Size(
+        _width((child) => child.getMaxIntrinsicWidth(double.infinity)),
+        height,
+      ),
+    );
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
+
+  @override
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
 }

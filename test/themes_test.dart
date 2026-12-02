@@ -29,10 +29,14 @@ void main() {
         (p.cardBackground, 0xFF1A1A1A, 'card'),
         (p.controlBackground, 0xFF262626, 'button fill'),
         (p.selectedBackground, 0xFF262626, 'selected row'),
-        (p.hover, 0xFF262626, 'hover'),
+        (p.hover, 0xFF1F1F1F, 'hover'),
+        (p.windowHover, 0xFF1F1F1F, 'hover on the window'),
         (p.pageBorder, 0xFF262626, 'hairline'),
         (p.paneEdge, 0xFF2E2E2E, 'pane divider'),
-        (p.switchTrackOff, 0xFF333333, 'switch off'),
+        (p.switchTrackOff, 0xFF2A2A2A, 'switch off'),
+        (p.wellBackground, 0xFF262626, 'well'),
+        (p.trackBackground, 0xFF1E1E1E, 'segment track and tag pill'),
+        (p.scrim, 0xA3000000, "Refine D's scrim"),
         (p.checkboxBorder, 0xFF5C5C5C, 'checkbox ring'),
         (p.resultPillBackground, 0xFF262626, 'grey chip'),
         (p.textPrimary, 0xFFEDEDED, 'text'),
@@ -69,6 +73,7 @@ void main() {
       expect(p.onAccent, const Color(0xFFFFFFFF));
       expect(p.accentFill, const Color(0xFFBD5A22));
       expect(p.selection, const Color(0xFFD9692A).withAlpha(0x40));
+      expect(p.scrim, const Color(0x66000000), reason: "Refine D's scrim");
       for (final (ink, low, high, what) in [
         (p.textPrimary, 17.0, 18.5, 'text'),
         (p.textSecondary, 7.3, 8.3, 'secondary'),
@@ -92,7 +97,12 @@ void main() {
         final hue = HSLColor.fromColor(p.accent).hue;
         expect(hue, inInclusiveRange(15, 30), reason: 'orange, never blue');
         expect(p.totalPillBackground, p.accentFill);
-        expect(p.selectedBorder, p.accent);
+        final edge = p.selectedBorder;
+        expect(
+          (edge.r - edge.g).abs() < 0.01 && (edge.g - edge.b).abs() < 0.01,
+          isTrue,
+          reason: 'a chosen outline is grey, never the accent',
+        );
         expect(
           _contrast(p.cardBackground, p.sidebarBackground),
           lessThan(1.25),

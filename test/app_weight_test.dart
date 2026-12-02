@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -96,11 +97,140 @@ void main() {
           );
           expect(
             style.fontVariations,
-            AppWeight.wght(AppWeight.regular),
+            AppWeight.wght(AppWeight.regular, brightness: theme.brightness),
             reason: reason,
           );
         }
       }
     }
+  });
+
+  group('text drawn by CoreText', () {
+    final binding = TestWidgetsFlutterBinding.instance;
+    final dispatcher = binding.platformDispatcher;
+    final view = dispatcher.implicitView!;
+
+    void on(TargetPlatform platform, {double pixelRatio = 2}) {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      view.devicePixelRatio = pixelRatio;
+    }
+
+    tearDown(() {
+      AppPlatform.debugTargetPlatformOverride = null;
+      AppWeight.mode = ThemeMode.system;
+      view.resetDevicePixelRatio();
+      dispatcher.clearPlatformBrightnessTestValue();
+      dispatcher.clearAccessibilityFeaturesTestValue();
+    });
+
+    test(
+      'draws lighter on a Mac and an iPhone, most in dark on a 1x screen',
+      () {
+        for (final platform in [TargetPlatform.macOS, TargetPlatform.iOS]) {
+          on(platform, pixelRatio: 1);
+          expect(AppWeight.drawn(500, brightness: Brightness.light), 430);
+          expect(AppWeight.drawn(500, brightness: Brightness.dark), 310);
+          on(platform);
+          expect(AppWeight.drawn(500, brightness: Brightness.light), 415);
+          expect(AppWeight.drawn(500, brightness: Brightness.dark), 350);
+          on(platform, pixelRatio: 3);
+          expect(AppWeight.drawn(500, brightness: Brightness.light), 415);
+          expect(AppWeight.drawn(500, brightness: Brightness.dark), 370);
+        }
+      },
+    );
+
+    test(
+      'takes at most 100 off text under 13 px, so captions stay readable',
+      () {
+        on(TargetPlatform.macOS, pixelRatio: 1);
+        expect(
+          AppWeight.drawn(400, brightness: Brightness.dark, size: 11),
+          300,
+        );
+        expect(
+          AppWeight.drawn(400, brightness: Brightness.dark, size: 13),
+          210,
+        );
+        expect(
+          AppWeight.drawn(400, brightness: Brightness.light, size: 11),
+          330,
+        );
+        AppWeight.mode = ThemeMode.dark;
+        final caption = chromeStyle(
+          size: 11,
+          line: 14,
+          weight: AppWeight.regular,
+          color: const Color(0xFF8F8F8F),
+        );
+        expect(caption.fontVariations, [const FontVariation('wght', 300)]);
+        expect(AppWeight.wght(AppWeight.regular, size: 12), [
+          const FontVariation('wght', 300),
+        ]);
+      },
+    );
+
+    test('keeps the design axis everywhere else', () {
+      for (final platform in [
+        TargetPlatform.android,
+        TargetPlatform.windows,
+        TargetPlatform.linux,
+      ]) {
+        on(platform, pixelRatio: 1);
+        expect(AppWeight.drawn(500, brightness: Brightness.dark), 500);
+        expect(AppWeight.wght(AppWeight.medium), [
+          const FontVariation('wght', 500),
+        ]);
+      }
+    });
+
+    test(
+      "weighs for the windows' mode, and the system's when it follows it",
+      () {
+        on(TargetPlatform.macOS);
+        AppWeight.mode = ThemeMode.dark;
+        expect(AppWeight.drawn(400), 250);
+        AppWeight.mode = ThemeMode.light;
+        expect(AppWeight.drawn(400), 315);
+        AppWeight.mode = ThemeMode.system;
+        dispatcher.platformBrightnessTestValue = Brightness.dark;
+        expect(AppWeight.drawn(400), 250);
+        dispatcher.platformBrightnessTestValue = Brightness.light;
+        expect(AppWeight.drawn(400), 315);
+      },
+    );
+
+    test('a style keeps its named weight, and Bold Text still raises it', () {
+      on(TargetPlatform.macOS);
+      AppWeight.mode = ThemeMode.dark;
+      TextStyle medium() => chromeStyle(
+        size: 14,
+        line: 16,
+        weight: AppWeight.medium,
+        color: const Color(0xFFEDEDED),
+      );
+      expect(medium().fontWeight, FontWeight.w500);
+      expect(medium().fontVariations, [const FontVariation('wght', 350)]);
+      expect(ladder(const TextStyle(), AppWeight.semibold)!.fontVariations, [
+        const FontVariation('wght', 450),
+      ]);
+
+      dispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures.allOn;
+      expect(medium().fontWeight, FontWeight.w700);
+      expect(medium().fontVariations, [const FontVariation('wght', 550)]);
+    });
+
+    test('a theme weighs its text for its own appearance', () {
+      on(TargetPlatform.macOS);
+      AppWeight.mode = ThemeMode.light;
+      expect(KapyTheme.dark().textTheme.bodyMedium!.fontVariations, [
+        const FontVariation('wght', 250),
+      ]);
+      AppWeight.mode = ThemeMode.dark;
+      expect(KapyTheme.light().textTheme.bodyMedium!.fontVariations, [
+        const FontVariation('wght', 315),
+      ]);
+    });
   });
 }

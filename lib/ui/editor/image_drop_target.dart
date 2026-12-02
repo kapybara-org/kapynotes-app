@@ -75,7 +75,7 @@ class _DropHint extends StatelessWidget {
       decoration: BoxDecoration(
         color: accent.withValues(alpha: 0.06),
         borderRadius: BorderRadius.circular(AppRadii.surface),
-        border: Border.all(color: accent.withValues(alpha: 0.55), width: 1.5),
+        border: Border.all(color: context.palette.selectedBorder, width: 1.5),
       ),
       child: Center(
         child: DecoratedBox(

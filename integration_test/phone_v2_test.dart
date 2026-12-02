@@ -136,6 +136,7 @@ void main() {
     await tap(tester, 'phone-new-close');
     binding.shouldPropagateDevicePointerEvents = false;
     await tap(tester, 'phone-new');
+    await tap(tester, 'phone-new-note');
     await check('new note', keyboard: true);
     // A device with a hardware keyboard attached raises no software one, so
     // the note asks for the keyboard and takes the caret rather than reading

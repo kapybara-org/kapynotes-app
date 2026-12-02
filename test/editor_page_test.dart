@@ -198,7 +198,7 @@ void main() {
       final body =
           (_spanAt(tester, _body.indexOf('ahrefs')) as TextSpan).style!;
       expect(body.fontFamily, AppFonts.ui);
-      expect(body.fontSize, 16);
+      expect(body.fontSize, 15);
       expect(body.fontWeight, FontWeight.w400);
       final field = _editable(tester);
       expect(field.columnWidth, closeTo(EditorMetrics.columnWidth, 0.5));
@@ -267,7 +267,7 @@ void main() {
           ),
         )
         .first;
-    expect(words.left, closeTo(32, 1));
+    expect(words.left, closeTo(27, 1));
 
     final field = _editable(tester);
     final glyph = field
@@ -290,7 +290,7 @@ void main() {
 
     final link = (_spanAt(tester, _body.indexOf('openseo')) as TextSpan).style!;
     expect(link.fontFamily, AppFonts.ui);
-    expect(link.fontSize, 12.5);
+    expect(link.fontSize, 15 * 12.5 / 16);
   });
 
   testWidgets('scrolled, the "+" stays on the caret\'s line', (tester) async {
@@ -314,6 +314,28 @@ void main() {
       tester.getRect(find.byKey(const ValueKey('line-commands'))).center.dy,
       closeTo(caret.dy, 2),
     );
+  });
+
+  testWidgets('in a narrow pane the "+" sits in the margin, not on the '
+      'divider', (tester) async {
+    tester.view.physicalSize = const Size(500, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final empty = _body.length + 1;
+    await tester.pumpWidget(_page('$_body\n\n', width: 500));
+    await tester.pumpAndSettle();
+    await tester.showNoteKeyboard();
+    final field = tester.widget<NoteField>(noteField);
+    field.controller.selection = TextSelection.collapsed(offset: empty);
+    await tester.pumpAndSettle();
+
+    final plus = tester.getRect(find.byKey(const ValueKey('line-commands')));
+    final editable = _editable(tester);
+    final text = editable.toGlobal(
+      editable.caretRect(TextPosition(offset: empty)).center,
+    );
+    expect(plus.left, greaterThanOrEqualTo(0));
+    expect(plus.center.dx, closeTo(text.dx / 2, 2));
   });
 
   testWidgets('no bar: an empty line has the "+", which opens Commands, and '

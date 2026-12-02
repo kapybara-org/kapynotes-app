@@ -69,10 +69,9 @@ void main() {
   final plus = find.byKey(const ValueKey('note-tabs-new'));
 
   testWidgets('each tab\'s icon, title and × sit on the row\'s middle line, '
-      'the active underline lies on its bottom edge, and the first icon '
-      'starts 18 in, where the header\'s month starts (KAP-433)', (
-    tester,
-  ) async {
+      'only the active tab sits in a 28 chip in the middle of the 40 row, and '
+      'the first icon starts 22 in, where 1Q0K-0 and 2KEM-0 start the '
+      'month (KAP-515)', (tester) async {
     await pumpRow(tester, tabsOf(['SnowAnalytics', 'Launch checklist', 'Q4']));
     final row = tester.getRect(find.byType(NoteTabRow));
     expect(row.height, NoteTabRow.height);
@@ -99,25 +98,37 @@ void main() {
                 .first,
           )
           .dx,
-      row.left + 18,
+      row.left + 22,
     );
 
-    final underline = find.descendant(
-      of: tab('t0'),
-      matching: find.byType(Positioned),
+    expect(row.height, 40);
+    Finder chip(String id) => find.descendant(
+      of: tab(id),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is Container &&
+            widget.decoration is BoxDecoration &&
+            (widget.decoration! as BoxDecoration).color != null,
+      ),
     );
-    expect(underline, findsOneWidget);
-    expect(tester.getRect(underline).bottom, row.bottom);
-    expect(tester.getRect(underline).height, 2);
+    expect(chip('t0'), findsOneWidget);
+    final fill = tester.getRect(chip('t0'));
+    expect(fill.height, 28);
+    expect(fill.center.dy, row.center.dy);
+    expect(fill.width, tester.getSize(tab('t0')).width);
+    final decoration =
+        tester.widget<Container>(chip('t0')).decoration! as BoxDecoration;
+    expect(
+      decoration.color,
+      KapyTheme.dark().extension<CalcPalette>()!.tonalBackground,
+    );
+    expect(decoration.borderRadius, BorderRadius.circular(6));
     for (final id in ['t1', 't2']) {
-      expect(
-        find.descendant(of: tab(id), matching: find.byType(Positioned)),
-        findsNothing,
-      );
+      expect(chip(id), findsNothing);
     }
   });
 
-  testWidgets('tabs are 16 apart, each × is a target of 24 or more, and a '
+  testWidgets('tabs are 2 apart, each × is a target of 24 or more, and a '
       'long title stops at the widest a title gets, with all of it on '
       'hover (KAP-433)', (tester) async {
     const long =
@@ -127,7 +138,7 @@ void main() {
     for (final (left, right) in [('t0', 't1'), ('t1', 't2')]) {
       expect(
         tester.getTopLeft(tab(right)).dx - tester.getTopRight(tab(left)).dx,
-        16,
+        2,
       );
     }
     for (final id in ['t0', 't1', 't2']) {
@@ -348,7 +359,7 @@ void main() {
       await tester.pump();
     }
 
-    const dayTabs = [
+    const pinRow = [
       NoteTab(
         id: 'p1',
         title: 'Pinned one',
@@ -379,8 +390,6 @@ void main() {
         icon: KapyIcons.noteOutlined,
         pinned: false,
       ),
-      NoteTab(id: 'o1', title: 'Other one', icon: KapyIcons.noteOutlined),
-      NoteTab(id: 'o2', title: 'Other two', icon: KapyIcons.noteOutlined),
     ];
 
     testWidgets('a tab dragged along the row shows a mark between the tabs it '
@@ -430,7 +439,7 @@ void main() {
       await dragTo(tester, gesture, 0);
       expect(
         tester.getCenter(mark).dx,
-        closeTo(tester.getTopLeft(tab('t0')).dx - 8, 0.01),
+        closeTo(tester.getTopLeft(tab('t0')).dx - 1, 0.01),
       );
       await gesture.up();
       await tester.pumpAndSettle();
@@ -507,8 +516,7 @@ void main() {
       );
 
       testWidgets(
-        'tab row, ${brightness.name}, a day\'s tab dragged across the '
-        'pinned line',
+        'tab row, ${brightness.name}, a tab dragged across the pinned line',
         (tester) async {
           await shoot(
             tester,
@@ -537,6 +545,7 @@ void main() {
                 id: 'call',
                 title: 'Call with Arjun',
                 icon: KapyIcons.noteOutlined,
+                pinned: false,
               ),
             ],
             active: 'standup',
@@ -683,10 +692,8 @@ void main() {
       );
     });
 
-    testWidgets("a day's pinned tab stays among the pinned, an unpinned one "
-        'among the rest of the day, and a tab outside the day after them', (
-      tester,
-    ) async {
+    testWidgets('a pinned tab stays among the pinned, and any other among the '
+        'rest', (tester) async {
       final moves = <(String, int)>[];
       tester.view.physicalSize = const Size(1000, 200);
       tester.view.devicePixelRatio = 1;
@@ -698,9 +705,9 @@ void main() {
             body: Align(
               alignment: Alignment.topLeft,
               child: NoteTabRow(
-                tabs: dayTabs,
+                tabs: pinRow,
                 activeId: 'p1',
-                recentIds: [for (final tab in dayTabs) tab.id],
+                recentIds: [for (final tab in pinRow) tab.id],
                 onSelect: (_) {},
                 onClose: (_) {},
                 onCloseOthers: (_) {},
@@ -728,10 +735,9 @@ void main() {
 
       await drag('p1', 990);
       await drag('c', 0);
-      await drag('o2', 0);
       await drag('a', 990);
       await drag('b', 990);
-      expect(moves, [('p1', 1), ('c', 2), ('o2', 5), ('a', 4), ('b', 4)]);
+      expect(moves, [('p1', 1), ('c', 2), ('a', 4), ('b', 4)]);
     });
 
     testWidgets('with tabs folded into "N more", the shown ones move and the '
@@ -757,7 +763,7 @@ void main() {
       await dragTo(tester, gesture, tester.getTopLeft(more).dx);
       expect(
         tester.getCenter(mark).dx,
-        closeTo(tester.getTopRight(tab(shown.last)).dx + 8, 0.01),
+        closeTo(tester.getTopRight(tab(shown.last)).dx + 1, 0.01),
         reason: 'the mark stays among the tabs shown',
       );
       await gesture.up();

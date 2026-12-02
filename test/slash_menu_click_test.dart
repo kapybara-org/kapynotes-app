@@ -11,7 +11,6 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/ui/editor/note_image_view.dart';
 import 'package:kapy_notes/ui/editor/slash_commands.dart';
-import 'package:kapy_notes/ui/keycap.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/desk.dart';
@@ -67,14 +66,17 @@ void main() {
       tester,
     ) async {
       await openMenu(tester);
-      Keycap keyOf(SlashCommandType command) => tester.widget<Keycap>(
+      Text keyOf(SlashCommandType command) => tester.widget<Text>(
         find.descendant(
           of: find.byKey(ValueKey('slash-command-${command.name}')),
-          matching: find.byType(Keycap),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Text && widget.style?.fontFamily == AppFonts.mono,
+          ),
         ),
       );
-      expect(keyOf(SlashCommandType.checklist).label, '[ ]');
-      expect(keyOf(SlashCommandType.bulletedList).label, '-');
+      expect(keyOf(SlashCommandType.checklist).data, '[ ]');
+      expect(keyOf(SlashCommandType.bulletedList).data, '-');
       expect(find.textContaining('⌘⇧'), findsNothing);
       expect(find.textContaining('Ctrl'), findsNothing);
     }, variant: desktop);
@@ -138,6 +140,75 @@ void main() {
     }, variant: desktop);
   });
 
+  group('the table size grid (KAP-581)', () {
+    Future<void> hoverTable(
+      WidgetTester tester,
+      Brightness brightness, {
+      bool showDebugBanner = true,
+    }) async {
+      final desk = Desk(tester);
+      await desk.open(
+        '',
+        images: store,
+        window: const Size(560, 520),
+        brightness: brightness,
+        showDebugBanner: showDebugBanner,
+        now: () => DateTime(2026, 11, 29, 12),
+      );
+      await desk.type('/table');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await desk.settle();
+      final cell = find.descendant(
+        of: find.byKey(const ValueKey('table-size-grid')),
+        matching: find.bySemanticsLabel('3 columns by 2 rows'),
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(cell));
+      addTearDown(mouse.removePointer);
+      await tester.pumpAndSettle();
+    }
+
+    for (final brightness in Brightness.values) {
+      testWidgets('hovered cells fill with the neutral grey, never the '
+          'accent, ${brightness.name}', (tester) async {
+        await hoverTable(tester, brightness);
+
+        final grid = find.byKey(const ValueKey('table-size-grid'));
+        final context = tester.element(grid);
+        final palette = context.palette;
+        final fills = tester
+            .widgetList<AnimatedContainer>(
+              find.descendant(
+                of: grid,
+                matching: find.byType(AnimatedContainer),
+              ),
+            )
+            .map((cell) => (cell.decoration! as BoxDecoration).color)
+            .toList();
+        expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('table-size-label')))
+              .data,
+          '3 × 2',
+        );
+        expect(
+          fills.where((fill) => fill == palette.selectedBorder),
+          hasLength(6),
+        );
+        expect(fills, isNot(contains(Theme.of(context).colorScheme.primary)));
+      }, variant: desktop);
+
+      testWidgets('hovered, ${brightness.name}', (tester) async {
+        await hoverTable(tester, brightness, showDebugBanner: false);
+
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/table_size_picker_${brightness.name}.png'),
+        );
+      }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+    }
+  });
+
   group('the camera on a Mac or PC', () {
     final cameras = TargetPlatformVariant({
       TargetPlatform.macOS,
@@ -183,6 +254,9 @@ void main() {
           brightness: brightness,
           showDebugBanner: false,
           cameraAcquirer: (_) async => const [],
+          // The note's day shows beside the menu, so it is a fixed one: the
+          // Sunday the image was made.
+          now: () => DateTime(2026, 11, 29, 12),
         );
         await desk.type('/');
         await desk.clickKey('slash-command-media');

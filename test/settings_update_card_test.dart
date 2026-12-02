@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
@@ -109,6 +110,12 @@ Finder _whatsNew(String version) => find.byWidgetPredicate(
       widget is Semantics &&
       widget.properties.label == "What's new in $version",
 );
+
+/// The system's back, which steps a category's page out to the list.
+Future<void> _back(WidgetTester tester) async {
+  await tester.binding.handlePopRoute();
+  await tester.pumpAndSettle();
+}
 
 void main() {
   setUpAll(loadTestFonts);
@@ -434,8 +441,7 @@ void main() {
         containsPair('url', 'https://kapynotes.com/changelog'),
       );
 
-      await tester.tap(find.byKey(const ValueKey('settings-sheet-back')));
-      await tester.pumpAndSettle();
+      await _back(tester);
       expect(whatsNew(), findsNothing);
       expect(store.data['whatsNewDismissed.v1'], '1.0.0');
 
@@ -722,6 +728,50 @@ void main() {
         );
       }
     });
+
+    for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
+      testWidgets('with an update waiting, the version line shows whole on '
+          '${platform.name}, even at Large text', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        tester.view.physicalSize = const Size(900, 700);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final store = _MemoryStore();
+        final notes = NotesStore(store);
+        await notes.load();
+        final (updates, _) = await _readyChecker(store);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KapyTheme.dark(),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: AppTextSize.large.applyTo(TextScaler.noScaling),
+              ),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: SettingsDialog(
+                layoutPrefs: LayoutPrefs(store)..load(),
+                shortcuts: ShortcutPrefs(store)..load(),
+                rates: RatesRepository(store),
+                notes: notes,
+                updates: updates,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final line = find.text('1.0.0 · Update available');
+        expect(line, findsOneWidget);
+        expect(find.textContaining('Version 1.0.0'), findsNothing);
+        final rail = tester.getRect(find.byKey(_card)).right;
+        expect(tester.getTopRight(line).dx, lessThanOrEqualTo(rail));
+        final painted = tester.renderObject<RenderParagraph>(line);
+        expect(painted.didExceedMaxLines, isFalse);
+        expect(tester.takeException(), isNull);
+      });
+    }
 
     testWidgets('the rows of About are one height apart from one another', (
       tester,
