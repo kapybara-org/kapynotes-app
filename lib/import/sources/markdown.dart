@@ -14,12 +14,13 @@ import '../import_model.dart';
 /// A folder inside the chosen one is a folder in Kapy Notes; the chosen
 /// folder itself is not.
 class MarkdownSource extends ImportSource {
-  const MarkdownSource({this.now});
+  const MarkdownSource({this.now, this.app = ImportApp.other});
 
   final DateTime Function()? now;
 
+  /// Other apps, or Apple Notes, whose Markdown export reads the same way.
   @override
-  ImportApp get app => ImportApp.other;
+  final ImportApp app;
 
   @override
   bool claims(ImportInput input) => input.isDirectory
@@ -30,7 +31,7 @@ class MarkdownSource extends ImportSource {
   Future<ImportRead> read(List<ImportInput> inputs) async {
     final moment = (now ?? DateTime.now)();
     if (inputs.every((i) => !i.isDirectory && !_isText(i.name))) {
-      throw const ImportNotThisApp(ImportApp.other);
+      throw ImportNotThisApp(app);
     }
     final notes = <ImportedNote>[];
     final skipped = <ImportSkip>[];

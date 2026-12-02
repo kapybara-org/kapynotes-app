@@ -474,6 +474,31 @@ void main() {
     });
   });
 
+  group('Apple Notes', () {
+    final notes = MarkdownSource(now: () => now, app: ImportApp.appleNotes);
+
+    test('reads its Markdown export into From Apple Notes', () async {
+      final read = await notes.read([_apple]);
+      expect(read.app, ImportApp.appleNotes);
+      expect(read.notes.single.content.text, startsWith('Shopping\n'));
+    });
+
+    test('says when a file is not one of its exports', () async {
+      await expectLater(
+        notes.read([
+          const ImportInput('test/fixtures/import/todoist/Home.csv'),
+        ]),
+        throwsA(
+          isA<ImportNotThisApp>().having(
+            (e) => e.app,
+            'app',
+            ImportApp.appleNotes,
+          ),
+        ),
+      );
+    });
+  });
+
   group('wrong files', () {
     test('throws when every input is a file that is not text', () async {
       await expectLater(

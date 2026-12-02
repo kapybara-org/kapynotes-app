@@ -13,13 +13,15 @@ import 'sources/ticktick.dart';
 import 'sources/todoist.dart';
 
 /// The file sources, most particular first: Markdown claims any folder, so
-/// it is asked last when a drop names no app.
+/// it is asked last when a drop names no app, and a drop of Markdown is
+/// read as Other apps rather than Apple Notes.
 List<ImportSource> importFileSources({DateTime Function()? now}) => [
   EvernoteSource(now: now),
   KeepSource(now: now),
   TodoistSource(now: now),
   TickTickSource(now: now),
   MarkdownSource(now: now),
+  MarkdownSource(now: now, app: ImportApp.appleNotes),
 ];
 
 /// The limits an import is planned against, read when it is planned.
