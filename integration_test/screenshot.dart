@@ -43,6 +43,13 @@ Future<void> screenshot(String name, {bool device = false}) async {
       'bytes': png!.buffer.asUint8List(),
     },
   );
+  final big = await layer.toImage(view.paintBounds, pixelRatio: 2);
+  final bigPng = await big.toByteData(format: ui.ImageByteFormat.png);
+  big.dispose();
+  (reportData['screenshots'] as List<dynamic>).add(<String, dynamic>{
+    'screenshotName': '$name-2x',
+    'bytes': bigPng!.buffer.asUint8List(),
+  });
   if (device) await deviceShot(name);
 }
 
