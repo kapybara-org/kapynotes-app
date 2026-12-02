@@ -368,6 +368,13 @@ void main() {
       lessThan(tester.getRect(tab('oct-run')).left),
     );
     await shot('tabs-pinned');
+    debugPrint('F1 probe at pin: text=${field().controller.text.split('\n').first} focus=${FocusManager.instance.primaryFocus}');
+    await Future<void>.delayed(const Duration(seconds: 2));
+    await tester.pump();
+    debugPrint('F1 probe after 2s: text=${field().controller.text.split('\n').first}');
+    await shot('tabs-pinned-after-2s');
+    await tester.pumpAndSettle();
+    await shot('tabs-pinned-settled');
     prefs.appearance = AppearanceMode.light;
     await tester.pumpAndSettle();
     await tester.longPress(tab('oct-reading'));
