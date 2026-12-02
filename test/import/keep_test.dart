@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -256,6 +257,44 @@ void main() {
     expect(byKey(read, 'keep:list').content.text, '☑ x');
     expect(byKey(read, 'keep:files').content.files, hasLength(1));
     expect(read.skipped, isEmpty);
+  });
+
+  test('a zip entry larger than it says is not inflated past that', () async {
+    final archive = Archive()
+      ..addFile(
+        ArchiveFile.string(
+          'Takeout/Keep/Big.json',
+          _json({
+            'textContent': 'Look',
+            'attachments': [
+              {'filePath': 'big.bin', 'mimetype': 'application/octet-stream'},
+            ],
+          }),
+        ),
+      )
+      ..addFile(ArchiveFile.bytes('Takeout/Keep/big.bin', Uint8List(200000)));
+    final bytes = Uint8List.fromList(ZipEncoder().encodeBytes(archive));
+    const entry = 'Takeout/Keep/big.bin';
+    final name = utf8.encode(entry);
+    final data = ByteData.sublistView(bytes);
+    for (var at = 0; at + 4 < bytes.length; at++) {
+      final signature = data.getUint32(at, Endian.little);
+      final (nameAt, sizeAt) = switch (signature) {
+        0x04034b50 => (30, 22),
+        0x02014b50 => (46, 24),
+        _ => (0, 0),
+      };
+      if (nameAt == 0 || at + nameAt + name.length > bytes.length) continue;
+      final here = bytes.sublist(at + nameAt, at + nameAt + name.length);
+      if (utf8.decode(here, allowMalformed: true) != entry) continue;
+      data.setUint32(at + sizeAt, 10, Endian.little);
+    }
+    final zip = File('${_temp().path}/takeout.zip')..writeAsBytesSync(bytes);
+
+    final read = await source.read([ImportInput(zip.path)]);
+    final file = read.notes.single.content.files.single.file;
+    expect(file.size, 10);
+    await expectLater(file.read(), throwsFormatException);
   });
 
   test('skips a damaged note but reads the rest', () async {

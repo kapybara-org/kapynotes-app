@@ -241,7 +241,7 @@ void main() {
     expect(opened, isEmpty, reason: 'nothing asked for the window');
 
     // Whether ⇧⌥⌘Space is free on this Mac, registered the way the app does.
-    final shortcut = ShortcutPrefs.defaultFor(ShortcutAction.openMenuBarPanel);
+    final shortcut = ShortcutPrefs.defaultFor(ShortcutAction.openMenuBarPanel)!;
     final hotKey = HotKey(
       identifier: 'kapynotes.openMenuBarPanel',
       key: shortcut.physicalKey,

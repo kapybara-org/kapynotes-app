@@ -72,6 +72,9 @@ class KeepSource extends ImportSource {
         await pause();
         final Object? json;
         try {
+          if (entries.size(name) > _noteBytesMax) {
+            throw const FormatException('Too large for a note');
+          }
           json = jsonDecode(utf8.decode(await entries.load(name)));
         } on Object {
           skipped.add(
@@ -290,6 +293,9 @@ class _FolderEntries extends _Entries {
   Future<Uint8List> load(String name) => _file(name).readAsBytes();
 }
 
+/// More than any Keep note's JSON holds; its pictures are files of their own.
+const _noteBytesMax = 16 << 20;
+
 class _ZipEntries extends _Entries {
   _ZipEntries(this.path) {
     names = [
@@ -311,11 +317,15 @@ class _ZipEntries extends _Entries {
   @override
   int size(String name) => _archive.findFile(name)?.size ?? 0;
 
+  /// Inflates no more than the entry says it holds, because the import
+  /// judges a file by that size before it reads it.
   @override
   Future<Uint8List> load(String name) async {
-    final bytes = _archive.findFile(name)?.readBytes();
-    if (bytes == null) throw FileSystemException('Missing entry', name);
-    return bytes;
+    final file = _archive.findFile(name);
+    if (file == null) throw FileSystemException('Missing entry', name);
+    final out = _Capped(file.size);
+    file.writeContent(out);
+    return out.getBytes();
   }
 
   @override
@@ -323,5 +333,35 @@ class _ZipEntries extends _Entries {
     _stream?.closeSync();
     _stream = null;
     _open = null;
+  }
+}
+
+class _Capped extends OutputMemoryStream {
+  _Capped(this.cap);
+
+  final int cap;
+
+  void _check(int more) {
+    if (length + more > cap) {
+      throw const FormatException('The entry is larger than it says');
+    }
+  }
+
+  @override
+  void writeByte(int value) {
+    _check(1);
+    super.writeByte(value);
+  }
+
+  @override
+  void writeBytes(List<int> bytes, {int? length}) {
+    _check(length ?? bytes.length);
+    super.writeBytes(bytes, length: length);
+  }
+
+  @override
+  void writeStream(InputStream stream) {
+    _check(stream.length);
+    super.writeStream(stream);
   }
 }
