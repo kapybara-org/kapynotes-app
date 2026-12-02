@@ -156,9 +156,7 @@ typedef SaveState = ({SaveStatus status, SaveNotice? problem});
 /// "Saving…", "Saved" fading away, or what is wrong for as long as it is:
 /// in the bar with its icon, or with [icon] false as words alone on the
 /// note's date line. Says nothing at rest. In the bar "Saved" keeps the
-/// width of "Saving…", so the icon stays put, with its words at the end, so
-/// every notice ends the same distance from what follows, and
-/// "Couldn't save", the one
+/// width of "Saving…", so the icon stays put, and "Couldn't save", the one
 /// state where the note is not safe, takes the danger colour.
 class SaveStatusLabel extends StatelessWidget {
   const SaveStatusLabel(
@@ -235,12 +233,7 @@ class SaveStatusLabel extends StatelessWidget {
       final style = phase == SavePhase.failed
           ? this.style.copyWith(color: Theme.of(context).colorScheme.error)
           : this.style;
-      Widget label = Text(
-        notice.label,
-        maxLines: 1,
-        style: style,
-        textAlign: TextAlign.end,
-      );
+      Widget label = Text(notice.label, maxLines: 1, style: style);
       if (icon && phase != SavePhase.failed && state.problem == null) {
         final saving = TextPainter(
           text: TextSpan(

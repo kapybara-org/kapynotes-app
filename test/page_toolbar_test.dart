@@ -1,6 +1,5 @@
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, kMiddleMouseButton;
-import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -1029,43 +1028,6 @@ void main() {
         closeTo(tester.getCenter(face).dy, 1),
         reason: 'level with the face',
       );
-    });
-
-    testWidgets('every notice ends the same distance before the faces', (
-      tester,
-    ) async {
-      addTearDown(tester.view.reset);
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1016, 300);
-      final notSyncing = [
-        for (final status in SyncStatus.values) ?syncProblem(status),
-      ].firstWhere((notice) => notice.label == 'Not syncing');
-      final ends = <String, double>{};
-      for (final (label, phase, problem) in [
-        ('Saving…', SavePhase.saving, null),
-        ('Saved', SavePhase.saved, null),
-        ('Not syncing', SavePhase.rest, notSyncing),
-      ]) {
-        await tester.pumpWidget(
-          harness(
-            toolbar(
-              members: members,
-              save: (status: _Saying(phase), problem: problem),
-            ),
-          ),
-        );
-        final paragraph = tester.renderObject<RenderParagraph>(
-          find.text(label),
-        );
-        final glyphs = paragraph.getBoxesForSelection(
-          TextSelection(baseOffset: 0, extentOffset: label.length),
-        );
-        ends[label] = paragraph
-            .localToGlobal(Offset(glyphs.last.right, 0))
-            .dx
-            .roundToDouble();
-      }
-      expect(ends.values.toSet(), hasLength(1), reason: '$ends');
     });
 
     testWidgets('give way, and the days with them, before More leaves the '
