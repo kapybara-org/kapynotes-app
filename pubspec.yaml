@@ -117,6 +117,12 @@ dependencies:
   # just_audio has no Windows implementation of its own; this is the WinRT
   # MediaPlayer one, and is a no-op everywhere else.
   just_audio_windows: ^0.2.3
+  # Printing a note. printing opens the system print dialog on all five
+  # platforms and hands it a PDF; pdf lays the note out as real text in the
+  # app's own fonts. Both Apache-2.0, from DavBfr. Pinned, because printing's
+  # Windows and Linux builds download PDFium at a version this fixes.
+  printing: 5.15.1
+  pdf: 3.13.1
 
   # Video attachments use Flutter's platform players on Android, iOS and
   # macOS. Windows supplies the same video_player interface through Media
