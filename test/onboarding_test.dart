@@ -532,6 +532,21 @@ void main() {
       );
     });
 
+    testWidgets('the step leaving fades out as it was, without replaying', (
+      tester,
+    ) async {
+      await _launch(tester, MemoryStore());
+      final leaving = tester.state(find.byType(OnboardingVisual));
+      await tester.tap(_primary);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(
+        tester.stateList(find.byType(OnboardingVisual)),
+        contains(leaving),
+      );
+      expect(_totals(tester), contains(welcomeNoteTotal));
+    });
+
     testWidgets(
       'Reduce Motion shows the finished picture with nothing moving',
       (tester) async {

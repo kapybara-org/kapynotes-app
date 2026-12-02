@@ -434,17 +434,21 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     switchOutCurve: Curves.easeOutCubic,
     layoutBuilder: (current, previous) =>
         Stack(alignment: Alignment.center, children: [...previous, ?current]),
+    // The same wrapper for the step leaving as for the one arriving, so the
+    // one leaving keeps its state, and its finished picture, while it fades.
     transitionBuilder: (child, animation) {
-      final fade = FadeTransition(opacity: animation, child: child);
-      if (reduce || child.key != ValueKey(_step)) return fade;
-      final from = _forward ? 16.0 : -16.0;
+      final from = reduce || child.key != ValueKey(_step)
+          ? 0.0
+          : _forward
+          ? 16.0
+          : -16.0;
       return AnimatedBuilder(
         animation: animation,
         builder: (context, faded) => Transform.translate(
           offset: Offset(from * (1 - animation.value), 0),
           child: faded,
         ),
-        child: fade,
+        child: FadeTransition(opacity: animation, child: child),
       );
     },
     child: KeyedSubtree(key: ValueKey(_step), child: child),
