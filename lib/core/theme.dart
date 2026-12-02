@@ -1396,9 +1396,12 @@ class AppWeight {
   /// the same density). Each step here is the `wght` that brings that ink
   /// back to the board's. Other platforms keep the design's axis: Flutter's
   /// FreeType text came within 8% of the boards on a 2x screen.
-  /// [brightness] is for a theme built for an appearance that may not be
-  /// showing.
-  static double drawn(double axis, {Brightness? brightness}) {
+  ///
+  /// Text under 13 px at [size] comes down by at most [smallStep], so an
+  /// 11 px caption in dark on a standard screen stays at 300 rather than
+  /// thinning to 210, where its strokes read faint. [brightness] is for a
+  /// theme built for an appearance that may not be showing.
+  static double drawn(double axis, {Brightness? brightness, double? size}) {
     if (!AppPlatform.isMacOS && !AppPlatform.isIOS) return axis;
     final dispatcher = WidgetsBinding.instance.platformDispatcher;
     final appearance =
@@ -1409,15 +1412,19 @@ class AppWeight {
           ThemeMode.system => dispatcher.platformBrightness,
         };
     final ratio = dispatcher.implicitView?.devicePixelRatio ?? 2;
-    return axis -
-        switch ((appearance, ratio)) {
-          (Brightness.light, < 1.5) => 70,
-          (Brightness.light, _) => 85,
-          (Brightness.dark, < 1.5) => 190,
-          (Brightness.dark, < 2.5) => 150,
-          (Brightness.dark, _) => 130,
-        };
+    final step = switch ((appearance, ratio)) {
+      (Brightness.light, < 1.5) => 70.0,
+      (Brightness.light, _) => 85.0,
+      (Brightness.dark, < 1.5) => 190.0,
+      (Brightness.dark, < 2.5) => 150.0,
+      (Brightness.dark, _) => 130.0,
+    };
+    final small = size != null && size < 13;
+    return axis - (small ? math.min(step, smallStep) : step);
   }
+
+  /// The most [drawn] takes off text under 13 px.
+  static const double smallStep = 100;
 
   /// A style's `fontVariations` for [step], Bold Text included and [drawn]
   /// for this screen, keeping any [extra] axes. Pair it with [font], so the
@@ -1426,7 +1433,11 @@ class AppWeight {
     double step, {
     List<FontVariation> extra = const [],
     Brightness? brightness,
-  }) => variations(drawn(bold(step), brightness: brightness), extra: extra);
+    double? size,
+  }) => variations(
+    drawn(bold(step), brightness: brightness, size: size),
+    extra: extra,
+  );
 
   /// `wght` at [axis], keeping any other axes already set.
   static List<FontVariation> variations(
@@ -1468,7 +1479,10 @@ TextStyle chromeStyle({
     height: line == null ? null : line / size,
     leadingDistribution: TextLeadingDistribution.even,
     fontWeight: AppWeight.named(axis),
-    fontVariations: AppWeight.variations(AppWeight.drawn(axis), extra: extra),
+    fontVariations: AppWeight.variations(
+      AppWeight.drawn(axis, size: size),
+      extra: extra,
+    ),
     color: color,
     letterSpacing: letterSpacing ?? (geist ? AppTracking.of(size) : 0),
     fontStyle: fontStyle,
@@ -1539,7 +1553,7 @@ TextStyle? ladder(TextStyle? style, double weight, {Brightness? brightness}) {
   return style.copyWith(
     fontWeight: AppWeight.named(axis),
     fontVariations: AppWeight.variations(
-      AppWeight.drawn(axis, brightness: brightness),
+      AppWeight.drawn(axis, brightness: brightness, size: style.fontSize),
       extra: style.fontVariations ?? const [],
     ),
   );

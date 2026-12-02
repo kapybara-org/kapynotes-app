@@ -140,6 +140,36 @@ void main() {
       },
     );
 
+    test(
+      'takes at most 100 off text under 13 px, so captions stay readable',
+      () {
+        on(TargetPlatform.macOS, pixelRatio: 1);
+        expect(
+          AppWeight.drawn(400, brightness: Brightness.dark, size: 11),
+          300,
+        );
+        expect(
+          AppWeight.drawn(400, brightness: Brightness.dark, size: 13),
+          210,
+        );
+        expect(
+          AppWeight.drawn(400, brightness: Brightness.light, size: 11),
+          330,
+        );
+        AppWeight.mode = ThemeMode.dark;
+        final caption = chromeStyle(
+          size: 11,
+          line: 14,
+          weight: AppWeight.regular,
+          color: const Color(0xFF8F8F8F),
+        );
+        expect(caption.fontVariations, [const FontVariation('wght', 300)]);
+        expect(AppWeight.wght(AppWeight.regular, size: 12), [
+          const FontVariation('wght', 300),
+        ]);
+      },
+    );
+
     test('keeps the design axis everywhere else', () {
       for (final platform in [
         TargetPlatform.android,
