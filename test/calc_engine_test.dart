@@ -1497,6 +1497,9 @@ void main() {
       expect(doc('pages 10-20'), isEmpty);
       expect(doc('Meeting at 3 + 4'), isEmpty);
       expect(doc('Chapter 12 + 1'), isEmpty);
+      expect(doc('due 12/25'), isEmpty, reason: 'a date');
+      expect(doc('rated 4/5'), isEmpty, reason: 'a score');
+      expect(doc('dinner 1200 / 4'), {0: '300'});
     });
 
     test('reads a dash tight between two numbers after a label as a range '

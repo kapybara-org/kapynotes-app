@@ -132,6 +132,22 @@ class TableCellEditor extends ChangeNotifier {
     return true;
   }
 
+  /// The keys the field edits and moves with. Their chords, as Cmd+Backspace
+  /// or Ctrl+Left, belong to the words in the cell: the app's text shortcuts
+  /// take them further up, after [_passOn], so it leaves them alone.
+  static final _editingKeys = {
+    LogicalKeyboardKey.backspace,
+    LogicalKeyboardKey.delete,
+    LogicalKeyboardKey.arrowLeft,
+    LogicalKeyboardKey.arrowRight,
+    LogicalKeyboardKey.arrowUp,
+    LogicalKeyboardKey.arrowDown,
+    LogicalKeyboardKey.home,
+    LogicalKeyboardKey.end,
+    LogicalKeyboardKey.pageUp,
+    LogicalKeyboardKey.pageDown,
+  };
+
   /// A chord neither the cell nor its field took, as Ctrl+N or Cmd+N, goes on
   /// from where the note sits, as it would from the note's own words: the
   /// field is in the root overlay, outside the window and its shortcuts.
@@ -140,6 +156,7 @@ class TableCellEditor extends ChangeNotifier {
     final note = _note;
     if (note == null ||
         !note.mounted ||
+        _editingKeys.contains(event.logicalKey) ||
         !(keyboard.isControlPressed || keyboard.isMetaPressed)) {
       return KeyEventResult.ignored;
     }

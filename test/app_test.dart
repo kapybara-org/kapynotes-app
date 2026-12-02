@@ -1385,6 +1385,58 @@ void main() {
       variant: TargetPlatformVariant.desktop(),
     );
 
+    testWidgets(
+      'a table cell keeps its own editing chords: Cmd+Backspace on a Mac, '
+      'which archives a note from its words, deletes in the cell (KAP-593)',
+      (tester) async {
+        asDesktop();
+        await pumpApp(tester, size: const Size(1400, 800));
+        notes.create(
+          body:
+              'Open note\n\n| Item | Cost |\n| --- | --- |\n| Tea pot | 4 |\n',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(NoteRow, 'Open note'));
+        await tester.pumpAndSettle();
+        final frame = tester
+            .state<NoteEditorState>(find.byType(NoteEditor))
+            .debugTableFrames
+            .single;
+        await tester.tapAt(
+          Offset(
+            (frame.columnEdges[0] + frame.columnEdges[1]) / 2,
+            (frame.rowEdges[1] + frame.rowEdges[2]) / 2,
+          ),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+        final cell = find.descendant(
+          of: find.byKey(const ValueKey('table-cell-editor')),
+          matching: find.byType(EditableText),
+        );
+        final field = tester.widget<EditableText>(cell);
+        field.controller.selection = const TextSelection.collapsed(offset: 7);
+        await tester.pump();
+        final modifier = AppPlatform.isMacOS
+            ? LogicalKeyboardKey.metaLeft
+            : LogicalKeyboardKey.controlLeft;
+
+        await tester.sendKeyDownEvent(modifier);
+        await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+        await tester.sendKeyUpEvent(modifier);
+        await tester.pumpAndSettle();
+
+        expect(notes.notes, hasLength(1));
+        expect(cell, findsOneWidget);
+        expect(tester.widget<EditableText>(cell).focusNode.hasFocus, isTrue);
+        expect(
+          tester.widget<EditableText>(cell).controller.text,
+          AppPlatform.isMacOS ? '' : 'Tea ',
+        );
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
     testWidgets('the + in the notes list opens the new note in a new tab', (
       tester,
     ) async {
