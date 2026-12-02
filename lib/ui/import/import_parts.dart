@@ -1151,6 +1151,15 @@ class ImportAppWords {
 
   /// Where an import will go, for its preview.
   String goes(ImportPlan plan) {
+    final unfiled = plan.unfiled;
+    final dates = plan.datedTaskTotal == 0
+        ? ''
+        : ' Tasks with a date go in a note for that day, so they show on the '
+              'Tasks page then.';
+    if (unfiled >= plan.noteTotal && unfiled > 0) {
+      return 'They’ll go in My notes, because there’s no room for more '
+          'folders.$dates';
+    }
     final into = 'They’ll go in ${plan.rootFolder}';
     final where = switch (plan.read.app) {
       ImportApp.evernote => '$into, with a folder for each notebook.',
@@ -1160,14 +1169,16 @@ class ImportAppWords {
       ImportApp.other => '$into, with their folders.',
       _ => '$into.',
     };
-    return plan.datedTaskTotal == 0
-        ? where
-        : '$where Tasks with a date go in a note for that day, so they show '
-              'on the Tasks page then.';
+    final rest = unfiled == 0
+        ? ''
+        : ' $unfiled of them will wait in My notes, because there’s no room '
+              'for more folders.';
+    return '$where$rest$dates';
   }
 
-  /// Where an import went, for its summary.
-  String went(ImportPlan plan) {
+  /// Where an import went, for its summary. [unfiled] of its notes are in
+  /// My notes, past the folder cap.
+  String went(ImportPlan plan, {int unfiled = 0, int notes = 0}) {
     final what = switch (plan.read.app) {
       ImportApp.keep => 'labels, pictures and dates',
       ImportApp.todoist || ImportApp.ticktick => 'tasks and dates',
@@ -1179,6 +1190,14 @@ class ImportAppWords {
         : dated == 1
         ? ' The task with a date is in a note for its day.'
         : ' The $dated tasks with a date are in notes for their days.';
-    return 'They’re in ${plan.rootFolder}, with their $what.$days';
+    if (unfiled >= notes && unfiled > 0) {
+      return 'They’re in My notes with their $what, because there’s no room '
+          'for more folders.$days';
+    }
+    final rest = unfiled == 0
+        ? ''
+        : ' $unfiled of them ${unfiled == 1 ? 'is' : 'are'} in My notes, because '
+              'there’s no room for more folders.';
+    return 'They’re in ${plan.rootFolder}, with their $what.$rest$days';
   }
 }

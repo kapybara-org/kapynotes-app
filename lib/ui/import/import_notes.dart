@@ -428,9 +428,6 @@ class _ImportNotesState extends State<ImportNotes> {
                 '${cut.length == 1 ? 'that' : 'those'} again.'
           else
             ImportAppWords.of(app).goes(plan),
-          if (plan.unfiled > 0)
-            '${plan.unfiled} ${plan.unfiled == 1 ? 'note' : 'notes'} will '
-                'wait in My notes, because there’s no room for more folders.',
         ],
         leftOut: _leftOut(plan, app),
         limit: plan.readOnly == 0 || limit == null
@@ -532,10 +529,9 @@ class _ImportNotesState extends State<ImportNotes> {
         heading: heading,
         large: true,
         lines: [
-          ImportAppWords.of(app).went(plan),
-          if (result.unfiled > 0)
-            '${result.unfiled} ${result.unfiled == 1 ? 'note is' : 'notes are'}'
-                ' in My notes, because there’s no room for more folders.',
+          ImportAppWords.of(
+            app,
+          ).went(plan, unfiled: result.unfiled, notes: result.notes),
         ],
         leftOut: _leftOut(plan, app, result: result),
       ),
@@ -545,7 +541,9 @@ class _ImportNotesState extends State<ImportNotes> {
           label: 'Undo',
           onPressed: notes == 0 ? null : _session.undo,
         ),
-        if (widget.onShowFolder != null && result.rootFolderId != null)
+        if (widget.onShowFolder != null &&
+            result.rootFolderId != null &&
+            result.unfiled < notes)
           ImportAction(
             key: const ValueKey('import-show-notes'),
             label: 'Show notes',

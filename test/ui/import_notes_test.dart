@@ -181,32 +181,44 @@ void main() {
     expect(find.text('Import notes'), findsNothing);
   });
 
-  testWidgets('the preview says how many notes the folder cap keeps out', (
-    tester,
-  ) async {
-    final full = folders.create('Full')!;
-    folders.file([
-      for (var i = 0; i < folderRecordsMax - 2; i++) 'filed-$i',
-    ], full.id);
-    await open(tester, picks: ['$_evernote/Travel.enex']);
-    await tapKey(tester, 'import-choose');
+  for (final (room, preview, done) in [
+    (
+      1,
+      'They’ll go in My notes, because there’s no room for more folders.',
+      'They’re in My notes with their dates, tags and pictures, because '
+          'there’s no room for more folders.',
+    ),
+    (
+      3,
+      'They’ll go in From Evernote, with a folder for each notebook. 1 of them '
+          'will wait in My notes, because there’s no room for more folders.',
+      'They’re in From Evernote, with their dates, tags and pictures. 1 of '
+          'them is in My notes, because there’s no room for more folders.',
+    ),
+  ]) {
+    testWidgets('with room for $room more folder records, the preview and the '
+        'summary say where the notes wait', (tester) async {
+      final full = folders.create('Full')!;
+      folders.file([
+        for (var i = 0; i < folderRecordsMax - 1 - room; i++) 'filed-$i',
+      ], full.id);
+      await open(
+        tester,
+        picks: ['$_evernote/Travel.enex'],
+        onShowFolder: (_) {},
+      );
+      await tapKey(tester, 'import-choose');
+      expect(find.textContaining(preview), findsOneWidget);
 
-    expect(
-      find.text(
-        '2 notes will wait in My notes, because there’s no room for more '
-        'folders.',
-      ),
-      findsOneWidget,
-    );
-
-    await tapKey(tester, 'import-confirm');
-    expect(
-      find.text(
-        '2 notes are in My notes, because there’s no room for more folders.',
-      ),
-      findsOneWidget,
-    );
-  });
+      await tapKey(tester, 'import-confirm');
+      expect(find.textContaining(done), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('import-show-notes')),
+        room == 1 ? findsNothing : findsOneWidget,
+        reason: 'an empty From Evernote is no place to show',
+      );
+    });
+  }
 
   testWidgets('importing the same files again adds nothing', (tester) async {
     await open(tester, picks: ['$_evernote/Recipes.enex']);
