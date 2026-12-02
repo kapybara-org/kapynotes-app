@@ -69,9 +69,15 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 add_subdirectory("runner")
 
 
+# The printing plugin downloads PDFium while configuring: pin its build before
+# the plugin is added, and check the archive after.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../packaging/pdfium.cmake")
+
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
 include(flutter/generated_plugins.cmake)
+
+kapy_verify_pdfium(win)
 
 
 # === Installation ===
