@@ -14,6 +14,7 @@ import '../../core/theme.dart';
 import '../../core/toast.dart';
 import '../../recaps/recap_period.dart';
 import '../editor/editor_context_menu.dart';
+import '../regular_width.dart';
 import 'kapy_ai_chats.dart';
 import 'kapy_ai_conversation.dart';
 import 'kapy_ai_parts.dart';
@@ -66,6 +67,11 @@ class KapyAiPanelController extends ChangeNotifier {
   /// note when a foldable folds or opens.
   final composer = TextEditingController();
 
+  /// The composer's focus, kept here with what is typed, so a question being
+  /// typed as a foldable folds or opens keeps the keyboard in the panel it
+  /// moves to.
+  final composerFocus = FocusNode(debugLabel: 'kapy-ai-composer');
+
   /// The draft for the composer, once. It goes after anything already typed
   /// there, on a line of its own.
   String? takeDraft() {
@@ -85,6 +91,7 @@ class KapyAiPanelController extends ChangeNotifier {
   @override
   void dispose() {
     composer.dispose();
+    composerFocus.dispose();
     super.dispose();
   }
 
@@ -164,7 +171,7 @@ class KapyAiPanel extends StatefulWidget {
 
 class _KapyAiPanelState extends State<KapyAiPanel> {
   TextEditingController get _field => widget.controller.composer;
-  final _fieldFocus = FocusNode(debugLabel: 'kapy-ai-composer');
+  FocusNode get _fieldFocus => widget.controller.composerFocus;
 
   /// Holds focus for a click anywhere in the panel, so its Esc reaches here
   /// rather than the note behind it. A click outside a field drops the
@@ -204,9 +211,13 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     // Asked for rather than autofocused, which yields to whatever already
     // holds focus, and beside a note that is its editor. Esc and typing both
     // need the field. The sheet resting over a note waits for a tap
-    // instead, so the keyboard does not cover the note before anyone asks.
+    // instead, so the keyboard does not cover the note before anyone asks,
+    // and so does the panel in the regular layout, beside the note or the
+    // chats.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !widget.compact) _fieldFocus.requestFocus();
+      if (!mounted || widget.compact) return;
+      if (windowLayout(context) == WindowLayout.regular) return;
+      _fieldFocus.requestFocus();
     });
   }
 
@@ -215,7 +226,6 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     _ai.removeListener(_followChat);
     widget.controller.removeListener(_takeDraft);
     _field.removeListener(_typed);
-    _fieldFocus.dispose();
     _panelFocus.dispose();
     super.dispose();
   }

@@ -682,6 +682,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _writingBack?.cancel();
     widget.account?.sync?.leaveNote(_selectedId);
     _namer?.dispose();
     _saveStatus.dispose();
@@ -776,8 +777,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// on the same page, centred or at the foot by the width it has.
   void _layoutChanged(WindowLayout was, WindowLayout now) {
     final writing = _phoneEditorKey.currentState?.writing ?? false;
+    final asking = _kapyPanel.composerFocus.hasFocus;
     _folding = true;
     WidgetsBinding.instance.addPostFrameCallback((_) => _folding = false);
+    if (writing) _keepWriting();
+    if (asking) _keepAsking();
     if (now == WindowLayout.regular) {
       _liftKapySheet();
       setState(() => _regularListShown = true);
@@ -792,6 +796,37 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (_windowLayout != WindowLayout.phone) return;
       _showKapySheet(ai, rest: _kapyPanel.noteId != null);
     });
+  }
+
+  /// Gives the caret back to the note being typed in when a fold lets it go.
+  /// On a Duo the app moves to the other screen, and the keyboard's
+  /// connection can close on the way, which takes the caret out of the note
+  /// a moment after the frame that changed the layout.
+  void _keepWriting() {
+    void back() {
+      final editor = _phoneEditorKey.currentState;
+      if (mounted && editor != null && !editor.writing) editor.focusHere();
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) => back());
+    _writingBack?.cancel();
+    _writingBack = Timer(const Duration(milliseconds: 600), back);
+  }
+
+  Timer? _writingBack;
+
+  /// Gives the keyboard back to Kapy AI's composer when a fold moves a
+  /// question being typed from the sheet to the panel or back. The sheet
+  /// going hands focus back to the note under it, and the sheet coming is
+  /// shown a frame after the fold.
+  void _keepAsking() {
+    void back() {
+      if (mounted && _kapyPanel.isOpen) _kapyPanel.composerFocus.requestFocus();
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => WidgetsBinding.instance.addPostFrameCallback((_) => back()),
+    );
   }
 
   /// Whether this frame is a fold's or an unfold's, whose pages come and go
@@ -6002,13 +6037,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           final chat = ai != null && _kapyPanel.isOpen
               ? KeyedSubtree(
                   key: _regularKapyAi,
-                  child: _kapyAiPanel(
-                    ai,
-                    onClose: _kapyPanel.close,
-                    onOpenNote: (id) {
-                      if (chats) _selectTouchSpace(TouchSpace.notes);
-                      _select(id);
-                    },
+                  child: SafeArea(
+                    minimum: EdgeInsets.only(
+                      bottom: MediaQuery.viewInsetsOf(context).bottom,
+                    ),
+                    child: _kapyAiPanel(
+                      ai,
+                      onClose: _kapyPanel.close,
+                      onOpenNote: (id) {
+                        if (chats) _selectTouchSpace(TouchSpace.notes);
+                        _select(id);
+                      },
+                    ),
                   ),
                 )
               : null;
@@ -6463,6 +6503,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onOpenChat: () => _openKapyAi(aboutNote: false),
             onManageAccounts: () => _manageKapyAccounts(ai),
             account: _phoneAccount(),
+            onNewChat: _windowLayout == WindowLayout.regular
+                ? () {
+                    ai.newChat();
+                    if (!_kapyPanel.isOpen) _openKapyAi(aboutNote: false);
+                  }
+                : null,
             now: widget.notes.now,
           ),
       ],

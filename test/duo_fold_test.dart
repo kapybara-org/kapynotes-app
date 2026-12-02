@@ -223,6 +223,36 @@ void main() {
     expect(_typing(tester), isTrue);
   });
 
+  testWidgets('unfold b, when the fold closes the keyboard\'s connection: the '
+      'caret comes back where it was', (tester) async {
+    await _pump(tester, _folded);
+    await tester.tap(find.widgetWithText(NoteRow, 'Call with Arjun'));
+    await tester.pumpAndSettle();
+    await tester.showNoteKeyboard();
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'Call with Arjun\nPricing page by Friday, annual plan first',
+        selection: TextSelection.collapsed(offset: 30),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    tester.view.physicalSize = _sideways.size;
+    tester.view.padding = _sideways.padding;
+    tester.view.viewPadding = _sideways.padding;
+    await tester.pump();
+    tester.testTextInput.closeConnection();
+    await tester.pump();
+    expect(_typing(tester), isFalse);
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pumpAndSettle();
+    expect(_typing(tester), isTrue);
+    expect(
+      NoteDriver(tester).value.selection,
+      const TextSelection.collapsed(offset: 30),
+    );
+  });
+
   testWidgets('unfold c: one Kapy AI, its question kept, from the sheet to '
       'the panel and back', (tester) async {
     await _pump(tester, _folded);
@@ -244,6 +274,11 @@ void main() {
     expect(
       tester.widget<EditableText>(composer).controller.text,
       'What is left on this call?',
+    );
+    expect(
+      FocusManager.instance.primaryFocus?.debugLabel,
+      'kapy-ai-composer',
+      reason: 'the question being typed keeps the keyboard',
     );
     await tester.tap(find.byKey(const ValueKey('kapy-ai-send')));
     await tester.pumpAndSettle();
@@ -298,6 +333,21 @@ void main() {
     expect(_panel, findsOneWidget);
     expect(find.byKey(const ValueKey('kapy-ai-page')), findsOneWidget);
     expect(tester.getRect(_panel).left, greaterThan(beside.right - 1));
+    expect(
+      find.byKey(const ValueKey('kapy-ai-page-ask')),
+      findsNothing,
+      reason: "the conversation's field is the only one",
+    );
+    expect(tester.testTextInput.isVisible, isFalse);
+    expect(tester.getRect(_panel).right, 951 - 84);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 228);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getRect(find.byKey(const ValueKey('kapy-ai-send'))).bottom,
+      lessThanOrEqualTo(669 - 228),
+    );
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('touch-rail-notes')));
     await tester.pumpAndSettle();
     expect(_panel, findsNothing);
