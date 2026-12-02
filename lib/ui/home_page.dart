@@ -2955,7 +2955,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _letGo(removing);
     final losingSelected = removing.contains(_selectedId);
     final reopen = losingSelected ? _selectedId : null;
-    final reopenAt = _specialMode ? -1 : _workspace.frontTabIndex;
+    final place = reopen == null ? null : _workspace.placeOf(reopen);
     final notes = widget.notes..holdDelete(forGood);
     final trashed = notes.trashAll(trashing);
     _picks.drop(removing);
@@ -2989,8 +2989,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         setState(() {
           if (_specialMode) return _setSelectedId(reopen);
           final previous = _selectedId;
-          _workspace.open(reopen);
-          _workspace.moveTab(_workspace.tabOf(reopen), reopenAt);
+          if (place == null) {
+            _workspace.open(reopen);
+          } else {
+            _workspace.restore(reopen, place);
+          }
           _adoptWorkspaceSelection(
             previous,
             keepList: _usesCompactLayout && !_phonePageOpen,

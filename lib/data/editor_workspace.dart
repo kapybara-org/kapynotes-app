@@ -97,6 +97,10 @@ class EditorTab {
       _panes.indexWhere((pane) => pane.noteId == noteId);
 }
 
+/// Where a note was open: its tab, the tab's place on the row, its pane in
+/// the tab, and whether the tab was pinned.
+typedef EditorPlace = ({int tabId, int at, int pane, bool pinned});
+
 /// A note or a folder, as Back's walk keeps them.
 typedef _Place = ({String id, bool folder});
 
@@ -548,6 +552,44 @@ class EditorWorkspace {
         _used[at] = (id: to, folder: false);
       }
     }
+    _persist();
+    return true;
+  }
+
+  /// Where [noteId] is open, for [restore] to put it back after it leaves.
+  EditorPlace? placeOf(String noteId) {
+    final index = tabOf(noteId);
+    if (index < 0) return null;
+    final tab = _tabs[index];
+    return (
+      tabId: tab.id,
+      at: index,
+      pane: tab._paneOf(noteId),
+      pinned: tab._pinned,
+    );
+  }
+
+  /// Opens [noteId] again where [place] had it, in front: back in its pane
+  /// where its tab is still open with room, or else in a tab of its own at
+  /// its old place, pinned as it was. False where it is open already.
+  bool restore(String noteId, EditorPlace place) {
+    if (tabOf(noteId) >= 0) return false;
+    _settle();
+    final index = _tabs.indexWhere((tab) => tab.id == place.tabId);
+    if (index >= 0 &&
+        _tabs[index].folderId == null &&
+        _tabs[index]._panes.length < maxPanes) {
+      final tab = _tabs[index];
+      final pane = place.pane.clamp(0, tab._panes.length);
+      _insert(tab, pane, noteId);
+      tab._active = pane;
+      _front = index;
+    } else {
+      final tab = _addTab([noteId], front: true);
+      if (place.pinned) pin(_tabs.indexOf(tab), pin: true);
+      moveTab(_tabs.indexOf(tab), place.at);
+    }
+    _use(noteId);
     _persist();
     return true;
   }

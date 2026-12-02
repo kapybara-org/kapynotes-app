@@ -416,6 +416,70 @@ void main() {
       expect(_tabsOf(_restored(store)), _tabsOf(workspace));
     });
 
+    group('a note put back where it was', () {
+      const left = ['alpha', 'charlie', 'delta'];
+
+      test('as a tab of its own, in its old place', () {
+        final workspace = _opened('alpha')
+          ..open('bravo')
+          ..open('charlie')
+          ..activateTab(1);
+        final place = workspace.placeOf('bravo')!;
+        workspace.reconcile(left);
+        expect(_tabsOf(workspace), [
+          ['alpha'],
+          ['charlie'],
+        ]);
+
+        expect(workspace.restore('bravo', place), isTrue);
+        expect(_tabsOf(workspace), [
+          ['alpha'],
+          ['bravo'],
+          ['charlie'],
+        ]);
+        expect(workspace.frontTabIndex, 1);
+        expect(workspace.restore('bravo', place), isFalse);
+      });
+
+      test('pinned, as it was', () {
+        final workspace = _opened('alpha')
+          ..open('bravo')
+          ..open('charlie');
+        workspace.pin(1, pin: true);
+        final place = workspace.placeOf('bravo')!;
+        workspace.reconcile(left);
+
+        workspace.restore('bravo', place);
+        expect(_tabsOf(workspace), [
+          ['bravo'],
+          ['alpha'],
+          ['charlie'],
+        ]);
+        expect(workspace.tabs.first.pinned, isTrue);
+        expect(workspace.selectedNoteId, 'bravo');
+      });
+
+      test('back in its pane of a split still open', () {
+        final workspace = _opened('alpha')
+          ..drop('bravo', 0, PaneDropZone.right)
+          ..open('charlie');
+        final place = workspace.placeOf('bravo')!;
+        workspace.reconcile(left);
+        expect(_tabsOf(workspace), [
+          ['alpha'],
+          ['charlie'],
+        ]);
+
+        workspace.restore('bravo', place);
+        expect(_tabsOf(workspace), [
+          ['alpha', 'bravo'],
+          ['charlie'],
+        ]);
+        expect(workspace.frontTabIndex, 0);
+        expect(workspace.selectedNoteId, 'bravo');
+      });
+    });
+
     test('closing the tab in front shows its right neighbour, not the tab '
         'used before', () {
       final workspace = _opened('alpha')
