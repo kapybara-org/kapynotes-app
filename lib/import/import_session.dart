@@ -197,6 +197,25 @@ class ImportSession extends ChangeNotifier {
     _notify();
   }
 
+  /// Brings an undone import back: its notes leave Recently deleted and go
+  /// back in their folders, with their tags and pins.
+  Future<void> putBack() async {
+    final plan = _plan;
+    if (plan == null || !_undone || _stage != ImportStage.done) return;
+    final limit = limits();
+    _plan = ImportPlan.of(
+      plan.read,
+      notes,
+      maxFileBytes: limit.maxFileBytes,
+      noteLimit: limit.noteLimit,
+      noteCount: limit.noteCount,
+      storageRoom: limit.storageRoom,
+    );
+    _undone = false;
+    _stage = ImportStage.preview;
+    await write();
+  }
+
   /// Back to the list of apps, dropping anything read but not written.
   Future<void> reset() async {
     if (_stage == ImportStage.writing) return;

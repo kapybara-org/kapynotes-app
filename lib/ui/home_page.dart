@@ -141,6 +141,8 @@ import 'tag_colours.dart';
 import 'tag_ui.dart';
 import 'spaces_rail.dart';
 import 'split_view.dart';
+import 'import/import_notes.dart';
+import '../import/import_model.dart' show ImportInput;
 import 'draw/drawing_canvas.dart';
 import '../audio/live_text.dart';
 
@@ -2224,6 +2226,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Shows [folderId] in the tab in front, or with [behind] in a new tab
   /// behind it, the way a note opens from the list.
+  /// Opens Import over whatever is showing; [dropped] are files dropped on
+  /// the window. Show notes closes Import and Settings and opens the folder
+  /// the import went into.
+  void _importNotes({List<ImportInput> dropped = const []}) {
+    unawaited(
+      showImportNotes(
+        context,
+        notes: widget.notes,
+        folders: widget.folders,
+        tags: widget.tags,
+        days: widget.days,
+        account: widget.account,
+        dropped: dropped,
+        onShowFolder: (folderId) {
+          if (!mounted) return;
+          Navigator.of(context).popUntil((route) => route.isFirst);
+          _openFolder(folderId, behind: false);
+        },
+      ),
+    );
+  }
+
   void _openFolder(String folderId, {required bool behind}) {
     if (behind) {
       final previous = _selectedId;
@@ -4142,6 +4166,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         tags: widget.tags,
         listedTags: _listedTags,
         onOpenNote: _select,
+        onImportNotes: _importNotes,
       );
     } finally {
       if (mounted && _settingsOpen) setState(() => _settingsOpen = false);

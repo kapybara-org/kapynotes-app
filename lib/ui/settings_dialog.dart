@@ -173,6 +173,7 @@ Future<void> showSettings(
   String? notice,
   SharingStart? sharingStart,
   ValueChanged<String>? onOpenNote,
+  VoidCallback? onImportNotes,
 }) {
   SettingsDialog build({required bool asSheet}) => SettingsDialog(
     layoutPrefs: layoutPrefs,
@@ -200,6 +201,7 @@ Future<void> showSettings(
     notice: notice,
     sharingStart: sharingStart,
     onOpenNote: onOpenNote,
+    onImportNotes: onImportNotes,
     asSheet: asSheet,
   );
 
@@ -259,6 +261,7 @@ class SettingsDialog extends StatefulWidget {
     this.notice,
     this.sharingStart,
     this.onOpenNote,
+    this.onImportNotes,
     this.onIndex,
     this.asSheet = false,
   });
@@ -336,6 +339,9 @@ class SettingsDialog extends StatefulWidget {
   /// Opens a note once settings has closed, for Sharing's Open. Null leaves
   /// Open out.
   final ValueChanged<String>? onOpenNote;
+
+  /// Opens Import, which needs the window's stores and folders.
+  final VoidCallback? onImportNotes;
 
   /// Why whatever sent the user here did so — "Sign in first to share this
   /// note" — said as a toast once this is on screen. Raised here rather than
@@ -2303,17 +2309,32 @@ class _SettingsDialogState extends State<SettingsDialog>
             onPressed: () => unawaited(_exportNotes()),
           ),
         ),
-        _Setting(
-          'import-notes',
-          'Import from an export',
-          subtitle: 'Shows what changes before anything is imported',
-          keywords: ['restore', 'upload', 'zip', 'markdown'],
-          control: SettingsRowButton(
-            key: const ValueKey('import-notes-button'),
-            label: 'Import…',
-            onPressed: () => unawaited(runImport(context, widget.notes)),
+        if (widget.onImportNotes case final importNotes?)
+          _Setting(
+            'import-notes',
+            'Import notes',
+            subtitle: AppPlatform.isMacOS || AppPlatform.isIOS
+                ? 'From Evernote, Apple Notes, Google Keep and more'
+                : 'From Evernote, Google Keep and more',
+            keywords: [
+              'restore',
+              'zip',
+              'markdown',
+              'evernote',
+              'google keep',
+              'todoist',
+              'ticktick',
+              'apple notes',
+              'obsidian',
+              'bear',
+              'notion',
+            ],
+            control: SettingsRowButton(
+              key: const ValueKey('import-notes-button'),
+              label: 'Import…',
+              onPressed: importNotes,
+            ),
           ),
-        ),
       ]),
       if (AppPlatform.isDesktop || _usesPin)
         _Group('Hidden Notes', [

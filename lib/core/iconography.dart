@@ -675,4 +675,10 @@ class KapyIcons {
     0xE0F5,
     HugeIcons.strokeRoundedLayersLogo,
   );
+
+  /// A sticky note with its corner turned: notes from Google Keep.
+  static const stickyNoteOutlined = KapyIconData(
+    0xE0F8,
+    HugeIcons.strokeRoundedStickyNote03,
+  );
 }
