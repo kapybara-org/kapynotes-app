@@ -1476,10 +1476,30 @@ void main() {
 
     test('keeps the label rules as they were beside a calculation', () {
       expect(doc('rent 1200\ntotal'), {0: '1,200', 1: '1,200'});
-      expect(doc('food 300 + 50'), isEmpty, reason: 'no total line');
-      expect(doc('food 300 + 50\n\ntotal'), isEmpty, reason: 'another block');
-      expect(doc('total\nfood 300 + 50'), isEmpty, reason: 'under the total');
+      expect(doc('rent 1200'), isEmpty, reason: 'a lone number needs a total');
+      expect(doc('food 300 + 50\n\ntotal'), doc('food: 300 + 50\n\ntotal'));
+      expect(doc('total\nfood 300 + 50'), doc('total\nfood: 300 + 50'));
+      expect(doc('• food 300 + 50'), isEmpty, reason: 'a list marker');
       expect(doc('food 12 + 3 usd\ntotal'), {0: '15.00 USD', 1: '15.00 USD'});
+    });
+
+    test('works out a sum after a label on a line of its own, as with a '
+        'colon (KAP-592)', () {
+      expect(doc('food 300 + 50'), {0: '350'});
+      expect(doc('food: 300 + 50'), {0: '350'});
+      expect(doc('taxi 2 * 150'), {0: '300'});
+      expect(doc('rent 1200\nfood 300 + 50\nsalary 9226\ntotal'), {
+        0: '1,200',
+        1: '350',
+        2: '9,226',
+        3: '10,776',
+      });
+      expect(doc('pages 10-20'), isEmpty);
+      expect(doc('Meeting at 3 + 4'), isEmpty);
+      expect(doc('Chapter 12 + 1'), isEmpty);
+      expect(doc('due 12/25'), isEmpty, reason: 'a date');
+      expect(doc('rated 4/5'), isEmpty, reason: 'a score');
+      expect(doc('dinner 1200 / 4'), {0: '300'});
     });
 
     test('reads a dash tight between two numbers after a label as a range '

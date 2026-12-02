@@ -68,6 +68,7 @@ cat > "$root/bin/adb" <<'EOF'
 #!/bin/bash
 if [[ $FAKE_DEVICE != emulator-* ]]; then exit 1; fi
 case $* in
+  *setprop*) echo "fake adb: $*" ;;
   *get-state*) echo device ;;
   *boot_completed*) echo 1 ;;
   *emu\ kill*)
@@ -101,6 +102,7 @@ check() {
   mkdir "$dir"
   if [[ -n ${SLOW_TEE:-} ]]; then path=$root/slow:$path; fi
   if [[ $device != emulator-* ]]; then app=build/ios/Runner.app; fi
+  app=${APP:-$app}
   local emulator=
   if [[ -n ${EMULATOR:-} ]]; then
     mkdir -p "$dir/sdk/emulator"
@@ -205,6 +207,13 @@ ios=FAKE-UDID
     'progress:phone_about_test.dart failed after' '!built and installed' &
   check android-gives-up-then-pass emulator-5554 'giveup pass' 0 2 25 \
     '::warning::phone_about_test.dart hung: the app never connected. Running it again' &
+  # With an app built once, an emulator is told each file's test through a
+  # system property, set again before the file's second run, and nothing is
+  # built per file.
+  APP=build/app/outputs/flutter-apk/app-debug.apk check android-prebuilt-app-picks-its-test \
+    emulator-5554 'never pass' 0 2 25 \
+    'fake adb: -s emulator-5554 shell setprop debug.kapynotes.phone_test phone_about' \
+    '!Running Gradle' '!built and installed' &
   # What flutter drive says as it's stopped reaches the log on Linux too, so a
   # file stopped at its limit before connecting runs once more.
   # A file's lines that the tee is still passing on when the next file starts
