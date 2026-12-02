@@ -286,12 +286,17 @@ class KapySuggestion extends StatelessWidget {
 /// [compact] is a phone's sheet resting over the note (M10): larger type, the
 /// chat from the top, and each answer without its Copy and source line, which
 /// the sheet shows at full height.
+/// The note a chat names, while this device can still open it: its title,
+/// and whether it is archived, so a source the list beside the page doesn't
+/// show says why. Null for a note deleted or hidden since.
+typedef KapyNoteOf = ({String title, bool archived})? Function(String noteId);
+
 class KapyAiConversation extends StatelessWidget {
   const KapyAiConversation({
     super.key,
     required this.kapyAi,
     required this.chat,
-    required this.noteTitle,
+    required this.noteOf,
     required this.onOpenNote,
     required this.onPickAnother,
     required this.onManageAccounts,
@@ -305,7 +310,7 @@ class KapyAiConversation extends StatelessWidget {
 
   final KapyAi kapyAi;
   final KapyChat chat;
-  final String? Function(String noteId) noteTitle;
+  final KapyNoteOf noteOf;
   final ValueChanged<String> onOpenNote;
   final VoidCallback onPickAnother;
   final VoidCallback onManageAccounts;
@@ -336,7 +341,7 @@ class KapyAiConversation extends StatelessWidget {
                 source: _source(message, latest: message.id == latestCloud),
                 period: scope,
                 total: total,
-                noteTitle: noteTitle,
+                noteOf: noteOf,
                 onOpenNote: onOpenNote,
                 now: now,
                 compact: compact,
@@ -471,7 +476,7 @@ class _Answer extends StatelessWidget {
     required this.source,
     required this.period,
     required this.total,
-    required this.noteTitle,
+    required this.noteOf,
     required this.onOpenNote,
     required this.now,
     required this.compact,
@@ -486,7 +491,7 @@ class _Answer extends StatelessWidget {
   /// The period the chat is about, and how many notes it holds now.
   final RecapPeriod? period;
   final int? total;
-  final String? Function(String noteId) noteTitle;
+  final KapyNoteOf noteOf;
   final ValueChanged<String> onOpenNote;
   final DateTime now;
   final bool compact;
@@ -522,7 +527,7 @@ class _Answer extends StatelessWidget {
             message: message,
             period: period,
             total: total,
-            noteTitle: noteTitle,
+            noteOf: noteOf,
             onOpenNote: onOpenNote,
             now: now,
           ),
@@ -568,13 +573,14 @@ class _Answer extends StatelessWidget {
 /// "Read 3 of the 7 matching notes", and the three, each opening its note.
 /// In a chat about a period, it says the period too: "Read 3 of the 14 notes
 /// from 17–23 Nov" where the answer could read any of them, and "Read 12 of
-/// the 31 matching notes from November" where its words narrowed them.
+/// the 31 matching notes from November" where its words narrowed them. An
+/// answer that searched nothing read the note it was asked about.
 class _NotesRead extends StatelessWidget {
   const _NotesRead({
     required this.message,
     required this.period,
     required this.total,
-    required this.noteTitle,
+    required this.noteOf,
     required this.onOpenNote,
     required this.now,
   });
@@ -582,7 +588,7 @@ class _NotesRead extends StatelessWidget {
   final KapyMessage message;
   final RecapPeriod? period;
   final int? total;
-  final String? Function(String noteId) noteTitle;
+  final KapyNoteOf noteOf;
   final ValueChanged<String> onOpenNote;
   final DateTime now;
 
@@ -596,7 +602,9 @@ class _NotesRead extends StatelessWidget {
     final narrowed = period == null || (total != null && matching < total);
     final kind = narrowed ? 'matching note' : 'note';
     final from = period == null ? '' : ' from ${period.label}';
-    final heading = read == matching
+    final heading = period == null && message.matching == 0
+        ? 'Read the note you asked about'
+        : read == matching
         ? 'Read the ${matching == 1 ? 'one $kind' : '$matching ${kind}s'}$from'
         : 'Read $read of the $matching ${kind}s$from';
     return DecoratedBox(
@@ -624,7 +632,7 @@ class _NotesRead extends StatelessWidget {
                 child: _NoteRow(
                   // A note deleted or hidden since, here or on the device the
                   // chat synced from, is named as gone rather than opened.
-                  title: noteTitle(note.noteId),
+                  note: noteOf(note.noteId),
                   day: kapyDay(note.edited, now),
                   onTap: () => onOpenNote(note.noteId),
                   noteId: note.noteId,
@@ -639,13 +647,13 @@ class _NotesRead extends StatelessWidget {
 
 class _NoteRow extends StatelessWidget {
   const _NoteRow({
-    required this.title,
+    required this.note,
     required this.day,
     required this.onTap,
     required this.noteId,
   });
 
-  final String? title;
+  final ({String title, bool archived})? note;
   final String day;
   final VoidCallback onTap;
   final String noteId;
@@ -653,7 +661,7 @@ class _NoteRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final title = this.title;
+    final title = note?.title;
     return Material(
       type: MaterialType.transparency,
       borderRadius: BorderRadius.circular(AppRadii.control),
@@ -689,6 +697,18 @@ class _NoteRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
+                if (note?.archived ?? false) ...[
+                  Text(
+                    'Archived',
+                    style: kapyText(
+                      13,
+                      16,
+                      palette.textTertiary,
+                      weight: FontWeight.w400,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 Text(
                   day,
                   style: kapyText(

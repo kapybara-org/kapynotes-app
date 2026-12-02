@@ -93,6 +93,7 @@ KapyAiPanel _panel(
   VoidCallback? onSignIn,
   VoidCallback? onUpgrade,
   Map<String, String> titles = const {'n1': 'Trip budget'},
+  Set<String> archived = const {},
   void Function(String)? onOpenNote,
   bool compact = false,
   bool inSheet = false,
@@ -101,7 +102,10 @@ KapyAiPanel _panel(
   controller: controller,
   compact: compact,
   inSheet: inSheet,
-  noteTitle: (id) => titles[id],
+  noteOf: (id) => switch (titles[id]) {
+    final title? => (title: title, archived: archived.contains(id)),
+    null => null,
+  },
   onOpenNote: onOpenNote ?? (_) {},
   onManageAccounts: onManage ?? () {},
   onSignIn: onSignIn,
@@ -575,6 +579,53 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('kapy-ai-read-n1')));
       await tester.tap(find.byKey(const ValueKey('kapy-ai-read-gone')));
       expect(opened, ['n1']);
+    });
+
+    testWidgets('an answer about the chip’s note says it read that note, and '
+        'an archived note says so beside its date', (tester) async {
+      final ai = FakeKapyAi();
+      ai.set(
+        current: _chat(
+          'c1',
+          'Pricing',
+          messages: [
+            _question('what do you think about these'),
+            _answer(
+              'Three tiers, with the annual plan first.',
+              read: [
+                KapyNoteRef(
+                  noteId: 'pricing',
+                  title: 'Pricing',
+                  edited: DateTime(2026, 9, 23),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      final controller = KapyAiPanelController()..open();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _harness(
+          _panel(
+            ai,
+            controller,
+            titles: const {'pricing': 'Pricing'},
+            archived: const {'pricing'},
+          ),
+        ),
+      );
+
+      expect(find.text('Read the note you asked about'), findsOneWidget);
+      final row = find.byKey(const ValueKey('kapy-ai-read-pricing'));
+      expect(
+        find.descendant(of: row, matching: find.text('Archived')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: row, matching: find.text('23 Sep')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('each model names where an answer came from', (tester) async {

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/toast.dart';
@@ -19,6 +20,7 @@ import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/spaces.dart';
 import 'package:kapy_notes/sync/sync_api.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
+import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/member_avatars.dart' show AvatarStack;
 import 'package:kapy_notes/ui/notes_list.dart'
     show NoteCardFace, NoteListRowFace, NotesShow;
@@ -31,6 +33,7 @@ import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:kapy_notes/core/theme.dart' show waitingMarker;
 import 'package:material_ui/material_ui.dart';
 
+import 'fake_kapy_ai.dart';
 import 'support/sharing_devices.dart' show Device;
 import 'sync/fake_server.dart';
 import 'sync/sharing_section_test.dart' show namePeople;
@@ -128,6 +131,7 @@ void main() {
     WidgetTester tester, {
     required bool phone,
     NoteDayStore? days,
+    KapyAi? kapyAi,
   }) async {
     AppPlatform.debugTargetPlatformOverride = phone
         ? TargetPlatform.iOS
@@ -150,6 +154,7 @@ void main() {
         shortcuts: shortcuts,
         account: account,
         days: days,
+        kapyAi: kapyAi,
       ),
     );
     await tester.pumpAndSettle();
@@ -440,6 +445,72 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
     });
   }
+
+  testWidgets(
+    'a note Kapy AI read from Shared opens in Shared, from My notes',
+    (tester) async {
+      final wasAvailable = kapyAiAvailable;
+      kapyAiAvailable = true;
+      addTearDown(() => kapyAiAvailable = wasAvailable);
+      await signIn(tester);
+      await priyaShares(tester);
+      final packing = notes.allNotes.firstWhere(
+        (note) => note.title == 'Packing list',
+      );
+      final at = DateTime(2026, 11, 17, 16, 41);
+      final ai = FakeKapyAi()
+        ..set(
+          current: KapyChat(
+            id: 'c',
+            title: 'Packing?',
+            createdAt: at,
+            updatedAt: at,
+            model: KapyModel.cloud,
+            messages: [
+              KapyMessage(
+                id: 'q',
+                role: KapyRole.user,
+                text: 'Packing?',
+                at: at,
+              ),
+              KapyMessage(
+                id: 'a',
+                role: KapyRole.assistant,
+                text: 'Socks.',
+                at: at,
+                model: KapyModel.cloud,
+                matching: 1,
+                read: [
+                  KapyNoteRef(
+                    noteId: packing.id,
+                    title: 'Packing list',
+                    edited: at,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      addTearDown(ai.dispose);
+      await pumpApp(tester, phone: false, kapyAi: ai);
+      await openTab(tester, SidebarTab.mine, phone: false);
+      await tester.tap(find.byKey(const ValueKey('sidebar-ask-kapy')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(ValueKey('kapy-ai-read-${packing.id}')));
+      await tester.pumpAndSettle();
+      expect(find.text('No note selected'), findsNothing);
+      expect(listed(tester, 'Packing list'), isTrue, reason: 'Shared is open');
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is NoteField && widget.controller.text.contains('Packing'),
+        ),
+        findsOneWidget,
+      );
+      await tester.pump(const Duration(seconds: 2));
+    },
+  );
 
   /// Opens Packing list from Shared on a phone, so its page is on screen.
   Future<String> openPackingPage(WidgetTester tester) async {
