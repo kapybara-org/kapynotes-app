@@ -277,19 +277,33 @@ void main() {
     expect(find.text('Delete note?'), findsOneWidget);
   });
 
-  testWidgets('the open note gives way to the next one down, as archiving it '
-      'would', (tester) async {
+  testWidgets('deleting the open note closes its tab, bringing the tab beside '
+      'it forward, and opens nothing in its place', (tester) async {
     await _pump(tester);
     prefs.askBeforeDeleting = false;
+    final tabs = find.byWidgetPredicate(
+      (widget) =>
+          widget.key is ValueKey<String> &&
+          (widget.key! as ValueKey<String>).value.startsWith('close-tab-'),
+    );
+    expect(tester.widget<NoteRow>(_row('Third')).selected, isTrue);
     await tester.tap(_row('Second'));
     await tester.pumpAndSettle();
     expect(tester.widget<NoteRow>(_row('Second')).selected, isTrue);
+    expect(tabs, findsNWidgets(2));
 
     await _delete(tester, 'Second');
 
     expect(_row('Second'), findsNothing);
-    expect(tester.widget<NoteRow>(_row('First')).selected, isTrue);
-    expect(tester.widget<NoteRow>(_row('Third')).selected, isFalse);
+    expect(tabs, findsOneWidget);
+    expect(tester.widget<NoteRow>(_row('Third')).selected, isTrue);
+    expect(tester.widget<NoteRow>(_row('First')).selected, isFalse);
+
+    await _delete(tester, 'Third');
+
+    expect(tabs, findsNothing);
+    expect(tester.widget<NoteRow>(_row('First')).selected, isFalse);
+    expect(find.text('No note open'), findsOneWidget);
   });
 
   testWidgets('deleting several archived notes asks with the count even '
@@ -538,7 +552,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await _delete(tester, 'Second');
-      expect(tester.widget<NoteRow>(_row('First')).selected, isTrue);
+      expect(tester.widget<NoteRow>(_row('First')).selected, isFalse);
 
       await tester.tap(find.text('Undo'));
       await tester.pumpAndSettle();
@@ -555,13 +569,13 @@ void main() {
         await tester.tap(_row('Second'));
         await tester.pumpAndSettle();
         await _delete(tester, 'Second');
-        await tester.tap(_row('Third'));
+        await tester.tap(_row('First'));
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('Undo'));
         await tester.pumpAndSettle();
         expect(_row('Second'), findsOneWidget);
-        expect(tester.widget<NoteRow>(_row('Third')).selected, isTrue);
+        expect(tester.widget<NoteRow>(_row('First')).selected, isTrue);
         expect(tester.widget<NoteRow>(_row('Second')).selected, isFalse);
       },
     );
