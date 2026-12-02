@@ -27,30 +27,30 @@ class InkSample {
 
 const inkSamples = [
   InkSample(
-    'body',
-    'Pricing page by Friday. He wants the annual plan',
-    15,
-    24,
+    'title',
+    'Call with Arjun',
+    26,
+    32,
     Color(0xFFEDEDED),
     Color(0xFF171717),
     Color(0xFF1A1A1A),
     Color(0xFFFFFFFF),
-    26,
+    34,
   ),
   InkSample(
-    'caption',
-    '1 day · 2 Nov · 3 notes · 1 voice note',
-    11,
-    12.5,
-    Color(0xFF8F8F8F),
-    Color(0xFF6E6E6E),
-    Color(0xFF0D0D0D),
-    Color(0xFFF4F4F4),
-    16,
+    'heading',
+    'Weekly review',
+    20,
+    26,
+    Color(0xFFEDEDED),
+    Color(0xFF171717),
+    Color(0xFF1A1A1A),
+    Color(0xFFFFFFFF),
+    28,
   ),
 ];
 
-final inkWeights = [for (var w = 150; w <= 550; w += 20) w];
+final inkWeights = [for (var w = 250; w <= 650; w += 20) w];
 const inkWidth = 420.0;
 
 FontWeight _named(double axis) {
