@@ -124,8 +124,8 @@ jobs:
           --dart-define=KAPYNOTES_DEVICE_SHOTS=emulator-5554
 
       - name: Screenshots on an Android 16 emulator
-        # A green run takes about 25 minutes (KAP-131), so 50 leaves room for
-        # a runner twice as slow. A file that hangs gives up after 12
+        # A green run takes 33 to 37 minutes (KAP-131), so 50 leaves room for
+        # a runner 35% slower. A file that hangs gives up after 12
         # minutes. A file the emulator spoils before its tests finish runs
         # once more within the first 30.
         timeout-minutes: 50
