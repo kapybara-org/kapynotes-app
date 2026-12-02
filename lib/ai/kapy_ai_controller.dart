@@ -801,15 +801,22 @@ class KapyAiController extends KapyAi {
         fallback: cloudOnly ? null : _otherDeviceModel(using),
       );
     } on AnswerAccountRejected catch (rejected) {
-      if (_isTool(rejected.account)) {
-        _checks[rejected.account] = (
-          status: KapyAccountStatus.error,
-          trouble: KapyToolTrouble.signedOut,
-          models: const <KapyModel>[],
-        );
+      final account = rejected.account;
+      if (_isTool(account)) {
+        if (rejected.trouble case final trouble?) {
+          _checks[account] = (
+            status: KapyAccountStatus.error,
+            trouble: trouble,
+            models: const <KapyModel>[],
+          );
+        } else {
+          unawaited(
+            _check(account == KapyAccountKind.codex ? _codex : _claudeCode),
+          );
+        }
       }
       failed = KapyAccountError(
-        account: rejected.account,
+        account: account,
         model: using,
         fallbacks: _alternativesTo(using, device: !cloudOnly),
       );

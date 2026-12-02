@@ -1728,8 +1728,15 @@ void main() {
           KapyToolTrouble.signedOut,
           'Signed out. Sign in there, then check again',
         ),
-        (KapyToolTrouble.unsupportedVersion, "Kapy can't use this version yet"),
-        (KapyToolTrouble.couldNotRun, "Kapy couldn't run it. Check again"),
+        (
+          KapyToolTrouble.unsupportedVersion,
+          'This version is newer than Kapy Notes knows. '
+              'Update Kapy Notes, then check again',
+        ),
+        (
+          KapyToolTrouble.couldNotRun,
+          'Kapy Notes couldn’t start it. Check again',
+        ),
         (KapyToolTrouble.tooSlow, 'It took too long to answer. Check again'),
       ]) {
         expect(

@@ -707,6 +707,16 @@ future_feature under development false
         expect(unread.trouble, KapyToolTrouble.couldNotRun);
       });
 
+      test(
+        'a catalogue in another shape is unavailable, not a crash',
+        () async {
+          final odd = await fake(models: '{"models":{"a":1}}');
+          final result = await codexCli(executable: odd.path).check();
+          expect(result.status, KapyAccountStatus.error);
+          expect(result.trouble, KapyToolTrouble.unsupportedVersion);
+        },
+      );
+
       test('a model with no id is never sent', () async {
         final cli = await fake();
         await expectLater(
@@ -859,6 +869,48 @@ future_feature under development false
       ).check();
       expect(check.status, KapyAccountStatus.error);
       expect(check.trouble, KapyToolTrouble.tooSlow);
+    });
+
+    test('a turned-down answer says why when the tool can say', () async {
+      final out = await fake(reply: '', signedInExit: 1);
+      await expectLater(
+        ClaudeCodeCli(executable: out.path).answer(_claudeModel, _request()),
+        throwsA(
+          isA<AnswerAccountRejected>().having(
+            (e) => e.trouble,
+            'trouble',
+            KapyToolTrouble.signedOut,
+          ),
+        ),
+      );
+      final newer = await fake(version: 'codex-cli 0.161.0');
+      await expectLater(
+        codexCli(executable: newer.path).answer(_codexModel, _request()),
+        throwsA(
+          isA<AnswerAccountRejected>().having(
+            (e) => e.trouble,
+            'trouble',
+            KapyToolTrouble.unsupportedVersion,
+          ),
+        ),
+      );
+      final changed = FakeToolHelper(
+        reply: (request) => request.expectedVersion != null
+            ? (outcome: HelperOutcome.versionChanged, exitCode: -1, stdout: '')
+            : null,
+      );
+      final claude = ClaudeCodeCli(helper: changed);
+      await claude.check();
+      await expectLater(
+        claude.answer(_claudeModel, _request()),
+        throwsA(
+          isA<AnswerAccountRejected>().having(
+            (e) => e.trouble,
+            'trouble',
+            null,
+          ),
+        ),
+      );
     });
 
     test('check lists Sonnet and Opus when signed in', () async {

@@ -354,6 +354,10 @@ abstract class _Cli implements LocalTool {
     }
   }
 
+  /// How long output may still arrive after the program exits; a child it
+  /// left running may hold the pipe open, so this is not waited for forever.
+  static const Duration _drained = Duration(seconds: 1);
+
   Future<_Run> _spawn(
     List<String> arguments,
     String? stdin,
@@ -385,6 +389,7 @@ abstract class _Cli implements LocalTool {
         }
         out.add(chunk);
       });
+      final read = reading.asFuture<void>().catchError((_) {});
       final draining = process.stderr.drain<void>();
       // A program that exits before reading its prompt closes the pipe; that
       // is its answer, not an error here.
@@ -398,6 +403,7 @@ abstract class _Cli implements LocalTool {
       final int code;
       try {
         code = await process.exitCode.timeout(_timeout);
+        await read.timeout(_drained, onTimeout: () {});
       } on TimeoutException {
         await _kill(process);
         throw _TookTooLong(_label);
@@ -455,7 +461,9 @@ abstract class _Cli implements LocalTool {
     try {
       final text = await _answer(model, request);
       if (text != null && text.isNotEmpty) return text;
-      if (await _trouble() != null) throw AnswerAccountRejected(kind);
+      if (await _trouble() case final trouble?) {
+        throw AnswerAccountRejected(kind, trouble: trouble);
+      }
     } on _NotInstalled {
       throw AnswerAccountRejected(kind);
     } on _VersionChanged {
@@ -520,10 +528,9 @@ class CodexCli extends _Cli {
     ], maxOutput: _Cli._maxCatalogue);
     if (run.exitCode != 0) throw AnswerAccountRejected(kind);
     final catalogue = jsonDecode(run.stdout);
+    final listed = catalogue is Map ? catalogue['models'] : null;
     final offered = [
-      for (final raw
-          in (catalogue is Map ? catalogue['models'] : null) as List? ??
-              const [])
+      for (final raw in listed is List ? listed : const [])
         if (raw is Map &&
             raw['visibility'] == 'list' &&
             raw['slug'] is String &&
@@ -742,8 +749,9 @@ class CodexCli extends _Cli {
   /// and only the final message on stdout.
   @override
   Future<String?> _answer(KapyModel model, AnswerRequest request) async {
-    if (model.id.isEmpty || await _vet() != null) {
-      throw AnswerAccountRejected(kind);
+    if (model.id.isEmpty) throw AnswerAccountRejected(kind);
+    if (await _vet() case final trouble?) {
+      throw AnswerAccountRejected(kind, trouble: trouble);
     }
     final run = await _run(
       ['exec', '--model', model.id, ...lockedDown, '-'],

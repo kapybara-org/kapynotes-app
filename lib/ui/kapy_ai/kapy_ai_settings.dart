@@ -162,8 +162,11 @@ String kapyAccountLine(KapyAccountState account) {
       'Get a key, then add it here, for answers from a plan you pay for',
     (_, KapyAccountStatus.connected) => 'Found on this $word',
     (_, KapyAccountStatus.error) => switch (account.trouble) {
-      KapyToolTrouble.unsupportedVersion => "Kapy can't use this version yet",
-      KapyToolTrouble.couldNotRun => "Kapy couldn't run it. Check again",
+      KapyToolTrouble.unsupportedVersion =>
+        'This version is newer than Kapy Notes knows. '
+            'Update Kapy Notes, then check again',
+      KapyToolTrouble.couldNotRun =>
+        'Kapy Notes couldn’t start it. Check again',
       KapyToolTrouble.tooSlow => 'It took too long to answer. Check again',
       KapyToolTrouble.signedOut ||
       null => 'Signed out. Sign in there, then check again',
@@ -216,8 +219,11 @@ class _KapyAccountRowState extends State<KapyAccountRow> {
 
   Future<void> _checkAgain(Future<void> Function() check) async {
     setState(() => _checking = true);
-    await Future.wait([check(), Future<void>.delayed(_checkingShown)]);
-    if (mounted) setState(() => _checking = false);
+    try {
+      await Future.wait([check(), Future<void>.delayed(_checkingShown)]);
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
   }
 
   @override
