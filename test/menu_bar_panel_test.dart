@@ -211,7 +211,27 @@ void main() {
                 View(view: _PanelView(tester.view), child: panel),
               ],
             )
-          : panel,
+          : Directionality(
+              textDirection: TextDirection.ltr,
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: RepaintBoundary(
+                  key: const ValueKey('scaled'),
+                  child: SizedBox(
+                    width: 720,
+                    height: 1200,
+                    child: Transform.scale(
+                      scale: 2,
+                      alignment: Alignment.topLeft,
+                      child: Align(
+                        alignment: Alignment.topLeft,
+                        child: SizedBox(width: 360, height: 600, child: panel),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
       wrapWithView: !beside,
     );
     await settle(tester);
@@ -1199,7 +1219,7 @@ void main() {
         await settle(tester);
       }
       await expectLater(
-        find.byKey(const ValueKey('menu-bar-panel')),
+        find.byKey(const ValueKey('scaled')),
         matchesGoldenFile('goldens/menu_bar_panel_$name.png'),
       );
     }
