@@ -77,11 +77,11 @@ jobs:
     needs: names
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'phones'
     runs-on: ubuntu-latest
-    # A green run takes 44 to 51 minutes. 80 leaves room for a slow cold build
-    # and a file run again, and for the steps after the screenshots step,
-    # which has its own limit below this one, to save its log and upload what
-    # it took, its progress file included, even when that step is stopped.
-    timeout-minutes: 80
+    # The two steps with limits of their own add up to 70 minutes, which
+    # leaves room around them for the setup, and for the steps after them to
+    # save the log and upload what it took, its progress file included, even
+    # when one of them is stopped.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -109,14 +109,31 @@ jobs:
 
       - run: flutter pub get --enforce-lockfile
 
+      # One build for every test file, as the ios job builds one: built per
+      # file, the app took 30 to 50 seconds of Gradle and Dart each time, 20
+      # of a run's 60 minutes (KAP-131). The x86_64 emulator needs no other
+      # architecture. phone_screenshots.sh tells the app which test to run
+      # through a system property, since the emulator can't read the runner's
+      # files.
+      - name: Build the phone tests
+        timeout-minutes: 20
+        run: >-
+          flutter build apk --debug --no-pub --target-platform android-x64
+          --target integration_test/phones.dart
+          --dart-define=KAPYNOTES_SYNC=false
+          --dart-define=KAPYNOTES_DEVICE_SHOTS=emulator-5554
+
       - name: Screenshots on an Android 16 emulator
-        # A build that hangs gives up 15 or 12 minutes. A file the emulator
-        # spoils before its tests finish runs once more within the first 40.
-        timeout-minutes: 70
+        # A green run takes about 25 minutes (KAP-131), so 50 leaves room for
+        # a runner twice as slow. A file that hangs gives up after 12
+        # minutes. A file the emulator spoils before its tests finish runs
+        # once more within the first 30.
+        timeout-minutes: 50
         env:
-          PHONE_FIRST_FILE_MINUTES: 15
+          PHONE_APP: build/app/outputs/flutter-apk/app-debug.apk
+          PHONE_FIRST_FILE_MINUTES: 12
           PHONE_FILE_MINUTES: 12
-          PHONE_RETRY_MINUTES: 40
+          PHONE_RETRY_MINUTES: 30
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 36
