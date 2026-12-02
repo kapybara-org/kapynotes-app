@@ -77,7 +77,7 @@ jobs:
     needs: names
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'phones'
     runs-on: ubuntu-latest
-    # The two steps with limits of their own add up to 70 minutes, which
+    # The two steps with limits of their own add up to 75 minutes, which
     # leaves room around them for the setup, and for the steps after them to
     # save the log and upload what it took, its progress file included, even
     # when one of them is stopped.
@@ -124,16 +124,16 @@ jobs:
           --dart-define=KAPYNOTES_DEVICE_SHOTS=emulator-5554
 
       - name: Screenshots on an Android 16 emulator
-        # A green run takes 33 to 37 minutes (KAP-131), so 50 leaves room for
-        # a runner 35% slower. A file that hangs gives up after 12
+        # A green run takes 33 to 40 minutes (KAP-131), so 55 leaves room for
+        # a runner 35% slower than the slowest of them. A file that hangs gives up after 12
         # minutes. A file the emulator spoils before its tests finish runs
-        # once more within the first 30.
-        timeout-minutes: 50
+        # once more within the first 35.
+        timeout-minutes: 55
         env:
           PHONE_APP: build/app/outputs/flutter-apk/app-debug.apk
           PHONE_FIRST_FILE_MINUTES: 12
           PHONE_FILE_MINUTES: 12
-          PHONE_RETRY_MINUTES: 30
+          PHONE_RETRY_MINUTES: 35
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 36
