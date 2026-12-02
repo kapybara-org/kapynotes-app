@@ -832,7 +832,10 @@ class HighlightingController extends TextEditingController {
         segmentStyle = switch (format.format) {
           NoteFormat.bold => segmentStyle.copyWith(
             fontWeight: FontWeight.w600,
-            fontVariations: _writingFont.faceVariations,
+            fontVariations: EditorMetrics.writingWeight(
+              _writingFont,
+              FontWeight.w600,
+            ),
           ),
           NoteFormat.italic => segmentStyle.copyWith(
             fontStyle: FontStyle.italic,
@@ -977,7 +980,7 @@ class HighlightingController extends TextEditingController {
     return style.copyWith(
       fontFamily: AppFonts.ui,
       fontFamilyFallback: AppFonts.uiFallback,
-      fontVariations: const [],
+      fontVariations: EditorMetrics.writingWeight(null, FontWeight.w400),
       fontWeight: FontWeight.w400,
       fontSize: size,
       height: row == null || size == null ? null : row / size,
@@ -1242,7 +1245,7 @@ class HighlightingController extends TextEditingController {
     CodeTokenKind.title => TextStyle(
       color: _palette.textPrimary,
       fontWeight: FontWeight.w500,
-      fontVariations: const [],
+      fontVariations: EditorMetrics.writingWeight(null, FontWeight.w500),
     ),
     CodeTokenKind.type ||
     CodeTokenKind.attribute => TextStyle(color: _palette.codeBuiltIn),
@@ -1489,7 +1492,10 @@ class HighlightingController extends TextEditingController {
     if (marked(MarkdownStyle.strong) || marked(MarkdownStyle.tableHeader)) {
       result = result.copyWith(
         fontWeight: FontWeight.w600,
-        fontVariations: _writingFont.faceVariations,
+        fontVariations: EditorMetrics.writingWeight(
+          _writingFont,
+          FontWeight.w600,
+        ),
       );
     }
     if (marked(MarkdownStyle.emphasis)) {
@@ -1519,7 +1525,10 @@ class HighlightingController extends TextEditingController {
       result = result.copyWith(
         color: _palette.textSecondary,
         fontWeight: FontWeight.w600,
-        fontVariations: _writingFont.faceVariations,
+        fontVariations: EditorMetrics.writingWeight(
+          _writingFont,
+          FontWeight.w600,
+        ),
       );
     }
     if (marked(MarkdownStyle.taskBox)) {

@@ -309,7 +309,7 @@ class _SwipeActionFace extends StatelessWidget {
               fontFamily: AppFonts.ui,
               fontSize: 12.5,
               fontWeight: AppWeight.font(AppWeight.regular),
-              fontVariations: AppWeight.wght(AppWeight.regular),
+              fontVariations: AppWeight.wght(AppWeight.regular, size: 12.5),
               color: foreground,
             ),
           ),

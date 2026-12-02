@@ -42,9 +42,11 @@
 # Every file run again is listed in the job summary; a test that ran and
 # failed is never run again.
 # PHONE_APP, when set, names an app already built from
-# integration_test/phones.dart, as Phones' iOS job builds it: each file then
-# runs on that build instead of building one of its own, after the script
-# writes its name to PHONE_TEST_FILE, the file that build reads.
+# integration_test/phones.dart, as Phones' iOS and Android jobs build it: each
+# file then runs on that build instead of building one of its own, after the
+# script tells that build which test to run. On an iPhone simulator it writes
+# the name to PHONE_TEST_FILE, the file that build reads; on an emulator it sets
+# the system property debug.kapynotes.phone_test, which the build reads.
 #
 # On an Android emulator, a file whose run the emulator spoiled before its
 # tests finished (the app's VM Service refused or never answered, or the
@@ -228,7 +230,13 @@ drive() {
       sleep 0.1
     done
     : > "$log"
-    if [[ -n ${PHONE_APP:-} ]]; then echo "$1" > "$PHONE_TEST_FILE"; fi
+    if [[ -n ${PHONE_APP:-} ]]; then
+      if $android; then
+        adb -s "$device" shell setprop debug.kapynotes.phone_test "$1"
+      else
+        echo "$1" > "$PHONE_TEST_FILE"
+      fi
+    fi
     local stopped=false hang= connected=false size=0 now launched=
     note "$1_test.dart run $(( tries + 1 )) started"
     set -m

@@ -215,7 +215,10 @@ class NoteFindBar extends StatelessWidget {
       color: palette.textPrimary,
       fontSize: AppTypeScale.small,
       fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular),
+      fontVariations: AppWeight.wght(
+        AppWeight.regular,
+        size: AppTypeScale.small,
+      ),
     );
     final count = find.matches.length;
     Widget button(

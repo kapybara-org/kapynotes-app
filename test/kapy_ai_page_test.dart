@@ -146,7 +146,10 @@ void main() {
     expect(title.fontFamily, AppFonts.hand);
     expect(title.fontSize, 30);
     expect(title.height, 36 / 30);
-    expect(title.fontVariations, contains(const FontVariation('wght', 500)));
+    expect(
+      title.fontVariations,
+      contains(FontVariation('wght', AppWeight.drawn(500))),
+    );
   });
 
   testWidgets('heads it as 2MVR-0 does: the sparkle and its name, New chat '

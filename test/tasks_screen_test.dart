@@ -1477,7 +1477,7 @@ void main() {
       final doNow = tester.widget<Text>(find.text('Do now'));
       expect(
         doNow.style!.fontVariations!.firstWhere((v) => v.axis == 'wght').value,
-        400,
+        AppWeight.drawn(AppWeight.regular),
       );
     }
     await settle(tester);

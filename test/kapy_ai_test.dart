@@ -334,7 +334,7 @@ void main() {
       expect(title.style?.height, 22 / 17);
       expect(
         title.style?.fontVariations,
-        contains(const FontVariation('wght', 500)),
+        contains(FontVariation('wght', AppWeight.drawn(500))),
       );
       expect(title.style?.color, palette.textPrimary);
 
