@@ -180,6 +180,7 @@ class Sidebar extends StatelessWidget {
     this.onOpenToSide,
     this.openElsewhereIds = const {},
     this.ofPickedDay,
+    this.pickedLater,
     this.revealId,
     this.onOpenInNewTab,
     this.onOpenSelectedInNewTab,
@@ -270,10 +271,14 @@ class Sidebar extends StatelessWidget {
   /// only move the focus to it.
   final Set<String> openElsewhereIds;
 
-  /// Whether a note is on the day last picked in the page's week, or is one
-  /// of the notes that day opened, which lights it more quietly than the open
-  /// one. Asked only of the rows built.
+  /// Whether a note is on the day last picked in the page's week, whose rows
+  /// are ringed together in their card. Asked only of the rows built.
   final bool Function(Note note)? ofPickedDay;
+
+  /// A later day picked in the week, and its notes, which wait off the list
+  /// until their day: shown under that day's heading over the list while the
+  /// day stays picked.
+  final ({DateTime day, List<Note> notes})? pickedLater;
 
   /// The note whose row scrolls into view as it comes to this, as a day
   /// picked in the week names the first of its notes.
@@ -1984,6 +1989,18 @@ extension on Sidebar {
         } else {
           section(pinned);
         }
+      }
+      if (pickedLater case (:final day, :final notes) when notes.isNotEmpty) {
+        heading(
+          NotesGroupHeading(
+            key: const ValueKey('sidebar-group-picked-later'),
+            label: SidebarTimestamp.dayHeading(
+              day,
+              today: dayShown(now(), displayTime),
+            ).$1,
+          ),
+        );
+        section(notes, clockOnly: true);
       }
       for (final key in groups.groupOrder) {
         // A grid's people heading carries its own room over and under it.

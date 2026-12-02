@@ -928,6 +928,21 @@ void main() {
       expect(tabs, findsNWidgets(2));
     });
 
+    testWidgets('a later day tapped in the week lists its notes, which wait '
+        'off Home until their day, in the sheet too', (tester) async {
+      seed();
+      await pump(tester);
+      await tester.tap(day(21));
+      await tester.pumpAndSettle();
+      expect(sheet, findsOneWidget);
+      expect(find.byKey(const ValueKey('notes-sheet-renewal')), findsOneWidget);
+      expect(find.textContaining('No notes'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('notes-sheet-renewal')));
+      await tester.pumpAndSettle();
+      expect(openNoteBody(tester), startsWith('Renewal'));
+    });
+
     testWidgets('a sheet left without picking changes neither the tabs nor '
         'the note', (tester) async {
       seed();

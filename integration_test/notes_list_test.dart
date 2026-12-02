@@ -672,7 +672,7 @@ void main() {
     expectBoardDates(tester);
     await click(tester, row('Call with Arjun'));
     final tabs = find.byType(NoteTabRow);
-    expect(tabs, findsNothing, reason: 'one note open has no tab row');
+    expect(tabs, findsOneWidget, reason: 'the row shows from one tab');
 
     await tester.tap(
       row('Quote for the deck'),
@@ -714,9 +714,13 @@ void main() {
               (widget.key! as ValueKey<String>).value.startsWith('note-tab-'),
         ),
       ),
-      findsNWidgets(2),
+      findsNWidgets(3),
     );
-    for (final title in ['Call with Arjun', 'Quote for the deck']) {
+    for (final title in [
+      'Morning pages',
+      'Call with Arjun',
+      'Quote for the deck',
+    ]) {
       expect(
         find.descendant(of: tabs, matching: find.text(title)),
         findsOneWidget,
@@ -726,10 +730,13 @@ void main() {
     await boardShot(tester, 'd03-two-tabs');
   });
 
-  // The Friday note (PFP-0): the board picks Fri 21 in the week and its note
-  // opens, though the list leaves it out until its day.
+  // The Friday note (PFP-0): the list leaves it out until its day, and the
+  // board picks Fri 21 in the week, which shows it over the list under its
+  // day, ringed, while the note on screen stays (KAPY-129). A click opens it.
   testWidgets("The Friday note's board: the day after tomorrow picked in the "
-      'week opens its note, which stays off the list', (tester) async {
+      'week shows its note over the list, and a click opens it', (
+    tester,
+  ) async {
     await board(tester);
     final now = notes.now();
     final friday = DateTime(now.year, now.month, now.day + 2);
@@ -761,12 +768,23 @@ void main() {
         ValueKey('day-strip-${friday.year}-${friday.month}-${friday.day}'),
       ),
     );
-    expect(row('Renewal notes'), findsNothing);
+    expect(row('Renewal notes'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('sidebar-group-picked-later')),
+      findsOneWidget,
+    );
     expect(today, findsOneWidget, reason: 'the list stays whole');
     expect(
       find.descendant(of: list, matching: find.text('Call with Arjun')),
       findsOneWidget,
     );
+    expect(
+      tester.widget<NoteField>(openNote).controller.text,
+      startsWith('Morning pages\n'),
+    );
+    await boardShot(tester, 'pfp-friday-picked');
+
+    await click(tester, row('Renewal notes'));
     expect(
       tester.widget<NoteField>(openNote).controller.text,
       startsWith('Renewal notes\n'),
@@ -801,10 +819,10 @@ void main() {
     List<String> titles() => [
       for (final tab in tester.widget<NoteTabRow>(tabs).tabs) tab.title,
     ];
-    expect(titles(), ['Call with Arjun']);
+    expect(titles(), ['Morning pages', 'Call with Arjun']);
 
     await click(tester, today);
-    expect(titles(), ['Call with Arjun']);
+    expect(titles(), ['Morning pages', 'Call with Arjun']);
     expect(
       tester.widget<NoteField>(openNote).controller.text,
       startsWith('Call with Arjun\n'),
@@ -827,7 +845,7 @@ void main() {
         find.descendant(of: tabs, matching: find.text(title));
     expect(
       [for (final each in shown()) each.title],
-      ['Call with Arjun', 'Reading list'],
+      ['Morning pages', 'Call with Arjun', 'Reading list'],
     );
     expect([for (final each in shown()) each.pinned], everyElement(isFalse));
 

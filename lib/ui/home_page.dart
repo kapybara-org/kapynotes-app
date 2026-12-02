@@ -2206,6 +2206,29 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// The day a note was given, where it has one.
   DateTime? _ownDayOf(Note note) => widget.days?.dayOf(note.id);
 
+  /// A later day picked in the week and its notes, which wait off the list
+  /// until their day and so show over the whole list while the day stays
+  /// picked. A pinned one is under Pinned already.
+  ({DateTime day, List<Note> notes})? get _pickedLater {
+    final day = _pickedDay;
+    if (day == null ||
+        _specialMode ||
+        _when != NotesWhen.anyTime ||
+        filtersNarrowed(show: _show, media: _mediaFilter, tags: _tagFilter)) {
+      return null;
+    }
+    final today = dayShown(widget.notes.now(), widget.prefs.displayTime);
+    if (!waitsForLaterDay(day, today)) return null;
+    final pinned = widget.notes.pinnedNoteIds;
+    return (
+      day: day,
+      notes: [
+        for (final note in _visibleNotes)
+          if (!pinned.contains(note.id) && _ownDayOf(note) == day) note,
+      ],
+    );
+  }
+
   /// The day [note] sits on: the one it was started from, its own, or the
   /// day it was last edited.
   DateTime _dayOfNote(Note note) =>
@@ -4805,6 +4828,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 null => null,
                 final day => (note) => _dayOfNote(note) == day,
               },
+              pickedLater: _pickedLater,
               revealId: _pickedDayReveal,
               when: _when,
               onWhenChanged: _setWhen,

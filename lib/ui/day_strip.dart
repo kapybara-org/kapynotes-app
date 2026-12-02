@@ -102,8 +102,8 @@ class DayStrip extends StatefulWidget {
   /// A phone note's week: always seven days, the calendar week from
   /// [firstWeekday] that holds the picked day, each day its weekday over its
   /// date across the whole width, and no month. A day picked goes to
-  /// [onPick], which opens its one note, its several as tabs, or with none a
-  /// page to write on it. A swipe on it turns the weeks under the finger, a
+  /// [onPick], which lists its notes in a sheet, or with none offers a page
+  /// to write on it. A swipe on it turns the weeks under the finger, a
   /// fling carries on for as many as its speed would, and it comes to rest on
   /// a whole week. It has no arrows, which read as Back on a phone.
   final bool phone;

@@ -5881,7 +5881,8 @@ void main() {
     });
 
     testWidgets("a later day's note stays off the list until its day, and the "
-        "week's dot for that day picks it but opens nothing (PFP-0)", (
+        "week's dot for that day shows it over the list under its day, ringed, "
+        'opening nothing, until another day is picked (PFP-0, KAPY-129)', (
       tester,
     ) async {
       final days = NoteDayStore(store);
@@ -5899,11 +5900,18 @@ void main() {
       expect(headings(tester).length, lessThanOrEqualTo(shown.length));
       expect(dots(21), findsOneWidget);
 
+      final later = find.byKey(const ValueKey('sidebar-group-picked-later'));
       await tap(tester, day(21));
       expect(openNoteBody(tester), 'Call with Arjun');
       expect(tabTitles(tester), ['Call with Arjun']);
-      expect(find.widgetWithText(NoteRow, 'Pricing ideas'), findsNothing);
+      expect(later, findsOneWidget);
+      expect(find.widgetWithText(NoteRow, 'Pricing ideas'), findsOneWidget);
+      expect(lit(tester), ['Pricing ideas']);
       expect(find.textContaining('No notes'), findsNothing);
+
+      await tap(tester, day(18));
+      expect(later, findsNothing);
+      expect(find.widgetWithText(NoteRow, 'Pricing ideas'), findsNothing);
     });
 
     testWidgets("a later day's note past the week is found from ⌘K, and the "
