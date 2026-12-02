@@ -8205,6 +8205,16 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       ),
       onUndo: () => _undoTableEdit(redo: false),
       onRedo: () => _undoTableEdit(redo: true),
+      intoNote: [
+        for (final action in const [
+          ShortcutAction.insertImage,
+          ShortcutAction.insertVideo,
+          ShortcutAction.insertFile,
+          ShortcutAction.openCamera,
+          ShortcutAction.recordVoiceNote,
+        ])
+          ?widget.shortcuts.bindingFor(action)?.activator,
+      ],
     );
     if (moved) _ensureCellVisible();
   }

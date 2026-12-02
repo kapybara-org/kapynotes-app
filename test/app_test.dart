@@ -1437,6 +1437,67 @@ void main() {
       variant: TargetPlatformVariant.desktop(),
     );
 
+    testWidgets(
+      'a table cell keeps back the chords that put something into the note: '
+      'Insert image, video, file, camera and voice do nothing from a cell '
+      '(KAP-593)',
+      (tester) async {
+        asDesktop();
+        var asked = 0;
+        await pumpApp(
+          tester,
+          size: const Size(1400, 800),
+          imageAcquirer: (_) async {
+            asked++;
+            return const [];
+          },
+        );
+        notes.create(
+          body: 'Open note\n\n| Item | Cost |\n| --- | --- |\n| Tea | 4 |\n',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(NoteRow, 'Open note'));
+        await tester.pumpAndSettle();
+        final frame = tester
+            .state<NoteEditorState>(find.byType(NoteEditor))
+            .debugTableFrames
+            .single;
+        await tester.tapAt(
+          Offset(
+            (frame.columnEdges[0] + frame.columnEdges[1]) / 2,
+            (frame.rowEdges[1] + frame.rowEdges[2]) / 2,
+          ),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+        final cell = find.descendant(
+          of: find.byKey(const ValueKey('table-cell-editor')),
+          matching: find.byType(EditableText),
+        );
+        final body = notes.notes.single.body;
+
+        for (final action in [
+          ShortcutAction.insertImage,
+          ShortcutAction.insertVideo,
+          ShortcutAction.insertFile,
+          ShortcutAction.openCamera,
+          ShortcutAction.recordVoiceNote,
+        ]) {
+          final binding = shortcuts.bindingFor(action);
+          if (binding == null) continue;
+          await press(tester, action);
+          expect(asked, 0, reason: action.name);
+          expect(notes.notes.single.body, body, reason: action.name);
+          expect(
+            tester.widget<EditableText>(cell).focusNode.hasFocus,
+            isTrue,
+            reason: action.name,
+          );
+        }
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
     testWidgets('the + in the notes list opens the new note in a new tab', (
       tester,
     ) async {

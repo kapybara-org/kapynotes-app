@@ -53,6 +53,10 @@ class TableCellEditor extends ChangeNotifier {
   /// The note the cell belongs to, where a chord the cell has no use for goes
   /// on to. See [_passOn].
   BuildContext? _note;
+
+  /// The chords that put something into the note, as Insert image. From a
+  /// cell they would land in the table's words, so [_passOn] keeps them back.
+  List<ShortcutActivator> _intoNote = const [];
   ValueChanged<String>? _onChanged;
   VoidCallback? _onDone;
   ValueChanged<Offset>? _onTapOutside;
@@ -157,6 +161,7 @@ class TableCellEditor extends ChangeNotifier {
     if (note == null ||
         !note.mounted ||
         _editingKeys.contains(event.logicalKey) ||
+        _intoNote.any((chord) => chord.accepts(event, keyboard)) ||
         !(keyboard.isControlPressed || keyboard.isMetaPressed)) {
       return KeyEventResult.ignored;
     }
@@ -245,12 +250,14 @@ class TableCellEditor extends ChangeNotifier {
     onContextMenu,
     required VoidCallback onUndo,
     required VoidCallback onRedo,
+    required List<ShortcutActivator> intoNote,
     bool Function(Offset global)? passThrough,
   }) {
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     if (overlay == null) return;
 
     _note = context;
+    _intoNote = intoNote;
     _passThrough = passThrough;
     _anchor = anchor;
     _style = style;
