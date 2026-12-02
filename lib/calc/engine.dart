@@ -827,13 +827,14 @@ class CalcEngine {
         return false;
       }
     }
-    // A dash written tight between two numbers, `10-20` or `555-1234`, is a
-    // range or a phone number after a label, not a sum to count.
+    // A dash or a slash written tight between two numbers, `10-20`,
+    // `555-1234`, `12/25` or `4/5`, is a range, a phone number, a date or a
+    // score after a label, not a sum to count.
     for (var i = at; calculates && i + 2 < tokens.length; i++) {
       final (from, dash, to) = (tokens[i], tokens[i + 1], tokens[i + 2]);
       if (from.type == TokenType.number &&
           dash.type == TokenType.operator &&
-          const ['-', '−', '–'].contains(dash.text) &&
+          const ['-', '−', '–', '/'].contains(dash.text) &&
           to.type == TokenType.number &&
           from.end == dash.start &&
           dash.end == to.start) {
