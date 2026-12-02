@@ -1289,6 +1289,215 @@ void main() {
       variant: TargetPlatformVariant.desktop(),
     );
 
+    testWidgets(
+      'Ctrl+N from inside a table cell opens the new note in a new tab, as '
+      'from anywhere else in the note (KAP-593)',
+      (tester) async {
+        asDesktop();
+        await pumpApp(tester, size: const Size(1400, 800));
+        notes.create(
+          body: 'Open note\n\n| Item | Cost |\n| --- | --- |\n| Tea | 4 |\n',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(NoteRow, 'Open note'));
+        await tester.pumpAndSettle();
+        final frame = tester
+            .state<NoteEditorState>(find.byType(NoteEditor))
+            .debugTableFrames
+            .single;
+        await tester.tapAt(
+          Offset(
+            (frame.columnEdges[0] + frame.columnEdges[1]) / 2,
+            (frame.rowEdges[1] + frame.rowEdges[2]) / 2,
+          ),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+        final cell = find.descendant(
+          of: find.byKey(const ValueKey('table-cell-editor')),
+          matching: find.byType(EditableText),
+        );
+        expect(tester.widget<EditableText>(cell).focusNode.hasFocus, isTrue);
+        final count = notes.notes.length;
+
+        await press(tester, ShortcutAction.newNote);
+
+        expect(notes.notes, hasLength(count + 1));
+        expect(activeTitle(tester), Note.untitled);
+        expect(openNoteField(tester).focusNode.hasFocus, isTrue);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      "a table cell keeps the note's own chords: Bold, Code, the text style "
+      'and Undo never reach the words around the table (KAP-593)',
+      (tester) async {
+        asDesktop();
+        await pumpApp(tester, size: const Size(1400, 800));
+        notes.create(
+          body: 'Open note\n\n| Item | Cost |\n| --- | --- |\n| Tea | 4 |\n',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(NoteRow, 'Open note'));
+        await tester.pumpAndSettle();
+        final frame = tester
+            .state<NoteEditorState>(find.byType(NoteEditor))
+            .debugTableFrames
+            .single;
+        await tester.tapAt(
+          Offset(
+            (frame.columnEdges[0] + frame.columnEdges[1]) / 2,
+            (frame.rowEdges[1] + frame.rowEdges[2]) / 2,
+          ),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+        final cell = find.descendant(
+          of: find.byKey(const ValueKey('table-cell-editor')),
+          matching: find.byType(EditableText),
+        );
+        final body = notes.notes.single.body;
+
+        for (final action in [
+          ShortcutAction.formatBold,
+          ShortcutAction.formatCode,
+          ShortcutAction.cycleTextStyle,
+        ]) {
+          await press(tester, action);
+        }
+        await tester.sendKeyDownEvent(
+          AppPlatform.isMacOS
+              ? LogicalKeyboardKey.metaLeft
+              : LogicalKeyboardKey.controlLeft,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+        await tester.sendKeyUpEvent(
+          AppPlatform.isMacOS
+              ? LogicalKeyboardKey.metaLeft
+              : LogicalKeyboardKey.controlLeft,
+        );
+        await tester.pumpAndSettle();
+
+        expect(notes.notes.single.body, body);
+        expect(tester.widget<EditableText>(cell).focusNode.hasFocus, isTrue);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'a table cell keeps its own editing chords: Cmd+Backspace on a Mac, '
+      'which archives a note from its words, deletes in the cell (KAP-593)',
+      (tester) async {
+        asDesktop();
+        await pumpApp(tester, size: const Size(1400, 800));
+        notes.create(
+          body:
+              'Open note\n\n| Item | Cost |\n| --- | --- |\n| Tea pot | 4 |\n',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(NoteRow, 'Open note'));
+        await tester.pumpAndSettle();
+        final frame = tester
+            .state<NoteEditorState>(find.byType(NoteEditor))
+            .debugTableFrames
+            .single;
+        await tester.tapAt(
+          Offset(
+            (frame.columnEdges[0] + frame.columnEdges[1]) / 2,
+            (frame.rowEdges[1] + frame.rowEdges[2]) / 2,
+          ),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+        final cell = find.descendant(
+          of: find.byKey(const ValueKey('table-cell-editor')),
+          matching: find.byType(EditableText),
+        );
+        final field = tester.widget<EditableText>(cell);
+        field.controller.selection = const TextSelection.collapsed(offset: 7);
+        await tester.pump();
+        final modifier = AppPlatform.isMacOS
+            ? LogicalKeyboardKey.metaLeft
+            : LogicalKeyboardKey.controlLeft;
+
+        await tester.sendKeyDownEvent(modifier);
+        await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+        await tester.sendKeyUpEvent(modifier);
+        await tester.pumpAndSettle();
+
+        expect(notes.notes, hasLength(1));
+        expect(cell, findsOneWidget);
+        expect(tester.widget<EditableText>(cell).focusNode.hasFocus, isTrue);
+        expect(
+          tester.widget<EditableText>(cell).controller.text,
+          AppPlatform.isMacOS ? '' : 'Tea ',
+        );
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'a table cell keeps back the chords that put something into the note: '
+      'Insert image, video, file, camera and voice do nothing from a cell '
+      '(KAP-593)',
+      (tester) async {
+        asDesktop();
+        var asked = 0;
+        await pumpApp(
+          tester,
+          size: const Size(1400, 800),
+          imageAcquirer: (_) async {
+            asked++;
+            return const [];
+          },
+        );
+        notes.create(
+          body: 'Open note\n\n| Item | Cost |\n| --- | --- |\n| Tea | 4 |\n',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(NoteRow, 'Open note'));
+        await tester.pumpAndSettle();
+        final frame = tester
+            .state<NoteEditorState>(find.byType(NoteEditor))
+            .debugTableFrames
+            .single;
+        await tester.tapAt(
+          Offset(
+            (frame.columnEdges[0] + frame.columnEdges[1]) / 2,
+            (frame.rowEdges[1] + frame.rowEdges[2]) / 2,
+          ),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+        final cell = find.descendant(
+          of: find.byKey(const ValueKey('table-cell-editor')),
+          matching: find.byType(EditableText),
+        );
+        final body = notes.notes.single.body;
+
+        for (final action in [
+          ShortcutAction.insertImage,
+          ShortcutAction.insertVideo,
+          ShortcutAction.insertFile,
+          ShortcutAction.openCamera,
+          ShortcutAction.recordVoiceNote,
+        ]) {
+          final binding = shortcuts.bindingFor(action);
+          if (binding == null) continue;
+          await press(tester, action);
+          expect(asked, 0, reason: action.name);
+          expect(notes.notes.single.body, body, reason: action.name);
+          expect(
+            tester.widget<EditableText>(cell).focusNode.hasFocus,
+            isTrue,
+            reason: action.name,
+          );
+        }
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
     testWidgets('the + in the notes list opens the new note in a new tab', (
       tester,
     ) async {
