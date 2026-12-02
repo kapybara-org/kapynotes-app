@@ -770,6 +770,11 @@ class PhoneSpaces extends StatefulWidget {
       ? math.max(_barLift, MediaQuery.viewPaddingOf(context).bottom + 8)
       : _barLift;
 
+  /// From the screen's edge to the bar or the +: M01's 20, or 12 past a
+  /// side the system keeps for itself, such as the folded iPhone Duo's
+  /// status column, so neither reaches into it.
+  static double _sideMargin(double inset) => inset > 0 ? inset + 12 : 20;
+
   @override
   State<PhoneSpaces> createState() => _PhoneSpacesState();
 }
@@ -878,7 +883,12 @@ class _PhoneSpacesState extends State<PhoneSpaces>
         ],
       ),
       bottomNavigationBar: Padding(
-        padding: EdgeInsets.fromLTRB(20, 0, 20, PhoneSpaces._lift(context)),
+        padding: EdgeInsets.fromLTRB(
+          PhoneSpaces._sideMargin(MediaQuery.paddingOf(context).left),
+          0,
+          PhoneSpaces._sideMargin(MediaQuery.paddingOf(context).right),
+          PhoneSpaces._lift(context),
+        ),
         child: Row(
           children: [
             Expanded(

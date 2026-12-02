@@ -251,6 +251,32 @@ void main() {
     );
   });
 
+  for (final (side, padding) in [
+    ('right', const FakeViewPadding(right: 84, bottom: 34)),
+    ('left', const FakeViewPadding(left: 84, bottom: 34)),
+  ]) {
+    testWidgets('on a folded iPhone Duo with the status column on the $side, '
+        'the bar and its + stay 12 clear of it', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view.padding = padding;
+      addTearDown(tester.view.resetPadding);
+      await pumpBar(tester, scale: 1, size: const Size(466, 678));
+      final bar = tester.getRect(find.byKey(const ValueKey('phone-bar')));
+      final plus = tester.getRect(find.byKey(const ValueKey('phone-new')));
+      if (side == 'right') {
+        expect(bar.left, 20);
+        expect(plus.right, 466 - 84 - 12);
+      } else {
+        expect(bar.left, 84 + 12);
+        expect(plus.right, 466 - 20);
+      }
+      expect(plus.left - bar.right, 15);
+      expect(plus.size, const Size(58, 58));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   group("Android's bar", () {
     final android = TargetPlatformVariant.only(TargetPlatform.android);
     setUp(
