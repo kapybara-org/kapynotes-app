@@ -50,6 +50,13 @@ class TableCellEditor extends ChangeNotifier {
         _handleKey(event) ? KeyEventResult.handled : KeyEventResult.ignored,
   );
 
+  /// The note the cell belongs to, where a chord the cell has no use for goes
+  /// on to. See [_passOn].
+  BuildContext? _note;
+
+  /// The chords that put something into the note, as Insert image. From a
+  /// cell they would land in the table's words, so [_passOn] keeps them back.
+  List<ShortcutActivator> _intoNote = const [];
   ValueChanged<String>? _onChanged;
   VoidCallback? _onDone;
   ValueChanged<Offset>? _onTapOutside;
@@ -129,6 +136,43 @@ class TableCellEditor extends ChangeNotifier {
     return true;
   }
 
+  /// The keys the field edits and moves with. Their chords, as Cmd+Backspace
+  /// or Ctrl+Left, belong to the words in the cell: the app's text shortcuts
+  /// take them further up, after [_passOn], so it leaves them alone.
+  static final _editingKeys = {
+    LogicalKeyboardKey.backspace,
+    LogicalKeyboardKey.delete,
+    LogicalKeyboardKey.arrowLeft,
+    LogicalKeyboardKey.arrowRight,
+    LogicalKeyboardKey.arrowUp,
+    LogicalKeyboardKey.arrowDown,
+    LogicalKeyboardKey.home,
+    LogicalKeyboardKey.end,
+    LogicalKeyboardKey.pageUp,
+    LogicalKeyboardKey.pageDown,
+  };
+
+  /// A chord neither the cell nor its field took, as Ctrl+N or Cmd+N, goes on
+  /// from where the note sits, as it would from the note's own words: the
+  /// field is in the root overlay, outside the window and its shortcuts.
+  KeyEventResult _passOn(FocusNode node, KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    final note = _note;
+    if (note == null ||
+        !note.mounted ||
+        _editingKeys.contains(event.logicalKey) ||
+        _intoNote.any((chord) => chord.accepts(event, keyboard)) ||
+        !(keyboard.isControlPressed || keyboard.isMetaPressed)) {
+      return KeyEventResult.ignored;
+    }
+    final from = Focus.maybeOf(note, scopeOk: true);
+    for (final node in [?from, ...?from?.ancestors]) {
+      final result = node.onKeyEvent?.call(node, event);
+      if (result != null && result != KeyEventResult.ignored) return result;
+    }
+    return KeyEventResult.ignored;
+  }
+
   /// Whether an arrow key has nowhere left to go inside the cell: Left with
   /// the caret before the first character, Right after the last, Up on the
   /// first line the words wrap onto, Down on the last.
@@ -206,11 +250,14 @@ class TableCellEditor extends ChangeNotifier {
     onContextMenu,
     required VoidCallback onUndo,
     required VoidCallback onRedo,
+    required List<ShortcutActivator> intoNote,
     bool Function(Offset global)? passThrough,
   }) {
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     if (overlay == null) return;
 
+    _note = context;
+    _intoNote = intoNote;
     _passThrough = passThrough;
     _anchor = anchor;
     _style = style;
@@ -244,10 +291,15 @@ class TableCellEditor extends ChangeNotifier {
     }
 
     _entry = OverlayEntry(
-      builder: (context) => _TableCellEditorBody(
-        editor: this,
-        cursorColor: cursorColor,
-        border: border,
+      builder: (context) => Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _passOn,
+        child: _TableCellEditorBody(
+          editor: this,
+          cursorColor: cursorColor,
+          border: border,
+        ),
       ),
     );
     overlay.insert(_entry!);

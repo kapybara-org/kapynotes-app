@@ -743,11 +743,12 @@ class CalcEngine {
   /// [head] is an assignment the amount is given to, `name =`, kept in front
   /// of whatever is evaluated.
   ///
-  /// The one place a bare trailing number is taken is a block a total line
-  /// closes, [cover]: there `rent 1200` above `total` is an amount in the
-  /// list, and so is `food 300 + 50`, a sum after a label. Even there a label
-  /// that ends the way a sentence, a date or a numbering does, `Meeting at 3`,
-  /// `Nov 27`, `Chapter 12`, is refused.
+  /// A sum after a label, `food 300 + 50`, is worked out wherever it is, as
+  /// `food: 300 + 50` is. The one place a bare trailing number is taken is a
+  /// block a total line closes, [cover]: there `rent 1200` above `total` is
+  /// an amount in the list. Either way a label that ends the way a sentence,
+  /// a date or a numbering does, `Meeting at 3`, `Nov 27`, `Chapter 12`, is
+  /// refused.
   _EvaluatedLine? _labelledAmount(
     String source,
     int index,
@@ -781,7 +782,7 @@ class CalcEngine {
       if (kind == ResultKind.currency || kind == ResultKind.unit) {
         return evaluated;
       }
-      if (cover != _Cover.none &&
+      if ((cover != _Cover.none || evaluated.result.calculates) &&
           evaluated.result.value is NumberValue &&
           _namesAnAmount(
             tokens,
@@ -826,13 +827,14 @@ class CalcEngine {
         return false;
       }
     }
-    // A dash written tight between two numbers, `10-20` or `555-1234`, is a
-    // range or a phone number after a label, not a sum to count.
+    // A dash or a slash written tight between two numbers, `10-20`,
+    // `555-1234`, `12/25` or `4/5`, is a range, a phone number, a date or a
+    // score after a label, not a sum to count.
     for (var i = at; calculates && i + 2 < tokens.length; i++) {
       final (from, dash, to) = (tokens[i], tokens[i + 1], tokens[i + 2]);
       if (from.type == TokenType.number &&
           dash.type == TokenType.operator &&
-          const ['-', '−', '–'].contains(dash.text) &&
+          const ['-', '−', '–', '/'].contains(dash.text) &&
           to.type == TokenType.number &&
           from.end == dash.start &&
           dash.end == to.start) {
@@ -842,7 +844,8 @@ class CalcEngine {
     Token? last;
     for (final token in tokens.take(at)) {
       if (token.type == TokenType.identifier &&
-          !token.text.contains(RegExp(r'[0-9]'))) {
+          !token.text.contains(RegExp(r'[0-9]')) &&
+          token.text.contains(RegExp(r'\p{L}', unicode: true))) {
         last = token;
       } else if (token.type != TokenType.operator ||
           !const ['-', '−'].contains(token.text)) {

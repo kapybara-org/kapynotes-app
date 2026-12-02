@@ -53,10 +53,7 @@ typedef PlaceDays = Widget Function(Widget month, Widget? week);
 /// move a week at a time. A day has a dot for each of its notes, up to three.
 ///
 /// A click on a day picks it, with the notes on it, and the list stays whole.
-/// With [opensTabs] the page opens them as its tabs, or a page to write on
-/// that day when it has none, and a click on the picked day brings back the
-/// tabs from before. The month opens a calendar that picks a day the same
-/// way. On a narrow page one button for the day stands in the month's place
+/// The month opens a calendar that picks a day the same way. On a narrow page one button for the day stands in the month's place
 /// with no week.
 class DayStrip extends StatefulWidget {
   const DayStrip({
@@ -71,7 +68,6 @@ class DayStrip extends StatefulWidget {
     this.ownDay,
     this.compact = false,
     this.phone = false,
-    this.opensTabs = false,
   });
 
   /// The day the list shows as today.
@@ -106,16 +102,11 @@ class DayStrip extends StatefulWidget {
   /// A phone note's week: always seven days, the calendar week from
   /// [firstWeekday] that holds the picked day, each day its weekday over its
   /// date across the whole width, and no month. A day picked goes to
-  /// [onPick], which opens its one note, its several as tabs, or with none a
-  /// page to write on it. A swipe on it turns the weeks under the finger, a
+  /// [onPick], which lists its notes in a sheet, or with none offers a page
+  /// to write on it. A swipe on it turns the weeks under the finger, a
   /// fling carries on for as many as its speed would, and it comes to rest on
   /// a whole week. It has no arrows, which read as Back on a phone.
   final bool phone;
-
-  /// Whether a day picked opens its notes as the page's tabs, as a screen
-  /// reader is told, and a click on the [picked] day brings back the tabs
-  /// from before, as its tooltip says.
-  final bool opensTabs;
 
   /// The room the whole week is given at [days] days: 68 a day, 2 between
   /// them, and an arrow with 2 clear at each end. With the Mac's 24 arrows,
@@ -490,7 +481,6 @@ class _DayStripState extends State<DayStrip> {
                                 picked: day == picked,
                                 filled: day == filled,
                                 count: counts[day]!,
-                                opensTabs: widget.opensTabs,
                                 onTap: () => _choose(day),
                               ),
                             ],
@@ -692,7 +682,6 @@ class _Day extends StatefulWidget {
     required this.count,
     required this.onTap,
     this.stacked = false,
-    this.opensTabs = false,
   });
 
   /// How tall a day is on the page's bar: its label in the middle and its
@@ -728,10 +717,6 @@ class _Day extends StatefulWidget {
   final bool filled;
   final int count;
   final VoidCallback onTap;
-
-  /// Whether a click opens the day's notes as the page's tabs, or on the
-  /// picked day brings back the tabs from before.
-  final bool opensTabs;
 
   @override
   State<_Day> createState() => _DayState();
@@ -824,15 +809,6 @@ class _DayState extends State<_Day> {
               ],
             ),
           );
-    final hint = !widget.opensTabs
-        ? null
-        : widget.picked
-        ? 'Back to your tabs'
-        : widget.count == 0
-        ? 'Opens a page to write on it'
-        : widget.count == 1
-        ? 'Opens its note'
-        : 'Opens its notes as tabs';
     return TextButton(
       onPressed: widget.onTap,
       onHover: (hovered) => setState(() => _hovered = hovered),
@@ -849,11 +825,8 @@ class _DayState extends State<_Day> {
       child: Semantics(
         selected: widget.picked,
         label: _spoken(day, today: widget.today, notes: widget.count),
-        hint: hint,
         excludeSemantics: true,
-        child: widget.opensTabs && widget.picked
-            ? Tooltip(message: hint, child: column)
-            : column,
+        child: column,
       ),
     );
   }
