@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
@@ -13,6 +15,7 @@ class StackedAvatar {
     required this.name,
     this.image,
     this.tooltip,
+    this.tooltipDetail,
     this.highlight,
     this.pending = false,
   });
@@ -24,6 +27,9 @@ class StackedAvatar {
   final String name;
   final String? image;
   final String? tooltip;
+
+  /// What follows [tooltip] on its line, muted: "Pankaj · Can edit".
+  final String? tooltipDetail;
 
   /// A ring in this colour says the person is in the note right now — the
   /// colour of their caret, so the two can be matched at a glance.
@@ -48,6 +54,7 @@ class AvatarStack extends StatelessWidget {
     this.keyPrefix = 'avatar',
     this.reserve = 0,
     this.fitWidth = false,
+    this.tooltipBeside = false,
   });
 
   final List<StackedAvatar> avatars;
@@ -58,6 +65,10 @@ class AvatarStack extends StatelessWidget {
   /// needs to. Off everywhere else: it measures with a [LayoutBuilder], which
   /// a dialog sizing itself to its content cannot ask for a width.
   final bool fitWidth;
+
+  /// Shows each face's name to its left, level with it, rather than under it:
+  /// in a header, under is the tab titles.
+  final bool tooltipBeside;
 
   /// Each circle is keyed `$keyPrefix-$id`.
   final String keyPrefix;
@@ -130,6 +141,7 @@ class AvatarStack extends StatelessWidget {
                 avatar: shown[i],
                 extent: extent,
                 ring: palette.surfaceBackground,
+                tooltipBeside: tooltipBeside,
               ),
             ),
         ],
@@ -183,6 +195,7 @@ class MemberAvatars extends StatelessWidget {
       extent: AppControlMetrics.avatarExtent,
       maxAvatars: maxAvatars,
       fitWidth: true,
+      tooltipBeside: true,
       reserve: pressed == null ? 0 : _tapPadding * 2,
       avatars: [
         for (final member in ordered)
@@ -193,14 +206,12 @@ class MemberAvatars extends StatelessWidget {
             highlight: here.containsKey(member.userId)
                 ? collaboratorColor(member.userId, on: brightness)
                 : null,
-            tooltip: [
-              member.displayName,
-              [
-                member.role.accessLabel,
-                if (here[member.userId] case final person?)
-                  person.typing ? 'Typing' : 'Here now',
-              ].join(' · '),
-            ].join('\n'),
+            tooltip: member.displayName,
+            tooltipDetail: [
+              member.role.accessLabel,
+              if (here[member.userId] case final person?)
+                person.typing ? 'Typing' : 'Here now',
+            ].join(' · '),
           ),
       ],
     );
@@ -312,11 +323,13 @@ class _Face extends StatelessWidget {
     required this.avatar,
     required this.extent,
     required this.ring,
+    required this.tooltipBeside,
   });
 
   final StackedAvatar avatar;
   final double extent;
   final Color ring;
+  final bool tooltipBeside;
 
   @override
   Widget build(BuildContext context) {
@@ -333,8 +346,37 @@ class _Face extends StatelessWidget {
     );
     if (avatar.pending) face = Opacity(opacity: 0.55, child: face);
     final tooltip = avatar.tooltip;
-    return tooltip == null ? face : Tooltip(message: tooltip, child: face);
+    if (tooltip == null) return face;
+    final detail = avatar.tooltipDetail;
+    return Tooltip(
+      message: detail == null ? tooltip : null,
+      richMessage: detail == null
+          ? null
+          : TextSpan(
+              text: tooltip,
+              children: [
+                TextSpan(
+                  text: ' · $detail',
+                  style: TextStyle(color: context.palette.textSecondary),
+                ),
+              ],
+            ),
+      positionDelegate: tooltipBeside ? _beside : null,
+      child: face,
+    );
   }
+
+  /// 8 to the left of the face, centred on it, and never off the window.
+  static Offset _beside(TooltipPositionContext context) => Offset(
+    math.max(
+      0,
+      context.target.dx -
+          context.targetSize.width / 2 -
+          8 -
+          context.tooltipSize.width,
+    ),
+    math.max(0, context.target.dy - context.tooltipSize.height / 2),
+  );
 }
 
 class _AvatarCircle extends StatelessWidget {

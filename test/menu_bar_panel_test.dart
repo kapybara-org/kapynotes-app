@@ -150,6 +150,33 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
   }
 
+  MenuBarPanel panelFor(int opening) => MenuBarPanel(
+    key: ValueKey(opening),
+    controller: controller,
+    notes: notes,
+    tasks: tasks,
+    prefs: prefs,
+    shortcuts: shortcuts,
+    canEdit: (note) => panelCanEdit(
+      note,
+      limit: limit,
+      canEditShared: (note) => !viewOnly.contains(note.id),
+    ),
+    inWindow: (act) async => act((
+      openNote: (id) => window.add('note $id'),
+      openNewNote: (id) => window.add('new note $id'),
+      openTasks: () => window.add('tasks'),
+      find: () => window.add('find'),
+      newTask: () => window.add('new task'),
+      openSettings: () => window.add('settings'),
+      explainNoteLimit: () => window.add('limit'),
+    )),
+    isTaken: taken.contains,
+    noteLimit: limit,
+    recording: recording,
+    now: () => clock,
+  );
+
   Future<void> pumpPanel(
     WidgetTester tester, {
     Brightness brightness = Brightness.light,
@@ -166,32 +193,7 @@ void main() {
     final panel = MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: _themed(brightness, palette),
-      home: MenuBarPanel(
-        key: ValueKey(opening),
-        controller: controller,
-        notes: notes,
-        tasks: tasks,
-        prefs: prefs,
-        shortcuts: shortcuts,
-        canEdit: (note) => panelCanEdit(
-          note,
-          limit: limit,
-          canEditShared: (note) => !viewOnly.contains(note.id),
-        ),
-        inWindow: (act) async => act((
-          openNote: (id) => window.add('note $id'),
-          openNewNote: (id) => window.add('new note $id'),
-          openTasks: () => window.add('tasks'),
-          find: () => window.add('find'),
-          newTask: () => window.add('new task'),
-          openSettings: () => window.add('settings'),
-          explainNoteLimit: () => window.add('limit'),
-        )),
-        isTaken: taken.contains,
-        noteLimit: limit,
-        recording: recording,
-        now: () => clock,
-      ),
+      home: panelFor(opening),
     );
     // As in the app: the panel in its own view, beside the window's.
     await tester.pumpWidget(
@@ -307,6 +309,170 @@ void main() {
       await settle(tester);
       expect(field('Add a task…'), findsOneWidget);
       semantics.dispose();
+    });
+
+    testWidgets(
+      "weighs its text for the panel's own screen, not the window's",
+      (tester) async {
+        await library.load();
+        AppWeight.mode = ThemeMode.dark;
+        addTearDown(() => AppWeight.mode = ThemeMode.system);
+        tester.view.physicalSize = const Size(720, 1200);
+        addTearDown(tester.view.reset);
+        final view = _PanelView(tester.view);
+        final shown = _ShownPanel(view);
+        addTearDown(shown.dispose);
+
+        List<String> drawn() {
+          final weights = <String>[];
+          void add(String text, TextStyle? style) {
+            for (final axis in style?.fontVariations ?? const []) {
+              if (axis.axis == 'wght') weights.add('$text: ${axis.value}');
+            }
+          }
+
+          final panel = find.byType(MenuBarPanel);
+          for (final text in tester.widgetList<RichText>(
+            find.descendant(of: panel, matching: find.byType(RichText)),
+          )) {
+            text.text.visitChildren((span) {
+              add(span.toPlainText(), span.style);
+              return true;
+            });
+          }
+          for (final field in tester.widgetList<EditableText>(
+            find.descendant(of: panel, matching: find.byType(EditableText)),
+          )) {
+            add('field', field.style);
+          }
+          return weights;
+        }
+
+        Future<List<List<String>>> on({
+          required double window,
+          required double panel,
+        }) async {
+          view.ratio = panel;
+          tester.view.devicePixelRatio = window;
+          final weights = <List<String>>[];
+          for (final tasksTab in [false, true]) {
+            prefs.menuBarOpensTasks = tasksTab;
+            await tester.pumpWidget(
+              ViewCollection(
+                views: [
+                  View(view: tester.view, child: const SizedBox()),
+                  MenuBarPanelView(
+                    controller: shown,
+                    look: ({ratio}) => (
+                      light: KapyTheme.light(ratio: ratio),
+                      dark: KapyTheme.dark(ratio: ratio),
+                      mode: ThemeMode.dark,
+                    ),
+                    lookChanges: Listenable.merge(const []),
+                    panel: (context) => panelFor(tasksTab ? 1 : 0),
+                  ),
+                ],
+              ),
+              wrapWithView: false,
+            );
+            await settle(tester);
+            weights.add(drawn());
+          }
+          return weights;
+        }
+
+        await withTasks('Freelance', ['Send the March invoice']);
+        final standard = await on(window: 1, panel: 1);
+        final retina = await on(window: 2, panel: 2);
+        expect(standard.expand((tab) => tab), isNotEmpty);
+        expect(retina, isNot(standard));
+        expect(await on(window: 2, panel: 1), standard);
+        expect(await on(window: 1, panel: 2), retina);
+
+        expect(drawn(), retina.last);
+        view.ratio = 1;
+        tester.binding.handleMetricsChanged();
+        await settle(tester);
+        expect(
+          drawn(),
+          standard.last,
+          reason: 'the Tasks tab, moved to a standard screen',
+        );
+      },
+    );
+
+    testWidgets('a key in the panel is weighed for the panel’s screen too', (
+      tester,
+    ) async {
+      await library.load();
+      AppWeight.mode = ThemeMode.light;
+      addTearDown(() => AppWeight.mode = ThemeMode.system);
+      tester.view.physicalSize = const Size(720, 1200);
+      addTearDown(tester.view.reset);
+      final view = _PanelView(tester.view);
+      final shown = _ShownPanel(view);
+      addTearDown(shown.dispose);
+
+      Future<List<String>> on({
+        required double window,
+        required double panel,
+      }) async {
+        view.ratio = panel;
+        tester.view.devicePixelRatio = window;
+        prefs.menuBarOpensTasks = false;
+        await tester.pumpWidget(
+          ViewCollection(
+            views: [
+              View(view: tester.view, child: const SizedBox()),
+              MenuBarPanelView(
+                controller: shown,
+                look: ({ratio}) => (
+                  light: KapyTheme.light(ratio: ratio),
+                  dark: KapyTheme.dark(ratio: ratio),
+                  mode: ThemeMode.light,
+                ),
+                lookChanges: Listenable.merge(const []),
+                panel: (context) => panelFor(0),
+              ),
+            ],
+          ),
+          wrapWithView: false,
+        );
+        await settle(tester);
+        await tester.enterText(
+          find
+              .descendant(
+                of: find.byType(MenuBarPanel),
+                matching: find.byType(EditableText),
+              )
+              .first,
+          'Lisbon',
+        );
+        await settle(tester);
+        final weights = <String>[];
+        for (final text in tester.widgetList<RichText>(
+          find.descendant(
+            of: find.byType(Keycap),
+            matching: find.byType(RichText),
+          ),
+        )) {
+          text.text.visitChildren((span) {
+            for (final axis in span.style?.fontVariations ?? const []) {
+              if (axis.axis == 'wght') {
+                weights.add('${span.toPlainText()}: ${axis.value}');
+              }
+            }
+            return true;
+          });
+        }
+        return weights;
+      }
+
+      final standard = await on(window: 1, panel: 1);
+      final retina = await on(window: 2, panel: 2);
+      expect(standard, isNotEmpty);
+      expect(retina, isNot(standard));
+      expect(await on(window: 2, panel: 1), standard);
     });
 
     testWidgets('each tab keeps its own draft, and so does closing', (
@@ -1390,14 +1556,33 @@ class _PanelView extends TestFlutterView {
         display: view.display as TestDisplay,
       );
 
+  /// The density of the screen the panel is on, when it isn't the window's.
+  double? ratio;
+
   @override
   int get viewId => 7;
+
+  @override
+  double get devicePixelRatio => ratio ?? super.devicePixelRatio;
 
   @override
   void render(Scene scene, {Size? size}) {}
 
   @override
   void updateSemantics(SemanticsUpdate update) {}
+}
+
+/// A panel the engine has shown in [shown].
+class _ShownPanel extends MenuBarPanelController {
+  _ShownPanel(this.shown) : super(channel: const MethodChannel('test/shown'));
+
+  final FlutterView shown;
+
+  @override
+  FlutterView get view => shown;
+
+  @override
+  bool get isOpen => true;
 }
 
 class _SilentRecorder implements VoiceRecorderBackend {

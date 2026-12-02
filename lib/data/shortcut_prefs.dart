@@ -35,6 +35,7 @@ enum ShortcutAction {
   toggleAlwaysOnTop,
   toggleKapyAi,
   deleteNote,
+  printNote,
   openSettings,
   zoomIn,
   zoomOut,
@@ -88,6 +89,7 @@ extension ShortcutActionCopy on ShortcutAction {
     ShortcutAction.toggleAlwaysOnTop => 'Keep window on top',
     ShortcutAction.toggleKapyAi => 'Open or close Kapy AI',
     ShortcutAction.deleteNote => 'Archive current note',
+    ShortcutAction.printNote => 'Print',
     ShortcutAction.openSettings => 'Open settings',
     ShortcutAction.zoomIn => 'Zoom in',
     ShortcutAction.zoomOut => 'Zoom out',
@@ -154,12 +156,13 @@ extension ShortcutActionCopy on ShortcutAction {
     ShortcutAction.deleteNote =>
       'Move the note you are editing to Archived Notes, or delete it for good '
           'if it is already there',
+    ShortcutAction.printNote =>
+      'Print the note you are in, or save it as a PDF',
     ShortcutAction.openSettings => 'Open Settings',
     ShortcutAction.zoomIn => 'Make everything in the window one step larger',
     ShortcutAction.zoomOut => 'Make everything in the window one step smaller',
     ShortcutAction.resetZoom => 'Return the window to its usual size',
-    ShortcutAction.openCamera =>
-      'Take a photo or record a video for the note',
+    ShortcutAction.openCamera => 'Take a photo or record a video for the note',
     ShortcutAction.insertImage => 'Choose a picture or take a photo',
     ShortcutAction.insertVideo => 'Choose a video to play in the note',
     ShortcutAction.insertFile =>
@@ -903,6 +906,13 @@ class ShortcutPrefs extends ChangeNotifier {
             : PhysicalKeyboardKey.delete,
         meta: useMeta,
         shift: !useMeta,
+      ),
+      // The key every app prints with.
+      ShortcutAction.printNote => ShortcutBinding(
+        logicalKey: LogicalKeyboardKey.keyP,
+        physicalKey: PhysicalKeyboardKey.keyP,
+        meta: useMeta,
+        control: !useMeta,
       ),
       ShortcutAction.openSettings => ShortcutBinding(
         logicalKey: LogicalKeyboardKey.comma,

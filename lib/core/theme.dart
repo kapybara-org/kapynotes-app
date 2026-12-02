@@ -1400,8 +1400,15 @@ class AppWeight {
   /// Text under 13 px at [size] comes down by at most [smallStep], so an
   /// 11 px caption in dark on a standard screen stays at 300 rather than
   /// thinning to 210, where its strokes read faint. [brightness] is for a
-  /// theme built for an appearance that may not be showing.
-  static double drawn(double axis, {Brightness? brightness, double? size}) {
+  /// theme built for an appearance that may not be showing, and [ratio] for
+  /// text in a view other than the window's, such as the menu bar panel,
+  /// which can sit on a screen of another density.
+  static double drawn(
+    double axis, {
+    Brightness? brightness,
+    double? size,
+    double? ratio,
+  }) {
     if (!AppPlatform.isMacOS && !AppPlatform.isIOS) return axis;
     final dispatcher = WidgetsBinding.instance.platformDispatcher;
     final appearance =
@@ -1411,8 +1418,8 @@ class AppWeight {
           ThemeMode.light => Brightness.light,
           ThemeMode.system => dispatcher.platformBrightness,
         };
-    final ratio = dispatcher.implicitView?.devicePixelRatio ?? 2;
-    final step = switch ((appearance, ratio)) {
+    final density = ratio ?? dispatcher.implicitView?.devicePixelRatio ?? 2;
+    final step = switch ((appearance, density)) {
       (Brightness.light, < 1.5) => 70.0,
       (Brightness.light, _) => 85.0,
       (Brightness.dark, < 1.5) => 190.0,
@@ -1434,8 +1441,9 @@ class AppWeight {
     List<FontVariation> extra = const [],
     Brightness? brightness,
     double? size,
+    double? ratio,
   }) => variations(
-    drawn(bold(step), brightness: brightness, size: size),
+    drawn(bold(step), brightness: brightness, size: size, ratio: ratio),
     extra: extra,
   );
 
@@ -1469,6 +1477,7 @@ TextStyle chromeStyle({
   bool tabular = false,
   double? letterSpacing,
   FontStyle? fontStyle,
+  double? ratio,
 }) {
   final axis = AppWeight.bold(weight);
   final geist = family == null || family == AppFonts.ui;
@@ -1480,7 +1489,7 @@ TextStyle chromeStyle({
     leadingDistribution: TextLeadingDistribution.even,
     fontWeight: AppWeight.named(axis),
     fontVariations: AppWeight.variations(
-      AppWeight.drawn(axis, size: size),
+      AppWeight.drawn(axis, size: size, ratio: ratio),
       extra: extra,
     ),
     color: color,
@@ -1547,13 +1556,23 @@ TextStyle groupHeadingStyle(CalcPalette palette, {double line = 16}) =>
 
 /// The same ladder, applied to a style the theme already built, for
 /// [brightness] when the theme is built for one.
-TextStyle? ladder(TextStyle? style, double weight, {Brightness? brightness}) {
+TextStyle? ladder(
+  TextStyle? style,
+  double weight, {
+  Brightness? brightness,
+  double? ratio,
+}) {
   if (style == null) return null;
   final axis = AppWeight.bold(weight);
   return style.copyWith(
     fontWeight: AppWeight.named(axis),
     fontVariations: AppWeight.variations(
-      AppWeight.drawn(axis, brightness: brightness, size: style.fontSize),
+      AppWeight.drawn(
+        axis,
+        brightness: brightness,
+        size: style.fontSize,
+        ratio: ratio,
+      ),
       extra: style.fontVariations ?? const [],
     ),
   );
@@ -1613,22 +1632,26 @@ class KapyTheme {
     bool increaseContrast = false,
     bool transparency = false,
     double amount = defaultGlassAmount,
+    double? ratio,
   }) => _themed(
     palette(theme, Brightness.light),
     increaseContrast: increaseContrast,
     transparency: transparency,
     amount: amount,
+    ratio: ratio,
   );
   static ThemeData dark({
     AppTheme theme = AppTheme.riverbank,
     bool increaseContrast = false,
     bool transparency = false,
     double amount = defaultGlassAmount,
+    double? ratio,
   }) => _themed(
     palette(theme, Brightness.dark),
     increaseContrast: increaseContrast,
     transparency: transparency,
     amount: amount,
+    ratio: ratio,
   );
 
   static ThemeData _themed(
@@ -1636,11 +1659,15 @@ class KapyTheme {
     required bool increaseContrast,
     required bool transparency,
     required double amount,
+    required double? ratio,
   }) {
     final colours = increaseContrast
         ? palette.withIncreasedContrast()
         : palette;
-    return _build(transparency ? glassPalette(colours, amount) : colours);
+    return _build(
+      transparency ? glassPalette(colours, amount) : colours,
+      ratio: ratio,
+    );
   }
 
   /// [theme]'s palette for [brightness]. Midnight has no light side of its
@@ -1652,7 +1679,9 @@ class KapyTheme {
 
   /// What a window wears for these choices at [wallClock], the time on the
   /// clock the app shows: [theme]'s two sides in [mode], or, while At night
-  /// covers the hour, the night theme's dark side whatever the mode.
+  /// covers the hour, the night theme's dark side whatever the mode. Text
+  /// weighs itself for the density of the screen at [ratio], the window's
+  /// when it is null.
   static WindowLook window({
     required AppearanceMode mode,
     required AppTheme theme,
@@ -1661,6 +1690,7 @@ class KapyTheme {
     bool increaseContrast = false,
     bool transparency = false,
     double amount = defaultGlassAmount,
+    double? ratio,
   }) {
     final atNight = night.activeAt(wallClock);
     return (
@@ -1669,12 +1699,14 @@ class KapyTheme {
         increaseContrast: increaseContrast,
         transparency: transparency,
         amount: amount,
+        ratio: ratio,
       ),
       dark: dark(
         theme: atNight ? night.theme : theme,
         increaseContrast: increaseContrast,
         transparency: transparency,
         amount: amount,
+        ratio: ratio,
       ),
       mode: atNight ? ThemeMode.dark : mode.themeMode,
     );
@@ -1958,10 +1990,14 @@ class KapyTheme {
     ],
   );
 
-  static ThemeData _build(CalcPalette palette) {
+  static ThemeData _build(CalcPalette palette, {double? ratio}) {
     final brightness = palette.brightness;
     final dark = brightness == Brightness.dark;
-    final regular = AppWeight.wght(AppWeight.regular, brightness: brightness);
+    final regular = AppWeight.wght(
+      AppWeight.regular,
+      brightness: brightness,
+      ratio: ratio,
+    );
     final compactControls = AppPlatform.isDesktop;
     final accent = palette.accent;
     final onAccent = palette.onAccent;
@@ -2131,6 +2167,7 @@ class KapyTheme {
           ),
           AppWeight.semibold,
           brightness: brightness,
+          ratio: ratio,
         ),
       ),
       drawerTheme: DrawerThemeData(
@@ -2212,6 +2249,7 @@ class KapyTheme {
                 ),
                 AppWeight.regular,
                 brightness: brightness,
+                ratio: ratio,
               ),
             ).copyWith(
               backgroundColor: fillStates(
@@ -2245,6 +2283,7 @@ class KapyTheme {
                 ),
                 AppWeight.regular,
                 brightness: brightness,
+                ratio: ratio,
               ),
             ).copyWith(
               // A quiet fill, no border. Keyboard focus is the shared ring,
@@ -2292,6 +2331,7 @@ class KapyTheme {
                 ),
                 AppWeight.regular,
                 brightness: brightness,
+                ratio: ratio,
               ),
             ).copyWith(
               backgroundColor: WidgetStateProperty.resolveWith((states) {
@@ -2334,6 +2374,7 @@ class KapyTheme {
             base.textTheme.labelLarge?.copyWith(fontSize: AppTypeScale.control),
             AppWeight.regular,
             brightness: brightness,
+            ratio: ratio,
           ),
           overlayColor: Colors.transparent,
           animationDuration: const Duration(milliseconds: 120),

@@ -43,7 +43,6 @@ import 'core/toast.dart';
 import 'core/window_material.dart';
 import 'data/auto_titles.dart';
 import 'data/engine_provider.dart';
-import 'data/day_tabs.dart';
 import 'data/folders.dart';
 import 'data/note_days.dart';
 import 'ui/note_day_scope.dart';
@@ -106,7 +105,6 @@ class KapyNotesApp extends StatefulWidget {
     this.tags,
     this.folders,
     this.days,
-    this.dayTabs,
     this.chats,
     this.recording,
     this.kapyAi,
@@ -149,7 +147,6 @@ class KapyNotesApp extends StatefulWidget {
 
   /// The order a person put each day's notes in as tabs on a phone, and the
   /// tabs they pinned; null leaves the order out.
-  final DayTabsStore? dayTabs;
 
   /// Kapy AI's chats, which the account syncs; Kapy AI keeps its own where
   /// this is left out.
@@ -797,8 +794,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
 
   /// The themes a window wears now. Increase contrast follows the system
   /// until the switch in Settings says otherwise. Its mode is the one text
-  /// weighs itself for: see [AppWeight.drawn].
-  WindowLook _look({bool transparency = false}) {
+  /// weighs itself for, at the density of the screen at [ratio]: see
+  /// [AppWeight.drawn].
+  WindowLook _look({bool transparency = false, double? ratio}) {
     final prefs = widget.prefs;
     final look = KapyTheme.window(
       mode: prefs.appearance,
@@ -808,6 +806,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       increaseContrast: prefs.increaseContrast ?? _systemAsksForContrast,
       transparency: transparency && prefs.transparencyEnabled,
       amount: prefs.transparencyAmount,
+      ratio: ratio,
     );
     AppWeight.mode = look.mode;
     return look;
@@ -1037,7 +1036,6 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                   tags: widget.tags,
                   folders: widget.folders,
                   days: widget.days,
-                  dayTabs: widget.dayTabs,
                   store: widget.store,
                   welcomeNoteId: _welcomeNoteId,
                   launchIntent: _launchIntent,

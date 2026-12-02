@@ -56,7 +56,6 @@ void main() {
               'Invoice split across two months',
               'Send the deck',
               'Book the room for Thursday',
-              'Draft the follow-up',
               'Ask about the renewal',
               'Share the board with Priya',
               'Check the tax line',

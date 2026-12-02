@@ -278,6 +278,10 @@ class KapyIcons {
     0xE032,
     HugeIcons.strokeRoundedInformationCircle,
   );
+  static const printerOutlined = KapyIconData(
+    0xE0F8,
+    HugeIcons.strokeRoundedPrinter,
+  );
   static const shareRounded = KapyIconData(
     0xE033,
     HugeIcons.strokeRoundedShare08,

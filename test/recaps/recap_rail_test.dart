@@ -76,13 +76,17 @@ void main() {
             matching: find.byType(RecapDayTitle),
           );
           expect(tester.widget<RecapDayTitle>(today).label, 'Today');
-          expect(find.text('Morning pages'), findsOneWidget);
+          final morning = find.descendant(
+            of: find.byType(Sidebar),
+            matching: find.text('Morning pages'),
+          );
+          expect(morning, findsOneWidget);
           expect(find.text('Week note 8'), findsNothing);
 
           final column = phone ? 24.0 : 20.0;
           final rail = tester.getRect(find.byType(RecapRailLine).first);
           final node = tester.getRect(find.byType(RecapNode).first);
-          final title = tester.getTopLeft(find.text('Morning pages'));
+          final title = tester.getTopLeft(morning);
           expect(title.dx, greaterThan(node.right));
           expect(
             node.center.dx - rail.left,
@@ -207,7 +211,13 @@ void main() {
       final october = _key('recap-card-month-2026-10-1');
       await _reach(tester, october);
       expect(tester.getSemantics(october).label, endsWith(', open'));
-      await _reach(tester, find.text('October 4'));
+      await _reach(
+        tester,
+        find.descendant(
+          of: find.byType(Sidebar),
+          matching: find.text('October 4'),
+        ),
+      );
       expect(find.text('October 4'), findsWidgets);
       expect(_key('recap-card-month-2026-9-1'), findsOneWidget);
       expect(

@@ -1,8 +1,8 @@
 // Every sideways page turn on a phone (KAP-429), for KAPY-35 to judge the
-// motion: a note's page turned a day back and on, a short drag let go that
-// springs back, a turn let go and caught before it settles, and Home turned
-// from Notes to Tasks and back. Each runs in
-// light and dark, recorded off the device's own screen as
+// motion: a note's page turned to the tab before and back on, a short drag
+// let go that springs back, a turn let go and caught before it settles, and
+// Home turned from Notes to Tasks and back. Each runs in light and dark,
+// recorded off the device's own screen as
 // build/screenshots/page-turn-<appearance>.mp4 when the run's host reads
 // screens, and the frames the turns take are counted from the engine's own
 // frame timings and printed, as PAGE-TURN-FRAMES.
@@ -122,6 +122,16 @@ void main() {
       await Future<void>.delayed(const Duration(seconds: 1));
       await tester.pumpAndSettle();
       expect(_dayShown(tester), contains('19'));
+      // A second tab to turn to: Tuesday's note, picked from its day's sheet
+      // in the week, opens in a tab right after Arjun's.
+      await tester.tap(find.byKey(const ValueKey('day-strip-2025-11-18')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('notes-sheet-tue')));
+      await tester.pumpAndSettle();
+      FocusManager.instance.primaryFocus?.unfocus();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(_dayShown(tester), contains('18'));
 
       final frames = <FrameTiming>[];
       void count(List<FrameTiming> timings) => frames.addAll(timings);
@@ -146,16 +156,17 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 600));
       }
 
-      // A note's page: a day back, a short drag let go, then a day on.
+      // A note's page: to the tab before, a short drag let go, then back on
+      // to the tab after.
       await drag(header(), 0.5, 500);
-      expect(_dayShown(tester), contains('18'));
-      await drag(header(), 0.12, 500);
-      expect(_dayShown(tester), contains('18'));
-      await drag(header(), -0.5, 500);
       expect(_dayShown(tester), contains('19'));
+      await drag(header(), 0.12, 500);
+      expect(_dayShown(tester), contains('19'));
+      await drag(header(), -0.5, 500);
+      expect(_dayShown(tester), contains('18'));
 
       // A turn let go and caught before it settles, then taken back: the
-      // page stays on its own day. Whether the catch lands before the settle
+      // page stays on its own tab. Whether the catch lands before the settle
       // ends depends on the device's frames, so it is printed, not asserted;
       // the widget tests pin it.
       await tester.timedDragFrom(
@@ -188,7 +199,7 @@ void main() {
       // ignore: avoid_print
       print('PAGE-TURN-CAUGHT $name $caught');
       if (!caught) await drag(header(), -0.5, 500);
-      expect(_dayShown(tester), contains('19'));
+      expect(_dayShown(tester), contains('18'));
 
       // Home, turned to Tasks and back to Notes from its header.
       await tester.tap(find.byKey(const ValueKey('note-back')));

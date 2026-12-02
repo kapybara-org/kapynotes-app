@@ -216,9 +216,9 @@ void main() {
               avatarsAt ??= tester.getTopLeft(avatars).dx;
               expect(tester.getTopLeft(avatars).dx, avatarsAt, reason: reason);
               expect(
-                tester.getRect(avatars).right,
-                lessThanOrEqualTo(slot),
-                reason: reason,
+                tester.getRect(saved).right + 12,
+                lessThanOrEqualTo(tester.getTopLeft(avatars).dx + 0.01),
+                reason: '$reason: the slot goes before the faces (KAP-606)',
               );
             }
           }

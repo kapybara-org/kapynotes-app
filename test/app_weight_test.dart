@@ -6,9 +6,15 @@ import 'package:material_ui/material_ui.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  void onLinux() {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+  }
+
   test(
     'the interface has three weights, and anything under 400 is left alone',
     () {
+      onLinux();
       expect(AppWeight.regular, 400);
       expect(AppWeight.medium, 500);
       expect(AppWeight.semibold, 600);
@@ -34,6 +40,7 @@ void main() {
   );
 
   test('font and wght give a style its step, and Bold Text raises both', () {
+    onLinux();
     expect(AppWeight.font(AppWeight.regular), FontWeight.w400);
     expect(AppWeight.wght(AppWeight.regular), [
       const FontVariation('wght', 400),
@@ -200,6 +207,37 @@ void main() {
       },
     );
 
+    test(
+      'font keeps the step and wght draws it lighter, Bold Text on both',
+      () {
+        for (final platform in [TargetPlatform.macOS, TargetPlatform.iOS]) {
+          on(platform);
+          AppWeight.mode = ThemeMode.light;
+          dispatcher.clearAccessibilityFeaturesTestValue();
+          expect(AppWeight.font(AppWeight.regular), FontWeight.w400);
+          expect(AppWeight.wght(AppWeight.regular), [
+            const FontVariation('wght', 315),
+          ]);
+          expect(
+            AppWeight.wght(
+              AppWeight.regular,
+              extra: const [
+                FontVariation('INFM', 0),
+                FontVariation('wght', 300),
+              ],
+            ),
+            [const FontVariation('INFM', 0), const FontVariation('wght', 315)],
+          );
+          dispatcher.accessibilityFeaturesTestValue =
+              FakeAccessibilityFeatures.allOn;
+          expect(AppWeight.font(AppWeight.regular), FontWeight.w600);
+          expect(AppWeight.wght(AppWeight.regular), [
+            const FontVariation('wght', 515),
+          ]);
+        }
+      },
+    );
+
     test('a style keeps its named weight, and Bold Text still raises it', () {
       on(TargetPlatform.macOS);
       AppWeight.mode = ThemeMode.dark;
@@ -219,6 +257,26 @@ void main() {
           FakeAccessibilityFeatures.allOn;
       expect(medium().fontWeight, FontWeight.w700);
       expect(medium().fontVariations, [const FontVariation('wght', 550)]);
+    });
+
+    test("weighs for the screen it's given rather than the window's", () {
+      on(TargetPlatform.macOS);
+      expect(AppWeight.drawn(500, brightness: Brightness.dark, ratio: 1), 310);
+      expect(KapyTheme.dark(ratio: 1).textTheme.bodyMedium!.fontVariations, [
+        const FontVariation('wght', 210),
+      ]);
+      on(TargetPlatform.macOS, pixelRatio: 1);
+      expect(AppWeight.drawn(500, brightness: Brightness.dark, ratio: 2), 350);
+      expect(
+        chromeStyle(
+          size: 14,
+          line: 16,
+          weight: AppWeight.medium,
+          color: const Color(0xFFEDEDED),
+          ratio: 2,
+        ).fontVariations,
+        [const FontVariation('wght', 415)],
+      );
     });
 
     test('a theme weighs its text for its own appearance', () {
