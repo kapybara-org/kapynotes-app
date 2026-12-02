@@ -58,11 +58,11 @@ class PhoneNoteHeader extends StatelessWidget {
   final String currentUserId;
   final VoidCallback? onMembers;
 
-  /// Kapy AI's button, between the day and More. Null where it is off.
   /// The note's calculations switch, before Kapy AI on a phone at least
   /// [calculationsRoom] wide; narrower, it is in the menu only (KAP-601).
   final Widget? calculations;
 
+  /// Kapy AI's button, between the day and More. Null where it is off.
   final Widget? assistant;
 
   /// While a note with words in it is being typed in (M08) the row of

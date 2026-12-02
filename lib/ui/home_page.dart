@@ -5386,9 +5386,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// Does what the page's More menu names: the window's own actions, then
-  /// the folder's in front or the open note's. [at] is where a list or a
-  /// field it opens goes.
   /// Hide calculations or Show calculations, for a note that has one while
   /// its page shows answers at all: a phone always does, a desktop unless
   /// they are off for the whole app.
@@ -5441,6 +5438,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     ),
   );
 
+  /// Does what the page's More menu names: the window's own actions, then
+  /// the folder's in front or the open note's. [at] is where a list or a
+  /// field it opens goes.
   void _runPageAction(String action, Note? note, MenuSpot at) {
     switch (action) {
       case 'split':
