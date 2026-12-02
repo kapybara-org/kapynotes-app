@@ -143,7 +143,10 @@ class RecapFolds extends ChangeNotifier {
   /// a link or a new selection opened. Listeners aren't told: the caller is
   /// building what they would build. Folding one of those cards afterwards
   /// keeps it folded until another note is revealed.
-  void reveal(String? noteId, List<RecapPeriod> Function(String noteId) holding) {
+  void reveal(
+    String? noteId,
+    List<RecapPeriod> Function(String noteId) holding,
+  ) {
     if (noteId == null || noteId == _revealed) return;
     _revealed = noteId;
     _open.addAll(holding(noteId));
@@ -151,15 +154,15 @@ class RecapFolds extends ChangeNotifier {
 }
 
 /// The notes list as the timeline's rail lays it out. Today and the rest of
-/// this week go day by day. Then come this month's earlier weeks, this
+/// this week go day by day, then this month's earlier days. Then come this
 /// year's earlier months and the earlier years, each folded into a card
-/// that carries its counts and its recap's state.
+/// that carries its counts and its recap's state. A month opens straight to
+/// its days, newest first, and a year to its months (KAP-598).
 ///
-/// A week goes under the month it ends in, as its heading does, and a
-/// period with no notes has no row. This week has no row of its own, and
-/// this month and year head their earlier periods from below it. In
-/// January, where the month and the year start on the same day, only the
-/// year heads them.
+/// A day goes under its own month and year, and a period with no notes has
+/// no row. This week has no row of its own, and this month and year head
+/// their earlier days and months from below it. In January, where the month
+/// and the year start on the same day, only the year heads them.
 ///
 /// It counts the [notes] it is given that are not hidden or archived, as
 /// [RecapCounts.of] does, so pass NotesStore's active notes: never notes
@@ -203,9 +206,7 @@ class RecapTimeline {
       var tally = _days[_number(day)];
       if (tally == null) {
         _days[_number(day)] = tally = _Day();
-        _years
-          ..add(day.year)
-          ..add(_period(day, RecapKind.week).last.year);
+        _years.add(day.year);
       }
       tally.notes.add(note);
       for (final voice in note.attachments.whereType<NoteVoiceRef>()) {
@@ -251,27 +252,26 @@ class RecapTimeline {
   List<RecapRow> rows(RecapFolds folds) {
     final rows = <RecapRow>[];
     _addDays(rows, week, 0);
+    void heading(RecapPeriod? period) => rows.add(
+      RecapSectionRow(
+        period,
+        period == null ? null : countsOf(period),
+        period == null ? null : stateOf(period),
+      ),
+    );
     void section(RecapPeriod? period, List<RecapPeriod> cards) {
       if (cards.isEmpty) return;
-      rows.add(
-        RecapSectionRow(
-          period,
-          period == null ? null : countsOf(period),
-          period == null ? null : stateOf(period),
-        ),
-      );
+      heading(period);
       for (final card in cards) {
         _addCard(rows, folds, card, 0);
       }
     }
 
-    final weeks = _weeksIn(month);
-    if (month.first == year.first) {
-      section(year, weeks);
-    } else {
-      section(month, weeks);
-      section(year, _monthsIn(year.first.year));
+    if (_hasEarlierDays(month)) {
+      heading(month.first == year.first ? year : month);
+      _addDays(rows, month, 0);
     }
+    if (month.first != year.first) section(year, _monthsIn(year.first.year));
     section(null, [
       for (final number in _years.toList()..sort((a, b) => b - a))
         if (number < year.first.year) ?_shownYear(number),
@@ -280,16 +280,15 @@ class RecapTimeline {
   }
 
   /// The cards, outermost first, that fold the note [noteId] away, so that
-  /// opening them all shows it. None when it sits in this week, or isn't on
-  /// the timeline.
+  /// opening them all shows it. None when it sits in this week or this
+  /// month, or isn't on the timeline.
   List<RecapPeriod> holding(String noteId) {
     final day = _dayOf[noteId];
     if (day == null || !day.isBefore(week.first)) return const [];
-    final itsWeek = _period(day, RecapKind.week);
-    final itsMonth = _period(itsWeek.last, RecapKind.month);
-    if (itsMonth == month) return [itsWeek];
-    if (itsMonth.first.year == year.first.year) return [itsMonth, itsWeek];
-    return [_period(itsWeek.last, RecapKind.year), itsMonth, itsWeek];
+    final itsMonth = _period(day, RecapKind.month);
+    if (itsMonth == month) return const [];
+    if (day.year == year.first.year) return [itsMonth];
+    return [_period(day, RecapKind.year), itsMonth];
   }
 
   /// [period]'s counts, the same as [RecapCounts.of] gives.
@@ -353,14 +352,10 @@ class RecapTimeline {
     );
     if (!open) return;
     switch (period.kind) {
-      case RecapKind.day:
+      case RecapKind.day || RecapKind.week:
         break;
-      case RecapKind.week:
-        _addDays(rows, period, depth + 1);
       case RecapKind.month:
-        for (final week in _weeksIn(period)) {
-          _addCard(rows, folds, week, depth + 1);
-        }
+        _addDays(rows, period, depth + 1);
       case RecapKind.year:
         for (final month in _monthsIn(period.first.year)) {
           _addCard(rows, folds, month, depth + 1);
@@ -368,9 +363,11 @@ class RecapTimeline {
     }
   }
 
-  /// [span]'s days up to today that have notes, newest first.
+  /// [span]'s days that have notes, newest first: up to today for this
+  /// week, and before this week for an earlier span, whose days in this
+  /// week are on the rail already.
   void _addDays(List<RecapRow> rows, RecapPeriod span, int depth) {
-    final last = span.last.isAfter(today) ? today : span.last;
+    final last = span == week ? today : _beforeThisWeek(span);
     for (
       var day = last;
       !day.isBefore(span.first);
@@ -391,34 +388,40 @@ class RecapTimeline {
     }
   }
 
-  /// The weeks before this one that end in [span] and have notes, newest
-  /// first.
-  List<RecapPeriod> _weeksIn(RecapPeriod span) {
-    var week = _period(span.last, RecapKind.week);
-    if (week.last.isAfter(span.last)) week = week.previous;
-    return [
-      for (; !week.last.isBefore(span.first); week = week.previous)
-        if (week.first.isBefore(this.week.first) && countsOf(week).notes > 0)
-          week,
-    ];
+  /// [span]'s last day before this week.
+  DateTime _beforeThisWeek(RecapPeriod span) {
+    final before = DateTime(
+      week.first.year,
+      week.first.month,
+      week.first.day - 1,
+    );
+    return span.last.isAfter(before) ? before : span.last;
   }
 
-  /// [number]'s months before this one that have notes, or weeks with
-  /// notes under them, newest first.
+  /// Whether [span] has notes on days before this week, which it opens to.
+  bool _hasEarlierDays(RecapPeriod span) {
+    for (
+      var n = _number(span.first);
+      n <= _number(_beforeThisWeek(span));
+      n++
+    ) {
+      if (_days[n]?.notes.isNotEmpty ?? false) return true;
+    }
+    return false;
+  }
+
+  /// [number]'s months before this one that have notes before this week,
+  /// newest first.
   List<RecapPeriod> _monthsIn(int number) => [
     for (var index = 12; index >= 1; index--)
       if (_period(DateTime(number, index), RecapKind.month) case final month
-          when month.first.isBefore(this.month.first) &&
-              (countsOf(month).notes > 0 || _weeksIn(month).isNotEmpty))
+          when month.first.isBefore(this.month.first) && _hasEarlierDays(month))
         month,
   ];
 
-  RecapPeriod? _shownYear(int number) {
-    final period = _period(DateTime(number), RecapKind.year);
-    return countsOf(period).notes > 0 || _monthsIn(number).isNotEmpty
-        ? period
-        : null;
-  }
+  RecapPeriod? _shownYear(int number) => _monthsIn(number).isEmpty
+      ? null
+      : _period(DateTime(number), RecapKind.year);
 
   RecapPeriod _period(DateTime day, RecapKind kind) =>
       _Kept.periods[(day, kind)] ??= RecapPeriod.containing(

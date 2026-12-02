@@ -150,6 +150,47 @@ void main() {
     expect(text('Uses 2 Kapy AI credits'), findsOneWidget);
   });
 
+  testWidgets('‹ › step the chosen period, no further than the first note '
+      'and the period still going', (tester) async {
+    await start(tester);
+    await open(tester, w.day);
+    bool live(String it) => tester.widget<InkResponse>(key(it)).onTap != null;
+    expect(live('recap-step-previous'), isFalse, reason: 'Mon 16 is the first');
+    expect(live('recap-step-next'), isTrue);
+    expect(find.bySemanticsLabel('Previous day'), findsOneWidget);
+    expect(find.bySemanticsLabel('Next day'), findsOneWidget);
+
+    await tester.tap(key('recap-step-next'));
+    await tester.pumpAndSettle();
+    expect(text('Today so far · Tuesday, 17 November'), findsOneWidget);
+    expect(live('recap-step-next'), isFalse, reason: 'today is still going');
+    expect(live('recap-step-previous'), isTrue);
+
+    await tester.tap(key('recap-step-previous'));
+    await tester.pumpAndSettle();
+    expect(text('Mon 16 recap'), findsOneWidget);
+    await tester.tap(text('15–21 Nov'));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Previous week'), findsOneWidget);
+    expect(live('recap-step-previous'), isFalse);
+    expect(live('recap-step-next'), isFalse);
+  });
+
+  testWidgets('a long span keeps each day with its month', (tester) async {
+    await start(tester);
+    expect(
+      recapSpan(
+        RecapPeriod.containing(
+          DateTime(2026, 12, 2),
+          RecapKind.week,
+          firstWeekday: DateTime.monday,
+        ),
+        today: DateTime(2026, 12, 2),
+      ),
+      'This week so far · 30\u00A0November to 6\u00A0December',
+    );
+  });
+
   testWidgets('making it shows its parts, keeps going closed, and stops', (
     tester,
   ) async {
@@ -389,7 +430,7 @@ void main() {
       tester.getTopLeft(text('Ask Kapy AI')).dy,
       closeTo(tester.getTopLeft(text('Create recap')).dy, 1),
     );
-    expect(text('This week so far · 16 to 22 November'), findsOneWidget);
+    expect(text('This week so far · 16 to 22\u00A0November'), findsOneWidget);
   });
 
   testWidgets('on a desktop its buttons lift by their fill alone', (

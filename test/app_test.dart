@@ -6017,14 +6017,10 @@ void main() {
       await tap(tester, day(18));
       expect(openNoteBody(tester), 'Call with Arjun');
 
-      // October's note sits in its folded cards.
+      // October's note sits in its folded month.
       await tap(
         tester,
         find.byKey(const ValueKey('recap-card-month-2026-10-1')),
-      );
-      await tap(
-        tester,
-        find.byKey(const ValueKey('recap-card-week-2026-10-18')),
       );
       await tap(tester, find.widgetWithText(NoteRow, 'October plan'));
       expect(openNoteBody(tester), 'October plan');
@@ -6608,10 +6604,11 @@ void main() {
           'Earlier in 2026',
           'October',
         ]);
-        // October's note is under its folded month and week.
-        for (final key in ['month-2026-10-1', 'week-2026-10-18']) {
-          await tap(tester, find.byKey(ValueKey('recap-card-$key')));
-        }
+        // October's note is under its folded month.
+        await tap(
+          tester,
+          find.byKey(const ValueKey('recap-card-month-2026-10-1')),
+        );
         expect(headings(tester).last, 'Tue 20');
         expect(rowDate('Call with Arjun'), '12:00');
         expect(rowDate('Standup notes'), 'Wed');
