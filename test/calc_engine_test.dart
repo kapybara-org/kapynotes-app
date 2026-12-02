@@ -2026,6 +2026,9 @@ void main() {
       expect(line('20m cable'), '20 m·cable');
       expect(line('20 m'), '20 m');
       expect(line('top 20m'), '20 m');
+      expect(line('TRY 20m'), '20 m');
+      expect(line('PEN 20m'), '20 m');
+      expect(line('CUP 20m'), '20 m');
     });
 
     test('the header total counts millions written as money as money', () {

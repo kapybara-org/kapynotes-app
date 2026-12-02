@@ -1509,7 +1509,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       });
     }
     _scheduleSlashCommandMenuSync();
-    _reportCaret(value.selection);
+    if (value.selection != _lastValue.selection) _reportCaret(value.selection);
     if (_cardDrag != null && value.text != _lastValue.text) {
       _endCardDrag(drop: false);
     }

@@ -99,6 +99,7 @@ const Set<String> wordLikeCurrencyCodes = {
   'MAD',
   'GEL',
   'RON',
+  'CUP',
 };
 
 /// Multi-character operators, longest first so `<=` never lexes as `<`.

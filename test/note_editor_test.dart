@@ -92,6 +92,7 @@ Widget harness(
   bool markdown = false,
   Brightness brightness = Brightness.dark,
   bool calculationsHidden = false,
+  ValueChanged<int>? onCaretChanged,
 }) {
   final editor = NoteEditor(
     // Keyed by body so re-pumping with different text remounts the editor,
@@ -115,6 +116,7 @@ Widget harness(
     autofocus: autofocus,
     ensureKeyboardVisible: ensureKeyboardVisible,
     readOnly: readOnly,
+    onCaretChanged: onCaretChanged,
     onDocumentChanged: (body, formats, attachments, edit) {
       onBodyChanged?.call(body);
       onFormatsChanged?.call(formats);
@@ -5680,6 +5682,29 @@ total to usd''';
 
       expect(find.byType(ResultChip), findsNothing);
       expect(colouredWords(tester, body), isEmpty);
+    });
+
+    testWidgets('opening a note that calculates leaves no caret to resume', (
+      tester,
+    ) async {
+      final carets = <int>[];
+      const body = 'Trip\nfood 300 + 50\nhotel = 7 * 128';
+      await tester.pumpWidget(
+        harness(
+          body,
+          startAtEnd: true,
+          autofocus: true,
+          onCaretChanged: carets.add,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(chipWithText('350'), findsOneWidget);
+      expect(carets, isEmpty);
+
+      tester.widget<NoteField>(noteField).controller.selection =
+          const TextSelection.collapsed(offset: 4);
+      await tester.pump();
+      expect(carets, [4]);
     });
 
     Tooltip hintOn(WidgetTester tester, String chip) => tester.widget<Tooltip>(

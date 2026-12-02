@@ -217,16 +217,14 @@ class Phrases {
     '(?<![\\p{L}\\p{M}\\p{N}])($_money)\\s*$_number[m]$_end',
   );
   static final RegExp _millionsBeforeMoney = _spokenPattern(
-    '(?<![\\p{L}\\p{M}\\p{N}.])$_number[m]\\s*($_money)$_end',
+    '(?<![\\p{L}\\p{M}\\p{N}.,])$_number[m]\\s*($_money)$_end',
   );
 
   /// [number] millions of the currency [money] names, or null where [money]
-  /// is a code that is also a word and is not in capitals.
+  /// is a code that is also a word, which the engine reads as that word.
   static String? _millions(String money, String number) {
     final code = _majors[money.toLowerCase()];
-    if (code == null &&
-        wordLikeCurrencyCodes.contains(money.toUpperCase()) &&
-        money != money.toUpperCase()) {
+    if (code == null && wordLikeCurrencyCodes.contains(money.toUpperCase())) {
       return null;
     }
     final amount = _trim(double.parse(number) * 1e6);
