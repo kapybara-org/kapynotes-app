@@ -639,9 +639,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   int? _dismissedSlashStart;
   bool _slashMenuSyncScheduled = false;
 
-  /// Where a `/` typed to open the menu starts, until what follows it stops
-  /// being a search for a command. See [_heldSlash].
-  int? _typedSlashStart;
+  /// Where a `/` typed to open the menu starts, and what it was typed over,
+  /// until what follows it stops being a search for a command. See
+  /// [_heldSlash].
+  ({int start, String replaced})? _typedSlash;
 
   /// The attachment list a programmatic edit has already worked out.
   ///
@@ -1177,7 +1178,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     TextEdit? edit,
   }) {
     if (_heldSlash case final held? when text == _controller.text) {
-      final kept = text.replaceRange(held.start, held.end, '');
+      final range = held.range;
+      final kept = text.replaceRange(range.start, range.end, held.replaced);
       formats = rebaseNoteFormats(
         oldText: text,
         newText: kept,
@@ -1188,8 +1190,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         oldText: text,
         newText: kept,
         attachments: attachments,
-        selectionStart: held.start,
-        selectionEnd: held.end,
+        selectionStart: range.start,
+        selectionEnd: range.end,
       );
       text = kept;
       edit = null;
@@ -4326,31 +4328,41 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// as it did before the `/`. Picking a command replaces it and dismissing
   /// the menu takes it back out; written on into something that is not a
   /// command, as `/usr/bin`, it is ordinary text and goes to the store.
-  TextRange? get _heldSlash {
+  /// A `/` typed over a selection, such as a new note's taken title, holds
+  /// what it replaced, so both read as they did before it. One typed over a
+  /// card is ordinary text, as the store cannot hold the card's place
+  /// without the card.
+  ({TextRange range, String replaced})? get _heldSlash {
+    final typed = _typedSlash;
     final invocation = slashCommandInvocation(_controller.value);
-    return invocation != null &&
-            invocation.range.start == _typedSlashStart &&
+    return typed != null &&
+            invocation != null &&
+            invocation.range.start == typed.start &&
             _slashCommandMenu.finds(invocation.query, _availableSlashCommands)
-        ? invocation.range
+        ? (range: invocation.range, replaced: typed.replaced)
         : null;
   }
 
   void _followTypedSlash(TextEditingValue previous, TextEditingValue value) {
-    final held = _typedSlashStart != null;
+    final held = _typedSlash;
     final invocation = slashCommandInvocation(value);
+    final over = previous.selection;
     final typed =
         !_applyingRemote &&
         invocation != null &&
         invocation.query.isEmpty &&
-        value.text.length == previous.text.length + 1 &&
-        insertedTextForChange(previous.text, value.text) == '/';
-    _typedSlashStart = typed || (held && invocation != null)
-        ? invocation.range.start
+        over.isValid &&
+        invocation.range.start == over.start &&
+        value.text == previous.text.replaceRange(over.start, over.end, '/') &&
+        !over.textInside(previous.text).contains(NoteAttachmentRef.placeholder);
+    final replaced = typed ? over.textInside(previous.text) : held?.replaced;
+    _typedSlash = invocation != null && replaced != null
+        ? (start: invocation.range.start, replaced: replaced)
         : null;
     // The caret left the line: what it held is the note's now. A change to
     // the text is written by the edit itself.
-    if (held &&
-        _typedSlashStart == null &&
+    if (held != null &&
+        _typedSlash == null &&
         !_applyingRemote &&
         value.text == previous.text) {
       _commit(value.text, _formats, _attachments);
@@ -4361,10 +4373,19 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// as it did before the `/` and one Undo brings it back.
   bool _dropTypedSlash() {
     final held = _heldSlash;
-    _typedSlashStart = null;
+    _typedSlash = null;
     if (held == null || widget.readOnly) return false;
     _nextInsertedFormats = const {};
-    final value = replaceSlashCommandRange(_controller.value, held, '');
+    final start = held.range.start;
+    final value = replaceSlashCommandRange(
+      _controller.value,
+      held.range,
+      held.replaced,
+      selection: TextSelection(
+        baseOffset: start,
+        extentOffset: start + held.replaced.length,
+      ),
+    );
     final field = _field;
     if (field == null) {
       _controller.value = value;
