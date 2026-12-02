@@ -53,6 +53,7 @@ enum ShortcutAction {
   formatChecklist,
   recordVoiceNote,
   pasteAsPlainText,
+  importNotes,
 }
 
 extension ShortcutActionCopy on ShortcutAction {
@@ -105,6 +106,7 @@ extension ShortcutActionCopy on ShortcutAction {
     ShortcutAction.formatChecklist => 'Checklist',
     ShortcutAction.recordVoiceNote => 'Record a voice note',
     ShortcutAction.pasteAsPlainText => 'Paste as plain text',
+    ShortcutAction.importNotes => 'Import notes',
   };
 
   String get description => switch (this) {
@@ -179,6 +181,7 @@ extension ShortcutActionCopy on ShortcutAction {
       'Start recording into this note, or stop the one running',
     ShortcutAction.pasteAsPlainText =>
       'Paste only the words, without the formatting they came with',
+    ShortcutAction.importNotes => 'Bring in notes and tasks from other apps',
   };
 
   /// Registered with the operating system rather than the widget tree, so it
@@ -326,7 +329,7 @@ class ShortcutPrefs extends ChangeNotifier {
     // shipped defaults are a safe answer for that brief window; [load] then
     // replaces them with the user's saved choices and notifies listeners.
     _bindings = {
-      for (final action in ShortcutAction.values) action: defaultFor(action),
+      for (final action in ShortcutAction.values) action: ?defaultFor(action),
     };
   }
 
@@ -361,7 +364,7 @@ class ShortcutPrefs extends ChangeNotifier {
       for (final action in ShortcutAction.values)
         if (_saved(saved, action) != _unbound)
           action:
-              ShortcutBinding.fromJson(_saved(saved, action)) ??
+              ?ShortcutBinding.fromJson(_saved(saved, action)) ??
               defaultFor(action),
     };
     final repicked = saved[_repickedKey];
@@ -386,7 +389,9 @@ class ShortcutPrefs extends ChangeNotifier {
       // Unless something else already answers to the new default. An old
       // default that still works beats two actions on one chord — and a
       // system-wide one would swallow the other's key outright.
-      if (conflictFor(action, replacement) != null) continue;
+      if (replacement == null || conflictFor(action, replacement) != null) {
+        continue;
+      }
       _bindings[action] = replacement;
       migrated = true;
     }
@@ -585,7 +590,7 @@ class ShortcutPrefs extends ChangeNotifier {
 
   void resetAll() {
     _bindings = {
-      for (final action in ShortcutAction.values) action: defaultFor(action),
+      for (final action in ShortcutAction.values) action: ?defaultFor(action),
     };
     _repicked = {};
     _persist();
@@ -610,7 +615,8 @@ class ShortcutPrefs extends ChangeNotifier {
     alt: true,
   );
 
-  static ShortcutBinding defaultFor(ShortcutAction action) {
+  /// Null for an action that ships with no key.
+  static ShortcutBinding? defaultFor(ShortcutAction action) {
     final useMeta = AppPlatform.isMacOS;
     return switch (action) {
       // Registered system-wide, so for as long as this app runs, every other
@@ -1030,6 +1036,8 @@ class ShortcutPrefs extends ChangeNotifier {
         control: !useMeta,
         shift: true,
       ),
+      // Occasional, so it spends no chord. Settings can give it one.
+      ShortcutAction.importNotes => null,
     };
   }
 }

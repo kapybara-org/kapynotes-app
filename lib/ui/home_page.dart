@@ -4815,6 +4815,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     : () => _focusPane(index),
             ],
             onOpenSettings: _showSettings,
+            onImportNotes: _importNotes,
             onZoomIn: widget.prefs.zoomIn,
             onZoomOut: widget.prefs.zoomOut,
             onResetZoom: widget.prefs.resetZoom,
@@ -7486,6 +7487,7 @@ class _DesktopShortcuts extends StatelessWidget {
     required this.onGoForward,
     required this.onFocusPane,
     required this.onOpenSettings,
+    required this.onImportNotes,
     required this.onZoomIn,
     required this.onZoomOut,
     required this.onResetZoom,
@@ -7574,6 +7576,7 @@ class _DesktopShortcuts extends StatelessWidget {
   /// One per pane position, left to right; null past the panes that are open.
   final List<VoidCallback?> onFocusPane;
   final VoidCallback onOpenSettings;
+  final VoidCallback onImportNotes;
   final VoidCallback onZoomIn;
   final VoidCallback onZoomOut;
   final VoidCallback onResetZoom;
@@ -7640,6 +7643,8 @@ class _DesktopShortcuts extends StatelessWidget {
             ?onFocusPane[2],
         ?shortcuts.bindingFor(ShortcutAction.openSettings)?.activator:
             onOpenSettings,
+        ?shortcuts.bindingFor(ShortcutAction.importNotes)?.activator:
+            onImportNotes,
         ?shortcuts.bindingFor(ShortcutAction.zoomIn)?.activator: onZoomIn,
         ?shortcuts.bindingFor(ShortcutAction.zoomOut)?.activator: onZoomOut,
         ?shortcuts.bindingFor(ShortcutAction.resetZoom)?.activator: onResetZoom,

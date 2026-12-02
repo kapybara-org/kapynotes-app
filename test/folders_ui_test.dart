@@ -163,7 +163,7 @@ void main() {
     ];
 
     Future<void> press(WidgetTester tester, ShortcutAction action) =>
-        pressShortcut(tester, ShortcutPrefs.defaultFor(action));
+        pressShortcut(tester, ShortcutPrefs.defaultFor(action)!);
 
     /// ⌘-click on a Mac, and Ctrl-click on the Linux and Windows hosts.
     Future<void> commandClick(WidgetTester tester, Finder finder) async {
