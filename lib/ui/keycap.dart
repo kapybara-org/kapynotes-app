@@ -37,7 +37,11 @@ class Keycap extends StatelessWidget {
     final painter = TextPainter(
       text: TextSpan(
         text: label,
-        style: _style(tonal: tonal, plain: plain),
+        style: _style(
+          tonal: tonal,
+          plain: plain,
+          ratio: View.of(context).devicePixelRatio,
+        ),
       ),
       textDirection: TextDirection.ltr,
       textScaler: MediaQuery.textScalerOf(context),
@@ -53,6 +57,7 @@ class Keycap extends StatelessWidget {
     required bool tonal,
     bool plain = false,
     Color? color,
+    double? ratio,
   }) => TextStyle(
     fontFamily: AppFonts.ui,
     fontFamilyFallback: AppFonts.uiFallback,
@@ -61,6 +66,7 @@ class Keycap extends StatelessWidget {
     fontVariations: AppWeight.wght(
       plain ? AppWeight.regular : AppWeight.regular,
       size: tonal ? AppTypeScale.micro : AppTypeScale.keycap,
+      ratio: ratio,
     ),
     height: plain ? 14 / 11 : 1.1,
     leadingDistribution: TextLeadingDistribution.even,
@@ -77,7 +83,12 @@ class Keycap extends StatelessWidget {
         label,
         maxLines: 1,
         softWrap: false,
-        style: _style(tonal: false, plain: true, color: palette.textTertiary),
+        style: _style(
+          tonal: false,
+          plain: true,
+          color: palette.textTertiary,
+          ratio: View.of(context).devicePixelRatio,
+        ),
       );
     }
     return Container(
@@ -103,6 +114,7 @@ class Keycap extends StatelessWidget {
           style: _style(
             tonal: tonal,
             color: tonal ? palette.tonalKeyText : palette.keycapText,
+            ratio: View.of(context).devicePixelRatio,
           ),
         ),
       ),

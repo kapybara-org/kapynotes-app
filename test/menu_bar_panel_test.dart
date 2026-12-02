@@ -401,6 +401,80 @@ void main() {
       },
     );
 
+    testWidgets('a key in the panel is weighed for the panel’s screen too', (
+      tester,
+    ) async {
+      await library.load();
+      AppWeight.mode = ThemeMode.light;
+      addTearDown(() => AppWeight.mode = ThemeMode.system);
+      tester.view.physicalSize = const Size(720, 1200);
+      addTearDown(tester.view.reset);
+      final view = _PanelView(tester.view);
+      final shown = _ShownPanel(view);
+      addTearDown(shown.dispose);
+
+      Future<List<String>> on({
+        required double window,
+        required double panel,
+      }) async {
+        view.ratio = panel;
+        tester.view.devicePixelRatio = window;
+        prefs.menuBarOpensTasks = false;
+        await tester.pumpWidget(
+          ViewCollection(
+            views: [
+              View(view: tester.view, child: const SizedBox()),
+              MenuBarPanelView(
+                controller: shown,
+                look: ({ratio}) => (
+                  light: KapyTheme.light(ratio: ratio),
+                  dark: KapyTheme.dark(ratio: ratio),
+                  mode: ThemeMode.light,
+                ),
+                lookChanges: Listenable.merge(const []),
+                panel: (context) => panelFor(0),
+              ),
+            ],
+          ),
+          wrapWithView: false,
+        );
+        await settle(tester);
+        await tester.enterText(
+          find
+              .descendant(
+                of: find.byType(MenuBarPanel),
+                matching: find.byType(EditableText),
+              )
+              .first,
+          'Lisbon',
+        );
+        await settle(tester);
+        final weights = <String>[];
+        for (final text in tester.widgetList<RichText>(
+          find.descendant(
+            of: find.byType(Keycap),
+            matching: find.byType(RichText),
+          ),
+        )) {
+          text.text.visitChildren((span) {
+            for (final axis in span.style?.fontVariations ?? const []) {
+              if (axis.axis == 'wght') {
+                weights.add('${span.toPlainText()}: ${axis.value}');
+              }
+            }
+            return true;
+          });
+        }
+        return weights;
+      }
+
+      final standard = await on(window: 1, panel: 1);
+      final retina = await on(window: 2, panel: 2);
+      expect(standard, isNotEmpty);
+      expect(retina, isNot(standard));
+      expect(await on(window: 2, panel: 1), standard);
+    });
+
     testWidgets('each tab keeps its own draft, and so does closing', (
       tester,
     ) async {
