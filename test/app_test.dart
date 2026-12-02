@@ -191,6 +191,8 @@ Future<void> pumpApp(
   // and they have already met the welcome note. The tests about a genuinely
   // new install ask for one instead of every other test inheriting it.
   if (!firstRun) store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
+  // The first-run steps over it have tests of their own.
+  store.data[Onboarding.setupKey] = true;
   tester.view.physicalSize = size * tester.view.devicePixelRatio;
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
