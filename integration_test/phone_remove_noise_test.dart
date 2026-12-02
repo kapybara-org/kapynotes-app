@@ -47,4 +47,19 @@ void main() {
 
     await removeNoiseAndPlay(result!.file, temp);
   });
+
+  testWidgets('noise keeps coming off with the app out of sight', (
+    tester,
+  ) async {
+    if (!hostReadsScreens) {
+      markTestSkipped('Needs the host in tool/ci/phone_screenshots.sh.');
+      return;
+    }
+    if (Platform.isAndroid) {
+      expect(await deviceAction('grant'), isNull, reason: 'notifications');
+    }
+    final temp = await Directory.systemTemp.createTemp('kapy-noise-away');
+    addTearDown(() => temp.delete(recursive: true));
+    await removeNoiseOutOfSight(await longRecording(temp), temp);
+  });
 }

@@ -17628,6 +17628,22 @@ void main() {
       expect(recording.isRecording, isTrue);
       await discard(tester);
     });
+
+    testWidgets('a tap on the notice that noise was removed opens its note', (
+      tester,
+    ) async {
+      final interview = notes.create(body: 'Interview\nwith Mira');
+      notes.create(body: 'Groceries\nMilk');
+      await pumpApp(tester, size: const Size(393, 852), recording: recording);
+      expect(openNoteBody(tester), isNot('Interview\nwith Mira'));
+      leave(tester);
+
+      stubLaunchIntent('noiseRemoved:${interview.id}');
+      comeBack(tester);
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(openNoteBody(tester), 'Interview\nwith Mira');
+    });
   });
 
   final phones = ValueVariant({TargetPlatform.iOS, TargetPlatform.android});

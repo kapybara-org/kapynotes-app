@@ -16,8 +16,8 @@ import io.flutter.plugin.common.MethodChannel
  *
  * The widgets are the only things that answer anything but "normally", and
  * they do so by naming their own action on the intent that starts this
- * activity — see [QuickAction] — and so does a recording's notification:
- * see [RecordingService]. The answer is handed over once and then
+ * activity — see [QuickAction] — and so do a recording's notification and
+ * Remove noise's: see [RecordingService] and [NoiseRemovalService]. The answer is handed over once and then
  * cleared, so that a later launch from the icon cannot inherit a tap on a
  * widget, and so that a Capture the app has already acted on does not open
  * the picker again the next time Dart asks.
@@ -54,6 +54,7 @@ class MainActivity : FlutterFragmentActivity() {
         FileExport.register(flutterEngine.dartExecutor.binaryMessenger) { this }
         recordingControls = RecordingControls.register(this, flutterEngine.dartExecutor.binaryMessenger)
         liveTranslation = LiveTranslation.register(this, flutterEngine.dartExecutor.binaryMessenger)
+        NoiseRemovalService.register(this, flutterEngine.dartExecutor.binaryMessenger)
         pendingLaunch = takeLaunchName(intent)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
@@ -117,6 +118,7 @@ class MainActivity : FlutterFragmentActivity() {
         recordingControls = null
         liveTranslation?.close()
         liveTranslation = null
+        NoiseRemovalService.abandon(this)
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
@@ -170,10 +172,10 @@ class MainActivity : FlutterFragmentActivity() {
     private fun takeLaunchName(intent: Intent?): String? {
         val launchIntent = intent ?: return null
         val name =
-            if (launchIntent.action == RecordingService.ACTION_OPEN) {
-                "recording"
-            } else {
-                QuickAction.ofIntentAction(launchIntent.action)?.launchName
+            when (launchIntent.action) {
+                RecordingService.ACTION_OPEN -> "recording"
+                NoiseRemovalService.ACTION_OPEN -> NoiseRemovalService.launchName(launchIntent)
+                else -> QuickAction.ofIntentAction(launchIntent.action)?.launchName
             } ?: return null
         launchIntent.action = null
         return name

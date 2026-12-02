@@ -4,10 +4,14 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:denoise/denoise.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kapy_notes/audio/audio_decode.dart';
+import 'package:kapy_notes/audio/noise_background.dart';
 import 'package:kapy_notes/audio/noise_removal.dart';
 import 'package:kapy_notes/audio/noise_removals.dart';
 import 'package:kapy_notes/data/clean_copies.dart';
@@ -41,22 +45,23 @@ class _MemoryStore extends LocalStore {
 }
 
 class _Decoder extends AudioDecoder {
-  _Decoder(this.dir);
+  _Decoder(this.dir, {this.frames = 16000});
 
   final Directory dir;
+  final int frames;
   int _decodes = 0;
 
   @override
   Future<DecodedAudio> decode(File source, {int sampleRate = 16000}) async {
     final random = Random(3);
     final samples = Int16List.fromList([
-      for (var i = 0; i < 16000; i++)
+      for (var i = 0; i < frames; i++)
         (4000 * (random.nextDouble() - 0.5)).round(),
     ]);
     final file = await File(
       '${dir.path}/decoded-${_decodes++}.pcm',
     ).writeAsBytes(samples.buffer.asUint8List());
-    return DecodedAudio(file: file, sampleRate: sampleRate, frames: 16000);
+    return DecodedAudio(file: file, sampleRate: sampleRate, frames: frames);
   }
 }
 
@@ -71,6 +76,7 @@ class _UnreadableCopies extends CleanCopies {
 }
 
 void main() {
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
   late Directory dir;
   late VoicePrefs prefs;
   late CleanCopies copies;
@@ -102,7 +108,14 @@ void main() {
     ],
   );
 
-  NoiseRemovals build() {
+  /// [seconds] long, cleaned a second at a time through [start].
+  NoiseRemovals build({
+    NoiseBackground? background,
+    VoicePrefs? voicePrefs,
+    int seconds = 1,
+    StartDenoise start = DenoiseRun.start,
+    bool disposed = true,
+  }) {
     final noise = NoiseRemovals(
       models: LocalModelStore(
         catalogue: [model],
@@ -115,13 +128,16 @@ void main() {
         }),
       ),
       model: model,
-      prefs: prefs,
+      prefs: voicePrefs ?? prefs,
+      background: background,
       copies: copies,
       originals: (_) async => original,
       switched: switched.add,
       remover: NoiseRemover(
         copies: copies,
-        decoder: _Decoder(dir),
+        decoder: _Decoder(dir, frames: seconds * 16000),
+        piece: 16000,
+        start: start,
         encode: (pcm, destination) async {
           await encodeGate?.future;
           if (noSpace) {
@@ -131,7 +147,7 @@ void main() {
         },
       ),
     );
-    addTearDown(noise.dispose);
+    if (disposed) addTearDown(noise.dispose);
     return noise;
   }
 
@@ -395,6 +411,190 @@ void main() {
     held.complete();
     expect(await first, isNull);
     await second;
+  });
+
+  group('out of sight and across launches', () {
+    const channel = MethodChannel('kapynotes/noise_background');
+    late List<MethodCall> calls;
+    final background = NoiseBackground(
+      describe: (_) => (name: 'Standup', noteId: 'note-1'),
+    );
+
+    setUp(() {
+      calls = [];
+      binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        calls.add(call);
+        return null;
+      });
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    });
+    tearDown(() {
+      binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+      binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    });
+
+    List<String> methods() => [for (final call in calls) call.method];
+    Map<Object?, Object?> argumentsOf(String method) =>
+        calls.lastWhere((call) => call.method == method).arguments as Map;
+
+    test(
+      'a run goes on with the app out of sight, and says when it is done',
+      () async {
+        final noise = build(background: background, seconds: 3);
+        final pending = noise.turnOn(hash);
+        await pumpUntil(() => prefs.noisePending.isNotEmpty);
+        expect(prefs.noisePending, {hash});
+        binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+
+        expect(await pending, isNull);
+        expect(noise.stateOf(hash).stage, NoiseStage.on);
+        expect(switched, [hash]);
+        expect(prefs.noisePending, isEmpty);
+        expect(methods().first, 'begin');
+        expect(methods().last, 'end');
+        expect(methods(), contains('progress'));
+        expect(argumentsOf('begin'), {
+          'hash': hash,
+          'name': 'Standup',
+          'note': 'note-1',
+          'asked': true,
+        });
+        expect(argumentsOf('end'), {
+          'hash': hash,
+          'removed': true,
+          'notify': true,
+          'name': 'Standup',
+          'note': 'note-1',
+        });
+        final percents = [
+          for (final call in calls)
+            if (call.method == 'progress') (call.arguments as Map)['percent'],
+        ];
+        expect(percents, orderedEquals([...percents]..sort()));
+      },
+    );
+
+    test('done in front, it says nothing outside the app', () async {
+      final noise = build(background: background);
+      expect(await noise.turnOn(hash), isNull);
+      expect(argumentsOf('end')['notify'], isFalse);
+    });
+
+    test('a copy already made shows nothing outside the app', () async {
+      await build().turnOn(hash);
+      final noise = build(background: background);
+      noise.turnOff(hash);
+      expect(await noise.turnOn(hash), isNull);
+      expect(calls, isEmpty);
+      expect(prefs.noisePending, isEmpty);
+    });
+
+    test(
+      'stop takes it away, and the next launch does not pick it up',
+      () async {
+        late NoiseRemovals noise;
+        noise = build(
+          background: background,
+          seconds: 3,
+          start: ({required model, required input, required output}) {
+            final run = DenoiseRun.start(
+              model: model,
+              input: input,
+              output: output,
+            );
+            noise.stop(hash);
+            return run;
+          },
+        );
+        expect(await noise.turnOn(hash), isNull);
+        expect(noise.stateOf(hash).stage, NoiseStage.off);
+        expect(prefs.noisePending, isEmpty);
+        expect((await copies.piecesFor(hash)).existsSync(), isFalse);
+        expect(argumentsOf('end')['notify'], isFalse);
+      },
+    );
+
+    test('a launch that finds the copy already made lets the recording go '
+        'from pending, so a later Off holds', () async {
+      await build().turnOn(hash);
+      // Killed after the copy was written, before it stopped being pending.
+      prefs.setNoisePending(hash, true);
+
+      final relaunched = build(background: background);
+      relaunched.resumePending();
+      await pumpUntil(() => prefs.noisePending.isEmpty);
+      relaunched.turnOff(hash);
+
+      build(background: background).resumePending();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(prefs.isNoiseOff(hash), isTrue);
+      expect(calls, isEmpty);
+    });
+
+    test('a run the app went away in the middle of carries on at the next '
+        'launch, from the pieces it had finished', () async {
+      final store = _MemoryStore();
+      final before = VoicePrefs(store)..load();
+      final secondPiece = Completer<void>();
+      var starts = 0;
+      DenoiseRun counted({
+        required String model,
+        required String input,
+        required String output,
+      }) {
+        if (++starts == 2 && !secondPiece.isCompleted) secondPiece.complete();
+        return DenoiseRun.start(model: model, input: input, output: output);
+      }
+
+      final killed = build(
+        voicePrefs: before,
+        seconds: 3,
+        start: counted,
+        disposed: false,
+      );
+      final first = killed.turnOn(hash);
+      await secondPiece.future;
+      killed.dispose();
+      expect(await first, isNull);
+      expect(before.noisePending, {hash});
+      expect(await copies.existing(hash), isNull);
+      expect(
+        (await copies.piecesFor(
+          hash,
+        )).listSync().map((file) => file.uri.pathSegments.last),
+        contains('0.pcm'),
+      );
+      expect(switched, isEmpty);
+
+      starts = 0;
+      calls.clear();
+      final after = VoicePrefs(store)..load();
+      expect(after.noisePending, {hash}, reason: 'kept across the launch');
+      final relaunched = build(
+        voicePrefs: after,
+        seconds: 3,
+        start: counted,
+        background: background,
+      );
+      final done = Completer<void>();
+      relaunched.addListener(() {
+        if (relaunched.stateOf(hash).stage == NoiseStage.on &&
+            !done.isCompleted) {
+          done.complete();
+        }
+      });
+      relaunched.resumePending();
+      await done.future.timeout(const Duration(seconds: 30));
+
+      expect(starts, 2, reason: 'the two pieces it had not finished');
+      expect(switched, [hash]);
+      expect(after.noisePending, isEmpty);
+      expect((await copies.piecesFor(hash)).existsSync(), isFalse);
+      expect(argumentsOf('begin')['asked'], isFalse);
+      expect(await original!.readAsString(), 'm4a', reason: 'only ever read');
+    });
   });
 }
 
