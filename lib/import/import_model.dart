@@ -125,6 +125,7 @@ class ImportRead {
     this.skipped = const [],
     this.cutOff = const [],
     this.inputNames = const [],
+    this.cleanUp,
   });
 
   final ImportApp app;
@@ -134,6 +135,10 @@ class ImportRead {
   /// Files that ended part way; the notes before the break are in [notes].
   final List<String> cutOff;
   final List<String> inputNames;
+
+  /// Removes whatever the source unpacked to read its files; called once the
+  /// import is written or dropped.
+  final Future<void> Function()? cleanUp;
 
   int get taskCount => notes.fold(0, (sum, note) => sum + note.tasks);
 

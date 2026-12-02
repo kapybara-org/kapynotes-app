@@ -1,10 +1,11 @@
 import '../data/note_attachment.dart';
 import '../data/note_format.dart';
 import '../paste/paste_tree.dart';
+import '../ui/editor/editor_formatting.dart' show listIndentUnit;
 import 'import_model.dart';
 
 /// Builds a note's text the way the editor writes it: the title on the first
-/// line, "• " bullets, "1. " numbers, "☐ " and "☑ " tasks, tabs for nesting,
+/// line, "• " bullets, "1. " numbers, "☐ " and "☑ " tasks, [listIndentUnit] for nesting,
 /// and a U+FFFC for each picture or file.
 class ContentBuilder {
   ContentBuilder([String title = '']) {
@@ -20,6 +21,7 @@ class ContentBuilder {
   final List<ImportedFilePlace> _files = [];
   bool _titled = false;
   int _tasks = 0;
+  int _indentEnd = -1;
 
   int get tasks => _tasks;
 
@@ -28,7 +30,7 @@ class ContentBuilder {
   bool get _atLineStart {
     if (_length == 0) return true;
     final s = _text.toString();
-    return s.endsWith('\n') || s.endsWith('\t');
+    return s.endsWith('\n') || _length == _indentEnd;
   }
 
   /// Starts a new line unless one is already started.
@@ -95,13 +97,14 @@ class ContentBuilder {
   void indent(int depth) {
     _ensureTitle();
     line();
-    _text.write('\t' * depth);
+    _text.write(listIndentUnit * depth);
+    _indentEnd = _length;
   }
 
   void _mark(String mark, int depth) {
     _ensureTitle();
     line();
-    _text.write('${'\t' * depth}$mark');
+    _text.write('${listIndentUnit * depth}$mark');
   }
 
   void _ensureTitle() {

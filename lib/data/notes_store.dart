@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
 import '../crdt/text_diff.dart';
@@ -1779,6 +1781,34 @@ class NotesStore extends ChangeNotifier {
   /// A UUID-v4-shaped identifier. Avoids a dependency for something this small.
   static String newId() {
     final bytes = List<int>.generate(16, (_) => _random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    String hex(int start, int end) => bytes
+        .sublist(start, end)
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+    return '${hex(0, 4)}-${hex(4, 6)}-${hex(6, 8)}-${hex(8, 10)}-${hex(10, 16)}';
+  }
+
+  static const String _importKeyKey = 'importKey.v1';
+
+  /// The id of the note an import makes from the item [key] names: the same
+  /// every time on this install, so importing a file twice finds the notes it
+  /// made the first time. Derived under a key of this install's own, so two
+  /// people importing the same file never mint the same id.
+  String importedId(String key) {
+    var secret = _store.read<String>(_importKeyKey);
+    if (secret == null) {
+      final random = Random.secure();
+      secret = base64.encode(
+        List<int>.generate(32, (_) => random.nextInt(256)),
+      );
+      _store.putNow(_importKeyKey, secret);
+    }
+    final bytes = Hmac(
+      sha256,
+      base64.decode(secret),
+    ).convert(utf8.encode('import:$key')).bytes.sublist(0, 16);
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     String hex(int start, int end) => bytes
