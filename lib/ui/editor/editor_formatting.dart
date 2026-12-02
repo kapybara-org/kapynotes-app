@@ -124,7 +124,10 @@ TextStyle noteTitleStyle(TextStyle base, {WritingFont? writingFont}) {
   final title = base.copyWith(
     fontFamily: face?.fontFamily ?? base.fontFamily,
     fontFamilyFallback: face?.fontFamilyFallback ?? base.fontFamilyFallback,
-    fontVariations: (face ?? writingFont)?.faceVariations ?? const [],
+    fontVariations: EditorMetrics.writingWeight(
+      face ?? writingFont,
+      EditorMetrics.titleWeight,
+    ),
     fontSize: size,
     height: height,
     leadingDistribution: TextLeadingDistribution.even,
@@ -197,7 +200,10 @@ TextStyle _headingStyle(
   return base.copyWith(
     fontFamily: face?.fontFamily ?? base.fontFamily,
     fontFamilyFallback: face?.fontFamilyFallback ?? base.fontFamilyFallback,
-    fontVariations: (face ?? writingFont)?.faceVariations ?? const [],
+    fontVariations: EditorMetrics.writingWeight(
+      face ?? writingFont,
+      FontWeight.w600,
+    ),
     fontSize: size,
     height: row == null || size == null ? null : row / size,
     leadingDistribution: TextLeadingDistribution.proportional,

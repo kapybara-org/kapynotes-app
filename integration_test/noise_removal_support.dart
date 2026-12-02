@@ -88,8 +88,11 @@ Future<void> removeNoiseAndPlay(File recording, Directory temp) async {
 }
 
 /// [minutes] of hiss, encoded as a recording is, under [temp]: long enough
-/// that a run is still going once the app is out of sight.
-Future<File> longRecording(Directory temp, {int minutes = 8}) async {
+/// that a run is still going once the app is out of sight. An emulator or a
+/// simulator cleans about three minutes of audio a minute, so 3 leaves it a
+/// minute to be seen going, and encoding the hiss and the clean copy scales
+/// with the length too.
+Future<File> longRecording(Directory temp, {int minutes = 3}) async {
   final random = Random(11);
   final samples = Int16List(minutes * 60 * 16000);
   for (var i = 0; i < samples.length; i++) {

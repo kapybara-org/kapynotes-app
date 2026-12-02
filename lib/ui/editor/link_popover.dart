@@ -170,7 +170,10 @@ class _LinkPopoverBodyState extends State<_LinkPopoverBody>
                           style: TextStyle(
                             fontSize: AppTypeScale.caption,
                             fontWeight: AppWeight.font(AppWeight.regular),
-                            fontVariations: AppWeight.wght(AppWeight.regular),
+                            fontVariations: AppWeight.wght(
+                              AppWeight.regular,
+                              size: AppTypeScale.caption,
+                            ),
                           ),
                         ),
                       ),
