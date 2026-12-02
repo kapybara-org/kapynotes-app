@@ -38,6 +38,7 @@ import 'package:material_ui/material_ui.dart';
 import 'keyboard_support.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
+import 'sharing_support.dart' show pumpUntil;
 
 class _MemoryStore extends LocalStore {
   _MemoryStore() : super(fileName: 'phone-note-page-integration.json');
@@ -280,10 +281,17 @@ void main() {
     await tap(find.byKey(const ValueKey('phone-tasks-sheet-close')));
     expect(find.byKey(const ValueKey('phone-tasks-sheet')), findsNothing);
 
-    // M11: Fri 21 in the week, a blank page for that day, ready to type, the
-    // week still open.
-    await tap(find.byKey(const ValueKey('day-strip-2025-11-21')));
+    // M11: Fri 21 in the week has no notes, so a toast says so with New note,
+    // which opens a blank page for that day, ready to type, the week still
+    // open. On a device the toast's lifetime is an animation, so it is waited
+    // for as it arrives rather than settled away.
+    await tester.tap(find.byKey(const ValueKey('day-strip-2025-11-21')));
+    final newNote = find.byKey(const ValueKey('toast-action'));
+    await pumpUntil(tester, () => newNote.evaluate().isNotEmpty);
+    expect(find.textContaining('No notes'), findsOneWidget);
+    await tap(newNote);
     await settleKeyboard(tester, up: true);
+    expect(field().controller.text, isEmpty);
     expect(find.byKey(const ValueKey('day-strip-2025-11-21')), findsOneWidget);
     await shot('m11-another-day-blank-page');
     // Back while typing (KAP-305): the words are kept and the keyboard
