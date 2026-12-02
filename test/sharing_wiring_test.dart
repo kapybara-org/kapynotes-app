@@ -449,7 +449,9 @@ void main() {
   }
 
   testWidgets("a shared note's faces sit with the buttons on the right, in "
-      'Shared and My notes, with and without tabs (KAP-606)', (tester) async {
+      'Shared and My notes, with one tab and several (KAP-606)', (
+    tester,
+  ) async {
     await signIn(tester);
     await shareWithPriya(tester);
     await priyaShares(tester);
@@ -479,22 +481,21 @@ void main() {
 
     await openTab(tester, SidebarTab.shared, phone: false);
     await open('Packing list');
-    expect(tabsShown(), isFalse);
-    flushRight('Shared, no tabs');
+    expect(tabsShown(), isTrue);
+    flushRight('Shared, one tab');
 
     await openTab(tester, SidebarTab.mine, phone: false);
     await open('Trip budget');
-    expect(tabsShown(), isFalse);
-    flushRight('My notes, no tabs');
+    flushRight('My notes, one tab');
 
     await open('Bank details', newTab: true);
     expect(tabsShown(), isTrue);
-    flushRight('My notes, with tabs');
+    flushRight('My notes, two tabs');
 
     await openTab(tester, SidebarTab.shared, phone: false);
     await open('Packing list');
     expect(tabsShown(), isTrue);
-    flushRight('Shared, with tabs');
+    flushRight('Shared, three tabs');
     await tester.pump(const Duration(seconds: 2));
   });
 
