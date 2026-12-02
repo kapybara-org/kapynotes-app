@@ -58,7 +58,10 @@ class EmptyState extends StatelessWidget {
                   style: TextStyle(
                     fontSize: AppTypeScale.small,
                     fontWeight: AppWeight.font(AppWeight.regular),
-                    fontVariations: AppWeight.wght(AppWeight.regular),
+                    fontVariations: AppWeight.wght(
+                      AppWeight.regular,
+                      size: AppTypeScale.small,
+                    ),
                     color: palette.textTertiary,
                   ),
                 ),

@@ -2470,7 +2470,10 @@ class _PickActions extends StatelessWidget {
         TextStyle(
           fontSize: AppTypeScale.small,
           fontWeight: AppWeight.font(AppWeight.regular),
-          fontVariations: AppWeight.wght(AppWeight.regular),
+          fontVariations: AppWeight.wght(
+            AppWeight.regular,
+            size: AppTypeScale.small,
+          ),
           color: context.palette.textSecondary,
         ),
       );
@@ -4500,7 +4503,10 @@ class _DrawingsEmpty extends StatelessWidget {
                 fontSize: AppTypeScale.small,
                 height: 18 / 13,
                 fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(AppWeight.regular),
+                fontVariations: AppWeight.wght(
+                  AppWeight.regular,
+                  size: AppTypeScale.small,
+                ),
                 color: palette.textTertiary,
               ),
             ),

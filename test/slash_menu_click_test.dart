@@ -140,6 +140,75 @@ void main() {
     }, variant: desktop);
   });
 
+  group('the table size grid (KAP-581)', () {
+    Future<void> hoverTable(
+      WidgetTester tester,
+      Brightness brightness, {
+      bool showDebugBanner = true,
+    }) async {
+      final desk = Desk(tester);
+      await desk.open(
+        '',
+        images: store,
+        window: const Size(560, 520),
+        brightness: brightness,
+        showDebugBanner: showDebugBanner,
+        now: () => DateTime(2026, 11, 29, 12),
+      );
+      await desk.type('/table');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await desk.settle();
+      final cell = find.descendant(
+        of: find.byKey(const ValueKey('table-size-grid')),
+        matching: find.bySemanticsLabel('3 columns by 2 rows'),
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(cell));
+      addTearDown(mouse.removePointer);
+      await tester.pumpAndSettle();
+    }
+
+    for (final brightness in Brightness.values) {
+      testWidgets('hovered cells fill with the neutral grey, never the '
+          'accent, ${brightness.name}', (tester) async {
+        await hoverTable(tester, brightness);
+
+        final grid = find.byKey(const ValueKey('table-size-grid'));
+        final context = tester.element(grid);
+        final palette = context.palette;
+        final fills = tester
+            .widgetList<AnimatedContainer>(
+              find.descendant(
+                of: grid,
+                matching: find.byType(AnimatedContainer),
+              ),
+            )
+            .map((cell) => (cell.decoration! as BoxDecoration).color)
+            .toList();
+        expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('table-size-label')))
+              .data,
+          '3 × 2',
+        );
+        expect(
+          fills.where((fill) => fill == palette.selectedBorder),
+          hasLength(6),
+        );
+        expect(fills, isNot(contains(Theme.of(context).colorScheme.primary)));
+      }, variant: desktop);
+
+      testWidgets('hovered, ${brightness.name}', (tester) async {
+        await hoverTable(tester, brightness, showDebugBanner: false);
+
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/table_size_picker_${brightness.name}.png'),
+        );
+      }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+    }
+  });
+
   group('the camera on a Mac or PC', () {
     final cameras = TargetPlatformVariant({
       TargetPlatform.macOS,

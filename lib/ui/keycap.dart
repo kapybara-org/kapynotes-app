@@ -60,6 +60,7 @@ class Keycap extends StatelessWidget {
     fontWeight: AppWeight.font(plain ? AppWeight.regular : AppWeight.regular),
     fontVariations: AppWeight.wght(
       plain ? AppWeight.regular : AppWeight.regular,
+      size: tonal ? AppTypeScale.micro : AppTypeScale.keycap,
     ),
     height: plain ? 14 / 11 : 1.1,
     leadingDistribution: TextLeadingDistribution.even,

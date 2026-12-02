@@ -1444,6 +1444,91 @@ void main() {
       }, reason: 'total spend is prose');
     });
 
+    // KAP-579: `food 300 + 50` was left out of the total while `food 350`
+    // was not.
+    test('reads a calculation after a label in a block a total closes', () {
+      expect(doc('food 300 + 50\ntotal'), {0: '350', 1: '350'});
+      expect(doc('house rent bills 1200 + 300\ntotal'), {
+        0: '1,500',
+        1: '1,500',
+      });
+      expect(doc('taxi 2 * 150\ntotal'), {0: '300', 1: '300'});
+      expect(doc('food 300 - 50\ntotal'), {0: '250', 1: '250'});
+      expect(doc('food 300 + 50 + 20\ntotal'), {0: '370', 1: '370'});
+      expect(doc('food 300 + 10%\ntotal')[0], '330');
+      expect(doc('taxi (2 + 3) * 150\ntotal')[0], '750');
+      expect(doc('car-insurance 300 + 50\nsum'), {0: '350', 1: '350'});
+    });
+
+    test("adds a labelled calculation to the total, as in Sanjay's sheet", () {
+      const without = 'rent 1200\n100 USD in INR\ntotal';
+      const sheet = 'rent 1200\nfood 300 + 50\n100 USD in INR\ntotal';
+      final before = doc(without);
+      final after = doc(sheet);
+      expect(before, {0: '1,200', 1: '8,000.00 INR', 2: '9,200.00 INR'});
+      expect(after, {
+        0: '1,200',
+        1: '350',
+        2: '8,000.00 INR',
+        3: '9,550.00 INR',
+      });
+    });
+
+    test('keeps the label rules as they were beside a calculation', () {
+      expect(doc('rent 1200\ntotal'), {0: '1,200', 1: '1,200'});
+      expect(doc('food 300 + 50'), isEmpty, reason: 'no total line');
+      expect(doc('food 300 + 50\n\ntotal'), isEmpty, reason: 'another block');
+      expect(doc('total\nfood 300 + 50'), isEmpty, reason: 'under the total');
+      expect(doc('food 12 + 3 usd\ntotal'), {0: '15.00 USD', 1: '15.00 USD'});
+    });
+
+    test('reads a dash tight between two numbers after a label as a range '
+        'or a phone number, not a sum', () {
+      expect(doc('pages 10-20\ntotal'), isEmpty);
+      expect(doc('call 555-1234\ntotal'), isEmpty);
+      expect(doc('rent 1200\npages 10-20\ntotal'), {0: '1,200', 2: '1,200'});
+      expect(doc('food 300 - 50\ntotal'), {0: '250', 1: '250'});
+      expect(doc('food 300-50+10\ntotal'), isEmpty);
+    });
+
+    test('leaves a tight dash on a line with no label as it was', () {
+      expect(doc('300-50\ntotal'), {0: '250', 1: '250'});
+      expect(doc('10-20'), {0: '-10'});
+      expect(doc('rent 1200\n300-50\ntotal'), {
+        0: '1,200',
+        1: '250',
+        2: '1,450',
+      });
+    });
+
+    test('refuses a sentence or a numbering with a calculation too', () {
+      const lines = [
+        'Meeting at 3 + 4',
+        'Chapter 12 + 1',
+        'Monday 4 * 2',
+        'Room 12 + 1',
+        'Dinner for 4 + 2',
+        'Page 4 - 1',
+        'Notes (2)',
+        'Notes (2 + 3',
+        'Room 12 floor 3 + 1',
+        'I have 3 apples + 4 pears',
+      ];
+      for (final text in lines) {
+        expect(doc('$text\nrent 100\ntotal'), {
+          1: '100',
+          2: '100',
+        }, reason: text);
+      }
+    });
+
+    test('leaves a lone constant text and a constant in a sum answered', () {
+      expect(doc('e\nrent 100\ntotal'), {1: '100', 2: '100'});
+      expect(doc('pi\nrent 100\ntotal'), {1: '100', 2: '100'});
+      expect(line('2 * pi'), '6.283185');
+      expect(doc('taxi 2 * pi\ntotal')[0], '6.283185');
+    });
+
     // KAP-498: `rent: 1200` gives `rent` a value, and that used to stop a
     // later `rent 1200` reading as a label, so it dropped out of the total.
     test('reads a label after a colon line gave its word a value', () {

@@ -5585,16 +5585,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       folderId: folderId,
       filed: filed,
       notes: _filtered(filed),
-      controls: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          if (_notesFilterChip(LibrarySpace.notes) case final chip?) ...[
-            Flexible(child: chip),
-            const SizedBox(width: 8),
-          ],
-          _notesControls(LibrarySpace.notes, onFolder: true),
-        ],
-      ),
+      filterChip: _notesFilterChip(LibrarySpace.notes),
+      view: _notesControls(LibrarySpace.notes, onFolder: true),
       group: (context, notes) => groupNotes(
         notes,
         widget.prefs.notesGrouping,

@@ -793,10 +793,11 @@ class _KapyNotesAppState extends State<KapyNotesApp>
           .highContrast;
 
   /// The themes a window wears now. Increase contrast follows the system
-  /// until the switch in Settings says otherwise.
+  /// until the switch in Settings says otherwise. Its mode is the one text
+  /// weighs itself for: see [AppWeight.drawn].
   WindowLook _look({bool transparency = false}) {
     final prefs = widget.prefs;
-    return KapyTheme.window(
+    final look = KapyTheme.window(
       mode: prefs.appearance,
       theme: prefs.theme,
       night: prefs.nightTheme,
@@ -805,10 +806,29 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       transparency: transparency && prefs.transparencyEnabled,
       amount: prefs.transparencyAmount,
     );
+    AppWeight.mode = look.mode;
+    return look;
+  }
+
+  /// The pixel density text was last weighed for. A window moved between a
+  /// Retina screen and a standard one rebuilds, so [AppWeight.drawn] weighs
+  /// its text again.
+  double? _pixelRatio =
+      WidgetsBinding.instance.platformDispatcher.implicitView?.devicePixelRatio;
+
+  @override
+  void didChangeMetrics() {
+    final ratio = WidgetsBinding
+        .instance
+        .platformDispatcher
+        .implicitView
+        ?.devicePixelRatio;
+    if (ratio != _pixelRatio) setState(() => _pixelRatio = ratio);
   }
 
   @override
   void dispose() {
+    AppWeight.mode = ThemeMode.system;
     WidgetsBinding.instance.removeObserver(this);
     widget.prefs.transparencyListenable.removeListener(_applyWindowMaterial);
     widget.prefs.transparencyAmountListenable.removeListener(

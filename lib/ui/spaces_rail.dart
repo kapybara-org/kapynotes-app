@@ -1038,7 +1038,10 @@ class _BarItem extends StatelessWidget {
                     fontSize: 11.5,
                     height: 14 / 11.5,
                     fontWeight: AppWeight.font(AppWeight.regular),
-                    fontVariations: AppWeight.wght(AppWeight.regular),
+                    fontVariations: AppWeight.wght(
+                      AppWeight.regular,
+                      size: 11.5,
+                    ),
                     letterSpacing: 0.1,
                     color: ink,
                   ),

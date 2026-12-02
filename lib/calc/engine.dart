@@ -745,8 +745,9 @@ class CalcEngine {
   ///
   /// The one place a bare trailing number is taken is a block a total line
   /// closes, [cover]: there `rent 1200` above `total` is an amount in the
-  /// list. Even there a label that ends the way a sentence, a date or a
-  /// numbering does, `Meeting at 3`, `Nov 27`, `Chapter 12`, is refused.
+  /// list, and so is `food 300 + 50`, a sum after a label. Even there a label
+  /// that ends the way a sentence, a date or a numbering does, `Meeting at 3`,
+  /// `Nov 27`, `Chapter 12`, is refused.
   _EvaluatedLine? _labelledAmount(
     String source,
     int index,
@@ -782,29 +783,59 @@ class CalcEngine {
       }
       if (cover != _Cover.none &&
           evaluated.result.value is NumberValue &&
-          _namesAPlainAmount(tokens, i, scope, heading: cover == _Cover.top)) {
+          _namesAnAmount(
+            tokens,
+            i,
+            scope,
+            heading: cover == _Cover.top,
+            calculates: evaluated.result.calculates,
+          )) {
         return evaluated;
       }
     }
     return null;
   }
 
-  /// Whether the words before [at] in [tokens] name the plain number from
-  /// [at] on: only words before it, the last of them none that would make
-  /// the number a time, a date or a place in a sequence.
-  bool _namesAPlainAmount(
+  /// Whether the words before [at] in [tokens] name the amount from [at]
+  /// on: only words before it, the last of them none that would make the
+  /// number a time, a date or a place in a sequence. The amount is a plain
+  /// number, or with [calculates] a sum worked out from numbers, as
+  /// `food 300 + 50` is.
+  bool _namesAnAmount(
     List<Token> tokens,
     int at,
     CalcScope scope, {
     required bool heading,
+    required bool calculates,
   }) {
-    if (tokens[at].type != TokenType.number ||
+    if ((tokens[at].type != TokenType.number &&
+            !(calculates && tokens[at].type == TokenType.lparen)) ||
         (heading && _isThisYearish(tokens[at].text, scope))) {
       return false;
     }
     for (final token in tokens.skip(at)) {
       if (token.type != TokenType.number &&
-          token.type != TokenType.identifier) {
+          token.type != TokenType.identifier &&
+          !(calculates &&
+              const [
+                TokenType.operator,
+                TokenType.percent,
+                TokenType.lparen,
+                TokenType.rparen,
+              ].contains(token.type))) {
+        return false;
+      }
+    }
+    // A dash written tight between two numbers, `10-20` or `555-1234`, is a
+    // range or a phone number after a label, not a sum to count.
+    for (var i = at; calculates && i + 2 < tokens.length; i++) {
+      final (from, dash, to) = (tokens[i], tokens[i + 1], tokens[i + 2]);
+      if (from.type == TokenType.number &&
+          dash.type == TokenType.operator &&
+          const ['-', '−', '–'].contains(dash.text) &&
+          to.type == TokenType.number &&
+          from.end == dash.start &&
+          dash.end == to.start) {
         return false;
       }
     }
