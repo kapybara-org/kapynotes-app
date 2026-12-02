@@ -676,23 +676,9 @@ class KapyIcons {
     HugeIcons.strokeRoundedLayersLogo,
   );
 
-  /// A note's calculations, shown (KAP-601).
+  /// A note's calculations, shown or hidden (KAP-601).
   static const calculatorOutlined = KapyIconData(
     0xE0F9,
     HugeIcons.strokeRoundedCalculator01,
   );
-
-  /// A note's calculations, hidden: the same calculator struck through.
-  static const calculatorOffOutlined = KapyIconData(0xE0FA, [
-    ...HugeIcons.strokeRoundedCalculator01,
-    [
-      'path',
-      {
-        'd': 'M2 2L22 22',
-        'stroke': 'currentColor',
-        'strokeWidth': '1.5',
-        'strokeLinecap': 'round',
-      },
-    ],
-  ]);
 }

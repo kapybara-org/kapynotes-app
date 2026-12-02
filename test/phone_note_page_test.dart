@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart' show RenderAnimatedOpacity;
 import 'package:flutter/semantics.dart'
     show CustomSemanticsAction, SemanticsAction, SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ui/compact_icon_button.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/audio/voice_recording_controller.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -253,15 +254,17 @@ void main() {
           ),
           findsOneWidget,
         );
+        expect(
+          tester.widget<CompactIconButton>(calculations).foregroundColor,
+          isNull,
+        );
         await tester.tap(calculations);
         await tester.pumpAndSettle();
         expect(notes.calculationsHidden('arjun'), isTrue);
         expect(
-          find.descendant(
-            of: calculations,
-            matching: findKapyIcon(KapyIcons.calculatorOffOutlined),
-          ),
-          findsOneWidget,
+          tester.widget<CompactIconButton>(calculations).foregroundColor,
+          isNotNull,
+          reason: 'the off look',
         );
 
         await pump(tester, width: 359);

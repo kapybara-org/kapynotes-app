@@ -5533,8 +5533,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// The note's calculations switch for a bar: the calculator, struck
-  /// through while they are hidden, and a tooltip for what a press does.
+  /// The note's calculations switch for a bar: the calculator, quieter while
+  /// they are hidden, and a tooltip for what a press does.
   Widget? _calculationsButton(
     Note? note, {
     required bool phone,
@@ -5551,10 +5551,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       extent: extent,
       radius: radius,
       onPressed: () => _toggleCalculations(note.id),
-      icon: KapyIcon(
-        hidden ? KapyIcons.calculatorOffOutlined : KapyIcons.calculatorOutlined,
-        size: iconSize,
-      ),
+      foregroundColor: hidden
+          ? context.palette.textSecondary.withMultipliedAlpha(0.45)
+          : null,
+      icon: KapyIcon(KapyIcons.calculatorOutlined, size: iconSize),
     );
   }
 

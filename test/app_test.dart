@@ -9429,6 +9429,10 @@ void main() {
           ),
           findsOneWidget,
         );
+        expect(
+          tester.widget<CompactIconButton>(calculations).foregroundColor,
+          isNull,
+        );
 
         await tester.tap(calculations);
         await tester.pumpAndSettle();
@@ -9440,11 +9444,9 @@ void main() {
         expect(notes.byId(note.id)!.body, budget);
         expect(find.byTooltip('Show calculations'), findsOneWidget);
         expect(
-          find.descendant(
-            of: calculations,
-            matching: findKapyIcon(KapyIcons.calculatorOffOutlined),
-          ),
-          findsOneWidget,
+          tester.widget<CompactIconButton>(calculations).foregroundColor,
+          isNotNull,
+          reason: 'the off look',
         );
 
         await tester.tap(find.byKey(const ValueKey('page-more')));
