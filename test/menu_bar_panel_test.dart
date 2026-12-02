@@ -187,7 +187,7 @@ void main() {
     // Loaded inside the test's fake clock: a future made in setUp is never
     // awaited to the end in here.
     await library.load();
-    tester.view.physicalSize = const Size(720, 1200);
+    tester.view.physicalSize = const Size(1440, 2400);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
     final panel = MaterialApp(
