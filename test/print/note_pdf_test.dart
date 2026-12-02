@@ -249,6 +249,17 @@ void main() {
     expect(pages.pictures.single.length, greaterThan(12));
   });
 
+  testWidgets('a closing mark goes with the word before it, and an opening '
+      'one with the word after it, so no line starts on 。 or ends on 「', (
+    tester,
+  ) async {
+    Future<int> pictures(String text) async => (await _pages(
+      tester,
+      'Trip\n${text * 20}',
+    )).pictures.expand((page) => page).length;
+    expect(await pictures('「東京」へ行く。'), await pictures('東京へ行く'));
+  });
+
   testWidgets('a drawing prints its strokes as lines, not as a picture', (
     tester,
   ) async {

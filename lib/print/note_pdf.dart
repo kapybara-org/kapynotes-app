@@ -287,12 +287,26 @@ class _Layout {
     while (start < text.length) {
       final end = painter.getWordBoundary(TextPosition(offset: start)).end;
       final stop = end > start ? end : start + 1;
-      words.add(text.substring(start, stop));
+      final word = text.substring(start, stop);
+      // A line never starts on a closing mark, nor ends on an opening one,
+      // so those go with the word beside them.
+      if (words.isNotEmpty &&
+          (_closers.contains(word[0]) ||
+              _openers.contains(words.last[words.last.length - 1]))) {
+        words.last += word;
+      } else {
+        words.add(word);
+      }
       start = stop;
     }
     painter.dispose();
     return words;
   }
+
+  static const _closers =
+      '、。，．・：；？！）〕］｝〉》」』】〙〗〟’”ー…‥ゝゞヽヾ々'
+      'ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ,.!?;:)]}%';
+  static const _openers = '（〔［｛〈《「『【〘〖〝‘“([{';
 
   String _rasterKey(String text, _Look look) => '${look.hashCode}|$text';
 
