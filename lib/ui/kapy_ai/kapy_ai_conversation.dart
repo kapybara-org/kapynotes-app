@@ -683,32 +683,40 @@ class _NoteRow extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    title ?? 'Note not available',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: kapyText(
-                      13,
-                      16,
-                      title == null
-                          ? palette.textTertiary
-                          : palette.textSubheading,
-                    ),
+                  child: Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          title ?? 'Note not available',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: kapyText(
+                            13,
+                            16,
+                            title == null
+                                ? palette.textTertiary
+                                : palette.textSubheading,
+                          ),
+                        ),
+                      ),
+                      // After the title, so it isn't read with the date,
+                      // which is when the note was last edited.
+                      if (note?.archived ?? false) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          'Archived',
+                          style: kapyText(
+                            13,
+                            16,
+                            palette.textTertiary,
+                            weight: FontWeight.w400,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
                 const SizedBox(width: 8),
-                if (note?.archived ?? false) ...[
-                  Text(
-                    'Archived',
-                    style: kapyText(
-                      13,
-                      16,
-                      palette.textTertiary,
-                      weight: FontWeight.w400,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                ],
                 Text(
                   day,
                   style: kapyText(

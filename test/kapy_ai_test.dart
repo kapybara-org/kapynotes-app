@@ -1,4 +1,5 @@
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -618,9 +619,29 @@ void main() {
 
       expect(find.text('Read the note you asked about'), findsOneWidget);
       final row = find.byKey(const ValueKey('kapy-ai-read-pricing'));
+      final archived = find.descendant(
+        of: row,
+        matching: find.text('Archived'),
+      );
+      expect(archived, findsOneWidget);
+      final title = tester.renderObject<RenderParagraph>(
+        find.descendant(of: row, matching: find.text('Pricing')),
+      );
+      final titleEnd = title.localToGlobal(
+        Offset(
+          title
+              .getBoxesForSelection(
+                const TextSelection(baseOffset: 0, extentOffset: 7),
+              )
+              .last
+              .right,
+          0,
+        ),
+      );
       expect(
-        find.descendant(of: row, matching: find.text('Archived')),
-        findsOneWidget,
+        tester.getTopLeft(archived).dx - titleEnd.dx,
+        closeTo(8, 0.5),
+        reason: 'right after the title, apart from the edit date',
       );
       expect(
         find.descendant(of: row, matching: find.text('23 Sep')),
