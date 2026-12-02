@@ -280,7 +280,16 @@ flutter:
     # Fixed-weight copies of the writing fonts, gzipped, that a printed note
     # embeds: a PDF can't set a variable font's weight. assets/fonts/README.md
     # says how they're made.
-    - assets/fonts/print/
+    - assets/fonts/print/Geist-400.ttf.gz
+    - assets/fonts/print/Geist-600.ttf.gz
+    - assets/fonts/print/Geist-Italic-400.ttf.gz
+    - assets/fonts/print/Geist-Italic-600.ttf.gz
+    - assets/fonts/print/GeistMono-400.ttf.gz
+    - assets/fonts/print/GeistMono-600.ttf.gz
+    - assets/fonts/print/ShantellSans-400.ttf.gz
+    - assets/fonts/print/ShantellSans-600.ttf.gz
+    - assets/fonts/print/ShantellSans-Italic-400.ttf.gz
+    - assets/fonts/print/ShantellSans-Italic-600.ttf.gz
     # The notice KaTeX's fonts come with, which flutter_math_fork bundles
     # without: its own LICENSE is the package's, not the fonts'.
     - packages/flutter_math_fork/katex_fonts/LICENSE
