@@ -19,6 +19,7 @@ import '../../sync/account.dart' show Account, AccountState;
 import '../kapy_ai/kapy_ai_parts.dart' show kapyDeviceWord;
 import '../safety_dialogs.dart' show unawaitedLaunch;
 import '../settings_rows.dart' show SettingsSwitch;
+import '../editor/editor_context_menu.dart' show kapyTextFieldMenu;
 import '../export_import.dart' show runImport;
 import '../theme_cards.dart';
 import 'onboarding_art.dart';
@@ -704,6 +705,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       child: TextField(
         key: key,
         controller: controller,
+        contextMenuBuilder: kapyTextFieldMenu,
         obscureText: obscure,
         keyboardType: keyboard,
         autocorrect: false,
