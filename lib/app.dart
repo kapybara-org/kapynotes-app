@@ -831,6 +831,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
 
   @override
   void dispose() {
+    AppWeight.mode = ThemeMode.system;
     WidgetsBinding.instance.removeObserver(this);
     widget.prefs.transparencyListenable.removeListener(_applyWindowMaterial);
     widget.prefs.transparencyAmountListenable.removeListener(
