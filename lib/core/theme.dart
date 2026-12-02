@@ -1369,12 +1369,52 @@ class AppWeight {
   /// A style's `fontWeight` for [step], Bold Text included.
   static FontWeight font(double step) => named(bold(step));
 
-  /// A style's `fontVariations` for [step], Bold Text included, keeping any
-  /// [extra] axes. Pair it with [font], so the same step reaches every face.
+  /// The appearance the windows are drawn in, which [drawn] reads for a
+  /// style built under it. Each window sets it from its look as it builds.
+  static ThemeMode mode = ThemeMode.system;
+
+  /// [axis] as the `wght` to draw it at, so text weighs what the boards
+  /// show.
+  ///
+  /// Flutter on a Mac and an iPhone draws text heavier than the boards at
+  /// the same `wght`: in the notes list's strings, 10 to 16% more ink in
+  /// light, 19 to 28% more in dark on a Retina screen, and up to 36% more in
+  /// dark on a standard one, where a stroke is fewer pixels wide (KAPY-130
+  /// measured the app on the Mac runner against the Paper board's export at
+  /// the same density). Each step here is the `wght` that brings that ink
+  /// back to the board's. Other platforms keep the design's axis: Flutter's
+  /// FreeType text came within 8% of the boards on a 2x screen.
+  /// [brightness] is for a theme built for an appearance that may not be
+  /// showing.
+  static double drawn(double axis, {Brightness? brightness}) {
+    if (!AppPlatform.isMacOS && !AppPlatform.isIOS) return axis;
+    final dispatcher = WidgetsBinding.instance.platformDispatcher;
+    final appearance =
+        brightness ??
+        switch (mode) {
+          ThemeMode.dark => Brightness.dark,
+          ThemeMode.light => Brightness.light,
+          ThemeMode.system => dispatcher.platformBrightness,
+        };
+    final ratio = dispatcher.implicitView?.devicePixelRatio ?? 2;
+    return axis -
+        switch ((appearance, ratio)) {
+          (Brightness.light, < 1.5) => 70,
+          (Brightness.light, _) => 85,
+          (Brightness.dark, < 1.5) => 190,
+          (Brightness.dark, < 2.5) => 150,
+          (Brightness.dark, _) => 130,
+        };
+  }
+
+  /// A style's `fontVariations` for [step], Bold Text included and [drawn]
+  /// for this screen, keeping any [extra] axes. Pair it with [font], so the
+  /// same step reaches every face.
   static List<FontVariation> wght(
     double step, {
     List<FontVariation> extra = const [],
-  }) => variations(bold(step), extra: extra);
+    Brightness? brightness,
+  }) => variations(drawn(bold(step), brightness: brightness), extra: extra);
 
   /// `wght` at [axis], keeping any other axes already set.
   static List<FontVariation> variations(
@@ -1416,7 +1456,7 @@ TextStyle chromeStyle({
     height: line == null ? null : line / size,
     leadingDistribution: TextLeadingDistribution.even,
     fontWeight: AppWeight.named(axis),
-    fontVariations: AppWeight.variations(axis, extra: extra),
+    fontVariations: AppWeight.variations(AppWeight.drawn(axis), extra: extra),
     color: color,
     letterSpacing: letterSpacing ?? (geist ? AppTracking.of(size) : 0),
     fontStyle: fontStyle,
@@ -1479,14 +1519,15 @@ TextStyle groupHeadingStyle(CalcPalette palette, {double line = 16}) =>
       color: palette.textSecondary,
     );
 
-/// The same ladder, applied to a style the theme already built.
-TextStyle? ladder(TextStyle? style, double weight) {
+/// The same ladder, applied to a style the theme already built, for
+/// [brightness] when the theme is built for one.
+TextStyle? ladder(TextStyle? style, double weight, {Brightness? brightness}) {
   if (style == null) return null;
   final axis = AppWeight.bold(weight);
   return style.copyWith(
     fontWeight: AppWeight.named(axis),
     fontVariations: AppWeight.variations(
-      axis,
+      AppWeight.drawn(axis, brightness: brightness),
       extra: style.fontVariations ?? const [],
     ),
   );
@@ -1894,6 +1935,7 @@ class KapyTheme {
   static ThemeData _build(CalcPalette palette) {
     final brightness = palette.brightness;
     final dark = brightness == Brightness.dark;
+    final regular = AppWeight.wght(AppWeight.regular, brightness: brightness);
     final compactControls = AppPlatform.isDesktop;
     final accent = palette.accent;
     final onAccent = palette.onAccent;
@@ -1943,66 +1985,66 @@ class KapyTheme {
         .copyWith(
           displayLarge: base.textTheme.displayLarge?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
           ),
           displayMedium: base.textTheme.displayMedium?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
           ),
           displaySmall: base.textTheme.displaySmall?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
           ),
           headlineLarge: base.textTheme.headlineLarge?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
           ),
           headlineMedium: base.textTheme.headlineMedium?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
           ),
           headlineSmall: base.textTheme.headlineSmall?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
           ),
           titleLarge: base.textTheme.titleLarge?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
           ),
           titleMedium: base.textTheme.titleMedium?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
           ),
           titleSmall: base.textTheme.titleSmall?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
           ),
           bodyLarge: base.textTheme.bodyLarge?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
           ),
           bodyMedium: base.textTheme.bodyMedium?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
           ),
           bodySmall: base.textTheme.bodySmall?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
             fontSize: AppPlatform.isWindows ? AppTypeScale.caption : null,
             height: AppPlatform.isWindows ? 1.3 : null,
           ),
           labelLarge: base.textTheme.labelLarge?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
           ),
           labelMedium: base.textTheme.labelMedium?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
             fontSize: AppPlatform.isWindows ? AppTypeScale.caption : null,
           ),
           labelSmall: base.textTheme.labelSmall?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
             fontSize: AppPlatform.isWindows ? AppTypeScale.micro : null,
             height: AppPlatform.isWindows ? 1.2 : null,
           ),
@@ -2062,6 +2104,7 @@ class KapyTheme {
             letterSpacing: 0,
           ),
           AppWeight.semibold,
+          brightness: brightness,
         ),
       ),
       drawerTheme: DrawerThemeData(
@@ -2142,6 +2185,7 @@ class KapyTheme {
                   fontSize: AppTypeScale.control,
                 ),
                 AppWeight.regular,
+                brightness: brightness,
               ),
             ).copyWith(
               backgroundColor: fillStates(
@@ -2174,6 +2218,7 @@ class KapyTheme {
                   fontSize: AppTypeScale.control,
                 ),
                 AppWeight.regular,
+                brightness: brightness,
               ),
             ).copyWith(
               // A quiet fill, no border. Keyboard focus is the shared ring,
@@ -2220,6 +2265,7 @@ class KapyTheme {
                   fontSize: AppTypeScale.control,
                 ),
                 AppWeight.regular,
+                brightness: brightness,
               ),
             ).copyWith(
               backgroundColor: WidgetStateProperty.resolveWith((states) {
@@ -2261,6 +2307,7 @@ class KapyTheme {
           textStyle: ladder(
             base.textTheme.labelLarge?.copyWith(fontSize: AppTypeScale.control),
             AppWeight.regular,
+            brightness: brightness,
           ),
           overlayColor: Colors.transparent,
           animationDuration: const Duration(milliseconds: 120),
