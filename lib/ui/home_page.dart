@@ -5551,9 +5551,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       extent: extent,
       radius: radius,
       onPressed: () => _toggleCalculations(note.id),
-      foregroundColor: hidden
-          ? context.palette.textSecondary.withMultipliedAlpha(0.45)
-          : null,
+      foregroundColor: hidden ? context.palette.textTertiary : null,
       icon: KapyIcon(KapyIcons.calculatorOutlined, size: iconSize),
     );
   }
