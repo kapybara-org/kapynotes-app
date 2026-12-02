@@ -17,6 +17,7 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/draw/drawing_canvas.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/focus_ring.dart';
+import 'package:kapy_notes/ui/note_tabs.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:material_ui/material_ui.dart';
@@ -285,7 +286,8 @@ void main() {
     for (final listShown in [true, false]) {
       testWidgets(
         '${platform.name}, notes list ${listShown ? 'shown' : 'hidden'}: Tab '
-        'takes the rail, then the toolbar left to right, then the note, each '
+        'takes the rail, then the toolbar left to right, then the tabs under it, '
+        'then the note, each '
         'in sight with the ring around it but the note, which has its caret, '
         'and Shift+Tab goes back the same way',
         (tester) async {
@@ -316,11 +318,24 @@ void main() {
             listShown ? 1 : 0,
             reason: 'the list in one go, after the rail',
           );
-          final toolbar = stops.sublist(
+          final tabRow = tester.getRect(find.byType(NoteTabRow));
+          bool onTabs(FocusNode node) => tabRow.contains(node.rect.center);
+          final beside = stops.sublist(
             railStops.length + listStops.length,
             stops.length - 1,
           );
+          final toolbar = beside.takeWhile((node) => !onTabs(node)).toList();
           expect(toolbar, isNotEmpty);
+          final tabs = beside.skip(toolbar.length).toList();
+          expect(tabs, isNotEmpty, reason: 'the tab of the open note');
+          expect(
+            tabs.every(onTabs),
+            isTrue,
+            reason: 'the tabs after the toolbar',
+          );
+          for (var i = 1; i < tabs.length; i++) {
+            expect(tabs[i].rect.left, greaterThan(tabs[i - 1].rect.left));
+          }
           for (var i = 0; i < toolbar.length; i++) {
             expect(toolbar[i].rect.bottom, lessThanOrEqualTo(note.top));
             if (i > 0) {

@@ -1,7 +1,6 @@
 import 'package:flutter/foundation.dart';
 
 import 'local_store.dart';
-import 'note_days.dart' show dayKey, dayOfKey;
 import 'writing_streak.dart';
 
 /// Which part of a pane a dragged note is over, across its width.
@@ -77,6 +76,7 @@ class EditorTab {
   final List<double> _weights = [];
   int _active = 0;
   String? _folderId;
+  bool _pinned = false;
 
   List<EditorPane> get panes => List.unmodifiable(_panes);
 
@@ -90,6 +90,9 @@ class EditorTab {
   /// The folder the tab shows, or null in a tab of notes.
   String? get folderId => _folderId;
 
+  /// Whether the tab is pinned, which keeps it among the first on the row.
+  bool get pinned => _pinned;
+
   int _paneOf(String noteId) =>
       _panes.indexWhere((pane) => pane.noteId == noteId);
 }
@@ -101,27 +104,19 @@ typedef _Place = ({String id, bool folder});
 /// the row, where it had one.
 typedef _Closed = ({List<String> notes, String? folderId, int? at});
 
-/// The tabs a day's notes took the place of: in the row's order, most
-/// recently used first, and the one that was in front.
-typedef _Kept = ({
-  List<EditorTab> tabs,
-  List<EditorTab> recent,
-  EditorTab front,
-});
-
 /// The notes and folders open on the desktop: the tabs over the page, the
 /// notes side by side in the tab in front, and how wide each of them is.
 ///
-/// [open] shows a note in the tab in front, in place of the note there, and
-/// [openInNewTab] opens one in a tab of its own behind it. [openFolder] and
+/// There is one set of tabs, and the note on screen is always in one of them.
+/// [open] shows a note in its tab: the one it has, or a new one right after
+/// the tab in front. [openInNewTab] opens one behind. [openFolder] and
 /// [openFolderInNewTab] do the same with a folder. A note or a folder is open
-/// in one place at most: opening one that is open already brings it forward
-/// where it is. [showDay] opens a day's notes as the tabs, in place of the
-/// ones open, and [leaveDay] brings those back.
+/// in one place at most. Pinned tabs come first. Only a person's own choice
+/// opens, closes or brings forward a tab.
 ///
 /// Tabs belong to this device and are never synced. They come back after a
-/// restart on the same day, and [rollOver] closes them on the first open of a
-/// new one. A day is a [WritingStreak.dayOf] number.
+/// restart as they were, whatever the day. A day is a [WritingStreak.dayOf]
+/// number.
 ///
 /// This owns only placement. Text, caret, undo and calculation stay inside the
 /// ordinary [NoteEditor] each pane builds.
@@ -136,10 +131,6 @@ class EditorWorkspace {
 
   /// How far back [back] reaches.
   static const int historyLimit = 50;
-
-  /// The most notes [showDay] opens as tabs. The row shows what fits and
-  /// folds the rest into its "N more".
-  static const int dayTabLimit = 12;
 
   final LocalStore _store;
 
@@ -161,17 +152,11 @@ class EditorWorkspace {
   /// Closed tabs, most recently closed first.
   final List<_Closed> _closed = [];
 
-  /// The day the tabs belong to.
+  /// The day the app last started on.
   int? _day;
 
-  /// The day whose notes [showDay] opened as the tabs, and the tabs they took
-  /// the place of, kept for [leaveDay].
-  DateTime? _dayInTabs;
-  _Kept? _kept;
-
-  /// The notes [showDay] opened for [_dayInTabs]: a click on the day brings
-  /// back a tab of only these, so it goes without counting as closed.
-  Set<String> _dayNotes = const {};
+  /// The tab [walk] opened, which follows the walk while it lasts.
+  EditorTab? _walkTab;
 
   /// The blank note the day started on.
   String? _draft;
@@ -243,21 +228,11 @@ class EditorWorkspace {
   /// Every note with a tab, on screen or behind.
   Set<String> get tabbedNoteIds => {for (final tab in _tabs) ...tab.noteIds};
 
-  /// The notes in the tabs a day's notes took the place of, for [leaveDay]
-  /// to bring back.
-  Set<String> get keptNoteIds => {
-    for (final tab in _kept?.tabs ?? const <EditorTab>[]) ...tab.noteIds,
-  };
+  /// How many tabs, from the front of the row, are pinned.
+  int get pinnedCount => _tabs.takeWhile((tab) => tab._pinned).length;
 
-  /// The day the tabs belong to.
+  /// The day the app last started on.
   int? get day => _day;
-
-  /// The day whose notes [showDay] opened as the tabs, until [leaveDay]. Null
-  /// while the tabs are the reader's own.
-  DateTime? get dayInTabs => _dayInTabs;
-
-  /// The notes [showDay] opened for [dayInTabs], in the order it opened them.
-  Iterable<String> get dayNoteIds => _dayNotes;
 
   /// Where [noteId] is on screen, or -1.
   int paneOf(String noteId) => frontTab?._paneOf(noteId) ?? -1;
@@ -274,17 +249,19 @@ class EditorWorkspace {
   /// pane: a second blank next to the first is only another thing to close.
   bool get canSplit => paneCount < maxPanes && selectedNoteId != null;
 
-  /// Restores the tabs that still hold notes, and the folders' tabs, which
-  /// [reconcileFolders] checks once the folders are read. Then it brings
-  /// [openingNoteId] forward: in its tab where it has one, in a new tab in
-  /// front where not.
+  /// Restores the tabs that still hold notes, pinned ones first, and the
+  /// folders' tabs, which [reconcileFolders] checks once the folders are read.
+  /// Then it brings [launchNoteId], the note Settings opens on launch,
+  /// forward: in its tab where it has one, in a new tab where not.
   ///
   /// A file written before there were tabs holds one tab's panes, and belongs
-  /// to [today]. With nothing to restore, the first note opens.
+  /// to [today]. With no file at all, [firstNoteId] opens. A file whose tabs
+  /// were all closed opens none.
   void load({
     required Iterable<String> availableNoteIds,
     required int today,
-    String? openingNoteId,
+    String? launchNoteId,
+    String? firstNoteId,
   }) {
     final available = availableNoteIds.toSet();
     _tabs.clear();
@@ -295,9 +272,7 @@ class EditorWorkspace {
     _step = 0;
     _day = today;
     _draft = null;
-    _dayInTabs = null;
-    _dayNotes = const {};
-    _kept = null;
+    _walkTab = null;
 
     final raw = _store.data[storeKey];
     if (raw is Map) {
@@ -315,30 +290,25 @@ class EditorWorkspace {
         _front = _tabs.indexOf(restored[index]!);
       }
       _recent.addAll(_recentOf(restored, raw['recent'], front: frontTab));
-      if (raw['dayInTabs'] case final String key) _dayInTabs = dayOfKey(key);
-      if (raw['dayNotes'] case final List ids when _dayInTabs != null) {
-        _dayNotes = {...ids.whereType<String>()};
-      }
-      if (raw['kept'] case final Map kept
-          when _dayInTabs != null && kept['tabs'] is List) {
-        final read = _readTabs(
-          kept['tabs'] as List,
+      // A day's notes were the tabs until this build, with the person's own
+      // put aside: those come back after them, so nothing they had open goes.
+      if (raw['kept'] case {'tabs': final List kept}) {
+        for (final tab in _readTabs(
+          kept,
           available,
-          placed: <String>{},
-          placedFolders: <String>{},
-        );
-        final front = switch (kept['tab']) {
-          final int index => read[index],
-          _ => null,
-        };
-        if (front ?? read.values.firstOrNull case final front?) {
-          _kept = (
-            tabs: [...read.values],
-            recent: _recentOf(read, kept['recent'], front: front),
-            front: front,
-          );
+          placed: placed,
+          placedFolders: placedFolders,
+        ).values) {
+          _tabs.add(tab);
+          _recent.add(tab);
         }
       }
+      final front = frontTab;
+      final pinned = [..._tabs.where((tab) => tab._pinned)];
+      _tabs
+        ..removeWhere((tab) => tab._pinned)
+        ..insertAll(0, pinned);
+      if (front != null) _front = _tabs.indexOf(front);
       _used.addAll(
         <_Place>{
           if (frontTab?.folderId case final folderId?)
@@ -386,13 +356,14 @@ class EditorWorkspace {
       }
     }
 
-    final opening = openingNoteId;
-    if (opening != null && available.contains(opening)) {
+    final opening = available.contains(launchNoteId)
+        ? launchNoteId
+        : raw is! Map && available.contains(firstNoteId)
+        ? firstNoteId
+        : null;
+    if (opening != null) {
       if (!_reveal(opening)) _addTab([opening], front: true);
       _use(opening);
-    } else if (_tabs.isEmpty && available.isNotEmpty) {
-      _addTab([available.first], front: true);
-      _useFront();
     }
   }
 
@@ -407,8 +378,11 @@ class EditorWorkspace {
   }) {
     final read = <int, EditorTab>{};
     for (final (index, entry) in saved.indexed) {
+      final pinned = entry is Map && entry['pinned'] == true;
       if (entry case {'folder': final String folderId}) {
-        if (placedFolders.add(folderId)) read[index] = _folderTab(folderId);
+        if (placedFolders.add(folderId)) {
+          read[index] = _folderTab(folderId).._pinned = pinned;
+        }
         continue;
       }
       if (entry is! Map || entry['panes'] is! List) continue;
@@ -435,7 +409,7 @@ class EditorWorkspace {
       if (entry['active'] case final String id when tab._paneOf(id) >= 0) {
         tab._active = tab._paneOf(id);
       }
-      read[index] = tab;
+      read[index] = tab.._pinned = pinned;
     }
     return read;
   }
@@ -455,36 +429,21 @@ class EditorWorkspace {
     },
   ];
 
-  /// The first open of [today], when the tabs belong to an earlier day: every
-  /// tab closes for [reopen] to bring back, any that a day's notes took the
-  /// place of ahead of the day's, each the most recently used first, Back's
-  /// walk starts over, and the row is left empty for the caller to start the
-  /// day in. Returns the notes that closed, or null on the day the tabs
-  /// already belong to.
-  List<String>? rollOver(int today) {
-    if (_day == today) return null;
-    _settle();
-    final closing = [...?_kept?.recent, ..._recent];
-    for (final tab in closing.reversed) {
-      _remember(tab);
-    }
-    _tabs.clear();
-    _recent.clear();
-    _used.clear();
-    _dayInTabs = null;
-    _dayNotes = const {};
-    _kept = null;
-    _front = 0;
+  /// Counts [today] as the day the app started on. True when that's a new
+  /// day, which is when its blank page opens. Nothing closes.
+  bool startDay(int today) {
+    if (_day == today) return false;
     _day = today;
     _persist();
-    return [for (final tab in closing) ...tab.noteIds];
+    return true;
   }
 
-  /// Shows [noteId] in the focused pane of the tab in front, in place of the
-  /// note there, or brings it forward where it is open already. With no tab
-  /// open, it opens one. Returns whether anything moved.
+  /// Shows [noteId] in its tab: where it is open already, in the empty pane
+  /// the tab in front waits with, or in a new tab right after the tab in
+  /// front. Returns whether anything moved.
   bool open(String noteId) {
     _settle();
+    _walkTab = null;
     final before = (frontTab, activePane, selectedNoteId);
     _show(noteId);
     final moved =
@@ -495,8 +454,33 @@ class EditorWorkspace {
     return moved;
   }
 
-  /// Opens [noteId] in a new tab at the end of the row, behind the tab in
-  /// front, or with [front] in front of it. The tab that was in front stays
+  /// Shows [noteId] as ↑ and ↓ pass it in the list: where it is open
+  /// already, or in the one tab the walk opened right after the tab it began
+  /// on, which follows the walk to each note it passes. [begins] starts a new
+  /// walk.
+  void walk(String noteId, {required bool begins}) {
+    if (begins) _walkTab = null;
+    _settle();
+    final walkTab = _walkTab;
+    if (tabOf(noteId) < 0 &&
+        walkTab != null &&
+        _tabs.contains(walkTab) &&
+        walkTab.folderId == null &&
+        walkTab._panes.length == 1) {
+      _forgetClosed(noteId);
+      walkTab._panes.single._noteId = noteId;
+      _front = _tabs.indexOf(walkTab);
+    } else {
+      final opens = tabOf(noteId) < 0;
+      _show(noteId);
+      if (opens) _walkTab = frontTab;
+    }
+    _use(noteId);
+    _persist();
+  }
+
+  /// Opens [noteId] in a new tab right after the tab in front, behind it, or
+  /// with [front] in front of it. The tab that was in front stays
   /// open either way. False where it is open already.
   bool openInNewTab(String noteId, {bool front = false}) {
     if (tabOf(noteId) >= 0) return false;
@@ -506,10 +490,8 @@ class EditorWorkspace {
     return true;
   }
 
-  /// Shows [folderId] in the tab in front, in place of what that tab shows,
-  /// or brings it forward where it has a tab. Notes side by side keep their
-  /// tab, and the folder opens in a new one in front of it. Returns whether
-  /// anything moved.
+  /// Shows [folderId] in its tab: the one it has, or a new one right after
+  /// the tab in front. Returns whether anything moved.
   bool openFolder(String folderId) {
     _settle();
     final before = (frontTab, frontTab?.folderId);
@@ -522,8 +504,8 @@ class EditorWorkspace {
     return moved;
   }
 
-  /// Opens [folderId] in a new tab at the end of the row, behind the tab in
-  /// front, or with [front] in front of it. False where it has a tab already.
+  /// Opens [folderId] in a new tab right after the tab in front, behind it,
+  /// or with [front] in front of it. False where it has a tab already.
   bool openFolderInNewTab(String folderId, {bool front = false}) {
     if (folderTabOf(folderId) >= 0) return false;
     _settle();
@@ -553,6 +535,23 @@ class EditorWorkspace {
     return true;
   }
 
+  /// Puts [to] in the pane [from] is open in, in the same tab and place, as a
+  /// copy kept of a note shared with you takes that note's place. False where
+  /// [from] isn't open or [to] is already.
+  bool replace(String from, String to) {
+    final index = tabOf(from);
+    if (index < 0 || tabOf(to) >= 0) return false;
+    final tab = _tabs[index];
+    tab._panes[tab._paneOf(from)] = _newPane(to);
+    for (final (at, place) in _used.indexed) {
+      if (place == (id: from, folder: false)) {
+        _used[at] = (id: to, folder: false);
+      }
+    }
+    _persist();
+    return true;
+  }
+
   /// Brings the tab at [index] to the front.
   bool activateTab(int index) {
     if (index < 0 || index >= _tabs.length) return false;
@@ -566,7 +565,8 @@ class EditorWorkspace {
 
   /// Closes the tab at [index], for [reopen] to bring back unless [remember]
   /// is false, as for a tab whose note goes as it closes. Where it was in
-  /// front, the tab used before it takes its place.
+  /// front, the tab beside it takes its place: on its right, or on its left
+  /// for the last.
   bool closeTab(int index, {bool remember = true}) {
     if (index < 0 || index >= _tabs.length) return false;
     _settle();
@@ -607,11 +607,10 @@ class EditorWorkspace {
     final back = folderId != null || kept.isNotEmpty;
     if (back) {
       final tab = _addTab(kept, front: true, folderId: folderId);
-      if (at != null && at < _front) {
-        _tabs
-          ..removeAt(_front)
-          ..insert(at, tab);
-        _front = at;
+      if (at != null) {
+        _tabs.remove(tab);
+        _front = at.clamp(pinnedCount, _tabs.length);
+        _tabs.insert(_front, tab);
       }
       _useFront();
     }
@@ -619,96 +618,33 @@ class EditorWorkspace {
     return back;
   }
 
-  /// Opens [noteIds], [day]'s notes, as the tabs in their order, one note to
-  /// a tab and the first in front, up to [dayTabLimit] of them. They take the
-  /// place of the tabs open now. The tabs open before the first day was shown
-  /// are kept for [leaveDay] to bring back. Another day's tabs go, for
-  /// [reopen] to bring back those holding a note that day didn't open. With
-  /// no notes the row is left empty for the caller to write on [day]. Returns
-  /// how many tabs opened.
-  int showDay(DateTime day, List<String> noteIds) {
-    _settle();
-    if (_dayInTabs != null) {
-      _rememberDayTabs();
-    } else if (frontTab case final front?) {
-      _kept = (tabs: [..._tabs], recent: [..._recent], front: front);
+  /// Pins the tab at [index], which moves to just after the tabs pinned
+  /// already, or with [pin] false unpins it, which moves to just after the
+  /// tabs still pinned. The tab in front stays in front.
+  bool pin(int index, {required bool pin}) {
+    if (index < 0 || index >= _tabs.length || _tabs[index]._pinned == pin) {
+      return false;
     }
-    _dayInTabs = day;
-    _dayNotes = noteIds.toSet().take(dayTabLimit).toSet();
-    _tabs.clear();
-    _recent.clear();
-    _front = 0;
-    for (final id in _dayNotes) {
-      _addTab([id], front: _tabs.isEmpty);
-    }
-    // The row folds the least recently used first, so the day's last notes
-    // go into "N more" before its first.
-    _recent
-      ..clear()
-      ..addAll(_tabs);
-    _useFront();
-    _persist();
-    return _tabs.length;
-  }
-
-  /// Brings back the tabs [showDay] took the place of, as they were, the one
-  /// in front included. The day's go, for [reopen] to bring back those
-  /// holding a note the day didn't open. Where none of the tabs from before
-  /// is left the day's stay. Returns whether a day was shown.
-  bool leaveDay() {
-    if (_dayInTabs == null) return false;
-    _settle();
-    final kept = _kept;
-    _dayInTabs = null;
-    _kept = null;
-    if (kept != null && kept.tabs.isNotEmpty) {
-      _rememberDayTabs();
-      _tabs
-        ..clear()
-        ..addAll(kept.tabs);
-      _recent
-        ..clear()
-        ..addAll(kept.recent);
-      _front = _tabs.indexOf(
-        _tabs.contains(kept.front) ? kept.front : _recent.first,
-      );
-      for (final tab in _tabs) {
-        if (tab.folderId case final folderId?) _forgetClosedFolder(folderId);
-        for (final id in tab.noteIds) {
-          _forgetClosed(id);
-        }
-      }
-      _useFront();
-    }
-    _dayNotes = const {};
+    final front = frontTab!;
+    final tab = _tabs.removeAt(index).._pinned = pin;
+    _tabs.insert(pinnedCount, tab);
+    _front = _tabs.indexOf(front);
     _persist();
     return true;
   }
 
-  /// Puts the day's tabs in [order], the day's notes as it is now arranged,
-  /// and any tab of a note it doesn't name after them, as they were. The tab
-  /// in front stays in front. Returns whether a tab moved.
-  bool arrangeDay(List<String> order) {
-    if (_dayInTabs == null) return false;
-    final place = {for (final (index, id) in order.indexed) id: index};
-    final was = {for (final (index, tab) in _tabs.indexed) tab: index};
-    int rank(EditorTab tab) => switch (tab.noteIds) {
-      [final id] when tab.folderId == null => place[id] ?? order.length,
-      _ => order.length,
-    };
-    final arranged = [..._tabs]
-      ..sort(
-        (a, b) => switch (rank(a).compareTo(rank(b))) {
-          0 => was[a]!.compareTo(was[b]!),
-          final by => by,
-        },
-      );
-    if (listEquals(arranged, _tabs)) return false;
-    final front = frontTab;
-    _tabs
-      ..clear()
-      ..addAll(arranged);
-    if (front != null) _front = _tabs.indexOf(front);
+  /// Moves the tab at [from] to [to], a pinned tab among the pinned and any
+  /// other among the rest. The tab in front stays in front.
+  bool moveTab(int from, int to) {
+    if (from < 0 || from >= _tabs.length) return false;
+    final pinned = pinnedCount;
+    final place = from < pinned
+        ? to.clamp(0, pinned - 1)
+        : to.clamp(pinned, _tabs.length - 1);
+    if (place == from) return false;
+    final front = frontTab!;
+    _tabs.insert(place, _tabs.removeAt(from));
+    _front = _tabs.indexOf(front);
     _persist();
     return true;
   }
@@ -887,18 +823,13 @@ class EditorWorkspace {
   }
 
   /// Takes notes that were archived, deleted or hidden out of the tabs, the
-  /// ones a day's notes took the place of, the closed ones and Back's walk. A
-  /// pane that held one closes beside other panes, and a tab left with no note
-  /// closes. With no tab open at all, [fallbackId] opens, or else the first
-  /// note there is: the page is never blank while there is a note to show.
+  /// closed ones and Back's walk. A pane that held one closes beside other
+  /// panes, and a tab left with no note closes as × would close it, the tab
+  /// beside it coming forward. Nothing opens in its place.
   ///
   /// A pane that was already empty is left alone: it is waiting for the
   /// reader to choose, and a note arriving in it unasked would be a surprise.
-  bool reconcile(
-    Iterable<String> availableNoteIds, {
-    String? fallbackId,
-    bool persist = true,
-  }) {
+  bool reconcile(Iterable<String> availableNoteIds, {bool persist = true}) {
     final available = availableNoteIds.toSet();
     bool gone(String id) => !available.contains(id);
     bool goneNote(_Place place) => !place.folder && gone(place.id);
@@ -915,33 +846,12 @@ class EditorWorkspace {
     for (final id in leaving) {
       _detach(id);
     }
-    if (_kept case final kept?) {
-      for (final tab in [...kept.tabs]) {
-        for (final id in tab.noteIds.where(gone)) {
-          changed = true;
-          if (tab.noteIds.length > 1) {
-            _removeAt(tab, tab._paneOf(id));
-          } else {
-            kept.tabs.remove(tab);
-            kept.recent.remove(tab);
-          }
-        }
-      }
-    }
-    final fallback = available.contains(fallbackId)
-        ? fallbackId
-        : available.firstOrNull;
-    if (_tabs.isEmpty && fallback != null) {
-      _addTab([fallback], front: true);
-      _use(fallback);
-      changed = true;
-    }
     if (changed && persist) _persist();
     return changed;
   }
 
-  /// Takes folders that were deleted out of the tabs, the ones a day's notes
-  /// took the place of, the closed ones and Back's walk. A folder's tab
+  /// Takes folders that were deleted out of the tabs, the closed ones and
+  /// Back's walk. A folder's tab
   /// closes without counting as closed. Returns whether anything changed.
   bool reconcileFolders(bool Function(String folderId) live) {
     bool gone(String? folderId) => folderId != null && !live(folderId);
@@ -950,13 +860,7 @@ class EditorWorkspace {
       for (final tab in _tabs)
         if (gone(tab.folderId)) tab,
     ];
-    final kept = _kept;
-    final keptLeaving = [
-      for (final tab in kept?.tabs ?? const <EditorTab>[])
-        if (gone(tab.folderId)) tab,
-    ];
     if (leaving.isEmpty &&
-        keptLeaving.isEmpty &&
         !_closed.any((tab) => gone(tab.folderId)) &&
         !_used.any(goneFolder)) {
       return false;
@@ -964,10 +868,6 @@ class EditorWorkspace {
     _settle();
     for (final tab in leaving) {
       _removeTab(_tabs.indexOf(tab));
-    }
-    for (final tab in keptLeaving) {
-      kept!.tabs.remove(tab);
-      kept.recent.remove(tab);
     }
     _closed.removeWhere((tab) => gone(tab.folderId));
     _used.removeWhere(goneFolder);
@@ -1012,34 +912,29 @@ class EditorWorkspace {
     return true;
   }
 
-  /// Puts [noteId] on screen: where it is open, or in the focused pane in
-  /// front, in place of the note or folder there.
+  /// Puts [noteId] on screen: where it is open, in the empty pane the tab in
+  /// front waits with, or in a new tab right after the tab in front.
   void _show(String noteId) {
     if (_reveal(noteId)) return;
     final tab = frontTab;
-    if (tab == null) {
-      _addTab([noteId], front: true);
+    if (tab != null &&
+        tab.folderId == null &&
+        tab._panes[tab._active].noteId == null) {
+      _forgetClosed(noteId);
+      tab._panes[tab._active]._noteId = noteId;
       return;
     }
-    _forgetClosed(noteId);
-    tab._folderId = null;
-    tab._panes[tab._active]._noteId = noteId;
+    _addTab([noteId], front: true);
   }
 
-  /// Puts [folderId] on screen: where it has a tab, or in the tab in front in
-  /// place of what it shows. Notes side by side keep their tab, and the
-  /// folder takes a new one in front.
+  /// Puts [folderId] on screen: where it has a tab, or in a new tab right
+  /// after the tab in front.
   void _showFolder(String folderId) {
     final index = folderTabOf(folderId);
-    final tab = frontTab;
     if (index >= 0) {
       _front = index;
-    } else if (tab == null || tab._panes.length > 1) {
-      _addTab(const [], front: true, folderId: folderId);
     } else {
-      _forgetClosedFolder(folderId);
-      tab._panes.single._noteId = null;
-      tab._folderId = folderId;
+      _addTab(const [], front: true, folderId: folderId);
     }
   }
 
@@ -1062,9 +957,12 @@ class EditorWorkspace {
       _forgetClosed(id);
     }
     _share(tab);
-    _tabs.add(tab);
+    final at = _tabs.isEmpty
+        ? 0
+        : (_front + 1).clamp(pinnedCount, _tabs.length);
+    _tabs.insert(at, tab);
     if (front || _tabs.length == 1) {
-      _front = _tabs.length - 1;
+      _front = at;
       _recent.insert(0, tab);
     } else {
       _recent.insert(1, tab);
@@ -1083,8 +981,8 @@ class EditorWorkspace {
   }
 
   /// Takes the tab at [index] off the row, and its notes or folder out of
-  /// Back's walk. Where it was in front, the tab used before it takes its
-  /// place.
+  /// Back's walk. Where it was in front, the tab beside it takes its place:
+  /// on its right, or on its left for the last.
   void _removeTab(int index) {
     final tab = _tabs.removeAt(index);
     final notes = tab.noteIds;
@@ -1094,10 +992,11 @@ class EditorWorkspace {
           place.folder ? place.id == tab.folderId : notes.contains(place.id),
     );
     if (notes.contains(_draft)) _draft = null;
+    if (tab == _walkTab) _walkTab = null;
     if (_tabs.isEmpty) {
       _front = 0;
     } else if (index == _front) {
-      _front = _tabs.indexOf(_recent.first);
+      _front = index < _tabs.length ? index : _tabs.length - 1;
       _useFront();
     } else if (index < _front) {
       _front--;
@@ -1114,16 +1013,6 @@ class EditorWorkspace {
       _removeAt(tab, tab._paneOf(noteId));
     } else {
       _removeTab(index);
-    }
-  }
-
-  /// Closes the day's tabs as they go, all but those of only notes the day
-  /// opened, which a click on the day brings back.
-  void _rememberDayTabs() {
-    for (final tab in _recent.reversed) {
-      if (tab.folderId != null || !_dayNotes.containsAll(tab.noteIds)) {
-        _remember(tab);
-      }
     }
   }
 
@@ -1231,8 +1120,9 @@ class EditorWorkspace {
   /// a restart is not the moment to ask it again, so only panes holding a
   /// note are kept.
   static Map<String, Object?> _tabJson(EditorTab tab) => switch (tab.folderId) {
-    final folderId? => {'folder': folderId},
+    final folderId? => {'folder': folderId, if (tab._pinned) 'pinned': true},
     null => {
+      if (tab._pinned) 'pinned': true,
       'panes': tab.noteIds,
       'weights': [
         for (final (index, pane) in tab._panes.indexed)
@@ -1243,7 +1133,6 @@ class EditorWorkspace {
   };
 
   void _persist({bool immediate = true}) {
-    final kept = _kept;
     final value = <String, Object?>{
       'tabs': [for (final tab in _tabs) _tabJson(tab)],
       'tab': _front,
@@ -1258,16 +1147,6 @@ class EditorWorkspace {
       'closedAt': [for (final tab in _closed) tab.at],
       'day': ?_day,
       'draft': ?_draft,
-      if (_dayInTabs case final day?) ...{
-        'dayInTabs': dayKey(day),
-        'dayNotes': [..._dayNotes],
-      },
-      if (kept != null)
-        'kept': {
-          'tabs': [for (final tab in kept.tabs) _tabJson(tab)],
-          'tab': kept.tabs.indexOf(kept.front),
-          'recent': [for (final tab in kept.recent) kept.tabs.indexOf(tab)],
-        },
     };
     if (immediate) {
       _store.putNow(storeKey, value);

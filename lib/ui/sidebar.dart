@@ -180,6 +180,7 @@ class Sidebar extends StatelessWidget {
     this.onOpenToSide,
     this.openElsewhereIds = const {},
     this.ofPickedDay,
+    this.revealId,
     this.onOpenInNewTab,
     this.onOpenSelectedInNewTab,
     this.tabbedIds = const {},
@@ -273,6 +274,10 @@ class Sidebar extends StatelessWidget {
   /// of the notes that day opened, which lights it more quietly than the open
   /// one. Asked only of the rows built.
   final bool Function(Note note)? ofPickedDay;
+
+  /// The note whose row scrolls into view as it comes to this, as a day
+  /// picked in the week names the first of its notes.
+  final String? revealId;
 
   /// Opens a note in a tab of its own behind the one in front: a middle click,
   /// ⌘↵ or Ctrl+Enter, or the menu. Null in the compact and archive layouts,
@@ -1269,6 +1274,7 @@ extension on Sidebar {
     drag: _dragOf(note),
     openElsewhere: openElsewhereIds.contains(note.id),
     ofPickedDay: ofPickedDay?.call(note) ?? false,
+    revealed: note.id == revealId,
     onOpenInNewTab: onOpenInNewTab == null
         ? null
         : () => onOpenInNewTab!(note.id),
@@ -3424,6 +3430,7 @@ class NoteRow extends StatefulWidget {
     this.openElsewhere = false,
     this.onPage = false,
     this.ofPickedDay = false,
+    this.revealed = false,
     this.onOpenInNewTab,
     this.tabbed = false,
     this.onShare,
@@ -3511,6 +3518,9 @@ class NoteRow extends StatefulWidget {
   /// a hovered row is, and scrolled into view once it opens from there.
   final bool ofPickedDay;
 
+  /// Whether the row scrolls into view, once, as it comes to this.
+  final bool revealed;
+
   /// Opens the note in a tab of its own behind the one in front: a middle
   /// click and the menu. Null where there are no tabs.
   final VoidCallback? onOpenInNewTab;
@@ -3595,20 +3605,16 @@ class NoteRow extends StatefulWidget {
 class _NoteRowState extends State<NoteRow> {
   bool _hovering = false;
 
-  bool get _openedFromDay => widget.selected && widget.ofPickedDay;
-
   @override
   void initState() {
     super.initState();
-    if (_openedFromDay) _reveal();
+    if (widget.revealed) _reveal();
   }
 
   @override
   void didUpdateWidget(NoteRow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_openedFromDay && !(oldWidget.selected && oldWidget.ofPickedDay)) {
-      _reveal();
-    }
+    if (widget.revealed && !oldWidget.revealed) _reveal();
   }
 
   /// Scrolls the list so the row shows, once it is laid out.

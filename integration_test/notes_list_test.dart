@@ -39,7 +39,6 @@ import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
-import 'package:kapy_notes/data/day_tabs.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -118,13 +117,11 @@ void main() {
     notes = NotesStore(store, now: () => clock);
     final tags = TagStore(store);
     final days = NoteDayStore(store);
-    final dayTabs = DayTabsStore(store);
     prefs = LayoutPrefs(store)..load();
     shortcuts = ShortcutPrefs(store)..load();
     await notes.load();
     await tags.load();
     await days.load();
-    await dayTabs.load();
     final folders = file == null ? null : FolderStore(store);
     await folders?.load();
     for (final body in bodies) {
@@ -151,7 +148,6 @@ void main() {
         shortcuts: shortcuts,
         tags: tags,
         days: days,
-        dayTabs: dayTabs,
         tasks: tasks,
         folders: folders,
         kapyAi: FakeKapyAi(),
@@ -791,12 +787,10 @@ void main() {
     await boardShot(tester, 'pfp-friday-note');
   });
 
-  // A day picked in the week (KAP-339): its notes take the place of the
-  // tabs, one to a tab in the day's own order where it has one, pinned first
-  // (KAP-348), and otherwise the earliest written first, with the first in
-  // front, and a click on the day picked brings back the tabs from before.
-  testWidgets("A day's notes as the tabs: today picked opens its notes, and "
-      'a second click brings back the tab from before', (tester) async {
+  // A day picked in the week (KAPY-129) only moves the list: it lights the
+  // day's notes there and opens, closes and switches no tab.
+  testWidgets('A day picked in the week lights its notes in the list and '
+      'leaves the tabs and the note alone', (tester) async {
     await board(tester);
     await click(tester, row('Call with Arjun'));
     final now = notes.now();
@@ -804,70 +798,68 @@ void main() {
       ValueKey('day-strip-${now.year}-${now.month}-${now.day}'),
     );
     final tabs = find.byType(NoteTabRow);
-
-    await click(tester, today);
-    expect(tabs, findsOneWidget);
-    final titles = [
+    List<String> titles() => [
       for (final tab in tester.widget<NoteTabRow>(tabs).tabs) tab.title,
     ];
-    expect(titles, contains('Reading list'));
-    expect(titles, isNot(contains('Renewal notes')));
-    expect(
-      tester.widget<NoteField>(openNote).controller.text,
-      startsWith('${titles.first}\n'),
-    );
-    await boardShot(tester, 'day-tabs');
+    expect(titles(), ['Call with Arjun']);
 
     await click(tester, today);
-    expect(tabs, findsNothing);
+    expect(titles(), ['Call with Arjun']);
     expect(
       tester.widget<NoteField>(openNote).controller.text,
       startsWith('Call with Arjun\n'),
     );
+    expect(tester.getSemantics(today), isSemantics(isSelected: true));
+    await boardShot(tester, 'day-picked');
   });
 
-  // A day's tab pinned from its menu (KAP-348): it comes to the front with a
-  // pin in its icon's place and keeps its ×, and Unpin tab gives it back its
-  // icon where it is. The menu is the tab in front's, so it shows Close tab's
-  // keys.
-  testWidgets("A day's tab menu: Pin tab brings the tab to the front with a "
-      'pin, and Unpin tab takes the pin away', (tester) async {
+  // A tab pinned from its menu: it comes to the front with a pin in its
+  // icon's place and keeps its ×, and Unpin tab gives it back its icon where
+  // it is.
+  testWidgets("A tab's menu: Pin tab brings the tab to the front with a pin, "
+      'and Unpin tab takes the pin away', (tester) async {
     await board(tester);
     await click(tester, row('Call with Arjun'));
-    final now = notes.now();
-    await click(
-      tester,
-      find.byKey(ValueKey('day-strip-${now.year}-${now.month}-${now.day}')),
-    );
+    await click(tester, row('Reading list'));
     final tabs = find.byType(NoteTabRow);
     List<NoteTab> shown() => tester.widget<NoteTabRow>(tabs).tabs;
     Finder tab(String title) =>
         find.descendant(of: tabs, matching: find.text(title));
-    final title = shown()[1].title;
+    expect(
+      [for (final each in shown()) each.title],
+      ['Call with Arjun', 'Reading list'],
+    );
     expect([for (final each in shown()) each.pinned], everyElement(isFalse));
 
-    await click(tester, tab(title));
-    await tester.tap(tab(title), buttons: kSecondaryButton, kind: mouse);
+    await tester.tap(
+      tab('Reading list'),
+      buttons: kSecondaryButton,
+      kind: mouse,
+    );
     await tester.pumpAndSettle();
     expect(find.text('Pin tab'), findsOneWidget);
     expect(find.text('Close tab'), findsOneWidget);
-    await boardShot(tester, 'day-tab-menu');
+    await boardShot(tester, 'tab-menu');
 
     await click(tester, find.text('Pin tab'));
-    expect(shown().first.title, title);
+    expect(shown().first.title, 'Reading list');
     expect(shown().first.pinned, isTrue);
     expect(
       tester.widget<NoteField>(openNote).controller.text,
-      startsWith('$title\n'),
+      startsWith('Reading list\n'),
     );
-    await boardShot(tester, 'day-tab-pinned');
+    await boardShot(tester, 'tab-pinned');
 
-    await tester.tap(tab(title), buttons: kSecondaryButton, kind: mouse);
+    await tester.tap(
+      tab('Reading list'),
+      buttons: kSecondaryButton,
+      kind: mouse,
+    );
     await tester.pumpAndSettle();
     await click(tester, find.text('Unpin tab'));
-    expect(shown().first.title, title);
+    expect(shown().first.title, 'Reading list');
     expect(shown().first.pinned, isFalse);
-    await boardShot(tester, 'day-tab-unpinned');
+    await boardShot(tester, 'tab-unpinned');
   });
 
   testWidgets("D07's board: + Tag lists every tag in its colour, the note's "

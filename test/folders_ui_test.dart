@@ -245,9 +245,10 @@ void main() {
       expect(goldenPrefs.openFolders, isEmpty);
     });
 
-    testWidgets('a click on a folder shows it in the tab in front and opens it '
-        'in the tree; its page has its folders as cards and its notes at any '
-        'depth, and its cards and Back move between folders', (tester) async {
+    testWidgets('a click on a folder opens it in a tab and in the tree; its '
+        'page has its folders as cards and its notes at any depth, and its '
+        'cards open folders in new tabs after it, and Back moves between '
+        'them', (tester) async {
       await pumpWindow(tester);
       final work = goldenFolders.create('Work')!;
       final clients = goldenFolders.create('Clients', parentId: work.id)!;
@@ -298,15 +299,17 @@ void main() {
         onPage(find.text('2 notes and 1 folder, in Work')),
         findsOneWidget,
       );
-      expect(tabRow(), findsNothing, reason: 'it showed in the same tab');
+      expect(tabTitles(tester), ['Work', 'Clients']);
 
       await press(tester, ShortcutAction.goBack);
       expect(pageTitle(tester), 'Work');
+      expect(tabTitles(tester), ['Work', 'Clients']);
 
       await tester.tap(onPage(rowOf(roadmap.id)));
       await tester.pumpAndSettle();
       expect(page(), findsNothing);
       expect(openNoteBody(tester), 'Roadmap');
+      expect(tabTitles(tester), ['Work', 'Roadmap', 'Clients']);
 
       await press(tester, ShortcutAction.goBack);
       expect(pageTitle(tester), 'Work');
@@ -448,7 +451,8 @@ void main() {
     });
 
     testWidgets('⌘-click or a middle click on a folder opens it in a tab '
-        'behind, once, under its icon and name', (tester) async {
+        'behind, right after the one in front, once, under its icon and '
+        'name', (tester) async {
       await pumpWindow(tester);
       final work = goldenFolders.create('Work')!;
       final personal = goldenFolders.create('Personal')!;
@@ -474,11 +478,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       await commandClick(tester, find.byKey(ValueKey('folder-${work.id}')));
-      expect(tabTitles(tester), ['Dentist', 'Work', 'Personal']);
+      expect(tabTitles(tester), ['Dentist', 'Personal', 'Work']);
 
       goldenFolders.rename(work.id, 'Office');
       await tester.pumpAndSettle();
-      expect(tabTitles(tester), ['Dentist', 'Office', 'Personal']);
+      expect(tabTitles(tester), ['Dentist', 'Personal', 'Office']);
 
       await tester.tap(
         find.descendant(of: tabRow(), matching: find.text('Office')),
@@ -542,7 +546,12 @@ void main() {
       expect(openNoteBody(tester), 'Call with Arjun\nAgenda');
 
       await commandClick(tester, onLine('Clients'));
-      expect(tabTitles(tester), ['Call with Arjun', 'Clients']);
+      expect(tabTitles(tester), [
+        'Dentist',
+        'Call with Arjun',
+        'Clients',
+        'Work',
+      ]);
       expect(page(), findsNothing);
       expect(openNoteBody(tester), 'Call with Arjun\nAgenda');
 
@@ -552,7 +561,12 @@ void main() {
         kind: PointerDeviceKind.mouse,
       );
       await tester.pumpAndSettle();
-      expect(tabTitles(tester), ['Call with Arjun', 'Clients', 'Work']);
+      expect(tabTitles(tester), [
+        'Dentist',
+        'Call with Arjun',
+        'Clients',
+        'Work',
+      ]);
       expect(openNoteBody(tester), 'Call with Arjun\nAgenda');
     });
 
@@ -677,9 +691,7 @@ void main() {
       );
     });
 
-    testWidgets('⌘K shows a folder in the tab in front, from Archive too', (
-      tester,
-    ) async {
+    testWidgets('⌘K opens a folder in a tab, from Archive too', (tester) async {
       await pumpWindow(tester);
       final work = goldenFolders.create('Work')!;
       goldenNotes.archive(goldenNotes.create(body: 'Old receipts').id);
@@ -699,9 +711,8 @@ void main() {
     });
 
     testWidgets('a note made while a folder is in front goes into it and opens '
-        "in a new tab beside the folder's, and a deleted folder's tab closes", (
-      tester,
-    ) async {
+        "in a new tab beside the folder's, and a deleted folder's tab closes "
+        'with the tab beside it in front', (tester) async {
       await pumpWindow(tester);
       final work = goldenFolders.create('Work')!;
       final personal = goldenFolders.create('Personal')!;
@@ -725,8 +736,8 @@ void main() {
       expect(pageTitle(tester), 'Personal');
       goldenFolders.delete(personal.id);
       await tester.pumpAndSettle();
-      expect(pageTitle(tester), 'Work');
-      expect(tabRow(), findsNothing);
+      expect(page(), findsNothing);
+      expect(tabTitles(tester), ['Work', made.title]);
     });
 
     testWidgets('New folder names a folder in place, says there why a name '

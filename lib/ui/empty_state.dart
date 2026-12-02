@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
-import 'app_logo.dart';
 import 'keycap.dart';
 
 /// Shown in the main pane when there is no note to edit.
@@ -78,14 +77,8 @@ class EmptyState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          AppWordmark(
-            markSize: AppControlMetrics.wordmarkMarkLarge,
-            fontSize: AppTypeScale.display,
-            spacing: 12,
-          ),
-          const SizedBox(height: 18),
           Text(
-            'No note selected',
+            'No note open',
             style: TextStyle(
               fontSize: AppTypeScale.title,
               fontWeight: AppWeight.font(AppWeight.regular),
@@ -95,7 +88,7 @@ class EmptyState extends StatelessWidget {
           ),
           const SizedBox(height: 7),
           Text(
-            'Start writing.\nCalculations resolve as you type.',
+            'Pick a note on the left to open it.',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: AppTypeScale.body,

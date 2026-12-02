@@ -8,10 +8,11 @@ import 'test_fonts.dart';
 void main() {
   setUpAll(loadTestFonts);
 
-  testWidgets('the hint breaks after its first sentence, so no word is left '
-      'alone on a second line, from a narrow pane to a wide one', (
+  testWidgets('with no note open it says so, points at the list, and its New '
+      'note button creates one, from a narrow pane to a wide one', (
     tester,
   ) async {
+    var created = 0;
     for (final width in [320.0, 420.0, 760.0]) {
       tester.view.physicalSize = Size(width, 800);
       tester.view.devicePixelRatio = 1;
@@ -19,19 +20,21 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: KapyTheme.dark(),
-          home: Scaffold(body: EmptyState(onCreate: () {})),
+          home: Scaffold(body: EmptyState(onCreate: () => created++)),
         ),
       );
-      final hint = find.text(
-        'Start writing.\nCalculations resolve as you type.',
-      );
-      expect(hint, findsOneWidget, reason: '$width');
-      final style = tester.widget<Text>(hint).style!;
+      expect(find.text('No note open'), findsOneWidget, reason: '$width');
       expect(
-        tester.getSize(hint).height / (style.fontSize! * style.height!),
-        moreOrLessEquals(2, epsilon: 0.1),
+        find.text('Pick a note on the left to open it.'),
+        findsOneWidget,
         reason: '$width',
       );
+      expect(find.text('Start writing'), findsNothing, reason: '$width');
+      expect(tester.takeException(), isNull, reason: '$width');
+
+      final before = created;
+      await tester.tap(find.text('New note'));
+      expect(created, before + 1, reason: '$width');
     }
   });
 }
