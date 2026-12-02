@@ -44,7 +44,7 @@ void main() {
             dynamic
           >{
             'screenshotName':
-                'ink-${sample.name}-${dark ? 'dark' : 'light'}-${ratio.round()}x',
+                'ink-${const String.fromEnvironment('INK_TAG')}-${sample.name}-${dark ? 'dark' : 'light'}-${ratio.round()}x',
             'bytes': png!.buffer.asUint8List(),
           });
         }

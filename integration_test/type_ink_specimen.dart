@@ -57,7 +57,7 @@ const inkSamples = [
 ];
 
 final inkWeights = [for (var w = 300; w <= 620; w += 10) w];
-const inkRow = 22.0;
+const inkRow = 19.0;
 const inkWidth = 300.0;
 
 FontWeight _named(double axis) {
@@ -83,7 +83,7 @@ Widget inkSpecimen(InkSample sample, {required bool dark, Key? key}) {
             SizedBox(
               height: inkRow,
               child: Padding(
-                padding: const EdgeInsets.only(left: 8, top: 3),
+                padding: const EdgeInsets.only(left: 8, top: 2),
                 child: Text(
                   sample.text,
                   maxLines: 1,

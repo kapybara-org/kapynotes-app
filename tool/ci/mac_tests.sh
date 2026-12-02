@@ -1,50 +1,19 @@
 #!/bin/bash
-# The Mac's integration tests under flutter drive on a CI runner, with their
-# screenshots saved to build/screenshots:
-#
-#   bash tool/ci/mac_tests.sh [integration_test/<name>_test.dart ...]
-#
-# It builds and launches the app under its real bundle id, so it refuses to
-# run anywhere but CI. On your own Mac, run one test with flutter test, as
-# that test's header says.
-#
-# With no files it runs every integration_test/*_test.dart except these:
-# - phone_*, kapy_ai_page and kapy_ai_sheet, which test the phones' screens;
-# - apple_transcribe and voice_recording, which need speech recognition or
-#   the microphone. voice_recording runs when it's named, after
-#   mac_microphone.sh has given the runner one;
-# - gemma_summary and parakeet_transcribe, which skip themselves without
-#   their models, 2.6 GB and 670 MB.
-#
-# Every file runs even when one fails, and the script exits 1 if any did. A
-# test that hangs is stopped after 10 minutes.
+# KAPY-130 probe only: the ink specimen with the Mac's font smoothing as it is,
+# then with AppleFontSmoothing registered as 0 for the app.
 set -u
-
-if [[ ${CI:-} != true ]]; then
-  echo 'mac_tests.sh is for CI runners: it uses the real bundle id.' >&2
-  exit 2
-fi
-
-if (($#)); then
-  tests=("$@")
-else
-  tests=()
-  for test in integration_test/*_test.dart; do
-    case ${test#integration_test/} in
-      phone_* | kapy_ai_page_test.dart | kapy_ai_sheet_test.dart) ;;
-      apple_transcribe_test.dart | voice_recording_test.dart) ;;
-      gemma_summary_test.dart | parakeet_transcribe_test.dart) ;;
-      *) tests+=("$test") ;;
-    esac
-  done
-fi
-
+if [[ ${CI:-} != true ]]; then exit 2; fi
+echo "KAPY130 global AppleFontSmoothing: $(defaults read -g AppleFontSmoothing 2>&1)"
 status=0
-for test in "${tests[@]}"; do
+for tag in base nosmooth; do
+  if [[ $tag == nosmooth ]]; then
+    perl -0pi -e 's/(override func awakeFromNib\(\) \{\n)/$1    UserDefaults.standard.register(defaults: ["AppleFontSmoothing": 0])\n    NSLog("KAPY130 smoothing=%@", String(describing: CFPreferencesCopyAppValue("AppleFontSmoothing" as CFString, kCFPreferencesCurrentApplication)))\n/' macos/Runner/MainFlutterWindow.swift
+    grep -n KAPY130 -B2 macos/Runner/MainFlutterWindow.swift
+  fi
   flutter drive --no-pub -d macos \
     --driver test_driver/integration_test.dart \
-    --target "$test" \
-    --dart-define=KAPYNOTES_SYNC=false \
+    --target integration_test/type_ink_test.dart \
+    --dart-define=KAPYNOTES_SYNC=false --dart-define=INK_TAG=$tag \
     --timeout=600 || status=1
 done
 exit "$status"
