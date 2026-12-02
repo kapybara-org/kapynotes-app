@@ -8,7 +8,8 @@ import FlutterMacOS
 ///
 /// The keys are shown here but answered by Flutter's own shortcuts, which a
 /// person can change in Settings, so a key press never runs a command twice:
-/// items say they're off while a key is being matched against the menu.
+/// an item says it's off while its own keys are being matched against the
+/// menu. Walking the menu from the keyboard still works.
 final class FileMenu: NSObject, NSMenuItemValidation {
   static let channelName = "kapynotes/file_menu"
 
@@ -76,7 +77,16 @@ final class FileMenu: NSObject, NSMenuItemValidation {
 
   func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
     guard let id = menuItem.identifier?.rawValue else { return false }
-    if NSApp.currentEvent?.type == .keyDown { return false }
+    if let event = NSApp.currentEvent, event.type == .keyDown, FileMenu.isOwnKey(event, of: menuItem) {
+      return false
+    }
     return enabled.contains(id)
+  }
+
+  private static func isOwnKey(_ event: NSEvent, of item: NSMenuItem) -> Bool {
+    guard !item.keyEquivalent.isEmpty else { return false }
+    let held = event.modifierFlags.intersection([.command, .shift, .option, .control])
+    return held == item.keyEquivalentModifierMask
+      && event.charactersIgnoringModifiers?.lowercased() == item.keyEquivalent
   }
 }
