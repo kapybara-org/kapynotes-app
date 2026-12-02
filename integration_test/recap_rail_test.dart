@@ -10,13 +10,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_chat_book.dart';
+import 'package:kapy_notes/ai/period_scope.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
+import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/data/tags.dart';
+import 'package:kapy_notes/data/task_board.dart';
 import 'package:kapy_notes/ui/recaps/recap_rail.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
@@ -62,10 +66,14 @@ void main() {
       final store = _MemoryStore();
       store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
       final notes = NotesStore(store, now: () => clock);
+      final tags = TagStore(store);
+      final folders = FolderStore(store);
       final chats = KapyChatBook(_MemoryStore());
       final prefs = LayoutPrefs(store)..load();
       prefs.appearance = appearance;
       await notes.load();
+      await tags.load();
+      await folders.load();
       await chats.load();
       for (var back = 45; back > 0; back--) {
         for (final (hour, body) in [
@@ -80,6 +88,19 @@ void main() {
       clock = today;
       notes.create(body: 'Call with Arjun\nPricing page by Friday');
       if (!prefs.sidebarVisible) prefs.toggleSidebar();
+      final ai = FakeKapyAi(pro: true)..set(model: KapyModel.cloud);
+      ai.periods = (period) => KapyPeriodRead.gather(
+        period,
+        store: notes,
+        tasks: TaskBoard.read(
+          entries: const [],
+          notes: notes.notes,
+          docOf: (_) => null,
+        ),
+        tags: tags,
+        folders: folders.tree,
+        displayTime: (instant) => instant.toLocal(),
+      );
 
       await tester.pumpWidget(
         KapyNotesApp(
@@ -88,8 +109,10 @@ void main() {
           rates: offlineRates(store),
           prefs: prefs,
           shortcuts: ShortcutPrefs(store)..load(),
+          tags: tags,
+          folders: folders,
           chats: chats,
-          kapyAi: FakeKapyAi(pro: true)..set(model: KapyModel.cloud),
+          kapyAi: ai,
         ),
       );
       await tester.pumpAndSettle(const Duration(seconds: 1));
@@ -101,10 +124,14 @@ void main() {
             matching: find.byType(Scrollable),
           )
           .first;
-      Future<void> reach(Finder target) async {
-        await tester.scrollUntilVisible(target, 200, scrollable: list);
+      Future<void> reach(Finder target, {double step = 200}) async {
+        await tester.scrollUntilVisible(target, step, scrollable: list);
         await tester.pumpAndSettle();
       }
+
+      double down(Finder target) =>
+          tester.getTopLeft(target).dy +
+          tester.state<ScrollableState>(list).position.pixels;
 
       // Thirty-five days back is in an earlier month, under its year's card
       // when that is last year.
@@ -122,17 +149,13 @@ void main() {
       expect(_keyed('recap-card-week-'), findsNothing);
       final key = 'day-${earlier.year}-${earlier.month}-${earlier.day}';
       final day = _key('recap-heading-$key');
+      final monthAt = down(month);
       await reach(day);
-      expect(
-        tester.getTopLeft(day).dy,
-        greaterThan(tester.getTopLeft(month).dy),
-      );
-      await tester.ensureVisible(month);
-      await tester.pumpAndSettle();
+      expect(down(day), greaterThan(monthAt));
+      await reach(month, step: -200);
       await screenshot('recap-month-open-${appearance.name}');
 
-      await tester.ensureVisible(day);
-      await tester.pumpAndSettle();
+      await reach(day);
       await tester.tap(_key('recap-icon-$key'));
       await tester.pumpAndSettle();
       expect(_key('recap-drawer'), findsOneWidget);
