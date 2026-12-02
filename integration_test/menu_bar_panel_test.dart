@@ -101,9 +101,9 @@ Future<_Panel> _pumpPanel(WidgetTester tester, {required bool takesKey}) async {
     ViewAnchor(
       view: MenuBarPanelView(
         controller: controller,
-        look: () => (
-          light: KapyTheme.light(),
-          dark: KapyTheme.dark(),
+        look: ({ratio}) => (
+          light: KapyTheme.light(ratio: ratio),
+          dark: KapyTheme.dark(ratio: ratio),
           mode: prefs.appearance.themeMode,
         ),
         lookChanges: prefs.appearanceListenable,
