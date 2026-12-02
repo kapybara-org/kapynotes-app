@@ -592,6 +592,38 @@ future_feature under development false
       );
     });
 
+    test('check says why a found Codex cannot be used', () async {
+      Future<KapyToolTrouble?> troubleOf(FakeCli cli) async =>
+          (await codexCli(executable: cli.path).check()).trouble;
+
+      expect(
+        await troubleOf(await fake(signedInExit: 1)),
+        KapyToolTrouble.signedOut,
+      );
+      expect(
+        await troubleOf(await fake(version: 'codex-cli 0.161.0')),
+        KapyToolTrouble.unsupportedVersion,
+      );
+      expect(
+        await troubleOf(
+          await fake(
+            features:
+                '${knownFeatures}brand_new_tool   under development   true\n',
+          ),
+        ),
+        KapyToolTrouble.unsupportedVersion,
+      );
+      expect(
+        await troubleOf(await fake(features: '')),
+        KapyToolTrouble.unsupportedVersion,
+      );
+      expect(
+        await troubleOf(await fake(version: '')),
+        KapyToolTrouble.couldNotRun,
+      );
+      expect(await troubleOf(await fake()), isNull);
+    });
+
     test('the pin is 0.160, the Codex the 19 Nov canary passed on', () {
       expect(CodexCli.testedUpTo, (0, 160));
       expect(
@@ -668,11 +700,11 @@ future_feature under development false
         final none = await check([model('talks', tools: '["clock"]')]);
         expect(none.status, KapyAccountStatus.error);
         expect(none.models, isEmpty);
+        expect(none.trouble, KapyToolTrouble.unsupportedVersion);
         final unreadable = await fake(models: 'not json');
-        expect(
-          (await codexCli(executable: unreadable.path).check()).status,
-          KapyAccountStatus.error,
-        );
+        final unread = await codexCli(executable: unreadable.path).check();
+        expect(unread.status, KapyAccountStatus.error);
+        expect(unread.trouble, KapyToolTrouble.couldNotRun);
       });
 
       test('a model with no id is never sent', () async {
@@ -796,10 +828,44 @@ future_feature under development false
       },
     );
 
+    test('check says why a found Claude Code cannot be used', () async {
+      final out = await fake(signedInExit: 1);
+      final signedOut = await ClaudeCodeCli(executable: out.path).check();
+      expect(signedOut.status, KapyAccountStatus.error);
+      expect(signedOut.trouble, KapyToolTrouble.signedOut);
+
+      final mute = await fake(version: '');
+      final silent = await ClaudeCodeCli(executable: mute.path).check();
+      expect(silent.status, KapyAccountStatus.error);
+      expect(silent.trouble, KapyToolTrouble.couldNotRun);
+      expect(mute.runs().map((r) => r.argv), [
+        ['--version'],
+      ]);
+    });
+
+    test('a check that hangs is too slow, not signed out', () async {
+      final dir = await Directory.systemTemp.createTemp('slow-claude');
+      addTearDown(() => dir.delete(recursive: true));
+      final slow = File('${dir.path}/claude')
+        ..writeAsStringSync(
+          '#!/bin/sh\n'
+          r'case "$1" in --version) echo "2.1.334 (Claude Code)" ;; '
+          '*) sleep 5 ;; esac\n',
+        );
+      await Process.run('chmod', ['+x', slow.path]);
+      final check = await ClaudeCodeCli(
+        executable: slow.path,
+        timeout: const Duration(milliseconds: 500),
+      ).check();
+      expect(check.status, KapyAccountStatus.error);
+      expect(check.trouble, KapyToolTrouble.tooSlow);
+    });
+
     test('check lists Sonnet and Opus when signed in', () async {
       final cli = await fake();
       final check = await ClaudeCodeCli(executable: cli.path).check();
       expect(check.status, KapyAccountStatus.connected);
+      expect(check.trouble, isNull);
       expect(check.models.map((m) => m.id), ['sonnet', 'opus']);
       expect(
         cli.runs().map((r) => r.argv),
@@ -915,6 +981,31 @@ future_feature under development false
       expect(runs.every((r) => r.tool == 'claude'), isTrue);
       expect(runs.last.arguments, containsAllInOrder(ClaudeCodeCli.lockedDown));
       expect(runs.last.expectedVersion, '2.1.326 (Claude Code)');
+    });
+
+    test('a check says how a run through the helper ended', () async {
+      for (final (outcome, trouble) in [
+        (HelperOutcome.timedOut, KapyToolTrouble.tooSlow),
+        (HelperOutcome.tooLong, KapyToolTrouble.couldNotRun),
+        (HelperOutcome.refused, KapyToolTrouble.couldNotRun),
+        (HelperOutcome.failed, KapyToolTrouble.couldNotRun),
+      ]) {
+        final helper = FakeToolHelper(
+          reply: (request) => request.arguments.first == 'auth'
+              ? (outcome: outcome, exitCode: -1, stdout: '')
+              : null,
+        );
+        final check = await ClaudeCodeCli(helper: helper).check();
+        expect(check.status, KapyAccountStatus.error, reason: outcome.name);
+        expect(check.trouble, trouble, reason: outcome.name);
+      }
+      final out = FakeToolHelper(
+        reply: (request) => request.arguments.first == 'auth'
+            ? (outcome: HelperOutcome.ran, exitCode: 1, stdout: '')
+            : null,
+      );
+      final signedOut = await ClaudeCodeCli(helper: out).check();
+      expect(signedOut.trouble, KapyToolTrouble.signedOut);
     });
 
     test('a tool the helper cannot find is not connected', () async {

@@ -81,6 +81,23 @@ void main() {
     },
   );
 
+  test(
+    "the helper joins the app's login session, where the Keychain opens",
+    () {
+      final plist = File(
+        'macos/KapyToolRunner/Info.plist',
+      ).readAsStringSync().replaceAll(RegExp(r'<!--[\s\S]*?-->'), '');
+      final service = RegExp(
+        r'<key>XPCService</key>\s*<dict>([\s\S]*?)</dict>',
+      ).firstMatch(plist);
+      expect(service, isNotNull);
+      expect(
+        service![1],
+        matches(RegExp(r'<key>JoinExistingSession</key>\s*<true/>')),
+      );
+    },
+  );
+
   test('the outcomes have the same names on both sides', () {
     final body = RegExp(
       r'enum Outcome: String, Encodable \{([\s\S]*?)\}',

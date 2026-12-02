@@ -456,6 +456,7 @@ class KapyAiController extends KapyAi {
           ? check!.models
           : const [],
       enabled: allowed,
+      trouble: check?.trouble,
     );
   }
 
@@ -803,6 +804,7 @@ class KapyAiController extends KapyAi {
       if (_isTool(rejected.account)) {
         _checks[rejected.account] = (
           status: KapyAccountStatus.error,
+          trouble: KapyToolTrouble.signedOut,
           models: const <KapyModel>[],
         );
       }

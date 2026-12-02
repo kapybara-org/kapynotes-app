@@ -708,6 +708,21 @@ void main() {
     });
   });
 
+  test('a check says why a tool cannot be used', () async {
+    final ai = await build();
+    ai.accounts;
+    await settle();
+    claude
+      ..status = KapyAccountStatus.error
+      ..trouble = KapyToolTrouble.couldNotRun;
+    await ai.checkClaudeCode();
+    final account = ai.accounts.firstWhere(
+      (a) => a.kind == KapyAccountKind.claudeCode,
+    );
+    expect(account.status, KapyAccountStatus.error);
+    expect(account.trouble, KapyToolTrouble.couldNotRun);
+  });
+
   group('Windows', () {
     test(
       'Codex and Claude Code are not offered, and a stored one is kept',

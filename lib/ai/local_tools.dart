@@ -14,7 +14,11 @@ import 'tool_helper.dart';
 const String appSandboxVariable = 'APP_SANDBOX_CONTAINER_ID';
 
 /// What a check of a local tool found.
-typedef LocalToolCheck = ({KapyAccountStatus status, List<KapyModel> models});
+typedef LocalToolCheck = ({
+  KapyAccountStatus status,
+  KapyToolTrouble? trouble,
+  List<KapyModel> models,
+});
 
 /// A coding agent the person installed and signed in to themselves, run on
 /// this computer as a subprocess: Codex or Claude Code.
@@ -49,7 +53,8 @@ abstract class LocalTool implements AnswerEngine {
   KapyAccountKind get kind;
 
   /// Finds the program and asks it whether it is signed in: not connected
-  /// when it is not installed, an error when it is signed out.
+  /// when it is not installed, an error with its [KapyToolTrouble] when it
+  /// cannot be used.
   Future<LocalToolCheck> check();
 }
 
@@ -64,6 +69,16 @@ class _NotInstalled implements Exception {
 /// The program no longer says the version it was vetted at.
 class _VersionChanged implements Exception {
   const _VersionChanged();
+}
+
+/// The program is newer than the one the app has read.
+class _Unsupported implements Exception {
+  const _Unsupported();
+}
+
+/// The program did not finish within the timeout.
+class _TookTooLong extends AnswerFailed {
+  const _TookTooLong(String label) : super('$label took too long to answer.');
 }
 
 abstract class _Cli implements LocalTool {
@@ -189,19 +204,32 @@ abstract class _Cli implements LocalTool {
   @override
   Future<LocalToolCheck> check() async {
     const none = <KapyModel>[];
+    const notFound = (
+      status: KapyAccountStatus.notConnected,
+      trouble: null,
+      models: none,
+    );
+    LocalToolCheck unusable(KapyToolTrouble trouble) =>
+        (status: KapyAccountStatus.error, trouble: trouble, models: none);
     _forget();
     if (!AppPlatform.isDesktop || _helper == null && await _find() == null) {
-      return (status: KapyAccountStatus.notConnected, models: none);
+      return notFound;
     }
     try {
-      if (!await _signedIn()) {
-        return (status: KapyAccountStatus.error, models: none);
-      }
-      return (status: KapyAccountStatus.connected, models: await _models());
+      if (await _trouble() case final trouble?) return unusable(trouble);
+      return (
+        status: KapyAccountStatus.connected,
+        trouble: null,
+        models: await _models(),
+      );
     } on _NotInstalled {
-      return (status: KapyAccountStatus.notConnected, models: none);
+      return notFound;
+    } on _Unsupported {
+      return unusable(KapyToolTrouble.unsupportedVersion);
+    } on _TookTooLong {
+      return unusable(KapyToolTrouble.tooSlow);
     } on Exception {
-      return (status: KapyAccountStatus.error, models: none);
+      return unusable(KapyToolTrouble.couldNotRun);
     }
   }
 
@@ -223,7 +251,8 @@ abstract class _Cli implements LocalTool {
     _found = null;
   }
 
-  Future<bool> _signedIn();
+  /// Why the program cannot be used, or null when it is vetted and signed in.
+  Future<KapyToolTrouble?> _trouble();
   Future<List<KapyModel>> _models();
 
   /// What to start to run the program with [arguments].
@@ -293,9 +322,7 @@ abstract class _Cli implements LocalTool {
         HelperOutcome.ran => (exitCode: result.exitCode, stdout: result.stdout),
         HelperOutcome.notInstalled => throw const _NotInstalled(),
         HelperOutcome.versionChanged => throw const _VersionChanged(),
-        HelperOutcome.timedOut => throw AnswerFailed(
-          '$_label took too long to answer.',
-        ),
+        HelperOutcome.timedOut => throw _TookTooLong(_label),
         HelperOutcome.tooLong => throw AnswerFailed(
           '$_label wrote more than an answer.',
         ),
@@ -373,7 +400,7 @@ abstract class _Cli implements LocalTool {
         code = await process.exitCode.timeout(_timeout);
       } on TimeoutException {
         await _kill(process);
-        throw AnswerFailed('$_label took too long to answer.');
+        throw _TookTooLong(_label);
       } finally {
         await reading.cancel();
         unawaited(draining.catchError((_) {}));
@@ -428,7 +455,7 @@ abstract class _Cli implements LocalTool {
     try {
       final text = await _answer(model, request);
       if (text != null && text.isNotEmpty) return text;
-      if (!await _signedIn()) throw AnswerAccountRejected(kind);
+      if (await _trouble() != null) throw AnswerAccountRejected(kind);
     } on _NotInstalled {
       throw AnswerAccountRejected(kind);
     } on _VersionChanged {
@@ -504,7 +531,7 @@ class CodexCli extends _Cli {
             _toolsReviewed(raw['experimental_supported_tools']))
           raw,
     ];
-    if (offered.isEmpty) throw AnswerAccountRejected(kind);
+    if (offered.isEmpty) throw const _Unsupported();
     final pick = offered.reduce(
       (best, raw) => _priority(raw) < _priority(best) ? raw : best,
     );
@@ -661,22 +688,25 @@ class CodexCli extends _Cli {
     'unified_exec',
   };
 
-  Future<bool>? _vetted;
+  Future<KapyToolTrouble?>? _vetted;
 
-  /// Whether this Codex is one the app has read: not newer than
+  /// Null when this Codex is one the app has read: not newer than
   /// [testedUpTo] (and none at all while that is null), and with every feature it has on under [lockedDown] one
-  /// that was read. Asked once per [check], from Codex itself, and a Codex
-  /// that cannot say is not vetted.
+  /// that was read. Otherwise why not: a Codex that cannot say its version
+  /// or list its features could not be run, and any other is unsupported.
+  /// Asked once per [check], from Codex itself.
   ///
   /// `features list` reads `config.toml` from Codex's home and cannot be told
   /// to ignore it, while an answer does ignore it (`--ignore-user-config`).
   /// So it runs with a home of its own, new and empty, and sees what an
   /// answer sees; only an answer gets the real one, for its sign-in.
-  Future<bool> _isVetted() => _vetted ??= () async {
+  Future<KapyToolTrouble?> _vet() => _vetted ??= () async {
+    const unsupported = KapyToolTrouble.unsupportedVersion;
     final version = await _vettedVersion();
-    if (version == null || !versionAccepted(version, _pin)) return false;
+    if (version == null) return KapyToolTrouble.couldNotRun;
+    if (!versionAccepted(version, _pin)) return unsupported;
     final run = await _run(['features', 'list', ...switches], freshHome: true);
-    if (run.exitCode != 0) return false;
+    if (run.exitCode != 0) return KapyToolTrouble.couldNotRun;
     final lines = run.stdout
         .split('\n')
         .map((line) => line.trim().split(RegExp(r'\s+')));
@@ -687,10 +717,10 @@ class CodexCli extends _Cli {
       }
       any = true;
       if (columns.last == 'true' && !knownEnabled.contains(columns.first)) {
-        return false;
+        return unsupported;
       }
     }
-    return any;
+    return any ? null : unsupported;
   }();
 
   @override
@@ -699,17 +729,20 @@ class CodexCli extends _Cli {
     _vetted = null;
   }
 
-  /// Exits 0 only when signed in, and not at all when Codex is not vetted.
+  /// `login status` exits 0 only when signed in, and is not run at all
+  /// when Codex is not vetted.
   @override
-  Future<bool> _signedIn() async =>
-      await _isVetted() &&
-      (await _run(const ['login', 'status'])).exitCode == 0;
+  Future<KapyToolTrouble?> _trouble() async =>
+      await _vet() ??
+      ((await _run(const ['login', 'status'])).exitCode == 0
+          ? null
+          : KapyToolTrouble.signedOut);
 
   /// The prompt goes in on stdin (`-`); Codex prints its progress on stderr
   /// and only the final message on stdout.
   @override
   Future<String?> _answer(KapyModel model, AnswerRequest request) async {
-    if (model.id.isEmpty || !await _isVetted()) {
+    if (model.id.isEmpty || await _vet() != null) {
       throw AnswerAccountRejected(kind);
     }
     final run = await _run(
@@ -750,11 +783,13 @@ class ClaudeCodeCli extends _Cli {
   ];
 
   /// `claude auth status` exits 0 only when signed in, and a Claude Code
-  /// that cannot say its version is not vetted.
+  /// that cannot say its version could not be run.
   @override
-  Future<bool> _signedIn() async =>
-      await _vettedVersion() != null &&
-      (await _run(const ['auth', 'status'])).exitCode == 0;
+  Future<KapyToolTrouble?> _trouble() async {
+    if (await _vettedVersion() == null) return KapyToolTrouble.couldNotRun;
+    final run = await _run(const ['auth', 'status']);
+    return run.exitCode == 0 ? null : KapyToolTrouble.signedOut;
+  }
 
   /// Claude Code takes aliases that follow Anthropic's newest models, so the
   /// list is the two it offers by name.

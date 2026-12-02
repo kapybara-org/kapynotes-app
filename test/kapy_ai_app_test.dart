@@ -1718,6 +1718,67 @@ void main() {
       );
       await tester.tap(find.text('Check again'));
       expect(ai.calls, ['checkCodex']);
+      await tester.pump(const Duration(milliseconds: 600));
+    });
+
+    test('a tool that cannot be used says why, in plain words', () {
+      for (final (trouble, line) in [
+        (null, 'Signed out. Sign in there, then check again'),
+        (
+          KapyToolTrouble.signedOut,
+          'Signed out. Sign in there, then check again',
+        ),
+        (KapyToolTrouble.unsupportedVersion, "Kapy can't use this version yet"),
+        (KapyToolTrouble.couldNotRun, "Kapy couldn't run it. Check again"),
+        (KapyToolTrouble.tooSlow, 'It took too long to answer. Check again'),
+      ]) {
+        expect(
+          kapyAccountLine(
+            KapyAccountState(
+              kind: KapyAccountKind.claudeCode,
+              status: KapyAccountStatus.error,
+              trouble: trouble,
+            ),
+          ),
+          line,
+          reason: '$trouble',
+        );
+      }
+    });
+
+    testWidgets('Check again shows it is looking, then what it found', (
+      tester,
+    ) async {
+      const signedOut = 'Signed out. Sign in there, then check again';
+      ai = FakeKapyAi(
+        accountList: const [
+          KapyAccountState(
+            kind: KapyAccountKind.claudeCode,
+            status: KapyAccountStatus.error,
+            trouble: KapyToolTrouble.signedOut,
+          ),
+        ],
+      );
+      await _openSettings(
+        tester,
+        kapyAi: ai,
+        reveal: 'kapy-account-claudeCode',
+      );
+      expect(find.text(signedOut), findsOneWidget);
+
+      await tester.tap(find.text('Check again'));
+      await tester.pump();
+      expect(ai.calls, ['checkClaudeCode']);
+      expect(find.text('Checking…'), findsOneWidget);
+      expect(find.text(signedOut), findsNothing);
+      await tester.tap(find.text('Check again'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(ai.calls, ['checkClaudeCode']);
+      expect(find.text('Checking…'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Checking…'), findsNothing);
+      expect(find.text(signedOut), findsOneWidget);
     });
 
     testWidgets('a found Codex has a switch for whether Kapy may use it', (
