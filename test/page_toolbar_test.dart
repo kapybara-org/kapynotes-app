@@ -994,9 +994,8 @@ void main() {
       }
     });
 
-    testWidgets('name each face to its left, clear of the tabs below', (
-      tester,
-    ) async {
+    testWidgets('name each face on one line to its left, its access muted, '
+        'with room above and below in the bar', (tester) async {
       addTearDown(tester.view.reset);
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = const Size(1016, 300);
@@ -1008,13 +1007,22 @@ void main() {
       await mouse.moveTo(tester.getCenter(face));
       await tester.pumpAndSettle(const Duration(seconds: 1));
 
-      final tip = find.ancestor(
-        of: find.text('Pankaj\nCan edit'),
-        matching: find.byType(DecoratedBox),
+      final words = find.text('Pankaj · Can edit', findRichText: true);
+      TextSpan? detail;
+      tester.widget<RichText>(words).text.visitChildren((span) {
+        if (span is TextSpan && span.text == ' · Can edit') detail = span;
+        return detail == null;
+      });
+      expect(
+        detail?.style?.color,
+        KapyTheme.darkPalette.textSecondary,
+        reason: 'the access is muted',
       );
+      final tip = find.ancestor(of: words, matching: find.byType(DecoratedBox));
       final rect = tester.getRect(tip.first);
       expect(rect.right, lessThanOrEqualTo(tester.getTopLeft(face).dx));
-      expect(rect.bottom, lessThanOrEqualTo(tester.getBottomLeft(bar).dy));
+      expect(rect.top, greaterThanOrEqualTo(tester.getTopLeft(bar).dy + 8));
+      expect(rect.bottom, lessThanOrEqualTo(tester.getBottomLeft(bar).dy - 8));
       expect(
         rect.center.dy,
         closeTo(tester.getCenter(face).dy, 1),

@@ -15,6 +15,7 @@ class StackedAvatar {
     required this.name,
     this.image,
     this.tooltip,
+    this.tooltipDetail,
     this.highlight,
     this.pending = false,
   });
@@ -26,6 +27,9 @@ class StackedAvatar {
   final String name;
   final String? image;
   final String? tooltip;
+
+  /// What follows [tooltip] on its line, muted: "Pankaj · Can edit".
+  final String? tooltipDetail;
 
   /// A ring in this colour says the person is in the note right now — the
   /// colour of their caret, so the two can be matched at a glance.
@@ -202,14 +206,12 @@ class MemberAvatars extends StatelessWidget {
             highlight: here.containsKey(member.userId)
                 ? collaboratorColor(member.userId, on: brightness)
                 : null,
-            tooltip: [
-              member.displayName,
-              [
-                member.role.accessLabel,
-                if (here[member.userId] case final person?)
-                  person.typing ? 'Typing' : 'Here now',
-              ].join(' · '),
-            ].join('\n'),
+            tooltip: member.displayName,
+            tooltipDetail: [
+              member.role.accessLabel,
+              if (here[member.userId] case final person?)
+                person.typing ? 'Typing' : 'Here now',
+            ].join(' · '),
           ),
       ],
     );
@@ -345,8 +347,20 @@ class _Face extends StatelessWidget {
     if (avatar.pending) face = Opacity(opacity: 0.55, child: face);
     final tooltip = avatar.tooltip;
     if (tooltip == null) return face;
+    final detail = avatar.tooltipDetail;
     return Tooltip(
-      message: tooltip,
+      message: detail == null ? tooltip : null,
+      richMessage: detail == null
+          ? null
+          : TextSpan(
+              text: tooltip,
+              children: [
+                TextSpan(
+                  text: ' · $detail',
+                  style: TextStyle(color: context.palette.textSecondary),
+                ),
+              ],
+            ),
       positionDelegate: tooltipBeside ? _beside : null,
       child: face,
     );
