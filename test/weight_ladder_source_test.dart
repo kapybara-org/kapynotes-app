@@ -45,8 +45,7 @@ const Map<String, (int, String)> ladderExceptions = {
     1,
     'The writing: a title token in a code block.',
   ),
-  'lib/ui/editor/note_editor.dart|'
-      'style: TextStyle(fontWeight: FontWeight.w700),': (
+  'lib/ui/editor/note_editor.dart|fontWeight: FontWeight.w700,': (
     1,
     "The empty note's placeholder shows the writing's own bold.",
   ),
