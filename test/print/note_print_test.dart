@@ -26,6 +26,7 @@ NotePrint _read(
   String body, {
   bool markdown = true,
   bool showResults = true,
+  bool calculationsHidden = false,
   List<NoteAttachmentRef> attachments = const [],
   List<NoteFormatRange> formats = const [],
   DateTime? day,
@@ -33,6 +34,7 @@ NotePrint _read(
   _note(body, attachments: attachments, formats: formats),
   markdown: markdown,
   showResults: showResults,
+  calculationsHidden: calculationsHidden,
   engine: CalcEngine(),
   day: day,
 );
@@ -151,6 +153,18 @@ void main() {
       _lines(_read('T\n1200 * 3', showResults: false)).single.result,
       isNull,
     );
+  });
+
+  test('a note with its calculations hidden prints without results', () {
+    expect(
+      _lines(_read('T\n1200 * 3', calculationsHidden: true)).single.result,
+      isNull,
+    );
+  });
+
+  test('only the lines that show a result in the note print one', () {
+    final lines = _lines(_read('T\nClips: 25mm\nhotel = 7 * 128\nRun 5 km'));
+    expect(lines.map((line) => line.result?.text), [null, '896', null]);
   });
 
   test('a formula set apart prints as one, inline ones stay in the line', () {

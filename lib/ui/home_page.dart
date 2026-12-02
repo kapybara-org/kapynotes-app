@@ -2555,6 +2555,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       note,
       markdown: widget.prefs.markdownEnabled,
       showResults: widget.prefs.resultsVisible,
+      calculationsHidden: widget.notes.calculationsHidden(note.id),
       engine: widget.engines.engine,
       writingFont: widget.prefs.writingFont,
       day: _ownDayOf(note),
