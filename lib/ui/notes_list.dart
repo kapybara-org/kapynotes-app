@@ -1881,6 +1881,10 @@ class NotesFilterChip extends StatefulWidget {
   final NotesWhen when;
   final VoidCallback onClear;
 
+  /// The least it is however narrow its room: the border, the padding, the
+  /// gap and the ×.
+  static const double least = 2 + 10 + 6 + 12 + 8;
+
   /// Whether anything narrows the list, so there is a chip to show.
   static bool shows({
     required NotesShow show,

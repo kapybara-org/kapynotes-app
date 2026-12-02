@@ -1,5 +1,8 @@
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, kMiddleMouseButton, kSecondaryButton;
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -15,7 +18,7 @@ import 'package:kapy_notes/ui/editor_panes.dart' show NoteDragFeedback;
 import 'package:kapy_notes/ui/folders_ui.dart';
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
 import 'package:kapy_notes/ui/notes_list.dart'
-    show NoteCardFace, NoteListRowFace, NotesGroupHeading;
+    show NoteCardFace, NoteListRowFace, NotesFilterChip, NotesGroupHeading;
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -1661,6 +1664,113 @@ void main() {
       await tapKey(tester, 'folder-page-add-notes');
       expect(panel, findsOneWidget);
       expect(goldenPrefs.addNotesShown, isTrue);
+    });
+
+    group('the title line of a folder page', () {
+      const longName = 'Work projects for the quarter';
+      final add = find.byKey(const ValueKey('folder-page-add-notes'));
+      final title = find.byKey(const ValueKey('folder-page-title'));
+
+      Future<void> pumpPage(
+        WidgetTester tester,
+        String name,
+        double width,
+      ) async {
+        await pumpForGolden(
+          tester,
+          size: const Size(1440, 900),
+          brightness: Brightness.light,
+          withNote: false,
+          platform: debugDefaultTargetPlatformOverride,
+        );
+        final folder = goldenFolders.create(name)!;
+        goldenNotes.create(body: 'Dentist');
+        goldenPrefs.addNotesShown = false;
+        await tester.pumpAndSettle();
+        await openFolder(tester, folder);
+        tester.view.physicalSize = Size(width, 700);
+        await tester.pumpAndSettle();
+      }
+
+      Finder label() =>
+          find.descendant(of: add, matching: find.text('Add notes'));
+
+      bool cut(WidgetTester tester) =>
+          tester.renderObject<RenderParagraph>(title).didExceedMaxLines;
+
+      testWidgets('where the name and the labelled button both fit, Add '
+          'notes keeps its label and the name its whole line', (tester) async {
+        await pumpPage(tester, 'Work', 600);
+        expect(label(), findsOneWidget);
+        expect(cut(tester), isFalse);
+        expect(tester.getSize(add).height, 30);
+      }, variant: TargetPlatformVariant.desktop());
+
+      testWidgets('a short name keeps the label even at 400', (tester) async {
+        await pumpPage(tester, 'Q1', 400);
+        expect(label(), findsOneWidget);
+        expect(cut(tester), isFalse);
+      }, variant: TargetPlatformVariant.desktop());
+
+      testWidgets('where they would not, Add notes is an icon with its label '
+          'in a tooltip, as tall as before, and the name keeps the room', (
+        tester,
+      ) async {
+        await pumpPage(tester, longName, 400);
+        expect(label(), findsNothing);
+        expect(tester.getSize(add).height, 30);
+        expect(
+          find.descendant(
+            of: find.byType(FolderPage),
+            matching: find.byTooltip('Add notes'),
+          ),
+          findsOneWidget,
+        );
+        expect(tester.getSemantics(add).label, 'Add notes');
+        expect(tester.getSize(title).width, greaterThan(100));
+        expect(
+          tester.getTopRight(title).dx + 12,
+          tester.getTopLeft(find.byKey(const ValueKey('notes-view'))).dx,
+        );
+      }, variant: TargetPlatformVariant.desktop());
+
+      testWidgets('a name too long even beside the icons ends in an '
+          'ellipsis, the buttons still icons', (tester) async {
+        await pumpPage(tester, '$longName and the year after it', 600);
+        expect(cut(tester), isTrue);
+        expect(label(), findsNothing);
+        expect(find.byTooltip('Add notes'), findsOneWidget);
+      }, variant: TargetPlatformVariant.desktop());
+
+      testWidgets('the icons do what the labelled buttons did', (tester) async {
+        await pumpPage(tester, longName, 400);
+        await tester.tap(find.byKey(const ValueKey('notes-view')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('notes-filter-menu')), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+
+        await tester.tap(add);
+        await tester.pumpAndSettle();
+        expect(goldenPrefs.addNotesShown, isTrue);
+        expect(panel, findsOneWidget);
+      }, variant: TargetPlatformVariant.desktop());
+
+      testWidgets('a filter chip gives way to the name, down to its ×', (
+        tester,
+      ) async {
+        await pumpPage(tester, longName, 400);
+        final bare = tester.getSize(title).width;
+        await tapKey(tester, 'notes-view');
+        await tapKey(tester, 'media-filter-voice');
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        final chip = find.byKey(const ValueKey('notes-filter-chip'));
+        expect(chip, findsOneWidget);
+        expect(tester.getSize(chip).width, NotesFilterChip.least);
+        expect(tester.getSize(title).width, bare - 8 - NotesFilterChip.least);
+        expect(tester.takeException(), isNull);
+      }, variant: TargetPlatformVariant.desktop());
     });
 
     testWidgets('where the page would keep less than 360 beside it, Add '

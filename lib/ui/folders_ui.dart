@@ -14,7 +14,7 @@ import 'editor/editor_context_menu.dart';
 import 'editor_panes.dart' show NoteDragData, NoteDraggable;
 import 'note_tabs.dart' show clickOpensTabBehind;
 import 'notes_grouping.dart' show NoteGroup;
-import 'notes_list.dart' show NotesGroupHeading, PickBox;
+import 'notes_list.dart' show NotesFilterChip, NotesGroupHeading, PickBox;
 import 'sidebar.dart' show SidebarEmpty;
 import 'tag_ui.dart' show TagPopover, notesCount;
 import 'tonal_button.dart';
@@ -1675,7 +1675,8 @@ class FolderPage extends StatelessWidget {
     required this.folderId,
     required this.filed,
     required this.notes,
-    required this.controls,
+    required this.filterChip,
+    required this.view,
     required this.group,
     required this.noteTile,
     required this.onTab,
@@ -1696,8 +1697,12 @@ class FolderPage extends StatelessWidget {
   /// The notes a folder may hold, as the notes list's filter narrows them.
   final List<Note> notes;
 
-  /// The notes list's filter.
-  final Widget controls;
+  /// What narrows the notes, as the notes list's chip says it; null while
+  /// nothing does.
+  final Widget? filterChip;
+
+  /// The notes list's View menu.
+  final Widget view;
 
   /// [notes] in the notes list's groups: by day, unless it is set otherwise,
   /// with [context] the page's own, where the notes' tags are known. The page
@@ -1731,7 +1736,12 @@ class FolderPage extends StatelessWidget {
   static const double _gap = 12;
   static const double _edge = 40;
 
-  /// The most of the title's line the filter and the switch take.
+  /// The folder's icon and its gap to the name, and the View icon, which
+  /// keeps its width however narrow the page is.
+  static const double _iconWidth = 24 + 12;
+  static const double _viewWidth = 28;
+
+  /// The most of the title's line the filter's chip and the View icon take.
   static const double _controlsWidth = 320;
 
   /// Add notes' width, and the least the page keeps beside it before Add
@@ -1842,6 +1852,83 @@ class FolderPage extends StatelessWidget {
     );
   }
 
+  /// The folder's title line. The title keeps the room its name needs: Add
+  /// notes is an icon with its label in a tooltip where the name and the
+  /// labelled button would not both fit, and the name ends in an ellipsis
+  /// only where it still does not fit beside the icon. What is left of the
+  /// line goes to the filter's chip, which gives way first.
+  Widget _header(BuildContext context, Folder folder, double width) {
+    final palette = context.palette;
+    final style = TextStyle(
+      fontFamily: AppFonts.ui,
+      fontSize: 30,
+      height: 38 / 30,
+      leadingDistribution: TextLeadingDistribution.even,
+      color: palette.textPrimary,
+    );
+    final name = TextPainter(
+      text: TextSpan(text: folder.name, style: style),
+      textScaler: MediaQuery.textScalerOf(context),
+      textDirection: Directionality.of(context),
+      maxLines: 1,
+    )..layout();
+    final nameWidth = name.width.ceilToDouble();
+    name.dispose();
+    final full = TonalButton.widthOf(context, 'Add notes');
+    final controlsLeast =
+        _viewWidth + (filterChip == null ? 0 : 8 + NotesFilterChip.least);
+    final labelled =
+        _iconWidth + nameWidth + 12 + controlsLeast + 12 + full <= width;
+    final addWidth = labelled ? full : AppControlMetrics.tonalButtonHeight;
+    final controlsWidth =
+        (width - _iconWidth - nameWidth - 12 - (addNotes ? 0 : 12 + addWidth))
+            .clamp(controlsLeast, _controlsWidth);
+    return Row(
+      children: [
+        KapyIcon(
+          KapyIcons.folderOutlined,
+          size: 24,
+          color: palette.textSecondary,
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Semantics(
+            header: true,
+            child: Text(
+              folder.name,
+              key: const ValueKey('folder-page-title'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: style,
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: controlsWidth),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 8,
+            children: [
+              if (filterChip case final chip?) Flexible(child: chip),
+              view,
+            ],
+          ),
+        ),
+        if (!addNotes) ...[
+          const SizedBox(width: 12),
+          TonalButton(
+            key: const ValueKey('folder-page-add-notes'),
+            icon: KapyIcons.noteAddRounded,
+            label: labelled ? 'Add notes' : null,
+            tooltip: labelled ? null : 'Add notes',
+            onPressed: () => onAddNotes(true),
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _page(BuildContext context, Folder folder, List<Note> loose) {
     final palette = context.palette;
     final folders = tree.childrenOf(folderId);
@@ -1895,50 +1982,7 @@ class FolderPage extends StatelessWidget {
           }
         }
 
-        rows.add(
-          (_) => Row(
-            children: [
-              KapyIcon(
-                KapyIcons.folderOutlined,
-                size: 24,
-                color: palette.textSecondary,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    folder.name,
-                    key: const ValueKey('folder-page-title'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontFamily: AppFonts.ui,
-                      fontSize: 30,
-                      height: 38 / 30,
-                      leadingDistribution: TextLeadingDistribution.even,
-                      color: palette.textPrimary,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              SizedBox(
-                width: (width / 2).clamp(0, _controlsWidth),
-                child: controls,
-              ),
-              if (!addNotes) ...[
-                const SizedBox(width: 12),
-                TonalButton(
-                  key: const ValueKey('folder-page-add-notes'),
-                  icon: KapyIcons.noteAddRounded,
-                  label: 'Add notes',
-                  onPressed: () => onAddNotes(true),
-                ),
-              ],
-            ],
-          ),
-        );
+        rows.add((context) => _header(context, folder, width));
         if (holds != null) {
           gap(6);
           rows.add(
