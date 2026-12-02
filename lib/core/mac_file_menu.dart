@@ -28,6 +28,7 @@ class MacFileMenu extends StatefulWidget {
     ShortcutAction.newDrawing: 'newDrawing',
     ShortcutAction.closeTab: 'closeTab',
     ShortcutAction.reopenTab: 'reopenTab',
+    ShortcutAction.importNotes: 'importNotes',
     ShortcutAction.printNote: 'printNote',
   };
 

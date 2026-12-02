@@ -7453,6 +7453,7 @@ class _DesktopShortcuts extends StatelessWidget {
                   ShortcutAction.newDrawing: onNewDrawing,
                   ShortcutAction.closeTab: onCloseTab,
                   ShortcutAction.reopenTab: onReopenTab,
+                  ShortcutAction.importNotes: onImportNotes,
                   ShortcutAction.printNote: onPrintNote,
                 },
                 child: child,
