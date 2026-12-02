@@ -549,6 +549,13 @@ class _ImportNotesState extends State<ImportNotes> {
             label: 'Show notes',
             onPressed: _showNotes,
             primary: true,
+          )
+        else if (!widget.asSheet)
+          ImportAction(
+            key: const ValueKey('import-done'),
+            label: 'Done',
+            onPressed: _close,
+            primary: true,
           ),
       ],
     );

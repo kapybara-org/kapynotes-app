@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/platform.dart';
 import '../../core/theme.dart';
+import '../../data/folders.dart';
 import '../../export/importer.dart' as backup;
 import '../../import/import_model.dart';
 import '../../import/import_writer.dart';
@@ -1149,6 +1150,14 @@ class ImportAppWords {
 
   String get phoneSubtitleOrSubtitle => phoneSubtitle ?? subtitle;
 
+  /// Why notes past the account's cap on folders and filed notes stay in
+  /// My notes.
+  static final _noRoom =
+      'because your folders already hold as many notes as an account can '
+      '(${folderRecordsMax.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => ',')})';
+
+  static String _notes(int count) => count == 1 ? '1 note' : '$count notes';
+
   /// Where an import will go, for its preview.
   String goes(ImportPlan plan) {
     final unfiled = plan.unfiled;
@@ -1157,8 +1166,7 @@ class ImportAppWords {
         : ' Tasks with a date go in a note for that day, so they show on the '
               'Tasks page then.';
     if (unfiled >= plan.noteTotal && unfiled > 0) {
-      return 'They’ll go in My notes, because there’s no room for more '
-          'folders.$dates';
+      return 'They’ll go in My notes, $_noRoom.$dates';
     }
     final into = 'They’ll go in ${plan.rootFolder}';
     final where = switch (plan.read.app) {
@@ -1171,8 +1179,7 @@ class ImportAppWords {
     };
     final rest = unfiled == 0
         ? ''
-        : ' $unfiled of them will wait in My notes, because there’s no room '
-              'for more folders.';
+        : ' ${_notes(unfiled)} will go in My notes, $_noRoom.';
     return '$where$rest$dates';
   }
 
@@ -1191,13 +1198,12 @@ class ImportAppWords {
         ? ' The task with a date is in a note for its day.'
         : ' The $dated tasks with a date are in notes for their days.';
     if (unfiled >= notes && unfiled > 0) {
-      return 'They’re in My notes with their $what, because there’s no room '
-          'for more folders.$days';
+      return 'They’re in My notes with their $what, $_noRoom.$days';
     }
     final rest = unfiled == 0
         ? ''
-        : ' $unfiled of them ${unfiled == 1 ? 'is' : 'are'} in My notes, because '
-              'there’s no room for more folders.';
+        : ' ${_notes(unfiled)} ${unfiled == 1 ? 'is' : 'are'} in My notes, '
+              '$_noRoom.';
     return 'They’re in ${plan.rootFolder}, with their $what.$rest$days';
   }
 }

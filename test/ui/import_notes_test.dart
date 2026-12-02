@@ -184,16 +184,19 @@ void main() {
   for (final (room, preview, done) in [
     (
       1,
-      'They’ll go in My notes, because there’s no room for more folders.',
-      'They’re in My notes with their dates, tags and pictures, because '
-          'there’s no room for more folders.',
+      'They’ll go in My notes, because your folders already hold as many '
+          'notes as an account can (25,000).',
+      'They’re in My notes with their dates, tags and pictures, because your '
+          'folders already hold as many notes as an account can (25,000).',
     ),
     (
       3,
-      'They’ll go in From Evernote, with a folder for each notebook. 1 of them '
-          'will wait in My notes, because there’s no room for more folders.',
-      'They’re in From Evernote, with their dates, tags and pictures. 1 of '
-          'them is in My notes, because there’s no room for more folders.',
+      'They’ll go in From Evernote, with a folder for each notebook. 1 note '
+          'will go in My notes, because your folders already hold as many '
+          'notes as an account can (25,000).',
+      'They’re in From Evernote, with their dates, tags and pictures. 1 note '
+          'is in My notes, because your folders already hold as many notes as '
+          'an account can (25,000).',
     ),
   ]) {
     testWidgets('with room for $room more folder records, the preview and the '
@@ -216,6 +219,11 @@ void main() {
         find.byKey(const ValueKey('import-show-notes')),
         room == 1 ? findsNothing : findsOneWidget,
         reason: 'an empty From Evernote is no place to show',
+      );
+      expect(
+        find.byKey(const ValueKey('import-done')),
+        room == 1 ? findsOneWidget : findsNothing,
+        reason: 'the dialog still ends on a way out that keeps the import',
       );
     });
   }
