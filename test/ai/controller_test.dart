@@ -638,7 +638,10 @@ void main() {
         ai.pickModel(codex.model);
         await ai.ask('Lisbon?');
         await ai.proceed();
-        codex.failure = const AnswerAccountRejected(KapyAccountKind.codex);
+        codex.failure = const AnswerAccountRejected(
+          KapyAccountKind.codex,
+          trouble: KapyToolTrouble.signedOut,
+        );
         await ai.ask('Again?');
         final error = ai.pending! as KapyAccountError;
         expect(error.account, KapyAccountKind.codex);
@@ -650,6 +653,49 @@ void main() {
         await ai.proceed();
         expect(ai.pending, isNull);
         expect(ai.current!.messages.last.text, 'tool answer');
+      },
+    );
+
+    test('a rejected answer marks the tool with the reason it gave', () async {
+      final ai = await build();
+      ai.accounts;
+      await settle();
+      ai.pickModel(claude.model);
+      claude.failure = const AnswerAccountRejected(
+        KapyAccountKind.claudeCode,
+        trouble: KapyToolTrouble.couldNotRun,
+      );
+      await ai.ask('Lisbon?');
+      await ai.proceed();
+      expect(ai.pending, isA<KapyAccountError>());
+      final account = ai.accounts.firstWhere(
+        (a) => a.kind == KapyAccountKind.claudeCode,
+      );
+      expect(account.status, KapyAccountStatus.error);
+      expect(account.trouble, KapyToolTrouble.couldNotRun);
+    });
+
+    test(
+      'a rejected answer with no reason checks again, not "Signed out"',
+      () async {
+        final ai = await build();
+        ai.accounts;
+        await settle();
+        ai.pickModel(claude.model);
+        claude.failure = const AnswerAccountRejected(
+          KapyAccountKind.claudeCode,
+        );
+        claude.status = KapyAccountStatus.error;
+        claude.trouble = KapyToolTrouble.unsupportedVersion;
+        await ai.ask('Lisbon?');
+        await ai.proceed();
+        await settle();
+        expect(ai.pending, isA<KapyAccountError>());
+        final account = ai.accounts.firstWhere(
+          (a) => a.kind == KapyAccountKind.claudeCode,
+        );
+        expect(account.status, KapyAccountStatus.error);
+        expect(account.trouble, KapyToolTrouble.unsupportedVersion);
       },
     );
 
@@ -706,6 +752,21 @@ void main() {
         KapyAccountStatus.error,
       );
     });
+  });
+
+  test('a check says why a tool cannot be used', () async {
+    final ai = await build();
+    ai.accounts;
+    await settle();
+    claude
+      ..status = KapyAccountStatus.error
+      ..trouble = KapyToolTrouble.couldNotRun;
+    await ai.checkClaudeCode();
+    final account = ai.accounts.firstWhere(
+      (a) => a.kind == KapyAccountKind.claudeCode,
+    );
+    expect(account.status, KapyAccountStatus.error);
+    expect(account.trouble, KapyToolTrouble.couldNotRun);
   });
 
   group('Windows', () {

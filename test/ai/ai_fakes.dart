@@ -142,6 +142,7 @@ class FakeLocalTool implements LocalTool {
   @override
   final KapyAccountKind kind;
   KapyAccountStatus status;
+  KapyToolTrouble trouble = KapyToolTrouble.signedOut;
   final List<AnswerRequest> asked = [];
   Object? failure;
 
@@ -156,6 +157,7 @@ class FakeLocalTool implements LocalTool {
   @override
   Future<LocalToolCheck> check() async => (
     status: status,
+    trouble: status == KapyAccountStatus.error ? trouble : null,
     models: status == KapyAccountStatus.connected ? [model] : <KapyModel>[],
   );
 
