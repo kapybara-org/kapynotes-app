@@ -1,0 +1,15 @@
+"Date: 2026-12-01+0000"
+"Version: 7.1"
+"Status: 
+0 Normal
+1 Completed
+2 Archived"
+"Folder Name","List Name","Title","Kind","Tags","Content","Is Check list","Start Date","Due Date","Reminder","Repeat","Priority","Status","Created Time","Completed Time","Order","Timezone","Is All Day","Is Floating","Column Name","Column Order","View Mode","taskId","parentId"
+"Personal","Errands","Pick up dry cleaning","TEXT","town","","N","","2026-12-05T00:00:00+0000","","","3","0","2026-11-20T10:00:00+0000","","-1099511627776","Asia/Kolkata","true","","","","","1",""
+"Personal","Errands","Bring receipt","TEXT","","","N","","","","","","0","2026-11-20T10:01:00+0000","","","","","","","","","2","1"
+"Personal","Errands","Packing list","CHECKLIST","travel,town","▪Charger
+▫Toothbrush
+▫Book","Y","","2026-12-20T03:30:00+0000","","","","0","2026-11-21T09:00:00+0000","","","Asia/Kolkata","false","","","","","3",""
+"","Inbox","Renew gym","TEXT","","","N","","","","","","2","2026-10-01T09:00:00+0000","2026-10-02T09:00:00+0000","","","","","","","","4",""
+"","Ideas","Garden layout","NOTE","","Beds along the **south** wall
+Compost by the gate","N","","","","","","0","2026-09-01T09:00:00+0000","","","","","","","","","5",""
