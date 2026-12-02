@@ -3462,7 +3462,10 @@ void main() {
     expect(title.fontFamily, AppFonts.hand);
     expect(title.fontSize, 22);
     expect(title.height, 28 / 22);
-    expect(title.fontVariations, contains(const FontVariation('wght', 500)));
+    expect(
+      title.fontVariations,
+      contains(FontVariation('wght', AppWeight.drawn(500))),
+    );
   });
 
   testWidgets('opens footer settings and resets desktop panel widths', (
@@ -11934,7 +11937,7 @@ void main() {
           expect(words.height, 36 / 30);
           expect(
             words.fontVariations,
-            contains(const FontVariation('wght', 500)),
+            contains(FontVariation('wght', AppWeight.drawn(500))),
           );
           expect(tester.getSize(title).height, greaterThanOrEqualTo(44));
         }

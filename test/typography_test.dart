@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/font_licenses.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/editor/editor_formatting.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,8 +14,8 @@ void main() {
   final darkInk = KapyTheme.darkPalette.textPrimary;
   final lightInk = KapyTheme.lightPalette.textPrimary;
 
-  bool lightened(TextStyle style) =>
-      style.fontVariations?.any((v) => v.axis == 'wght') ?? false;
+  double? wght(TextStyle style) =>
+      style.fontVariations?.where((v) => v.axis == 'wght').firstOrNull?.value;
 
   test('writing is set at the regular weight in whole pixels', () {
     for (final font in WritingFont.values) {
@@ -29,10 +30,41 @@ void main() {
       'it', () {
     for (final ink in [darkInk, lightInk]) {
       expect(
-        lightened(EditorMetrics.textStyle(ink, WritingFont.clean)),
-        isFalse,
+        wght(EditorMetrics.textStyle(ink, WritingFont.clean)),
+        AppWeight.drawn(400),
       );
     }
+  });
+
+  test('on a Mac in dark, the page is drawn lighter like the interface, '
+      'its title and headings a step above', () {
+    final view =
+        TestWidgetsFlutterBinding.instance.platformDispatcher.implicitView!;
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    AppWeight.mode = ThemeMode.dark;
+    view.devicePixelRatio = 2;
+    addTearDown(() {
+      AppPlatform.debugTargetPlatformOverride = null;
+      AppWeight.mode = ThemeMode.system;
+      view.resetDevicePixelRatio();
+    });
+    final base = EditorMetrics.textStyle(darkInk, WritingFont.handwritten);
+    expect(wght(base), 250);
+    expect(
+      base.fontVariations,
+      containsAll(WritingFont.handwritten.faceVariations),
+    );
+    expect(
+      wght(noteTitleStyle(base, writingFont: WritingFont.handwritten)),
+      450,
+    );
+    expect(
+      wght(markdownHeadingStyle(base, 2, writingFont: WritingFont.handwritten)),
+      450,
+    );
+    expect(EditorMetrics.writingWeight(WritingFont.clean, FontWeight.w600), [
+      const FontVariation('wght', 450),
+    ]);
   });
 
   test('a face keeps its own variations on dark paper', () {
@@ -42,11 +74,11 @@ void main() {
     }
   });
 
-  test('the title and headings are not lightened in dark', () {
+  test('the title and headings are drawn at 600 in dark', () {
     for (final font in WritingFont.values) {
       final base = EditorMetrics.textStyle(darkInk, font);
       final title = noteTitleStyle(base, writingFont: font);
-      expect(lightened(title), isFalse, reason: font.name);
+      expect(wght(title), AppWeight.drawn(600), reason: font.name);
       for (final level in [1, 2, 3, 4]) {
         final heading = markdownHeadingStyle(base, level, writingFont: font);
         expect(
@@ -54,7 +86,11 @@ void main() {
           FontWeight.w600,
           reason: '${font.name} h$level',
         );
-        expect(lightened(heading), isFalse, reason: '${font.name} h$level');
+        expect(
+          wght(heading),
+          AppWeight.drawn(600),
+          reason: '${font.name} h$level',
+        );
       }
     }
   });

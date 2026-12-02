@@ -419,7 +419,7 @@ class _ActivityRow extends StatelessWidget {
               style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(AppWeight.regular),
+                fontVariations: AppWeight.wght(AppWeight.regular, size: 12.5),
                 color: palette.textPrimary,
               ),
             ),

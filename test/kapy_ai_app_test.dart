@@ -658,7 +658,7 @@ void main() {
         expect(style?.height, 22 / 17);
         expect(
           style?.fontVariations,
-          contains(const FontVariation('wght', 500)),
+          contains(FontVariation('wght', AppWeight.drawn(500))),
         );
         expect(
           icon(tester).paths,
