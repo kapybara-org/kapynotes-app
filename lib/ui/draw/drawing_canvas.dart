@@ -1264,7 +1264,7 @@ class _StylePanel extends StatelessWidget {
       fontSize: 12,
       height: 16 / 12,
       fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular),
+      fontVariations: AppWeight.wght(AppWeight.regular, size: 12),
       color: palette.textTertiary,
     );
     return _DockSurface(

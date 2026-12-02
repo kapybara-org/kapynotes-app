@@ -481,7 +481,10 @@ class _ProSheetState extends State<ProSheet> {
     final style = TextStyle(
       fontSize: AppTypeScale.caption,
       fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular),
+      fontVariations: AppWeight.wght(
+        AppWeight.regular,
+        size: AppTypeScale.caption,
+      ),
       color: palette.textTertiary,
     );
     return Column(
@@ -564,7 +567,10 @@ ButtonStyle _quietButtonStyle(BuildContext context) => TextButton.styleFrom(
   textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
     fontSize: AppTypeScale.caption,
     fontWeight: AppWeight.font(AppWeight.regular),
-    fontVariations: AppWeight.wght(AppWeight.regular),
+    fontVariations: AppWeight.wght(
+      AppWeight.regular,
+      size: AppTypeScale.caption,
+    ),
   ),
 );
 
@@ -895,7 +901,10 @@ class _SectionLabel extends StatelessWidget {
     style: TextStyle(
       fontSize: AppTypeScale.caption,
       fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular),
+      fontVariations: AppWeight.wght(
+        AppWeight.regular,
+        size: AppTypeScale.caption,
+      ),
       color: context.palette.textTertiary,
     ),
   );

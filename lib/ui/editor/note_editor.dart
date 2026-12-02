@@ -10095,9 +10095,15 @@ class _Placeholder extends StatelessWidget {
                         ),
                         const TextSpan(text: 'Try a few things\n'),
                         const TextSpan(text: 'Make text '),
-                        const TextSpan(
+                        TextSpan(
                           text: 'bold',
-                          style: TextStyle(fontWeight: FontWeight.w700),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontVariations: EditorMetrics.writingWeight(
+                              writingFont,
+                              FontWeight.w700,
+                            ),
+                          ),
                         ),
                         const TextSpan(text: ' or '),
                         const TextSpan(
@@ -10676,7 +10682,7 @@ class _CodeBlockHeader extends StatelessWidget {
                 fontFamilyFallback: AppFonts.monoFallback,
                 fontSize: 11.5,
                 fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(AppWeight.regular),
+                fontVariations: AppWeight.wght(AppWeight.regular, size: 11.5),
                 color: quiet,
               ),
             ),
@@ -10703,7 +10709,10 @@ class _CodeBlockHeader extends StatelessWidget {
                         fontFamily: AppFonts.ui,
                         fontSize: 12,
                         fontWeight: AppWeight.font(AppWeight.regular),
-                        fontVariations: AppWeight.wght(AppWeight.regular),
+                        fontVariations: AppWeight.wght(
+                          AppWeight.regular,
+                          size: 12,
+                        ),
                         color: quiet,
                       ),
                     ),

@@ -374,7 +374,7 @@ TextStyle _overPicture({bool quiet = false}) => TextStyle(
   color: quiet ? Colors.white70 : Colors.white,
   fontSize: AppTypeScale.caption,
   fontWeight: AppWeight.font(AppWeight.regular),
-  fontVariations: AppWeight.wght(AppWeight.regular),
+  fontVariations: AppWeight.wght(AppWeight.regular, size: AppTypeScale.caption),
   fontFeatures: const [FontFeature.tabularFigures()],
 );
 

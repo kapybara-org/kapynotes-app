@@ -2841,7 +2841,7 @@ void main() {
         expect(title.style!.fontSize, 17);
         expect(
           title.style!.fontVariations,
-          contains(const FontVariation('wght', 600)),
+          contains(FontVariation('wght', AppWeight.drawn(600))),
         );
         expect(
           tester.getSize(find.byKey(const ValueKey('share-dialog-close'))),
