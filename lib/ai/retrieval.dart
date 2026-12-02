@@ -22,8 +22,9 @@ class Retrieval {
 
   final List<ReadNote> notes;
 
-  /// The notes with at least one of the question's words, plus the "This
-  /// note" chip's note when it had none: "Read 3 of the 7 matching notes".
+  /// The notes with at least one of the question's words: "Read 3 of the 7
+  /// matching notes". None when nothing was searched, as for the "This note"
+  /// chip's note, read on its own.
   final int matching;
 }
 
@@ -93,8 +94,9 @@ const int _maxTitleChars = 200;
 /// read as when a note was edited rather than as words in it, so "summarise
 /// what I wrote yesterday" finds yesterday's notes. Recency breaks ties.
 ///
-/// [noteId] is the "This note" chip: read first whatever it holds, unless it
-/// is hidden, and on its own when nothing else matches.
+/// [noteId] is the "This note" chip: the question is about that note, so it
+/// is read on its own whatever the question's words, and nothing is read
+/// when it is hidden or deleted.
 ///
 /// With [scope], the question reads the period's material alone, ranked the
 /// same way against it, the recap first. A period is when, so the question's
@@ -109,10 +111,17 @@ Retrieval retrieve({
 }) {
   final terms = questionTerms(question);
   if (scope != null) return _withinScope(store, scope, terms, budget);
+  if (noteId != null) {
+    final chip = _visible(store, noteId);
+    return Retrieval(
+      notes: chip == null ? const [] : _fit([_asRead(chip)], budget),
+      matching: 0,
+    );
+  }
   final window = _editedWithin(question, store.now());
   final scored = <({ReadNote note, int score})>[];
   for (final note in [...store.notes, ...store.archivedNotes]) {
-    if (note.isHidden || note.id == noteId) continue;
+    if (note.isHidden) continue;
     var score = _score(note.title, note.searchText, terms);
     if (window != null &&
         !note.updatedAt.isBefore(window.from) &&
@@ -122,12 +131,7 @@ Retrieval retrieve({
     if (score > 0) scored.add((note: _asRead(note), score: score));
   }
   _rank(scored);
-
-  final chip = noteId == null ? null : _visible(store, noteId);
-  final ranked = [
-    if (chip != null) _asRead(chip),
-    for (final entry in scored) entry.note,
-  ];
+  final ranked = [for (final entry in scored) entry.note];
   return Retrieval(notes: _fit(ranked, budget), matching: ranked.length);
 }
 

@@ -398,6 +398,53 @@ void main() {
     });
   });
 
+  group('the "This note" chip', () {
+    final notes = [
+      noteJson('phase', '3 phase requirements\n2 x 63amp TPN MCB'),
+      noteJson('pricing', 'Pricing\nWhat do you think about three tiers'),
+      noteJson('dfg', 'dfgdfgdfgdf\nthink of a post', archived: true),
+    ];
+
+    Future<({KapyAiController ai, Map<String, Object?> body})> ask({
+      String? noteId,
+    }) async {
+      store.data['kapyAi.v1'] = {'cloudConsent': true};
+      final ai = await build(billing: await billingOn(pro: true), notes: notes);
+      await ai.ask('what do you think about these', noteId: noteId);
+      final call = sent.lastWhere((r) => r.url.path.endsWith('/ai/answer'));
+      return (ai: ai, body: jsonDecode(call.body) as Map<String, Object?>);
+    }
+
+    List<Object?> titles(Map<String, Object?> body) => [
+      for (final note in body['notes']! as List) (note as Map)['title'],
+    ];
+
+    test('reads that note alone, and asks about it by name', () async {
+      final (:ai, :body) = await ask(noteId: 'phase');
+      expect(titles(body), ['3 phase requirements']);
+      expect(
+        body['question'],
+        'About the note "3 phase requirements":\n'
+        'what do you think about these',
+      );
+      final answer = ai.current!.messages.last;
+      expect(answer.read.map((ref) => ref.noteId), ['phase']);
+      expect(answer.matching, 0);
+      expect(
+        ai.current!.messages.first.text,
+        'what do you think about these',
+        reason: 'the chat keeps the question as it was asked',
+      );
+    });
+
+    test('without it, every note is searched, Archive included', () async {
+      final (:ai, :body) = await ask();
+      expect(titles(body), containsAll(['Pricing', 'dfgdfgdfgdf']));
+      expect(body['question'], 'what do you think about these');
+      expect(ai.current!.messages.last.matching, 2);
+    });
+  });
+
   group('recaps', () {
     test('Free: Kapy AI Cloud is locked for a recap too', () async {
       final ai = await build(billing: await billingOn(pro: false));
@@ -870,7 +917,7 @@ void main() {
             body: KapyAiPanel(
               kapyAi: ai,
               controller: KapyAiPanelController()..open(),
-              noteTitle: (_) => 'Lisbon trip',
+              noteOf: (_) => (title: 'Lisbon trip', archived: false),
               onOpenNote: (_) {},
               onManageAccounts: () {},
               onClose: () {},

@@ -3713,9 +3713,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// A note's title for the panel, or null for one it may not name: gone,
   /// or hidden, since Hidden notes never reach Kapy AI.
-  String? _kapyNoteTitle(String id) {
+  ({String title, bool archived})? _kapyNoteOf(String id) {
     final note = widget.notes.byId(id);
-    return note == null || note.isHidden ? null : note.title;
+    return note == null || note.isHidden || note.isTrashed
+        ? null
+        : (title: note.title, archived: note.isArchived);
+  }
+
+  /// Opens a note an answer read where it lives, so its page is never empty:
+  /// in Archive, Shared or Drawings when the list on screen doesn't hold it,
+  /// as a task's note opens in Shared.
+  void _openKapySource(String id) {
+    final note = widget.notes.byId(id);
+    if (note == null || _kapyNoteOf(id) == null) return;
+    if (_shownNote(id) == null) {
+      final sharing = widget.account?.sharing;
+      _showSpace(
+        note.isDrawing && !note.hasTextBesideDrawing
+            ? LibrarySpace.drawings
+            : sharing != null &&
+                  sidebarTabOf(note, sharing) == SidebarTab.shared
+            ? LibrarySpace.shared
+            : LibrarySpace.notes,
+      );
+      if (note.isArchived) _setShow(NotesShow.archive);
+    }
+    _openFromPage(id);
   }
 
   /// The button beside the pin and ⌘J: the panel beside the page, or the
@@ -3861,9 +3884,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final shown = aboutNote && period == null
         ? _shownNote(_selectedId)?.id
         : null;
-    final noteId = shown != null && _kapyNoteTitle(shown) != null
-        ? shown
-        : null;
+    final noteId = shown != null && _kapyNoteOf(shown) != null ? shown : null;
     final draft = question != null && ai.answering ? question : null;
     if (question != null && draft == null) {
       ai.newChat();
@@ -3888,7 +3909,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           onExpand: expand,
           onOpenNote: (id) {
             close();
-            _openFromPage(id);
+            _openKapySource(id);
           },
         ),
       ).whenComplete(_kapyPanel.close),
@@ -3908,7 +3929,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     inSheet: inSheet,
     onExpand: onExpand,
     controller: _kapyPanel,
-    noteTitle: _kapyNoteTitle,
+    noteOf: _kapyNoteOf,
     onOpenNote: onOpenNote,
     onManageAccounts: () => _manageKapyAccounts(ai),
     onSignIn: _kapySignIn,
@@ -3941,7 +3962,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return KapyAiDock(
       kapyAi: ai,
       controller: _kapyPanel,
-      panel: _kapyAiPanel(ai, onClose: _kapyPanel.close, onOpenNote: _select),
+      panel: _kapyAiPanel(
+        ai,
+        onClose: _kapyPanel.close,
+        onOpenNote: _openKapySource,
+      ),
       child: page,
     );
   }
