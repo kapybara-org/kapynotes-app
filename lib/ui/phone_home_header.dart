@@ -22,6 +22,7 @@ class PhoneHomeHeader extends StatelessWidget {
     this.streak,
     this.user,
     required this.onSettings,
+    this.single = false,
   });
 
   /// Whether Tasks is on screen rather than Notes.
@@ -42,6 +43,10 @@ class PhoneHomeHeader extends StatelessWidget {
   final AccountUser? user;
   final VoidCallback onSettings;
 
+  /// The regular layout's list header: only the title of the page on
+  /// screen, since its rail holds Tasks, the streak and S.
+  final bool single;
+
   @override
   Widget build(BuildContext context) {
     final onTasks = this.onTasks;
@@ -55,14 +60,15 @@ class PhoneHomeHeader extends StatelessWidget {
         child: Row(
           spacing: 16,
           children: [
-            _Title(
-              key: const ValueKey('home-title-notes'),
-              label: 'Notes',
-              count: notesCount,
-              selected: !tasks,
-              onPressed: onNotes,
-            ),
-            if (onTasks != null)
+            if (!single || !tasks)
+              _Title(
+                key: const ValueKey('home-title-notes'),
+                label: 'Notes',
+                count: notesCount,
+                selected: !tasks,
+                onPressed: onNotes,
+              ),
+            if (onTasks != null && (!single || tasks))
               _Title(
                 key: const ValueKey('home-title-tasks'),
                 label: 'Tasks',
@@ -74,19 +80,20 @@ class PhoneHomeHeader extends StatelessWidget {
         ),
       ),
       trailing: [
-        if (streak != null && streak.days > 0)
+        if (!single && streak != null && streak.days > 0)
           StreakMark(
             key: const ValueKey('phone-streak'),
             streak: streak,
             inline: true,
           ),
-        AccountAvatar(
-          key: const ValueKey('phone-account'),
-          label: 'Settings',
-          target: PhoneTitleBar.avatarTarget,
-          user: user,
-          onPressed: onSettings,
-        ),
+        if (!single)
+          AccountAvatar(
+            key: const ValueKey('phone-account'),
+            label: 'Settings',
+            target: PhoneTitleBar.avatarTarget,
+            user: user,
+            onPressed: onSettings,
+          ),
       ],
     );
   }

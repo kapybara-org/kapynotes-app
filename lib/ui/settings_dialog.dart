@@ -62,6 +62,7 @@ import 'settings_update_card.dart';
 import 'sheet_grabber.dart';
 import 'sidebar_timestamp.dart';
 import 'tag_ui.dart';
+import 'touch_sheet.dart';
 import 'voice_consent_sheet.dart';
 import 'voice_note_dialog.dart';
 import '../audio/live_text.dart';
@@ -203,32 +204,21 @@ Future<void> showSettings(
     asSheet: asSheet,
   );
 
-  if (!AppPlatform.isMobile) {
-    Future<void> openDialog() {
-      if (!context.mounted) return Future<void>.value();
-      return showDialog<void>(
-        context: context,
-        builder: (context) => build(asSheet: false),
-      );
-    }
-
-    if (AppPlatform.isWindows && desktopIntegration != null) {
-      return desktopIntegration.withMinimumWindowWidth(
-        _windowsSettingsWindowWidth,
-        openDialog,
-      );
-    }
-    return openDialog();
+  Future<void> open() {
+    if (!context.mounted) return Future<void>.value();
+    return showSheetOrDialog<void>(
+      context,
+      builder: (asSheet) => build(asSheet: asSheet),
+    );
   }
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    // The sheet paints its own rounded top, and reaches the bottom edge
-    // rather than floating above the home indicator.
-    backgroundColor: Colors.transparent,
-    barrierColor: Theme.of(context).drawerTheme.scrimColor,
-    builder: (context) => build(asSheet: true),
-  );
+
+  if (AppPlatform.isWindows && desktopIntegration != null) {
+    return desktopIntegration.withMinimumWindowWidth(
+      _windowsSettingsWindowWidth,
+      open,
+    );
+  }
+  return open();
 }
 
 class SettingsDialog extends StatefulWidget {
@@ -3430,10 +3420,12 @@ class _SettingsDialogState extends State<SettingsDialog>
   Widget _buildSheet(BuildContext context) {
     final media = MediaQuery.of(context);
     final palette = context.palette;
-    // The sheet starts 10 below the top of the status bar's room, as its board
-    // draws it, which leaves enough of the note showing to remember what this
-    // is covering. A modal sheet gets no top inset of its own, so the view's
-    // is read.
+    // A card fills the room its route leaves it, whatever page it is on, so
+    // it keeps its size from one page to the next. The sheet starts 10 below
+    // the top of the status bar's room, as its board draws it, which leaves
+    // enough of the note showing to remember what this is covering. A modal
+    // sheet gets no top inset of its own, so the view's is read.
+    final card = inTouchCard(context);
     final statusBar = MediaQueryData.fromView(View.of(context)).padding.top;
     final topGap = math.max(statusBar - 10, 24.0);
     // Sign-in is in here, so a keyboard is not a hypothetical: give it the
@@ -3443,80 +3435,88 @@ class _SettingsDialogState extends State<SettingsDialog>
     final section = _sheetSection;
     final bottomInset = keyboard > 0 ? 0.0 : media.padding.bottom;
 
-    return Padding(
-      // Lifted clear of the keyboard, and shortened by the same amount so the
-      // top edge stays where it was rather than climbing the screen.
-      padding: EdgeInsets.only(bottom: keyboard),
-      child: SizedBox(
-        key: const ValueKey('settings-sheet'),
-        height: media.size.height - topGap - keyboard,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: palette.sidebarBackground,
-            borderRadius: _sheetCorners,
-            border: Border(
-              top: BorderSide(color: palette.pageBorder, width: 0.5),
+    return LayoutBuilder(
+      builder: (context, constraints) => Padding(
+        // Lifted clear of the keyboard, and shortened by the same amount so the
+        // top edge stays where it was rather than climbing the screen.
+        padding: EdgeInsets.only(bottom: keyboard),
+        child: SizedBox(
+          key: const ValueKey('settings-sheet'),
+          height: card
+              ? constraints.maxHeight
+              : media.size.height - topGap - keyboard,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: palette.sidebarBackground,
+              borderRadius: _sheetCorners,
+              border: card
+                  ? null
+                  : Border(
+                      top: BorderSide(color: palette.pageBorder, width: 0.5),
+                    ),
             ),
-          ),
-          child: ClipRRect(
-            borderRadius: _sheetCorners,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const SheetPill(),
-                Expanded(
-                  // The pages below are their own stack, so a back gesture
-                  // steps out of a category before it closes the sheet. The
-                  // hero controller above belongs to the app's navigator and
-                  // cannot be shared with this one.
-                  child: HeroControllerScope.none(
-                    child: NavigatorPopHandler(
-                      onPopWithResult: (_) =>
-                          _sheetNavigator.currentState?.pop(),
-                      child: Navigator(
-                        key: _sheetNavigator,
-                        onDidRemovePage: (page) {
-                          if (page.key != _sheetIndexKey) _closeSheetSection();
-                        },
-                        pages: [
-                          MaterialPage<void>(
-                            key: _sheetIndexKey,
-                            // Nothing here is worth keeping alive under a
-                            // pane, and one live page at a time keeps 'Done'
-                            // meaning one button.
-                            maintainState: false,
-                            child: _SheetPage(
-                              title: 'Settings',
-                              bottomInset: bottomInset,
-                              children: [
-                                _SheetIndex(
-                                  sections: _sections,
-                                  account: widget.account,
-                                  prefs: widget.layoutPrefs,
-                                  storeUpdates: widget.storeUpdates,
-                                  version: _version,
-                                  onSelect: _openSheetSection,
-                                ),
-                              ],
-                            ),
-                          ),
-                          if (section != null)
+            child: ClipRRect(
+              borderRadius: _sheetCorners,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SheetPill(),
+                  Expanded(
+                    // The pages below are their own stack, so a back gesture
+                    // steps out of a category before it closes the sheet. The
+                    // hero controller above belongs to the app's navigator and
+                    // cannot be shared with this one.
+                    child: HeroControllerScope.none(
+                      child: NavigatorPopHandler(
+                        onPopWithResult: (_) =>
+                            _sheetNavigator.currentState?.pop(),
+                        child: Navigator(
+                          key: _sheetNavigator,
+                          onDidRemovePage: (page) {
+                            if (page.key != _sheetIndexKey) {
+                              _closeSheetSection();
+                            }
+                          },
+                          pages: [
                             MaterialPage<void>(
-                              key: ValueKey('settings-sheet-${section.name}'),
+                              key: _sheetIndexKey,
+                              // Nothing here is worth keeping alive under a
+                              // pane, and one live page at a time keeps 'Done'
+                              // meaning one button.
+                              maintainState: false,
                               child: _SheetPage(
-                                title: section.label,
+                                title: 'Settings',
                                 bottomInset: bottomInset,
-                                flashTarget: _flashTarget,
-                                flash: _flash,
-                                children: _paneFor(section),
+                                children: [
+                                  _SheetIndex(
+                                    sections: _sections,
+                                    account: widget.account,
+                                    prefs: widget.layoutPrefs,
+                                    storeUpdates: widget.storeUpdates,
+                                    version: _version,
+                                    onSelect: _openSheetSection,
+                                  ),
+                                ],
                               ),
                             ),
-                        ],
+                            if (section != null)
+                              MaterialPage<void>(
+                                key: ValueKey('settings-sheet-${section.name}'),
+                                child: _SheetPage(
+                                  title: section.label,
+                                  bottomInset: bottomInset,
+                                  flashTarget: _flashTarget,
+                                  flash: _flash,
+                                  children: _paneFor(section),
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

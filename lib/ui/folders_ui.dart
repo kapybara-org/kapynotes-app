@@ -18,6 +18,7 @@ import 'notes_list.dart' show NotesFilterChip, NotesGroupHeading, PickBox;
 import 'sidebar.dart' show SidebarEmpty;
 import 'tag_ui.dart' show TagPopover, notesCount;
 import 'tonal_button.dart';
+import 'touch_sheet.dart';
 
 TextStyle _chrome(
   double size,
@@ -2173,12 +2174,8 @@ Future<void> showAddNotesSheet(
   required List<Note> Function() notes,
   required String Function(Note note) dateOf,
   required ValueChanged<List<String>> onAdd,
-}) => showModalBottomSheet<void>(
-  context: context,
-  isScrollControlled: true,
-  backgroundColor: Colors.transparent,
-  elevation: 0,
-  barrierColor: Theme.of(context).drawerTheme.scrimColor,
+}) => showTouchSheet<void>(
+  context,
   builder: (sheet) => _AddNotesSheet(
     child: ListenableBuilder(
       listenable: changes,
@@ -2208,6 +2205,7 @@ class _AddNotesSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final media = MediaQuery.of(context);
+    final card = inTouchCard(context);
     return Padding(
       padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
       child: SizedBox(
@@ -2215,20 +2213,23 @@ class _AddNotesSheet extends StatelessWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: palette.cardBackground,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+            borderRadius: card
+                ? null
+                : const BorderRadius.vertical(top: Radius.circular(20)),
           ),
           child: Column(
             children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: palette.controlBackground,
-                    borderRadius: BorderRadius.circular(2),
+              if (!card)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: palette.controlBackground,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                    child: const SizedBox(width: 34, height: 4),
                   ),
-                  child: const SizedBox(width: 34, height: 4),
                 ),
-              ),
               Expanded(
                 child: Material(type: MaterialType.transparency, child: child),
               ),

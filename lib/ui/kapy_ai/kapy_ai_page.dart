@@ -40,7 +40,8 @@ class KapyAiPage extends StatefulWidget {
   final VoidCallback onManageAccounts;
 
   /// The S button at the end of the title row, the same one Home shows.
-  final Widget account;
+  /// S, which opens Settings; null where the rail has it.
+  final Widget? account;
   final DateTime Function() now;
 
   @override
@@ -259,7 +260,7 @@ class KapyAiPageState extends State<KapyAiPage> {
           ),
         ),
       ),
-      widget.account,
+      ?widget.account,
     ],
   );
 

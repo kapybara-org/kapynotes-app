@@ -60,11 +60,11 @@ class KapyAiPanelController extends ChangeNotifier {
     if (!quietly) notifyListeners();
   }
 
-  /// Keeps what was left typed in the composer as it goes, so the question
-  /// is still there when it opens again.
-  void keep(String typed) {
-    if (typed.trim().isNotEmpty) _draft = typed;
-  }
+  /// What is typed in the composer. The chat keeps it rather than any one
+  /// panel, so a question half typed stays as the panel closes and opens
+  /// again, and as it moves between a phone's sheet and the panel beside the
+  /// note when a foldable folds or opens.
+  final composer = TextEditingController();
 
   /// The draft for the composer, once. It goes after anything already typed
   /// there, on a line of its own.
@@ -81,6 +81,12 @@ class KapyAiPanelController extends ChangeNotifier {
   }
 
   void toggle({String? noteId}) => _open ? close() : open(noteId: noteId);
+
+  @override
+  void dispose() {
+    composer.dispose();
+    super.dispose();
+  }
 
   /// The chip's ✕: the next question searches all notes.
   void detachNote() {
@@ -157,7 +163,7 @@ class KapyAiPanel extends StatefulWidget {
 }
 
 class _KapyAiPanelState extends State<KapyAiPanel> {
-  final _field = TextEditingController();
+  TextEditingController get _field => widget.controller.composer;
   final _fieldFocus = FocusNode(debugLabel: 'kapy-ai-composer');
 
   /// Holds focus for a click anywhere in the panel, so its Esc reaches here
@@ -182,7 +188,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   void initState() {
     super.initState();
     _takeDraft();
-    _field.addListener(() => setState(() {}));
+    _field.addListener(_typed);
     widget.controller.addListener(_takeDraft);
     final chat = _ai.current;
     _chatId = chat?.id;
@@ -208,12 +214,13 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   void dispose() {
     _ai.removeListener(_followChat);
     widget.controller.removeListener(_takeDraft);
-    widget.controller.keep(_field.text);
-    _field.dispose();
+    _field.removeListener(_typed);
     _fieldFocus.dispose();
     _panelFocus.dispose();
     super.dispose();
   }
+
+  void _typed() => setState(() {});
 
   /// Another chat on screen, from the chats or a question that started one,
   /// carries its own chip.
@@ -1125,8 +1132,11 @@ const double _kapyAiSheetFull = 0.8;
 /// height. Pulled up it is the full panel, and pulled down past its rest, a
 /// tap on the scrim, or Close puts it away. [panel] is built for the sheet's
 /// layout of the moment, with what puts the sheet away and what pulls it up.
-/// [typing] lets its field keep the keyboard it asks for as it opens.
-Future<void> showKapyAiSheet(
+/// [typing] lets its field keep the keyboard it asks for as it opens. The
+/// route comes back, so the sheet can be taken away at once, with no slide,
+/// when the window grows into the regular layout and the panel takes its
+/// place.
+ModalBottomSheetRoute<void> showKapyAiSheet(
   BuildContext context, {
   required bool rest,
   bool typing = false,
@@ -1139,17 +1149,28 @@ Future<void> showKapyAiSheet(
 }) {
   final palette = context.palette;
   final statusBar = MediaQuery.paddingOf(context).top;
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    enableDrag: false,
-    routeSettings: typing ? const TypingPopupSettings() : null,
-    backgroundColor: Colors.transparent,
-    elevation: 0,
-    barrierColor: palette.scrim,
+  final navigator = Navigator.of(context);
+  final localizations = MaterialLocalizations.of(context);
+  final route = ModalBottomSheetRoute<void>(
     builder: (_) =>
         _KapyAiSheet(rest: rest, statusBar: statusBar, panel: panel),
+    capturedThemes: InheritedTheme.capture(
+      from: context,
+      to: navigator.context,
+    ),
+    isScrollControlled: true,
+    enableDrag: false,
+    settings: typing ? const TypingPopupSettings() : null,
+    backgroundColor: Colors.transparent,
+    elevation: 0,
+    modalBarrierColor: palette.scrim,
+    barrierLabel: localizations.scrimLabel,
+    barrierOnTapHint: localizations.scrimOnTapHint(
+      localizations.bottomSheetLabel,
+    ),
   );
+  unawaited(navigator.push(route));
+  return route;
 }
 
 class _KapyAiSheet extends StatefulWidget {

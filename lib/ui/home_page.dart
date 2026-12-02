@@ -139,14 +139,16 @@ import 'storage_full_sheet.dart';
 import 'settings/sharing_section.dart' show SharingStart;
 import 'tag_colours.dart';
 import 'tag_ui.dart';
+import 'touch_sheet.dart';
+import 'regular_width.dart';
 import 'spaces_rail.dart';
 import 'split_view.dart';
 import 'draw/drawing_canvas.dart';
 import '../audio/live_text.dart';
 
-/// The narrowest window that holds the notes list beside the page. Below it a
-/// phone switches to the compact editor with a notes drawer, while a desktop
-/// window keeps the rail and the page and opens the list over the page.
+/// The narrowest desktop layout that holds the notes list beside the page.
+/// Narrower, the window keeps the rail and the page and opens the list over
+/// the page. Which layout a window has is [windowLayoutOf]'s to say.
 const double kTwoPaneBreakpoint = 720;
 
 /// The height a page needs above a software keyboard to keep its toolbar, its
@@ -595,6 +597,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _layoutWas = _windowLayout;
     FocusManager.instance.addListener(_syncStatusBar);
     if (_taskController != null) unawaited(_loadTaskFolds());
     _kapyAiWasOn = _kapyAiOn;
@@ -735,6 +738,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   @override
   void didChangeMetrics() {
     _syncStatusBar();
+    final layout = _windowLayout;
+    if (mounted && layout != _layoutWas) {
+      final was = _layoutWas;
+      _layoutWas = layout;
+      _layoutChanged(was, layout);
+    }
     // A list opened over the page stays open as the window widens, beside the
     // page now that there is room for it.
     if (mounted && _listOverlaid && _listFits) {
@@ -745,7 +754,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // focus a pane that does rather than show nothing at all.
     if (mounted &&
         !_specialMode &&
-        _usesCompactLayout &&
+        _touchLayout &&
         _workspace.selectedNoteId == null) {
       final filled = _workspace.panes.indexWhere((pane) => pane.noteId != null);
       final previous = _selectedId;
@@ -754,6 +763,41 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
     }
   }
+
+  /// The layout the window had when its metrics last changed.
+  late WindowLayout _layoutWas;
+
+  /// What a foldable keeps as it opens and folds, every part being the same
+  /// one (Duo, p-E-0, unfold a to d). Opened, the list is shown beside the
+  /// note; the note keeps its editor and caret, and the keyboard comes up
+  /// only if it was up; and Kapy AI's chat moves from its sheet to the panel.
+  /// Folded, a note being typed in stays on screen with its keyboard, and the
+  /// panel's chat goes back to a sheet. A sheet such as Settings stays open
+  /// on the same page, centred or at the foot by the width it has.
+  void _layoutChanged(WindowLayout was, WindowLayout now) {
+    final writing = _phoneEditorKey.currentState?.writing ?? false;
+    _folding = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _folding = false);
+    if (now == WindowLayout.regular) {
+      _liftKapySheet();
+      setState(() => _regularListShown = true);
+      return;
+    }
+    if (was != WindowLayout.regular || now != WindowLayout.phone) return;
+    if (writing && !_phonePageOpen) setState(() => _phonePageOpen = true);
+    final ai = _kapyAiOn ? _kapyAi : null;
+    if (ai == null || !_kapyPanel.isOpen) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _kapySheet != null || !_kapyPanel.isOpen) return;
+      if (_windowLayout != WindowLayout.phone) return;
+      _showKapySheet(ai, rest: _kapyPanel.noteId != null);
+    });
+  }
+
+  /// Whether this frame is a fold's or an unfold's, whose pages come and go
+  /// on the phone's navigator at once: the note's page in particular, whose
+  /// editor is the one beside the list and must not slide away as a copy.
+  bool _folding = false;
 
   /// Today, by the clock the notes are dated by.
   int get _today => WritingStreak.dayOf(widget.notes.now());
@@ -894,7 +938,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// over Home, which Back goes to, unless only the list on screen holds the
   /// note, as Hidden Notes holds a hidden one.
   void _showPageFromOutside() {
-    if (_usesCompactLayout &&
+    if (_touchLayout &&
         _phoneLevel != null &&
         _asPhoneRoot(() => _shownNote(_selectedId)) != null) {
       _showSpace(LibrarySpace.notes);
@@ -1503,7 +1547,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// The editor showing [noteId], wherever on screen it is, or null.
   NoteEditorState? _mountedEditorFor(String noteId) {
-    if (_usesCompactLayout) {
+    if (_touchLayout) {
       return _selectedId == noteId ? _phoneEditorKey.currentState : null;
     }
     if (_specialMode) {
@@ -1592,7 +1636,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // Leaving a note shared with you, with no copy kept, takes its page back
     // to the list, as archiving, hiding and deleting do. A copy kept stays
     // on the page in its place.
-    if (_usesCompactLayout &&
+    if (_touchLayout &&
         gone?.spaceId != null &&
         widget.account?.sharing?.spaceById(gone!.spaceId)?.isOwner != true &&
         !widget.notes.notes.any(
@@ -1609,7 +1653,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
     _adoptWorkspaceSelection(
       previous,
-      keepList: _usesCompactLayout && !_phonePageOpen,
+      keepList: _touchLayout && !_phonePageOpen,
     );
     final parked = widget.notes.byId(_noteBeforeSpace);
     if (parked == null ||
@@ -1620,21 +1664,39 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  /// Only a phone has a compact layout: a desktop window of any width keeps
-  /// the rail and the page.
-  bool get _usesCompactLayout => AppPlatform.isMobile && !_listFits;
-
-  /// Whether the window holds the notes list beside the page. Read from the
-  /// window because selection is also reconciled, and the list shown, outside
-  /// build.
-  bool get _listFits {
+  /// The layout the window has (see [windowLayoutOf]). Read from the window
+  /// because selection is also reconciled, and the list shown, outside build.
+  WindowLayout get _windowLayout {
     final view = WidgetsBinding.instance.platformDispatcher.views.first;
-    return zoomedSizeOf(view).width >= kTwoPaneBreakpoint;
+    return windowLayoutOf(zoomedSizeOf(view), view.displayFeatures);
   }
 
+  /// The phone's layout or the regular one, both showing one note at a time
+  /// with no tabs or panes. A desktop window, and a tablet's, keep the rail
+  /// and the page.
+  bool get _touchLayout => _windowLayout != WindowLayout.desktop;
+
+  /// Whether the window holds the notes list beside the page: always in the
+  /// regular layout, and in the desktop one from [kTwoPaneBreakpoint].
+  bool get _listFits => switch (_windowLayout) {
+    WindowLayout.phone => false,
+    WindowLayout.regular => true,
+    WindowLayout.desktop =>
+      zoomedSizeOf(
+            WidgetsBinding.instance.platformDispatcher.views.first,
+          ).width >=
+          kTwoPaneBreakpoint,
+  };
+
+  /// Whether the regular layout shows its list. Shown on every launch and
+  /// every unfold; only the note's list button hides it.
+  bool _regularListShown = true;
+
   /// Whether the notes list is on screen, beside the page or over it.
-  bool get _listShown =>
-      _listFits ? widget.prefs.sidebarVisible : _listOverlaid;
+  bool get _listShown => switch (_windowLayout) {
+    WindowLayout.regular => _regularListShown,
+    _ => _listFits ? widget.prefs.sidebarVisible : _listOverlaid,
+  };
 
   /// Shows or hides the notes list in the wide layout. Every control that does
   /// either comes through here: the shortcut, the toolbar's button, the list's
@@ -1646,6 +1708,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// from the note, so nothing typed lands in the note it covers, and
   /// closing it gives the keyboard back to the note.
   void _setListShown(bool shown) {
+    if (_windowLayout == WindowLayout.regular) {
+      if (shown != _regularListShown) {
+        setState(() => _regularListShown = shown);
+      }
+      return;
+    }
     if (_listFits) {
       if (widget.prefs.sidebarVisible != shown) widget.prefs.toggleSidebar();
       return;
@@ -1878,7 +1946,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Set<String> _leavingFor(String? id) {
     if (id == null) return _workspace.openNoteIds;
     if (id == _selectedId) return const {};
-    if (_usesCompactLayout || _specialMode) return {?_selectedId};
+    if (_touchLayout || _specialMode) return {?_selectedId};
     if (_workspace.paneOf(id) >= 0) return const {};
     return _workspace.tabOf(id) >= 0 ? _workspace.openNoteIds : {?_selectedId};
   }
@@ -1913,7 +1981,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   void _openNoteToSide(String id) {
-    if (_usesCompactLayout || _specialMode) return;
+    if (_touchLayout || _specialMode) return;
     _dismissListOverlay();
     _afterRecordingLeaves({
       ?_workspace.displacedByOpenToSide(id),
@@ -1933,7 +2001,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// The note's editor lets go of the keyboard first: More hands it back to
   /// that editor as it closes, which would focus the note's pane again.
   void _splitEditor() {
-    if (_usesCompactLayout || _specialMode || !_workspace.canSplit) return;
+    if (_touchLayout || _specialMode || !_workspace.canSplit) return;
     final previous = _selectedId;
     _selectedEditor?.releaseKeyboard();
     setState(() {
@@ -1953,7 +2021,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   void _activatePane(int index) {
-    if (_specialMode || _usesCompactLayout) return;
+    if (_specialMode || _touchLayout) return;
     final previous = _selectedId;
     if (!_workspace.activate(index)) return;
     setState(() => _adoptWorkspaceSelection(previous));
@@ -1963,7 +2031,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Focuses the pane at [index] and puts the keyboard in its note: the
   /// pane's number shortcut, and a click on its title.
   void _focusPane(int index) {
-    if (_specialMode || _usesCompactLayout) return;
+    if (_specialMode || _touchLayout) return;
     if (index >= _workspace.paneCount) return;
     _activatePane(index);
     _focusSelectedEditorHere();
@@ -1971,7 +2039,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Closes a pane. The note in it stays exactly where it is in the list.
   void _closePane(int index) {
-    if (_specialMode || _usesCompactLayout) return;
+    if (_specialMode || _touchLayout) return;
     if (index >= _workspace.paneCount) return;
     final pane = _workspace.panes[index];
     _afterRecordingLeaves({?pane.noteId}, () {
@@ -2045,7 +2113,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// no other note is reached, and with one tab nothing moves.
   void _cycleTab(int delta) {
     final tabs = _workspace.tabs;
-    if (_specialMode || _usesCompactLayout || tabs.length < 2) return;
+    if (_specialMode || _touchLayout || tabs.length < 2) return;
     _activateTab(
       '${tabs[(_workspace.frontTabIndex + delta) % tabs.length].id}',
     );
@@ -2202,7 +2270,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// while there is another to show. Unbound with one tab of one note, so
   /// the chord never leaves an empty page the reader did not mean to.
   VoidCallback? get _closeShortcutAction {
-    if (_specialMode || _usesCompactLayout) return null;
+    if (_specialMode || _touchLayout) return null;
     if (_workspace.isSplit) return () => _closePane(_workspace.activePane);
     final front = _workspace.frontTab;
     if (front == null || _workspace.tabs.length < 2) return null;
@@ -2212,7 +2280,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Opens each of [ids] in a tab of its own at the end of the row, behind
   /// the one in front, and leaves the screen as it is.
   void _openInNewTabs(List<String> ids) {
-    if (_specialMode || _usesCompactLayout) return;
+    if (_specialMode || _touchLayout) return;
     final previous = _selectedId;
     var opened = false;
     for (final id in ids) {
@@ -2247,7 +2315,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (id == null ||
         start == null ||
         start == id ||
-        _usesCompactLayout ||
+        _touchLayout ||
         widget.notes.byId(start) == null) {
       return;
     }
@@ -2425,9 +2493,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       today: today,
       filled: days.dayOf(note.id) ?? noteDay(note, displayTime),
       firstWeekday: firstWeekday(context),
-      sheet:
-          AppPlatform.isMobile &&
-          MediaQuery.sizeOf(context).width < kTwoPaneBreakpoint,
+      sheet: _touchLayout,
     );
     if (picked == null || !mounted) return;
     if (days.setDay(note.id, picked) == false) {
@@ -2513,7 +2579,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (note == null) return;
     // A phone opens it over the list it was asked from, Tasks included, so
     // Back comes back to that list as it was left.
-    if (_usesCompactLayout && _shownNote(id) != null) return _openFromPage(id);
+    if (_touchLayout && _shownNote(id) != null) return _openFromPage(id);
     _showSpace(
       sharing != null && sidebarTabOf(note, sharing) == SidebarTab.shared
           ? LibrarySpace.shared
@@ -2650,11 +2716,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final archivingSelected = going.contains(open);
     final index = archivingSelected ? widget.notes.activeIndexOf(open!) : -1;
     final othersOpen =
-        !_usesCompactLayout &&
-        (_workspace.isSplit || _workspace.tabs.length > 1);
+        !_touchLayout && (_workspace.isSplit || _workspace.tabs.length > 1);
     // A phone's one note, archived from its row or its page, can come
     // straight back to where it was.
-    final before = _usesCompactLayout && going.length == 1
+    final before = _touchLayout && going.length == 1
         ? widget.notes.byId(going.single)
         : null;
     final at = before == null ? -1 : widget.notes.indexOf(before.id);
@@ -2706,7 +2771,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final next = _successorInList(index);
     setState(() => _setSelectedId(next));
     widget.prefs.lastOpenedNoteId = next;
-    if (_usesCompactLayout) _closePhonePage();
+    if (_touchLayout) _closePhonePage();
     _focusSelectedEditorAtEnd();
   }
 
@@ -2823,8 +2888,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final hidingSelected = going.contains(open);
     final index = hidingSelected ? widget.notes.activeIndexOf(open!) : -1;
     final othersOpen =
-        !_usesCompactLayout &&
-        (_workspace.isSplit || _workspace.tabs.length > 1);
+        !_touchLayout && (_workspace.isSplit || _workspace.tabs.length > 1);
     widget.notes.hideAll(going);
     _picks.clear();
     final shortcut = widget.shortcuts
@@ -3105,10 +3169,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ? widget.notes.activeIndexOf(_selectedId!)
         : -1;
     final othersOpen =
-        !_usesCompactLayout &&
-        (_workspace.isSplit || _workspace.tabs.length > 1);
+        !_touchLayout && (_workspace.isSplit || _workspace.tabs.length > 1);
     final reopen =
-        losingSelected && !_usesCompactLayout && (_specialMode || !othersOpen)
+        losingSelected && !_touchLayout && (_specialMode || !othersOpen)
         ? _selectedId
         : null;
     final notes = widget.notes..holdDelete(forGood);
@@ -3515,7 +3578,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         TrashedNoteBar(
-          phone: _usesCompactLayout,
+          phone: _touchLayout,
           onPutBack: _canEditNote(note) ? () => _putBackNote(note.id) : null,
         ),
         Expanded(child: page),
@@ -3841,7 +3904,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// The button beside the pin and ⌘J: the panel beside the page, or the
   /// sheet on a phone. Opened from a note, it carries that note's chip.
   void _toggleKapyAi() {
-    if (!_usesCompactLayout && _kapyPanel.isOpen) {
+    if (_windowLayout != WindowLayout.phone && _kapyPanel.isOpen) {
       _kapyPanel.close();
       return;
     }
@@ -3873,7 +3936,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ? 'Search or ask Kapy AI'
       : _space == LibrarySpace.drawings
       ? 'Search drawings'
-      : _offersFolders && !_usesCompactLayout
+      : _offersFolders && !_touchLayout
       ? 'Search notes and folders'
       : 'Search';
 
@@ -3989,30 +4052,54 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ai.newChat();
       unawaited(ai.ask(question, noteId: noteId));
     }
-    if (!_usesCompactLayout) {
+    if (_windowLayout != WindowLayout.phone) {
       _kapyPanel.open(noteId: noteId, period: period, draft: draft);
       return;
     }
     FocusManager.instance.primaryFocus?.unfocus();
     _kapyPanel.open(noteId: noteId, period: period, draft: draft);
-    unawaited(
-      showKapyAiSheet(
-        context,
-        rest: fromNote && noteId != null,
-        typing: typing,
-        panel: (close, expand, compact) => _kapyAiPanel(
-          ai,
-          onClose: close,
-          compact: compact,
-          inSheet: true,
-          onExpand: expand,
-          onOpenNote: (id) {
-            close();
-            _openFromPage(id);
-          },
-        ),
-      ).whenComplete(_kapyPanel.close),
+    _showKapySheet(ai, rest: fromNote && noteId != null, typing: typing);
+  }
+
+  /// Kapy AI's sheet over a phone, while it is up. It is the only place
+  /// Kapy AI is drawn then: a fold that opens the window takes it away, with
+  /// its chat still open, for the panel to show (see [_layoutChanged]).
+  ModalBottomSheetRoute<void>? _kapySheet;
+
+  void _showKapySheet(KapyAi ai, {required bool rest, bool typing = false}) {
+    final sheet = showKapyAiSheet(
+      context,
+      rest: rest,
+      typing: typing,
+      panel: (close, expand, compact) => _kapyAiPanel(
+        ai,
+        onClose: close,
+        compact: compact,
+        inSheet: true,
+        onExpand: expand,
+        onOpenNote: (id) {
+          close();
+          _openFromPage(id);
+        },
+      ),
     );
+    _kapySheet = sheet;
+    unawaited(
+      sheet.popped.whenComplete(() {
+        if (_kapySheet != sheet) return;
+        _kapySheet = null;
+        _kapyPanel.close();
+      }),
+    );
+  }
+
+  /// Takes Kapy AI's sheet away at once, with no slide, leaving its chat
+  /// open for the panel.
+  void _liftKapySheet() {
+    final sheet = _kapySheet;
+    if (sheet == null) return;
+    _kapySheet = null;
+    if (sheet.isActive) sheet.navigator?.removeRoute(sheet);
   }
 
   Widget _kapyAiPanel(
@@ -4331,11 +4418,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ],
       tagNote: shown,
       fileNote: shown != null && _canMoveToFolder(shown) ? shown : null,
-      phone:
-          AppPlatform.isMobile &&
-          MediaQuery.sizeOf(context).width < kTwoPaneBreakpoint,
+      phone: _touchLayout,
       drawings: field && _space == LibrarySpace.drawings,
-      field: _usesCompactLayout ? _findWords : null,
+      field: _touchLayout ? _findWords : null,
       onSetTaskDone: _taskController?.setDone,
       settingsIndex: (lend) => SettingsDialog(
         onIndex: lend,
@@ -4358,7 +4443,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         hiddenNotes: widget.hiddenNotesGate,
       ),
     );
-    if (choice is OpenNoteChoice && _usesCompactLayout && !_phonePageShown) {
+    if (choice is OpenNoteChoice &&
+        _windowLayout == WindowLayout.phone &&
+        !_phonePageShown) {
       _findOnBack = (field: field);
     }
     if (!mounted || choice == null) return;
@@ -4373,7 +4460,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         } else {
           _openTaskNote(note.id);
         }
-      case OpenFolderChoice(:final folderId) when _usesCompactLayout:
+      case OpenFolderChoice(:final folderId) when _touchLayout:
         _showFolders();
         setState(() => _phoneFolder = folderId);
       case OpenFolderChoice(:final folderId):
@@ -4611,7 +4698,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _sidebarTab = space == LibrarySpace.shared
           ? SidebarTab.shared
           : SidebarTab.mine;
-      if (_tasksMode || _specialMode || _usesCompactLayout) return;
+      if (_tasksMode || _specialMode || _touchLayout) return;
       final open = widget.notes.byId(_selectedId);
       final parked = widget.notes.byId(_noteBeforeSpace);
       if (parked != null && _selectedId == _openedBySpace && _inSpace(parked)) {
@@ -4661,7 +4748,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// The folder the tab in front shows, where it shows one.
   String? get _folderInFront =>
-      _specialMode || _usesCompactLayout || widget.folders == null
+      _specialMode || _touchLayout || widget.folders == null
       ? null
       : _workspace.frontTab?.folderId;
 
@@ -4670,7 +4757,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _canMoveToFolder(Note note) =>
       widget.folders != null &&
       !_specialMode &&
-      !_usesCompactLayout &&
+      !_touchLayout &&
       _canFile(note) &&
       _listsAsNote(note);
 
@@ -4722,11 +4809,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // golden harness captures this boundary directly.
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compact =
-            AppPlatform.isMobile && constraints.maxWidth < kTwoPaneBreakpoint;
-        final page = _withTags(
-          compact ? _buildPhone(context) : _buildWide(context),
-        );
+        final page = _withTags(switch (_windowLayout) {
+          WindowLayout.phone => _buildPhone(context),
+          WindowLayout.regular => _buildRegular(context),
+          WindowLayout.desktop => _buildWide(context),
+        });
         // Over the open note, and wherever no closer place takes them, a
         // swipe and the mouse's Back and Forward walk the notes shown.
         final content = BackForwardArea(
@@ -4762,7 +4849,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onShowArchive: () => _showNotes(NotesShow.archive),
             showsTasks: _taskController != null,
             showsShared: widget.account?.sharing != null,
-            onNewNoteInNewTab: _specialMode || _usesCompactLayout
+            onNewNoteInNewTab: _specialMode || _touchLayout
                 ? null
                 : _newNoteInNewTab,
             onNextTab: () => _cycleTab(1),
@@ -5886,11 +5973,190 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 ),
             ],
             onDidRemovePage: _popLevel,
+            transitionDelegate: _folding
+                ? const _AtOnce()
+                : const DefaultTransitionDelegate<void>(),
           ),
         ),
       ),
     );
   }
+
+  /// The regular layout, where a touch screen has room for the list beside
+  /// the note (Duo, p-E-0): the rail, the list column and the note. Each
+  /// part is the phone's own, the list on the phone's navigator and the note
+  /// on its editor, so what a fold keeps is the very same widget. Kapy AI
+  /// takes the list column's place beside the note, or from the rail the
+  /// main pane, beside its chats.
+  Widget _buildRegular(BuildContext context) {
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: Theme.of(context).brightness == Brightness.dark
+          ? SystemUiOverlayStyle.light
+          : SystemUiOverlayStyle.dark,
+      child: ListenableBuilder(
+        listenable: _kapyPanel,
+        builder: (context, _) {
+          final palette = context.palette;
+          final ai = _kapyAiOn ? _kapyAi : null;
+          final chats = ai != null && _phoneTab == PhoneTab.kapyAi;
+          final chat = ai != null && _kapyPanel.isOpen
+              ? KeyedSubtree(
+                  key: _regularKapyAi,
+                  child: _kapyAiPanel(
+                    ai,
+                    onClose: _kapyPanel.close,
+                    onOpenNote: (id) {
+                      if (chats) _selectTouchSpace(TouchSpace.notes);
+                      _select(id);
+                    },
+                  ),
+                )
+              : null;
+          final selected = _shownNote(_selectedId);
+          final column = !chats && chat != null
+              ? chat
+              : chats || _regularListShown
+              ? NavigatorPopHandler(
+                  onPopWithResult: (_) {
+                    if (_phoneNavigator.currentState case final pages?) {
+                      unawaited(pages.maybePop());
+                    }
+                  },
+                  child: Navigator(
+                    key: _phoneNavigator,
+                    pages: [
+                      MaterialPage(
+                        key: _phoneListPage,
+                        child: _phoneList(root: true),
+                      ),
+                      if (_phoneLevelPage case final level?)
+                        MaterialPage(key: level, child: _phoneList()),
+                    ],
+                    onDidRemovePage: _popLevel,
+                    transitionDelegate: _folding
+                        ? const _AtOnce()
+                        : const DefaultTransitionDelegate<void>(),
+                  ),
+                )
+              : null;
+          final main = chats
+              ? chat ?? ColoredBox(color: palette.sidebarColor)
+              : selected == null
+              ? ColoredBox(
+                  color: palette.sidebarColor,
+                  child: SafeArea(child: _emptyPage()),
+                )
+              : _phonePageBody(
+                  selected,
+                  _phoneEditorKey,
+                  _phoneDay,
+                  _phoneDayKept,
+                );
+          return ToastClearanceScope(
+            child: Material(
+              color: palette.sidebarColor,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TouchRail(
+                    space: _touchSpace,
+                    onSelected: _selectTouchSpace,
+                    onCreate: _createFromRail,
+                    onSettings: _showSettings,
+                    showKapyAi: _kapyAiOn,
+                    tasks: _taskController != null,
+                    foldersDot: _invitationsWaiting > 0,
+                    streak: widget.notes.streak,
+                    user: widget.account?.user,
+                  ),
+                  // The rail holds the left edge's inset, and the note the
+                  // right's.
+                  MediaQuery.removePadding(
+                    context: context,
+                    removeLeft: true,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (column != null)
+                          DecoratedBox(
+                            position: DecorationPosition.foreground,
+                            decoration: BoxDecoration(
+                              border: Border(
+                                right: BorderSide(
+                                  color: palette.paneEdge,
+                                  width: AppHairline.of(context),
+                                ),
+                              ),
+                            ),
+                            child: SizedBox(
+                              width: _regularListWidth(context),
+                              child: MediaQuery.removePadding(
+                                context: context,
+                                removeRight: true,
+                                child: column,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: MediaQuery.removePadding(
+                      context: context,
+                      removeLeft: true,
+                      child: main,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  /// The regular layout's list column: 300 where the window is wide, as the
+  /// Duo held sideways is, and 260 where it is narrower, as upright.
+  double _regularListWidth(BuildContext context) =>
+      MediaQuery.sizeOf(context).width >= 840 ? 300 : 260;
+
+  /// Kapy AI's panel in the regular layout, one widget wherever it stands,
+  /// so moving from beside the note to the main pane keeps what it shows.
+  final _regularKapyAi = GlobalKey();
+
+  /// The rail's place open: the phone's tab, or Tasks, which is Home's.
+  TouchSpace get _touchSpace => switch (_phoneTab) {
+    PhoneTab.kapyAi => TouchSpace.kapyAi,
+    PhoneTab.folders => TouchSpace.folders,
+    PhoneTab.notes when _tasksMode => TouchSpace.tasks,
+    PhoneTab.notes => TouchSpace.notes,
+  };
+
+  /// A place picked on the rail, as the phone's bar picks its tabs. Kapy AI
+  /// shows its chats beside the chat open, the one already open beside a
+  /// note if there is one; leaving it puts the chat away.
+  void _selectTouchSpace(TouchSpace space) {
+    if (space != TouchSpace.kapyAi && _phoneTab == PhoneTab.kapyAi) {
+      _kapyPanel.close();
+    }
+    switch (space) {
+      case TouchSpace.notes:
+        _selectPhoneTab(PhoneTab.notes);
+      case TouchSpace.folders:
+        _selectPhoneTab(PhoneTab.folders);
+      case TouchSpace.kapyAi:
+        _selectPhoneTab(PhoneTab.kapyAi);
+        if (!_kapyPanel.isOpen) _openKapyAi(aboutNote: false);
+      case TouchSpace.tasks:
+        if (_phoneTab != PhoneTab.notes) _selectPhoneTab(PhoneTab.notes);
+        _showHome(tasks: true);
+    }
+  }
+
+  /// The rail's +: what the phone's makes, the note or task its place makes
+  /// first.
+  void _createFromRail() => _createFromPhone(_tasksMode ? 'task' : 'note');
 
   /// Whether this page has hidden Android's status bar; see [_syncStatusBar].
   bool _statusBarHidden = false;
@@ -6136,6 +6402,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final tasksPage = home == null
         ? null
         : _asHome(tasks: true, () => _phoneTasksPage(home));
+    // In the regular layout Tasks is a place on the rail rather than a turn
+    // of Home's.
+    final turns = _windowLayout == WindowLayout.phone;
     final page = Stack(
       fit: StackFit.expand,
       children: [
@@ -6143,14 +6412,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           visible: ai == null,
           maintainState: true,
           child: PageTurn(
-            before: tasks != null ? (_) => notes : null,
+            before: turns && tasks != null ? (_) => notes : null,
             keepBefore: true,
-            after: tasks == null && tasksPage != null ? (_) => tasksPage : null,
+            after: turns && tasks == null && tasksPage != null
+                ? (_) => tasksPage
+                : null,
             onTurn: (tasks) => _showHome(tasks: tasks),
             // Home's header stays put while Notes and Tasks turn under it:
             // each page's own hides, and Notes' and Tasks' copies are drawn
             // over them instead, crossfading as the turn goes.
-            over: tasksPage == null
+            over: !turns || tasksPage == null
                 ? null
                 : (_, shift) {
                     final toTasks = (tasks != null ? 1 - shift : -shift).clamp(
@@ -6190,6 +6461,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ),
       ],
     );
+    if (_windowLayout == WindowLayout.regular) {
+      return SafeArea(bottom: false, child: page);
+    }
     return PhoneSpaces(
       tab: _phoneTab,
       onSelected: _selectPhoneTab,
@@ -6352,6 +6626,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       : _visibleNotes;
 
   Widget _phoneHomeHeader() => PhoneHomeHeader(
+    single: _windowLayout == WindowLayout.regular,
     tasks: _tasksMode,
     notesCount: _phoneHomeNotes.length,
     tasksCount: switch (_taskController) {
@@ -6365,14 +6640,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     onSettings: _showSettings,
   );
 
-  /// S, which opens Settings, where a phone's title row ends.
-  Widget _phoneAccount() => AccountAvatar(
-    key: const ValueKey('phone-account'),
-    label: 'Settings',
-    target: PhoneTitleBar.avatarTarget,
-    user: widget.account?.user,
-    onPressed: _showSettings,
-  );
+  /// S, which opens Settings, where a phone's title row ends. The regular
+  /// layout has it on the rail instead.
+  Widget? _phoneAccount() => _windowLayout == WindowLayout.regular
+      ? null
+      : AccountAvatar(
+          key: const ValueKey('phone-account'),
+          label: 'Settings',
+          target: PhoneTitleBar.avatarTarget,
+          user: widget.account?.user,
+          onPressed: _showSettings,
+        );
 
   /// The phone's list for Notes, Drawings, Shared and Folders: the list
   /// beside the rail, drawn for a phone under Home's header or the page's
@@ -6440,7 +6718,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       notes: notes,
       pinnedNoteIds: widget.notes.pinnedNoteIds,
       lockedNoteIds: _noteLimit?.lockedIds ?? const {},
-      selectedId: _phonePageOpen ? _selectedId : null,
+      selectedId: _phonePageOpen || _windowLayout == WindowLayout.regular
+          ? _selectedId
+          : null,
       query: _archiveQuery,
       displayTime: widget.prefs.displayTime,
       onSearch: () => unawaited(_openCommandMenu(field: true)),
@@ -6839,8 +7119,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               onMove: (id, to) => _movePhoneTab(tabsOn, id, to, kept: kept),
             ),
     );
+    final regular = _windowLayout == WindowLayout.regular;
     final header = PhoneNoteHeader(
       onBack: () => unawaited(_phoneNavigator.currentState?.maybePop()),
+      onList: regular ? () => _setListShown(!_listShown) : null,
+      listShown: _listShown,
+      onPickDay: regular && hasDays
+          ? () => unawaited(_pickRegularDay(note, day, today))
+          : null,
       typing: typing,
       day: hasDays ? day : null,
       today: today,
@@ -6848,7 +7134,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onWeekToggled: () => setState(() => _phoneWeekOpen = !_phoneWeekOpen),
       week: hasDays
           ? DayStrip(
-              phone: true,
+              phone: !regular,
+              regular: regular,
               place: (_, week) => week!,
               today: today,
               picked: tabsOn ?? day,
@@ -6872,6 +7159,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onMenu: (action, at) => _runPageAction(action, note, at),
     );
     return (header: header, end: end);
+  }
+
+  /// The regular layout's day chip: the calendar, on [day] as the note's
+  /// week has it, whose pick goes where a day picked in the week goes.
+  Future<void> _pickRegularDay(Note note, DateTime day, DateTime today) async {
+    final picked = await showDayPicker(
+      context,
+      today: today,
+      filled: _phoneDay ?? day,
+      firstWeekday: firstWeekday(context),
+      sheet: true,
+      title: 'Go to a day',
+    );
+    if (picked == null || !mounted) return;
+    _pickPhoneDay(picked);
   }
 
   /// A day picked in a phone note's week: with no notes, a page to write on
@@ -7055,11 +7357,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final tasks = _taskController;
     if (tasks == null) return;
     FocusManager.instance.primaryFocus?.unfocus();
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
+    await showTouchSheet<void>(
+      context,
       useSafeArea: true,
-      backgroundColor: Colors.transparent,
       barrierColor: Theme.of(context).drawerTheme.scrimColor,
       builder: (sheet) => DraggableScrollableSheet(
         expand: false,
@@ -7080,17 +7380,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Center(
-                    child: Container(
-                      width: 36,
-                      height: 4,
-                      margin: const EdgeInsets.only(top: 8),
-                      decoration: BoxDecoration(
-                        color: palette.textDivider,
-                        borderRadius: BorderRadius.circular(2),
+                  if (!inTouchCard(sheet))
+                    Center(
+                      child: Container(
+                        width: 36,
+                        height: 4,
+                        margin: const EdgeInsets.only(top: 8),
+                        decoration: BoxDecoration(
+                          color: palette.textDivider,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
                       ),
                     ),
-                  ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 4, 6, 0),
                     child: Row(
@@ -7173,7 +7474,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }) {
     // A page coming in with a turn neither takes the caret nor raises the
     // keyboard.
-    final ready = !ahead && _readyToTypeIn(note);
+    // Beside the list, the last note waits for a tap before it takes the
+    // keyboard; one opened from the list takes it as a phone's page does.
+    final ready =
+        !ahead &&
+        (_phonePageOpen || _windowLayout != WindowLayout.regular) &&
+        _readyToTypeIn(note);
     return ListenableBuilder(
       listenable: widget.engines,
       builder: (context, _) => ListenableBuilder(
@@ -7658,3 +7964,34 @@ class _DesktopShortcuts extends StatelessWidget {
 /// A list a phone opens from its tab's own page, on a page of its own over
 /// it, which Back leaves for that page.
 enum _PhoneLevel { pinned, archive, hidden, trash, drawings, shared, folder }
+
+/// Pages coming and going on the phone's navigator as a foldable folds or
+/// opens: each is there or gone at once, with no slide.
+class _AtOnce extends DefaultTransitionDelegate<void> {
+  const _AtOnce();
+
+  @override
+  Iterable<RouteTransitionRecord> resolve({
+    required List<RouteTransitionRecord> newPageRouteHistory,
+    required Map<RouteTransitionRecord?, RouteTransitionRecord>
+    locationToExitingPageRoute,
+    required Map<RouteTransitionRecord?, List<RouteTransitionRecord>>
+    pageRouteToPagelessRoutes,
+  }) {
+    for (final page in newPageRouteHistory) {
+      if (page.isWaitingForEnteringDecision) page.markForAdd();
+    }
+    for (final page in locationToExitingPageRoute.values) {
+      if (!page.isWaitingForExitingDecision) continue;
+      page.markForComplete();
+      for (final pageless in pageRouteToPagelessRoutes[page] ?? const []) {
+        if (pageless.isWaitingForExitingDecision) pageless.markForComplete();
+      }
+    }
+    return super.resolve(
+      newPageRouteHistory: newPageRouteHistory,
+      locationToExitingPageRoute: locationToExitingPageRoute,
+      pageRouteToPagelessRoutes: pageRouteToPagelessRoutes,
+    );
+  }
+}

@@ -252,13 +252,14 @@ class SpacesRail extends StatelessWidget {
 
 /// The words on the rail: a space's name under its icon, and the streak's
 /// run of days under its flame. 11 on a Mac, a floor above that elsewhere.
-TextStyle _railLabel(Color color) => chromeStyle(
-  size: 11.5,
-  line: 14,
-  weight: AppWeight.regular,
-  color: color,
-  tabular: true,
-);
+TextStyle _railLabel(Color color, {double weight = AppWeight.regular}) =>
+    chromeStyle(
+      size: 11.5,
+      line: 14,
+      weight: weight,
+      color: color,
+      tabular: true,
+    );
 
 /// One space on the rail: an icon on a tile with its name under it, the tile
 /// in sage while the list shows the space.
@@ -271,6 +272,8 @@ class _RailItem extends StatefulWidget {
     required this.onPressed,
     this.semanticLabel,
     this.badge = 0,
+    this.dot = false,
+    this.touch = false,
   });
 
   final KapyIconData icon;
@@ -281,6 +284,12 @@ class _RailItem extends StatefulWidget {
 
   /// A count on the tile's corner, drawn while it is above zero.
   final int badge;
+
+  /// The phone bar's red dot on the icon's corner, for something waiting.
+  final bool dot;
+
+  /// On a touch screen's rail, the open space's name is set in 500.
+  final bool touch;
 
   @override
   State<_RailItem> createState() => _RailItemState();
@@ -317,14 +326,38 @@ class _RailItemState extends State<_RailItem> {
           Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              KapyIcon(widget.icon, size: 22, color: ink),
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  KapyIcon(widget.icon, size: 22, color: ink),
+                  if (widget.dot)
+                    Positioned(
+                      top: -1,
+                      right: -2,
+                      child: Container(
+                        key: const ValueKey('touch-rail-folders-dot'),
+                        width: 6,
+                        height: 6,
+                        decoration: const BoxDecoration(
+                          color: waitingMarker,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
               const SizedBox(height: 5),
               Text(
                 widget.label,
                 maxLines: 1,
                 softWrap: false,
                 overflow: TextOverflow.fade,
-                style: _railLabel(ink),
+                style: _railLabel(
+                  ink,
+                  weight: widget.touch && selected
+                      ? AppWeight.medium
+                      : AppWeight.regular,
+                ),
               ),
             ],
           ),
@@ -725,6 +758,157 @@ class _Dot extends StatelessWidget {
   );
 }
 
+/// Where the regular layout's rail goes: the phone bar's tabs, and Tasks,
+/// which a phone reaches from Home's header.
+enum TouchSpace { notes, folders, kapyAi, tasks }
+
+/// The rail of the regular layout, where a touch screen has room for the
+/// list beside the note (Duo, p-E-0): the + at its top, then Notes, Folders,
+/// Kapy AI and Tasks, the places the phone's bar goes, and at its foot the
+/// writing streak and S, which opens Settings. Folded, the same places are
+/// on the phone's bar.
+class TouchRail extends StatelessWidget {
+  const TouchRail({
+    super.key,
+    required this.space,
+    required this.onSelected,
+    required this.onCreate,
+    required this.onSettings,
+    this.showKapyAi = true,
+    this.tasks = true,
+    this.foldersDot = false,
+    this.streak,
+    this.user,
+  });
+
+  /// The place open, or null while none of the rail's is.
+  final TouchSpace? space;
+  final ValueChanged<TouchSpace> onSelected;
+  final VoidCallback onCreate;
+  final VoidCallback onSettings;
+
+  /// Kapy AI's place, only while it can be asked.
+  final bool showKapyAi;
+
+  /// Tasks' place, for a build with Tasks.
+  final bool tasks;
+
+  /// Something waits in Shared, which is in Folders.
+  final bool foldersDot;
+  final WritingStreak? streak;
+  final AccountUser? user;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final streak = this.streak;
+    Widget destination(
+      TouchSpace to,
+      KapyIconData icon,
+      String label, {
+      bool dot = false,
+    }) => Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: _RailItem(
+        key: ValueKey('touch-rail-${to.name}'),
+        icon: icon,
+        label: label,
+        selected: to == space,
+        onPressed: () => onSelected(to),
+        semanticLabel: dot ? '$label, new in Shared' : null,
+        dot: dot,
+        touch: true,
+      ),
+    );
+    return FocusTraversalGroup(
+      child: Material(
+        type: MaterialType.transparency,
+        child: Container(
+          width: SpacesRail.width + MediaQuery.paddingOf(context).left,
+          decoration: BoxDecoration(
+            color: palette.railBackground,
+            border: Border(
+              right: BorderSide(
+                color: palette.paneEdge,
+                width: AppHairline.of(context),
+              ),
+            ),
+          ),
+          child: SafeArea(
+            right: false,
+            child: Column(
+              children: [
+                // The places scroll rather than overflow on a phone on its
+                // side, the shortest window the rail is drawn in.
+                Expanded(
+                  child: ScrollConfiguration(
+                    behavior: ScrollConfiguration.of(
+                      context,
+                    ).copyWith(scrollbars: false),
+                    child: SingleChildScrollView(
+                      child: Column(
+                        children: [
+                          const SizedBox(height: 12),
+                          ToastClearance(
+                            child: _PlusButton(
+                              key: const ValueKey('touch-rail-new'),
+                              label: 'New',
+                              extent: 48,
+                              onPressed: onCreate,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          destination(
+                            TouchSpace.notes,
+                            KapyIcons.noteOutlined,
+                            'Notes',
+                          ),
+                          destination(
+                            TouchSpace.folders,
+                            KapyIcons.folderOutlined,
+                            'Folders',
+                            dot: foldersDot,
+                          ),
+                          if (showKapyAi)
+                            destination(
+                              TouchSpace.kapyAi,
+                              KapyIcons.sparklesOutlined,
+                              'Kapy AI',
+                            ),
+                          if (tasks)
+                            destination(
+                              TouchSpace.tasks,
+                              KapyIcons.checklistRounded,
+                              'Tasks',
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                if (streak != null && streak.days > 0)
+                  StreakMark(
+                    key: const ValueKey('touch-rail-streak'),
+                    streak: streak,
+                  ),
+                const SizedBox(height: 8),
+                AccountAvatar(
+                  key: const ValueKey('touch-rail-account'),
+                  label: 'Settings',
+                  target: 44,
+                  user: user,
+                  onPressed: onSettings,
+                ),
+                const SizedBox(height: 8),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The tabs along a phone's bar (M01): Notes, which holds Home and the Tasks
 /// title beside it, Folders, which holds Drawings, and Kapy AI.
 enum PhoneTab { notes, folders, kapyAi }
@@ -1072,11 +1256,13 @@ class _PlusButton extends StatelessWidget {
     super.key,
     required this.label,
     this.icon = KapyIcons.addRounded,
+    this.extent = PhoneSpaces._plusExtent,
     required this.onPressed,
   });
 
   final String label;
   final KapyIconData icon;
+  final double extent;
   final VoidCallback onPressed;
 
   @override
@@ -1096,7 +1282,7 @@ class _PlusButton extends StatelessWidget {
           onLongPress: onPressed,
           splashFactory: NoSplash.splashFactory,
           child: SizedBox.square(
-            dimension: PhoneSpaces._plusExtent,
+            dimension: extent,
             child: Center(
               child: KapyIcon(icon, size: 24, color: palette.onAccent),
             ),

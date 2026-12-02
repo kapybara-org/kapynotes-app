@@ -1,0 +1,349 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/data/onboarding.dart';
+import 'package:kapy_notes/data/rates.dart';
+import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/ui/editor/note_editor.dart';
+import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
+import 'package:kapy_notes/ui/spaces_rail.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'fake_kapy_ai.dart';
+import 'support/note_driver.dart';
+import 'test_fonts.dart';
+
+/// The iPhone Duo folding and opening (KAPY-136, Paper p-E-0): the outer
+/// display has the phone's layout, the inner one the regular layout, and
+/// what is open stays open across the fold, unfold a to d.
+
+class DuoTestStore extends LocalStore {
+  DuoTestStore() : super(fileName: 'duo-fold-test.json');
+
+  @override
+  Future<void> load() async {}
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  void put(String key, Object? value) => data[key] = value;
+}
+
+typedef _Window = ({Size size, FakeViewPadding padding});
+
+/// The outer display, its status column on the right.
+const _folded = (
+  size: Size(466, 678),
+  padding: FakeViewPadding(right: 84, bottom: 34),
+);
+
+/// The inner display on its side, and upright.
+const _sideways = (
+  size: Size(951, 669),
+  padding: FakeViewPadding(right: 84, bottom: 34),
+);
+const _upright = (
+  size: Size(669, 951),
+  padding: FakeViewPadding(top: 82, bottom: 34),
+);
+
+const _windowMaterial = MethodChannel('kapynotes/window_material');
+
+late DuoTestStore store;
+late NotesStore notes;
+late LayoutPrefs prefs;
+late FakeKapyAi ai;
+
+final _rail = find.byType(TouchRail);
+final _bar = find.byKey(const ValueKey('phone-bar'));
+final _desktopRail = find.byType(SpacesRail);
+final _sheet = find.byKey(const ValueKey('kapy-ai-sheet'));
+final _panel = find.byKey(const ValueKey('kapy-ai-panel'));
+final _editor = find.byType(NoteEditor);
+
+Future<void> _window(WidgetTester tester, _Window window) async {
+  tester.view.physicalSize = window.size;
+  tester.view.devicePixelRatio = 1;
+  tester.view.padding = window.padding;
+  tester.view.viewPadding = window.padding;
+  await tester.pumpAndSettle();
+}
+
+Future<void> _pump(
+  WidgetTester tester,
+  _Window window, {
+  TargetPlatform platform = TargetPlatform.iOS,
+}) async {
+  AppPlatform.debugTargetPlatformOverride = platform;
+  addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+  addTearDown(tester.view.reset);
+  store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
+  tester.view.physicalSize = window.size;
+  tester.view.devicePixelRatio = 1;
+  tester.view.padding = window.padding;
+  tester.view.viewPadding = window.padding;
+  await notes.load();
+  prefs.load();
+  final shortcuts = ShortcutPrefs(store)..load();
+  await tester.pumpWidget(
+    KapyNotesApp(
+      store: store,
+      notes: notes,
+      rates: RatesRepository(store),
+      prefs: prefs,
+      shortcuts: shortcuts,
+      kapyAi: ai,
+    ),
+  );
+  await tester.pumpAndSettle();
+  final back = find.byKey(const ValueKey('note-back'));
+  if (_rail.evaluate().isEmpty &&
+      _desktopRail.evaluate().isEmpty &&
+      back.evaluate().isNotEmpty) {
+    await tester.tap(back);
+    await tester.pumpAndSettle();
+  }
+}
+
+/// Whether a note has the caret and the keyboard is up for it.
+bool _typing(WidgetTester tester) =>
+    (FocusManager.instance.primaryFocus?.debugLabel?.startsWith(
+          'note-editor',
+        ) ??
+        false) &&
+    tester.testTextInput.isVisible;
+
+void main() {
+  late bool wasAvailable;
+
+  setUpAll(loadTestFonts);
+
+  setUp(() {
+    wasAvailable = kapyAiAvailable;
+    kapyAiAvailable = true;
+    store = DuoTestStore();
+    notes = NotesStore(store, now: () => DateTime(2026, 11, 19, 9, 41));
+    prefs = LayoutPrefs(store);
+    ai = FakeKapyAi();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_windowMaterial, (call) async => false);
+    notes.create(body: 'Quote for the deck\n40 seats x 12 = 480');
+    notes.create(body: 'Call with Arjun\nPricing page by Friday');
+  });
+
+  tearDown(() {
+    kapyAiAvailable = wasAvailable;
+    ai.dispose();
+  });
+
+  testWidgets('folded is the phone; open, sideways or upright, is the '
+      'rail beside the list and the note', (tester) async {
+    await _pump(tester, _folded);
+    expect(_bar, findsOneWidget);
+    expect(_rail, findsNothing);
+
+    for (final open in [_sideways, _upright]) {
+      await _window(tester, open);
+      expect(_bar, findsNothing);
+      expect(_rail, findsOneWidget);
+      expect(_desktopRail, findsNothing);
+      expect(tester.getSize(_rail).width, 76);
+      expect(find.widgetWithText(NoteRow, 'Call with Arjun'), findsOneWidget);
+      expect(_editor, findsOneWidget);
+      // The note stops at the status column, sideways.
+      expect(
+        tester.getRect(_editor).right,
+        lessThanOrEqualTo(open.size.width - open.padding.right),
+      );
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('unfold a: from the list, the list and the last note, with '
+      'no keyboard', (tester) async {
+    await _pump(tester, _folded);
+    expect(_editor, findsNothing);
+    await _window(tester, _sideways);
+    expect(find.widgetWithText(NoteRow, 'Call with Arjun'), findsOneWidget);
+    expect(_editor, findsOneWidget);
+    expect(_typing(tester), isFalse);
+
+    // Folded again, nothing was opened, so the list is back.
+    await _window(tester, _folded);
+    expect(_bar, findsOneWidget);
+    expect(_editor, findsNothing);
+  });
+
+  testWidgets('the list button hides the list, and the next unfold shows it '
+      'again', (tester) async {
+    await _pump(tester, _sideways);
+    final row = find.widgetWithText(NoteRow, 'Call with Arjun');
+    expect(row, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('note-list')));
+    await tester.pumpAndSettle();
+    expect(row, findsNothing);
+    expect(tester.getRect(_editor).left, lessThan(76 + 40));
+    await _window(tester, _folded);
+    await _window(tester, _sideways);
+    expect(row, findsOneWidget);
+  });
+
+  testWidgets('unfold b: typing, the same note keeps its caret and the '
+      'keyboard; folded again, it stays on screen', (tester) async {
+    await _pump(tester, _folded);
+    await tester.tap(find.widgetWithText(NoteRow, 'Call with Arjun'));
+    await tester.pumpAndSettle();
+    await tester.showNoteKeyboard();
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'Call with Arjun\nPricing page by Friday, annual plan first',
+        selection: TextSelection.collapsed(offset: 30),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final editor = tester.state<NoteEditorState>(_editor);
+    expect(_typing(tester), isTrue);
+
+    await _window(tester, _sideways);
+    expect(tester.state<NoteEditorState>(_editor), same(editor));
+    expect(_typing(tester), isTrue);
+    final value = NoteDriver(tester).value;
+    expect(value.text, contains('annual plan first'));
+    expect(value.selection, const TextSelection.collapsed(offset: 30));
+
+    await _window(tester, _folded);
+    expect(_bar, findsNothing, reason: 'the note stays over the list');
+    expect(tester.state<NoteEditorState>(_editor), same(editor));
+    expect(_typing(tester), isTrue);
+  });
+
+  testWidgets('unfold c: one Kapy AI, its question kept, from the sheet to '
+      'the panel and back', (tester) async {
+    await _pump(tester, _folded);
+    await tester.tap(find.widgetWithText(NoteRow, 'Call with Arjun'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('page-kapy-ai')));
+    await tester.pumpAndSettle();
+    expect(_sheet, findsOneWidget);
+    final composer = find.descendant(
+      of: _panel,
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(composer, 'What is left on this call?');
+    await tester.pumpAndSettle();
+
+    await _window(tester, _sideways);
+    expect(_sheet, findsNothing);
+    expect(_panel, findsOneWidget);
+    expect(
+      tester.widget<EditableText>(composer).controller.text,
+      'What is left on this call?',
+    );
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-send')));
+    await tester.pumpAndSettle();
+    expect(ai.calls.where((call) => call.startsWith('ask:')), hasLength(1));
+
+    await _window(tester, _folded);
+    expect(_sheet, findsOneWidget);
+    expect(_panel, findsOneWidget);
+    await _window(tester, _sideways);
+    expect(_sheet, findsNothing);
+    expect(_panel, findsOneWidget);
+    expect(ai.calls.where((call) => call.startsWith('ask:')), hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets("the rail's Kapy AI moves the panel's chat into the main pane", (
+    tester,
+  ) async {
+    await _pump(tester, _sideways);
+    await tester.tap(find.byKey(const ValueKey('page-kapy-ai')));
+    await tester.pumpAndSettle();
+    expect(_panel, findsOneWidget);
+    final beside = tester.getRect(_panel);
+    await tester.tap(find.byKey(const ValueKey('touch-rail-kapyAi')));
+    await tester.pumpAndSettle();
+    expect(_panel, findsOneWidget);
+    expect(find.byKey(const ValueKey('kapy-ai-page')), findsOneWidget);
+    expect(tester.getRect(_panel).left, greaterThan(beside.right - 1));
+    await tester.tap(find.byKey(const ValueKey('touch-rail-notes')));
+    await tester.pumpAndSettle();
+    expect(_panel, findsNothing);
+  });
+
+  group('which layout a window gets', () {
+    for (final (name, window, platform, layout) in [
+      (
+        'an iPad upright',
+        (size: const Size(820, 1180), padding: FakeViewPadding.zero),
+        TargetPlatform.iOS,
+        'desktop',
+      ),
+      (
+        'an iPad on its side',
+        (size: const Size(1180, 820), padding: FakeViewPadding.zero),
+        TargetPlatform.iOS,
+        'desktop',
+      ),
+      (
+        'an iPad in half of Split View',
+        (size: const Size(678, 1024), padding: FakeViewPadding.zero),
+        TargetPlatform.iOS,
+        'regular',
+      ),
+      (
+        'an iPhone Pro Max on its side, as before',
+        (
+          size: const Size(956, 440),
+          padding: const FakeViewPadding(left: 62, right: 62, bottom: 21),
+        ),
+        TargetPlatform.iOS,
+        'desktop',
+      ),
+      (
+        'an Android tablet',
+        (size: const Size(1280, 800), padding: FakeViewPadding.zero),
+        TargetPlatform.android,
+        'desktop',
+      ),
+      (
+        'an iPhone SE on its side, as before',
+        (
+          size: const Size(667, 375),
+          padding: const FakeViewPadding(bottom: 21),
+        ),
+        TargetPlatform.iOS,
+        'phone',
+      ),
+      (
+        'a Mac window as wide as the Duo',
+        (size: const Size(951, 669), padding: FakeViewPadding.zero),
+        TargetPlatform.macOS,
+        'desktop',
+      ),
+      (
+        'a Mac window narrower than a phone',
+        (size: const Size(466, 678), padding: FakeViewPadding.zero),
+        TargetPlatform.macOS,
+        'desktop',
+      ),
+    ]) {
+      testWidgets('$name: $layout', (tester) async {
+        await _pump(tester, window, platform: platform);
+        expect(_rail, layout == 'regular' ? findsOneWidget : findsNothing);
+        expect(
+          _desktopRail,
+          layout == 'desktop' ? findsOneWidget : findsNothing,
+        );
+        expect(_bar, layout == 'phone' ? findsOneWidget : findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
+}

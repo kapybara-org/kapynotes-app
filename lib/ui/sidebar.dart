@@ -44,6 +44,7 @@ import 'tag_colours.dart';
 import 'tag_ui.dart';
 import 'tasks/task_marks.dart' show dayTitleStyle, metaStyle, uiStyle;
 import 'tonal_button.dart';
+import 'touch_sheet.dart';
 import 'window_drag_area.dart';
 
 /// What putting a note away looks like, everywhere it is offered: the filing
@@ -3779,11 +3780,8 @@ class _NoteRowState extends State<NoteRow> {
   /// The menu as a sheet on a phone: what it acts on, the note's title
   /// unless the menu names its own, over every line of it.
   Future<String?> _showTouchActions(BuildContext context, KapyMenu menu) =>
-      showModalBottomSheet<String>(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        barrierColor: Theme.of(context).drawerTheme.scrimColor,
+      showTouchSheet<String>(
+        context,
         builder: (sheetContext) {
           final palette = sheetContext.palette;
           return DecoratedBox(
@@ -3802,16 +3800,17 @@ class _NoteRowState extends State<NoteRow> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Center(
-                        child: Container(
-                          width: 34,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: palette.controlBorder,
-                            borderRadius: BorderRadius.circular(2),
+                      if (!inTouchCard(sheetContext))
+                        Center(
+                          child: Container(
+                            width: 34,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: palette.controlBorder,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
                           ),
                         ),
-                      ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
                         child: Text(

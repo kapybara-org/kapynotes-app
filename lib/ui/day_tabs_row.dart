@@ -13,6 +13,7 @@ import '../data/note.dart';
 import 'compact_icon_button.dart';
 import 'context_menu.dart';
 import 'sidebar_timestamp.dart';
+import 'touch_sheet.dart';
 
 /// A day's notes as tabs under a phone note's week (A1 to A8): a row that
 /// glides sideways and keeps the open tab in view, with a fade at an end
@@ -747,12 +748,9 @@ Future<String?> showDayNotes(
       room;
   final most = math.min(fits, 0.92);
   final first = math.min(most, 0.55);
-  return showModalBottomSheet<String>(
-    context: context,
-    isScrollControlled: true,
+  return showTouchSheet<String>(
+    context,
     useSafeArea: true,
-    backgroundColor: Colors.transparent,
-    barrierColor: Theme.of(context).drawerTheme.scrimColor,
     builder: (sheet) => DraggableScrollableSheet(
       expand: false,
       initialChildSize: first,
@@ -768,26 +766,30 @@ Future<String?> showDayNotes(
               .clamp(0.0, position.maxScrollExtent);
           if (to > 0) scroll.jumpTo(to);
         });
+        final card = inTouchCard(sheet);
         return DecoratedBox(
           key: const ValueKey('day-notes-sheet'),
           decoration: BoxDecoration(
             color: palette.paperColor,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+            borderRadius: card
+                ? null
+                : const BorderRadius.vertical(top: Radius.circular(24)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 5,
-                  margin: const EdgeInsets.only(top: 8, bottom: 4),
-                  decoration: BoxDecoration(
-                    color: palette.controlBorder,
-                    borderRadius: BorderRadius.circular(3),
+              if (!card)
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 5,
+                    margin: const EdgeInsets.only(top: 8, bottom: 4),
+                    decoration: BoxDecoration(
+                      color: palette.controlBorder,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
                   ),
                 ),
-              ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
                 child: Row(
