@@ -1,0 +1,5 @@
+Kapy Notes 1.35.16
+
+- Remove noise keeps going when you close the recording or switch to another app.
+- If Kapy Notes closes before it's done, Remove noise picks up where it left off.
+- A recording's card shows how far along Remove noise is.

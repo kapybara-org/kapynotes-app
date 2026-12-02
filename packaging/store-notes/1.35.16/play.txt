@@ -1,0 +1,6 @@
+Remove noise keeps going in the background.
+
+- Remove noise keeps going when you close the recording or switch to another app.
+- A notification shows how far along Remove noise is and tells you when it's done. Tap it to open the note.
+- If Kapy Notes closes before it's done, Remove noise picks up where it left off.
+- A recording's card shows how far along Remove noise is.
