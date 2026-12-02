@@ -1,6 +1,6 @@
 // Every sideways page turn on a phone (KAP-429), for KAPY-35 to judge the
-// motion: a note's page turned to the tab before and back on, a short drag let go that
-// springs back, a turn let go and caught before it settles, and Home turned
+// motion: a note's page turned to the tab before and back on, a short drag
+// let go that springs back, a turn let go and caught before it settles, and Home turned
 // from Notes to Tasks and back. Each runs in
 // light and dark, recorded off the device's own screen as
 // build/screenshots/page-turn-<appearance>.mp4 when the run's host reads
