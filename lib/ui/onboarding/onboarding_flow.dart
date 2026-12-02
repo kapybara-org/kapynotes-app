@@ -51,7 +51,11 @@ Future<void> showOnboarding(
     onFinish: () => Navigator.of(context).pop(),
   ),
   transitionBuilder: (context, animation, _, child) => FadeTransition(
-    opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
+    opacity: CurvedAnimation(
+      parent: animation,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    ),
     child: child,
   ),
 );
@@ -212,8 +216,12 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         state != AccountState.restoring;
     if (!signedIn || !mounted) return _refresh();
     // A new account still has to choose its name; any other state belongs
-    // to an account that was there before this device.
-    _returning = state != AccountState.needsProfile;
+    // to an account that was there before this device. Steps already
+    // passed keep the list they were passed with, so a restore that lands
+    // late never pulls the current step out from under the person.
+    final steps = _steps;
+    final passed = steps.indexOf(_step) > steps.indexOf(OnboardingStep.account);
+    if (!passed) _returning = state != AccountState.needsProfile;
     if (_step != OnboardingStep.account) return _refresh();
     if (_proAfterSignIn && _steps.contains(OnboardingStep.pro)) {
       _proAfterSignIn = false;
@@ -431,7 +439,8 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     switchInCurve: reduce
         ? Curves.linear
         : const Interval(0.22, 1, curve: Curves.easeOutCubic),
-    switchOutCurve: Curves.easeOutCubic,
+    // Run backwards, so the step leaving fades on an ease-out.
+    switchOutCurve: reduce ? Curves.linear : Curves.easeInCubic,
     layoutBuilder: (current, previous) =>
         Stack(alignment: Alignment.center, children: [...previous, ?current]),
     // The same wrapper for the step leaving as for the one arriving, so the
@@ -1254,7 +1263,7 @@ class _PlanCard extends StatelessWidget {
                 Text(
                   price,
                   key: ValueKey('onboarding-price-$name'),
-                  style: title.copyWith(fontWeight: FontWeight.w500),
+                  style: ladder(title, AppWeight.medium),
                 ),
               ],
             )

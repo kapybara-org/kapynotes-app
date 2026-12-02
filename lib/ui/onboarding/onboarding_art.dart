@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../app_logo.dart';
 
@@ -155,9 +156,15 @@ class _OnboardingVisualState extends State<OnboardingVisual>
   }
 
   Widget _import(CalcPalette p, double t) {
-    const rows = [
+    final rows = [
       (KapyIcons.noteOutlined, 'Evernote', 'Notes, notebooks and tags'),
-      (KapyIcons.editNoteRounded, 'Apple Notes', 'Notes you saved as files'),
+      (
+        KapyIcons.editNoteRounded,
+        'Apple Notes',
+        AppPlatform.isMacOS
+            ? 'Read straight from Notes on this Mac'
+            : 'Notes you saved as files',
+      ),
       (KapyIcons.checklistRounded, 'Google Keep', 'Notes, lists and labels'),
       (KapyIcons.tasksOutlined, 'Todoist', 'Projects and tasks'),
     ];
@@ -175,6 +182,7 @@ class _OnboardingVisualState extends State<OnboardingVisual>
               p,
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   for (final (icon, name, detail) in rows)
                     _ImportRow(p, icon: icon, name: name, detail: detail),
@@ -186,10 +194,13 @@ class _OnboardingVisualState extends State<OnboardingVisual>
             left: 0,
             right: 0,
             top: _ImportRow.listHeight + 10,
-            child: KapyIcon(
-              KapyIcons.chevronDownRounded,
-              size: 20,
-              color: p.textTertiary,
+            child: RotatedBox(
+              quarterTurns: 3,
+              child: KapyIcon(
+                KapyIcons.arrowBackRounded,
+                size: 20,
+                color: p.textTertiary,
+              ),
             ),
           ),
           Positioned(
@@ -210,24 +221,20 @@ class _OnboardingVisualState extends State<OnboardingVisual>
               ),
             ),
           ),
-          for (final (i, (icon, name, detail)) in rows.indexed)
+          for (final (i, (icon, _, _)) in rows.indexed)
             if (_at(t, 500 + 90.0 * i, 420, Curves.easeInOutCubic)
                 case final drift when drift > 0 && drift < 1)
+              // Only the app's icon travels, from its row to the folder's.
               Positioned(
-                left: 0,
-                right: 0,
-                top: _lerp(6 + _ImportRow.height * i, folderTop + 4, drift),
+                left: 12,
+                top: _lerp(
+                  6 + _ImportRow.height * i + _ImportRow.iconInset,
+                  folderTop + 4 + _ImportRow.iconInset,
+                  drift,
+                ),
                 child: Opacity(
                   opacity: 1 - drift,
-                  child: Transform.scale(
-                    scale: 1 - 0.1 * drift,
-                    child: _ImportRow(
-                      p,
-                      icon: icon,
-                      name: name,
-                      detail: detail,
-                    ),
-                  ),
+                  child: KapyIcon(icon, size: 20, color: p.textSecondary),
                 ),
               ),
         ],
@@ -622,6 +629,7 @@ class _MiniWindow extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(6, 14, 6, 6),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   row(
                     'Welcome to Kapy Notes',
@@ -668,6 +676,7 @@ class _ImportRow extends StatelessWidget {
   final String detail;
 
   static const double height = 46;
+  static const double iconInset = (height - 20) / 2;
   static const double listHeight = 12 + 4 * height;
 
   @override
