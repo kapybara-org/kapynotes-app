@@ -1,0 +1,10 @@
+Kapy Notes 1.35.17
+
+- Remove noise keeps going when you close the recording or switch to another app. If Kapy Notes closes before it's done, it picks up where it left off.
+- Open notes sit in one row of tabs under the note's header. Tap a day in the week to see its notes, and swipe sideways to move between tabs.
+- Print a note from the More menu.
+- Hide a note's calculations, and notes stay plain unless a line works something out.
+- A number followed by m, like 20m, now means metres. For millions, write it as money (Rs 20m, $20m) or use M.
+- With This note attached, Kapy AI reads only that note, and its sources open the note wherever it is.
+- A sum after a word, like food 300 + 50, now shows its answer.
+- Text is a little lighter, closer to the design.

@@ -1,0 +1,7 @@
+Tabs, printing and cleaner notes.
+
+- Open notes sit in one row of tabs. Swipe sideways to move between them.
+- Print a note from the More menu.
+- Hide a note's calculations. Notes stay plain unless a line works something out.
+- A number followed by m, like 20m, now means metres. For millions, write it as money (Rs 20m, $20m) or use M.
+- With This note attached, Kapy AI reads only that note.
