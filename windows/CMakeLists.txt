@@ -124,6 +124,13 @@ install(CODE "
 install(DIRECTORY "${PROJECT_BUILD_DIR}/${FLUTTER_ASSET_DIR_NAME}"
   DESTINATION "${INSTALL_BUNDLE_DATA_DIR}" COMPONENT Runtime)
 
+# PDFium's licence and those of the libraries built into it, which its
+# archive carries and a binary copy has to keep.
+install(FILES "${KAPY_PDFIUM_LICENSE}"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}/licenses"
+  RENAME "pdfium-LICENSE.txt"
+  COMPONENT Runtime)
+
 # Install the AOT library on non-Debug builds only.
 install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   CONFIGURATIONS Profile;Release

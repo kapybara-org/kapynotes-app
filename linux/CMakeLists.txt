@@ -163,6 +163,13 @@ foreach(icon_size 16 24 32 48 64 128 256 512)
     COMPONENT Runtime)
 endforeach(icon_size)
 
+# PDFium's licence and those of the libraries built into it, which its
+# archive carries and a binary copy has to keep.
+install(FILES "${KAPY_PDFIUM_LICENSE}"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}/share/doc/kapynotes"
+  RENAME "pdfium-LICENSE"
+  COMPONENT Runtime)
+
 # Install the AOT library on non-Debug builds only.
 if(NOT CMAKE_BUILD_TYPE MATCHES "Debug")
   install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
