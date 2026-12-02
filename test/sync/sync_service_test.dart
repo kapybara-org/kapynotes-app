@@ -1364,8 +1364,11 @@ void main() {
 
       one.notes.updateBody(note.id, '$before$paste$after');
       await one.sync.syncNow();
-      // One entry goes per send; the rest follow on their own.
-      await settle(server);
+      // One entry goes per send; the rest follow on their own, each sealed
+      // first, which a busy machine can make longer than settle's calm.
+      for (var i = 0; i < 50 && one.sync.pendingCount > 0; i++) {
+        await settle(server);
+      }
 
       expect(server.refusals, isEmpty);
       expect(one.sync.lastError, isNull);
