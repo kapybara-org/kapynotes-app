@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/data/note.dart';
+import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
@@ -96,6 +98,57 @@ void main() {
         expect(menu, findsNothing);
         expect(desk.text, 'Groceries\n');
         expect(desk.stored, 'Groceries\n');
+      }, variant: platforms);
+
+      testWidgets('Esc after a "/" typed over a selection puts it back', (
+        tester,
+      ) async {
+        final desk = await open(tester, 'Groceries\nOat milk');
+        const words = TextSelection(baseOffset: 10, extentOffset: 18);
+        desk.note.controller.selection = words;
+        await desk.settle();
+
+        await desk.type('/');
+        expect(menu, findsOneWidget);
+        expect(desk.text, 'Groceries\n/');
+        expect(desk.stored, 'Groceries\nOat milk');
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await desk.settle();
+
+        expect(menu, findsNothing);
+        expect(desk.text, 'Groceries\nOat milk');
+        expect(desk.selection, words);
+        expect(desk.stored, 'Groceries\nOat milk');
+      }, variant: platforms);
+
+      testWidgets('a "/" typed over a card is ordinary text, so the store '
+          'never holds the card\'s place without it', (tester) async {
+        const body = 'Plan\n${NoteAttachmentRef.placeholder}\nFirst words\n';
+        final desk = Desk(tester);
+        await desk.open(
+          body,
+          initialAttachments: [
+            NoteVoiceRef(
+              offset: 5,
+              hash: 'a' * 64,
+              key: Uint8List(32),
+              bytes: 2048,
+              durationMs: 10000,
+              peaks: Uint8List(100),
+            ),
+          ],
+        );
+        desk.note.controller.selection = const TextSelection(
+          baseOffset: 5,
+          extentOffset: 18,
+        );
+        await desk.settle();
+
+        await desk.type('/');
+        expect(menu, findsOneWidget);
+        expect(desk.stored, 'Plan\n/\n');
+        expect(desk.attachments, isEmpty);
       }, variant: platforms);
 
       testWidgets('a press elsewhere in the note takes them out', (
@@ -313,6 +366,43 @@ void main() {
       expect(openNoteField(tester).controller.text, before);
       expect(notes.byId(note.id)!.body, isNot(contains('/')));
       expect(listed('/'), findsNothing);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+    testWidgets('Esc after a "/" typed over a new note\'s title gives the '
+        'title back (KAP-578)', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+      notes.create(body: 'Groceries\nOat milk\n');
+      await pumpApp(tester, size: const Size(1400, 800));
+      await showNotesList(tester);
+      await tester.tap(find.widgetWithText(NoteRow, 'Groceries'));
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      final field = openNoteField(tester);
+      const title = TextSelection(
+        baseOffset: 0,
+        extentOffset: Note.untitled.length,
+      );
+      expect(field.controller.text, Note.blankBody);
+      expect(field.controller.selection, title);
+
+      tester.testTextInput.updateEditingValue(
+        TextEditingValue(
+          text: Note.blankBody.replaceRange(0, Note.untitled.length, '/'),
+          selection: const TextSelection.collapsed(offset: 1),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(menu, findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(menu, findsNothing);
+      expect(field.controller.text, Note.blankBody);
+      expect(field.controller.selection, title);
+      expect(notes.notes.map((note) => note.body), isNot(contains('/')));
     }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
     testWidgets('a sentence after "/" is kept when another note is opened '
