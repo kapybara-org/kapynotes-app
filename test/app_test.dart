@@ -1289,6 +1289,46 @@ void main() {
       variant: TargetPlatformVariant.desktop(),
     );
 
+    testWidgets(
+      'Ctrl+N from inside a table cell opens the new note in a new tab, as '
+      'from anywhere else in the note (KAP-593)',
+      (tester) async {
+        asDesktop();
+        await pumpApp(tester, size: const Size(1400, 800));
+        notes.create(
+          body: 'Open note\n\n| Item | Cost |\n| --- | --- |\n| Tea | 4 |\n',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(NoteRow, 'Open note'));
+        await tester.pumpAndSettle();
+        final frame = tester
+            .state<NoteEditorState>(find.byType(NoteEditor))
+            .debugTableFrames
+            .single;
+        await tester.tapAt(
+          Offset(
+            (frame.columnEdges[0] + frame.columnEdges[1]) / 2,
+            (frame.rowEdges[1] + frame.rowEdges[2]) / 2,
+          ),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+        final cell = find.descendant(
+          of: find.byKey(const ValueKey('table-cell-editor')),
+          matching: find.byType(EditableText),
+        );
+        expect(tester.widget<EditableText>(cell).focusNode.hasFocus, isTrue);
+        final count = notes.notes.length;
+
+        await press(tester, ShortcutAction.newNote);
+
+        expect(notes.notes, hasLength(count + 1));
+        expect(activeTitle(tester), Note.untitled);
+        expect(openNoteField(tester).focusNode.hasFocus, isTrue);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
     testWidgets('the + in the notes list opens the new note in a new tab', (
       tester,
     ) async {

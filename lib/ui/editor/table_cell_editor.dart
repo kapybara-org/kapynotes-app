@@ -50,6 +50,9 @@ class TableCellEditor extends ChangeNotifier {
         _handleKey(event) ? KeyEventResult.handled : KeyEventResult.ignored,
   );
 
+  /// The note the cell belongs to, where a chord the cell has no use for goes
+  /// on to. See [_passOn].
+  BuildContext? _note;
   ValueChanged<String>? _onChanged;
   VoidCallback? _onDone;
   ValueChanged<Offset>? _onTapOutside;
@@ -127,6 +130,25 @@ class TableCellEditor extends ChangeNotifier {
     if (modified) return false;
     _onTab?.call(keyboard.isShiftPressed);
     return true;
+  }
+
+  /// A chord neither the cell nor its field took, as Ctrl+N or Cmd+N, goes on
+  /// from where the note sits, as it would from the note's own words: the
+  /// field is in the root overlay, outside the window and its shortcuts.
+  KeyEventResult _passOn(FocusNode node, KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    final note = _note;
+    if (note == null ||
+        !note.mounted ||
+        !(keyboard.isControlPressed || keyboard.isMetaPressed)) {
+      return KeyEventResult.ignored;
+    }
+    final from = Focus.maybeOf(note, scopeOk: true);
+    for (final node in [?from, ...?from?.ancestors]) {
+      final result = node.onKeyEvent?.call(node, event);
+      if (result != null && result != KeyEventResult.ignored) return result;
+    }
+    return KeyEventResult.ignored;
   }
 
   /// Whether an arrow key has nowhere left to go inside the cell: Left with
@@ -211,6 +233,7 @@ class TableCellEditor extends ChangeNotifier {
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     if (overlay == null) return;
 
+    _note = context;
     _passThrough = passThrough;
     _anchor = anchor;
     _style = style;
@@ -244,10 +267,15 @@ class TableCellEditor extends ChangeNotifier {
     }
 
     _entry = OverlayEntry(
-      builder: (context) => _TableCellEditorBody(
-        editor: this,
-        cursorColor: cursorColor,
-        border: border,
+      builder: (context) => Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _passOn,
+        child: _TableCellEditorBody(
+          editor: this,
+          cursorColor: cursorColor,
+          border: border,
+        ),
       ),
     );
     overlay.insert(_entry!);
