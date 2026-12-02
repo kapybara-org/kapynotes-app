@@ -2029,6 +2029,7 @@ void main() {
       expect(line('TRY 20m'), '20 m');
       expect(line('PEN 20m'), '20 m');
       expect(line('CUP 20m'), '20 m');
+      expect(line('1,500m USD'), '1,500 m·USD');
     });
 
     test('the header total counts millions written as money as money', () {
