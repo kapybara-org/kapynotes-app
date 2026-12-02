@@ -1,5 +1,6 @@
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/tasks/task_choice_cards.dart';
 
 /// The `wght` axis [style] draws at.
@@ -22,9 +23,13 @@ void main() {
             for (final weight in [400.0, 500.0, 520.0])
               weight: _wght(taskText(13, 18, ink, weight)),
           },
-          boldText
-              ? {400.0: 600.0, 500.0: 700.0, 520.0: 700.0}
-              : {400.0: 400.0, 500.0: 500.0, 520.0: 520.0},
+          {
+            for (final (weight, drawn)
+                in boldText
+                    ? [(400.0, 600.0), (500.0, 700.0), (520.0, 700.0)]
+                    : [(400.0, 400.0), (500.0, 500.0), (520.0, 520.0)])
+              weight: AppWeight.drawn(drawn),
+          },
         );
       },
     );

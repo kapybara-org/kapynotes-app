@@ -3410,14 +3410,14 @@ void main() {
       expect(subtitle.style!.color, palette.textSecondary);
       expect(
         subtitle.style!.fontVariations,
-        contains(const FontVariation('wght', 400)),
+        contains(FontVariation('wght', AppWeight.drawn(400, size: 12))),
       );
       final label = tester.widget<Text>(find.text('People with access'));
       expect(label.style!.fontSize, 12);
       expect(label.style!.color, palette.textTertiary);
       expect(
         label.style!.fontVariations,
-        contains(const FontVariation('wght', 400)),
+        contains(FontVariation('wght', AppWeight.drawn(400, size: 12))),
       );
 
       final row = find.byKey(ValueKey('member-row-${alice.userId}'));
