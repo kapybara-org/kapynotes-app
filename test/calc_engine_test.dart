@@ -2011,6 +2011,32 @@ void main() {
       expect(line('20 m + 5 m'), '25 m');
     });
 
+    test('an m beside a currency sign, code or word is millions', () {
+      expect(line('Rs 20m'), '20,000,000.00 INR');
+      expect(line('Rs. 20m'), '20,000,000.00 INR');
+      expect(line('INR 20m'), '20,000,000.00 INR');
+      expect(line('USD 20m'), '20,000,000.00 USD');
+      expect(line('20m USD'), '20,000,000.00 USD');
+      expect(line('20m rupees'), '20,000,000.00 INR');
+      expect(line('₹20m'), '20,000,000.00 INR');
+      expect(line('20m €'), '20,000,000.00 EUR');
+      expect(line('Rs 2.5m'), '2,500,000.00 INR');
+      expect(line('Rs 20M'), '20,000,000.00 INR');
+      expect(line('20m'), '20 m');
+      expect(line('20m cable'), '20 m·cable');
+      expect(line('20 m'), '20 m');
+      expect(line('top 20m'), '20 m');
+    });
+
+    test('the header total counts millions written as money as money', () {
+      final evaluation = engine.evaluateDocumentWithSummary(
+        'Budget\nRent: Rs 20m\nDeposit: INR 3m\nFees: 1m USD\nCable: 20m',
+        titled: true,
+      );
+      expect(evaluation.results.values.where((r) => r.shows), isEmpty);
+      expect(evaluation.totalText, '103,000,000.00 INR');
+    });
+
     test('an x multiplies only between two amounts', () {
       expect(line('3 x 4'), '12');
       expect(line('15 x Clips(25mm)'), '25 mm');

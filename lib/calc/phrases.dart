@@ -1,4 +1,5 @@
 import '../data/time_zones.dart';
+import 'lexer.dart';
 import 'number_words.dart';
 import 'unit.dart';
 import 'unit_registry.dart';
@@ -204,6 +205,36 @@ class Phrases {
     return _spelled.allMatches(text).any((m) => _spelledValue(text, m) != null);
   }
 
+  /// The currency signs, codes and words that make an attached `m` mean
+  /// millions when they sit right before or after the number, as in
+  /// 'Rs 20m', 'INR 20m' and '20m USD'. Anywhere else `20m` is metres.
+  static final String _money = _alternatives([
+    ..._majors.keys,
+    ...isoCurrencyCodes,
+    ...currencySymbolCodes.keys,
+  ]);
+  static final RegExp _millionsAfterMoney = _spokenPattern(
+    '(?<![\\p{L}\\p{M}\\p{N}])($_money)\\s*$_number[m]$_end',
+  );
+  static final RegExp _millionsBeforeMoney = _spokenPattern(
+    '(?<![\\p{L}\\p{M}\\p{N}.])$_number[m]\\s*($_money)$_end',
+  );
+
+  /// [number] millions of the currency [money] names, or null where [money]
+  /// is a code that is also a word and is not in capitals.
+  static String? _millions(String money, String number) {
+    final code = _majors[money.toLowerCase()];
+    if (code == null &&
+        wordLikeCurrencyCodes.contains(money.toUpperCase()) &&
+        money != money.toUpperCase()) {
+      return null;
+    }
+    final amount = _trim(double.parse(number) * 1e6);
+    return currencySymbolCodes.containsKey(money)
+        ? '$money$amount'
+        : '$amount ${code ?? money}';
+  }
+
   static final RegExp _minorAlone = _spokenPattern(
     '$_number\\s*(euro\\s+cents?|${_alternatives(_minors.keys)})$_end',
   );
@@ -238,6 +269,14 @@ class Phrases {
       final number = _spelledValue(text, m);
       return number == null ? m.group(0)! : '$number ${m.group(2)}';
     });
+    written = written.replaceAllMapped(
+      _millionsAfterMoney,
+      (m) => _millions(m.group(1)!, m.group(2)!) ?? m.group(0)!,
+    );
+    written = written.replaceAllMapped(
+      _millionsBeforeMoney,
+      (m) => _millions(m.group(2)!, m.group(1)!) ?? m.group(0)!,
+    );
     written = written.replaceAllMapped(
       _scaled,
       (m) =>
