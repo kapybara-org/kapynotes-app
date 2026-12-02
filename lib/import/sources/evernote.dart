@@ -89,6 +89,7 @@ class _Run {
   final List<String> cutOff = [];
   final List<String> inputNames = [];
   final Set<String> _keys = {};
+  final _pause = ImportPause();
   Directory? _temp;
   var _resources = 0;
 
@@ -129,6 +130,7 @@ class _Run {
       if (path.length == 2 && name == 'note' && current != null) {
         draft = null;
         await _finishNote(current, notebook);
+        await _pause();
       }
       if (path.length == 1) closed = true;
       path.removeLast();

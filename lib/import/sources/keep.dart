@@ -50,6 +50,7 @@ class KeepSource extends ImportSource {
     final keys = <String, int>{};
     var found = false;
     final open = <_Entries>[];
+    final pause = ImportPause();
 
     for (final input in inputs) {
       final _Entries entries;
@@ -68,6 +69,7 @@ class KeepSource extends ImportSource {
       for (final name in names.where(
         (n) => n.toLowerCase().endsWith('.json'),
       )) {
+        await pause();
         final Object? json;
         try {
           json = jsonDecode(utf8.decode(await entries.load(name)));

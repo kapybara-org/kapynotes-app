@@ -38,6 +38,7 @@ class TickTickSource extends ImportSource {
     final lists = <String, _List>{};
     final seen = <String>{};
     var found = false;
+    final pause = ImportPause();
 
     for (final input in inputs) {
       final CsvTable? table;
@@ -57,6 +58,7 @@ class TickTickSource extends ImportSource {
       found = true;
 
       for (final row in table.rows) {
+        await pause();
         final id = row['taskId'].trim();
         if (id.isNotEmpty && !seen.add(id)) continue;
         final title = row['Title'].trim();

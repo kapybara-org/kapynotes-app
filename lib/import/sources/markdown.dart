@@ -36,12 +36,14 @@ class MarkdownSource extends ImportSource {
     final skipped = <ImportSkip>[];
     final keys = <String, int>{};
     final read = <String>{};
+    final pause = ImportPause();
 
     for (final input in inputs) {
       final folder = input.isDirectory ? _Folder.scan(input.path) : null;
       final texts = folder?.texts ?? [if (_isText(input.name)) input.path];
       for (final path in texts) {
         if (!read.add(path)) continue;
+        await pause();
         final dir = Directory(path).parent.path;
         final note = _note(
           File(path),

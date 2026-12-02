@@ -36,6 +36,7 @@ class TodoistSource extends ImportSource {
     final notes = <ImportedNote>[];
     final skipped = <ImportSkip>[];
     var found = false;
+    final pause = ImportPause();
 
     for (final input in inputs) {
       final Map<String, String> files;
@@ -46,6 +47,7 @@ class TodoistSource extends ImportSource {
         continue;
       }
       for (final MapEntry(key: file, value: text) in files.entries) {
+        await pause();
         final table = CsvTable.parse(text);
         if (table == null || !table.hasColumns(['TYPE', 'CONTENT'])) {
           skipped.add(ImportSkip(ImportSkipReason.unreadable, name: file));

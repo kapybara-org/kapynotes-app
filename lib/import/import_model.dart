@@ -107,6 +107,25 @@ class ImportedNote {
   final int tasks;
 }
 
+/// Gives the event loop a turn once the work since the last one has run long
+/// enough to cost a frame, so reading a big export doesn't freeze the window.
+/// Sources call it between notes: awaiting work that is already done only
+/// yields to microtasks, which never lets the UI draw.
+class ImportPause {
+  ImportPause({this.slice = const Duration(milliseconds: 8)});
+
+  final Duration slice;
+  final Stopwatch _since = Stopwatch()..start();
+
+  Future<void> call() async {
+    if (_since.elapsed < slice) return;
+    await Future<void>.delayed(Duration.zero);
+    _since
+      ..reset()
+      ..start();
+  }
+}
+
 /// Why something was left out.
 enum ImportSkipReason { locked, empty, trashed, tooBig, unreadable }
 
