@@ -10,7 +10,7 @@ import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
-import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
+import 'package:kapy_notes/ui/sidebar.dart' show NoteRow, PhonePinnedCards;
 import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -259,6 +259,32 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('unfold d: Settings stays open on its page, from a sheet to a '
+      'centred card and back', (tester) async {
+    final settings = find.byKey(const ValueKey('settings-sheet'));
+    await _pump(tester, _folded);
+    await tester.tap(find.byKey(const ValueKey('phone-account')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Appearance'));
+    await tester.pumpAndSettle();
+    expect(find.text('Dark'), findsWidgets);
+    expect(tester.getSize(settings).width, 466);
+    expect(tester.getRect(find.text('Dark').first).right, lessThan(382));
+
+    await _window(tester, _sideways);
+    expect(settings, findsOneWidget);
+    expect(find.text('Dark'), findsWidgets);
+    expect(_rail, findsOneWidget);
+    expect(tester.getSize(settings).width, 540);
+    expect(tester.getCenter(settings).dx, 867 / 2);
+
+    await _window(tester, _folded);
+    expect(settings, findsOneWidget);
+    expect(find.text('Dark'), findsWidgets);
+    expect(tester.getSize(settings).width, 466);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets("the rail's Kapy AI moves the panel's chat into the main pane", (
     tester,
   ) async {
@@ -275,6 +301,15 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('touch-rail-notes')));
     await tester.pumpAndSettle();
     expect(_panel, findsNothing);
+  });
+
+  test("pinned cards keep about a phone card's width in the list column", () {
+    expect(PhonePinnedCards.cardWidth(300, 16, count: 7, regular: true), 160);
+    expect(PhonePinnedCards.cardWidth(260, 12, count: 1, regular: true), 150);
+    expect(
+      PhonePinnedCards.cardWidth(300, 16, count: 7, regular: true, large: true),
+      PhonePinnedCards.cardWidth(300, 16, count: 7, large: true),
+    );
   });
 
   group('which layout a window gets', () {

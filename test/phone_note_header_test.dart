@@ -182,13 +182,13 @@ void main() {
       semantics.dispose();
     });
 
-    test('has no list button without a calendar to go with it', () {
+    test('has no calendar without the list button it comes with', () {
       expect(
         () => PhoneNoteHeader(
           onBack: () {},
           menu: (heading: null, groups: const []),
           onMenu: (_, _) {},
-          onList: () {},
+          onPickDay: () {},
         ),
         throwsAssertionError,
       );

@@ -2409,6 +2409,107 @@ void main() {
   // The whole Tasks window, for its sidebar (Today, Done, From notes, How
   // Tasks works and the credit) and Later, which the page's own images
   // crop out.
+  // The iPhone Duo (KAPY-136, Paper p-E-0): folded, the phone's layout;
+  // opened, the regular one, on its side and upright, in both themes.
+  for (final (window, size, padding) in const [
+    ('folded', Size(466, 678), FakeViewPadding(right: 84, bottom: 34)),
+    ('sideways', Size(951, 669), FakeViewPadding(right: 84, bottom: 34)),
+    ('upright', Size(669, 951), FakeViewPadding(top: 82, bottom: 34)),
+  ]) {
+    for (final brightness in Brightness.values) {
+      final name = '${window}_${brightness.name}';
+
+      Future<void> pumpDuo(WidgetTester tester) async {
+        PackageInfo.setMockInitialValues(
+          appName: 'Kapy Notes',
+          packageName: 'com.kapybara.kapynotes',
+          version: '1.36.0',
+          buildNumber: '1',
+          buildSignature: '',
+        );
+        await pumpForGolden(
+          tester,
+          size: size,
+          brightness: brightness,
+          platform: TargetPlatform.iOS,
+          withPinnedNote: true,
+          withTasks: true,
+          withDrawings: true,
+          withYesterday: true,
+        );
+        tester.view.padding = padding;
+        tester.view.viewPadding = padding;
+        await tester.pumpAndSettle();
+        final back = find.byKey(const ValueKey('note-back'));
+        if (back.evaluate().isNotEmpty) {
+          await tester.tap(back);
+          await tester.pumpAndSettle();
+        }
+      }
+
+      Future<void> matches(String screen) => expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/duo_${screen}_$name.png'),
+      );
+
+      testWidgets('Duo home, $name', (tester) async {
+        await pumpDuo(tester);
+        await matches('home');
+      });
+
+      if (window == 'folded') continue;
+
+      for (final screen in ['settings', 'tasks', 'folders']) {
+        testWidgets('Duo $screen, $name', (tester) async {
+          await pumpDuo(tester);
+          await tester.tap(
+            find.byKey(
+              ValueKey(
+                screen == 'settings'
+                    ? 'touch-rail-account'
+                    : 'touch-rail-$screen',
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await matches(screen);
+        });
+      }
+    }
+  }
+
+  // What the regular layout leaves as it was (KAP-607): an iPad keeps the
+  // desktop layout, upright and on its side, and so does an iPhone Pro Max
+  // on its side, too short for the regular layout.
+  for (final (name, size, padding) in const [
+    ('ipad_upright', Size(820, 1180), FakeViewPadding(top: 24, bottom: 20)),
+    ('ipad_sideways', Size(1180, 820), FakeViewPadding(top: 24, bottom: 20)),
+    (
+      'iphone_on_its_side',
+      Size(956, 440),
+      FakeViewPadding(left: 62, right: 62, bottom: 21),
+    ),
+  ]) {
+    testWidgets('as before the Duo, $name', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: size,
+        brightness: Brightness.dark,
+        platform: TargetPlatform.iOS,
+        withPinnedNote: true,
+        withTasks: true,
+        withYesterday: true,
+      );
+      tester.view.padding = padding;
+      tester.view.viewPadding = padding;
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/as_before_duo_${name}_dark.png'),
+      );
+    });
+  }
+
   group('desktop Tasks (D09)', () {
     Future<void> openTasks(WidgetTester tester) async {
       final days = await boardDays();

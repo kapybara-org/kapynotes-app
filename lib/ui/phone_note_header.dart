@@ -39,8 +39,8 @@ class PhoneNoteHeader extends StatelessWidget {
     this.assistant,
     this.typing = false,
   }) : assert(
-         (onList == null) == (onPickDay == null),
-         'the list button and the calendar come together',
+         onPickDay == null || onList != null,
+         'the calendar is the regular layout\'s, with its list button',
        );
 
   /// Back to the list the note was opened from, as the phone's own back

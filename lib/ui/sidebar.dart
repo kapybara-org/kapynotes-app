@@ -37,6 +37,7 @@ import 'notes_grouping.dart';
 import 'notes_list.dart';
 import 'phone_home_header.dart' show PhoneTitleBar;
 import 'recaps/recap_rail.dart';
+import 'regular_width.dart';
 import 'safety_dialogs.dart';
 import 'sharing_sheet.dart';
 import 'sidebar_timestamp.dart';
@@ -4991,13 +4992,18 @@ class PhonePinnedCards extends StatelessWidget {
   /// A card's width in a row [width] wide: two cards and the next one's
   /// sliver after the margin, 158 on a 393 phone (2MF7-0). With [large] text one card
   /// takes the room of two, so its title keeps its words (KAP-468). When all
-  /// [count] cards fit, they share the row up to its far margin instead.
+  /// [count] cards fit, they share the row up to its far margin instead. In
+  /// the [regular] layout's list column a card keeps about a phone's width,
+  /// 160 in the column sideways and 150 upright, so the column's edge cuts
+  /// through the next card's title (p-E-0).
   static double cardWidth(
     double width,
     double margin, {
     required int count,
     bool large = false,
+    bool regular = false,
   }) {
+    if (regular && !large) return width >= 300 ? 160 : 150;
     final across = large ? 1 : 2;
     if (count <= across) {
       return (width - 2 * margin - (across - 1) * gap) / across;
@@ -5013,6 +5019,7 @@ class PhonePinnedCards extends StatelessWidget {
         margin,
         count: children.length,
         large: PhoneCardFace.largeText(context),
+        regular: windowLayout(context) == WindowLayout.regular,
       );
       return SizedBox(
         height: PhoneCardFace.height(context),

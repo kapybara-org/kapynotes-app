@@ -6119,7 +6119,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// The regular layout's list column: 300 where the window is wide, as the
   /// Duo held sideways is, and 260 where it is narrower, as upright.
   double _regularListWidth(BuildContext context) =>
-      MediaQuery.sizeOf(context).width >= 840 ? 300 : 260;
+      _regularSideways(context) ? 300 : 260;
+
+  /// The regular layout in a window as wide as the Duo held sideways, where
+  /// the note's words stand 32 in from the pane's edges rather than 20.
+  bool _regularSideways(BuildContext context) =>
+      _windowLayout == WindowLayout.regular &&
+      MediaQuery.sizeOf(context).width >= 840;
 
   /// Kapy AI's panel in the regular layout, one widget wherever it stands,
   /// so moving from beside the note to the main pane keeps what it shows.
@@ -6892,8 +6898,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     DateTime? day,
     Set<String> kept,
   ) {
-    final shown =
-        _space == LibrarySpace.notes && !_specialMode && widget.days != null
+    final shown = _noteDays && widget.days != null
         ? day ??
               noteDay(
                 note,
@@ -7056,14 +7061,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         children: [
           ?end,
           Expanded(
-            child: editor == null
-                ? const SizedBox.shrink()
-                : _phoneEditor(note, editor, cramped: cramped, ahead: ahead),
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: _regularSideways(context) ? 12 : 0,
+              ),
+              child: editor == null
+                  ? const SizedBox.shrink()
+                  : _phoneEditor(note, editor, cramped: cramped, ahead: ahead),
+            ),
           ),
         ],
       ),
     ),
   );
+
+  /// Whether the note's header shows its day and week: in My notes, and in
+  /// the regular layout under Tasks too, where the note pane keeps one shape
+  /// whichever place the list column shows (p-E-0).
+  bool get _noteDays =>
+      !_specialMode &&
+      (_space == LibrarySpace.notes ||
+          _space == LibrarySpace.tasks &&
+              _windowLayout == WindowLayout.regular);
 
   /// A phone note's header: Home, its day, Kapy AI and More, then its week
   /// and its day's tasks; and its end, which the page draws under it so it
@@ -7086,7 +7105,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           displayTime,
           ownDay: _dayOfFreshNote[note.id] ?? _ownDayOf(note),
         );
-    final hasDays = _space == LibrarySpace.notes && !_specialMode;
+    final hasDays = _noteDays;
     final counted = hasDays
         ? _filtered(widget.notes.search(''), anyTime: true)
         : const <Note>[];
