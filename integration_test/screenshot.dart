@@ -60,8 +60,8 @@ Future<void> screenshot(String name, {bool device = false}) async {
     'screenshotName': '$name-2x',
     'bytes': bigPng!.buffer.asUint8List(),
   });
-  testView.resetDevicePixelRatio();
-  testView.resetPhysicalSize();
+  testView.devicePixelRatio = ratio;
+  testView.physicalSize = size;
   await binding.pump();
   await binding.pump(const Duration(milliseconds: 50));
   if (device) await deviceShot(name);
