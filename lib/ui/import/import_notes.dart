@@ -428,6 +428,9 @@ class _ImportNotesState extends State<ImportNotes> {
                 '${cut.length == 1 ? 'that' : 'those'} again.'
           else
             ImportAppWords.of(app).goes(plan),
+          if (plan.unfiled > 0)
+            '${plan.unfiled} ${plan.unfiled == 1 ? 'note' : 'notes'} will '
+                'wait in My notes, because there’s no room for more folders.',
         ],
         leftOut: _leftOut(plan, app),
         limit: plan.readOnly == 0 || limit == null

@@ -103,39 +103,43 @@ void main() {
         stopped: stopped,
       );
 
-  test(
-    'past the folder cap, notes still come in and wait in My notes',
-    () async {
+  for (final (room, unfiled) in [(1, 3), (3, 2), (5, 0)]) {
+    test('with room for $room more folder records, $unfiled notes wait in '
+        'My notes, as the preview said', () async {
       final full = folders.create('Full')!;
       expect(
         folders.file([
-          for (var i = 0; i < folderRecordsMax - 2; i++) 'filed-$i',
+          for (var i = 0; i < folderRecordsMax - 1 - room; i++) 'filed-$i',
         ], full.id),
         isNull,
       );
-      expect(folders.room, 1);
+      expect(folders.room, room);
 
-      final result = await write(
-        plan(
-          ImportRead(
-            app: ImportApp.evernote,
-            notes: [
-              _note('a'),
-              _note('b'),
-              _note('c', folder: ['Trips']),
-            ],
-          ),
+      final p = ImportPlan.of(
+        ImportRead(
+          app: ImportApp.evernote,
+          notes: [
+            _note('a'),
+            _note('b'),
+            _note('c', folder: ['Trips']),
+          ],
         ),
+        notes,
+        maxFileBytes: 1000,
+        folders: folders,
       );
+      expect(p.unfiled, unfiled);
+
+      final result = await write(p);
 
       expect(result.made, hasLength(3));
-      expect(result.unfiled, 3);
+      expect(result.unfiled, unfiled);
       for (final id in result.made) {
         expect(notes.byId(id), isNotNull);
       }
       expect(folders.room, 0);
-    },
-  );
+    });
+  }
 
   test('an imported id is a v4 UUID that stays the same for its key', () {
     final a = notes.importedId('evernote:Work/Plan');

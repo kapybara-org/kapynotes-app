@@ -45,6 +45,7 @@ class ImportPlan {
     required this.noteLimit,
     required this.noteCount,
     required this.storageRoom,
+    this.unfiled = 0,
   });
 
   /// Plans [read] against [notes]. [noteLimit] and [noteCount] are the plan's
@@ -58,6 +59,7 @@ class ImportPlan {
     int? noteLimit,
     int noteCount = 0,
     int? storageRoom,
+    FolderStore? folders,
   }) {
     final stones = {for (final stone in notes.tombstones) stone.id};
     final entries = <ImportPlanEntry>[];
@@ -78,15 +80,54 @@ class ImportPlan {
         ),
       );
     }
-    return ImportPlan(
+    final rootFolder = _rootFolder(read);
+    final plan = ImportPlan(
       read: read,
       entries: entries,
-      rootFolder: _rootFolder(read),
+      rootFolder: rootFolder,
       maxFileBytes: maxFileBytes,
       noteLimit: noteLimit,
       noteCount: noteCount,
       storageRoom: storageRoom,
     );
+    if (folders == null) return plan;
+    return ImportPlan(
+      read: read,
+      entries: entries,
+      rootFolder: rootFolder,
+      maxFileBytes: maxFileBytes,
+      noteLimit: noteLimit,
+      noteCount: noteCount,
+      storageRoom: storageRoom,
+      unfiled: _unfiledIn(plan.writing, rootFolder, folders),
+    );
+  }
+
+  /// How many notes [_file] will leave in My notes because filing them would
+  /// pass the folder cap: it plays the same layout against the room left.
+  static int _unfiledIn(
+    Iterable<ImportPlanEntry> writing,
+    String rootFolder,
+    FolderStore folders,
+  ) {
+    var room = folders.room;
+    final layout = _layOut(writing, rootFolder, folders.tree, (_, _) {
+      if (room < 1) return null;
+      room--;
+      return 'planned-$room';
+    });
+    var unfiled = 0;
+    for (final MapEntry(key: folderId, value: ids) in layout.notes.entries) {
+      if (folderId == null) {
+        unfiled += ids.length;
+        continue;
+      }
+      final adds = ids.where((id) => folders.tree.folderOf(id) == null).length;
+      final fit = adds < room ? adds : room;
+      room -= fit;
+      unfiled += adds - fit;
+    }
+    return unfiled;
   }
 
   final ImportRead read;
@@ -98,6 +139,10 @@ class ImportPlan {
   final int? noteLimit;
   final int noteCount;
   final int? storageRoom;
+
+  /// Notes that will wait in My notes because there's no room for more
+  /// folders, or for filing more notes in them.
+  final int unfiled;
 
   Iterable<ImportPlanEntry> get writing => entries.where(
     (e) => e.fate == ImportFate.fresh || e.fate == ImportFate.putBack,
@@ -365,54 +410,79 @@ Future<NoteAttachmentRef> _store(
   );
 }
 
-/// Files each note under the import's own folder, finding a folder of the
-/// same name before making one, so a second import adds to the first.
-void _file(
-  List<ImportPlanEntry> written,
-  ImportPlan plan,
-  FolderStore folders,
-  ImportResult result,
+/// Where [entries] go under [rootFolder]: that folder, and the folder each
+/// note lands in, found by name in [tree] before [make] is asked for a new
+/// one, so a second import adds to the first. Notes whose folder couldn't be
+/// made are under null.
+({String? root, Map<String?, List<String>> notes}) _layOut(
+  Iterable<ImportPlanEntry> entries,
+  String rootFolder,
+  FolderTree tree,
+  String? Function(String name, String? parentId) make,
 ) {
+  final made = <(String?, String), String?>{};
   String? folderFor(String name, String? parentId) {
     final clean = name.length > folderNameMax
         ? name.substring(0, folderNameMax).trim()
         : name.trim();
     if (clean.isEmpty) return parentId;
     final lower = clean.toLowerCase();
-    for (final folder in folders.tree.childrenOf(parentId)) {
+    for (final folder in tree.childrenOf(parentId)) {
       if (folder.name.toLowerCase() == lower) return folder.id;
     }
-    final made = folders.create(clean, parentId: parentId);
-    if (made == null) return null;
-    result.folders.add(made.id);
-    return made.id;
+    return made.putIfAbsent((parentId, lower), () => make(clean, parentId));
   }
 
-  final root = folderFor(plan.rootFolder, null);
-  result.rootFolderId = root;
-  if (root == null) {
-    result.unfiled += written.length;
-    return;
-  }
-  final byFolder = <String, List<String>>{};
-  for (final entry in written) {
+  final root = folderFor(rootFolder, null);
+  final layout = <String?, List<String>>{};
+  for (final entry in entries) {
     var path = entry.note.folder.where((p) => p.trim().isNotEmpty).toList();
     const room = folderDepthMax - 1;
     if (path.length > room) {
       path = [...path.take(room - 1), path.skip(room - 1).join(' / ')];
     }
-    String? at = root;
+    var at = root;
     for (final name in path) {
       at = at == null ? null : folderFor(name, at);
     }
-    if (at == null) {
-      result.unfiled++;
+    layout.putIfAbsent(at, () => []).add(entry.id);
+  }
+  return (root: root, notes: layout);
+}
+
+/// Files each note under the import's own folder. Past the folder cap, the
+/// notes that don't fit stay in My notes, as [ImportPlan.unfiled] said.
+void _file(
+  List<ImportPlanEntry> written,
+  ImportPlan plan,
+  FolderStore folders,
+  ImportResult result,
+) {
+  final layout = _layOut(written, plan.rootFolder, folders.tree, (
+    name,
+    parentId,
+  ) {
+    final made = folders.create(name, parentId: parentId);
+    if (made != null) result.folders.add(made.id);
+    return made?.id;
+  });
+  result.rootFolderId = layout.root;
+  for (final MapEntry(key: folderId, value: ids) in layout.notes.entries) {
+    if (folderId == null) {
+      result.unfiled += ids.length;
       continue;
     }
-    byFolder.putIfAbsent(at, () => []).add(entry.id);
-  }
-  for (final MapEntry(key: folderId, value: ids) in byFolder.entries) {
-    if (folders.file(ids, folderId) != null) result.unfiled += ids.length;
+    final adds = [
+      for (final id in ids)
+        if (folders.tree.folderOf(id) == null) id,
+    ];
+    final fit = [
+      for (final id in ids)
+        if (folders.tree.folderOf(id) != null) id,
+      ...adds.take(folders.room),
+    ];
+    result.unfiled += ids.length - fit.length;
+    if (folders.file(fit, folderId) != null) result.unfiled += fit.length;
   }
 }
 

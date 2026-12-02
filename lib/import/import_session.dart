@@ -151,6 +151,7 @@ class ImportSession extends ChangeNotifier {
       noteLimit: limit.noteLimit,
       noteCount: limit.noteCount,
       storageRoom: limit.storageRoom,
+      folders: folders,
     );
     if (read.notes.isEmpty) _problem = ImportProblem.nothing;
     _stage = ImportStage.preview;
@@ -212,6 +213,7 @@ class ImportSession extends ChangeNotifier {
       noteLimit: limit.noteLimit,
       noteCount: limit.noteCount,
       storageRoom: limit.storageRoom,
+      folders: folders,
     );
     _undone = false;
     _stage = ImportStage.preview;

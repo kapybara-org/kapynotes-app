@@ -181,6 +181,33 @@ void main() {
     expect(find.text('Import notes'), findsNothing);
   });
 
+  testWidgets('the preview says how many notes the folder cap keeps out', (
+    tester,
+  ) async {
+    final full = folders.create('Full')!;
+    folders.file([
+      for (var i = 0; i < folderRecordsMax - 2; i++) 'filed-$i',
+    ], full.id);
+    await open(tester, picks: ['$_evernote/Travel.enex']);
+    await tapKey(tester, 'import-choose');
+
+    expect(
+      find.text(
+        '2 notes will wait in My notes, because there’s no room for more '
+        'folders.',
+      ),
+      findsOneWidget,
+    );
+
+    await tapKey(tester, 'import-confirm');
+    expect(
+      find.text(
+        '2 notes are in My notes, because there’s no room for more folders.',
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('importing the same files again adds nothing', (tester) async {
     await open(tester, picks: ['$_evernote/Recipes.enex']);
     await tapKey(tester, 'import-choose');
