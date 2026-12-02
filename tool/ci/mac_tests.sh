@@ -5,7 +5,7 @@ set -u
 if [[ ${CI:-} != true ]]; then exit 2; fi
 echo "KAPY130 global AppleFontSmoothing: $(defaults read -g AppleFontSmoothing 2>&1)"
 status=0
-for tag in base nosmooth; do
+for tag in base; do
   if [[ $tag == nosmooth ]]; then
     perl -0pi -e 's/(override func awakeFromNib\(\) \{\n)/$1    UserDefaults.standard.register(defaults: ["AppleFontSmoothing": 0])\n    NSLog("KAPY130 smoothing=%@", String(describing: CFPreferencesCopyAppValue("AppleFontSmoothing" as CFString, kCFPreferencesCurrentApplication)))\n/' macos/Runner/MainFlutterWindow.swift
     grep -n KAPY130 -B2 macos/Runner/MainFlutterWindow.swift

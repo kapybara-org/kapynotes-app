@@ -32,7 +32,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        for (final ratio in [1.0, 2.0]) {
+        for (final ratio in [1.0, 2.0, 3.0]) {
           final boundary =
               key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
           final image = await boundary.toImage(pixelRatio: ratio);
