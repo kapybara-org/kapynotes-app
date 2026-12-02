@@ -2987,10 +2987,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ..undoTrash(trashed);
         if (reopen == null || !mounted || _selectedId != inItsPlace) return;
         setState(() {
-          _setSelectedId(reopen);
-          if (reopenAt >= 0) {
-            _workspace.moveTab(_workspace.tabOf(reopen), reopenAt);
-          }
+          if (_specialMode) return _setSelectedId(reopen);
+          final previous = _selectedId;
+          _workspace.open(reopen);
+          _workspace.moveTab(_workspace.tabOf(reopen), reopenAt);
+          _adoptWorkspaceSelection(
+            previous,
+            keepList: _usesCompactLayout && !_phonePageOpen,
+          );
         });
         widget.prefs.lastOpenedNoteId = reopen;
       },
