@@ -277,6 +277,10 @@ flutter:
     - assets/fonts/Geist-OFL.txt
     - assets/fonts/GeistMono-OFL.txt
     - assets/fonts/GeistPixel-OFL.txt
+    # Fixed-weight copies of the writing fonts, gzipped, that a printed note
+    # embeds: a PDF can't set a variable font's weight. assets/fonts/README.md
+    # says how they're made.
+    - assets/fonts/print/
     # The notice KaTeX's fonts come with, which flutter_math_fork bundles
     # without: its own LICENSE is the package's, not the fonts'.
     - packages/flutter_math_fork/katex_fonts/LICENSE
