@@ -1,0 +1,5 @@
+Kapy AI looks at your pictures, and new installs open with a short tour.
+
+- Kapy AI now looks at the pictures, drawings, videos and files in your notes, and says under its answer what it looked at.
+- Questions with pictures or videos can take more than 1 credit.
+- A new install opens with a short tour to set up your account and how Kapy Notes looks, bring in notes from other apps and turn on Kapy AI. You can skip it.
