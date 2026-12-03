@@ -532,6 +532,65 @@ void main() {
       },
     );
 
+    testWidgets(
+      'an answer says what it looked at beyond the words, what it left out, '
+      'and what it cost',
+      (tester) async {
+        final ai = FakeKapyAi()..media['n1'] = '2 pictures · budget.pdf';
+        ai.set(
+          current: _chat(
+            'c1',
+            'Trip',
+            messages: [
+              _question('What did I spend?'),
+              KapyMessage(
+                id: 'a',
+                role: KapyRole.assistant,
+                text: 'About 100 euros.',
+                at: _now,
+                read: [
+                  KapyNoteRef(
+                    noteId: 'n1',
+                    title: 'Trip budget',
+                    edited: DateTime(2026, 11, 16),
+                    media: const KapyMediaRead(pictures: 2, files: ['abc']),
+                  ),
+                ],
+                model: KapyModel.cloud,
+                leftOut: const [
+                  'Left out 4 pictures. One answer looks at up to 8.',
+                  "Left out 1 voice note that isn't written out yet.",
+                  'A third line the box leaves out.',
+                ],
+                credits: 2,
+              ),
+            ],
+          ),
+        );
+        final controller = KapyAiPanelController()..open();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(_harness(_panel(ai, controller)));
+
+        expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('kapy-ai-media-n1')))
+              .data,
+          '2 pictures · budget.pdf',
+        );
+        expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('kapy-ai-left-out')))
+              .data,
+          'Left out 4 pictures. One answer looks at up to 8. Left out 1 voice '
+          "note that isn't written out yet.",
+        );
+        expect(
+          find.textContaining('Kapy AI Cloud · 2 credits'),
+          findsOneWidget,
+        );
+      },
+    );
+
     testWidgets('an answer shows the notes it read, and each opens', (
       tester,
     ) async {
@@ -794,7 +853,7 @@ void main() {
 
       expect(find.text('On this device'), findsOneWidget);
       expect(find.text('Apple Intelligence'), findsWidgets);
-      expect(find.text('On this Mac'), findsNWidgets(2));
+      expect(find.text('On this Mac · words only'), findsNWidgets(2));
       expect(find.text('Codex on this Mac'), findsNothing);
       expect(find.text('Quick answers and short notes'), findsOneWidget);
       expect(find.text('Manage accounts…'), findsOneWidget);
@@ -871,7 +930,7 @@ void main() {
         ],
         [
           'On this device',
-          'Answers stay on this computer',
+          'Answers stay on this computer · words only',
           'Kapy AI',
           'Kapy AI Cloud',
           'Part of Pro',

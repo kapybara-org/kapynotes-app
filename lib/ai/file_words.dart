@@ -35,7 +35,8 @@ String? fileWords(Uint8List bytes, String extension, int maxChars) {
   if (text == null) return null;
   final tidy = text
       .replaceAll('\r\n', '\n')
-      .replaceAll(RegExp(r'[ \t]+'), ' ')
+      .replaceAll(RegExp(r' +'), ' ')
+      .replaceAll(RegExp(r' ?\n ?'), '\n')
       .replaceAll(RegExp(r'\n\s*\n\s*\n+'), '\n\n')
       .trim();
   if (tidy.isEmpty) return null;
