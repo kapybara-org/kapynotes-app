@@ -744,8 +744,8 @@ class _ImportNotesState extends State<ImportNotes> {
         '$trashed ${trashed == 1 ? 'note' : 'notes'} in '
             '${app == ImportApp.appleNotes ? 'Recently Deleted' : '$short’s bin'}',
       if (stayed.isNotEmpty)
-        '${stayed.length} ${stayed.length == 1 ? 'note' : 'notes'} had files '
-            'that stayed in $short: ${stayed.join(', ')}',
+        'Pictures or files stayed in $short for ${stayed.length} '
+            '${stayed.length == 1 ? 'note' : 'notes'}: ${stayed.join(', ')}',
       if (empty > 0) '$empty empty ${empty == 1 ? 'note' : 'notes'}',
       if (big.isNotEmpty)
         '${big.length} ${big.length == 1 ? 'file' : 'files'} over '

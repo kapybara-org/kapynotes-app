@@ -405,7 +405,7 @@ void main() {
       await tapKey(tester, 'import-read');
       expect(find.text('1 note and 1 picture'), findsOneWidget);
       expect(
-        find.text('1 note had files that stayed in Notes: Chai'),
+        find.text('Pictures or files stayed in Notes for 1 note: Chai'),
         findsOneWidget,
       );
       expect(
