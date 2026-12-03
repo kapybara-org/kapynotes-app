@@ -6336,9 +6336,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Draws [build] as the phone's tab's own page has the list under the
   /// level opened from it: nothing pinned-only, archived, hidden, drawn,
-  /// shared or, outside the regular layout, in a folder. The fields are back before it returns, so only
-  /// what it builds sees the change; Back to that page makes it for good
-  /// (see [_popLevel]).
+  /// shared or, outside the regular layout, in a folder. The fields are back
+  /// before it returns, so only what it builds sees the change; Back to that
+  /// page makes it for good (see [_popLevel]).
   T _asPhoneRoot<T>(T Function() build) {
     final pinned = _pinnedOnly;
     final archive = _archiveMode;
@@ -6871,7 +6871,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           : null,
       folderBelow: tree && regular
           ? (
-              name: folder?.name,
+              folder: folder,
               notes: inFolder == null ? const [] : _listedByDay(inFolder),
             )
           : null,

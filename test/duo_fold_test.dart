@@ -476,7 +476,16 @@ void main() {
       find.descendant(of: below, matching: find.text('Work')),
       findsOneWidget,
     );
-    expect(find.widgetWithText(NoteRow, 'Call with Arjun'), findsOneWidget);
+    final call = find.widgetWithText(NoteRow, 'Call with Arjun');
+    expect(call, findsOneWidget);
+    expect(
+      find.descendant(
+        of: call,
+        matching: find.textContaining('Work', findRichText: true),
+      ),
+      findsNothing,
+      reason: 'the heading over the card already names the folder',
+    );
     expect(find.widgetWithText(NoteRow, 'Quote for the deck'), findsNothing);
     expect(_rail, findsOneWidget);
 

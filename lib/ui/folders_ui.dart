@@ -307,9 +307,9 @@ class FoldersTab extends StatefulWidget {
   /// In the regular layout, the folder chosen in the tree, whose notes stand
   /// under it as a card of [below.row]s under its name, so the tree, the
   /// folder and the note are on screen together with no step back (p-E-0).
-  /// The tree then lists folders alone, and with no folder chosen yet, a
-  /// null name, nothing stands under it.
-  final ({String? name, List<Note> notes, Widget Function(Note note) row})?
+  /// The tree then lists folders alone, and with no folder chosen yet
+  /// nothing stands under it.
+  final ({Folder? folder, List<Note> notes, Widget Function(Note note) row})?
   below;
 
   /// What a phone's Folders puts over the tree: its Drawings and Shared
@@ -533,12 +533,15 @@ class _FoldersTabState extends State<FoldersTab> {
         ),
       );
     }
-    if (widget.below case (name: final name?, :final notes, :final row)) {
+    if (widget.below case (folder: final folder?, :final notes, :final row)) {
       rows.add(
         (_) => Padding(
           key: const ValueKey('folders-below-heading'),
           padding: const EdgeInsets.fromLTRB(20, 22, 20, 12),
-          child: PhoneDayHeading(lead: name, date: notesCount(notes.length)),
+          child: PhoneDayHeading(
+            lead: folder.name,
+            date: notesCount(notes.length),
+          ),
         ),
       );
       for (final (index, note) in notes.indexed) {

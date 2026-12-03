@@ -229,8 +229,7 @@ class _FolderTile extends StatelessWidget {
                           ],
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      countText,
+                      if (count > 0) ...[const SizedBox(width: 12), countText],
                     ],
                   )
                 : Column(

@@ -400,7 +400,7 @@ class Sidebar extends StatelessWidget {
 
   /// In the regular layout, the folder chosen in the tree, whose notes the
   /// Folders tab shows under it: see [FoldersTab.below].
-  final ({String? name, List<Note> notes})? folderBelow;
+  final ({Folder? folder, List<Note> notes})? folderBelow;
 
   /// The View menu's icon beside the search, or a phone's filter row under
   /// it: see [NotesListControls]. Null leaves them out, as the compact list
@@ -1229,6 +1229,7 @@ extension on Sidebar {
     NoteRowStyle style = NoteRowStyle.row,
     double inset = 0,
     bool clockOnly = false,
+    String? placeUnder,
   }) => MetaData(
     metaData: NotePickTarget(note.id),
     child: _noteRow(
@@ -1237,6 +1238,7 @@ extension on Sidebar {
       style: style,
       inset: inset,
       clockOnly: clockOnly,
+      placeUnder: placeUnder,
     ),
   );
 
@@ -1246,12 +1248,14 @@ extension on Sidebar {
     required NoteRowStyle style,
     required double inset,
     bool clockOnly = false,
+    String? placeUnder,
   }) => NoteRow(
     key: ValueKey(note.id),
     note: note,
     style: style,
     inset: inset,
     clockOnly: clockOnly,
+    placeUnder: placeUnder,
     onPage: phone && (pinnedOnly || _onSharedTab),
     laterDay: clockOnly ? null : _laterDay(note),
     folders: _files(note) && !note.isTrashed ? folders?.store : null,
@@ -2034,13 +2038,14 @@ extension on Sidebar {
         newFolder: folders.newFolder,
         onMade: folders.onMade,
         below: switch (folderBelow) {
-          (:final name, :final notes) => (
-            name: name,
+          (:final folder, :final notes) => (
+            folder: folder,
             notes: notes,
             row: (note) => _row(
               note,
               shared: sharing != null && note.isShared,
               style: NoteRowStyle.touch,
+              placeUnder: folder?.id,
             ),
           ),
           null => null,
@@ -3480,6 +3485,7 @@ class NoteRow extends StatefulWidget {
     this.engine,
     this.now = DateTime.now,
     this.folders,
+    this.placeUnder,
   });
 
   final Note note;
@@ -3609,6 +3615,10 @@ class NoteRow extends StatefulWidget {
 
   /// Where Move to folder… files the note. Null leaves it out of the menu.
   final FolderStore? folders;
+
+  /// The folder whose notes the row is listed under, so its place line
+  /// names only the folders inside that one.
+  final String? placeUnder;
 
   @override
   State<NoteRow> createState() => _NoteRowState();
@@ -4095,10 +4105,16 @@ class _NoteRowState extends State<NoteRow> {
           final group? => _SharePeople(group: group),
           null => null,
         },
-        place: switch (widget.folders?.tree.pathOfNote(note.id)) {
-          final path? when path.isNotEmpty => [
-            for (final folder in path) folder.name,
-          ].join(' › '),
+        place: switch ([
+          for (final folder
+              in (widget.folders?.tree.pathOfNote(note.id) ?? const <Folder>[])
+                  .reversed
+                  .takeWhile((folder) => folder.id != widget.placeUnder)
+                  .toList()
+                  .reversed)
+            folder.name,
+        ]) {
+          final names when names.isNotEmpty => names.join(' › '),
           _ => null,
         },
         selected: selected,
