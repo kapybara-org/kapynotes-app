@@ -357,6 +357,8 @@ class _FoldersTabState extends State<FoldersTab> {
   bool _naming = false;
   String? _namingIn;
 
+  final _typedAhead = _TypedAhead();
+
   FolderStore get _store => widget.store;
 
   @override
@@ -376,10 +378,12 @@ class _FoldersTabState extends State<FoldersTab> {
   @override
   void dispose() {
     widget.newFolder?.removeListener(_newFolder);
+    _typedAhead.stop();
     super.dispose();
   }
 
   void _stopNaming() => setState(() {
+    _typedAhead.stop();
     _renaming = null;
     _naming = false;
     _namingIn = null;
@@ -387,6 +391,7 @@ class _FoldersTabState extends State<FoldersTab> {
 
   void _newFolder([String? parentId]) {
     if (parentId != null) widget.onOpen(parentId, true);
+    _typedAhead.start();
     setState(() {
       _renaming = null;
       _naming = true;
@@ -419,6 +424,7 @@ class _FoldersTabState extends State<FoldersTab> {
     if (!mounted) return;
     switch (choice) {
       case 'rename':
+        _typedAhead.start();
         setState(() {
           _naming = false;
           _renaming = folder.id;
@@ -466,8 +472,10 @@ class _FoldersTabState extends State<FoldersTab> {
 
     if (widget.header case final header?) rows.add((_) => header);
     Widget field(int depth, [String initial = '']) => _FolderNameField(
+      key: ValueKey(('folder-name', _typedAhead.asked)),
       inset: inset(depth),
       initial: initial,
+      typedAhead: _typedAhead.take,
       onSubmit: _submit,
       onCancel: _stopNaming,
     );
@@ -840,13 +848,75 @@ class NewFolderButton extends StatelessWidget {
   }
 }
 
+/// What is typed between asking for a folder's name field and the field
+/// taking the keyboard: a frame at least, and many on a busy machine, when
+/// those keys would otherwise go nowhere (KAP-645). The field starts from
+/// them, and an Enter among them keeps the name.
+class _TypedAhead {
+  String _typed = '';
+  bool _enter = false;
+  bool _catching = false;
+
+  /// Counts the fields asked for, so that each is built afresh and takes
+  /// what was typed for it, even where one stood already.
+  int asked = 0;
+
+  void start() {
+    stop();
+    asked++;
+    _catching = true;
+    HardwareKeyboard.instance.addHandler(_key);
+  }
+
+  void stop() {
+    if (_catching) HardwareKeyboard.instance.removeHandler(_key);
+    _catching = false;
+    _typed = '';
+    _enter = false;
+  }
+
+  ({String text, bool enter}) take() {
+    final taken = (text: _typed, enter: _enter);
+    stop();
+    return taken;
+  }
+
+  bool _key(KeyEvent event) {
+    final keys = HardwareKeyboard.instance;
+    if (event is KeyUpEvent ||
+        _enter ||
+        keys.isControlPressed ||
+        keys.isMetaPressed ||
+        keys.isAltPressed) {
+      return false;
+    }
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter:
+        _enter = true;
+        return true;
+      case LogicalKeyboardKey.backspace when _typed.isNotEmpty:
+        _typed = _typed.characters.skipLast(1).toString();
+        return true;
+    }
+    final character = event.character;
+    if (character == null ||
+        character.runes.any((rune) => rune < 0x20 || rune == 0x7f)) {
+      return false;
+    }
+    _typed += character;
+    return true;
+  }
+}
+
 /// A folder's name as a field, in place of its row or of New folder: ↵
 /// keeps it, esc or a click elsewhere leaves it, and a refused name says why
 /// under it.
 class _FolderNameField extends StatefulWidget {
   const _FolderNameField({
+    super.key,
     required this.inset,
     this.initial = '',
+    this.typedAhead,
     required this.onSubmit,
     required this.onCancel,
   });
@@ -855,6 +925,9 @@ class _FolderNameField extends StatefulWidget {
   /// there, or near the edge where it floats.
   final double inset;
   final String initial;
+
+  /// What was typed before the field was built, which it starts from.
+  final ({String text, bool enter}) Function()? typedAhead;
   final FolderRefusal? Function(String name) onSubmit;
   final VoidCallback onCancel;
 
@@ -878,8 +951,24 @@ class _FolderNameFieldState extends State<_FolderNameField> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _focus.requestFocus();
+      if (!mounted) return;
+      _focus.requestFocus();
+      final (:text, :enter) =
+          widget.typedAhead?.call() ?? (text: '', enter: false);
+      if (text.isNotEmpty) {
+        final kept = text.characters.take(folderNameMax).toString();
+        _name.value = TextEditingValue(
+          text: kept,
+          selection: TextSelection.collapsed(offset: kept.length),
+        );
+      }
+      if (enter) _submit(_name.text);
     });
+  }
+
+  void _submit(String name) {
+    final refusal = widget.onSubmit(name);
+    if (refusal != null) setState(() => _refusal = refusal);
   }
 
   @override
@@ -941,12 +1030,7 @@ class _FolderNameFieldState extends State<_FolderNameField> {
                           if (_refusal != null) setState(() => _refusal = null);
                         },
                         onEditingComplete: () {},
-                        onSubmitted: (name) {
-                          final refusal = widget.onSubmit(name);
-                          if (refusal != null) {
-                            setState(() => _refusal = refusal);
-                          }
-                        },
+                        onSubmitted: _submit,
                         style: _chrome(
                           13,
                           16,

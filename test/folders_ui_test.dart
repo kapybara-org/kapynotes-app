@@ -1317,6 +1317,44 @@ void main() {
       }, variant: TargetPlatformVariant.desktop());
     }
 
+    testWidgets('a name typed straight after New folder, before the field is '
+        'built, lands in it and Enter keeps it (KAP-645)', (tester) async {
+      await pumpWindow(tester);
+      await tapKey(tester, 'notes-switch-folders');
+
+      Future<void> typeAtOnce(String typed) async {
+        for (final character in typed.split('')) {
+          final key = switch (character) {
+            '\b' => LogicalKeyboardKey.backspace,
+            '\n' => LogicalKeyboardKey.enter,
+            _ => LogicalKeyboardKey(character.toLowerCase().codeUnitAt(0)),
+          };
+          final printable = character != '\b' && character != '\n';
+          await tester.sendKeyDownEvent(
+            key,
+            character: printable ? character : null,
+          );
+          await tester.sendKeyUpEvent(key);
+        }
+      }
+
+      final field = find.byKey(const ValueKey('folder-name-field'));
+      await tester.tap(find.byKey(const ValueKey('folders-new')));
+      await typeAtOnce('Clientx\bs\n');
+      expect(field, findsNothing);
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+      expect(names(null), ['Clients']);
+
+      await tapKey(tester, 'folders-new');
+      expect(field, findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('folders-new')));
+      await typeAtOnce('Ideas\n');
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+      expect(names(null), ['Clients', 'Ideas']);
+    }, variant: TargetPlatformVariant.desktop());
+
     testWidgets("a folder card's menu and the page's More act on that folder, "
         'naming it in a field where the menu was', (tester) async {
       await pumpWindow(tester);
