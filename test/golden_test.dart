@@ -122,6 +122,12 @@ Future<void> pumpForGolden(
   /// "Update and restart". Implies [updateAvailable].
   bool updateReady = false,
   bool firstRun = false,
+
+  /// With [firstRun], the first-run steps open over the welcome note.
+  bool onboarding = false,
+
+  /// The account the app is given, made over its store and notes.
+  Account Function(MemoryStore store, NotesStore notes)? accountFor,
   bool sidebarVisible = true,
   bool withPinnedNote = false,
 
@@ -185,6 +191,7 @@ Future<void> pumpForGolden(
   // These images document the app in use rather than the moment it is
   // installed; the welcome goldens below ask for that moment by name.
   if (!firstRun) store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
+  if (!onboarding) store.data[Onboarding.setupKey] = true;
   store.data['rates.v1'] = RateSnapshot(
     base: 'USD',
     date: '01 Sep 2026',
@@ -402,7 +409,9 @@ Future<void> pumpForGolden(
   }
   // Publish the cached rates without going near the network.
   rates.loadCache();
-  final account = signedIn ? await _signIn(tester, store, notes) : null;
+  final account = signedIn
+      ? await _signIn(tester, store, notes)
+      : accountFor?.call(store, notes);
 
   await tester.pumpWidget(
     KapyNotesApp(

@@ -46,6 +46,8 @@ Future<void> pumpLaunch(
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
+  // The note under the first-run steps; onboarding_test.dart has the steps.
+  store.data.putIfAbsent(Onboarding.setupKey, () => true);
 
   final notes = NotesStore(store);
   final prefs = LayoutPrefs(store);

@@ -88,6 +88,9 @@ void main() {
       if (rootNode != null) walk(rootNode);
     }
 
+    // A fresh install opens on the first-run steps, over the welcome note.
+    await check('first run steps');
+    await tap(tester, 'onboarding-skip');
     await check('first launch page');
     await tap(tester, 'note-back');
     await check('notes home');
@@ -159,6 +162,9 @@ void main() {
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await app.main();
     await tester.pumpAndSettle(const Duration(seconds: 1));
+    // The first-run steps, when this test runs on its own.
+    final skip = find.byKey(const ValueKey('onboarding-skip'));
+    if (skip.evaluate().isNotEmpty) await tap(tester, 'onboarding-skip');
     for (final key in [
       'note-back',
       'phone-filters',
