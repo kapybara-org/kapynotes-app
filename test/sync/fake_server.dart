@@ -618,6 +618,15 @@ class FakeServer {
   OpsPushResult pushOps(String userId, String device, OpsPush push) {
     final refusal = refusePushes;
     if (refusal != null) _refuse(413, refusal);
+    // `OP_MAX_BYTES` and `SNAPSHOT_MAX_BYTES`, on the sealed bytes.
+    for (final op in push.ops) {
+      if (op.payload.cipherText.length > 64 * 1024) {
+        _refuse(413, 'op too large');
+      }
+    }
+    if ((push.snapshot?.payload.cipherText.length ?? 0) > 4 * 1024 * 1024) {
+      _refuse(413, 'snapshot too large');
+    }
     if (push.from == push.spaceId) {
       _refuse(400, 'a move names two different spaces');
     }

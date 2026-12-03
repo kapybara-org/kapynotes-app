@@ -238,8 +238,8 @@ class NoteDoc {
         placement.isLeftChild ? 'L' : 'R',
         body.substring(edit.start, edit.newEnd),
       ];
-      ops.add(op);
       _applyInsert(_parseInsert(op)!);
+      ops.addAll(_cutRun(op, maxOpBytes));
     }
     assert(text == body, 'reconcile did not reproduce the body');
 
@@ -310,6 +310,38 @@ class NoteDoc {
   }
 
   int _nextCounter() => (_clock[replica] ?? -1) + 1;
+
+  /// The most UTF-8 JSON one insert op carries, well under the server's
+  /// limit on one sealed op, `OP_MAX_BYTES` (64 KB), so a long paste goes up
+  /// as several ops rather than one the server refuses.
+  static const int maxOpBytes = 48 * 1024;
+
+  /// [op], an insert, as consecutive inserts of at most about [maxBytes] of
+  /// JSON each. Each piece hangs off the last character of the piece before,
+  /// which is exactly where it already sits, so applying the pieces builds
+  /// the same nodes as applying [op].
+  static List<List<Object?>> _cutRun(List<Object?> op, int maxBytes) {
+    // A code unit costs at most six bytes of JSON (an escaped surrogate),
+    // plus room for the ids around it.
+    final maxRun = math.max(1, (maxBytes - 256) ~/ 6);
+    final text = op[6]! as String;
+    if (text.length <= maxRun) return [op];
+    final replica = op[1]! as String;
+    final counter = op[2]! as int;
+    return [
+      for (var start = 0; start < text.length; start += maxRun)
+        [
+          'i',
+          replica,
+          counter + start,
+          start == 0 ? op[3] : replica,
+          start == 0 ? op[4] : counter + start - 1,
+          start == 0 ? op[5] : 'R',
+          text.substring(start, math.min(start + maxRun, text.length)),
+          ...op.skip(7),
+        ],
+    ];
+  }
 
   /// Delete runs over consecutive ids, so backspacing through a typed word
   /// costs one op rather than one per character.
@@ -517,35 +549,11 @@ class NoteDoc {
   /// without the server treating it as a snapshot, which would prune the ops
   /// it claims to cover — including any this device never had.
   ///
-  /// A run too long for one batch is cut into consecutive pieces. Each piece
-  /// hangs off the last character of the piece before, which is exactly where
-  /// it already sits.
-  List<List<Object?>> stateOps({int maxBytes = 48 * 1024}) {
+  /// A run too long for one batch is cut as [reconcile] cuts one.
+  List<List<Object?>> stateOps({int maxBytes = maxOpBytes}) {
     final ops = <List<Object?>>[];
-    // A code unit costs at most six bytes of JSON (an escaped surrogate),
-    // plus room for the ids around it.
-    final maxRun = math.max(1, (maxBytes - 256) ~/ 6);
     for (final run in _tree.encodeRuns()) {
-      final text = run[5]! as String;
-      if (text.length <= maxRun) {
-        ops.add(['i', ...run]);
-        continue;
-      }
-      final replica = run[0]! as String;
-      final counter = run[1]! as int;
-      for (var start = 0; start < text.length; start += maxRun) {
-        final first = start == 0;
-        ops.add([
-          'i',
-          replica,
-          counter + start,
-          first ? run[2] : replica,
-          first ? run[3] : counter + start - 1,
-          first ? run[4] : 'R',
-          text.substring(start, math.min(start + maxRun, text.length)),
-          run[6],
-        ]);
-      }
+      ops.addAll(_cutRun(['i', ...run], maxBytes));
     }
     for (final entry in _regs.entries) {
       final register = entry.value;

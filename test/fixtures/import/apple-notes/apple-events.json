@@ -1,0 +1,61 @@
+{
+ "folders": [
+  {
+   "id": "x-coredata://F/ICFolder/p1",
+   "name": "Notes",
+   "parent": null
+  },
+  {
+   "id": "x-coredata://F/ICFolder/p2",
+   "name": "Recipes",
+   "parent": "x-coredata://F/ICFolder/p1"
+  },
+  {
+   "id": "x-coredata://F/ICFolder/p9",
+   "name": "Recently Deleted",
+   "parent": null,
+   "trash": true
+  }
+ ],
+ "notes": [
+  {
+   "id": "x-coredata://F/ICNote/p10",
+   "folder": "x-coredata://F/ICFolder/p2",
+   "name": "Chai",
+   "locked": false,
+   "created": "2025-02-01T07:00:00Z",
+   "modified": "2025-11-02T07:00:00Z",
+   "body": "<div><h1>Chai</h1></div><div>Boil <b>water</b> with ginger</div><ul><li>Tea</li><li>Milk</li></ul><div><img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGPQqDgBRwzEcQA/UhaB575xBAAAAABJRU5ErkJggg==\"></div><div>#recipes</div>",
+   "attachments": [
+    {
+     "name": "Chai.png",
+     "kind": "image"
+    },
+    {
+     "name": "Menu.pdf",
+     "kind": "file"
+    }
+   ]
+  },
+  {
+   "id": "x-coredata://F/ICNote/p11",
+   "folder": "x-coredata://F/ICFolder/p1",
+   "name": "Bank",
+   "locked": true,
+   "created": "2024-01-01T07:00:00Z",
+   "modified": "2024-01-01T07:00:00Z",
+   "body": null,
+   "attachments": []
+  },
+  {
+   "id": "x-coredata://F/ICNote/p12",
+   "folder": "x-coredata://F/ICFolder/p9",
+   "name": "Deleted thing",
+   "locked": false,
+   "created": "2024-01-01T07:00:00Z",
+   "modified": "2024-01-01T07:00:00Z",
+   "body": "<div>gone</div>",
+   "attachments": []
+  }
+ ]
+}

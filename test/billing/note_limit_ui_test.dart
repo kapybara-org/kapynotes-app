@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kapy_notes/app.dart';
@@ -20,7 +22,10 @@ import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
+import 'package:kapy_notes/ui/import/import_notes.dart';
+import 'package:kapy_notes/import/import_model.dart';
 
+import 'billing_fakes.dart';
 import '../sync/fake_server.dart';
 import '../kapy_icon_finder.dart';
 
@@ -119,6 +124,39 @@ void main() {
 
   NoteEditor editor(WidgetTester tester) =>
       tester.widget<NoteEditor>(find.byType(NoteEditor));
+
+  testWidgets('an import past the limit says what stays read-only', (
+    tester,
+  ) async {
+    await pumpOverTheLimit(tester);
+    account.billing = billingFor(FakeSession(), FakeBillingApi());
+
+    unawaited(
+      showImportNotes(
+        tester.element(find.byType(NoteEditor)),
+        notes: notes,
+        account: account,
+        dropped: const [
+          ImportInput('test/fixtures/import/evernote/Travel.enex'),
+        ],
+      ),
+    );
+    for (var i = 0; i < 60; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+
+    expect(
+      find.text(
+        'You can edit 5 notes on Free. The other 2 you import can be read, '
+        'copied and exported.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Upgrade to edit them all'), findsOneWidget);
+  });
 
   testWidgets('a note past the limit opens read-only, and says why', (
     tester,

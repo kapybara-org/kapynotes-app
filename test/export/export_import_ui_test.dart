@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -8,7 +6,6 @@ import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
-import 'package:kapy_notes/export/archive.dart';
 import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/export/archive_service.dart';
 import 'package:kapy_notes/ui/export_import.dart';
@@ -27,15 +24,11 @@ class _MemoryStore extends LocalStore {
 
 /// Stands in for the file picker, which no widget test has.
 class _FakeService extends NoteArchiveService {
-  _FakeService({this.opens, this.export});
+  _FakeService({this.export});
 
-  final ArchiveContents? opens;
   final ExportResult? export;
 
   List<Note>? exported;
-
-  @override
-  Future<ArchiveContents?> openArchive() async => opens;
 
   @override
   Future<ExportResult> exportNotes(
@@ -51,21 +44,6 @@ class _FakeService extends NoteArchiveService {
         );
   }
 }
-
-Note _note(String id, String body, {DateTime? updatedAt}) => Note(
-  id: id,
-  body: body,
-  createdAt: DateTime.utc(2026, 8, 1),
-  updatedAt: updatedAt ?? DateTime.utc(2026, 9, 1),
-);
-
-ArchiveContents _archive(List<Note> notes) => readExportArchive(
-  buildExportArchive(
-    notes: notes,
-    appVersion: '1.6.0',
-    exportedAt: DateTime.utc(2026, 9, 5, 10, 14),
-  ),
-);
 
 Future<NotesStore> _emptyStore() async {
   final store = NotesStore(_MemoryStore());
@@ -116,101 +94,6 @@ void main() {
     await settleToast(tester);
   });
 
-  testWidgets('import says what it will do before it does it', (tester) async {
-    final notes = await _emptyStore();
-    final service = _FakeService(
-      opens: _archive([_note('a1', 'Weekly review'), _note('b2', 'Groceries')]),
-    );
-
-    await tester.pumpWidget(
-      _harness((context) => runImport(context, notes, service: service)),
-    );
-    await tester.tap(find.text('go'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Import notes'), findsOneWidget);
-    expect(find.textContaining('2 notes will be written'), findsOneWidget);
-    // Nothing has been written yet.
-    expect(notes.notes, isEmpty);
-
-    await tester.tap(find.byKey(const ValueKey('import-confirm')));
-    await tester.pumpAndSettle();
-
-    expect(notes.notes.map((note) => note.id), containsAll(['a1', 'b2']));
-    expect(find.text('Imported 2 notes'), findsOneWidget);
-    await settleToast(tester);
-  });
-
-  testWidgets('cancelling writes nothing', (tester) async {
-    final notes = await _emptyStore();
-    final service = _FakeService(
-      opens: _archive([_note('a1', 'Weekly review')]),
-    );
-
-    await tester.pumpWidget(
-      _harness((context) => runImport(context, notes, service: service)),
-    );
-    await tester.tap(find.text('go'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-
-    expect(notes.notes, isEmpty);
-  });
-
-  testWidgets('a device with notes is asked which way to import', (
-    tester,
-  ) async {
-    final notes = await _emptyStore();
-    notes.create(body: 'Something already here');
-    final service = _FakeService(
-      opens: _archive([_note('a1', 'Weekly review')]),
-    );
-
-    await tester.pumpWidget(
-      _harness((context) => runImport(context, notes, service: service)),
-    );
-    await tester.tap(find.text('go'));
-    await tester.pumpAndSettle();
-
-    expect(find.byKey(const ValueKey('import-mode-restore')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('import-mode-copies')));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('added as copies'), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('import-confirm')));
-    await tester.pumpAndSettle();
-
-    expect(notes.notes, hasLength(2));
-    // A copy is a new note, not the archived one put back.
-    expect(notes.notes.map((note) => note.id), isNot(contains('a1')));
-    await settleToast(tester);
-  });
-
-  testWidgets('a re-import reads as up to date, not as a failure', (
-    tester,
-  ) async {
-    final notes = await _emptyStore();
-    final service = _FakeService(
-      opens: _archive([_note('a1', 'Weekly review')]),
-    );
-
-    await tester.pumpWidget(
-      _harness((context) => runImport(context, notes, service: service)),
-    );
-    await tester.tap(find.text('go'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('import-confirm')));
-    await settleToast(tester);
-
-    await tester.tap(find.text('go'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('1 note already up to date'), findsOneWidget);
-    expect(find.text('Nothing to import'), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-  });
-
   testWidgets('an export that could not be written says so', (tester) async {
     final notes = await _emptyStore();
     final service = _FakeService(
@@ -245,23 +128,6 @@ void main() {
     expect(find.textContaining('Exported'), findsNothing);
   });
 
-  testWidgets('a file that is not an export says so plainly', (tester) async {
-    final notes = await _emptyStore();
-    final service = _FakeService(
-      opens: readExportArchive(Uint8List.fromList(List.filled(32, 9))),
-    );
-
-    await tester.pumpWidget(
-      _harness((context) => runImport(context, notes, service: service)),
-    );
-    await tester.tap(find.text('go'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Import notes'), findsNothing);
-    expect(find.textContaining('could not read that file'), findsOneWidget);
-    await settleToast(tester);
-  });
-
   testWidgets('the settings pane offers both, and says the export is open', (
     tester,
   ) async {
@@ -279,6 +145,7 @@ void main() {
             rates: RatesRepository(backing),
             notes: notes,
             section: SettingsSection.notes,
+            onImportNotes: () {},
           ),
         ),
       ),

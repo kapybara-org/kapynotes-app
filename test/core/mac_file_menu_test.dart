@@ -58,6 +58,7 @@ void main() {
         ShortcutAction.newDrawing: () {},
         ShortcutAction.closeTab: () {},
         ShortcutAction.reopenTab: null,
+        ShortcutAction.importNotes: () {},
         ShortcutAction.printNote: () {},
       }),
     );
@@ -68,6 +69,7 @@ void main() {
       'newDrawing',
       'closeTab',
       'reopenTab',
+      'importNotes',
       'printNote',
     ]);
     expect(items.map((item) => item['enabled']), [
@@ -76,7 +78,9 @@ void main() {
       true,
       false,
       true,
+      true,
     ]);
+    expect(items[4], {'id': 'importNotes', 'enabled': true});
     expect(items.last, {
       'id': 'printNote',
       'enabled': true,
@@ -108,14 +112,16 @@ void main() {
       menu(ShortcutPrefs(MemoryStore()), {
         ShortcutAction.newNote: () => chosen.add('new note'),
         ShortcutAction.printNote: () => chosen.add('print'),
+        ShortcutAction.importNotes: () => chosen.add('import'),
         ShortcutAction.closeTab: null,
       }),
     );
 
     await choose(tester, 'printNote');
     await choose(tester, 'closeTab');
+    await choose(tester, 'importNotes');
     await choose(tester, 'newNote');
-    expect(chosen, ['print', 'new note']);
+    expect(chosen, ['print', 'import', 'new note']);
   });
 
   testWidgets('sends again only when something in the menu changed', (
