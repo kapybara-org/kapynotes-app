@@ -46,8 +46,26 @@ for client in com.kapybara.kapynotes /bin/bash /usr/bin/osascript \
     grants+=$(grant kTCCServiceReminders "$client" 1 NULL UNUSED)
   fi
 done
-sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "$grants"
-sudo sqlite3 '/Library/Application Support/com.apple.TCC/TCC.db' \
+# The user's database exists only once something has asked it a question,
+# which on a fresh runner nothing may have. Asking tccd to forget the app
+# makes it open one; failing that, it starts as a copy of the system's, which
+# shares its schema, with none of the system's grants.
+user_db="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+system_db='/Library/Application Support/com.apple.TCC/TCC.db'
+if [[ ! -f $user_db ]]; then
+  tccutil reset All com.kapybara.kapynotes >/dev/null 2>&1 || true
+  sleep 2
+fi
+if [[ ! -f $user_db ]]; then
+  echo "No TCC database for $USER; starting one from the system's"
+  mkdir -p "$(dirname "$user_db")"
+  sudo cp "$system_db" "$user_db"
+  sudo chown "$USER" "$user_db"
+  sqlite3 "$user_db" 'DELETE FROM access;'
+  launchctl kickstart -k "gui/$(id -u)/com.apple.tccd" || true
+fi
+sqlite3 "$user_db" "$grants"
+sudo sqlite3 "$system_db" \
   "$(grant kTCCServiceReminders com.kapybara.kapynotes 0 NULL UNUSED)"
 
 picture='iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGPQqDgBRwzEcQA/UhaB575xBAAAAABJRU5ErkJggg=='

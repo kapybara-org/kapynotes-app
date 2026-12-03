@@ -102,7 +102,7 @@ enum AppleReminders {
       if parts.hour != nil, let at = Calendar.current.date(from: parts) {
         due = ["at": appleImportDate(at)]
       } else if let year = parts.year, let month = parts.month, let day = parts.day {
-        due = ["date": String(format: "%04d-%02d-%02d", year, month, day)]
+        due = ["date": String(format: "%04ld-%02ld-%02ld", year, month, day)]
       }
     }
     var recurrence: Any = NSNull()
