@@ -33,7 +33,6 @@ import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/editor_workspace.dart';
 import 'package:kapy_notes/data/folders.dart';
-import 'package:kapy_notes/data/day_tabs.dart';
 import 'package:kapy_notes/data/note_days.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note.dart';
@@ -46,6 +45,9 @@ import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/print/print_fonts.dart';
+import 'package:pdf/pdf.dart' show PdfPageFormat;
+import 'package:kapy_notes/core/system_region.dart';
 import 'package:kapy_notes/data/stamped.dart';
 import 'package:kapy_notes/data/writing_streak.dart';
 import 'package:kapy_notes/images/camera_capture.dart';
@@ -181,7 +183,6 @@ Future<void> pumpApp(
   TagStore? tags,
   FolderStore? folders,
   NoteDayStore? days,
-  DayTabsStore? dayTabs,
   TitleModel titleModel = const NoTitleModel('Not in tests'),
   VoiceRecordingController? recording,
   TaskLibrary? tasks,
@@ -220,7 +221,6 @@ Future<void> pumpApp(
     tags: tags,
     folders: folders,
     days: days,
-    dayTabs: dayTabs,
     titleModel: titleModel,
     recording: recording,
     tasks: tasks,
@@ -333,7 +333,7 @@ Finder settingsAffordance() => find.byWidgetPredicate(
 /// The empty state's own New note, rather than the one over the notes list.
 Finder emptyStateNewNote() => find.descendant(
   of: find.byType(EmptyState),
-  matching: find.widgetWithText(FilledButton, 'New note'),
+  matching: find.byKey(const ValueKey('empty-new-note')),
 );
 
 /// The name of the space the notes list is showing, in the bar over it.
@@ -825,6 +825,8 @@ void main() {
           await pumpWithFolders(tester);
           notes.create(body: 'Alpha');
           await tester.pumpAndSettle();
+          await tester.tap(find.widgetWithText(NoteRow, 'Alpha'));
+          await tester.pumpAndSettle();
           final list = find.byType(Sidebar);
           expect(prefs.foldersShown, isFalse);
 
@@ -903,8 +905,8 @@ void main() {
           expect(openNoteBody(tester), 'First note');
         }, variant: desktop);
 
-        testWidgets('${by.name}: + on the tab row is no tab: a step from the '
-            'new tab goes to the one before, and back again, and no further '
+        testWidgets('${by.name}: a step from the new tab made by + goes to the '
+            'one before or after it, and no further than either end '
             '(KAP-433)', (tester) async {
           asDesktop();
           await pumpApp(tester, size: const Size(1400, 800));
@@ -921,11 +923,15 @@ void main() {
           expect(openNoteBody(tester), Note.untitled);
 
           await stepOver(tester, row, back, by);
-          expect(openNoteBody(tester), 'Second note');
+          expect(openNoteBody(tester), 'First note');
+          await stepOver(tester, row, back, by);
+          expect(openNoteBody(tester), 'First note', reason: 'the first tab');
           await stepOver(tester, row, forward, by);
           expect(openNoteBody(tester), Note.untitled);
           await stepOver(tester, row, forward, by);
-          expect(openNoteBody(tester), Note.untitled, reason: 'the last tab');
+          expect(openNoteBody(tester), 'Second note');
+          await stepOver(tester, row, forward, by);
+          expect(openNoteBody(tester), 'Second note', reason: 'the last tab');
         }, variant: desktop);
 
         testWidgets('${by.name}: over Tasks it moves between its views', (
@@ -1115,8 +1121,9 @@ void main() {
   );
 
   testWidgets(
-    '+ on the tab row makes a new note in a new tab at the end, in front, '
-    'with its title picked to type over, and the other tabs stay (KAP-433)',
+    '+ on the tab row makes a new note in a new tab right after the one in '
+    'front, in front, with its title picked to type over, and the other tabs '
+    'stay (KAP-433)',
     (tester) async {
       asDesktop();
       await pumpApp(tester, size: const Size(1400, 800));
@@ -1136,11 +1143,16 @@ void main() {
 
       expect(notes.notes, hasLength(count + 1));
       final after = tester.widget<NoteTabRow>(row);
-      expect(after.tabs, hasLength(3));
-      expect(after.tabs.take(2).map((tab) => tab.id), [
-        for (final tab in before) tab.id,
+      expect(after.tabs.map((tab) => tab.title), [
+        'First note',
+        Note.untitled,
+        'Second note',
       ]);
-      expect(after.activeId, after.tabs.last.id);
+      expect(
+        [after.tabs.first.id, after.tabs.last.id],
+        [before.first.id, before.last.id],
+      );
+      expect(after.activeId, after.tabs[1].id);
       final field = openNoteField(tester);
       expect(field.controller.text, Note.blankBody);
       expect(field.focusNode.hasFocus, isTrue);
@@ -1154,7 +1166,7 @@ void main() {
 
   testWidgets(
     'Cmd+T or Ctrl+T with one note open makes a new note in a new tab, and '
-    'the tab row comes with its + (KAP-433)',
+    'the tab row already has its + (KAP-433)',
     (tester) async {
       asDesktop();
       await pumpApp(tester, size: const Size(1400, 800));
@@ -1162,7 +1174,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(NoteRow, 'Only note'));
       await tester.pumpAndSettle();
-      expect(find.byType(NoteTabRow), findsNothing);
+      expect(
+        tester.widget<NoteTabRow>(find.byType(NoteTabRow)).tabs.single.title,
+        'Only note',
+      );
+      expect(find.byKey(const ValueKey('note-tabs-new')), findsOneWidget);
       final count = notes.notes.length;
 
       await pressShortcut(
@@ -1220,12 +1236,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(NoteRow, 'Open note'));
       await tester.pumpAndSettle();
-      expect(find.byType(NoteTabRow), findsNothing);
+      expect(tabTitles(tester), ['Open note']);
       expect(openNoteBody(tester), 'Open note');
     }
 
-    /// The tab in front is a new tab at the end, and the one that was there
-    /// is still first, with its words.
+    /// The tab in front is a new tab right after the one that was there,
+    /// which is still first, with its words.
     void expectAfterOpenNote(WidgetTester tester, String newTitle) {
       expect(tabTitles(tester), ['Open note', newTitle]);
       expect(activeTitle(tester), newTitle);
@@ -1261,7 +1277,7 @@ void main() {
         final welcome = notes.notes.singleWhere(
           (note) => note.body == welcomeNoteBody,
         );
-        expect(find.byType(NoteTabRow), findsNothing);
+        expect(tabTitles(tester), [welcome.title]);
         expect(openNoteBody(tester), welcomeNoteBody.trimRight());
 
         await press(tester, ShortcutAction.newNote);
@@ -1287,6 +1303,215 @@ void main() {
         await press(tester, ShortcutAction.newNote);
         expect(notes.notes, hasLength(count));
         expectAfterOpenNote(tester, Note.untitled);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'Ctrl+N from inside a table cell opens the new note in a new tab, as '
+      'from anywhere else in the note (KAP-593)',
+      (tester) async {
+        asDesktop();
+        await pumpApp(tester, size: const Size(1400, 800));
+        notes.create(
+          body: 'Open note\n\n| Item | Cost |\n| --- | --- |\n| Tea | 4 |\n',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(NoteRow, 'Open note'));
+        await tester.pumpAndSettle();
+        final frame = tester
+            .state<NoteEditorState>(find.byType(NoteEditor))
+            .debugTableFrames
+            .single;
+        await tester.tapAt(
+          Offset(
+            (frame.columnEdges[0] + frame.columnEdges[1]) / 2,
+            (frame.rowEdges[1] + frame.rowEdges[2]) / 2,
+          ),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+        final cell = find.descendant(
+          of: find.byKey(const ValueKey('table-cell-editor')),
+          matching: find.byType(EditableText),
+        );
+        expect(tester.widget<EditableText>(cell).focusNode.hasFocus, isTrue);
+        final count = notes.notes.length;
+
+        await press(tester, ShortcutAction.newNote);
+
+        expect(notes.notes, hasLength(count + 1));
+        expect(activeTitle(tester), Note.untitled);
+        expect(openNoteField(tester).focusNode.hasFocus, isTrue);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      "a table cell keeps the note's own chords: Bold, Code, the text style "
+      'and Undo never reach the words around the table (KAP-593)',
+      (tester) async {
+        asDesktop();
+        await pumpApp(tester, size: const Size(1400, 800));
+        notes.create(
+          body: 'Open note\n\n| Item | Cost |\n| --- | --- |\n| Tea | 4 |\n',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(NoteRow, 'Open note'));
+        await tester.pumpAndSettle();
+        final frame = tester
+            .state<NoteEditorState>(find.byType(NoteEditor))
+            .debugTableFrames
+            .single;
+        await tester.tapAt(
+          Offset(
+            (frame.columnEdges[0] + frame.columnEdges[1]) / 2,
+            (frame.rowEdges[1] + frame.rowEdges[2]) / 2,
+          ),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+        final cell = find.descendant(
+          of: find.byKey(const ValueKey('table-cell-editor')),
+          matching: find.byType(EditableText),
+        );
+        final body = notes.notes.single.body;
+
+        for (final action in [
+          ShortcutAction.formatBold,
+          ShortcutAction.formatCode,
+          ShortcutAction.cycleTextStyle,
+        ]) {
+          await press(tester, action);
+        }
+        await tester.sendKeyDownEvent(
+          AppPlatform.isMacOS
+              ? LogicalKeyboardKey.metaLeft
+              : LogicalKeyboardKey.controlLeft,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+        await tester.sendKeyUpEvent(
+          AppPlatform.isMacOS
+              ? LogicalKeyboardKey.metaLeft
+              : LogicalKeyboardKey.controlLeft,
+        );
+        await tester.pumpAndSettle();
+
+        expect(notes.notes.single.body, body);
+        expect(tester.widget<EditableText>(cell).focusNode.hasFocus, isTrue);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'a table cell keeps its own editing chords: Cmd+Backspace on a Mac, '
+      'which archives a note from its words, deletes in the cell (KAP-593)',
+      (tester) async {
+        asDesktop();
+        await pumpApp(tester, size: const Size(1400, 800));
+        notes.create(
+          body:
+              'Open note\n\n| Item | Cost |\n| --- | --- |\n| Tea pot | 4 |\n',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(NoteRow, 'Open note'));
+        await tester.pumpAndSettle();
+        final frame = tester
+            .state<NoteEditorState>(find.byType(NoteEditor))
+            .debugTableFrames
+            .single;
+        await tester.tapAt(
+          Offset(
+            (frame.columnEdges[0] + frame.columnEdges[1]) / 2,
+            (frame.rowEdges[1] + frame.rowEdges[2]) / 2,
+          ),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+        final cell = find.descendant(
+          of: find.byKey(const ValueKey('table-cell-editor')),
+          matching: find.byType(EditableText),
+        );
+        final field = tester.widget<EditableText>(cell);
+        field.controller.selection = const TextSelection.collapsed(offset: 7);
+        await tester.pump();
+        final modifier = AppPlatform.isMacOS
+            ? LogicalKeyboardKey.metaLeft
+            : LogicalKeyboardKey.controlLeft;
+
+        await tester.sendKeyDownEvent(modifier);
+        await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+        await tester.sendKeyUpEvent(modifier);
+        await tester.pumpAndSettle();
+
+        expect(notes.notes, hasLength(1));
+        expect(cell, findsOneWidget);
+        expect(tester.widget<EditableText>(cell).focusNode.hasFocus, isTrue);
+        expect(
+          tester.widget<EditableText>(cell).controller.text,
+          AppPlatform.isMacOS ? '' : 'Tea ',
+        );
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'a table cell keeps back the chords that put something into the note: '
+      'Insert image, video, file, camera and voice do nothing from a cell '
+      '(KAP-593)',
+      (tester) async {
+        asDesktop();
+        var asked = 0;
+        await pumpApp(
+          tester,
+          size: const Size(1400, 800),
+          imageAcquirer: (_) async {
+            asked++;
+            return const [];
+          },
+        );
+        notes.create(
+          body: 'Open note\n\n| Item | Cost |\n| --- | --- |\n| Tea | 4 |\n',
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(NoteRow, 'Open note'));
+        await tester.pumpAndSettle();
+        final frame = tester
+            .state<NoteEditorState>(find.byType(NoteEditor))
+            .debugTableFrames
+            .single;
+        await tester.tapAt(
+          Offset(
+            (frame.columnEdges[0] + frame.columnEdges[1]) / 2,
+            (frame.rowEdges[1] + frame.rowEdges[2]) / 2,
+          ),
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+        final cell = find.descendant(
+          of: find.byKey(const ValueKey('table-cell-editor')),
+          matching: find.byType(EditableText),
+        );
+        final body = notes.notes.single.body;
+
+        for (final action in [
+          ShortcutAction.insertImage,
+          ShortcutAction.insertVideo,
+          ShortcutAction.insertFile,
+          ShortcutAction.openCamera,
+          ShortcutAction.recordVoiceNote,
+        ]) {
+          final binding = shortcuts.bindingFor(action);
+          if (binding == null) continue;
+          await press(tester, action);
+          expect(asked, 0, reason: action.name);
+          expect(notes.notes.single.body, body, reason: action.name);
+          expect(
+            tester.widget<EditableText>(cell).focusNode.hasFocus,
+            isTrue,
+            reason: action.name,
+          );
+        }
       },
       variant: TargetPlatformVariant.desktop(),
     );
@@ -1427,8 +1652,7 @@ void main() {
     );
 
     testWidgets(
-      'off the desktop a new note still takes the place of the one on '
-      'screen, with no tabs',
+      'on Android a new note opens in a new tab too, and keeps the note',
       (tester) async {
         AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
         addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -1441,7 +1665,9 @@ void main() {
         await tester.tap(findKapyIcon(KapyIcons.addRounded).first);
         await tester.pumpAndSettle();
 
-        expect(find.byType(NoteTabRow), findsNothing);
+        // The blank page Android opens on keeps the first tab.
+        expect(tabTitles(tester).skip(1), ['Open note', Note.untitled]);
+        expect(activeTitle(tester), Note.untitled);
         expect(openNoteField(tester).controller.text, Note.blankBody);
       },
     );
@@ -1479,7 +1705,7 @@ void main() {
 
         await press(tester, ShortcutAction.closeTab);
         expect(openNoteBody(tester), 'Only note');
-        expect(find.byType(NoteTabRow), findsNothing);
+        expect(tabTitles(tester), ['Only note']);
         expect(find.text('Reopen'), findsOneWidget);
 
         await press(tester, ShortcutAction.reopenTab);
@@ -1677,7 +1903,8 @@ void main() {
     Future<void> openTabs(WidgetTester tester, List<String> bodies) async {
       await tester.tap(find.widgetWithText(NoteRow, bodies.first));
       await tester.pumpAndSettle();
-      for (final body in bodies.skip(1)) {
+      // Each opens right after the tab in front, so the last goes first.
+      for (final body in bodies.skip(1).toList().reversed) {
         await openBehind(tester, find.widgetWithText(NoteRow, body));
       }
     }
@@ -1745,7 +1972,10 @@ void main() {
       expect(openNoteBody(tester), 'Only tab');
       await press(tester, ShortcutAction.previousTab);
       expect(openNoteBody(tester), 'Only tab');
-      expect(find.byType(NoteTabRow), findsNothing);
+      expect(
+        tester.widget<NoteTabRow>(find.byType(NoteTabRow)).tabs,
+        hasLength(1),
+      );
     }, variant: TargetPlatformVariant.desktop());
 
     testWidgets('on a Mac, Cmd+Shift+] and Cmd+Shift+[ step through the tabs '
@@ -2498,12 +2728,16 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('command-menu')), findsNothing);
-      expect(find.text('Groceries'), findsNothing);
+      final inList = find.descendant(
+        of: find.byType(Sidebar),
+        matching: find.text('Groceries'),
+      );
+      expect(inList, findsNothing);
       expect(find.text('Trip to Kochi'), findsWidgets);
 
       await tester.tap(find.byKey(const ValueKey('notes-filter-chip')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Groceries').first);
+      await tester.tap(inList.first);
       await tester.pumpAndSettle();
       await pressShortcut(
         tester,
@@ -2923,13 +3157,12 @@ void main() {
       of: find.byType(NoteEditor),
       matching: noteField,
     );
+    notes.create(body: 'alpha');
     await pumpApp(
       tester,
       size: LayoutPrefs.minimumWindowSize,
       sidebarVisible: false,
     );
-    notes.create(body: 'alpha');
-    await tester.pumpAndSettle();
     expect(tester.getSize(find.byType(PageToolbar)).width, lessThan(560));
     expect(inBar, findsNothing);
     expect(onDateLine, findsNothing);
@@ -3236,9 +3469,8 @@ void main() {
     ) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
-      await pumpApp(tester);
       final note = notes.create(body: 'alpha');
-      await tester.pumpAndSettle();
+      await pumpApp(tester);
       final pin = find.descendant(
         of: lineOf('pin'),
         matching: findKapyIcon(KapyIcons.pinOutlined),
@@ -3260,9 +3492,8 @@ void main() {
         'saying which', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
-      await pumpApp(tester);
       final note = notes.create(body: 'alpha');
-      await tester.pumpAndSettle();
+      await pumpApp(tester);
       Finder says(String value, String text) =>
           find.descendant(of: lineOf(value), matching: find.text(text));
       // As the app's keycaps print it, rather than spelled out.
@@ -3343,8 +3574,9 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
 
-        final note = notes.create(body: 'alpha');
-        notes.togglePinned(note.id);
+        await tester.tap(emptyStateNewNote());
+        await tester.pumpAndSettle();
+        notes.togglePinned(notes.notes.single.id);
         prefs.alwaysOnTop = true;
         await tester.pumpAndSettle();
         await openMore(tester);
@@ -3750,10 +3982,7 @@ void main() {
     await tester.enterNote('Revenue\nrev = 7000000');
     await tester.pumpAndSettle();
     expect(find.widgetWithText(ResultChip, '7,000,000'), findsOneWidget);
-    expect(
-      find.byTooltip('Seven million\n7 million\nClick to copy'),
-      findsOneWidget,
-    );
+    expect(find.byTooltip('7 million\nClick to copy'), findsOneWidget);
 
     await openSettings(tester, section: SettingsSection.notes);
     final indian = find.byKey(const ValueKey('number-system-indian'));
@@ -3768,10 +3997,7 @@ void main() {
 
     // The open note re-evaluates against the new engine without being touched.
     expect(find.widgetWithText(ResultChip, '70,00,000'), findsOneWidget);
-    expect(
-      find.byTooltip('Seventy lakh\n0.7 crore\nClick to copy'),
-      findsOneWidget,
-    );
+    expect(find.byTooltip('70 lakh\nClick to copy'), findsOneWidget);
     expect(
       tester
           .widget<Text>(find.byKey(const ValueKey('note-total')))
@@ -3946,9 +4172,8 @@ void main() {
   });
 
   testWidgets('changes app text size live and persists it', (tester) async {
-    await pumpApp(tester);
     notes.create(body: 'Readable everywhere');
-    await tester.pumpAndSettle();
+    await pumpApp(tester);
 
     final editor = find.byType(NoteEditor).first;
     expect(MediaQuery.textScalerOf(tester.element(editor)).scale(10), 10);
@@ -3967,9 +4192,8 @@ void main() {
 
   testWidgets('the zoom keys step the whole window, persist, and reset it, '
       'leaving note text as it is', (tester) async {
-    await pumpApp(tester);
     notes.create(body: 'Zoom this note\n2 + 2');
-    await tester.pumpAndSettle();
+    await pumpApp(tester);
 
     double editorFontSize() => openNoteField(tester).style.fontSize!;
     Future<void> press(ShortcutAction action) =>
@@ -4598,10 +4822,9 @@ void main() {
     tester,
   ) async {
     asDesktop();
-    await pumpApp(tester, size: const Size(1400, 800));
-    notes.create(body: '\u2022 bravo');
     notes.create(body: 'alpha');
-    await tester.pumpAndSettle();
+    notes.create(body: '\u2022 bravo');
+    await pumpApp(tester, size: const Size(1400, 800));
     await openBehind(tester, find.widgetWithText(NoteRow, 'alpha'));
     expect(openNoteBody(tester), '\u2022 bravo');
     openNoteField(tester).focusNode.requestFocus();
@@ -4767,8 +4990,12 @@ void main() {
     Future<void> press(ShortcutAction action) =>
         pressShortcut(tester, shortcuts.bindingFor(action)!);
 
-    // With one pane there is nothing for the close chord to close.
+    // With one pane the close chord closes the tab, the last one too, and
+    // Reopen brings it back.
     await press(ShortcutAction.closeTab);
+    expect(find.byType(EditorPaneFrame), findsNothing);
+    expect(find.byType(EmptyState), findsOneWidget);
+    await press(ShortcutAction.reopenTab);
     expect(find.byType(EditorPaneFrame), findsOneWidget);
 
     await press(ShortcutAction.splitEditor);
@@ -4884,10 +5111,11 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('a middle click opens a note in a tab behind, and the row '
-        'shows only while there are two', (tester) async {
+    testWidgets('a middle click opens a note in a tab right behind the one in '
+        'front, and the row shows from the first tab on', (tester) async {
       await threeNotes(tester);
-      expect(tabRow(), findsNothing, reason: 'one tab has no row');
+      expect(tabTitles(tester), ['First note'], reason: 'one tab has a row');
+      expect(tester.getSize(tabRow()).height, NoteTabRow.height);
 
       await openBehind(tester, find.widgetWithText(NoteRow, 'Second note'));
       expect(openNoteBody(tester), 'First note');
@@ -4904,11 +5132,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(openNoteBody(tester), 'Second note');
 
-      // ⌘W closes the tab in front, the tab used before comes forward, and
-      // the row goes with the second tab. The toast offers it back.
+      // ⌘W closes the tab in front, and its neighbour comes forward, the
+      // left one for the last tab. The toast offers it back.
       await press(tester, ShortcutAction.closeTab);
       expect(openNoteBody(tester), 'First note');
-      expect(tabRow(), findsNothing);
+      expect(tabTitles(tester), ['First note']);
       expect(find.text('Closed "Second note"'), findsOneWidget);
       await tester.tap(find.text('Reopen'));
       await tester.pumpAndSettle();
@@ -4919,25 +5147,172 @@ void main() {
       await tester.tap(find.byTooltip('Close tab'));
       await tester.pumpAndSettle();
       expect(openNoteBody(tester), 'Second note');
-      expect(tabRow(), findsNothing);
+      expect(tabTitles(tester), ['Second note']);
 
-      // With one tab of one note, ⌘W has nothing to close.
+      // ⌘W closes the last tab too, and the row has nothing left to show.
       await press(tester, ShortcutAction.closeTab);
-      expect(openNoteBody(tester), 'Second note');
+      expect(tabRow(), findsNothing);
+      expect(find.byType(EmptyState), findsOneWidget);
 
-      // ⇧⌘T brings back the tab closed last, in front and where it was.
+      // ⇧⌘T brings back the tab closed last, then the one before it, in front
+      // and where it was.
+      await press(tester, ShortcutAction.reopenTab);
+      expect(openNoteBody(tester), 'Second note');
       await press(tester, ShortcutAction.reopenTab);
       expect(openNoteBody(tester), 'First note');
       expect(tabTitles(tester), ['First note', 'Second note']);
       expect(notes.notes, hasLength(3), reason: 'a tab closes no note');
     });
 
+    testWidgets('a note opened from the list takes a new tab right after the '
+        'one in front, and one already open comes forward (KAPY-129)', (
+      tester,
+    ) async {
+      await threeNotes(tester);
+      await tester.tap(find.widgetWithText(NoteRow, 'Second note'));
+      await tester.pumpAndSettle();
+      expect(tabTitles(tester), ['First note', 'Second note']);
+      expect(openNoteBody(tester), 'Second note');
+
+      await tester.tap(tab('First note'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(NoteRow, 'Third note'));
+      await tester.pumpAndSettle();
+      expect(tabTitles(tester), ['First note', 'Third note', 'Second note']);
+      expect(openNoteBody(tester), 'Third note');
+
+      await tester.tap(find.widgetWithText(NoteRow, 'Second note'));
+      await tester.pumpAndSettle();
+      expect(tabTitles(tester), ['First note', 'Third note', 'Second note']);
+      expect(openNoteBody(tester), 'Second note');
+
+      // A new tab from + or ⌘T goes right after the one in front as well.
+      await tester.tap(tab('First note'));
+      await tester.pumpAndSettle();
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.newNoteInNewTab)!,
+      );
+      expect(tabTitles(tester), [
+        'First note',
+        Note.untitled,
+        'Third note',
+        'Second note',
+      ]);
+      expect(notes.notes.where((note) => note.isEmpty), hasLength(1));
+    });
+
+    testWidgets('closing a tab shows the tab on its right, or on its left for '
+        'the last, and the last one closed leaves a calm page (KAPY-129)', (
+      tester,
+    ) async {
+      await threeNotes(tester);
+      for (final title in ['Second note', 'Third note']) {
+        await tester.tap(find.widgetWithText(NoteRow, title));
+        await tester.pumpAndSettle();
+      }
+      expect(tabTitles(tester), ['First note', 'Second note', 'Third note']);
+
+      await tester.tap(tab('Second note'));
+      await tester.pumpAndSettle();
+      await press(tester, ShortcutAction.closeTab);
+      expect(tabTitles(tester), ['First note', 'Third note']);
+      expect(openNoteBody(tester), 'Third note');
+
+      Future<void> closeFront() async {
+        final id = tester.widget<NoteTabRow>(tabRow()).activeId;
+        await tester.tap(find.byKey(ValueKey('close-tab-$id')));
+        await tester.pumpAndSettle();
+      }
+
+      await closeFront();
+      expect(tabTitles(tester), ['First note']);
+      expect(openNoteBody(tester), 'First note');
+
+      await closeFront();
+      expect(tabRow(), findsNothing);
+      expect(find.byType(EmptyState), findsOneWidget);
+      expect(find.text('No note open'), findsOneWidget);
+      expect(find.text('Pick a note on the left to open it.'), findsOneWidget);
+      expect(notes.notes, hasLength(3), reason: 'a tab closes no note');
+
+      await tester.tap(emptyStateNewNote());
+      await tester.pumpAndSettle();
+      expect(find.byType(EmptyState), findsNothing);
+      expect(tabTitles(tester), [Note.untitled]);
+    });
+
+    testWidgets('deleting, archiving or hiding an open note closes its tab as '
+        'x would, and opens nothing in its place (KAPY-129)', (tester) async {
+      await threeNotes(tester);
+      final fourth = notes.create(body: 'Fourth note');
+      for (final title in ['Second note', 'Third note', 'Fourth note']) {
+        await tester.tap(find.widgetWithText(NoteRow, title));
+        await tester.pumpAndSettle();
+      }
+      expect(tabTitles(tester), [
+        'First note',
+        'Second note',
+        'Third note',
+        'Fourth note',
+      ]);
+      final count = notes.notes.length;
+
+      notes.archive(
+        notes.notes.singleWhere((n) => n.title == 'Second note').id,
+      );
+      await tester.pumpAndSettle();
+      expect(tabTitles(tester), ['First note', 'Third note', 'Fourth note']);
+      expect(openNoteBody(tester), 'Fourth note');
+
+      await tester.tap(tab('First note'));
+      await tester.pumpAndSettle();
+      notes.hide(notes.notes.singleWhere((n) => n.title == 'First note').id);
+      await tester.pumpAndSettle();
+      expect(tabTitles(tester), ['Third note', 'Fourth note']);
+      expect(openNoteBody(tester), 'Third note');
+
+      notes.delete(notes.notes.singleWhere((n) => n.title == 'Third note').id);
+      await tester.pumpAndSettle();
+      expect(tabTitles(tester), ['Fourth note']);
+      expect(openNoteBody(tester), 'Fourth note');
+      expect(notes.notes, hasLength(count - 3));
+
+      notes.delete(fourth.id);
+      await tester.pumpAndSettle();
+      expect(tabRow(), findsNothing);
+      expect(find.byType(EmptyState), findsOneWidget);
+    });
+
+    testWidgets(
+      'a launch brings back the tabs left, on the tab left (KAPY-129)',
+      (tester) async {
+        final first = notes.create(body: 'First note');
+        final second = notes.create(body: 'Second note');
+        final third = notes.create(body: 'Third note');
+        store.data[EditorWorkspace.storeKey] = {
+          'tabs': [
+            for (final note in [first, second, third])
+              {
+                'panes': [note.id],
+              },
+          ],
+          'tab': 1,
+          'day': WritingStreak.dayOf(DateTime.now()),
+        };
+        await pumpApp(tester, size: const Size(1400, 800));
+        expect(tabTitles(tester), ['First note', 'Second note', 'Third note']);
+        expect(openNoteBody(tester), 'Second note');
+        expect(notes.notes, hasLength(3));
+      },
+    );
+
     testWidgets('⇧⌘T again goes on back through the closed tabs, each to its '
         'place on the row with its caret where it was', (tester) async {
       await threeNotes(tester);
       notes.create(body: 'Fourth note');
       await tester.pumpAndSettle();
-      for (final title in ['Second note', 'Third note', 'Fourth note']) {
+      for (final title in ['Fourth note', 'Third note', 'Second note']) {
         await openBehind(tester, find.widgetWithText(NoteRow, title));
       }
       expect(tabTitles(tester), [
@@ -5017,7 +5392,7 @@ void main() {
       expect(find.text('⌥ click'), findsOneWidget);
       await tester.tap(find.text('Open in new tab'));
       await tester.pumpAndSettle();
-      expect(tabTitles(tester), ['First note', 'Second note', 'Third note']);
+      expect(tabTitles(tester), ['First note', 'Third note', 'Second note']);
       expect(openNoteBody(tester), 'First note');
 
       // A note with a tab already is not offered another.
@@ -5039,7 +5414,10 @@ void main() {
       await tester.tap(find.widgetWithText(NoteRow, 'Second note'));
       await tester.pumpAndSettle();
       expect(openNoteBody(tester), 'Second note');
-      expect(tabRow(), findsNothing, reason: 'a plain click stays in the tab');
+      expect(tabTitles(tester), [
+        'First note',
+        'Second note',
+      ], reason: 'a plain click opens a new tab right after the one in front');
 
       await press(tester, ShortcutAction.goBack);
       expect(openNoteBody(tester), 'First note');
@@ -5086,17 +5464,20 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
       await tester.pumpAndSettle();
       expect(openNoteBody(tester), 'Third note');
-      expect(tabRow(), findsNothing);
+      expect(tabTitles(tester), ['First note', 'Second note', 'Third note']);
     });
 
-    testWidgets('the row grows in under the toolbar, and at once with less '
-        'motion', (tester) async {
+    testWidgets('the row grows in under the toolbar when the first tab opens, '
+        'and goes at once with less motion', (tester) async {
       await threeNotes(tester);
-      await tester.tap(
-        find.widgetWithText(NoteRow, 'Second note'),
-        buttons: kMiddleMouseButton,
-        kind: PointerDeviceKind.mouse,
+      expect(
+        tester.getSize(find.byType(TabRowReveal)).height,
+        NoteTabRow.height,
       );
+      await press(tester, ShortcutAction.closeTab);
+      expect(tester.getSize(find.byType(TabRowReveal)).height, 0);
+
+      await tester.tap(find.widgetWithText(NoteRow, 'Second note'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 80));
       final growing = tester.getSize(find.byType(TabRowReveal)).height;
@@ -5122,37 +5503,36 @@ void main() {
       expect(tester.getSize(find.byType(TabRowReveal)).height, 0);
     });
 
-    testWidgets('a new day closes the tabs from before and starts on a blank '
-        'draft', (tester) async {
-      final first = notes.create(body: 'First note');
-      final second = notes.create(body: 'Second note');
-      store.data[EditorWorkspace.storeKey] = {
-        'tabs': [
-          {
-            'panes': [first.id],
-          },
-          {
-            'panes': [second.id],
-          },
-        ],
-        'tab': 1,
-        'day': WritingStreak.dayOf(DateTime.now()) - 1,
-      };
-      await pumpApp(tester, size: const Size(1400, 800));
-      final draft = notes.notes.singleWhere((note) => note.isEmpty);
-      expect(openNoteBody(tester), draft.body.trimRight());
-      expect(tabRow(), findsNothing);
+    testWidgets(
+      'a new day closes no tab, and the blank draft opens in a new tab '
+      'right after the one in front',
+      (tester) async {
+        final first = notes.create(body: 'First note');
+        final second = notes.create(body: 'Second note');
+        store.data[EditorWorkspace.storeKey] = {
+          'tabs': [
+            {
+              'panes': [first.id],
+            },
+            {
+              'panes': [second.id],
+            },
+          ],
+          'tab': 1,
+          'day': WritingStreak.dayOf(DateTime.now()) - 1,
+        };
+        await pumpApp(tester, size: const Size(1400, 800));
+        final draft = notes.notes.singleWhere((note) => note.isEmpty);
+        expect(openNoteBody(tester), draft.body.trimRight());
+        expect(tabTitles(tester), ['First note', 'Second note', draft.title]);
 
-      // The tab used last comes back first.
-      await press(tester, ShortcutAction.reopenTab);
-      expect(openNoteBody(tester), 'Second note');
-      expect(tabTitles(tester), hasLength(2));
-
-      // The draft, closed without a word in it, was never a note.
-      await tester.tap(find.byTooltip('Close tab'));
-      await tester.pumpAndSettle();
-      expect(notes.notes.map((note) => note.id), [second.id, first.id]);
-    });
+        // The draft, closed without a word in it, was never a note.
+        await press(tester, ShortcutAction.closeTab);
+        expect(tabTitles(tester), ['First note', 'Second note']);
+        expect(openNoteBody(tester), 'Second note');
+        expect(notes.notes.map((note) => note.id), [second.id, first.id]);
+      },
+    );
 
     testWidgets('a new day starts on the note chosen to open on launch', (
       tester,
@@ -5173,7 +5553,8 @@ void main() {
       expect(notes.notes, hasLength(2), reason: 'no draft beside it');
     });
 
-    testWidgets('a new day delivers a recording before its tab closes', (
+    testWidgets('coming back past midnight with the microphone on changes '
+        'nothing: the recording carries on and the note stays in front', (
       tester,
     ) async {
       var clock = DateTime(2026, 11, 18, 23, 40);
@@ -5199,28 +5580,19 @@ void main() {
       File(recorder.startedAt!).writeAsBytesSync(tone);
       await tester.pump();
 
-      // Away past midnight with the microphone on, and back. Delivering the
-      // recording is real file work too, so the return runs on the real
-      // clock, and the day starts once the note has its recording.
+      // Away past midnight with the microphone on, and back.
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       clock = DateTime(2026, 11, 19, 8);
-      await tester.runAsync(() async {
-        tester.binding.handleAppLifecycleStateChanged(
-          AppLifecycleState.resumed,
-        );
-        for (var wait = 0; wait < 100 && notes.notes.length == 1; wait++) {
-          await Future<void>.delayed(const Duration(milliseconds: 20));
-        }
-      });
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
 
-      expect(recording.isRecording, isFalse);
-      expect(
-        notes.byId(first.id)!.attachments.whereType<NoteVoiceRef>(),
-        hasLength(1),
-      );
-      final draft = notes.notes.singleWhere((note) => note.isEmpty);
-      expect(openNoteBody(tester), draft.body.trimRight());
+      expect(recording.isRecording, isTrue);
+      expect(notes.notes, hasLength(1), reason: 'no blank draft is made');
+      expect(openNoteBody(tester), 'First note');
+      expect(tabTitles(tester), ['First note']);
+
+      await tester.runAsync(recording.cancel);
+      await tester.pump(const Duration(seconds: 10));
     });
   });
 
@@ -5342,7 +5714,6 @@ void main() {
       WidgetTester tester, {
       FolderStore? folders,
       NoteDayStore? days,
-      DayTabsStore? dayTabs,
     }) async {
       int at(int month, int day, int hour) =>
           DateTime(2026, month, day, hour).millisecondsSinceEpoch;
@@ -5364,7 +5735,6 @@ void main() {
         size: const Size(1400, 800),
         folders: folders,
         days: days,
-        dayTabs: dayTabs,
       );
     }
 
@@ -5563,44 +5933,51 @@ void main() {
           )
           .first,
     );
-    List<String> lit(WidgetTester tester) => [
-      for (final row in tester.widgetList<NoteRow>(find.byType(NoteRow)))
-        if (row.ofPickedDay) row.note.title,
-    ];
+    List<String> lit(WidgetTester tester) {
+      final ofPickedDay = tester
+          .widget<Sidebar>(find.byType(Sidebar))
+          .ofPickedDay;
+      return [
+        for (final row in tester.widgetList<NoteRow>(find.byType(NoteRow)))
+          if (ofPickedDay?.call(row.note) ?? false) row.note.title,
+      ];
+    }
 
-    /// The titles of the tabs, in the row's order. The row shows while there
-    /// are two or more.
+    /// The titles of the tabs, in the row's order.
     List<String> tabTitles(WidgetTester tester) => [
       for (final tab in tester.widget<NoteTabRow>(find.byType(NoteTabRow)).tabs)
         tab.title,
     ];
 
-    testWidgets('a day in the week opens its note as the tab, lit, and the '
-        'list stays whole', (tester) async {
+    testWidgets('a day in the week marks its notes in the list and scrolls to '
+        'them, and changes neither the tabs nor the note on screen', (
+      tester,
+    ) async {
       await library(tester);
       expect(find.byType(DayStrip), findsOneWidget);
-      expect(tester.getSemantics(day(18)), isSemantics(hint: 'Opens its note'));
+      expect(openNoteBody(tester), 'Call with Arjun');
+      expect(tabTitles(tester), ['Call with Arjun']);
 
       await tap(tester, day(18));
-      expect(openNoteBody(tester), 'Standup notes');
-      expect(find.byType(NoteTabRow), findsNothing, reason: 'one tab');
-      expect(rowOf(tester, 'Standup notes').selected, isTrue);
+      expect(openNoteBody(tester), 'Call with Arjun');
+      expect(tabTitles(tester), ['Call with Arjun']);
+      expect(rowOf(tester, 'Call with Arjun').selected, isTrue);
       expect(lit(tester), ['Standup notes']);
+      expect(rowOf(tester, 'Standup notes').revealed, isTrue);
       expect(headings(tester), hasLength(wholeList));
       expect(whenChip, findsNothing);
-      expect(
-        tester.getSemantics(day(18)),
-        isSemantics(isSelected: true, hint: 'Back to your tabs'),
-      );
-      expect(find.text("Opened yesterday's note"), findsOneWidget);
+      expect(tester.getSemantics(day(18)), isSemantics(isSelected: true));
+      expect(find.textContaining('Opened'), findsNothing);
+      expect(find.text('Undo'), findsNothing);
     });
 
-    testWidgets("a note typed in from a picked day moves under Today and stays "
-        "lit while the day's notes are the tabs", (tester) async {
+    testWidgets("a picked day's note, once typed in, moves under Today and is "
+        'no longer lit', (tester) async {
       await library(tester);
       await tap(tester, day(18));
       expect(lit(tester), ['Standup notes']);
 
+      await tap(tester, find.widgetWithText(NoteRow, 'Standup notes'));
       await tester.enterNote('Standup notes\nShip it');
       await tester.pumpAndSettle();
       expect(headings(tester), [
@@ -5609,50 +5986,37 @@ void main() {
         'Earlier in 2026',
         'October',
       ]);
-      expect(lit(tester), ['Standup notes']);
-      expect(tester.getSemantics(day(18)), isSemantics(isSelected: true));
-
-      await tap(tester, day(18));
       expect(lit(tester), isEmpty);
+      expect(tester.getSemantics(day(18)), isSemantics(isSelected: true));
     });
 
-    testWidgets('a day with several notes opens them as the tabs, the '
-        'earliest written first and in front, all lit, and Undo brings back '
-        'the tabs from before', (tester) async {
+    testWidgets('a day with several notes lights them all in the list and '
+        'opens none of them', (tester) async {
       final days = NoteDayStore(store);
       await days.load();
       await library(tester, days: days);
       days.setDay('October plan', DateTime(2026, 11, 18));
       await tester.pumpAndSettle();
       await tap(tester, find.widgetWithText(NoteRow, 'Pricing ideas'));
-      await openBehind(tester, find.widgetWithText(NoteRow, 'Call with Arjun'));
-      expect(tabTitles(tester), ['Pricing ideas', 'Call with Arjun']);
+      expect(tabTitles(tester), ['Call with Arjun', 'Pricing ideas']);
       final kept = {for (final note in notes.allNotes) note.id};
 
       await tap(tester, day(18));
-      expect(tabTitles(tester), ['October plan', 'Standup notes']);
-      expect(openNoteBody(tester), 'October plan');
-      expect(lit(tester), unorderedEquals(['Standup notes', 'October plan']));
-      expect(find.text("Opened yesterday's 2 notes"), findsOneWidget);
-
-      await tap(tester, find.text('Undo'));
-      expect(tabTitles(tester), ['Pricing ideas', 'Call with Arjun']);
+      expect(tabTitles(tester), ['Call with Arjun', 'Pricing ideas']);
       expect(openNoteBody(tester), 'Pricing ideas');
-      expect(lit(tester), isEmpty);
-      expect(tester.getSemantics(day(18)), isSemantics(isSelected: false));
+      expect(lit(tester), unorderedEquals(['Standup notes', 'October plan']));
+      expect(find.textContaining('Opened'), findsNothing);
       expect({for (final note in notes.allNotes) note.id}, kept);
     });
 
-    testWidgets("a note opened from the list keeps the day picked, another "
-        'day takes its place, and a click on the day picked brings the tabs '
-        'back', (tester) async {
+    testWidgets('a note opened from the list keeps the day picked, and another '
+        'day takes its place, with the tabs only the click on a note '
+        'changes', (tester) async {
       await library(tester);
-      await tap(tester, find.widgetWithText(NoteRow, 'Call with Arjun'));
       await tap(tester, day(18));
-      expect(openNoteBody(tester), 'Standup notes');
+      expect(openNoteBody(tester), 'Call with Arjun');
 
-      // The note takes the tab in front, and the day stays picked, so the
-      // way back stays too. October's note sits in its folded cards.
+      // October's note sits in its folded cards.
       await tap(
         tester,
         find.byKey(const ValueKey('recap-card-month-2026-10-1')),
@@ -5663,67 +6027,51 @@ void main() {
       );
       await tap(tester, find.widgetWithText(NoteRow, 'October plan'));
       expect(openNoteBody(tester), 'October plan');
+      expect(tabTitles(tester), ['Call with Arjun', 'October plan']);
       expect(lit(tester), ['Standup notes']);
       expect(tester.getSemantics(day(18)), isSemantics(isSelected: true));
 
-      // Another day's notes take the first day's place. The tabs from before
-      // are a click on it away, so the notice offers no Undo.
       await tap(tester, day(17));
-      expect(openNoteBody(tester), 'Pricing ideas');
+      expect(openNoteBody(tester), 'October plan');
+      expect(tabTitles(tester), ['Call with Arjun', 'October plan']);
       expect(lit(tester), ['Pricing ideas']);
-      expect(find.text('Opened the note on Tue 17'), findsOneWidget);
-      expect(find.text('Undo'), findsNothing);
-
-      await tap(tester, day(17));
-      expect(openNoteBody(tester), 'Call with Arjun');
-      expect(lit(tester), isEmpty);
-      expect(tester.getSemantics(day(17)), isSemantics(isSelected: false));
+      expect(tester.getSemantics(day(17)), isSemantics(isSelected: true));
+      expect(tester.getSemantics(day(18)), isSemantics(isSelected: false));
     });
 
-    testWidgets('a day with no notes opens a page to write on it in place of '
-        'the tabs, and Undo brings them back with no note left behind', (
-      tester,
-    ) async {
+    testWidgets('a day with no notes says so, with New note, which writes a '
+        'page on that day in a new tab', (tester) async {
       final days = NoteDayStore(store);
       await days.load();
       await library(tester, days: days);
-      await tap(tester, find.widgetWithText(NoteRow, 'Call with Arjun'));
       final kept = {for (final note in notes.allNotes) note.id};
 
       await tap(tester, day(16));
       expect(find.text('No notes on Mon 16'), findsOneWidget);
-      expect(openNoteBody(tester), isEmpty);
+      expect(openNoteBody(tester), 'Call with Arjun');
+      expect(tabTitles(tester), ['Call with Arjun']);
+      expect({for (final note in notes.allNotes) note.id}, kept);
       expect(tester.getSemantics(day(16)), isSemantics(isSelected: true));
 
-      await tap(tester, find.text('Undo'));
-      expect(openNoteBody(tester), 'Call with Arjun');
-      expect({for (final note in notes.allNotes) note.id}, kept);
-      expect(days.noteIds, isEmpty);
+      await tap(tester, find.text('New note'));
+      expect(openNoteBody(tester), isEmpty);
+      expect(
+        tester.widget<NoteTabRow>(find.byType(NoteTabRow)).tabs,
+        hasLength(2),
+      );
+
+      await tester.enterNote('Lunch');
+      await tester.pumpAndSettle();
+      final lunch = notes.allNotes.singleWhere((note) => note.title == 'Lunch');
+      expect(days.dayOf(lunch.id), DateTime(2026, 11, 16));
 
       await tap(tester, day(20));
       expect(find.text('No notes tomorrow'), findsOneWidget);
     });
 
-    testWidgets('a day opens its 12 earliest written notes at most, and says '
-        'how many of how many', (tester) async {
+    testWidgets('Return on a day picks it and leaves the keyboard on the day, '
+        'and nothing opens', (tester) async {
       await library(tester);
-      await tap(tester, find.widgetWithText(NoteRow, 'Call with Arjun'));
-      for (var index = 1; index <= 13; index++) {
-        notes.create(body: 'Errand $index');
-      }
-      await tester.pumpAndSettle();
-
-      await tap(tester, day(19));
-      final tabs = tester.widget<NoteTabRow>(find.byType(NoteTabRow)).tabs;
-      expect(tabs, hasLength(EditorWorkspace.dayTabLimit));
-      expect(tabs.first.title, 'Call with Arjun');
-      expect(find.text("Opened 12 of today's 14 notes"), findsOneWidget);
-    });
-
-    testWidgets('Return on a day opens its notes and leaves the keyboard on '
-        'the day, so Return again brings the tabs back', (tester) async {
-      await library(tester);
-      await tap(tester, find.widgetWithText(NoteRow, 'Call with Arjun'));
       Focus.of(
         tester.element(
           find.descendant(of: day(18), matching: find.byType(Text)),
@@ -5733,38 +6081,21 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
-      expect(openNoteBody(tester), 'Standup notes');
-      bool onTheWeek() =>
-          FocusManager.instance.primaryFocus?.context
-              ?.findAncestorWidgetOfExactType<DayStrip>() !=
-          null;
-      expect(onTheWeek(), isTrue);
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-      await tester.pumpAndSettle();
       expect(openNoteBody(tester), 'Call with Arjun');
-      expect(onTheWeek(), isTrue);
-    });
-
-    testWidgets('what was typed stays when its tab gives way to a day, and is '
-        'there when the tabs come back', (tester) async {
-      await library(tester);
-      await tap(tester, find.widgetWithText(NoteRow, 'Call with Arjun'));
-      await tester.enterNote('Call with Arjun\nBring the contract');
-
-      await tap(tester, day(18));
-      expect(openNoteBody(tester), 'Standup notes');
+      expect(tabTitles(tester), ['Call with Arjun']);
+      expect(lit(tester), ['Standup notes']);
       expect(
-        notes.byId('Call with Arjun')!.body,
-        contains('Bring the contract'),
+        FocusManager.instance.primaryFocus?.context
+            ?.findAncestorWidgetOfExactType<DayStrip>(),
+        isNotNull,
       );
-
-      await tap(tester, find.text('Undo'));
-      expect(openNoteBody(tester), 'Call with Arjun\nBring the contract');
     });
 
-    testWidgets("a later day's note stays off the list until its day, and "
-        "the week's dot for that day opens it (PFP-0)", (tester) async {
+    testWidgets("a later day's note stays off the list until its day, and the "
+        "week's dot for that day shows it over the list under its day, ringed, "
+        'opening nothing, until another day is picked (PFP-0, KAPY-129)', (
+      tester,
+    ) async {
       final days = NoteDayStore(store);
       await days.load();
       await library(tester, days: days);
@@ -5780,13 +6111,46 @@ void main() {
       expect(headings(tester).length, lessThanOrEqualTo(shown.length));
       expect(dots(21), findsOneWidget);
 
+      final later = find.byKey(const ValueKey('sidebar-group-picked-later'));
       await tap(tester, day(21));
-      expect(openNoteBody(tester), 'Pricing ideas');
+      expect(openNoteBody(tester), 'Call with Arjun');
+      expect(tabTitles(tester), ['Call with Arjun']);
+      expect(later, findsOneWidget);
+      expect(find.widgetWithText(NoteRow, 'Pricing ideas'), findsOneWidget);
+      expect(lit(tester), ['Pricing ideas']);
+      expect(find.textContaining('No notes'), findsNothing);
+
+      await tap(tester, day(18));
+      expect(later, findsNothing);
       expect(find.widgetWithText(NoteRow, 'Pricing ideas'), findsNothing);
     });
 
-    testWidgets("a later day's note past the week is found from the month "
-        'and from ⌘K', (tester) async {
+    for (final grouping in [NotesGrouping.byTag, NotesGrouping.aToZ]) {
+      testWidgets(
+        'grouped ${grouping.name}, a later day picked leaves its note in its '
+        'group, once, with no heading for the day over the list',
+        (tester) async {
+          final days = NoteDayStore(store);
+          await days.load();
+          await library(tester, days: days);
+          days.setDay('Pricing ideas', DateTime(2026, 11, 21));
+          prefs.notesGrouping = grouping;
+          await tester.pumpAndSettle();
+          expect(find.widgetWithText(NoteRow, 'Pricing ideas'), findsOneWidget);
+
+          await tap(tester, day(21));
+          expect(
+            find.byKey(const ValueKey('sidebar-group-picked-later')),
+            findsNothing,
+          );
+          expect(find.widgetWithText(NoteRow, 'Pricing ideas'), findsOneWidget);
+          expect(lit(tester), ['Pricing ideas']);
+        },
+      );
+    }
+
+    testWidgets("a later day's note past the week is found from ⌘K, and the "
+        'month picks its day without opening it', (tester) async {
       final days = NoteDayStore(store);
       await days.load();
       await library(tester, days: days);
@@ -5796,9 +6160,9 @@ void main() {
 
       await tap(tester, find.byKey(const ValueKey('day-strip-month')));
       await tap(tester, find.byKey(const ValueKey('day-month-2026-11-28')));
-      expect(openNoteBody(tester), 'Pricing ideas');
+      expect(openNoteBody(tester), 'Call with Arjun');
+      expect(tabTitles(tester), ['Call with Arjun']);
 
-      await tap(tester, find.widgetWithText(NoteRow, 'Call with Arjun'));
       await pressShortcut(
         tester,
         shortcuts.bindingFor(ShortcutAction.findNotes)!,
@@ -5848,7 +6212,7 @@ void main() {
     });
 
     testWidgets('on a folder in front the week counts that folder alone, and '
-        "a day's note takes the folder's place until Undo", (tester) async {
+        "a day picked leaves the folder's page in front", (tester) async {
       final folders = FolderStore(store);
       await folders.load();
       await library(tester, folders: folders);
@@ -5863,15 +6227,12 @@ void main() {
       expect(dots(19), findsNothing);
       expect(dots(18), findsOneWidget);
       await tap(tester, day(18));
-      expect(openNoteBody(tester), 'Standup notes');
-      expect(find.byKey(ValueKey('folder-page-${work.id}')), findsNothing);
-
-      await tap(tester, find.text('Undo'));
       expect(find.byKey(ValueKey('folder-page-${work.id}')), findsOneWidget);
+      expect(find.text('Undo'), findsNothing);
     });
 
     testWidgets("an empty day picked on a folder's page writes its page in "
-        'that folder', (tester) async {
+        'that folder with New note', (tester) async {
       final folders = FolderStore(store);
       await folders.load();
       final days = NoteDayStore(store);
@@ -5884,6 +6245,7 @@ void main() {
 
       await tap(tester, day(16));
       expect(find.text('No notes on Mon 16'), findsOneWidget);
+      await tap(tester, find.text('New note'));
       await tester.enterNote('Agenda');
       await tester.pumpAndSettle();
       final made = notes.allNotes.singleWhere((note) => note.title == 'Agenda');
@@ -5891,18 +6253,16 @@ void main() {
       expect(days.dayOf(made.id), DateTime(2026, 11, 16));
     });
 
-    testWidgets("a blank page under a day's tabs stays for Undo to bring "
-        'back', (tester) async {
+    testWidgets('a day picked leaves a blank page as it is, and the note stays '
+        'for the tab', (tester) async {
       await library(tester);
       await tap(tester, find.byKey(const ValueKey('sidebar-new-note')));
       final blank = notes.allNotes.singleWhere((note) => note.isEmpty);
 
       await tap(tester, day(18));
-      expect(openNoteBody(tester), 'Standup notes');
-      expect(notes.byId(blank.id), isNotNull);
-
-      await tap(tester, find.text('Undo'));
       expect(openNoteBody(tester), blank.body.trimRight());
+      expect(notes.byId(blank.id), isNotNull);
+      expect(lit(tester), ['Standup notes']);
     });
 
     /// The tab on the row titled [title].
@@ -5926,222 +6286,120 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    final wednesday = DateTime(2026, 11, 18);
-    const wednesdayNotes = ['October plan', 'Standup notes'];
+    testWidgets("Pin tab in a tab's menu moves it first with a pin in its "
+        "icon's place, and Unpin tab puts the pin away", (tester) async {
+      await library(tester);
+      await tap(tester, find.widgetWithText(NoteRow, 'Standup notes'));
+      await tap(tester, find.widgetWithText(NoteRow, 'Pricing ideas'));
+      expect(tabTitles(tester), [
+        'Call with Arjun',
+        'Standup notes',
+        'Pricing ideas',
+      ]);
+      expect(pinOn('Pricing ideas'), findsNothing);
 
-    testWidgets("a day with an order of its own opens in it, a pinned tab "
-        "first with a pin in its icon's place, and Pin tab and Unpin tab in "
-        "a day's tab menu arrange it again", (tester) async {
-      final days = NoteDayStore(store);
-      await days.load();
-      final dayTabs = DayTabsStore(store);
-      await dayTabs.load();
-      await library(tester, days: days, dayTabs: dayTabs);
-      days.setDay('October plan', wednesday);
-      dayTabs.pin(wednesday, wednesdayNotes, 'Standup notes');
-      await tester.pumpAndSettle();
-
-      await tap(tester, day(18));
-      expect(tabTitles(tester), ['Standup notes', 'October plan']);
-      expect(openNoteBody(tester), 'Standup notes');
-      expect(pinOn('Standup notes'), findsOneWidget);
-      expect(pinOn('October plan'), findsNothing);
-
-      // Unpinned, a tab keeps its place.
-      await tabMenu(tester, 'Standup notes');
-      await tap(tester, find.text('Unpin tab'));
-      expect(tabTitles(tester), ['Standup notes', 'October plan']);
-      expect(pinOn('Standup notes'), findsNothing);
-      expect(dayTabs.arrange(wednesday, wednesdayNotes).pinned, 0);
-
-      // Pinned, it comes to the front, and the one in front stays.
-      await tabMenu(tester, 'October plan');
+      await tabMenu(tester, 'Pricing ideas');
       await tap(tester, find.text('Pin tab'));
-      expect(tabTitles(tester), wednesdayNotes);
-      expect(openNoteBody(tester), 'Standup notes');
-      expect(pinOn('October plan'), findsOneWidget);
-      expect(dayTabs.arrange(wednesday, wednesdayNotes).pinned, 1);
+      expect(tabTitles(tester), [
+        'Pricing ideas',
+        'Call with Arjun',
+        'Standup notes',
+      ]);
+      expect(openNoteBody(tester), 'Pricing ideas');
+      expect(pinOn('Pricing ideas'), findsOneWidget);
 
-      // A tab opened over the day's has no pin to give.
-      await openBehind(tester, find.widgetWithText(NoteRow, 'Call with Arjun'));
-      await tabMenu(tester, 'Call with Arjun');
-      expect(find.text('Close tab'), findsOneWidget);
-      expect(find.text('Pin tab'), findsNothing);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      // A tab pinned later goes after the pinned ones.
+      await tabMenu(tester, 'Standup notes');
+      await tap(tester, find.text('Pin tab'));
+      expect(tabTitles(tester), [
+        'Pricing ideas',
+        'Standup notes',
+        'Call with Arjun',
+      ]);
+      expect(openNoteBody(tester), 'Pricing ideas');
+
+      // A pin stays through the note's own edits, and Unpin tab leaves the
+      // tab just after the tabs still pinned.
+      notes.updateBody('Standup notes', 'Standup notes\nmoved on');
       await tester.pumpAndSettle();
+      expect(pinOn('Standup notes'), findsOneWidget);
+      await tabMenu(tester, 'Pricing ideas');
+      await tap(tester, find.text('Unpin tab'));
+      expect(tabTitles(tester), [
+        'Standup notes',
+        'Pricing ideas',
+        'Call with Arjun',
+      ]);
+      expect(pinOn('Pricing ideas'), findsNothing);
+      expect(pinOn('Standup notes'), findsOneWidget);
     });
 
-    testWidgets(
-      'a note that leaves the day keeps its tab and its pin while the day is '
-      'open, and the day picked again leaves it out with its pin',
-      (tester) async {
-        final days = NoteDayStore(store);
-        await days.load();
-        final dayTabs = DayTabsStore(store);
-        await dayTabs.load();
-        await library(tester, days: days, dayTabs: dayTabs);
-        days.setDay('October plan', wednesday);
-        days.setDay('Pricing ideas', wednesday);
-        await tester.pumpAndSettle();
-        await tap(tester, day(18));
-        expect(tabTitles(tester), [
-          'October plan',
-          'Pricing ideas',
-          'Standup notes',
-        ]);
-        await tabMenu(tester, 'Standup notes');
-        await tap(tester, find.text('Pin tab'));
-        expect(tabTitles(tester), [
-          'Standup notes',
-          'October plan',
-          'Pricing ideas',
-        ]);
-        expect(pinOn('Standup notes'), findsOneWidget);
-
-        notes.updateBody('Standup notes', 'Standup notes\nmoved on');
-        await tester.pumpAndSettle();
-        expect(tabTitles(tester), [
-          'Standup notes',
-          'October plan',
-          'Pricing ideas',
-        ]);
-        expect(pinOn('Standup notes'), findsOneWidget);
-
-        await tabMenu(tester, 'Standup notes');
-        await tap(tester, find.text('Unpin tab'));
-        expect(pinOn('Standup notes'), findsNothing);
-        await tabMenu(tester, 'Standup notes');
-        await tap(tester, find.text('Pin tab'));
-        expect(pinOn('Standup notes'), findsOneWidget);
-        expect(tabTitles(tester).first, 'Standup notes');
-
-        await tap(tester, day(18));
-        await tap(tester, day(18));
-        expect(tabTitles(tester), ['October plan', 'Pricing ideas']);
-        expect(pinOn('October plan'), findsNothing);
-        expect(pinOn('Pricing ideas'), findsNothing);
-      },
-    );
-
-    testWidgets(
-      "a screen reader pins and unpins a day's tab with the tab's own action",
-      (tester) async {
-        final handle = tester.ensureSemantics();
-        final days = NoteDayStore(store);
-        await days.load();
-        final dayTabs = DayTabsStore(store);
-        await dayTabs.load();
-        await library(tester, days: days, dayTabs: dayTabs);
-        days.setDay('October plan', wednesday);
-        await tester.pumpAndSettle();
-        await tap(tester, day(18));
-        SemanticsNode node(String title) => tester.semantics.find(
-          find.descendant(of: tabOf(title), matching: find.text(title)).first,
-        );
-        Map<String, int> actions(String title) => {
-          for (final id
-              in node(title).getSemanticsData().customSemanticsActionIds ??
-                  const <int>[])
-            CustomSemanticsAction.getAction(id)!.label!: id,
-        };
-        Future<void> act(String title, String label) async {
-          final tab = node(title);
-          final id = actions(title)[label];
-          expect(id, isNotNull, reason: '$title offers $label');
-          tab.owner!.performAction(tab.id, SemanticsAction.customAction, id);
-          await tester.pumpAndSettle();
-        }
-
-        expect(
-          actions('Standup notes').keys,
-          containsAll(['Pin tab', 'Close tab']),
-        );
-        await act('Standup notes', 'Pin tab');
-        expect(tabTitles(tester), ['Standup notes', 'October plan']);
-        expect(pinOn('Standup notes'), findsOneWidget);
-        await act('Standup notes', 'Unpin tab');
-        expect(pinOn('Standup notes'), findsNothing);
-        handle.dispose();
-      },
-    );
-
-    testWidgets("a day's tab split with another note beside it has no pin to "
-        'give', (tester) async {
-      final days = NoteDayStore(store);
-      await days.load();
-      final dayTabs = DayTabsStore(store);
-      await dayTabs.load();
-      await library(tester, days: days, dayTabs: dayTabs);
-      days.setDay('October plan', wednesday);
-      await tester.pumpAndSettle();
-      await tap(tester, day(18));
-      expect(tabTitles(tester), wednesdayNotes);
-
-      await pickPageAction(tester, 'split');
-      await tap(tester, find.widgetWithText(NoteRow, 'Call with Arjun'));
-      await pressShortcut(
-        tester,
-        shortcuts.bindingFor(ShortcutAction.focusFirstPane)!,
+    testWidgets("a screen reader pins and unpins a tab with the tab's own "
+        'action', (tester) async {
+      final handle = tester.ensureSemantics();
+      await library(tester);
+      await tap(tester, find.widgetWithText(NoteRow, 'Standup notes'));
+      SemanticsNode node(String title) => tester.semantics.find(
+        find.descendant(of: tabOf(title), matching: find.text(title)).first,
       );
-      await tester.pumpAndSettle();
-      final front = tester
-          .widget<NoteTabRow>(find.byType(NoteTabRow))
-          .tabs
-          .first;
-      expect(front.title, 'October plan');
-      expect(front.pinned, isNull);
-      await tabMenu(tester, 'October plan');
-      expect(find.text('Close tab'), findsOneWidget);
-      expect(find.text('Pin tab'), findsNothing);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
+      Map<String, int> actions(String title) => {
+        for (final id
+            in node(title).getSemanticsData().customSemanticsActionIds ??
+                const <int>[])
+          CustomSemanticsAction.getAction(id)!.label!: id,
+      };
+      Future<void> act(String title, String label) async {
+        final tab = node(title);
+        final id = actions(title)[label];
+        expect(id, isNotNull, reason: '$title offers $label');
+        tab.owner!.performAction(tab.id, SemanticsAction.customAction, id);
+        await tester.pumpAndSettle();
+      }
+
+      expect(
+        actions('Standup notes').keys,
+        containsAll(['Pin tab', 'Close tab']),
+      );
+      await act('Standup notes', 'Pin tab');
+      expect(tabTitles(tester), ['Standup notes', 'Call with Arjun']);
+      expect(pinOn('Standup notes'), findsOneWidget);
+      await act('Standup notes', 'Unpin tab');
+      expect(pinOn('Standup notes'), findsNothing);
+      handle.dispose();
     });
 
-    testWidgets("Split view from a day's tabs leaves the keyboard in the new "
-        'pane, so the list fills it', (tester) async {
-      final days = NoteDayStore(store);
-      await days.load();
-      final dayTabs = DayTabsStore(store);
-      await dayTabs.load();
-      await library(tester, days: days, dayTabs: dayTabs);
-      days.setDay('October plan', wednesday);
-      await tester.pumpAndSettle();
-      await tap(tester, day(18));
-      expect(tabTitles(tester), wednesdayNotes);
+    testWidgets('a tab split with another note beside it can be pinned too', (
+      tester,
+    ) async {
+      await library(tester);
+      await pickPageAction(tester, 'split');
+      await tap(tester, find.widgetWithText(NoteRow, 'Standup notes'));
+      expect(bodyInPane(tester, 1), 'Standup notes');
+      await tap(tester, find.widgetWithText(NoteRow, 'Pricing ideas'));
+      expect(tabTitles(tester), ['Standup notes', 'Pricing ideas']);
+
+      await tabMenu(tester, 'Pricing ideas');
+      await tap(tester, find.text('Pin tab'));
+      expect(tabTitles(tester), ['Pricing ideas', 'Standup notes']);
+      await tabMenu(tester, 'Standup notes');
+      await tap(tester, find.text('Pin tab'));
+      expect(
+        tester.widget<NoteTabRow>(find.byType(NoteTabRow)).tabs.last.pinned,
+        isTrue,
+      );
+      expect(pinOn('Standup notes'), findsOneWidget);
+    });
+
+    testWidgets('Split view leaves the keyboard in the new pane, so the list '
+        'fills it', (tester) async {
+      await library(tester);
 
       await pickPageAction(tester, 'split');
       expect(FocusManager.instance.primaryFocus?.debugLabel, 'empty-pane');
-      await tap(tester, find.widgetWithText(NoteRow, 'Call with Arjun'));
-      expect(bodyInPane(tester, 0), 'October plan');
-      expect(bodyInPane(tester, 1), 'Call with Arjun');
-    });
-
-    testWidgets("a day's order changed on another device shows in its tabs "
-        'here at once, the tab in front staying', (tester) async {
-      final days = NoteDayStore(store);
-      await days.load();
-      final dayTabs = DayTabsStore(store);
-      await dayTabs.load();
-      await library(tester, days: days, dayTabs: dayTabs);
-      days.setDay('October plan', wednesday);
-      await tester.pumpAndSettle();
-      await tap(tester, day(18));
-      expect(tabTitles(tester), wednesdayNotes);
-
-      dayTabs.applyRemote(
-        DayTabs(
-          day: '2026-11-18',
-          tabs: Stamped(
-            const TabOrder(['Standup notes', 'October plan'], 1),
-            1,
-          ),
-        ),
-        1,
-      );
-      await tester.pumpAndSettle();
-      expect(tabTitles(tester), ['Standup notes', 'October plan']);
-      expect(openNoteBody(tester), 'October plan');
-      expect(pinOn('Standup notes'), findsOneWidget);
+      await tap(tester, find.widgetWithText(NoteRow, 'Standup notes'));
+      expect(bodyInPane(tester, 0), 'Call with Arjun');
+      expect(bodyInPane(tester, 1), 'Standup notes');
+      expect(tabTitles(tester), ['Standup notes']);
     });
 
     testWidgets("the page's 52 band lines up with the list's bar, with the "
@@ -6577,7 +6835,7 @@ void main() {
 
       // Picked in the week, the day after tomorrow's note is not under Today.
       await tap(tester, day(21));
-      expect(openNoteBody(tester), 'October plan');
+      expect(openNoteBody(tester), 'Call with Arjun');
       await when('today');
       expect(listed(), {'Call with Arjun'});
 
@@ -9085,7 +9343,12 @@ void main() {
     expect(notes.notes.map((n) => n.title), ['Second', 'First']);
     expect(notes.archivedNotes.single.title, 'Third');
     expect(find.widgetWithText(NoteRow, 'Third'), findsNothing);
-    expect(find.byType(NoteEditor), findsOneWidget);
+    expect(
+      find.byType(NoteEditor),
+      findsNothing,
+      reason: 'its tab was the last',
+    );
+    expect(find.byType(EmptyState), findsOneWidget);
 
     await showInFilter(tester, NotesShow.archive);
     expect(find.widgetWithText(NoteRow, 'Third'), findsOneWidget);
@@ -9156,6 +9419,48 @@ void main() {
     },
   );
 
+  testWidgets('Hidden shows no tabs, and leaving it brings the tabs back as '
+      'they were (KAPY-129)', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    await notes.load();
+    final first = notes.create(body: 'First note');
+    final second = notes.create(body: 'Second note');
+    notes.hide(notes.create(body: 'Private note').id);
+    store.data[EditorWorkspace.storeKey] = {
+      'tabs': [
+        for (final note in [first, second])
+          {
+            'panes': [note.id],
+          },
+      ],
+      'tab': 0,
+      'day': WritingStreak.dayOf(DateTime.now()),
+    };
+    await pumpApp(
+      tester,
+      size: const Size(1400, 800),
+      hiddenNotesGate: _HiddenGate(),
+    );
+    List<String> titles() => [
+      for (final tab in tester.widget<NoteTabRow>(find.byType(NoteTabRow)).tabs)
+        tab.title,
+    ];
+    expect(titles(), ['First note', 'Second note']);
+    expect(openNoteBody(tester), 'First note');
+
+    final shortcut = shortcuts.bindingFor(ShortcutAction.toggleHiddenFolder)!;
+    await pressShortcut(tester, shortcut);
+    expect(spaceTitle(tester), 'Hidden');
+    expect(find.byType(NoteTabRow), findsNothing);
+    expect(openNoteBody(tester), 'Private note');
+
+    await pressShortcut(tester, shortcut);
+    expect(find.byType(NoteTabRow), findsOneWidget);
+    expect(titles(), ['First note', 'Second note']);
+    expect(openNoteBody(tester), 'First note');
+  });
+
   testWidgets('desktop Settings can list Hidden in the notes filter', (
     tester,
   ) async {
@@ -9207,6 +9512,121 @@ void main() {
     expect(find.byKey(const ValueKey('notes-filter-hidden')), findsOneWidget);
   });
 
+  group("a note's calculations switch (KAP-601)", () {
+    final calculations = find.byKey(const ValueKey('note-calculations'));
+    const budget = 'Budget\nrent 1200\nfood 300 + 50\nsalary 9226\ntotal';
+
+    testWidgets(
+      'hides and shows the answers and total of the note in front, from its '
+      'bar and its More, with every word kept',
+      (tester) async {
+        asDesktop();
+        await pumpApp(tester, size: const Size(1400, 800));
+        final note = notes.create(body: budget);
+        notes.create(body: 'Plain\nJust words');
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(NoteRow, 'Budget'));
+        await tester.pumpAndSettle();
+        expect(find.byType(ResultChip), findsWidgets);
+        expect(find.byTooltip('Hide calculations'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: calculations,
+            matching: findKapyIcon(KapyIcons.calculatorOutlined),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester.widget<CompactIconButton>(calculations).foregroundColor,
+          isNull,
+        );
+
+        await tester.tap(calculations);
+        await tester.pumpAndSettle();
+
+        expect(notes.calculationsHidden(note.id), isTrue);
+        expect(find.byType(ResultChip), findsNothing);
+        expect(find.text('10,776'), findsNothing);
+        expect(openNoteBody(tester), budget);
+        expect(notes.byId(note.id)!.body, budget);
+        expect(find.byTooltip('Show calculations'), findsOneWidget);
+        expect(
+          tester.widget<CompactIconButton>(calculations).foregroundColor,
+          isNotNull,
+          reason: 'the off look',
+        );
+
+        await tester.tap(find.byKey(const ValueKey('page-more')));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('page-more-calculations')),
+            matching: find.text('Show calculations'),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const ValueKey('page-more-calculations')));
+        await tester.pumpAndSettle();
+        expect(notes.calculationsHidden(note.id), isFalse);
+        expect(find.byType(ResultChip), findsWidgets);
+
+        await tester.tap(find.widgetWithText(NoteRow, 'Plain'));
+        await tester.pumpAndSettle();
+        expect(calculations, findsNothing);
+        await tester.tap(find.byKey(const ValueKey('page-more')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('page-more-calculations')),
+          findsNothing,
+        );
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'a calculation typed into a note whose calculations are hidden brings '
+      'the struck switch straight away, with no answer',
+      (tester) async {
+        asDesktop();
+        await pumpApp(tester, size: const Size(1400, 800));
+        final note = notes.create(body: 'Budget\nJust words');
+        notes.setCalculationsHidden(note.id, hidden: true);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(NoteRow, 'Budget'));
+        await tester.pumpAndSettle();
+        expect(calculations, findsNothing);
+
+        openNoteField(tester).controller.text = 'Budget\nJust words\n2 + 2';
+        await tester.pumpAndSettle();
+
+        expect(find.byTooltip('Show calculations'), findsOneWidget);
+        expect(find.byType(ResultChip), findsNothing);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'with answers off for the whole app, no note offers the switch',
+      (tester) async {
+        asDesktop();
+        prefs.resultsVisible = false;
+        await pumpApp(tester, size: const Size(1400, 800));
+        notes.create(body: budget);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(NoteRow, 'Budget'));
+        await tester.pumpAndSettle();
+        expect(calculations, findsNothing);
+        await tester.tap(find.byKey(const ValueKey('page-more')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('page-more-calculations')),
+          findsNothing,
+        );
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    );
+  });
+
   testWidgets('system image UI does not close an unlocked hidden note', (
     tester,
   ) async {
@@ -9242,6 +9662,8 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await tester.pumpAndSettle();
     expect(find.widgetWithText(NoteRow, 'Private note'), findsNothing);
+    // Coming back asks the platform why the app opened, which waits 400 ms.
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets(
@@ -9324,6 +9746,8 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await tester.pumpAndSettle();
     expect(find.widgetWithText(NoteRow, 'Private note'), findsNothing);
+    // Coming back asks the platform why the app opened, which waits 400 ms.
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets("a phone's Camera row does not close an unlocked hidden note", (
@@ -9369,6 +9793,8 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await tester.pumpAndSettle();
     expect(find.widgetWithText(NoteRow, 'Private note'), findsNothing);
+    // Coming back asks the platform why the app opened, which waits 400 ms.
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('settings does not name a hidden startup note', (tester) async {
@@ -9805,6 +10231,167 @@ void main() {
     }
   });
 
+  group('Print', () {
+    const printing = MethodChannel('net.nfet.printing');
+
+    /// The system's print window as the printing plugin reaches it: whether
+    /// this device can print, and each document handed to it, with its name
+    /// and paper. A job closes at once, as if the person pressed Cancel.
+    List<Map<Object?, Object?>> printer(
+      WidgetTester tester, {
+      bool canPrint = true,
+      String? region,
+    }) {
+      final jobs = <Map<Object?, Object?>>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        SystemRegion.channel,
+        (_) async => region,
+      );
+      messenger.setMockMethodCallHandler(printing, (call) async {
+        switch (call.method) {
+          case 'printingInfo':
+            return {'canPrint': canPrint};
+          case 'printPdf':
+            final args = call.arguments as Map;
+            jobs.add(args);
+            scheduleMicrotask(
+              () => messenger.handlePlatformMessage(
+                printing.name,
+                printing.codec.encodeMethodCall(
+                  MethodCall('onCompleted', {
+                    'job': args['job'],
+                    'completed': false,
+                  }),
+                ),
+                (_) {},
+              ),
+            );
+            return 1;
+        }
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(printing, null);
+        messenger.setMockMethodCallHandler(SystemRegion.channel, null);
+      });
+      return jobs;
+    }
+
+    Future<void> openNote(WidgetTester tester, TargetPlatform platform) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      // The bundled fonts are read for real, which a widget test's clock
+      // never lets finish, so they're read ahead, outside it.
+      await tester.runAsync(PrintFonts.load);
+      await pumpApp(tester);
+      notes.create(body: 'Lisbon trip\nFlights 420');
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(NoteRow, 'Lisbon trip'));
+      await tester.pumpAndSettle();
+    }
+
+    for (final platform in [
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+    ]) {
+      testWidgets('${platform == TargetPlatform.macOS ? "Cmd" : "Ctrl"}+P '
+          'hands the open note to the print window on ${platform.name}', (
+        tester,
+      ) async {
+        final jobs = printer(tester);
+        await openNote(tester, platform);
+        final binding = shortcuts.bindingFor(ShortcutAction.printNote)!;
+        expect(binding.logicalKey, LogicalKeyboardKey.keyP);
+        expect(binding.meta, platform == TargetPlatform.macOS);
+        expect(binding.control, platform != TargetPlatform.macOS);
+
+        await pressShortcut(tester, binding);
+        await tester.pumpAndSettle();
+        expect(jobs.map((job) => job['name']), ['Lisbon trip']);
+      });
+    }
+
+    testWidgets("Print… sits after Share in the note's menu, shows its keys, "
+        'and prints', (tester) async {
+      final jobs = printer(tester);
+      await openNote(tester, TargetPlatform.macOS);
+      await tester.tap(find.byKey(const ValueKey('page-more')));
+      await tester.pumpAndSettle();
+
+      final item = find.byKey(const ValueKey('page-more-print'));
+      expect(
+        find.descendant(of: item, matching: find.text('Print…')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: item, matching: find.text('⌘P')),
+        findsOneWidget,
+      );
+      expect(
+        tester.getRect(item).top,
+        greaterThan(
+          tester.getRect(find.byKey(const ValueKey('page-more-share'))).top,
+        ),
+      );
+
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+      expect(jobs.map((job) => job['name']), ['Lisbon trip']);
+    });
+
+    for (final (region, paper, name) in [
+      ('US', PdfPageFormat.letter, 'Letter'),
+      ('IN', PdfPageFormat.a4, 'A4'),
+      (null, PdfPageFormat.a4, 'A4'),
+    ]) {
+      testWidgets('the print window starts on $name where the region is '
+          '$region', (tester) async {
+        final jobs = printer(tester, region: region);
+        await openNote(tester, TargetPlatform.macOS);
+        await pressShortcut(
+          tester,
+          shortcuts.bindingFor(ShortcutAction.printNote)!,
+        );
+        await tester.pumpAndSettle();
+        expect(jobs.single['width'], paper.width);
+        expect(jobs.single['height'], paper.height);
+      });
+    }
+
+    testWidgets("a device that can't print says so, and opens nothing", (
+      tester,
+    ) async {
+      final jobs = printer(tester, canPrint: false);
+      await openNote(tester, TargetPlatform.linux);
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.printNote)!,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text("This device can't print"), findsOneWidget);
+      expect(jobs, isEmpty);
+      Toast.debugTimeUp();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('with no note open, Print does nothing', (tester) async {
+      final jobs = printer(tester);
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await pumpApp(tester);
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.printNote)!,
+      );
+      await tester.pumpAndSettle();
+      expect(jobs, isEmpty);
+      expect(find.text("This device can't print"), findsNothing);
+    });
+  });
+
   group('the Delete key in the notes list', () {
     /// The app with the notes list holding the keyboard.
     ///
@@ -9880,18 +10467,20 @@ void main() {
 
       await tester.tap(find.widgetWithText(NoteRow, 'Third'));
       await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(NoteRow, 'Second'));
+      await tester.pumpAndSettle();
       await chord(tester);
 
-      expect(notes.archivedNotes.single.title, 'Third');
+      expect(notes.archivedNotes.single.title, 'Second');
       expect(find.text('Moved to Archive'), findsOneWidget);
 
-      // The list keeps the keyboard: archiving the open note hands the caret
-      // to the note that takes its place, and the next press must still be
-      // the list's and not that editor's. A Delete is nobody's there, so the
-      // note now open keeps every letter.
+      // The list keeps the keyboard: archiving the open note closes its tab
+      // and hands the caret to the tab that takes its place, and the next
+      // press must still be the list's and not that editor's. A Delete is
+      // nobody's there, so the note now open keeps every letter.
       await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
       await tester.pumpAndSettle();
-      expect(notes.notes.map((note) => note.title), ['Second', 'First']);
+      expect(notes.notes.map((note) => note.title), ['Third', 'First']);
 
       await chord(tester);
       expect(
@@ -10997,7 +11586,7 @@ void main() {
       final keys = RegExp(r'Ctrl|Cmd|Alt \+|Option \+|[⌘⌥⌃⇧]');
       List<String> tooltips() => [
         for (final tooltip in tester.widgetList<Tooltip>(find.byType(Tooltip)))
-          tooltip.message ?? '',
+          tooltip.message ?? tooltip.richMessage?.toPlainText() ?? '',
       ];
       void expectNoKeys() {
         expect(tooltips().where(keys.hasMatch), isEmpty);
@@ -11015,7 +11604,7 @@ void main() {
       expect(find.byKey(const ValueKey('phone-format-bar')), findsOneWidget);
       expect(find.semantics.byLabel('Bold'), findsOneWidget);
       expect(
-        tooltips().where((message) => message.endsWith('\nTap to copy')),
+        tooltips().where((message) => message.endsWith('Tap to copy')),
         isNotEmpty,
       );
       expect(tooltips().where((message) => message.contains('Click')), isEmpty);
@@ -13732,11 +14321,18 @@ void main() {
         expect(find.byType(CameraCapturePage), findsNothing);
         expect(find.byType(NoteEditor), findsOneWidget);
 
-        // As after New voice note: the blank note goes once another is
-        // opened.
+        // Its tab keeps it while another note is open, and closing the tab
+        // sends the blank note away.
+        final blank = notes.notes.singleWhere((note) => note.isEmpty);
         await tester.tap(find.byKey(const ValueKey('note-back')));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Groceries').first);
+        await tester.pumpAndSettle();
+        expect(notes.notes.length, before + 1);
+
+        await tester.tap(find.byKey(ValueKey('phone-tab-${blank.id}')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey('close-phone-tab-${blank.id}')));
         await tester.pumpAndSettle();
         expect(notes.notes.length, before);
       });
@@ -14203,6 +14799,8 @@ void main() {
           await tap(tester, find.byKey(const ValueKey('day-strip-forward')));
         }
         await tap(tester, day);
+        expect(openNoteBody(tester), startsWith('Standup'));
+        await tap(tester, find.byKey(ValueKey('notes-sheet-$renewal')));
         expect(openNoteBody(tester), startsWith('Renewal notes'));
 
         await tap(tester, find.byKey(const ValueKey('page-more')));
@@ -15264,7 +15862,7 @@ void main() {
       expect(find.byKey(const ValueKey('page-more-archive')), findsNothing);
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      expect(find.text('Words'), findsNothing);
+      expect(noteField, findsNothing);
     });
 
     testWidgets('the archive opens from the filter, and its ✕ leaves it', (
@@ -15947,10 +16545,9 @@ void main() {
       addTearDown(tester.view.reset);
 
       const size = Size(1100, 800);
-      await pumpApp(tester, size: size);
       notes.create();
       notes.updateBody(notes.notes.first.id, 'Budget\n2 + 2');
-      await tester.pumpAndSettle();
+      await pumpApp(tester, size: size);
 
       // The rail, the bar over the list and the page all begin below the
       // status bar, while the canvas they stand on runs up behind it.
@@ -16005,10 +16602,9 @@ void main() {
       addTearDown(tester.view.reset);
 
       const size = Size(1100, 800);
-      await pumpApp(tester, size: size);
       notes.create();
       notes.updateBody(notes.notes.first.id, 'Budget\n2 + 2');
-      await tester.pumpAndSettle();
+      await pumpApp(tester, size: size);
 
       expect(find.byType(Sidebar), findsOneWidget);
       expect(
@@ -16467,6 +17063,8 @@ void main() {
       final before = {for (final note in notes.allNotes) note.id};
       await tester.tap(chip(later));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('New note'));
+      await tester.pumpAndSettle();
       return (days, later, before);
     }
 
@@ -16550,9 +17148,11 @@ void main() {
       final now = notes.now();
       final later = DateTime(now.year, now.month, now.day + 2);
       // The recording lands in its note first, on the real clock, and only
-      // then does the new page open.
+      // then does New note on the empty day open the new page.
       await tester.runAsync(() async {
         await tester.tap(chip(later));
+        await tester.pump();
+        await tester.tap(find.text('New note'));
         for (var wait = 0; wait < 100 && notes.notes.length == 1; wait++) {
           await Future<void>.delayed(const Duration(milliseconds: 20));
         }
@@ -17664,7 +18264,7 @@ void main() {
     void expectNoKeys(String where) {
       final shown = [
         for (final tooltip in tester.widgetList<Tooltip>(find.byType(Tooltip)))
-          tooltip.message ?? '',
+          tooltip.message ?? tooltip.richMessage?.toPlainText() ?? '',
         for (final text in tester.widgetList<Text>(find.byType(Text)))
           text.data ?? text.textSpan?.toPlainText() ?? '',
         for (final rich in tester.widgetList<RichText>(find.byType(RichText)))

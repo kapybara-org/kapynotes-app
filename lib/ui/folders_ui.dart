@@ -816,11 +816,24 @@ class _FolderNameFieldState extends State<_FolderNameField> {
       baseOffset: 0,
       extentOffset: widget.initial.length,
     );
+  final _focus = FocusNode();
   FolderRefusal? _refusal;
+
+  /// The field takes the keyboard once it is built, wherever it was: a menu
+  /// that opened it hands the keyboard back to what it was opened from as it
+  /// closes, and autofocus gives way to that.
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
 
   @override
   void dispose() {
     _name.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
@@ -867,6 +880,7 @@ class _FolderNameFieldState extends State<_FolderNameField> {
                         key: const ValueKey('folder-name-field'),
                         contextMenuBuilder: kapyTextFieldMenu,
                         controller: _name,
+                        focusNode: _focus,
                         autofocus: true,
                         inputFormatters: [
                           LengthLimitingTextInputFormatter(folderNameMax),

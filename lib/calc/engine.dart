@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'ast.dart';
 import 'contribution.dart';
 import 'evaluator.dart';
@@ -36,13 +38,16 @@ class LineResult {
   /// one value as `2 apples`, `rent = 1200`, `3 days` or `today` do.
   final bool calculates;
 
-  /// Number-system-aware words and scale context, prepared only if a visible
-  /// chip needs them. Long notes should not spell every off-screen result on
-  /// each keystroke.
-  late final String tooltipText = [
-    ResultFormatter.tooltip(value, grouping: grouping),
-    ?count?.text,
-  ].join('\n');
+  /// Whether the note shows the result beside the line. A line that only
+  /// states its value, as `Clips: 25mm` does, already says it, so it shows
+  /// nothing unless a total line in the note counts it. A line that works its
+  /// answer out, gives a name a value with `=`, or is a date and nothing
+  /// else, as `next friday` is, shows it.
+  final bool shows;
+
+  /// The result in words for its chip's hover, `2 crore`, when it is big
+  /// enough for words to help. Worked out only when a chip is hovered.
+  late final String? words = ResultFormatter.words(value, grouping: grouping);
 
   LineResult({
     required this.line,
@@ -53,19 +58,24 @@ class LineResult {
     this.isTotal = false,
     this.count,
     this.calculates = false,
+    this.shows = true,
   });
 
   /// The same result with what the total says about it.
-  LineResult withCount(CountNote count) => LineResult(
-    line: line,
-    value: value,
-    text: text,
-    copyText: copyText,
-    grouping: grouping,
-    isTotal: isTotal,
-    count: count,
-    calculates: calculates,
-  );
+  LineResult withCount(CountNote count) => _copy(count: count, shows: shows);
+
+  LineResult _copy({required CountNote? count, required bool shows}) =>
+      LineResult(
+        line: line,
+        value: value,
+        text: text,
+        copyText: copyText,
+        grouping: grouping,
+        isTotal: isTotal,
+        count: count,
+        calculates: calculates,
+        shows: shows,
+      );
 
   ResultKind get kind => value.kind;
 }
@@ -233,6 +243,7 @@ class CalcEngine {
       timeZoneId: timeZoneId,
     );
     final results = <int, LineResult>{};
+    final dates = <int>{};
     final pass = _memo.begin(body);
     final cover = _coverByTotal(pass.lines, titled: titled);
 
@@ -240,6 +251,10 @@ class CalcEngine {
       final evaluated = _evaluateLine(pass, i, evaluator, scope, cover[i]);
       if (evaluated == null || (titled && i == 0)) continue;
       results[i] = evaluated.result;
+      if (evaluated.result.value is DateTimeValue &&
+          evaluated.node is! AssignNode) {
+        dates.add(i);
+      }
       // Aggregate readouts, including conversions such as `total to usd`,
       // report the total without becoming another entry in it.
       if (!evaluated.isAggregateReadout) {
@@ -258,6 +273,46 @@ class CalcEngine {
       }
     }
     _memo.end(pass);
+    final totalLines = [
+      for (final MapEntry(key: line, value: result) in results.entries)
+        if (result.isTotal) line,
+    ];
+    final lastTotal = totalLines.isEmpty ? -1 : totalLines.reduce(math.max);
+    final counted = {
+      for (final entry in scope.counted)
+        if (entry.line < lastTotal) entry.line,
+    };
+    final quiet = {
+      for (final MapEntry(key: line, value: result) in results.entries)
+        if (!result.calculates &&
+            !dates.contains(line) &&
+            !counted.contains(line) &&
+            !_givesAName(pass.lines[line]))
+          line,
+    };
+    // With no total line, the note's own total adds what the note shows and
+    // the money it states; a size that shows nothing adds nothing. A plain
+    // number is money in a total of money, as `rent: 1200` under `5 lakh
+    // INR` is, and adds nothing to any other.
+    if (lastTotal < 0) {
+      scope.drop({
+        for (final line in quiet)
+          if (results[line]!.value case QuantityValue(
+            :final unit,
+          ) when !unit.isCurrency)
+            line,
+      });
+      if (!scope.totalsMoney) {
+        scope.drop({
+          for (final line in quiet)
+            if (results[line]!.value is! QuantityValue) line,
+        });
+      }
+    }
+    for (final line in quiet) {
+      final result = results[line]!;
+      results[line] = result._copy(count: result.count, shows: false);
+    }
     final notes = scope.notes();
     final describe = scope.runningSum == null
         ? null
@@ -284,6 +339,11 @@ class CalcEngine {
       grouping: grouping,
     );
   }
+
+  /// Whether [line] gives a name its value with `=`, as `flights = 412` does.
+  static bool _givesAName(String line) => Lexer(line).tokenize().any(
+    (token) => token.type == TokenType.operator && token.text == '=',
+  );
 
   /// The amounts, and the lines left out, that a total's hover names before it
   /// says how many more there are.
@@ -407,10 +467,15 @@ class CalcEngine {
       _keepColonNameALabel(source, scope);
       return whole;
     }
-    return _labelledAssignment(source, index, evaluator, scope) ??
+    final assigned = _labelledAssignment(source, index, evaluator, scope);
+    if (assigned != null) return assigned;
+    final labelled =
         _explicitLabel(source, index, evaluator, scope) ??
         _labelledArithmetic(source, index, evaluator, scope) ??
         _labelledAmount(source, index, evaluator, scope, cover: cover);
+    // `Team sync: next friday` says when; only a line that is a date and
+    // nothing else asks for one.
+    return labelled?.result.value is DateTimeValue ? null : labelled;
   }
 
   /// A line that reads the note's total, as `total`, `= sum` or
@@ -743,11 +808,12 @@ class CalcEngine {
   /// [head] is an assignment the amount is given to, `name =`, kept in front
   /// of whatever is evaluated.
   ///
-  /// The one place a bare trailing number is taken is a block a total line
-  /// closes, [cover]: there `rent 1200` above `total` is an amount in the
-  /// list, and so is `food 300 + 50`, a sum after a label. Even there a label
-  /// that ends the way a sentence, a date or a numbering does, `Meeting at 3`,
-  /// `Nov 27`, `Chapter 12`, is refused.
+  /// A sum after a label, `food 300 + 50`, is worked out wherever it is, as
+  /// `food: 300 + 50` is. The one place a bare trailing number is taken is a
+  /// block a total line closes, [cover]: there `rent 1200` above `total` is
+  /// an amount in the list. Either way a label that ends the way a sentence,
+  /// a date or a numbering does, `Meeting at 3`, `Nov 27`, `Chapter 12`, is
+  /// refused.
   _EvaluatedLine? _labelledAmount(
     String source,
     int index,
@@ -781,7 +847,7 @@ class CalcEngine {
       if (kind == ResultKind.currency || kind == ResultKind.unit) {
         return evaluated;
       }
-      if (cover != _Cover.none &&
+      if ((cover != _Cover.none || evaluated.result.calculates) &&
           evaluated.result.value is NumberValue &&
           _namesAnAmount(
             tokens,
@@ -826,13 +892,14 @@ class CalcEngine {
         return false;
       }
     }
-    // A dash written tight between two numbers, `10-20` or `555-1234`, is a
-    // range or a phone number after a label, not a sum to count.
+    // A dash or a slash written tight between two numbers, `10-20`,
+    // `555-1234`, `12/25` or `4/5`, is a range, a phone number, a date or a
+    // score after a label, not a sum to count.
     for (var i = at; calculates && i + 2 < tokens.length; i++) {
       final (from, dash, to) = (tokens[i], tokens[i + 1], tokens[i + 2]);
       if (from.type == TokenType.number &&
           dash.type == TokenType.operator &&
-          const ['-', '−', '–'].contains(dash.text) &&
+          const ['-', '−', '–', '/'].contains(dash.text) &&
           to.type == TokenType.number &&
           from.end == dash.start &&
           dash.end == to.start) {
@@ -842,7 +909,8 @@ class CalcEngine {
     Token? last;
     for (final token in tokens.take(at)) {
       if (token.type == TokenType.identifier &&
-          !token.text.contains(RegExp(r'[0-9]'))) {
+          !token.text.contains(RegExp(r'[0-9]')) &&
+          token.text.contains(RegExp(r'\p{L}', unicode: true))) {
         last = token;
       } else if (token.type != TokenType.operator ||
           !const ['-', '−'].contains(token.text)) {
@@ -1007,6 +1075,13 @@ class CalcEngine {
       }
     }
     if (dropped.isEmpty) return null;
+    // `15 x Clips(25mm)`: with the words gone, the bracket would sit against
+    // the count and multiply it, which nobody wrote.
+    for (var i = 1; i < tokens.length; i++) {
+      if (tokens[i].type == TokenType.lparen && dropped.contains(i - 1)) {
+        return null;
+      }
+    }
 
     final evaluated = _evaluateExpression(
       '$head${_withoutTokens(source, tokens, dropped)}',

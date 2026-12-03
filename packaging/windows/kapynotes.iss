@@ -109,6 +109,11 @@ Source: "{#SourceDir}\msvcp140.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\vcruntime140.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\vcruntime140_1.dll"; DestDir: "{app}"; Flags: ignoreversion
 
+; printing's PDFium, installed beside the exe by windows/CMakeLists.txt. The
+; plugin DLL imports it, so without it the app does not start. Named here for
+; the same reason as the runtime above: ISCC fails if it is missing.
+Source: "{#SourceDir}\pdfium.dll"; DestDir: "{app}"; Flags: ignoreversion
+
 ; Everything Flutter put in the build directory, minus the Intel NPU stack the
 ; on-device summariser's runtime carries for Lunar Lake and Panther Lake
 ; laptops: OpenVINO, its NPU plugin and compiler, TBB, and the LiteRT dispatch
@@ -118,7 +123,7 @@ Source: "{#SourceDir}\vcruntime140_1.dll"; DestDir: "{app}"; Flags: ignoreversio
 ; the whole runtime and Android does with Play Feature Delivery: nobody pays
 ; for on-device code they never turn on. Patterns without a path match on the
 ; file name wherever it is in the tree.
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "msvcp140.dll,vcruntime140.dll,vcruntime140_1.dll,openvino*.dll,tbb*.dll,LiteRtDispatch.dll"
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "msvcp140.dll,vcruntime140.dll,vcruntime140_1.dll,pdfium.dll,openvino*.dll,tbb*.dll,LiteRtDispatch.dll"
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"

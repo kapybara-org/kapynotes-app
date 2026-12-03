@@ -210,6 +210,8 @@ class NoteEditor extends StatefulWidget {
     this.cramped = false,
     this.phone = false,
     required this.resultsVisible,
+    this.calculationsHidden = false,
+    this.onCalculations,
     required this.onDocumentChanged,
     this.storedDocument,
     required this.onSettingsPressed,
@@ -394,6 +396,14 @@ class NoteEditor extends StatefulWidget {
   /// from More rather than from a + Tag of their own.
   final bool phone;
   final bool resultsVisible;
+
+  /// This note's own switch, on top of [resultsVisible]: its answers and its
+  /// total stay out of sight while the words stay as they are.
+  final bool calculationsHidden;
+
+  /// Says whether the note has a calculation, answered or hidden, whenever
+  /// that changes, so the switch for it shows only where it does something.
+  final ValueChanged<bool>? onCalculations;
   final NoteDocumentChanged onDocumentChanged;
 
   /// The note as the store holds it this instant, which can be a frame ahead
@@ -607,6 +617,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   final ValueNotifier<Offset?> _remoteHover = ValueNotifier<Offset?>(null);
 
   Map<int, LineResult> _results = const {};
+
+  /// The last [NoteEditor.onCalculations] answer, for the note it was about.
+  (String, bool)? _calculationsSaid;
   String? _totalText;
   String Function()? _describeTotal;
   bool _totalLeavesOut = false;
@@ -818,6 +831,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     }
     if (oldWidget.writingFont != widget.writingFont) {
       _controller.writingFont = widget.writingFont;
+    }
+    if (oldWidget.resultsVisible != widget.resultsVisible ||
+        oldWidget.calculationsHidden != widget.calculationsHidden) {
+      _colourCalculations();
     }
     if (oldWidget.markdownEnabled != widget.markdownEnabled) {
       _controller.markdown = widget.markdownEnabled;
@@ -1492,7 +1509,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       });
     }
     _scheduleSlashCommandMenuSync();
-    _reportCaret(value.selection);
+    if (value.selection != _lastValue.selection) _reportCaret(value.selection);
     if (_cardDrag != null && value.text != _lastValue.text) {
       _endCardDrag(drop: false);
     }
@@ -7242,11 +7259,33 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       _controller.calculatorTextFor(_controller.text),
       titled: true,
     );
-    _results = evaluation.results;
+    _results = {
+      for (final MapEntry(key: line, value: result)
+          in evaluation.results.entries)
+        if (result.shows) line: result,
+    };
+    _colourCalculations();
+    final calculates = _results.isNotEmpty || evaluation.totalText != null;
+    if (_calculationsSaid != (widget.noteId, calculates)) {
+      _calculationsSaid = (widget.noteId, calculates);
+      final onCalculations = widget.onCalculations;
+      if (onCalculations != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) onCalculations(calculates);
+        });
+      }
+    }
     _totalText = evaluation.totalText;
     _describeTotal = evaluation.describeTotal;
     _totalLeavesOut = evaluation.totalLeavesOut;
   }
+
+  /// Draws the lines whose results show in the calculator's colours, and
+  /// none while the results are hidden.
+  void _colourCalculations() => _controller.calculating =
+      widget.resultsVisible && !widget.calculationsHidden
+      ? _results.keys.toSet()
+      : const {};
 
   static DateTime _localTime(DateTime value) => value.toLocal();
 
@@ -8205,6 +8244,16 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       ),
       onUndo: () => _undoTableEdit(redo: false),
       onRedo: () => _undoTableEdit(redo: true),
+      intoNote: [
+        for (final action in const [
+          ShortcutAction.insertImage,
+          ShortcutAction.insertVideo,
+          ShortcutAction.insertFile,
+          ShortcutAction.openCamera,
+          ShortcutAction.recordVoiceNote,
+        ])
+          ?widget.shortcuts.bindingFor(action)?.activator,
+      ],
     );
     if (moved) _ensureCellVisible();
   }
@@ -8629,7 +8678,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
             today: displayTime(now),
             done: checklist.done,
             tasks: checklist.total,
-            total: _totalText,
+            total: widget.calculationsHidden ? null : _totalText,
             describeTotal: _describeTotal,
             totalLeavesOut: _totalLeavesOut,
             typing: widget.typing,
@@ -9148,7 +9197,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 // Results take width only from their own lines, so prose,
                 // checklists, and journals keep the full writing width.
                 final resultsVisible =
-                    widget.resultsVisible && _results.isNotEmpty;
+                    widget.resultsVisible &&
+                    !widget.calculationsHidden &&
+                    _results.isNotEmpty;
                 final textPaneWidth = constraints.maxWidth;
 
                 // The page centres a column of [EditorMetrics.columnWidth].

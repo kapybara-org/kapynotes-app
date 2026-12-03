@@ -1,23 +1,29 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
-import 'app_logo.dart';
 import 'keycap.dart';
 
 /// Shown in the main pane when there is no note to edit.
 class EmptyState extends StatelessWidget {
-  const EmptyState({super.key, required VoidCallback this.onCreate})
-    : drawings = false,
-      shortcut = null;
+  const EmptyState({
+    super.key,
+    required VoidCallback this.onCreate,
+    this.hint = true,
+  }) : drawings = false,
+       shortcut = null;
 
   /// The page in Drawings with nothing open: a quiet hint at New drawing,
   /// which is already in the window bar over the list.
   const EmptyState.drawings({super.key, this.shortcut})
     : drawings = true,
+      hint = false,
       onCreate = null;
 
   final VoidCallback? onCreate;
   final bool drawings;
+
+  /// Whether to point at the list, which has notes to pick.
+  final bool hint;
 
   /// The keys for New drawing, named in the hint.
   final String? shortcut;
@@ -81,45 +87,65 @@ class EmptyState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          AppWordmark(
-            markSize: AppControlMetrics.wordmarkMarkLarge,
-            fontSize: AppTypeScale.display,
-            spacing: 12,
-          ),
-          const SizedBox(height: 18),
           Text(
-            'No note selected',
+            'No note open',
             style: TextStyle(
               fontSize: AppTypeScale.title,
-              fontWeight: AppWeight.font(AppWeight.regular),
-              fontVariations: AppWeight.wght(AppWeight.regular),
+              height: 20 / 15,
+              fontWeight: AppWeight.font(AppWeight.medium),
+              fontVariations: AppWeight.wght(AppWeight.medium),
               color: palette.textPrimary,
             ),
           ),
-          const SizedBox(height: 7),
-          Text(
-            'Start writing.\nCalculations resolve as you type.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: AppTypeScale.body,
-              height: 1.45,
-              color: palette.textSecondary,
+          if (hint) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Pick a note on the left to open it.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: AppTypeScale.body,
+                height: 18 / 13,
+                color: palette.textSecondary,
+              ),
             ),
-          ),
-          const SizedBox(height: 18),
-          FilledButton.icon(
-            onPressed: onCreate,
-            icon: KapyIcon(
-              KapyIcons.addRounded,
-              size: AppControlMetrics.iconAction,
-            ),
-            label: const Text('New note'),
-            style: FilledButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-                fontSize: AppTypeScale.control,
-                fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(AppWeight.regular),
+          ],
+          const SizedBox(height: 16),
+          Material(
+            color: palette.controlBackground,
+            borderRadius: BorderRadius.circular(7),
+            child: Semantics(
+              button: true,
+              child: InkWell(
+                key: const ValueKey('empty-new-note'),
+                onTap: onCreate,
+                borderRadius: BorderRadius.circular(7),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 6,
+                    children: [
+                      KapyIcon(
+                        KapyIcons.addRounded,
+                        size: 14,
+                        color: palette.textPrimary,
+                      ),
+                      Text(
+                        'New note',
+                        style: TextStyle(
+                          fontSize: AppTypeScale.control,
+                          height: 18 / 13,
+                          fontWeight: AppWeight.font(AppWeight.regular),
+                          fontVariations: AppWeight.wght(AppWeight.regular),
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),

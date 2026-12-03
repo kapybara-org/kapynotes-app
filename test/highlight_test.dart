@@ -10,33 +10,22 @@ void main() {
     expect(calcKeywordHelp.keys.toSet(), {...calcKeywords, ...Phrases.words});
   });
 
-  test('highlights only the // suffix on prose and calculation lines', () {
-    const body = '''Meeting notes // confirm date
-2 + 2 // rough estimate
-  // standalone comment''';
-    final comments = Highlighter(CalcEngine().registry)
-        .spans(body)
-        .where((span) => span.kind == HighlightKind.comment)
-        .map((span) => body.substring(span.start, span.end))
-        .toList();
+  test('colours nothing in a comment, after # or //', () {
+    const body = '2 + 2 // rough estimate\n3 * 4 #check this 100 km';
+    final coloured = Highlighter(
+      CalcEngine().registry,
+    ).spans(body).map((span) => body.substring(span.start, span.end)).toList();
 
-    expect(comments, [
-      '// confirm date',
-      '// rough estimate',
-      '// standalone comment',
-    ]);
+    expect(coloured, ['2', '+', '2', '3', '*', '4']);
   });
 
-  test('does not treat URL slashes as a comment delimiter', () {
-    const body =
-        'Read https://example.com/path//part and keep writing // real comment';
-    final comments = Highlighter(CalcEngine().registry)
-        .spans(body)
-        .where((span) => span.kind == HighlightKind.comment)
-        .map((span) => body.substring(span.start, span.end))
-        .toList();
+  test("a web address's slashes never cut the sum after it short", () {
+    const body = 'https://example.com/path//part 2 + 3 // real comment';
+    final coloured = Highlighter(
+      CalcEngine().registry,
+    ).spans(body).map((span) => body.substring(span.start, span.end)).toList();
 
-    expect(comments, ['// real comment']);
+    expect(coloured, ['2', '+', '3']);
   });
 
   test('keeps numbers in an explicit description plain', () {

@@ -69,9 +69,15 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 add_subdirectory("runner")
 
 
+# The printing plugin downloads PDFium while configuring: pin its build before
+# the plugin is added, and check the archive after.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../packaging/pdfium.cmake")
+
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
 include(flutter/generated_plugins.cmake)
+
+kapy_verify_pdfium(win)
 
 
 # === Installation ===
@@ -117,6 +123,13 @@ install(CODE "
   " COMPONENT Runtime)
 install(DIRECTORY "${PROJECT_BUILD_DIR}/${FLUTTER_ASSET_DIR_NAME}"
   DESTINATION "${INSTALL_BUNDLE_DATA_DIR}" COMPONENT Runtime)
+
+# PDFium's licence and those of the libraries built into it, which its
+# archive carries and a binary copy has to keep.
+install(FILES "${KAPY_PDFIUM_LICENSE}"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}/licenses"
+  RENAME "pdfium-LICENSE.txt"
+  COMPONENT Runtime)
 
 # Install the AOT library on non-Debug builds only.
 install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"

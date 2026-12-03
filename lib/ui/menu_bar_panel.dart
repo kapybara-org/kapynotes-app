@@ -51,8 +51,9 @@ class MenuBarPanelView extends StatelessWidget {
 
   final MenuBarPanelController controller;
 
-  /// The themes the panel wears now: the window's, without transparency.
-  final WindowLook Function() look;
+  /// The themes the panel wears now: the window's, without transparency,
+  /// with text weighed for the density of the screen at [ratio].
+  final WindowLook Function({double? ratio}) look;
 
   /// Whatever changes [look].
   final Listenable lookChanges;
@@ -66,7 +67,7 @@ class MenuBarPanelView extends StatelessWidget {
     builder: (context, _) {
       final view = controller.view;
       if (view == null) return const ViewCollection(views: []);
-      final look = this.look();
+      final look = this.look(ratio: view.devicePixelRatio);
       return View(
         view: view,
         child: MaterialApp(
@@ -553,6 +554,11 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
               fontFamily: AppFonts.ui,
               fontSize: 13.5,
               height: 18 / 13.5,
+              fontWeight: AppWeight.font(AppWeight.regular),
+              fontVariations: AppWeight.wght(
+                AppWeight.regular,
+                ratio: View.of(context).devicePixelRatio,
+              ),
               color: palette.textPrimary,
             ),
             child: Align(
@@ -889,7 +895,11 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
     final link = style.copyWith(
       color: palette.textSecondary,
       fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular, size: 11.5),
+      fontVariations: AppWeight.wght(
+        AppWeight.regular,
+        size: 11.5,
+        ratio: View.of(context).devicePixelRatio,
+      ),
     );
     final notes = _tab == _Tab.notes;
     final Widget? line = switch (_notice) {
@@ -995,7 +1005,11 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                   fontSize: 12,
                   height: 16 / 12,
                   fontWeight: AppWeight.font(AppWeight.regular),
-                  fontVariations: AppWeight.wght(AppWeight.regular, size: 12),
+                  fontVariations: AppWeight.wght(
+                    AppWeight.regular,
+                    size: 12,
+                    ratio: View.of(context).devicePixelRatio,
+                  ),
                   color: palette.textSecondary,
                 ),
               ),
@@ -1067,7 +1081,11 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
       fontSize: 12,
       height: 16 / 12,
       fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular, size: 12),
+      fontVariations: AppWeight.wght(
+        AppWeight.regular,
+        size: 12,
+        ratio: View.of(context).devicePixelRatio,
+      ),
       color: palette.textSecondary,
     );
     final children = <Widget>[];
@@ -1159,7 +1177,10 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
             style: TextStyle(
               fontSize: 14,
               fontWeight: AppWeight.font(AppWeight.regular),
-              fontVariations: AppWeight.wght(AppWeight.regular),
+              fontVariations: AppWeight.wght(
+                AppWeight.regular,
+                ratio: View.of(context).devicePixelRatio,
+              ),
               color: palette.textPrimary,
             ),
           ),
@@ -1309,7 +1330,10 @@ class _TabsState extends State<_Tabs> {
                         height: 16 / 13,
                         letterSpacing: AppTracking.of(13),
                         fontWeight: AppWeight.font(AppWeight.regular),
-                        fontVariations: AppWeight.wght(AppWeight.regular),
+                        fontVariations: AppWeight.wght(
+                          AppWeight.regular,
+                          ratio: View.of(context).devicePixelRatio,
+                        ),
                         color: selected || value == _hovered
                             ? palette.textPrimary
                             : palette.textSecondary,
@@ -1492,7 +1516,11 @@ class _TaskRow extends StatelessWidget {
                     fontSize: 12,
                     height: 15 / 12,
                     fontWeight: AppWeight.font(AppWeight.regular),
-                    fontVariations: AppWeight.wght(AppWeight.regular, size: 12),
+                    fontVariations: AppWeight.wght(
+                      AppWeight.regular,
+                      size: 12,
+                      ratio: View.of(context).devicePixelRatio,
+                    ),
                     color: palette.textSecondary,
                   ),
                 ),
@@ -1660,7 +1688,10 @@ class _TextButton extends StatelessWidget {
         label,
         style: TextStyle(
           fontWeight: AppWeight.font(AppWeight.regular),
-          fontVariations: AppWeight.wght(AppWeight.regular),
+          fontVariations: AppWeight.wght(
+            AppWeight.regular,
+            ratio: View.of(context).devicePixelRatio,
+          ),
           color: context.palette.textPrimary,
         ),
       ),

@@ -1679,7 +1679,7 @@ void main() {
           ..load(
             availableNoteIds: device.notes.notes.map((note) => note.id),
             today: WritingStreak.dayOf(device.notes.now()),
-            openingNoteId: device.notes.lastEditedNote?.id,
+            launchNoteId: device.notes.lastEditedNote?.id,
           );
         expect(workspace.openNoteIds, {written.id});
         expect(workspace.selectedNoteId, written.id);
