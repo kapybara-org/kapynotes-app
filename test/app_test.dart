@@ -83,6 +83,7 @@ import 'package:kapy_notes/ui/editor_panes.dart';
 import 'package:kapy_notes/ui/empty_state.dart';
 import 'package:kapy_notes/ui/hidden_notes_gate.dart';
 import 'package:kapy_notes/ui/home_page.dart';
+import 'package:kapy_notes/ui/import/import_notes.dart';
 import 'package:kapy_notes/ui/keycap.dart';
 import 'package:kapy_notes/core/window_chrome.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
@@ -4728,6 +4729,32 @@ void main() {
     final rebound = shortcuts.bindingFor(ShortcutAction.toggleAlwaysOnTop)!;
     expect(rebound.keycapLabel, isNot(pin.keycapLabel));
     expect(onTopHint(rebound.keycapLabel), findsOneWidget);
+  });
+
+  testWidgets('Import notes answers to a key the person gives it', (
+    tester,
+  ) async {
+    await pumpApp(tester);
+    expect(shortcuts.bindingFor(ShortcutAction.importNotes), isNull);
+
+    shortcuts.update(
+      ShortcutAction.importNotes,
+      const ShortcutBinding(
+        logicalKey: LogicalKeyboardKey.keyI,
+        physicalKey: PhysicalKeyboardKey.keyI,
+        control: true,
+        alt: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyI);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ImportNotes), findsOneWidget);
   });
 
   for (final (platform, glyphs) in [

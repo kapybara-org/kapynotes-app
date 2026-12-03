@@ -656,7 +656,7 @@ void main() {
 
     final error = await integration.trySystemShortcut(
       ShortcutAction.openApp,
-      ShortcutPrefs.defaultFor(ShortcutAction.openApp),
+      ShortcutPrefs.defaultFor(ShortcutAction.openApp)!,
     );
 
     expect(hotKeys.calls, ['register']);
@@ -889,7 +889,7 @@ void main() {
         hotKeys.log.clear();
         await subject.trySystemShortcut(
           ShortcutAction.openMenuBarPanel,
-          ShortcutPrefs.defaultFor(ShortcutAction.openMenuBarPanel),
+          ShortcutPrefs.defaultFor(ShortcutAction.openMenuBarPanel)!,
         );
         expect(
           held('register'),

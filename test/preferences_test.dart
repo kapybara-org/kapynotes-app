@@ -686,12 +686,12 @@ void main() {
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
-    final mac = ShortcutPrefs.defaultFor(ShortcutAction.openApp);
+    final mac = ShortcutPrefs.defaultFor(ShortcutAction.openApp)!;
     expect(mac.displayLabel, 'Cmd + Option + Shift + L');
     expect(mac.control, isFalse, reason: 'Control+Option is VoiceOver');
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
-    final windows = ShortcutPrefs.defaultFor(ShortcutAction.openApp);
+    final windows = ShortcutPrefs.defaultFor(ShortcutAction.openApp)!;
     expect(windows.displayLabel, 'Alt + Shift + L');
     expect(
       windows.control,
@@ -709,11 +709,11 @@ void main() {
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
-    final mac = ShortcutPrefs.defaultFor(ShortcutAction.newNoteAnywhere);
+    final mac = ShortcutPrefs.defaultFor(ShortcutAction.newNoteAnywhere)!;
     expect(mac.displayLabel, 'Cmd + Option + Shift + N');
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
-    final windows = ShortcutPrefs.defaultFor(ShortcutAction.newNoteAnywhere);
+    final windows = ShortcutPrefs.defaultFor(ShortcutAction.newNoteAnywhere)!;
     expect(
       windows.displayLabel,
       'Alt + Shift + N',
@@ -722,8 +722,8 @@ void main() {
 
     for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
       AppPlatform.debugTargetPlatformOverride = platform;
-      final summon = ShortcutPrefs.defaultFor(ShortcutAction.openApp);
-      final newNote = ShortcutPrefs.defaultFor(ShortcutAction.newNoteAnywhere);
+      final summon = ShortcutPrefs.defaultFor(ShortcutAction.openApp)!;
+      final newNote = ShortcutPrefs.defaultFor(ShortcutAction.newNoteAnywhere)!;
       expect(
         [newNote.meta, newNote.control, newNote.alt, newNote.shift],
         [summon.meta, summon.control, summon.alt, summon.shift],
@@ -739,7 +739,7 @@ void main() {
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
-    final mac = ShortcutPrefs.defaultFor(ShortcutAction.deleteNote);
+    final mac = ShortcutPrefs.defaultFor(ShortcutAction.deleteNote)!;
     expect(mac.logicalKey, LogicalKeyboardKey.backspace);
     expect(
       [mac.meta, mac.control, mac.alt, mac.shift],
@@ -749,7 +749,7 @@ void main() {
     expect(mac.keycapLabel, '⌘⌫');
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
-    final windows = ShortcutPrefs.defaultFor(ShortcutAction.deleteNote);
+    final windows = ShortcutPrefs.defaultFor(ShortcutAction.deleteNote)!;
     expect(windows.logicalKey, LogicalKeyboardKey.delete);
     expect(
       [windows.meta, windows.control, windows.alt, windows.shift],
@@ -800,7 +800,7 @@ void main() {
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
     expect(
-      ShortcutPrefs.defaultFor(ShortcutAction.findNotes).keycapLabel,
+      ShortcutPrefs.defaultFor(ShortcutAction.findNotes)!.keycapLabel,
       '⇧⌘F',
     );
     // The order a Mac's own menus print modifiers in.
@@ -808,7 +808,7 @@ void main() {
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
     expect(
-      ShortcutPrefs.defaultFor(ShortcutAction.findNotes).keycapLabel,
+      ShortcutPrefs.defaultFor(ShortcutAction.findNotes)!.keycapLabel,
       'Ctrl+Shift+F',
     );
     expect(everything.keycapLabel, 'Ctrl+Alt+Shift+Win+K');
@@ -825,13 +825,13 @@ void main() {
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
     expect(
-      ShortcutPrefs.defaultFor(ShortcutAction.toggleHiddenFolder).displayLabel,
+      ShortcutPrefs.defaultFor(ShortcutAction.toggleHiddenFolder)!.displayLabel,
       'Cmd + H',
     );
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
     expect(
-      ShortcutPrefs.defaultFor(ShortcutAction.toggleHiddenFolder).displayLabel,
+      ShortcutPrefs.defaultFor(ShortcutAction.toggleHiddenFolder)!.displayLabel,
       'Ctrl + H',
     );
   });
@@ -864,7 +864,7 @@ void main() {
       final reloaded = ShortcutPrefs(store)..load();
       expect(
         reloaded.bindingFor(ShortcutAction.deleteNote),
-        ShortcutPrefs.defaultFor(ShortcutAction.deleteNote),
+        ShortcutPrefs.defaultFor(ShortcutAction.deleteNote)!,
         reason: 'deleteNote on $platform',
       );
     }
@@ -898,6 +898,7 @@ void main() {
       final claimed = <ShortcutBinding, ShortcutAction>{};
       for (final action in ShortcutAction.values) {
         final binding = ShortcutPrefs.defaultFor(action);
+        if (binding == null) continue;
         expect(
           claimed[binding],
           isNull,
@@ -938,11 +939,13 @@ void main() {
       TargetPlatform.linux,
     ]) {
       AppPlatform.debugTargetPlatformOverride = platform;
-      final summon = ShortcutPrefs.defaultFor(ShortcutAction.openApp);
+      final summon = ShortcutPrefs.defaultFor(ShortcutAction.openApp)!;
       for (final action in ShortcutAction.values) {
         if (action == ShortcutAction.openApp) continue;
         final binding = ShortcutPrefs.defaultFor(action);
-        if (binding.logicalKey != summon.logicalKey) continue;
+        if (binding == null || binding.logicalKey != summon.logicalKey) {
+          continue;
+        }
         final a = held(summon);
         final b = held(binding);
         final apart = a.difference(b).union(b.difference(a)).length;
@@ -981,7 +984,7 @@ void main() {
       ShortcutPrefs(store).load();
       expect(
         (store.data['shortcuts.v1']! as Map)['openApp'],
-        ShortcutPrefs.defaultFor(ShortcutAction.openApp).toJson(),
+        ShortcutPrefs.defaultFor(ShortcutAction.openApp)!.toJson(),
         reason: platform.name,
       );
 
@@ -1021,7 +1024,7 @@ void main() {
       alt: true,
       shift: true,
     );
-    final boldOnL = ShortcutPrefs.defaultFor(ShortcutAction.openApp);
+    final boldOnL = ShortcutPrefs.defaultFor(ShortcutAction.openApp)!;
     final store = _MemoryStore();
     store.data['shortcuts.v1'] = {
       'openApp': oldSummon.toJson(),
@@ -1058,7 +1061,7 @@ void main() {
 
     reloaded.update(
       ShortcutAction.openApp,
-      ShortcutPrefs.defaultFor(ShortcutAction.openApp),
+      ShortcutPrefs.defaultFor(ShortcutAction.openApp)!,
     );
     expect((store.data['shortcuts.v1']! as Map)['repicked'], isEmpty);
   });
@@ -1156,7 +1159,7 @@ void main() {
     );
     final boldOnAltShiftN = ShortcutPrefs.defaultFor(
       ShortcutAction.newNoteAnywhere,
-    );
+    )!;
     final store = _MemoryStore();
     store.data['shortcuts.v1'] = {
       'newNoteAnywhere': oldNewNote.toJson(),
@@ -1263,10 +1266,10 @@ void main() {
   test('formatting shortcuts have distinct OS-specific defaults', () {
     final prefs = ShortcutPrefs(_MemoryStore())..load();
     final defaults = [
-      for (final action in ShortcutAction.values) prefs.bindingFor(action)!,
+      for (final action in ShortcutAction.values) ?prefs.bindingFor(action),
     ];
 
-    expect(defaults.toSet(), hasLength(ShortcutAction.values.length));
+    expect(defaults.toSet(), hasLength(defaults.length));
     expect(
       prefs.bindingFor(ShortcutAction.cycleTextStyle)!.logicalKey,
       LogicalKeyboardKey.keyH,
@@ -1398,7 +1401,7 @@ void main() {
       final prefs = ShortcutPrefs(store)..load();
       expect(
         prefs.bindingFor(ShortcutAction.toggleAlwaysOnTop),
-        ShortcutPrefs.defaultFor(ShortcutAction.toggleAlwaysOnTop),
+        ShortcutPrefs.defaultFor(ShortcutAction.toggleAlwaysOnTop)!,
         reason: 'Keep on top on $platform',
       );
       expect(
@@ -1433,7 +1436,7 @@ void main() {
           'findNotes': shipped.toJson(),
           'formatLink': ShortcutPrefs.defaultFor(
             ShortcutAction.formatLink,
-          ).toJson(),
+          )!.toJson(),
         };
 
         ShortcutPrefs(store).load();
@@ -1632,7 +1635,7 @@ void main() {
     expect(
       prefs.conflictFor(
         ShortcutAction.formatBold,
-        ShortcutPrefs.defaultFor(ShortcutAction.toggleResults),
+        ShortcutPrefs.defaultFor(ShortcutAction.toggleResults)!,
       ),
       isNull,
     );
@@ -1652,14 +1655,14 @@ void main() {
       ..put('shortcuts.v1', {
         ShortcutAction.newNote.name: ShortcutPrefs.defaultFor(
           ShortcutAction.newNote,
-        ).toJson(),
+        )!.toJson(),
       });
 
     final prefs = ShortcutPrefs(store)..load();
 
     expect(
       prefs.bindingFor(ShortcutAction.toggleResults),
-      ShortcutPrefs.defaultFor(ShortcutAction.toggleResults),
+      ShortcutPrefs.defaultFor(ShortcutAction.toggleResults)!,
     );
   });
 
@@ -1672,7 +1675,33 @@ void main() {
 
     expect(
       prefs.bindingFor(ShortcutAction.formatBold),
-      ShortcutPrefs.defaultFor(ShortcutAction.formatBold),
+      ShortcutPrefs.defaultFor(ShortcutAction.formatBold)!,
+    );
+  });
+
+  test('Import notes ships with no key, and keeps one the person sets', () {
+    final store = _MemoryStore();
+    final prefs = ShortcutPrefs(store)..load();
+    expect(ShortcutPrefs.defaultFor(ShortcutAction.importNotes), isNull);
+    expect(prefs.bindingFor(ShortcutAction.importNotes), isNull);
+
+    const chosen = ShortcutBinding(
+      logicalKey: LogicalKeyboardKey.keyI,
+      physicalKey: PhysicalKeyboardKey.keyI,
+      control: true,
+      alt: true,
+    );
+    prefs.update(ShortcutAction.importNotes, chosen);
+    expect(
+      (ShortcutPrefs(store)..load()).bindingFor(ShortcutAction.importNotes),
+      chosen,
+    );
+
+    prefs.resetAll();
+    expect(prefs.bindingFor(ShortcutAction.importNotes), isNull);
+    expect(
+      (ShortcutPrefs(store)..load()).bindingFor(ShortcutAction.importNotes),
+      isNull,
     );
   });
 
@@ -1723,7 +1752,8 @@ void main() {
       final prefs = ShortcutPrefs(_MemoryStore())..load();
       final seen = <String, ShortcutAction>{};
       for (final action in ShortcutAction.values) {
-        final label = prefs.bindingFor(action)!.displayLabel;
+        final label = prefs.bindingFor(action)?.displayLabel;
+        if (label == null) continue;
         expect(
           seen[label],
           isNull,

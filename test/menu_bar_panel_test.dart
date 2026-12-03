@@ -1019,7 +1019,9 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('menu-bar-open-app')));
       expect(window, ['find']);
       expect(
-        find.text(ShortcutPrefs.defaultFor(ShortcutAction.openApp).keycapLabel),
+        find.text(
+          ShortcutPrefs.defaultFor(ShortcutAction.openApp)!.keycapLabel,
+        ),
         findsOneWidget,
       );
     });

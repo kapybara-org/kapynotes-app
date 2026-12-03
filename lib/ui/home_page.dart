@@ -142,6 +142,9 @@ import 'tag_colours.dart';
 import 'tag_ui.dart';
 import 'spaces_rail.dart';
 import 'split_view.dart';
+import 'import/import_drop_target.dart';
+import 'import/import_notes.dart';
+import '../import/import_model.dart' show ImportInput;
 import 'draw/drawing_canvas.dart';
 import '../audio/live_text.dart';
 
@@ -438,6 +441,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _listOverlaid = false;
 
   bool _settingsOpen = false;
+
+  /// Whether Import is showing, so a second drop doesn't open another.
+  bool _importOpen = false;
   bool _archiveMode = false;
   bool _hiddenMode = false;
   bool _trashMode = false;
@@ -2191,6 +2197,30 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     if (!opened) return;
     setState(() => _adoptWorkspaceSelection(previous));
+  }
+
+  /// Opens Import over whatever is showing; [dropped] are files dropped on
+  /// the window. Show notes closes Import and Settings and opens the folder
+  /// the import went into.
+  void _importNotes({List<ImportInput> dropped = const []}) {
+    if (_importOpen) return;
+    _importOpen = true;
+    unawaited(
+      showImportNotes(
+        context,
+        notes: widget.notes,
+        folders: widget.folders,
+        tags: widget.tags,
+        days: widget.days,
+        account: widget.account,
+        dropped: dropped,
+        onShowFolder: (folderId) {
+          if (!mounted) return;
+          Navigator.of(context).popUntil((route) => route.isFirst);
+          _openFolder(folderId, behind: false);
+        },
+      ).whenComplete(() => _importOpen = false),
+    );
   }
 
   /// Shows [folderId] in its tab, or with [behind] in a new tab behind the
@@ -4093,6 +4123,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         tags: widget.tags,
         listedTags: _listedTags,
         onOpenNote: _select,
+        onImportNotes: _importNotes,
       );
     } finally {
       if (mounted && _settingsOpen) setState(() => _settingsOpen = false);
@@ -4677,10 +4708,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         );
         // Over the open note, and wherever no closer place takes them, a
         // swipe and the mouse's Back and Forward walk the notes shown.
-        final content = BackForwardArea(
-          steps: _pageSteps,
-          onStep: _stepNotesShown,
-          child: page,
+        final content = ImportDropTarget(
+          onFiles: (inputs) => _importNotes(dropped: inputs),
+          child: BackForwardArea(
+            steps: _pageSteps,
+            onStep: _stepNotesShown,
+            child: page,
+          ),
         );
 
         if (!AppPlatform.isDesktop) return content;
@@ -4729,6 +4763,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     : () => _focusPane(index),
             ],
             onOpenSettings: _showSettings,
+            onImportNotes: _importNotes,
             onZoomIn: widget.prefs.zoomIn,
             onZoomOut: widget.prefs.zoomOut,
             onResetZoom: widget.prefs.resetZoom,
@@ -7305,6 +7340,7 @@ class _DesktopShortcuts extends StatelessWidget {
     required this.onGoForward,
     required this.onFocusPane,
     required this.onOpenSettings,
+    required this.onImportNotes,
     required this.onZoomIn,
     required this.onZoomOut,
     required this.onResetZoom,
@@ -7394,6 +7430,7 @@ class _DesktopShortcuts extends StatelessWidget {
   /// One per pane position, left to right; null past the panes that are open.
   final List<VoidCallback?> onFocusPane;
   final VoidCallback onOpenSettings;
+  final VoidCallback onImportNotes;
   final VoidCallback onZoomIn;
   final VoidCallback onZoomOut;
   final VoidCallback onResetZoom;
@@ -7461,6 +7498,8 @@ class _DesktopShortcuts extends StatelessWidget {
             ?onFocusPane[2],
         ?shortcuts.bindingFor(ShortcutAction.openSettings)?.activator:
             onOpenSettings,
+        ?shortcuts.bindingFor(ShortcutAction.importNotes)?.activator:
+            onImportNotes,
         ?shortcuts.bindingFor(ShortcutAction.zoomIn)?.activator: onZoomIn,
         ?shortcuts.bindingFor(ShortcutAction.zoomOut)?.activator: onZoomOut,
         ?shortcuts.bindingFor(ShortcutAction.resetZoom)?.activator: onResetZoom,
@@ -7514,6 +7553,7 @@ class _DesktopShortcuts extends StatelessWidget {
                   ShortcutAction.newDrawing: onNewDrawing,
                   ShortcutAction.closeTab: onCloseTab,
                   ShortcutAction.reopenTab: onReopenTab,
+                  ShortcutAction.importNotes: onImportNotes,
                   ShortcutAction.printNote: onPrintNote,
                 },
                 child: child,
