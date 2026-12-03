@@ -216,6 +216,7 @@ class Sidebar extends StatelessWidget {
     this.now = DateTime.now,
     this.phone = false,
     this.phoneTiles,
+    this.folderBelow,
     this.filtersOpen = true,
     this.filtersActive = false,
     this.onFiltersToggled,
@@ -396,6 +397,10 @@ class Sidebar extends StatelessWidget {
 
   /// The tiles a phone's Folders puts over its tree: Drawings and Shared.
   final Widget? phoneTiles;
+
+  /// In the regular layout, the folder chosen in the tree, whose notes the
+  /// Folders tab shows under it: see [FoldersTab.below].
+  final ({String? name, List<Note> notes})? folderBelow;
 
   /// The View menu's icon beside the search, or a phone's filter row under
   /// it: see [NotesListControls]. Null leaves them out, as the compact list
@@ -2028,6 +2033,18 @@ extension on Sidebar {
         phone: phone,
         newFolder: folders.newFolder,
         onMade: folders.onMade,
+        below: switch (folderBelow) {
+          (:final name, :final notes) => (
+            name: name,
+            notes: notes,
+            row: (note) => _row(
+              note,
+              shared: sharing != null && note.isShared,
+              style: NoteRowStyle.touch,
+            ),
+          ),
+          null => null,
+        },
         noteRow: (note, inset) => _row(
           note,
           shared: sharing != null && note.isShared,

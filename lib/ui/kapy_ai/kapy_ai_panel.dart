@@ -13,6 +13,8 @@ import '../../core/popup_keyboard.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
 import '../../recaps/recap_period.dart';
+import '../compact_icon_button.dart';
+import '../context_menu.dart';
 import '../editor/editor_context_menu.dart';
 import '../regular_width.dart';
 import 'kapy_ai_chats.dart';
@@ -192,6 +194,12 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   bool _chats = false;
   bool _picking = false;
 
+  /// Beside the chats, the open chat's title as a field while it is
+  /// renamed, and its question while it is deleted.
+  final _title = TextEditingController();
+  bool _renaming = false;
+  bool _deleting = false;
+
   KapyAi get _ai => widget.kapyAi;
 
   /// The chat on screen when last looked, so the chip follows another.
@@ -233,6 +241,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     widget.controller.removeListener(_takeDraft);
     _field.removeListener(_typed);
     _panelFocus.dispose();
+    _title.dispose();
     super.dispose();
   }
 
@@ -242,6 +251,9 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   /// carries its own chip.
   void _followChat() {
     final chat = _ai.current;
+    if (chat?.id != _chatId && (_renaming || _deleting)) {
+      setState(() => _renaming = _deleting = false);
+    }
     if (chat == null || chat.id == _chatId) return;
     _chatId = chat.id;
     widget.controller.scopeTo(chat.scope);
@@ -603,6 +615,62 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     );
   }
 
+  /// The open chat's More, beside the chats (34S4-0): Rename and Delete,
+  /// each done in the header.
+  Future<void> _chatMenu(BuildContext button, KapyChat chat) async {
+    final box = button.findRenderObject() as RenderBox?;
+    if (box == null) return;
+    final choice = await showKapyContextMenu<String>(
+      context: button,
+      globalPosition: box.localToGlobal(
+        Offset(box.size.width, box.size.height + 4),
+      ),
+      items: kapyMenuItems(
+        (
+          heading: null,
+          groups: [
+            [
+              const KapyMenuAction(
+                value: 'rename',
+                label: 'Rename',
+                icon: KapyIcons.editOutlined,
+              ),
+              const KapyMenuAction(
+                value: 'delete',
+                label: 'Delete',
+                icon: KapyIcons.deleteOutlined,
+                destructive: true,
+              ),
+            ],
+          ],
+        ),
+        key: (value) => 'kapy-ai-chat-$value',
+        height: 44,
+      ),
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'rename') {
+      _title.value = TextEditingValue(
+        text: chat.title,
+        selection: TextSelection(
+          baseOffset: 0,
+          extentOffset: chat.title.length,
+        ),
+      );
+    }
+    setState(() {
+      _renaming = choice == 'rename';
+      _deleting = choice == 'delete';
+    });
+  }
+
+  void _rename(KapyChat chat) {
+    if (!_renaming) return;
+    final title = _title.text.trim();
+    if (title.isNotEmpty && title != chat.title) _ai.renameChat(chat.id, title);
+    setState(() => _renaming = false);
+  }
+
   /// D10's header where the panel is docked. A phone's full-height sheet has
   /// no board of its own, so it keeps the hand-lettered title and the clock.
   /// Docked, the chats' icon follows what the chip asks about: a note with a
@@ -610,11 +678,17 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   Widget _header() {
     final palette = context.palette;
     if (widget.besideChats) {
+      final chat = _ai.current;
+      final style = kapyText(
+        17,
+        22,
+        palette.textHeading,
+        weight: FontWeight.w600,
+      );
       return Container(
         key: const ValueKey('kapy-ai-chat-title'),
         height: 52,
-        padding: const EdgeInsets.symmetric(horizontal: 32),
-        alignment: AlignmentDirectional.centerStart,
+        padding: const EdgeInsetsDirectional.only(start: 32, end: 4),
         decoration: BoxDecoration(
           border: Border(
             bottom: BorderSide(
@@ -623,19 +697,75 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
             ),
           ),
         ),
-        child: Semantics(
-          header: true,
-          child: Text(
-            _ai.current?.title ?? 'New chat',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: kapyText(
-              17,
-              22,
-              palette.textHeading,
-              weight: FontWeight.w600,
+        child: Row(
+          children: [
+            Expanded(
+              child: switch ((chat, _renaming, _deleting)) {
+                (final chat?, true, _) => TextField(
+                  key: const ValueKey('kapy-ai-chat-title-field'),
+                  controller: _title,
+                  autofocus: true,
+                  style: style,
+                  textInputAction: TextInputAction.done,
+                  decoration: const InputDecoration.collapsed(
+                    hintText: 'Chat name',
+                  ),
+                  onSubmitted: (_) => _rename(chat),
+                  onTapOutside: (_) => _rename(chat),
+                ),
+                (final chat?, _, true) => Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Delete this chat? This can’t be undone.',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: kapyText(15, 20, palette.textSubheading),
+                      ),
+                    ),
+                    KapyAiButton(
+                      'Delete',
+                      key: const ValueKey('kapy-ai-chat-delete'),
+                      destructive: true,
+                      onPressed: () {
+                        setState(() => _deleting = false);
+                        _ai.deleteChat(chat.id);
+                      },
+                    ),
+                    const SizedBox(width: 8),
+                    KapyAiButton(
+                      'Cancel',
+                      onPressed: () => setState(() => _deleting = false),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                ),
+                _ => Semantics(
+                  header: true,
+                  child: Text(
+                    chat?.title ?? 'New chat',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: style,
+                  ),
+                ),
+              },
             ),
-          ),
+            if (chat != null && !_renaming && !_deleting)
+              Builder(
+                builder: (button) => CompactIconButton(
+                  key: const ValueKey('kapy-ai-chat-more'),
+                  tooltip: 'More',
+                  extent: AppControlMetrics.iconButtonExtent,
+                  radius: 10,
+                  onPressed: () => _chatMenu(button, chat),
+                  icon: KapyIcon(
+                    KapyIcons.moreVerticalRounded,
+                    size: AppControlMetrics.iconAction,
+                  ),
+                ),
+              ),
+          ],
         ),
       );
     }

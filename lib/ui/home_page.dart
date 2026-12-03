@@ -6276,7 +6276,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       PhoneTab.notes when _showingPinnedOnly => _PhoneLevel.pinned,
       PhoneTab.folders when _drawingsOnly => _PhoneLevel.drawings,
       PhoneTab.folders when _sharedPage => _PhoneLevel.shared,
-      PhoneTab.folders when _phoneFolderShown != null => _PhoneLevel.folder,
+      PhoneTab.folders
+          when _phoneFolderShown != null &&
+              _windowLayout != WindowLayout.regular =>
+        _PhoneLevel.folder,
       _ => null,
     };
   }
@@ -6333,7 +6336,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Draws [build] as the phone's tab's own page has the list under the
   /// level opened from it: nothing pinned-only, archived, hidden, drawn,
-  /// shared or in a folder. The fields are back before it returns, so only
+  /// shared or, outside the regular layout, in a folder. The fields are back before it returns, so only
   /// what it builds sees the change; Back to that page makes it for good
   /// (see [_popLevel]).
   T _asPhoneRoot<T>(T Function() build) {
@@ -6347,7 +6350,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _pinnedOnly = _archiveMode = _hiddenMode = _trashMode = _drawingsOnly =
         false;
     _sidebarTab = SidebarTab.mine;
-    _phoneFolder = null;
+    // The regular layout's Folders keeps its chosen folder on its own page,
+    // under the tree, rather than on a level over it.
+    if (_windowLayout != WindowLayout.regular) _phoneFolder = null;
     try {
       return build();
     } finally {
@@ -6441,7 +6446,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                    child: _phoneFolderTiles(),
+                    child: _phoneFolderTiles(
+                      rows: _windowLayout == WindowLayout.regular,
+                    ),
                   ),
                 ],
               )
@@ -6714,25 +6721,25 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Widget _phoneNotes() {
     final folders = _phoneFolders;
     final folder = _phoneFolderShown;
-    final tree = folders && folder == null;
-    final notes = folder != null
-        ? _filtered(
+    final regular = _windowLayout == WindowLayout.regular;
+    final tree = folders && (folder == null || regular);
+    final inFolder = folder == null
+        ? null
+        : _filtered(
             widget.folders!.tree.notesIn(_folderNotes, folder.id, deep: true),
-          )
-        : tree
-        ? _folderNotes
-        : _phoneHomeNotes;
-    final page = folder != null || _drawingsOnly || _sharedPage;
+          );
+    final notes = tree ? _folderNotes : inFolder ?? _phoneHomeNotes;
+    final page = (folder != null && !tree) || _drawingsOnly || _sharedPage;
     final pinnedPage = !folders && _showingPinnedOnly;
     return Sidebar(
       key: _sharedPage
           ? const ValueKey('shared-page')
           : pinnedPage
           ? const ValueKey('pinned-page')
-          : folder != null
-          ? ValueKey('phone-folder-${folder.id}')
           : tree
           ? const ValueKey('phone-folders')
+          : folder != null
+          ? ValueKey('phone-folder-${folder.id}')
           : null,
       phone: true,
       ownDay: widget.days == null ? null : _ownDayOf,
@@ -6846,20 +6853,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               onShown: null,
               open: widget.prefs.openFolders,
               onOpen: widget.prefs.setFolderOpen,
-              inFront: null,
+              inFront: regular ? folder?.id : null,
               onTab: (folderId, {required behind}) =>
                   setState(() => _phoneFolder = folderId),
               newFolder: _newFolder,
               onMade: null,
             )
           : null,
-      onAddNotes: folder == null
+      onAddNotes: folder == null || tree
           ? null
           : () => unawaited(_openAddNotes(folder)),
       phoneTiles: tree
           ? Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-              child: _phoneFolderTiles(),
+              child: _phoneFolderTiles(rows: regular),
+            )
+          : null,
+      folderBelow: tree && regular
+          ? (
+              name: folder?.name,
+              notes: inFolder == null ? const [] : _listedByDay(inFolder),
             )
           : null,
     );
@@ -6883,7 +6896,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Folders' tiles: Drawings and Shared, each naming its newest note and
   /// that note's day.
-  Widget _phoneFolderTiles() {
+  Widget _phoneFolderTiles({required bool rows}) {
     final displayTime = widget.prefs.displayTime;
     final today = dayShown(widget.notes.now(), displayTime);
     String? newest(List<Note> notes) => switch (notes.firstOrNull) {
@@ -6910,6 +6923,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       latest: shared == null ? null : newest(shared),
       invitations: _invitationsWaiting,
       onOpenShared: () => _showSpace(LibrarySpace.shared),
+      rows: rows,
     );
   }
 

@@ -15,7 +15,8 @@ import 'editor_panes.dart' show NoteDragData, NoteDraggable;
 import 'note_tabs.dart' show clickOpensTabBehind;
 import 'notes_grouping.dart' show NoteGroup;
 import 'notes_list.dart' show NotesFilterChip, NotesGroupHeading, PickBox;
-import 'sidebar.dart' show SidebarEmpty;
+import 'notes_list.dart' show NoteListRowFace;
+import 'sidebar.dart' show PhoneDayHeading, SidebarEmpty;
 import 'tag_ui.dart' show TagPopover, notesCount;
 import 'tonal_button.dart';
 import 'touch_sheet.dart';
@@ -90,12 +91,14 @@ final class NoteLine extends FolderTreeLine {
 /// and inside each open one its own folders, then its notes in [notes]'
 /// order. A note in no folder isn't listed: Add notes, on a folder's page,
 /// offers it. A folder's count takes in its folders' notes too, and drawings
-/// are never listed or counted.
+/// are never listed or counted. Without [withNotes], only the folders are
+/// listed, and a folder with none inside has nothing to open.
 List<FolderTreeLine> folderLines(
   FolderTree tree,
   Iterable<Note> notes,
-  Set<String> open,
-) {
+  Set<String> open, {
+  bool withNotes = true,
+}) {
   final inside = <String, List<Note>>{};
   final counts = <String, int>{};
   for (final note in notes) {
@@ -118,11 +121,12 @@ List<FolderTreeLine> folderLines(
         folder,
         count: counts[folder.id] ?? 0,
         open: shown,
-        empty: folders.isEmpty && notes.isEmpty,
+        empty: folders.isEmpty && (notes.isEmpty || !withNotes),
       ),
     );
     if (!shown) return;
     folders.forEach(add);
+    if (!withNotes) return;
     for (final note in notes) {
       lines.add(NoteLine(note, depth: folder.depth + 1));
     }
@@ -295,9 +299,18 @@ class FoldersTab extends StatefulWidget {
     this.phone = false,
     this.newFolder,
     this.onMade,
+    this.below,
   });
 
   final FolderStore store;
+
+  /// In the regular layout, the folder chosen in the tree, whose notes stand
+  /// under it as a card of [below.row]s under its name, so the tree, the
+  /// folder and the note are on screen together with no step back (p-E-0).
+  /// The tree then lists folders alone, and with no folder chosen yet, a
+  /// null name, nothing stands under it.
+  final ({String? name, List<Note> notes, Widget Function(Note note) row})?
+  below;
 
   /// What a phone's Folders puts over the tree: its Drawings and Shared
   /// tiles.
@@ -429,7 +442,12 @@ class _FoldersTabState extends State<FoldersTab> {
       ListenableBuilder(listenable: _store, builder: (context, _) => _list());
 
   Widget _list() {
-    final tree = folderLines(_store.tree, widget.notes, widget.open);
+    final tree = folderLines(
+      _store.tree,
+      widget.notes,
+      widget.open,
+      withNotes: widget.below == null,
+    );
     final rows = <WidgetBuilder>[];
     final card = <WidgetBuilder>[];
     void add(WidgetBuilder build, {double gap = 2}) {
@@ -514,6 +532,36 @@ class _FoldersTabState extends State<FoldersTab> {
           child: build(context),
         ),
       );
+    }
+    if (widget.below case (name: final name?, :final notes, :final row)) {
+      rows.add(
+        (_) => Padding(
+          key: const ValueKey('folders-below-heading'),
+          padding: const EdgeInsets.fromLTRB(20, 22, 20, 12),
+          child: PhoneDayHeading(lead: name, date: notesCount(notes.length)),
+        ),
+      );
+      for (final (index, note) in notes.indexed) {
+        rows.add(
+          (context) => _CardSlice(
+            first: index == 0,
+            last: index == notes.length - 1,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (index > 0)
+                  Divider(
+                    height: AppHairline.of(context),
+                    thickness: AppHairline.of(context),
+                    indent: NoteListRowFace.textStart,
+                    color: context.palette.pageBorder,
+                  ),
+                row(note),
+              ],
+            ),
+          ),
+        );
+      }
     }
     return ListView.builder(
       key: const ValueKey('folders-tab'),

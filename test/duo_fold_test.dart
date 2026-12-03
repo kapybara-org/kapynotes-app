@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/notes_store.dart';
@@ -79,6 +80,7 @@ Future<void> _pump(
   WidgetTester tester,
   _Window window, {
   TargetPlatform platform = TargetPlatform.iOS,
+  FolderStore? folders,
 }) async {
   AppPlatform.debugTargetPlatformOverride = platform;
   addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -99,6 +101,7 @@ Future<void> _pump(
       prefs: prefs,
       shortcuts: shortcuts,
       kapyAi: ai,
+      folders: folders,
     ),
   );
   await tester.pumpAndSettle();
@@ -358,6 +361,112 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('touch-rail-notes')));
     await tester.pumpAndSettle();
     expect(_panel, findsNothing);
+  });
+
+  testWidgets("beside the chats, the open chat is the chats' picked row, and "
+      'its More renames it or deletes it in the header', (tester) async {
+    final at = DateTime(2026, 11, 19, 9, 30);
+    final chat = KapyChat(
+      id: 'arjun',
+      title: 'What is left on Call with Arjun',
+      createdAt: at,
+      updatedAt: at,
+      model: KapyModel.cloud,
+    );
+    ai.chatList = [chat];
+    await _pump(tester, _sideways);
+    await tester.tap(find.byKey(const ValueKey('touch-rail-kapyAi')));
+    await tester.pumpAndSettle();
+    ai.openChat(chat.id);
+    await tester.pumpAndSettle();
+    final row = find.byKey(const ValueKey('kapy-ai-page-chat-arjun'));
+    expect(row, findsOneWidget);
+    expect(
+      tester
+          .widget<Material>(
+            find.ancestor(of: row, matching: find.byType(Material)).first,
+          )
+          .color,
+      isNot(Colors.transparent),
+    );
+    final title = find.byKey(const ValueKey('kapy-ai-chat-title'));
+    expect(
+      find.descendant(of: title, matching: find.text(chat.title)),
+      findsOneWidget,
+    );
+    final more = find.byKey(const ValueKey('kapy-ai-chat-more'));
+    expect(tester.getSize(more).shortestSide, greaterThanOrEqualTo(44));
+
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-chat-rename')));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('kapy-ai-chat-title-field'));
+    expect(field, findsOneWidget);
+    await tester.enterText(field, '  Arjun follow-ups ');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(ai.calls, contains('renameChat:arjun:Arjun follow-ups'));
+    expect(field, findsNothing);
+
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-chat-delete')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Delete this chat? This can’t be undone.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(ai.calls, isNot(contains('deleteChat:arjun')));
+
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-chat-delete')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-chat-delete')));
+    await tester.pumpAndSettle();
+    expect(ai.calls, contains('deleteChat:arjun'));
+    expect(row, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets("Folders open is the tree with the chosen folder's notes under "
+      "it; folded, that folder is the phone's own page", (tester) async {
+    final folders = FolderStore(store);
+    await folders.load();
+    final work = folders.create('Work')!;
+    folders.file([
+      for (final note in notes.notes)
+        if (note.body.startsWith('Call')) note.id,
+    ], work.id);
+    await _pump(tester, _sideways, folders: folders);
+    await tester.tap(find.byKey(const ValueKey('touch-rail-folders')));
+    await tester.pumpAndSettle();
+    final below = find.byKey(const ValueKey('folders-below-heading'));
+    expect(below, findsNothing);
+    await tester.tap(find.byKey(ValueKey('folder-${work.id}')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey('folder-${work.id}')), findsOneWidget);
+    expect(below, findsOneWidget);
+    expect(
+      find.descendant(of: below, matching: find.text('Work')),
+      findsOneWidget,
+    );
+    expect(find.widgetWithText(NoteRow, 'Call with Arjun'), findsOneWidget);
+    expect(find.widgetWithText(NoteRow, 'Quote for the deck'), findsNothing);
+    expect(_rail, findsOneWidget);
+
+    await _window(tester, _folded);
+    expect(_rail, findsNothing);
+    await tester.tap(find.byKey(const ValueKey('note-back')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey('phone-folder-${work.id}')), findsOneWidget);
+    expect(below, findsNothing);
+    expect(find.byKey(ValueKey('folder-${work.id}')), findsNothing);
+    expect(find.widgetWithText(NoteRow, 'Call with Arjun'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   test("pinned cards keep about a phone card's width in the list column", () {
