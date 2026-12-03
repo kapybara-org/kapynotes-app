@@ -43,6 +43,7 @@ Future<Uint8List> _pdf(
       note,
       markdown: true,
       showResults: showResults,
+      calculationsHidden: false,
       engine: CalcEngine(),
     ),
     format: PdfPageFormat.a4,

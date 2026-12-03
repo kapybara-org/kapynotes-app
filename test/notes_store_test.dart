@@ -123,6 +123,46 @@ void main() {
     expect(storage.data['pinnedNoteIds.v1'], isEmpty);
   });
 
+  test("hides a note's calculations on this device alone, through a restart, "
+      'without touching the note (KAP-601)', () async {
+    final storage = _MemoryStore();
+    final notes = NotesStore(storage);
+    await notes.load();
+    final budget = notes.create(body: 'Budget\nrent 1200\ntotal');
+    final other = notes.create(body: 'Other\n2 + 2');
+    final updatedAt = budget.updatedAt;
+    expect(notes.calculationsHidden(budget.id), isFalse);
+
+    notes.setCalculationsHidden(budget.id, hidden: true);
+
+    expect(notes.calculationsHidden(budget.id), isTrue);
+    expect(notes.calculationsHidden(other.id), isFalse);
+    expect(notes.byId(budget.id)!.updatedAt, updatedAt);
+    expect(notes.byId(budget.id)!.body, 'Budget\nrent 1200\ntotal');
+
+    final restored = NotesStore(storage);
+    await restored.load();
+    expect(restored.calculationsHidden(budget.id), isTrue);
+    expect(restored.calculationsHidden(other.id), isFalse);
+
+    restored.setCalculationsHidden(budget.id, hidden: false);
+    expect(restored.calculationsHidden(budget.id), isFalse);
+    expect(storage.data['calculationsHiddenNoteIds.v1'], isEmpty);
+  });
+
+  test('deleting a note forgets its hidden calculations', () async {
+    final storage = _MemoryStore();
+    final notes = NotesStore(storage);
+    await notes.load();
+    final note = notes.create(body: 'Temporary\n2 + 2');
+    notes.setCalculationsHidden(note.id, hidden: true);
+
+    notes.delete(note.id);
+
+    expect(notes.calculationsHidden(note.id), isFalse);
+    expect(storage.data['calculationsHiddenNoteIds.v1'], isEmpty);
+  });
+
   test('deleting many notes is one change with a tombstone each', () async {
     final storage = _MemoryStore();
     final notes = NotesStore(storage);

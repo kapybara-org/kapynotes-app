@@ -1096,7 +1096,7 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(
-        harness('- 5\n\n> 6 * 7\n\n    9 * 8\n\n~~5~~ 11\n\\- 13'),
+        harness('- 5 * 1\n\n> 6 * 7\n\n    9 * 8\n\n~~5~~ 11 * 1\n\\- 13 * 1'),
       );
       await tester.pumpAndSettle();
 
@@ -1154,7 +1154,7 @@ void main() {
       expect(find.text('https://docs.example/start'), findsOneWidget);
     });
 
-    testWidgets('one written in a comment keeps the comment colour', (
+    testWidgets('one written in a comment looks like any other (KAP-604)', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -1171,8 +1171,11 @@ void main() {
         KapyTheme.darkPalette.accentText,
       );
       expect(styleOf(tester, 'the docs').decoration, TextDecoration.underline);
-      expect(styleOf(tester, 'the guide').color, KapyTheme.darkPalette.comment);
-      expect(styleOf(tester, 'the guide').fontStyle, FontStyle.italic);
+      expect(
+        styleOf(tester, 'the guide').color,
+        KapyTheme.darkPalette.accentText,
+      );
+      expect(styleOf(tester, 'the guide').fontStyle, isNot(FontStyle.italic));
 
       await tester.tapAt(centerOf(tester, 'the guide'));
       await tester.pumpAndSettle();
