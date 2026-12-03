@@ -68,8 +68,14 @@ sqlite3 "$user_db" "$grants"
 sudo sqlite3 "$system_db" \
   "$(grant kTCCServiceReminders com.kapybara.kapynotes 0 NULL UNUSED)"
 
+# macOS has no timeout(1); an AppleScript that waits on a question nobody
+# answers ends here instead of at the job's limit.
+within() {
+  perl -e 'alarm shift; exec @ARGV' "$@"
+}
+
 picture='iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGPQqDgBRwzEcQA/UhaB575xBAAAAABJRU5ErkJggg=='
-timeout 180 osascript <<EOF
+within 180 osascript <<EOF
 tell application id "com.apple.Notes"
   set theAccount to first account
   set recipes to make new folder at theAccount with properties {name:"Recipes"}
@@ -81,7 +87,7 @@ tell application id "com.apple.Notes"
 end tell
 EOF
 
-timeout 180 osascript <<'EOF'
+within 180 osascript <<'EOF'
 set callDay to (current date) + 4 * days
 set hours of callDay to 18
 set minutes of callDay to 0
