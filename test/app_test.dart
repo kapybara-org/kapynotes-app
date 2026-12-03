@@ -5734,7 +5734,7 @@ void main() {
     });
 
     testWidgets('a tab dragged to the edge of the editor opens its note in a '
-        'new pane on that side, and to the middle, in place (KAP-349)', (
+        'new pane on that side, and with three open, nowhere (KAP-349)', (
       tester,
     ) async {
       await fourNotes(tester);
@@ -5774,29 +5774,76 @@ void main() {
       expect(panesOf(tester), ['Third note', 'First note', 'Second note']);
       expect(tabTitles(tester), hasLength(2));
 
-      // Three open leave no room beside a pane: an edge means the pane.
-      await dragInto('Fourth note', PaneDropZone.right, 'Open here', pane: 1);
-      expect(panesOf(tester), ['Third note', 'Fourth note', 'Second note']);
-      expect(tabTitles(tester), hasLength(1));
-      expect(
-        notes.notes.where((note) => note.isArchived || note.isTrashed),
-        isEmpty,
-        reason: 'the note the pane gave up is still in the list',
-      );
+      // Three open leave no room beside a pane, and a tab never takes a
+      // pane's place: its own tab and the one in front both stay.
+      final before = tabTitles(tester);
+      expect(before, hasLength(2));
+      final gesture = await holdTab(tester, 'Fourth note');
+      for (final zone in PaneDropZone.values) {
+        await gesture.moveTo(spotIn(tester, 1, zone));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        for (final promise in [
+          'Open here',
+          'Open on the left',
+          'Open on the right',
+        ]) {
+          expect(find.text(promise), findsNothing, reason: '$promise $zone');
+        }
+      }
+      await letGo(tester, gesture);
+      expect(panesOf(tester), ['Third note', 'First note', 'Second note']);
+      expect(tabTitles(tester), before);
     });
 
-    testWidgets('a tab dragged into the middle of the editor opens its note '
-        'there (KAP-349)', (tester) async {
+    testWidgets('a tab dragged into the middle of the editor the way a '
+        'person drags opens beside the note in front, on the side of the half '
+        'it is let go in, and the tab in front stays (KAP-643)', (
+      tester,
+    ) async {
+      // Sanjay's drag on 1.35.18, as xdotool replayed it under X11: a press
+      // on the tab, 60 small moves over a second to just right of the
+      // editor's middle, a pause there, and the release.
+      Future<void> humanDrag(String title, Offset to, String promise) async {
+        final from = tester.getCenter(tab(title));
+        final gesture = await tester.startGesture(
+          from,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pump(const Duration(milliseconds: 120));
+        for (var i = 1; i <= 60; i++) {
+          await gesture.moveTo(Offset.lerp(from, to, i / 60)!);
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await tester.pump(const Duration(milliseconds: 900));
+        expect(find.text(promise), findsOneWidget);
+        expect(find.text('Open here'), findsNothing);
+        await letGo(tester, gesture);
+      }
+
       await threeNotes(tester);
       await openBehind(tester, find.widgetWithText(NoteRow, 'Second note'));
-      final gesture = await holdTab(tester, 'Second note');
-      await gesture.moveTo(spotIn(tester, 0, PaneDropZone.center));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 200));
-      expect(find.text('Open here'), findsOneWidget);
-      await letGo(tester, gesture);
-      expect(panesOf(tester), ['Second note']);
-      expect(tabTitles(tester), ['Second note']);
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Third note'));
+      expect(tabTitles(tester), hasLength(3));
+      expect(panesOf(tester), ['First note']);
+
+      final middle = tester.getCenter(find.byType(EditorPaneFrame));
+      await humanDrag(
+        'Second note',
+        middle + const Offset(7, 0),
+        'Open on the right',
+      );
+      expect(panesOf(tester), ['First note', 'Second note']);
+      expect(tabTitles(tester), hasLength(2), reason: 'only its own tab went');
+
+      await humanDrag(
+        'Third note',
+        tester.getCenter(find.byType(EditorPaneFrame).first) -
+            const Offset(7, 0),
+        'Open on the left',
+      );
+      expect(panesOf(tester), ['Third note', 'First note', 'Second note']);
+      expect(tabTitles(tester), hasLength(1));
     });
 
     testWidgets('Escape during a tab drag over the editor puts the tab back '
