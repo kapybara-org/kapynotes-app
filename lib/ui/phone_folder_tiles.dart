@@ -17,9 +17,14 @@ class PhoneFolderTiles extends StatelessWidget {
     this.latest,
     this.invitations = 0,
     this.onOpenShared,
+    this.rows = false,
   });
 
   final List<Note> drawings;
+
+  /// Each tile as its own row, as the regular layout's list column draws
+  /// them over the tree: too narrow for two tiles side by side (p-E-0).
+  final bool rows;
 
   /// The newest drawing's title and day, such as "Deck flow · Today".
   final String? newest;
@@ -45,6 +50,7 @@ class PhoneFolderTiles extends StatelessWidget {
       notes: drawings,
       line: newest ?? 'No drawings yet',
       onPressed: onOpenDrawings,
+      row: rows,
     );
     final sharedTile = switch (shared) {
       final shared? => _FolderTile(
@@ -55,10 +61,11 @@ class PhoneFolderTiles extends StatelessWidget {
         line: latest ?? 'Nothing shared yet',
         invitations: invitations,
         onPressed: onOpenShared,
+        row: rows,
       ),
       null => null,
     };
-    if (MediaQuery.textScalerOf(context).scale(13) > 13 * _stackAbove) {
+    if (rows || MediaQuery.textScalerOf(context).scale(13) > 13 * _stackAbove) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -93,7 +100,11 @@ class _FolderTile extends StatelessWidget {
     required this.line,
     required this.onPressed,
     this.invitations = 0,
+    this.row = false,
   });
+
+  /// The icon, the name over its line, and the count, along one row.
+  final bool row;
 
   final KapyIconData icon;
   final String name;
@@ -114,6 +125,81 @@ class _FolderTile extends StatelessWidget {
       1 => ', 1 invitation waiting',
       _ => ', $invitations invitations waiting',
     };
+    final iconBox = Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Container(
+          key: const ValueKey('folders-tile-icon'),
+          width: 32,
+          height: 32,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: palette.controlBackground,
+            borderRadius: BorderRadius.circular(AppRadii.control),
+          ),
+          child: KapyIcon(icon, size: 18, color: palette.textSecondary),
+        ),
+        if (invitations > 0)
+          Positioned(
+            top: -6,
+            right: -6,
+            child: Container(
+              key: const ValueKey('folders-shared-invitations'),
+              height: 16,
+              constraints: const BoxConstraints(minWidth: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.errorContainer,
+                borderRadius: BorderRadius.circular(AppRadii.pill),
+              ),
+              child: Text(
+                invitations > 99 ? '99+' : '$invitations',
+                textScaler: TextScaler.noScaling,
+                style: chromeStyle(
+                  size: 11,
+                  line: 12,
+                  weight: AppWeight.regular,
+                  color: Theme.of(context).colorScheme.error,
+                  tabular: true,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+    final countText = Text(
+      '$count',
+      style: chromeStyle(
+        size: 13,
+        line: 16,
+        weight: 400,
+        color: palette.textQuiet,
+        tabular: true,
+      ),
+    );
+    final nameText = Text(
+      name,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: chromeStyle(
+        size: AppTypeScale.row,
+        line: 22,
+        weight: AppWeight.regular,
+        color: palette.textPrimary,
+      ),
+    );
+    final lineText = Text(
+      line,
+      maxLines: large ? 3 : 1,
+      overflow: TextOverflow.ellipsis,
+      style: chromeStyle(
+        size: 13,
+        line: 16,
+        weight: 400,
+        color: palette.textSecondary,
+      ),
+    );
     return Semantics(
       container: true,
       button: onPressed != null,
@@ -128,105 +214,34 @@ class _FolderTile extends StatelessWidget {
               color: palette.cardBackground,
               borderRadius: BorderRadius.circular(AppRadii.card),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Container(
-                          key: const ValueKey('folders-tile-icon'),
-                          width: 32,
-                          height: 32,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: palette.controlBackground,
-                            borderRadius: BorderRadius.circular(
-                              AppRadii.control,
-                            ),
-                          ),
-                          child: KapyIcon(
-                            icon,
-                            size: 18,
-                            color: palette.textSecondary,
-                          ),
+            child: row
+                ? Row(
+                    children: [
+                      iconBox,
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            nameText,
+                            const SizedBox(height: 2),
+                            lineText,
+                          ],
                         ),
-                        if (invitations > 0)
-                          Positioned(
-                            top: -6,
-                            right: -6,
-                            child: Container(
-                              key: const ValueKey('folders-shared-invitations'),
-                              height: 16,
-                              constraints: const BoxConstraints(minWidth: 16),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                              ),
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.errorContainer,
-                                borderRadius: BorderRadius.circular(
-                                  AppRadii.pill,
-                                ),
-                              ),
-                              child: Text(
-                                invitations > 99 ? '99+' : '$invitations',
-                                textScaler: TextScaler.noScaling,
-                                style: chromeStyle(
-                                  size: 11,
-                                  line: 12,
-                                  weight: AppWeight.regular,
-                                  color: Theme.of(context).colorScheme.error,
-                                  tabular: true,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const Spacer(),
-                    Text(
-                      '$count',
-                      style: chromeStyle(
-                        size: 13,
-                        line: 16,
-                        weight: 400,
-                        color: palette.textQuiet,
-                        tabular: true,
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: chromeStyle(
-                    size: AppTypeScale.row,
-                    line: 22,
-                    weight: AppWeight.regular,
-                    color: palette.textPrimary,
+                      if (count > 0) ...[const SizedBox(width: 12), countText],
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [iconBox, const Spacer(), countText]),
+                      const SizedBox(height: 12),
+                      nameText,
+                      const SizedBox(height: 2),
+                      lineText,
+                    ],
                   ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  line,
-                  maxLines: large ? 3 : 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: chromeStyle(
-                    size: 13,
-                    line: 16,
-                    weight: 400,
-                    color: palette.textSecondary,
-                  ),
-                ),
-              ],
-            ),
           ),
         ),
       ),

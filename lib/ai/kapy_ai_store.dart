@@ -34,26 +34,33 @@ class KapyAiStore {
   KapyModel? get defaultModel => KapyModel.fromJson(_settings['defaultModel']);
   set defaultModel(KapyModel? value) => _set('defaultModel', value?.toJson());
 
-  /// "Before the first answer", agreed to on this device.
-  bool get cloudConsent => _settings['cloudConsent'] == true;
-  set cloudConsent(bool value) => _set('cloudConsent', value);
+  /// "Before the first answer", agreed to on this device since it has said
+  /// that pictures, videos and files go too. Agreeing to the words alone,
+  /// before that, is asked once more.
+  bool get cloudConsent => _settings['cloudMediaConsent'] == true;
+  set cloudConsent(bool value) => _set('cloudMediaConsent', value);
 
   /// The same, agreed to for a recording's transcript: it covers questions
   /// about a recording only, so the panel still asks before it sends notes.
   bool get recordingCloudConsent => _settings['recordingCloudConsent'] == true;
   set recordingCloudConsent(bool value) => _set('recordingCloudConsent', value);
 
-  /// "Goes to OpenAI", once per account.
+  /// "Goes to OpenAI", once per account. The person's own key is asked once
+  /// more since its notice says pictures and files go too.
   bool hasAccountConsent(KapyAccountKind account) =>
-      (_settings['accountConsent'] as List?)?.contains(account.name) ?? false;
+      (_settings['accountConsent'] as List?)?.contains(_consented(account)) ??
+      false;
 
   void giveAccountConsent(KapyAccountKind account) {
     if (hasAccountConsent(account)) return;
     _set('accountConsent', [
       ...?(_settings['accountConsent'] as List?),
-      account.name,
+      _consented(account),
     ]);
   }
+
+  static String _consented(KapyAccountKind account) =>
+      account == KapyAccountKind.openRouter ? 'openRouterMedia' : account.name;
 
   /// Codex's and Claude Code's switches in Settings: on, the default, means
   /// Kapy may run the tool once it finds it signed in.
@@ -159,11 +166,14 @@ Map<String, Object?> _messageToJson(KapyMessage message) => {
           'noteId': note.noteId,
           'title': note.title,
           'edited': note.edited.millisecondsSinceEpoch,
+          if (note.media case final media?) 'media': media.toJson(),
         },
     ],
   if (message.matching > 0) 'matching': message.matching,
   if (message.model case final model?) 'model': model.toJson(),
   if (message.readTo case final readTo?) 'readTo': readTo.inMilliseconds,
+  if (message.leftOut.isNotEmpty) 'leftOut': message.leftOut,
+  'credits': ?message.credits,
 };
 
 KapyMessage? _messageFromJson(Object? raw) {
@@ -185,6 +195,7 @@ KapyMessage? _messageFromJson(Object? raw) {
             noteId: note['noteId'] as String,
             title: note['title'] as String,
             edited: _date(note['edited']),
+            media: KapyMediaRead.fromJson(note['media']),
           ),
     ],
     matching: matching is int ? matching : 0,
@@ -192,6 +203,8 @@ KapyMessage? _messageFromJson(Object? raw) {
     readTo: raw['readTo'] is int
         ? Duration(milliseconds: raw['readTo'] as int)
         : null,
+    leftOut: leftOutOf(raw['leftOut']),
+    credits: raw['credits'] is int ? raw['credits'] as int : null,
   );
 }
 

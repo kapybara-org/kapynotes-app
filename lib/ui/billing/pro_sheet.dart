@@ -9,28 +9,16 @@ import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
 import '../safety_dialogs.dart' show unawaitedLaunch;
+import '../touch_sheet.dart';
 
 /// Opens what Pro is and the way to buy it: a dialog on desktop, a sheet on a
-/// phone, the same split every other panel in the app follows.
-Future<void> showProSheet(BuildContext context, {required Billing billing}) {
-  Widget build({required bool asSheet}) =>
-      ProSheet(billing: billing, asSheet: asSheet);
-
-  if (!AppPlatform.isMobile) {
-    return showDialog<void>(
-      context: context,
-      builder: (context) => build(asSheet: false),
+/// phone, a card on a wide touch screen, the same split every other panel in
+/// the app follows.
+Future<void> showProSheet(BuildContext context, {required Billing billing}) =>
+    showSheetOrDialog<void>(
+      context,
+      builder: (asSheet) => ProSheet(billing: billing, asSheet: asSheet),
     );
-  }
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    elevation: 0,
-    barrierColor: Theme.of(context).drawerTheme.scrimColor,
-    builder: (context) => build(asSheet: true),
-  );
-}
 
 /// The one plan, what it adds today, and the packs that top it up.
 ///
@@ -123,6 +111,14 @@ class _ProSheetState extends State<ProSheet> {
       builder: (context, _) => _content(context),
     );
 
+    if (inTouchCard(context)) {
+      return LayoutBuilder(
+        builder: (context, constraints) => SizedBox(
+          height: constraints.maxHeight,
+          child: ColoredBox(color: palette.surfaceBackground, child: body),
+        ),
+      );
+    }
     if (widget.asSheet) {
       return SizedBox(
         height: MediaQuery.sizeOf(context).height * 0.92,
@@ -584,11 +580,12 @@ class _Header extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final closeExtent = AppPlatform.hasPointer ? 30.0 : 44.0;
+    final grabber = asSheet && !inTouchCard(context);
     return SizedBox(
-      height: asSheet ? 66 : 52,
+      height: grabber ? 66 : 52,
       child: Stack(
         children: [
-          if (asSheet)
+          if (grabber)
             Positioned(
               top: 10,
               left: 0,
@@ -605,7 +602,7 @@ class _Header extends StatelessWidget {
               ),
             ),
           PositionedDirectional(
-            top: asSheet ? 18 : 12,
+            top: grabber ? 18 : 12,
             end: 16,
             child: IconButton(
               tooltip: 'Close',

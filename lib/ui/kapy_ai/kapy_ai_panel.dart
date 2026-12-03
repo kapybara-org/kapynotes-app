@@ -13,7 +13,10 @@ import '../../core/popup_keyboard.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
 import '../../recaps/recap_period.dart';
+import '../compact_icon_button.dart';
+import '../context_menu.dart';
 import '../editor/editor_context_menu.dart';
+import '../regular_width.dart';
 import 'kapy_ai_chats.dart';
 import 'kapy_ai_conversation.dart';
 import 'kapy_ai_parts.dart';
@@ -60,11 +63,16 @@ class KapyAiPanelController extends ChangeNotifier {
     if (!quietly) notifyListeners();
   }
 
-  /// Keeps what was left typed in the composer as it goes, so the question
-  /// is still there when it opens again.
-  void keep(String typed) {
-    if (typed.trim().isNotEmpty) _draft = typed;
-  }
+  /// What is typed in the composer. The chat keeps it rather than any one
+  /// panel, so a question half typed stays as the panel closes and opens
+  /// again, and as it moves between a phone's sheet and the panel beside the
+  /// note when a foldable folds or opens.
+  final composer = TextEditingController();
+
+  /// The composer's focus, kept here with what is typed, so a question being
+  /// typed as a foldable folds or opens keeps the keyboard in the panel it
+  /// moves to.
+  final composerFocus = FocusNode(debugLabel: 'kapy-ai-composer');
 
   /// The draft for the composer, once. It goes after anything already typed
   /// there, on a line of its own.
@@ -81,6 +89,13 @@ class KapyAiPanelController extends ChangeNotifier {
   }
 
   void toggle({String? noteId}) => _open ? close() : open(noteId: noteId);
+
+  @override
+  void dispose() {
+    composer.dispose();
+    composerFocus.dispose();
+    super.dispose();
+  }
 
   /// The chip's ✕: the next question searches all notes.
   void detachNote() {
@@ -122,10 +137,16 @@ class KapyAiPanel extends StatefulWidget {
     this.now = DateTime.now,
     this.compact = false,
     this.inSheet = false,
+    this.besideChats = false,
     this.onExpand,
   });
 
   final bool compact;
+
+  /// In the regular layout's main pane, opened from the rail, with the chats
+  /// in the column beside it: the header is the open chat's title alone, as
+  /// the chats, New chat and the way out are the column's and the rail's.
+  final bool besideChats;
 
   /// On a phone's sheet, pulled up to full height or resting. Docked beside
   /// or over the page, on a desktop or a tablet, it is D10's panel.
@@ -157,8 +178,8 @@ class KapyAiPanel extends StatefulWidget {
 }
 
 class _KapyAiPanelState extends State<KapyAiPanel> {
-  final _field = TextEditingController();
-  final _fieldFocus = FocusNode(debugLabel: 'kapy-ai-composer');
+  TextEditingController get _field => widget.controller.composer;
+  FocusNode get _fieldFocus => widget.controller.composerFocus;
 
   /// Holds focus for a click anywhere in the panel, so its Esc reaches here
   /// rather than the note behind it. A click outside a field drops the
@@ -173,6 +194,12 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   bool _chats = false;
   bool _picking = false;
 
+  /// Beside the chats, the open chat's title as a field while it is
+  /// renamed, and its question while it is deleted.
+  final _title = TextEditingController();
+  bool _renaming = false;
+  bool _deleting = false;
+
   KapyAi get _ai => widget.kapyAi;
 
   /// The chat on screen when last looked, so the chip follows another.
@@ -182,7 +209,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   void initState() {
     super.initState();
     _takeDraft();
-    _field.addListener(() => setState(() {}));
+    _field.addListener(_typed);
     widget.controller.addListener(_takeDraft);
     final chat = _ai.current;
     _chatId = chat?.id;
@@ -198,9 +225,13 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     // Asked for rather than autofocused, which yields to whatever already
     // holds focus, and beside a note that is its editor. Esc and typing both
     // need the field. The sheet resting over a note waits for a tap
-    // instead, so the keyboard does not cover the note before anyone asks.
+    // instead, so the keyboard does not cover the note before anyone asks,
+    // and so does the panel in the regular layout, beside the note or the
+    // chats.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !widget.compact) _fieldFocus.requestFocus();
+      if (!mounted || widget.compact) return;
+      if (windowLayout(context) == WindowLayout.regular) return;
+      _fieldFocus.requestFocus();
     });
   }
 
@@ -208,17 +239,21 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   void dispose() {
     _ai.removeListener(_followChat);
     widget.controller.removeListener(_takeDraft);
-    widget.controller.keep(_field.text);
-    _field.dispose();
-    _fieldFocus.dispose();
+    _field.removeListener(_typed);
     _panelFocus.dispose();
+    _title.dispose();
     super.dispose();
   }
+
+  void _typed() => setState(() {});
 
   /// Another chat on screen, from the chats or a question that started one,
   /// carries its own chip.
   void _followChat() {
     final chat = _ai.current;
+    if (chat?.id != _chatId && (_renaming || _deleting)) {
+      setState(() => _renaming = _deleting = false);
+    }
     if (chat == null || chat.id == _chatId) return;
     _chatId = chat.id;
     widget.controller.scopeTo(chat.scope);
@@ -580,12 +615,161 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     );
   }
 
+  /// The open chat's More, beside the chats (34S4-0): Rename and Delete,
+  /// each done in the header.
+  Future<void> _chatMenu(BuildContext button, KapyChat chat) async {
+    final box = button.findRenderObject() as RenderBox?;
+    if (box == null) return;
+    final choice = await showKapyContextMenu<String>(
+      context: button,
+      globalPosition: box.localToGlobal(
+        Offset(box.size.width, box.size.height + 4),
+      ),
+      items: kapyMenuItems(
+        (
+          heading: null,
+          groups: [
+            [
+              const KapyMenuAction(
+                value: 'rename',
+                label: 'Rename',
+                icon: KapyIcons.editOutlined,
+              ),
+              const KapyMenuAction(
+                value: 'delete',
+                label: 'Delete',
+                icon: KapyIcons.deleteOutlined,
+                destructive: true,
+              ),
+            ],
+          ],
+        ),
+        key: (value) => 'kapy-ai-chat-$value',
+        height: 44,
+      ),
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'rename') {
+      _title.value = TextEditingValue(
+        text: chat.title,
+        selection: TextSelection(
+          baseOffset: 0,
+          extentOffset: chat.title.length,
+        ),
+      );
+    }
+    setState(() {
+      _renaming = choice == 'rename';
+      _deleting = choice == 'delete';
+    });
+  }
+
+  void _rename(KapyChat chat) {
+    if (!_renaming) return;
+    final title = _title.text.trim();
+    if (title.isNotEmpty && title != chat.title) _ai.renameChat(chat.id, title);
+    setState(() => _renaming = false);
+  }
+
   /// D10's header where the panel is docked. A phone's full-height sheet has
   /// no board of its own, so it keeps the hand-lettered title and the clock.
   /// Docked, the chats' icon follows what the chip asks about: a note with a
   /// clock beside a note (2KXO-0), a clock for a period (Q5N-0).
   Widget _header() {
     final palette = context.palette;
+    if (widget.besideChats) {
+      final chat = _ai.current;
+      final style = kapyText(
+        17,
+        22,
+        palette.textHeading,
+        weight: FontWeight.w600,
+      );
+      return Container(
+        key: const ValueKey('kapy-ai-chat-title'),
+        height: 52,
+        padding: const EdgeInsetsDirectional.only(start: 32, end: 4),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: palette.pageBorder,
+              width: AppHairline.of(context),
+            ),
+          ),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: switch ((chat, _renaming, _deleting)) {
+                (final chat?, true, _) => TextField(
+                  key: const ValueKey('kapy-ai-chat-title-field'),
+                  controller: _title,
+                  autofocus: true,
+                  style: style,
+                  textInputAction: TextInputAction.done,
+                  contextMenuBuilder: kapyTextFieldMenu,
+                  decoration: const InputDecoration.collapsed(
+                    hintText: 'Chat name',
+                  ),
+                  onSubmitted: (_) => _rename(chat),
+                  onTapOutside: (_) => _rename(chat),
+                ),
+                (final chat?, _, true) => Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Delete this chat? This can’t be undone.',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: kapyText(15, 20, palette.textSubheading),
+                      ),
+                    ),
+                    KapyAiButton(
+                      'Delete',
+                      key: const ValueKey('kapy-ai-chat-delete'),
+                      destructive: true,
+                      onPressed: () {
+                        setState(() => _deleting = false);
+                        _ai.deleteChat(chat.id);
+                      },
+                    ),
+                    const SizedBox(width: 8),
+                    KapyAiButton(
+                      'Cancel',
+                      onPressed: () => setState(() => _deleting = false),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                ),
+                _ => Semantics(
+                  header: true,
+                  child: Text(
+                    chat?.title ?? 'New chat',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: style,
+                  ),
+                ),
+              },
+            ),
+            if (chat != null && !_renaming && !_deleting)
+              Builder(
+                builder: (button) => CompactIconButton(
+                  key: const ValueKey('kapy-ai-chat-more'),
+                  tooltip: 'More',
+                  extent: AppControlMetrics.iconButtonExtent,
+                  radius: 10,
+                  onPressed: () => _chatMenu(button, chat),
+                  icon: KapyIcon(
+                    KapyIcons.moreVerticalRounded,
+                    size: AppControlMetrics.iconAction,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
     final docked = !widget.inSheet;
     final period = widget.controller.period != null;
     const button = (extent: 28.0, radius: 6.0);
@@ -752,7 +936,9 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
         _ai.model.kind == KapyModelKind.cloud &&
             usage != null &&
             usage.remaining > 0
-        ? (counted ? '1 credit' : '1 credit · ${usage.remaining} left')
+        ? (counted
+              ? 'From 1 credit'
+              : 'From 1 credit · ${usage.remaining} left')
         : null;
     return Padding(
       padding: EdgeInsets.fromLTRB(12, 4, 12, widget.inSheet ? 12 : 4),
@@ -807,25 +993,33 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                     const SizedBox(height: 8),
                     Row(
                       children: [
-                        Expanded(
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: KapyAiModelButton(
-                              kapyAi: _ai,
-                              open: _picking,
-                              onPressed: () =>
-                                  setState(() => _picking = !_picking),
-                            ),
-                          ),
+                        KapyAiModelButton(
+                          kapyAi: _ai,
+                          open: _picking,
+                          onPressed: () => setState(() => _picking = !_picking),
                         ),
-                        if (credits != null) ...[
-                          Text(
-                            credits,
-                            key: const ValueKey('kapy-ai-credits'),
-                            style: kapyText(11.5, 16, palette.textTertiary),
-                          ),
-                          const SizedBox(width: 8),
-                        ],
+                        Expanded(
+                          child: credits == null
+                              ? const SizedBox.shrink()
+                              : Padding(
+                                  padding: const EdgeInsets.only(
+                                    left: 12,
+                                    right: 8,
+                                  ),
+                                  child: Text(
+                                    credits,
+                                    key: const ValueKey('kapy-ai-credits'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.end,
+                                    style: kapyText(
+                                      11.5,
+                                      16,
+                                      palette.textTertiary,
+                                    ),
+                                  ),
+                                ),
+                        ),
                         Tooltip(
                           message: 'Ask',
                           child: Material(
@@ -1125,8 +1319,11 @@ const double _kapyAiSheetFull = 0.8;
 /// height. Pulled up it is the full panel, and pulled down past its rest, a
 /// tap on the scrim, or Close puts it away. [panel] is built for the sheet's
 /// layout of the moment, with what puts the sheet away and what pulls it up.
-/// [typing] lets its field keep the keyboard it asks for as it opens.
-Future<void> showKapyAiSheet(
+/// [typing] lets its field keep the keyboard it asks for as it opens. The
+/// route comes back, so the sheet can be taken away at once, with no slide,
+/// when the window grows into the regular layout and the panel takes its
+/// place.
+ModalBottomSheetRoute<void> showKapyAiSheet(
   BuildContext context, {
   required bool rest,
   bool typing = false,
@@ -1139,17 +1336,28 @@ Future<void> showKapyAiSheet(
 }) {
   final palette = context.palette;
   final statusBar = MediaQuery.paddingOf(context).top;
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    enableDrag: false,
-    routeSettings: typing ? const TypingPopupSettings() : null,
-    backgroundColor: Colors.transparent,
-    elevation: 0,
-    barrierColor: palette.scrim,
+  final navigator = Navigator.of(context);
+  final localizations = MaterialLocalizations.of(context);
+  final route = ModalBottomSheetRoute<void>(
     builder: (_) =>
         _KapyAiSheet(rest: rest, statusBar: statusBar, panel: panel),
+    capturedThemes: InheritedTheme.capture(
+      from: context,
+      to: navigator.context,
+    ),
+    isScrollControlled: true,
+    enableDrag: false,
+    settings: typing ? const TypingPopupSettings() : null,
+    backgroundColor: Colors.transparent,
+    elevation: 0,
+    modalBarrierColor: palette.scrim,
+    barrierLabel: localizations.scrimLabel,
+    barrierOnTapHint: localizations.scrimOnTapHint(
+      localizations.bottomSheetLabel,
+    ),
   );
+  unawaited(navigator.push(route));
+  return route;
 }
 
 class _KapyAiSheet extends StatefulWidget {

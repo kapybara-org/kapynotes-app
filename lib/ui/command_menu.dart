@@ -23,9 +23,11 @@ import 'settings_dialog.dart' show SettingsIndex, SettingsSection;
 import 'settings_search.dart';
 import 'sidebar.dart' show archiveIcon, hiddenIcon, trashIcon;
 import 'sidebar_timestamp.dart';
+import 'regular_width.dart';
 import 'spaces_rail.dart';
 import 'tag_colours.dart';
 import 'tag_ui.dart';
+import 'touch_sheet.dart';
 
 /// What a row of the ⌘K menu asks for. [showCommandMenu] returns it and the
 /// home page carries it out.
@@ -190,7 +192,9 @@ Future<CommandChoice?> showCommandMenu(
     return marksOf == null ? menu : TagMarks(marksOf: marksOf, child: menu);
   }
 
-  if (phone && AppPlatform.isAndroid) {
+  if (phone &&
+      AppPlatform.isAndroid &&
+      windowLayout(context) == WindowLayout.phone) {
     return Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute<CommandChoice>(
         fullscreenDialog: true,
@@ -202,10 +206,9 @@ Future<CommandChoice?> showCommandMenu(
     );
   }
   if (phone) {
-    return showModalBottomSheet<CommandChoice>(
-      context: context,
+    return showTouchSheet<CommandChoice>(
+      context,
       useRootNavigator: true,
-      isScrollControlled: true,
       useSafeArea: true,
       routeSettings: const TypingPopupSettings(),
       backgroundColor: palette.sidebarBackground,

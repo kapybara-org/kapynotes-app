@@ -47,6 +47,7 @@ class MainActivity : FlutterFragmentActivity() {
         SystemRegion.register(flutterEngine.dartExecutor.binaryMessenger)
         CameraSupport.register(flutterEngine.dartExecutor.binaryMessenger, this)
         VideoShrink.register(flutterEngine.dartExecutor.binaryMessenger, this)
+        AiMedia.register(flutterEngine.dartExecutor.binaryMessenger)
         StoreUpdate.register(flutterEngine.dartExecutor.binaryMessenger, this)
         contrastSetting = ContrastSetting.register(this, flutterEngine.dartExecutor.binaryMessenger)
         StatusBar.register(flutterEngine.dartExecutor.binaryMessenger, this)

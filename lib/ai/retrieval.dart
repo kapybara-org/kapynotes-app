@@ -94,6 +94,10 @@ const int _maxTitleChars = 200;
 /// read as when a note was edited rather than as words in it, so "summarise
 /// what I wrote yesterday" finds yesterday's notes. Recency breaks ties.
 ///
+/// [mediaWords] adds what a note's pictures, videos and files are known by
+/// (lib/ai/note_media.dart), so "the whiteboard photo" finds the note that
+/// holds one, and a file's words find its note.
+///
 /// [noteId] is the "This note" chip: the question is about that note, so it
 /// is read on its own whatever the question's words, and nothing is read
 /// when it is hidden or deleted.
@@ -108,9 +112,14 @@ Retrieval retrieve({
   required RetrievalBudget budget,
   String? noteId,
   RetrievalScope? scope,
+  String Function(Note note)? mediaWords,
 }) {
   final terms = questionTerms(question);
-  if (scope != null) return _withinScope(store, scope, terms, budget);
+  String extra(Note? note) =>
+      note == null || mediaWords == null ? '' : '\n${mediaWords(note)}';
+  if (scope != null) {
+    return _withinScope(store, scope, terms, budget, extra);
+  }
   if (noteId != null) {
     final chip = _visible(store, noteId);
     return Retrieval(
@@ -122,7 +131,7 @@ Retrieval retrieve({
   final scored = <({ReadNote note, int score})>[];
   for (final note in [...store.notes, ...store.archivedNotes]) {
     if (note.isHidden) continue;
-    var score = _score(note.title, note.searchText, terms);
+    var score = _score(note.title, note.searchText + extra(note), terms);
     if (window != null &&
         !note.updatedAt.isBefore(window.from) &&
         note.updatedAt.isBefore(window.to)) {
@@ -140,11 +149,13 @@ Retrieval _withinScope(
   RetrievalScope scope,
   List<String> terms,
   RetrievalBudget budget,
+  String Function(Note? note) extra,
 ) {
   final scored = <({ReadNote note, int score})>[
     for (final note in scope.notes)
-      if (note.id.isEmpty || _visible(store, note.id) != null)
-        (note: note, score: _score(note.title, note.text, terms)),
+      if (note.id.isEmpty ? null : _visible(store, note.id) case final held
+          when note.id.isEmpty || held != null)
+        (note: note, score: _score(note.title, note.text + extra(held), terms)),
   ];
   final matched = [
     for (final entry in scored)

@@ -6,6 +6,7 @@
 
 #include <memory>
 
+#include "ai_media.h"
 #include "audio_decode.h"
 #include "login_item.h"
 #include "rich_clipboard.h"
@@ -46,6 +47,8 @@ class FlutterWindow : public Win32Window {
       window_material_channel_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       audio_decode_channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      ai_media_channel_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       system_region_channel_;
 

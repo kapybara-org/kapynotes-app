@@ -40,6 +40,7 @@ class KapyPeriodRead {
       tags: tags,
       displayTime: displayTime,
       ownDay: ownDay,
+      withMedia: true,
     ),
     // The live notes only, so a note still being deleted never counts.
     RecapDigest.compute(

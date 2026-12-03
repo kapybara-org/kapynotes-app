@@ -34,6 +34,15 @@ class KapyCloudClient implements AnswerEngine {
   /// What the server said last, from any of its answers.
   CloudUsage? usage;
 
+  /// What the last answer took, when the server said: a server from before
+  /// pictures doesn't.
+  int? credits;
+
+  /// Whether the last answer's pictures were looked at. False when a server
+  /// from before pictures ignored or refused them, so the answer came from
+  /// the words alone.
+  bool sawPictures = false;
+
   Future<CloudUsage> fetchUsage() async {
     final body = await _send(http.Request('GET', _baseUrl.resolve('ai/usage')));
     return usage = _usageFrom(body) ?? (throw const AnswerFailed(_broken));
@@ -41,32 +50,58 @@ class KapyCloudClient implements AnswerEngine {
 
   @override
   Future<String> answer(KapyModel model, AnswerRequest request) async {
-    final body = await _send(
-      http.Request('POST', _baseUrl.resolve('ai/answer'))
-        ..headers['content-type'] = 'application/json'
-        ..body = jsonEncode({
-          'question': request.question,
-          'notes': [
-            for (final note in request.notes)
-              {
-                'title': note.title,
-                'text': note.text,
-                'edited': note.edited.toUtc().toIso8601String(),
-              },
-          ],
-          'history': [
-            for (final message in request.history)
-              {'role': message.role.name, 'text': message.text},
-          ],
-        }),
-    );
+    credits = null;
+    sawPictures = false;
+    var pictures = request.images.isNotEmpty;
+    Map<String, Object?> body;
+    try {
+      body = await _send(_answerRequest(request, pictures: pictures));
+    } on _TooLarge {
+      if (!pictures) throw const AnswerFailed(_broken);
+      pictures = false;
+      body = await _send(_answerRequest(request, pictures: false));
+    }
     usage = _usageFrom(body['usage']) ?? usage;
+    final took = body['credits'];
+    credits = took is int && took > 0 ? took : null;
+    sawPictures = pictures && credits != null;
     final answer = body['answer'];
     if (answer is! String || answer.trim().isEmpty) {
       throw const AnswerFailed(_broken);
     }
     return answer.trim();
   }
+
+  http.Request _answerRequest(
+    AnswerRequest request, {
+    required bool pictures,
+  }) => http.Request('POST', _baseUrl.resolve('ai/answer'))
+    ..headers['content-type'] = 'application/json'
+    ..body = jsonEncode({
+      'question': request.question,
+      'notes': [
+        for (final note in request.notes)
+          {
+            'title': note.title,
+            'text': note.text,
+            'edited': note.edited.toUtc().toIso8601String(),
+          },
+      ],
+      'history': [
+        for (final message in request.history)
+          {'role': message.role.name, 'text': message.text},
+      ],
+      if (pictures && request.images.isNotEmpty)
+        'images': [
+          for (final image in request.images)
+            {
+              'note': image.note,
+              'kind': image.kind.name,
+              'data': base64.encode(image.jpeg),
+            },
+        ],
+      if (request.leftOut.isNotEmpty) 'leftOut': request.leftOut,
+    });
 
   Future<Map<String, Object?>> _send(http.Request request) async {
     final token = _token();
@@ -93,6 +128,8 @@ class KapyCloudClient implements AnswerEngine {
         throw const AnswerSignInNeeded();
       case 402:
         throw const AnswerProNeeded();
+      case 413:
+        throw const _TooLarge();
       case 426:
         throw const AnswerFailed(
           'Update Kapy Notes to use Kapy AI Cloud.',
@@ -141,4 +178,10 @@ class KapyCloudClient implements AnswerEngine {
       return const {};
     }
   }
+}
+
+/// A 413: the request held more than the server takes. From a server from
+/// before pictures, the question is asked again with the words alone.
+class _TooLarge implements Exception {
+  const _TooLarge();
 }

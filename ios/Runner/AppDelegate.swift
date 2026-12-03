@@ -8,6 +8,7 @@ import UIKit
   private var transcriptionChannel: FlutterMethodChannel?
   private var liveTranslationChannel: FlutterMethodChannel?
   private var audioDecodeChannel: FlutterMethodChannel?
+  private var aiMediaChannel: FlutterMethodChannel?
   private var systemRegionChannel: FlutterMethodChannel?
   private var appleImportChannel: FlutterMethodChannel?
   private var fileExportChannel: FlutterMethodChannel?
@@ -38,6 +39,9 @@ import UIKit
       with: engineBridge.applicationRegistrar.messenger()
     )
     audioDecodeChannel = AudioDecode.register(
+      with: engineBridge.applicationRegistrar.messenger()
+    )
+    aiMediaChannel = AiMedia.register(
       with: engineBridge.applicationRegistrar.messenger()
     )
     systemRegionChannel = SystemRegion.register(

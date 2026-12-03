@@ -28,6 +28,7 @@ class KapyAiPage extends StatefulWidget {
     required this.onOpenChat,
     required this.onManageAccounts,
     required this.account,
+    this.onNewChat,
     this.now = DateTime.now,
   });
 
@@ -40,7 +41,14 @@ class KapyAiPage extends StatefulWidget {
   final VoidCallback onManageAccounts;
 
   /// The S button at the end of the title row, the same one Home shows.
-  final Widget account;
+  /// S, which opens Settings; null where the rail has it.
+  final Widget? account;
+
+  /// Where the conversation stands beside the chats, as in the regular
+  /// layout: New chat, as an icon, starts one there, and the page is the
+  /// chats alone, with the conversation's field the only one.
+  final VoidCallback? onNewChat;
+
   final DateTime Function() now;
 
   @override
@@ -126,7 +134,8 @@ class KapyAiPageState extends State<KapyAiPage> {
         child: ListenableBuilder(
           listenable: _ai,
           builder: (context, _) {
-            final fresh = _fresh || _ai.chats.isEmpty;
+            final beside = widget.onNewChat != null;
+            final fresh = (_fresh && !beside) || _ai.chats.isEmpty;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -163,7 +172,7 @@ class KapyAiPageState extends State<KapyAiPage> {
                     ],
                   ),
                 ),
-                _askBox(palette),
+                if (!beside) _askBox(palette),
               ],
             );
           },
@@ -188,18 +197,20 @@ class KapyAiPageState extends State<KapyAiPage> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SizedBox(
-                width: 26,
-                height: 36,
-                child: Center(
-                  child: KapyIcon(
-                    KapyIcons.sparklesOutlined,
-                    size: 22,
-                    color: palette.textHeading,
+              if (widget.onNewChat == null) ...[
+                SizedBox(
+                  width: 26,
+                  height: 36,
+                  child: Center(
+                    child: KapyIcon(
+                      KapyIcons.sparklesOutlined,
+                      size: 22,
+                      color: palette.textHeading,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
+                const SizedBox(width: 8),
+              ],
               Flexible(
                 child: Text(
                   'Kapy AI',
@@ -219,47 +230,57 @@ class KapyAiPageState extends State<KapyAiPage> {
       ),
     ),
     trailing: [
-      // 36 tall as 2MVR-0 draws it, in a 44 target to a finger.
-      GestureDetector(
-        key: const ValueKey('kapy-ai-page-new-chat-target'),
-        behavior: HitTestBehavior.opaque,
-        excludeFromSemantics: true,
-        onTap: newChat,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Material(
-            color: palette.controlBackground,
-            borderRadius: BorderRadius.circular(AppRadii.control),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              key: const ValueKey('kapy-ai-page-new-chat'),
-              onTap: newChat,
-              child: SizedBox(
-                height: 36,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      KapyIcon(
-                        KapyIcons.messageAddOutlined,
-                        size: 18,
-                        color: palette.textPrimary,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        'New chat',
-                        style: kapyText(15, 20, palette.textPrimary),
-                      ),
-                    ],
+      if (widget.onNewChat case final onNewChat?)
+        KapyAiIconButton(
+          key: const ValueKey('kapy-ai-page-new-chat'),
+          icon: KapyIcons.chatAddOutlined,
+          tooltip: 'New chat',
+          extent: 44,
+          iconSize: 22,
+          onPressed: onNewChat,
+        )
+      else
+        // 36 tall as 2MVR-0 draws it, in a 44 target to a finger.
+        GestureDetector(
+          key: const ValueKey('kapy-ai-page-new-chat-target'),
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTap: newChat,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Material(
+              color: palette.controlBackground,
+              borderRadius: BorderRadius.circular(AppRadii.control),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                key: const ValueKey('kapy-ai-page-new-chat'),
+                onTap: newChat,
+                child: SizedBox(
+                  height: 36,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        KapyIcon(
+                          KapyIcons.messageAddOutlined,
+                          size: 18,
+                          color: palette.textPrimary,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'New chat',
+                          style: kapyText(15, 20, palette.textPrimary),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
           ),
         ),
-      ),
-      widget.account,
+      ?widget.account,
     ],
   );
 
@@ -294,7 +315,9 @@ class KapyAiPageState extends State<KapyAiPage> {
       child: Text(
         'Ask about anything in your notes',
         textAlign: TextAlign.center,
-        style: handAccent(palette),
+        style: widget.onNewChat == null
+            ? handAccent(palette)
+            : kapyText(15, 20, palette.textSecondary),
       ),
     ),
   );
@@ -382,37 +405,46 @@ class KapyAiPageState extends State<KapyAiPage> {
       now.month,
       now.day,
     ).difference(DateTime.utc(at.year, at.month, at.day));
-    return InkWell(
-      key: ValueKey('kapy-ai-page-chat-${chat.id}'),
-      onTap: () => _open(chat),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 44),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  chat.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: kapyText(
-                    16,
-                    22,
-                    palette.textPrimary,
-                    weight: FontWeight.w500,
+    final open = widget.onNewChat != null && chat.id == _ai.current?.id;
+    return Material(
+      color: open ? palette.selectedBackground : Colors.transparent,
+      child: InkWell(
+        key: ValueKey('kapy-ai-page-chat-${chat.id}'),
+        onTap: () => _open(chat),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    chat.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: kapyText(
+                      16,
+                      22,
+                      palette.textPrimary,
+                      weight: FontWeight.w500,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Text(
-                days.inDays <= 1
-                    ? SidebarTimestamp.clock(at)
-                    : SidebarTimestamp.briefDay(at, today: now),
-                maxLines: 1,
-                style: metaStyle(13, 16, palette.textTertiary, tabular: true),
-              ),
-            ],
+                const SizedBox(width: 12),
+                Text(
+                  days.inDays <= 1
+                      ? SidebarTimestamp.clock(at)
+                      : SidebarTimestamp.briefDay(at, today: now),
+                  maxLines: 1,
+                  style: metaStyle(
+                    13,
+                    16,
+                    open ? palette.textSecondary : palette.textTertiary,
+                    tabular: true,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

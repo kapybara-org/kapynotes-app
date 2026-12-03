@@ -7,6 +7,7 @@ import 'editor/editor_context_menu.dart';
 import 'kapy_ai/kapy_ai_parts.dart';
 import 'settings_rows.dart' show SettingsSegmented;
 import 'sharing_sheet.dart' show SharingSheetFrame;
+import 'touch_sheet.dart';
 
 /// What Translate to… was asked for.
 typedef TranslatePick = ({TranslateScope scope, Language language});
@@ -36,12 +37,8 @@ Future<TranslatePick?> showTranslatePicker(
       ),
     );
   }
-  return showModalBottomSheet<TranslatePick>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    elevation: 0,
-    barrierColor: Theme.of(context).drawerTheme.scrimColor,
+  return showTouchSheet<TranslatePick>(
+    context,
     builder: (context) => SharingSheetFrame(
       child: SizedBox(
         height: MediaQuery.sizeOf(context).height * 0.72,
