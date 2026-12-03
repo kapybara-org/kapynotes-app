@@ -52,6 +52,7 @@ class NoteField extends StatefulWidget {
     this.selectionOf,
     this.adjustSpan,
     this.found,
+    this.wash,
     this.keyboardRoom,
     this.onKeyboardRoom,
   });
@@ -121,6 +122,9 @@ class NoteField extends StatefulWidget {
 
   /// What a find in the note found, filled under the writing.
   final NoteFound? found;
+
+  /// Text an assistant just wrote, washed under the writing.
+  final NoteWash? wash;
 
   /// How much of the field's height a soft keyboard took the last time it
   /// came up in a window [width] wide, if one has. Taking focus with the
@@ -770,12 +774,22 @@ class NoteFieldState extends State<NoteField>
     );
   }
 
+  /// Whether an undo or redo is putting a value back right now, which no
+  /// input formatter may take for typing.
+  bool get restoring => _restoring;
+  bool _restoring = false;
+
   /// Takes the value an undo or redo restores, exactly, as [UndoHistory]
   /// requires, then moves the caret to the text the step changed before the
   /// frame reveals it.
   void _undoOrRedo(TextEditingValue value) {
     final caret = _caretAfterStep(_value, value);
-    userUpdateTextEditingValue(value, SelectionChangedCause.keyboard);
+    _restoring = true;
+    try {
+      userUpdateTextEditingValue(value, SelectionChangedCause.keyboard);
+    } finally {
+      _restoring = false;
+    }
     if (caret == value.selection) return;
     scheduleMicrotask(() {
       if (!mounted || _value.text != value.text) return;
@@ -859,6 +873,7 @@ class NoteFieldState extends State<NoteField>
       caret: caret,
       handles: _overlay == null ? null : (start: _startLink, end: _endLink),
       found: widget.found,
+      wash: widget.wash,
     );
   }
 
