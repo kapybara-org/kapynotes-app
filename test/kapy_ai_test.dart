@@ -2133,8 +2133,9 @@ void main() {
       Widget panel, {
       Brightness brightness = Brightness.dark,
       Future<void> Function()? then,
+      double width = 360,
     }) async {
-      tester.view.physicalSize = const Size(400, 760);
+      tester.view.physicalSize = Size(width + 40, 760);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
@@ -2148,7 +2149,7 @@ void main() {
               child: Builder(
                 builder: (context) => Container(
                   key: frame,
-                  width: 360,
+                  width: width,
                   height: 720,
                   clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
@@ -2262,6 +2263,28 @@ void main() {
           'panel_media_$suffix',
           panelFor(withAnswer(media: true), noteId: 'n1'),
           brightness: brightness,
+        );
+      });
+
+      testWidgets('the composer\'s cost on a phone-wide panel, $suffix', (
+        tester,
+      ) async {
+        await shoot(
+          tester,
+          'composer_cloud_narrow_$suffix',
+          panelFor(
+            FakeKapyAi(
+              pro: true,
+              usage: CloudUsage(
+                remaining: 1412,
+                limit: 2000,
+                resetsAt: DateTime(2026, 12),
+              ),
+            )..set(model: KapyModel.cloud),
+            noteId: 'n1',
+          ),
+          brightness: brightness,
+          width: 320,
         );
       });
 

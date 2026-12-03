@@ -809,25 +809,33 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                     const SizedBox(height: 8),
                     Row(
                       children: [
-                        Expanded(
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: KapyAiModelButton(
-                              kapyAi: _ai,
-                              open: _picking,
-                              onPressed: () =>
-                                  setState(() => _picking = !_picking),
-                            ),
-                          ),
+                        KapyAiModelButton(
+                          kapyAi: _ai,
+                          open: _picking,
+                          onPressed: () => setState(() => _picking = !_picking),
                         ),
-                        if (credits != null) ...[
-                          Text(
-                            credits,
-                            key: const ValueKey('kapy-ai-credits'),
-                            style: kapyText(11.5, 16, palette.textTertiary),
-                          ),
-                          const SizedBox(width: 8),
-                        ],
+                        Expanded(
+                          child: credits == null
+                              ? const SizedBox.shrink()
+                              : Padding(
+                                  padding: const EdgeInsets.only(
+                                    left: 12,
+                                    right: 8,
+                                  ),
+                                  child: Text(
+                                    credits,
+                                    key: const ValueKey('kapy-ai-credits'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.end,
+                                    style: kapyText(
+                                      11.5,
+                                      16,
+                                      palette.textTertiary,
+                                    ),
+                                  ),
+                                ),
+                        ),
                         Tooltip(
                           message: 'Ask',
                           child: Material(
