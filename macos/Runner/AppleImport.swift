@@ -192,6 +192,8 @@ private enum AppleNotes {
                 set fileNames to name of attachments of aNote
               end try
               set end of out to {id of aNote, name of aNote, id of container of aNote, isLocked, creation date of aNote, modification date of aNote, theBody, fileNames}
+            on error errText
+              set end of out to {contents of noteId, errText}
             end try
           end repeat
         end timeout
@@ -235,7 +237,8 @@ private enum AppleNotes {
   }
 
   /// The notes with these ids, as `{id, folder, name, locked, created,
-  /// modified, body, attachments}`.
+  /// modified, body, attachments}`, or `{id, error}` for one Notes wouldn't
+  /// give.
   static func page(_ ids: [String]) -> Any? {
     let list = NSAppleEventDescriptor.list()
     for (i, id) in ids.enumerated() {
@@ -246,6 +249,7 @@ private enum AppleNotes {
         let cells = items(row)
         func text(_ i: Int) -> Any { orNull(i < cells.count ? string(cells[i]) : nil) }
         func date(_ i: Int) -> Any { appleImportDate(i < cells.count ? cells[i].dateValue : nil) }
+        if cells.count == 2 { return ["id": text(0), "error": text(1)] }
         return [
           "id": text(0),
           "name": text(1),

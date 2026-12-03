@@ -13,6 +13,7 @@
 // summary.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:kapy_notes/import/apple_channel.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
@@ -72,6 +73,20 @@ void main() {
       markTestSkipped('Needs tool/ci/mac_apple_import.sh on a CI runner.');
       return;
     }
+    // What Notes gives the app, straight from the channel, so a failure
+    // below says which step lost the notes.
+    const channel = AppleImportChannel();
+    final index = await channel.notesIndex();
+    final ids = [for (final id in (index['notes'] as List?) ?? const []) '$id'];
+    final names = appleMaps(index['folders']).map((f) => f['name']);
+    debugPrint('Notes folders: ${names.toList()}; ${ids.length} notes');
+    for (final note in await channel.notesPage(ids)) {
+      debugPrint(
+        'Notes gave ${note['name']} in ${note['folder']}'
+        '${note['error'] == null ? '' : ', error: ${note['error']}'}',
+      );
+    }
+
     final stores = await openImport(tester);
     await tester.tap(find.byKey(const ValueKey('import-app-appleNotes')));
     await tester.pumpAndSettle();

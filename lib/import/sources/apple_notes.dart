@@ -85,6 +85,7 @@ class AppleNotesSource extends ImportDirectSource {
         );
         for (final note in await channel.notesPage(page)) {
           await pause();
+          if (note['error'] != null) continue;
           final name = appleText(note['name'])?.trim();
           final folder = appleText(note['folder']);
           if (trashed(folder)) {

@@ -21,7 +21,8 @@ class AppleImportChannel {
       appleMap(await _call(ImportApp.appleNotes, 'notesIndex'));
 
   /// The notes with [ids], as `{id, folder, name, locked, created, modified,
-  /// body, attachments}`, in no particular order.
+  /// body, attachments}`, or `{id, error}` for a note Notes wouldn't give, in
+  /// no particular order.
   Future<List<Map<String, Object?>>> notesPage(List<String> ids) async =>
       appleMaps(await _call(ImportApp.appleNotes, 'notesPage', ids));
 
