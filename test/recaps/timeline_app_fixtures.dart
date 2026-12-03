@@ -51,9 +51,6 @@ class TimelineApp {
   /// 8–14 Nov, the week before this one.
   static final RecapPeriod lastWeek = week(DateTime(2026, 11, 8));
 
-  /// 1–7 Nov.
-  static final RecapPeriod firstWeek = week(DateTime(2026, 11, 1));
-
   static RecapPeriod week(DateTime day) => RecapPeriod.containing(
     day,
     RecapKind.week,
@@ -267,11 +264,7 @@ class TimelineApp {
           const MethodChannel('kapynotes/window_material'),
           (call) async => false,
         );
-    final app = await this.app(
-      phone: phone,
-      made: made,
-      opened: opened,
-    );
+    final app = await this.app(phone: phone, made: made, opened: opened);
     addTearDown(ai.dispose);
     await tester.pumpWidget(app);
     await tester.pumpAndSettle();

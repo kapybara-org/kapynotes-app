@@ -358,8 +358,8 @@ class Sidebar extends StatelessWidget {
   /// in the Shared list. Null leaves the heading a label.
   final ValueChanged<String>? onOpenPerson;
 
-  /// Home's list by date on the timeline's rail: today and this week day by
-  /// day, then earlier weeks, months and years folded into cards. Null for
+  /// Home's list by date on the timeline's rail: this week and this month
+  /// day by day, then earlier months and years folded into cards. Null for
   /// every other list, and while a search or a filter narrows this one.
   final SidebarTimeline? timeline;
 
@@ -1748,7 +1748,7 @@ extension on Sidebar {
       final start = rows.length;
       for (final (index, (row, notes)) in lines.indexed) {
         switch (row) {
-          case RecapDayRow(:final period, :final state, :final depth):
+          case RecapDayRow(:final period, :final state):
             if (index > 0) gap(phone ? 8 : 16);
             onTheRail(
               RecapNode(
@@ -1760,7 +1760,10 @@ extension on Sidebar {
                 key: ValueKey('recap-heading-${keyOf(period)}'),
                 phone: phone,
                 axis: axis,
-                title: dayTitle(period.first, thisWeek: depth == 0),
+                title: dayTitle(
+                  period.first,
+                  thisWeek: !period.first.isBefore(rail.week.first),
+                ),
                 icon: icon(period, state, ground),
               ),
             );

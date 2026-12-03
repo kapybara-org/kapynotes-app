@@ -120,11 +120,20 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    /// Every open asks for the keyboard (test/phone_back_keyboard_test.dart).
+    /// Putting it away before it has come up leaves a show in flight, which
+    /// the emulator can replay on the way back (KAP-613), so it comes up
+    /// first.
+    Future<void> keyboardAway() async {
+      await settleKeyboard(tester, up: true);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await settleKeyboard(tester, up: false);
+    }
+
     Future<void> openArjun() async {
       await tap(find.widgetWithText(NoteRow, 'Call with Arjun'));
       expect(header, findsOneWidget);
-      FocusManager.instance.primaryFocus?.unfocus();
-      await settleKeyboard(tester, up: false);
+      await keyboardAway();
     }
 
     /// The phone's own back: iOS's swipe in from the left edge, or Android's
@@ -177,8 +186,7 @@ void main() {
         findsOneWidget,
         reason: 'no note stacked under it',
       );
-      FocusManager.instance.primaryFocus?.unfocus();
-      await settleKeyboard(tester, up: false);
+      await keyboardAway();
       byButton ? await tap(back) : await phoneBack();
       atHome(byButton ? 'Back from a note opened from a note' : 'phone back');
     }
@@ -188,8 +196,7 @@ void main() {
     await tap(find.byKey(ValueKey('folder-${work.id}')));
     await tap(find.widgetWithText(NoteRow, 'Acme brief'));
     expect(header, findsOneWidget);
-    FocusManager.instance.primaryFocus?.unfocus();
-    await settleKeyboard(tester, up: false);
+    await keyboardAway();
     await phoneBack();
     expect(header, findsNothing);
     expect(find.byKey(ValueKey('phone-folder-${work.id}')), findsOneWidget);

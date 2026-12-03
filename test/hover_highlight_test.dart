@@ -224,14 +224,14 @@ void main() {
           'recap icon', (tester) async {
         final app = TimelineApp()..sample();
         await app.pump(tester, phone: false, brightness: brightness);
-        tester.view.physicalSize = const Size(1440, 2400);
+        tester.view.physicalSize = const Size(1440, 6000);
         await tester.pumpAndSettle();
         final (iconRest, iconHovered) = await hoverOver(
           tester,
           find.byKey(const ValueKey('recap-icon-day-2026-11-18')),
         );
         expect(iconHovered, apartFrom(iconRest));
-        final card = find.byKey(const ValueKey('recap-card-week-2026-11-8'));
+        final card = find.byKey(const ValueKey('recap-card-month-2026-10-1'));
         final (foldedRest, foldedHovered) = await hoverOver(tester, card);
         expect(foldedHovered, apartFrom(foldedRest));
         await tester.tap(card);

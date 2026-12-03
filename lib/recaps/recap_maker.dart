@@ -10,6 +10,7 @@ import '../data/note.dart';
 import '../data/notes_store.dart';
 import '../data/tags.dart';
 import '../data/task_board.dart';
+import '../ui/notes_grouping.dart' show dayShown;
 import 'recap_digest.dart';
 import 'recap_engine.dart';
 import 'recap_material.dart';
@@ -220,6 +221,18 @@ class RecapMaker extends ChangeNotifier {
 
   /// The [DateTime.weekday] weeks start on.
   int get firstWeekday => _firstWeekday();
+
+  /// The first day a note shows on, as the notes list shows days: the
+  /// earliest the recap drawer steps back to. Null with no notes.
+  DateTime? get firstDay {
+    DateTime? first;
+    for (final note in _notes.notes) {
+      if (note.isHidden || note.isArchived) continue;
+      final day = _ownDay?.call(note) ?? dayShown(note.updatedAt, _displayTime);
+      if (first == null || day.isBefore(first)) first = day;
+    }
+    return first;
+  }
 
   /// [instant] as the notes list shows times.
   DateTime shown(DateTime instant) => _displayTime(instant);
