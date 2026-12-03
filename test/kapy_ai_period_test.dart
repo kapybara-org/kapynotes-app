@@ -289,7 +289,7 @@ void main() {
       ]);
       expect(
         tester.widget<Text>(find.byKey(const ValueKey('kapy-ai-credits'))).data,
-        '1 credit',
+        'From 1 credit',
         reason: 'what is left is said once, under the latest answer',
       );
     });
@@ -341,7 +341,7 @@ void main() {
         chat: _chat([_question('q', 'One?'), _answer('a')], scope: _week),
       );
       expect(find.byKey(const ValueKey('kapy-ai-period-empty')), findsOne);
-      expect(find.text('1 credit · 412 left'), findsOneWidget);
+      expect(find.text('From 1 credit · 412 left'), findsOneWidget);
     });
 
     testWidgets('this device and own accounts cost nothing', (tester) async {
@@ -368,7 +368,7 @@ void main() {
       tester,
     ) async {
       final (ai, _) = await _open(tester);
-      expect(find.text('1 credit · 412 left'), findsOneWidget);
+      expect(find.text('From 1 credit · 412 left'), findsOneWidget);
       ai.set(
         cloudUsage: CloudUsage(
           remaining: 0,

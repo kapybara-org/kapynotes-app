@@ -49,6 +49,13 @@ class OpenRouterAccount implements AnswerEngine {
   bool _rejected = false;
   List<KapyModel> _models = curated;
 
+  /// The models that can see pictures, as OpenRouter lists them: all three
+  /// of [curated] until it has been asked.
+  Set<String> _seeing = {for (final model in curated) model.id};
+
+  /// Whether [model] is sent a question's pictures.
+  bool seesPictures(KapyModel model) => _seeing.contains(model.id);
+
   KapyAccountState get state {
     final key = _key;
     if (_rejected) {
@@ -129,6 +136,13 @@ class OpenRouterAccount implements AnswerEngine {
         for (final model in curated)
           if (listed.contains(model.id)) model,
       ];
+      _seeing = {
+        for (final model in data.cast<Map>())
+          if (model['architecture'] case {
+            'input_modalities': final List inputs,
+          } when inputs.contains('image'))
+            '${model['id']}',
+      };
     } catch (_) {
       return;
     }
@@ -157,9 +171,30 @@ class OpenRouterAccount implements AnswerEngine {
               'messages': [
                 {
                   'role': 'system',
-                  'content': answerInstructions(request.today),
+                  'content': answerInstructions(
+                    request.today,
+                    pictures: request.images.isNotEmpty,
+                  ),
                 },
-                {'role': 'user', 'content': answerPrompt(request)},
+                {
+                  'role': 'user',
+                  'content': request.images.isEmpty
+                      ? answerPrompt(request)
+                      : [
+                          {'type': 'text', 'text': answerPrompt(request)},
+                          for (final (i, image) in request.images.indexed) ...[
+                            {'type': 'text', 'text': pictureId(i)},
+                            {
+                              'type': 'image_url',
+                              'image_url': {
+                                'url':
+                                    'data:image/jpeg;base64,'
+                                    '${base64.encode(image.jpeg)}',
+                              },
+                            },
+                          ],
+                        ],
+                },
               ],
             }),
           )

@@ -73,6 +73,12 @@ class FakeKapyAi extends KapyAi {
   /// A note's suggestion, for the empty state.
   final Map<String, String> suggestions = {};
 
+  /// What [mediaLines] says under each note an answer read.
+  final Map<String, String> media = {};
+
+  @override
+  Map<String, String> mediaLines(KapyMessage answer) => media;
+
   set pro(bool value) {
     _pro = value;
     notifyListeners();

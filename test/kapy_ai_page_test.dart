@@ -573,7 +573,7 @@ void main() {
 
       expect(pickerText(tester), [
         'On this device',
-        'Answers stay on this phone',
+        'Answers stay on this phone · words only',
         'Kapy AI',
         'Kapy AI Cloud',
         'Part of Pro',
@@ -597,7 +597,7 @@ void main() {
       expect(pickerText(tester), [
         'On this device',
         'Apple Intelligence',
-        'Answers stay on this iPhone',
+        'Answers stay on this iPhone · words only',
         'Kapy AI',
         'Kapy AI Cloud',
         'Part of Pro',

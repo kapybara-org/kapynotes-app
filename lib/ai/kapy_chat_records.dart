@@ -29,6 +29,10 @@ const int chatTitleMax = 120;
 /// notes at its end are left off, so the text keeps room.
 const int _readBytesMax = 1400;
 
+/// The left-out lines a message's record keeps: the two the sources box
+/// shows, so they leave room for the text.
+const int chatLeftOutMax = 2;
+
 const String chatKind = 'chat';
 const String chatMessageKind = 'chatMessage';
 
@@ -169,6 +173,8 @@ class ChatMessagePart {
     this.matching = 0,
     this.model,
     this.readTo,
+    this.leftOut = const [],
+    this.credits,
   });
 
   final String chatId;
@@ -182,6 +188,8 @@ class ChatMessagePart {
   final int matching;
   final KapyModel? model;
   final int? readTo;
+  final List<String> leftOut;
+  final int? credits;
 
   String get key => messageKey(chatId, messageId, part);
 
@@ -201,11 +209,14 @@ class ChatMessagePart {
             'noteId': note.noteId,
             'title': note.title,
             'edited': note.edited.millisecondsSinceEpoch,
+            if (note.media case final media?) 'media': media.toJson(),
           },
       ],
     if (matching > 0) 'matching': matching,
     if (model != null) 'model': model!.toJson(),
     if (readTo != null) 'readTo': readTo,
+    if (leftOut.isNotEmpty) 'leftOut': leftOut,
+    if (credits != null) 'credits': credits,
   };
 
   /// Null for a payload that is not a whole part this build can read.
@@ -250,11 +261,14 @@ class ChatMessagePart {
               edited: DateTime.fromMillisecondsSinceEpoch(
                 note['edited'] as int,
               ),
+              media: KapyMediaRead.fromJson(note['media']),
             ),
       ],
       matching: raw['matching'] is int ? raw['matching'] as int : 0,
       model: KapyModel.fromJson(raw['model']),
       readTo: raw['readTo'] is int ? raw['readTo'] as int : null,
+      leftOut: leftOutOf(raw['leftOut']),
+      credits: raw['credits'] is int ? raw['credits'] as int : null,
     );
   }
 }
@@ -268,7 +282,12 @@ class ChatMessagePart {
 List<ChatMessagePart> chatMessageParts(String chatId, KapyMessage message) {
   var read = [
     for (final note in message.read)
-      KapyNoteRef(noteId: note.noteId, title: '', edited: note.edited),
+      KapyNoteRef(
+        noteId: note.noteId,
+        title: '',
+        edited: note.edited,
+        media: note.media,
+      ),
   ];
   ChatMessagePart head(String text, int parts) => ChatMessagePart(
     chatId: chatId,
@@ -282,6 +301,8 @@ List<ChatMessagePart> chatMessageParts(String chatId, KapyMessage message) {
     matching: message.matching,
     model: message.model,
     readTo: message.readTo?.inMilliseconds,
+    leftOut: message.leftOut.take(chatLeftOutMax).toList(),
+    credits: message.credits,
   );
   int size(ChatMessagePart part) =>
       utf8.encode(jsonEncode(part.toPayload())).length;
@@ -358,5 +379,7 @@ KapyMessage? chatMessageOf(List<ChatMessagePart> parts) {
     matching: head.matching,
     model: head.model,
     readTo: head.readTo == null ? null : Duration(milliseconds: head.readTo!),
+    leftOut: head.leftOut,
+    credits: head.credits,
   );
 }

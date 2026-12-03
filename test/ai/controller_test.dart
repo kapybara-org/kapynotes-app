@@ -10,13 +10,16 @@ import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_ai_controller.dart';
 import 'package:kapy_notes/ai/kapy_chat_book.dart';
 import 'package:kapy_notes/ai/local_tools.dart';
+import 'package:kapy_notes/ai/note_media.dart';
 import 'package:kapy_notes/ai/recording_context.dart';
 import 'package:kapy_notes/ai/recording_translation.dart';
+import 'package:kapy_notes/ai/retrieval.dart';
 import 'package:kapy_notes/ai/tool_helper.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/speech/live_translation.dart';
@@ -124,6 +127,7 @@ void main() {
     bool realTools = false,
     String? Function()? token,
     LiveTranslationEngine? translator,
+    NoteMediaReader? media,
   }) async {
     final controller = KapyAiController(
       store: local ?? store,
@@ -149,6 +153,7 @@ void main() {
       now: () => testNow,
       environment: environment,
       toolHelper: toolHelper ?? FakeToolHelper(answers: false),
+      media: media,
     );
     addTearDown(controller.dispose);
     return controller;
@@ -398,6 +403,72 @@ void main() {
     });
   });
 
+  group('what a note holds beyond its words', () {
+    final picture = Uint8List.fromList([0xff, 0xd8, 0xff, 9]);
+
+    Future<({KapyAiController ai, Map<String, Object?> body, _Media media})>
+    ask(Object? credits) async {
+      store.data['kapyAi.v1'] = {'cloudMediaConsent': true};
+      server = (request) => request.url.path.endsWith('/ai/usage')
+          ? http.Response(jsonEncode(_usage), 200)
+          : http.Response(
+              jsonEncode({
+                'answer': 'Friday.',
+                'usage': _usage,
+                'credits': ?credits,
+              }),
+              200,
+            );
+      final media = _Media(picture);
+      final ai = await build(billing: await billingOn(pro: true), media: media);
+      await ai.ask('What does the photo of Lisbon say?');
+      final call = sent.lastWhere((r) => r.url.path.endsWith('/ai/answer'));
+      return (
+        ai: ai,
+        body: jsonDecode(call.body) as Map<String, Object?>,
+        media: media,
+      );
+    }
+
+    test('Kapy AI Cloud is sent the pictures, and the answer keeps what it '
+        'looked at and what it cost', () async {
+      final (:ai, :body, :media) = await ask(2);
+      expect(media.pictures, [true]);
+      expect(body['images'], [
+        {'note': 0, 'kind': 'picture', 'data': base64.encode(picture)},
+      ]);
+      expect(body['leftOut'], [
+        'Left out 1 video. Kapy AI looks at up to 2 in one answer.',
+      ]);
+      expect(
+        (body['notes']! as List).single,
+        containsPair(
+          'text',
+          'Lisbon trip\nflights\n\n[File "plan.txt"]\nFerry',
+        ),
+      );
+      final answer = ai.current!.messages.last;
+      expect(answer.credits, 2);
+      expect(answer.read.single.media, const KapyMediaRead(pictures: 1));
+      expect(answer.leftOut, [
+        'Left out 1 video. Kapy AI looks at up to 2 in one answer.',
+      ]);
+      expect(ai.mediaLines(answer), {'lisbon': '1 picture'});
+    });
+
+    test('a server that ignored the pictures: the answer says it left them '
+        'out', () async {
+      final (:ai, body: _, media: _) = await ask(null);
+      final answer = ai.current!.messages.last;
+      expect(answer.read.single.media, isNull);
+      expect(answer.credits, isNull);
+      expect(
+        answer.leftOut.first,
+        "Left out the pictures. Kapy AI Cloud couldn't look at them just now.",
+      );
+    });
+  });
+
   group('the "This note" chip', () {
     final notes = [
       noteJson('phase', '3 phase requirements\n2 x 63amp TPN MCB'),
@@ -408,7 +479,7 @@ void main() {
     Future<({KapyAiController ai, Map<String, Object?> body})> ask({
       String? noteId,
     }) async {
-      store.data['kapyAi.v1'] = {'cloudConsent': true};
+      store.data['kapyAi.v1'] = {'cloudMediaConsent': true};
       final ai = await build(billing: await billingOn(pro: true), notes: notes);
       await ai.ask('what do you think about these', noteId: noteId);
       final call = sent.lastWhere((r) => r.url.path.endsWith('/ai/answer'));
@@ -1226,7 +1297,7 @@ void main() {
 
     test('a Hidden note never reaches what a chat would send', () async {
       const secret = 'HIDDEN-SECRET-4410';
-      store.data['kapyAi.v1'] = {'cloudConsent': true};
+      store.data['kapyAi.v1'] = {'cloudMediaConsent': true};
       final book = KapyChatBook(store);
       final ai = await build(
         billing: await billingOn(pro: true),
@@ -2132,4 +2203,49 @@ void main() {
       expect(recordingQuestions(said({0: 'Sanjay'}, people: 1)), two);
     });
   });
+}
+
+/// A [NoteMediaReader] that hands back one picture and one left-out line
+/// for the first note, and records whether pictures were asked for.
+class _Media implements NoteMediaReader {
+  _Media(this.jpeg);
+
+  final Uint8List jpeg;
+  final pictures = <bool>[];
+
+  @override
+  Future<void> warm() async {}
+
+  @override
+  String wordsFor(Note note) => '';
+
+  @override
+  Future<GatheredMedia> gather({
+    required List<ReadNote> notes,
+    required NotesStore store,
+    required RetrievalBudget budget,
+    required bool pictures,
+  }) async {
+    this.pictures.add(pictures);
+    final first = notes.first;
+    return GatheredMedia(
+      notes: [
+        ReadNote(
+          id: first.id,
+          title: first.title,
+          text: '${first.text}\n\n[File "plan.txt"]\nFerry',
+          edited: first.edited,
+        ),
+        ...notes.skip(1),
+      ],
+      images: [
+        if (pictures)
+          AnswerImage(note: 0, kind: KapyMediaKind.picture, jpeg: jpeg),
+      ],
+      leftOut: const [
+        'Left out 1 video. Kapy AI looks at up to 2 in one answer.',
+      ],
+      read: {if (pictures) first.id: const KapyMediaRead(pictures: 1)},
+    );
+  }
 }
