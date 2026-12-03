@@ -938,15 +938,15 @@ class KapyAiNotice extends StatelessWidget {
           own
               ? 'Looking things up sends a few search words, written from '
                     'your question and this note’s title, through your key '
-                    'to Exa, a web search service, which keeps them under '
-                    'its own policy. Nothing else from your notes goes '
-                    'there. It costs a little on that account.'
+                    'to Exa, a web search service, which may keep them under '
+                    'its own privacy policy. Nothing else from your notes '
+                    'goes there. It costs a little on that account.'
               : 'Looking things up sends a few search words, written from '
                     'your question and this note’s title, to Exa, a web '
-                    'search service, which keeps them under its own policy. '
-                    'Nothing else from your notes goes there. The pages it '
-                    'finds are read and then dropped. Each search takes 2 '
-                    'credits.',
+                    'search service, which may keep them under its own '
+                    'privacy policy. Nothing else from your notes goes there. '
+                    'The pages it finds are read and then dropped. Each '
+                    'search takes 2 credits.',
         ],
         [
           KapyAiButton(
