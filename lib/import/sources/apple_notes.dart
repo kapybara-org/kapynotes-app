@@ -15,7 +15,8 @@ import 'markdown.dart' show addHashTags;
 /// Folders nest as they do in Notes. Pictures in a note come with it, and
 /// "#tags" in its words become tags. Locked notes and Recently Deleted stay
 /// behind, and so does any file Notes doesn't put in a note's text, such as
-/// a PDF, a scan or a drawing: the summary names the notes that had one.
+/// a PDF, a scan or a drawing: the summary names the notes that had one. A
+/// note Notes won't give is passed over and counted.
 class AppleNotesSource extends ImportDirectSource {
   const AppleNotesSource({
     this.channel = const AppleImportChannel(),
@@ -85,7 +86,10 @@ class AppleNotesSource extends ImportDirectSource {
         );
         for (final note in await channel.notesPage(page)) {
           await pause();
-          if (note['error'] != null) continue;
+          if (note['error'] != null) {
+            skipped.add(const ImportSkip(ImportSkipReason.unreadable));
+            continue;
+          }
           final name = appleText(note['name'])?.trim();
           final folder = appleText(note['folder']);
           if (trashed(folder)) {

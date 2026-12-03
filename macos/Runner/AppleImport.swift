@@ -230,8 +230,8 @@ private enum AppleNotes {
           "name": name,
           "parent": orNull(cells[2].stringValue),
           "account": orNull(cells[3].stringValue),
-          // Notes says nothing else about its bin; see the PR for the check
-          // in other languages.
+          // Notes says nothing else about its bin, and names it in the
+          // Mac's language, so elsewhere its notes come in as a folder.
           "trash": name == "Recently Deleted",
         ])
       }

@@ -162,7 +162,7 @@ void main() {
   });
 
   test(
-    'a note Notes won’t give is passed over, and the rest come in',
+    'a note Notes won’t give is passed over and counted, and the rest come in',
     () async {
       _serve({
         'folders': [
@@ -176,7 +176,8 @@ void main() {
       final read = await const AppleNotesSource().readHere();
 
       expect(read.notes.single.content.text, contains('Kept'));
-      expect(read.skipped, isEmpty);
+      expect(read.skipped.single.reason, ImportSkipReason.unreadable);
+      expect(read.skipped.single.name, isNull);
     },
   );
 

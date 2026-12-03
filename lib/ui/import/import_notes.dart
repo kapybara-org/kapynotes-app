@@ -729,6 +729,7 @@ class _ImportNotesState extends State<ImportNotes> {
     final empty = count(ImportSkipReason.empty);
     final trashed = count(ImportSkipReason.trashed);
     final unreadable = named(ImportSkipReason.unreadable);
+    final unnamed = count(ImportSkipReason.unreadable) - unreadable.length;
     final big = [
       ...named(ImportSkipReason.tooBig),
       ...(result?.tooBig ?? plan.tooBig),
@@ -753,6 +754,9 @@ class _ImportNotesState extends State<ImportNotes> {
       if (unreadable.isNotEmpty)
         '${unreadable.length} ${unreadable.length == 1 ? 'file' : 'files'} '
             'couldn’t be read: ${unreadable.join(', ')}',
+      if (unnamed > 0)
+        '$unnamed ${unnamed == 1 ? 'note' : 'notes'} couldn’t be read from '
+            '$short',
     ];
   }
 

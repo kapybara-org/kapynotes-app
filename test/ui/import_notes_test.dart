@@ -374,6 +374,38 @@ void main() {
           .setMockMethodCallHandler(channel, null);
     });
 
+    testWidgets('a note Notes won’t give is counted as left out', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      answer(
+        (call) async => switch (call.method) {
+          'notesIndex' => {
+            'folders': [
+              {'id': 'f', 'name': 'Notes', 'parent': null},
+            ],
+            'notes': ['kept', 'gone'],
+          },
+          _ => [
+            {
+              'id': 'kept',
+              'folder': 'f',
+              'name': 'Kept',
+              'locked': false,
+              'body': '<div>Kept</div>',
+              'attachments': <String>[],
+            },
+            {'id': 'gone', 'error': 'Notes got an error: Can’t get note.'},
+          ],
+        },
+      );
+      await open(tester);
+      await tester.tap(find.byKey(const ValueKey('import-app-appleNotes')));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'import-read');
+      expect(find.text('1 note couldn’t be read from Notes'), findsOneWidget);
+    });
+
     testWidgets('a Mac reads Notes itself, and names what stayed behind', (
       tester,
     ) async {
