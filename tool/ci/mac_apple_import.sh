@@ -75,6 +75,23 @@ within() {
 }
 
 picture='iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGPQqDgBRwzEcQA/UhaB575xBAAAAABJRU5ErkJggg=='
+# Says what TCC decided, and for whom, when a fill fails: an Apple Event
+# that waits on a question nobody can answer times out rather than failing.
+explain() {
+  echo "::group::TCC grants and decisions"
+  sqlite3 "$user_db" "SELECT service, client, auth_value, indirect_object_identifier FROM access WHERE service IN ('kTCCServiceAppleEvents','kTCCServiceReminders');"
+  log show --last 5m --style compact --predicate 'process == "tccd"' 2>/dev/null |
+    grep -iE 'AppleEvents|Reminders|responsible|attributed|prompt' | tail -60
+  echo "::endgroup::"
+}
+trap 'explain' ERR
+
+# Notes opens in the background first, so its first launch is over before
+# it's asked anything.
+open -g -j -b com.apple.Notes
+open -g -j -b com.apple.reminders
+sleep 10
+
 within 180 osascript <<EOF
 tell application id "com.apple.Notes"
   set theAccount to first account
