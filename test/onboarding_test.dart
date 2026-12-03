@@ -11,6 +11,8 @@ import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/sync/account.dart';
+import 'package:kapy_notes/ui/import/import_notes.dart' show ImportNotes;
+import 'package:kapy_notes/ui/import/import_parts.dart' show ImportAppWords;
 import 'package:kapy_notes/ui/onboarding/onboarding_art.dart';
 import 'package:kapy_notes/ui/onboarding/onboarding_flow.dart';
 import 'package:material_ui/material_ui.dart';
@@ -263,6 +265,36 @@ void main() {
       await _tap(tester, find.text('Start writing'));
       expect(_flow, findsNothing);
       expect(store.data[Onboarding.setupKey], isTrue);
+    });
+
+    testWidgets('Choose an app… opens Import, with the apps the step drew', (
+      tester,
+    ) async {
+      await _launch(tester, MemoryStore());
+      await _tap(tester, _primary);
+      await _tap(tester, _primary);
+      expect(find.text('Bring your notes'), findsOneWidget);
+      final drawn = onboardingImportApps.take(3).map((app) => app.label);
+      expect(
+        find.text(
+          'Bring in notes from ${drawn.join(', ')} and more, with their '
+          'folders, tags and pictures.',
+        ),
+        findsOneWidget,
+      );
+      for (final app in onboardingImportApps) {
+        expect(
+          find.descendant(
+            of: find.byType(OnboardingVisual),
+            matching: find.text(ImportAppWords.of(app).subtitle),
+          ),
+          findsOneWidget,
+        );
+      }
+
+      await _tap(tester, find.text('Choose an app…'));
+      expect(find.byType(ImportNotes), findsOneWidget);
+      expect(find.textContaining('Kapy Notes export'), findsNothing);
     });
 
     testWidgets('Esc ends them from any step', (tester) async {

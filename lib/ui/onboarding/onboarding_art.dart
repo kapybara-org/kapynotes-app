@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/platform.dart';
+import '../../import/import_model.dart';
 import '../../core/theme.dart';
 import '../app_logo.dart';
+import '../import/import_notes.dart' show importAppsHere;
+import '../import/import_parts.dart' show ImportAppMark, ImportAppWords;
 
 /// What the visual side of each onboarding step shows.
 enum OnboardingArt {
@@ -156,18 +158,8 @@ class _OnboardingVisualState extends State<OnboardingVisual>
   }
 
   Widget _import(CalcPalette p, double t) {
-    final rows = [
-      (KapyIcons.noteOutlined, 'Evernote', 'Notes, notebooks and tags'),
-      (
-        KapyIcons.editNoteRounded,
-        'Apple Notes',
-        AppPlatform.isMacOS
-            ? 'Read straight from Notes on this Mac'
-            : 'Notes you saved as files',
-      ),
-      (KapyIcons.checklistRounded, 'Google Keep', 'Notes, lists and labels'),
-      (KapyIcons.tasksOutlined, 'Todoist', 'Projects and tasks'),
-    ];
+    // The first four apps Import offers on this device, as it shows them.
+    final apps = onboardingImportApps;
     const folderTop = _ImportRow.listHeight + 40.0;
     final folder = _at(t, 60, 280) * (0.85 + 0.15 * _at(t, 1190, 200));
     return SizedBox(
@@ -184,8 +176,13 @@ class _OnboardingVisualState extends State<OnboardingVisual>
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  for (final (icon, name, detail) in rows)
-                    _ImportRow(p, icon: icon, name: name, detail: detail),
+                  for (final app in apps)
+                    _ImportRow(
+                      p,
+                      mark: ImportAppMark(app: app, size: 20),
+                      name: app.label,
+                      detail: ImportAppWords.of(app).subtitle,
+                    ),
                 ],
               ),
             ),
@@ -214,14 +211,18 @@ class _OnboardingVisualState extends State<OnboardingVisual>
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: _ImportRow(
                   p,
-                  icon: KapyIcons.folderOutlined,
-                  name: 'From Evernote',
+                  mark: KapyIcon(
+                    KapyIcons.folderOutlined,
+                    size: 20,
+                    color: p.textSecondary,
+                  ),
+                  name: ImportApp.evernote.folderName,
                   detail: '212 notes, 31 pictures',
                 ),
               ),
             ),
           ),
-          for (final (i, (icon, _, _)) in rows.indexed)
+          for (final (i, app) in apps.indexed)
             if (_at(t, 500 + 90.0 * i, 420, Curves.easeInOutCubic)
                 case final drift when drift > 0 && drift < 1)
               // Only the app's icon travels, from its row to the folder's.
@@ -234,7 +235,7 @@ class _OnboardingVisualState extends State<OnboardingVisual>
                 ),
                 child: Opacity(
                   opacity: 1 - drift,
-                  child: KapyIcon(icon, size: 20, color: p.textSecondary),
+                  child: ImportAppMark(app: app, size: 20),
                 ),
               ),
         ],
@@ -334,6 +335,9 @@ class _OnboardingVisualState extends State<OnboardingVisual>
     );
   }
 }
+
+/// The apps step 4 draws: the first four Import offers on this device.
+List<ImportApp> get onboardingImportApps => importAppsHere.take(4).toList();
 
 /// The welcome note's total, which the first step counts up to.
 const double welcomeNoteTotal = 22.89;
@@ -665,13 +669,13 @@ class _MiniWindow extends StatelessWidget {
 class _ImportRow extends StatelessWidget {
   const _ImportRow(
     this.p, {
-    required this.icon,
+    required this.mark,
     required this.name,
     required this.detail,
   });
 
   final CalcPalette p;
-  final KapyIconData icon;
+  final Widget mark;
   final String name;
   final String detail;
 
@@ -686,7 +690,7 @@ class _ImportRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Row(
         children: [
-          KapyIcon(icon, size: 20, color: p.textSecondary),
+          mark,
           const SizedBox(width: 10),
           Expanded(
             child: Column(

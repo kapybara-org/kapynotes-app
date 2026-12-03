@@ -12,15 +12,18 @@ import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
 import '../../data/layout_prefs.dart';
+import '../../data/folders.dart';
 import '../../data/local_store.dart';
+import '../../data/note_days.dart';
 import '../../data/notes_store.dart';
 import '../../data/onboarding.dart';
+import '../../data/tags.dart';
 import '../../sync/account.dart' show Account, AccountState;
 import '../kapy_ai/kapy_ai_parts.dart' show kapyDeviceWord;
 import '../safety_dialogs.dart' show unawaitedLaunch;
 import '../settings_rows.dart' show SettingsSwitch;
 import '../editor/editor_context_menu.dart' show kapyTextFieldMenu;
-import '../export_import.dart' show runImport;
+import '../import/import_notes.dart' show showImportNotes;
 import '../theme_cards.dart';
 import 'onboarding_art.dart';
 
@@ -69,6 +72,9 @@ class FirstRunSteps extends StatefulWidget {
     required this.store,
     required this.prefs,
     required this.notes,
+    this.folders,
+    this.tags,
+    this.days,
     required this.child,
     this.account,
     this.kapyAi,
@@ -78,6 +84,9 @@ class FirstRunSteps extends StatefulWidget {
   final LocalStore store;
   final LayoutPrefs prefs;
   final NotesStore notes;
+  final FolderStore? folders;
+  final TagStore? tags;
+  final NoteDayStore? days;
   final Account? account;
   final KapyAi? kapyAi;
   final Widget child;
@@ -103,7 +112,14 @@ class _FirstRunStepsState extends State<FirstRunSteps> {
         prefs: widget.prefs,
         account: widget.account,
         kapyAi: widget.kapyAi,
-        onImport: (context) => runImport(context, widget.notes),
+        onImport: (context) => showImportNotes(
+          context,
+          notes: widget.notes,
+          folders: widget.folders,
+          tags: widget.tags,
+          days: widget.days,
+          account: widget.account,
+        ),
       );
       onboarding.markSetupDone();
     });
@@ -596,8 +612,8 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     ),
     OnboardingStep.import => (
       'Bring your notes',
-      'Bring in notes from Evernote, Apple Notes, Google Keep and more, with '
-          'their folders, tags and pictures.',
+      'Bring in notes from ${onboardingImportApps.take(3).map((app) => app.label).join(', ')} '
+          'and more, with their folders, tags and pictures.',
     ),
     OnboardingStep.kapyAi => (
       'Ask your notes',
