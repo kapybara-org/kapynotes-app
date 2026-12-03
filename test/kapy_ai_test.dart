@@ -51,6 +51,8 @@ KapyMessage _answer(
   KapyModel? model = FakeKapyAi.appleIntelligence,
   List<KapyNoteRef> read = const [],
   int matching = 0,
+  List<String> leftOut = const [],
+  int? credits,
 }) => KapyMessage(
   id: 'a',
   role: KapyRole.assistant,
@@ -59,6 +61,8 @@ KapyMessage _answer(
   read: read,
   matching: matching,
   model: model,
+  leftOut: leftOut,
+  credits: credits,
 );
 
 const _codexConnected = KapyAccountState(
@@ -2171,48 +2175,58 @@ void main() {
       );
     }
 
-    FakeKapyAi withAnswer({bool pro = true}) =>
+    FakeKapyAi withAnswer({bool pro = true, bool media = false}) =>
         FakeKapyAi(
-          pro: pro,
-          usage: CloudUsage(
-            remaining: 412,
-            limit: 500,
-            resetsAt: DateTime(2026, 12),
-          ),
-        )..set(
-          model: KapyModel.cloud,
-          current: _chat(
-            'c1',
-            'Trip budget',
-            messages: [
-              _question('How much have I set aside for flights?'),
-              _answer(
-                'You have set aside **900** for flights across two notes: '
-                '600 for the outbound leg and 300 for the return. The hotel is '
-                'budgeted separately.',
-                model: KapyModel.cloud,
-                matching: 7,
-                read: [
-                  KapyNoteRef(
-                    noteId: 'n1',
-                    title: 'Trip budget',
-                    edited: DateTime(2026, 11, 16),
-                  ),
-                  KapyNoteRef(
-                    noteId: 'n2',
-                    title: 'Lisbon flights',
-                    edited: DateTime(2026, 11, 3),
-                  ),
-                  KapyNoteRef(
-                    noteId: 'n3',
-                    title: 'Packing list',
-                    edited: DateTime(2026, 10, 21),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
+            pro: pro,
+            usage: CloudUsage(
+              remaining: 412,
+              limit: 500,
+              resetsAt: DateTime(2026, 12),
+            ),
+          )
+          ..set(
+            model: KapyModel.cloud,
+            current: _chat(
+              'c1',
+              'Trip budget',
+              messages: [
+                _question('How much have I set aside for flights?'),
+                _answer(
+                  'You have set aside **900** for flights across two notes: '
+                  '600 for the outbound leg and 300 for the return. The hotel is '
+                  'budgeted separately.',
+                  model: KapyModel.cloud,
+                  matching: 7,
+                  leftOut: [
+                    if (media)
+                      'Left out 4 pictures. One answer looks at up to 8.',
+                  ],
+                  credits: media ? 2 : null,
+                  read: [
+                    KapyNoteRef(
+                      noteId: 'n1',
+                      title: 'Trip budget',
+                      edited: DateTime(2026, 11, 16),
+                      media: media
+                          ? const KapyMediaRead(pictures: 2, files: ['abc'])
+                          : null,
+                    ),
+                    KapyNoteRef(
+                      noteId: 'n2',
+                      title: 'Lisbon flights',
+                      edited: DateTime(2026, 11, 3),
+                    ),
+                    KapyNoteRef(
+                      noteId: 'n3',
+                      title: 'Packing list',
+                      edited: DateTime(2026, 10, 21),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          )
+          ..media.addAll({if (media) 'n1': '2 pictures · budget.pdf'});
 
     Widget panelFor(FakeKapyAi ai, {String? noteId}) {
       final controller = KapyAiPanelController()..open(noteId: noteId);
@@ -2236,6 +2250,17 @@ void main() {
           tester,
           'panel_answer_$suffix',
           panelFor(withAnswer(), noteId: 'n1'),
+          brightness: brightness,
+        );
+      });
+
+      testWidgets('an answer that looked at pictures and a file, $suffix', (
+        tester,
+      ) async {
+        await shoot(
+          tester,
+          'panel_media_$suffix',
+          panelFor(withAnswer(media: true), noteId: 'n1'),
           brightness: brightness,
         );
       });
