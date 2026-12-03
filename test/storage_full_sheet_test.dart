@@ -159,10 +159,13 @@ void main() {
     testWidgets('the storage-full sheet, $name', (tester) async {
       AppPlatform.debugTargetPlatformOverride = platform;
       final phone = platform == TargetPlatform.iOS;
-      await tester.binding.setSurfaceSize(
-        phone ? const Size(390, 420) : const Size(720, 420),
-      );
+      final size = phone ? const Size(390, 420) : const Size(720, 420);
+      await tester.binding.setSurfaceSize(size);
       addTearDown(() => tester.binding.setSurfaceSize(null));
+      // The window the sheet reads its form from is the surface's size too:
+      // a phone's, not the test's default 800 x 600, which is regular width.
+      tester.view.physicalSize = size * tester.view.devicePixelRatio;
+      addTearDown(tester.view.resetPhysicalSize);
       await tester.pumpWidget(
         MaterialApp(
           debugShowCheckedModeBanner: false,

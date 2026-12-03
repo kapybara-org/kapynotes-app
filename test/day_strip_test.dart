@@ -483,4 +483,222 @@ void main() {
     expect(day(19), findsOneWidget);
     expect(day(16), findsNothing);
   });
+
+  group('a regular note strip', () {
+    final picks = <DateTime>[];
+    late ValueNotifier<DateTime?> picked;
+
+    Future<void> pumpRegular(
+      WidgetTester tester, {
+      required double room,
+      DateTime? pick,
+      List<Note> notes = const [],
+      double textScale = 1,
+    }) async {
+      picks.clear();
+      picked = ValueNotifier(pick);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
+            child: Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: room,
+                  child: ValueListenableBuilder(
+                    valueListenable: picked,
+                    builder: (context, current, _) => DayStrip(
+                      regular: true,
+                      place: (_, week) => week!,
+                      today: thursday,
+                      picked: current,
+                      onPick: (day, _) => picks.add(day),
+                      notes: notes,
+                      displayTime: (at) => at,
+                      firstWeekday: DateTime.monday,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    Iterable<int> shown(WidgetTester tester) => [
+      for (var date = 1; date <= 30; date++)
+        if (day(date).evaluate().isNotEmpty) date,
+    ];
+
+    double centreOf(WidgetTester tester, int date) =>
+        tester.getCenter(day(date)).dx;
+
+    test('shows seven days from 396, five from 308 and else three', () {
+      expect(DayStrip.regularDaysIn(396), 7);
+      expect(DayStrip.regularDaysIn(395), 5);
+      expect(DayStrip.regularDaysIn(308), 5);
+      expect(DayStrip.regularDaysIn(307), 3);
+      expect(DayStrip.regularDaysIn(100), 3);
+    });
+
+    testWidgets('sideways, seven days with the picked one in the middle', (
+      tester,
+    ) async {
+      // The Duo's note pane inside its safe area: 491 wide.
+      await pumpRegular(tester, room: 491, pick: DateTime(2026, 11, 19));
+      expect(shown(tester), [16, 17, 18, 19, 20, 21, 22]);
+      expect(centreOf(tester, 19), moreOrLessEquals(491 / 2));
+      expect(find.byKey(const ValueKey('day-strip-month')), findsNothing);
+    });
+
+    testWidgets('upright, five days with the picked one in the middle', (
+      tester,
+    ) async {
+      await pumpRegular(tester, room: 333, pick: DateTime(2026, 11, 19));
+      expect(shown(tester), [17, 18, 19, 20, 21]);
+      expect(centreOf(tester, 19), moreOrLessEquals(333 / 2));
+    });
+
+    testWidgets('the count comes from the width, not from the way up', (
+      tester,
+    ) async {
+      await pumpRegular(tester, room: 412, pick: DateTime(2026, 11, 19));
+      expect(shown(tester), hasLength(7));
+      await pumpRegular(tester, room: 411, pick: DateTime(2026, 11, 19));
+      expect(shown(tester), hasLength(5));
+      await pumpRegular(tester, room: 300, pick: DateTime(2026, 11, 19));
+      expect(shown(tester), [18, 19, 20]);
+    });
+
+    testWidgets('with no day picked, today is in the middle and filled', (
+      tester,
+    ) async {
+      await pumpRegular(tester, room: 491);
+      expect(shown(tester), [16, 17, 18, 19, 20, 21, 22]);
+      expect(centreOf(tester, 19), moreOrLessEquals(491 / 2));
+    });
+
+    testWidgets('the arrows move the days by as many as are shown and leave '
+        'the pick alone', (tester) async {
+      await pumpRegular(tester, room: 491, pick: DateTime(2026, 11, 19));
+      await tap(tester, find.byKey(const ValueKey('day-strip-forward')));
+      expect(shown(tester), [23, 24, 25, 26, 27, 28, 29]);
+      expect(picks, isEmpty);
+      expect(picked.value, DateTime(2026, 11, 19));
+      await tap(tester, find.byKey(const ValueKey('day-strip-back')));
+      await tap(tester, find.byKey(const ValueKey('day-strip-back')));
+      expect(shown(tester), [9, 10, 11, 12, 13, 14, 15]);
+      expect(picks, isEmpty);
+
+      await pumpRegular(tester, room: 333, pick: DateTime(2026, 11, 19));
+      await tap(tester, find.byKey(const ValueKey('day-strip-forward')));
+      expect(shown(tester), [22, 23, 24, 25, 26]);
+      await tap(tester, find.byKey(const ValueKey('day-strip-back')));
+      expect(shown(tester), [17, 18, 19, 20, 21]);
+    });
+
+    testWidgets('a day turned to by the arrows still picks and recentres', (
+      tester,
+    ) async {
+      await pumpRegular(tester, room: 491, pick: DateTime(2026, 11, 19));
+      await tap(tester, find.byKey(const ValueKey('day-strip-forward')));
+      await tap(tester, day(26));
+      expect(picks, [DateTime(2026, 11, 26)]);
+      expect(shown(tester), [23, 24, 25, 26, 27, 28, 29]);
+      expect(centreOf(tester, 26), moreOrLessEquals(491 / 2));
+    });
+
+    testWidgets('a day at the edge picks and comes to the middle', (
+      tester,
+    ) async {
+      await pumpRegular(tester, room: 491, pick: DateTime(2026, 11, 19));
+      await tap(tester, day(16));
+      expect(picks, [DateTime(2026, 11, 16)]);
+      expect(shown(tester), [13, 14, 15, 16, 17, 18, 19]);
+      expect(centreOf(tester, 16), moreOrLessEquals(491 / 2));
+    });
+
+    testWidgets('a tap on the picked day keeps it in the middle', (
+      tester,
+    ) async {
+      await pumpRegular(tester, room: 333, pick: DateTime(2026, 11, 19));
+      await tap(tester, find.byKey(const ValueKey('day-strip-forward')));
+      await tap(tester, day(24));
+      await tap(tester, day(24));
+      expect(picks, [DateTime(2026, 11, 24), DateTime(2026, 11, 24)]);
+      expect(centreOf(tester, 24), moreOrLessEquals(333 / 2));
+    });
+
+    testWidgets('a day picked from outside, as in the calendar, comes to the '
+        'middle', (tester) async {
+      await pumpRegular(tester, room: 491, pick: DateTime(2026, 11, 19));
+      await tap(tester, find.byKey(const ValueKey('day-strip-forward')));
+      picked.value = DateTime(2026, 12, 25);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getCenter(day(25, month: 12)).dx,
+        moreOrLessEquals(491 / 2),
+      );
+      expect(day(22, month: 12), findsOneWidget);
+      expect(picks, isEmpty, reason: 'the strip only follows the pick');
+    });
+
+    testWidgets("today's dots and the picked day's tile are drawn as the "
+        "phone's week draws them", (tester) async {
+      final notes = [
+        for (var at = 0; at < 4; at++)
+          note('n$at', 'Note $at', DateTime(2026, 11, 19, 9 + at)),
+        note('m', 'Mon', DateTime(2026, 11, 17, 9)),
+      ];
+      await pumpRegular(
+        tester,
+        room: 491,
+        pick: DateTime(2026, 11, 19),
+        notes: notes,
+      );
+      expect(dotsOf(day(19)), findsNWidgets(3), reason: 'up to three');
+      expect(dotsOf(day(17)), findsOneWidget);
+      expect(dotsOf(day(18)), findsNothing);
+      expect(
+        find.bySemanticsLabel('Today, Thursday, 19 November, 4 notes'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('every target is at least 44 by 44, at any width and size of '
+        'text', (tester) async {
+      for (final (room, scale) in const [
+        (491.0, 1.0),
+        (333.0, 1.0),
+        (333.0, 1.3),
+      ]) {
+        await pumpRegular(
+          tester,
+          room: room,
+          pick: DateTime(2026, 11, 19),
+          textScale: scale,
+        );
+        for (final finder in [
+          find.byKey(const ValueKey('day-strip-back')),
+          find.byKey(const ValueKey('day-strip-forward')),
+          for (final date in shown(tester)) day(date),
+        ]) {
+          final size = tester.getSize(finder);
+          expect(size.width, greaterThanOrEqualTo(44), reason: '$finder');
+          expect(size.height, greaterThanOrEqualTo(44), reason: '$finder');
+        }
+        expect(tester.takeException(), isNull);
+      }
+    });
+
+    testWidgets('the arrows are named for what they do', (tester) async {
+      await pumpRegular(tester, room: 491, pick: DateTime(2026, 11, 19));
+      expect(find.byTooltip('Earlier days'), findsOneWidget);
+      expect(find.byTooltip('Later days'), findsOneWidget);
+    });
+  });
 }

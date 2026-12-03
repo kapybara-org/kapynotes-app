@@ -709,6 +709,10 @@ void main() {
     testWidgets('is a sheet on a phone', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view
+        ..physicalSize = const Size(390, 844)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       await open(tester);
       expect(find.byType(BottomSheet), findsOneWidget);
       expect(find.text('Save audio…'), findsOneWidget);

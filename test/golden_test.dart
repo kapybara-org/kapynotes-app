@@ -9,6 +9,7 @@ import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/core/appearance.dart';
@@ -44,6 +45,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import 'app_test.dart' show MemoryStore, openNoteBody;
 import 'billing/billing_fakes.dart';
+import 'fake_kapy_ai.dart';
 import 'fake_update_installer.dart';
 import 'support/note_driver.dart';
 import 'support/store_updates.dart';
@@ -157,6 +159,9 @@ Future<void> pumpForGolden(
   /// What a phone's store says, for About & updates. Left out, a phone makes
   /// its own, which hears nothing back in a test.
   StoreUpdates? storeUpdates,
+
+  /// Kapy AI, for the images that show it.
+  KapyAi? kapyAi,
 
   /// Which build the image is of.
   ///
@@ -413,6 +418,7 @@ Future<void> pumpForGolden(
       folders: goldenFolders,
       days: withDays ? goldenDays : days,
       tasks: tasks,
+      kapyAi: kapyAi,
       titleModel: _GoldenTitles(),
     ),
   );
@@ -2414,6 +2420,174 @@ void main() {
   // The whole Tasks window, for its sidebar (Today, Done, From notes, How
   // Tasks works and the credit) and Later, which the page's own images
   // crop out.
+  // The iPhone Duo (KAPY-136, Paper p-E-0): folded, the phone's layout;
+  // opened, the regular one, on its side and upright, in both themes.
+  for (final (window, size, padding) in const [
+    ('folded', Size(466, 678), FakeViewPadding(right: 84, bottom: 34)),
+    ('sideways', Size(951, 669), FakeViewPadding(right: 84, bottom: 34)),
+    ('upright', Size(669, 951), FakeViewPadding(top: 82, bottom: 34)),
+  ]) {
+    for (final brightness in Brightness.values) {
+      final name = '${window}_${brightness.name}';
+
+      Future<void> pumpDuo(WidgetTester tester, {KapyAi? kapyAi}) async {
+        PackageInfo.setMockInitialValues(
+          appName: 'Kapy Notes',
+          packageName: 'com.kapybara.kapynotes',
+          version: '1.36.0',
+          buildNumber: '1',
+          buildSignature: '',
+        );
+        await pumpForGolden(
+          tester,
+          size: size,
+          brightness: brightness,
+          platform: TargetPlatform.iOS,
+          withPinnedNote: true,
+          withTasks: true,
+          withDrawings: true,
+          withYesterday: true,
+          kapyAi: kapyAi,
+        );
+        tester.view.padding = padding;
+        tester.view.viewPadding = padding;
+        await tester.pumpAndSettle();
+        final back = find.byKey(const ValueKey('note-back'));
+        if (back.evaluate().isNotEmpty) {
+          await tester.tap(back);
+          await tester.pumpAndSettle();
+        }
+      }
+
+      Future<void> matches(String screen) => expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/duo_${screen}_$name.png'),
+      );
+
+      testWidgets('Duo home, $name', (tester) async {
+        await pumpDuo(tester);
+        await matches('home');
+      });
+
+      if (window == 'sideways') {
+        testWidgets('Duo kapy_ai, $name', (tester) async {
+          final available = kapyAiAvailable;
+          kapyAiAvailable = true;
+          addTearDown(() => kapyAiAvailable = available);
+          final at = DateTime(2026, 12, 1, 15, 38);
+          final asked = KapyMessage(
+            id: 'q',
+            role: KapyRole.user,
+            text: 'What is left on the launch checklist?',
+            at: at,
+          );
+          final open = KapyChat(
+            id: 'open',
+            title: 'What is left on the launch checklist',
+            createdAt: at,
+            updatedAt: at,
+            model: KapyModel.cloud,
+            messages: [
+              asked,
+              KapyMessage(
+                id: 'a',
+                role: KapyRole.assistant,
+                text: 'Follow up on the launch checklist, from today.',
+                at: at,
+                model: KapyModel.cloud,
+              ),
+            ],
+          );
+          final earlier = KapyChat(
+            id: 'earlier',
+            title: 'Find my notes about Goa',
+            createdAt: at.subtract(const Duration(days: 1)),
+            updatedAt: at.subtract(const Duration(days: 1)),
+            model: KapyModel.cloud,
+          );
+          final ai = FakeKapyAi(pro: true, chatList: [open, earlier])
+            ..set(model: KapyModel.cloud);
+          addTearDown(ai.dispose);
+          await pumpDuo(tester, kapyAi: ai);
+          await tester.tap(find.byKey(const ValueKey('touch-rail-kapyAi')));
+          await tester.pumpAndSettle();
+          ai.openChat(open.id);
+          await tester.pumpAndSettle();
+          await matches('kapy_ai');
+        });
+      }
+
+      if (window == 'folded') continue;
+
+      for (final screen in ['settings', 'tasks', 'folders']) {
+        testWidgets('Duo $screen, $name', (tester) async {
+          await pumpDuo(tester);
+          if (screen == 'folders') {
+            final work = goldenFolders.create('Work')!;
+            final clients = goldenFolders.create('Clients', parentId: work.id)!;
+            goldenFolders.create('Home');
+            goldenFolders.create('Reading');
+            goldenFolders.file([
+              for (final note in goldenNotes.notes)
+                if (note.body.startsWith('Trip') ||
+                    note.body.startsWith('Call'))
+                  note.id,
+            ], clients.id);
+          }
+          await tester.tap(
+            find.byKey(
+              ValueKey(
+                screen == 'settings'
+                    ? 'touch-rail-account'
+                    : 'touch-rail-$screen',
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          if (screen == 'folders') {
+            await tester.tap(find.text('Work'));
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('Clients'));
+            await tester.pumpAndSettle();
+          }
+          await matches(screen);
+        });
+      }
+    }
+  }
+
+  // What the regular layout leaves as it was (KAP-607): an iPad keeps the
+  // desktop layout, upright and on its side, and so does an iPhone Pro Max
+  // on its side, too short for the regular layout.
+  for (final (name, size, padding) in const [
+    ('ipad_upright', Size(820, 1180), FakeViewPadding(top: 24, bottom: 20)),
+    ('ipad_sideways', Size(1180, 820), FakeViewPadding(top: 24, bottom: 20)),
+    (
+      'iphone_on_its_side',
+      Size(956, 440),
+      FakeViewPadding(left: 62, right: 62, bottom: 21),
+    ),
+  ]) {
+    testWidgets('as before the Duo, $name', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: size,
+        brightness: Brightness.dark,
+        platform: TargetPlatform.iOS,
+        withPinnedNote: true,
+        withTasks: true,
+        withYesterday: true,
+      );
+      tester.view.padding = padding;
+      tester.view.viewPadding = padding;
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/as_before_duo_${name}_dark.png'),
+      );
+    });
+  }
+
   group('desktop Tasks (D09)', () {
     Future<void> openTasks(WidgetTester tester) async {
       final days = await boardDays();

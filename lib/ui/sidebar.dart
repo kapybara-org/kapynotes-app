@@ -37,6 +37,7 @@ import 'notes_grouping.dart';
 import 'notes_list.dart';
 import 'phone_home_header.dart' show PhoneTitleBar;
 import 'recaps/recap_rail.dart';
+import 'regular_width.dart';
 import 'safety_dialogs.dart';
 import 'sharing_sheet.dart';
 import 'sidebar_timestamp.dart';
@@ -44,6 +45,7 @@ import 'tag_colours.dart';
 import 'tag_ui.dart';
 import 'tasks/task_marks.dart' show dayTitleStyle, metaStyle, uiStyle;
 import 'tonal_button.dart';
+import 'touch_sheet.dart';
 import 'window_drag_area.dart';
 
 /// What putting a note away looks like, everywhere it is offered: the filing
@@ -216,6 +218,7 @@ class Sidebar extends StatelessWidget {
     this.now = DateTime.now,
     this.phone = false,
     this.phoneTiles,
+    this.folderBelow,
     this.filtersOpen = true,
     this.filtersActive = false,
     this.onFiltersToggled,
@@ -404,6 +407,10 @@ class Sidebar extends StatelessWidget {
 
   /// The tiles a phone's Folders puts over its tree: Drawings and Shared.
   final Widget? phoneTiles;
+
+  /// In the regular layout, the folder chosen in the tree, whose notes the
+  /// Folders tab shows under it: see [FoldersTab.below].
+  final ({Folder? folder, List<Note> notes})? folderBelow;
 
   /// The View menu's icon beside the search, or a phone's filter row under
   /// it: see [NotesListControls]. Null leaves them out, as the compact list
@@ -1232,6 +1239,7 @@ extension on Sidebar {
     NoteRowStyle style = NoteRowStyle.row,
     double inset = 0,
     bool clockOnly = false,
+    String? placeUnder,
   }) => MetaData(
     metaData: NotePickTarget(note.id),
     child: _noteRow(
@@ -1240,6 +1248,7 @@ extension on Sidebar {
       style: style,
       inset: inset,
       clockOnly: clockOnly,
+      placeUnder: placeUnder,
     ),
   );
 
@@ -1249,12 +1258,14 @@ extension on Sidebar {
     required NoteRowStyle style,
     required double inset,
     bool clockOnly = false,
+    String? placeUnder,
   }) => NoteRow(
     key: ValueKey(note.id),
     note: note,
     style: style,
     inset: inset,
     clockOnly: clockOnly,
+    placeUnder: placeUnder,
     onPage: phone && (pinnedOnly || _onSharedTab),
     laterDay: clockOnly ? null : _laterDay(note),
     folders: _files(note) && !note.isTrashed ? folders?.store : null,
@@ -2071,6 +2082,19 @@ extension on Sidebar {
         phone: phone,
         newFolder: folders.newFolder,
         onMade: folders.onMade,
+        below: switch (folderBelow) {
+          (:final folder, :final notes) => (
+            folder: folder,
+            notes: notes,
+            row: (note) => _row(
+              note,
+              shared: sharing != null && note.isShared,
+              style: NoteRowStyle.touch,
+              placeUnder: folder?.id,
+            ),
+          ),
+          null => null,
+        },
         noteRow: (note, inset) => _row(
           note,
           shared: sharing != null && note.isShared,
@@ -3506,6 +3530,7 @@ class NoteRow extends StatefulWidget {
     this.engine,
     this.now = DateTime.now,
     this.folders,
+    this.placeUnder,
   });
 
   final Note note;
@@ -3634,6 +3659,10 @@ class NoteRow extends StatefulWidget {
 
   /// Where Move to folder… files the note. Null leaves it out of the menu.
   final FolderStore? folders;
+
+  /// The folder whose notes the row is listed under, so its place line
+  /// names only the folders inside that one.
+  final String? placeUnder;
 
   @override
   State<NoteRow> createState() => _NoteRowState();
@@ -3819,11 +3848,8 @@ class _NoteRowState extends State<NoteRow> {
   /// The menu as a sheet on a phone: what it acts on, the note's title
   /// unless the menu names its own, over every line of it.
   Future<String?> _showTouchActions(BuildContext context, KapyMenu menu) =>
-      showModalBottomSheet<String>(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        barrierColor: Theme.of(context).drawerTheme.scrimColor,
+      showTouchSheet<String>(
+        context,
         builder: (sheetContext) {
           final palette = sheetContext.palette;
           return DecoratedBox(
@@ -3842,16 +3868,17 @@ class _NoteRowState extends State<NoteRow> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Center(
-                        child: Container(
-                          width: 34,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: palette.controlBorder,
-                            borderRadius: BorderRadius.circular(2),
+                      if (!inTouchCard(sheetContext))
+                        Center(
+                          child: Container(
+                            width: 34,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: palette.controlBorder,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
                           ),
                         ),
-                      ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
                         child: Text(
@@ -4118,10 +4145,16 @@ class _NoteRowState extends State<NoteRow> {
           final group? => _SharePeople(group: group),
           null => null,
         },
-        place: switch (widget.folders?.tree.pathOfNote(note.id)) {
-          final path? when path.isNotEmpty => [
-            for (final folder in path) folder.name,
-          ].join(' › '),
+        place: switch ([
+          for (final folder
+              in (widget.folders?.tree.pathOfNote(note.id) ?? const <Folder>[])
+                  .reversed
+                  .takeWhile((folder) => folder.id != widget.placeUnder)
+                  .toList()
+                  .reversed)
+            folder.name,
+        ]) {
+          final names when names.isNotEmpty => names.join(' › '),
           _ => null,
         },
         selected: selected,
@@ -5035,13 +5068,18 @@ class PhonePinnedCards extends StatelessWidget {
   /// A card's width in a row [width] wide: two cards and the next one's
   /// sliver after the margin, 158 on a 393 phone (2MF7-0). With [large] text one card
   /// takes the room of two, so its title keeps its words (KAP-468). When all
-  /// [count] cards fit, they share the row up to its far margin instead.
+  /// [count] cards fit, they share the row up to its far margin instead. In
+  /// the [regular] layout's list column a card keeps about a phone's width,
+  /// 160 in the column sideways and 150 upright, so the column's edge cuts
+  /// through the next card's title (p-E-0).
   static double cardWidth(
     double width,
     double margin, {
     required int count,
     bool large = false,
+    bool regular = false,
   }) {
+    if (regular && !large) return width >= 300 ? 160 : 150;
     final across = large ? 1 : 2;
     if (count <= across) {
       return (width - 2 * margin - (across - 1) * gap) / across;
@@ -5057,6 +5095,7 @@ class PhonePinnedCards extends StatelessWidget {
         margin,
         count: children.length,
         large: PhoneCardFace.largeText(context),
+        regular: windowLayout(context) == WindowLayout.regular,
       );
       return SizedBox(
         height: PhoneCardFace.height(context),
