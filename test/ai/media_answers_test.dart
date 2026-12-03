@@ -143,6 +143,22 @@ void main() {
       );
     });
 
+    test("a zip's members stop at the cap together", () {
+      final part = zipMemberBytes * 2 ~/ 5;
+      final words = fileWords(
+        zip({
+          'ppt/slides/slide1.xml': '<a:p>First</a:p>${'a' * part}',
+          'ppt/slides/slide2.xml': '<a:p>Second</a:p>${'b' * part}',
+          'ppt/slides/slide3.xml': '<a:p>Third</a:p>${'c' * part}',
+        }),
+        'pptx',
+        1 << 24,
+      )!;
+      expect(words, startsWith('First'));
+      expect(words, contains('Second'));
+      expect(words, isNot(contains('Third')));
+    });
+
     test('of a file that is not zipped, only the start is read', () {
       final log = 'Start of log\n${'x' * fileHeadBytes}\nVisa number 12';
       final words = fileWords(text(log), 'log', 1 << 20)!;

@@ -60,8 +60,8 @@ const Set<String> plainFileExtensions = {
 /// The most of a file that isn't zipped [fileWords] reads, from its start.
 const int fileHeadBytes = 64 * 1024;
 
-/// The most one zipped member is inflated to: past it the member is
-/// skipped, whatever its header says.
+/// The most a zipped file's members are inflated to, together: a member
+/// that would go past it is skipped, whatever its header says.
 const int zipMemberBytes = 4 * 1024 * 1024;
 
 /// Whether [fileWords] can read a file with [extension].
@@ -129,30 +129,36 @@ String? _zipped(
       if (file.isFile && wanted(file.name)) file,
   ]..sort((a, b) => _natural(a.name).compareTo(_natural(b.name)));
   if (members.isEmpty) return null;
-  return [
-    for (final member in members)
-      if (_inflated(member) case final bytes?)
-        _untagged(
-          utf8
-              .decode(bytes, allowMalformed: true)
-              .replaceAll('</$paragraph>', '\n'),
-        ),
-  ].join('\n\n');
+  var left = zipMemberBytes;
+  final texts = <String>[];
+  for (final member in members) {
+    final bytes = _inflated(member, left);
+    if (bytes == null) continue;
+    left -= bytes.length;
+    texts.add(
+      _untagged(
+        utf8
+            .decode(bytes, allowMalformed: true)
+            .replaceAll('</$paragraph>', '\n'),
+      ),
+    );
+  }
+  return texts.join('\n\n');
 }
 
 /// [member]'s bytes, or null when it says or turns out to be bigger than
-/// [zipMemberBytes]: inflated a kilobyte at a time and stopped there, so a
-/// zip bomb that lies in its header costs [zipMemberBytes] and no more.
-Uint8List? _inflated(ArchiveFile member) {
-  if (member.size > zipMemberBytes) return null;
+/// [cap]: inflated a kilobyte at a time and stopped there, so a zip bomb
+/// that lies in its header costs [cap] and no more.
+Uint8List? _inflated(ArchiveFile member, int cap) {
+  if (member.size > cap) return null;
   final zipped = member.rawContent;
   if (zipped is! ZipFile) return member.readBytes();
   final raw = zipped.getStream(decompress: false).toUint8List();
   switch (zipped.compressionMethod) {
     case CompressionType.none:
-      return raw.length > zipMemberBytes ? null : raw;
+      return raw.length > cap ? null : raw;
     case CompressionType.deflate:
-      final out = _Capped();
+      final out = _Capped(cap);
       final inflate = ZLibCodec(raw: true).decoder.startChunkedConversion(out);
       try {
         for (var at = 0; at < raw.length; at += 1024) {
@@ -172,14 +178,17 @@ Uint8List? _inflated(ArchiveFile member) {
 
 class _TooBig implements Exception {}
 
-/// Collects inflated bytes and throws [_TooBig] past [zipMemberBytes].
+/// Collects inflated bytes and throws [_TooBig] past [cap].
 class _Capped implements Sink<List<int>> {
+  _Capped(this.cap);
+
+  final int cap;
   final bytes = BytesBuilder(copy: false);
 
   @override
   void add(List<int> chunk) {
     bytes.add(chunk);
-    if (bytes.length > zipMemberBytes) throw _TooBig();
+    if (bytes.length > cap) throw _TooBig();
   }
 
   @override
@@ -193,10 +202,13 @@ String _natural(String name) =>
 /// strings and numbers as written.
 String? _sheets(Uint8List bytes) {
   final archive = ZipDecoder().decodeBytes(bytes);
+  var left = zipMemberBytes;
   String? member(String name) {
     final file = archive.findFile(name);
-    final bytes = file == null ? null : _inflated(file);
-    return bytes == null ? null : utf8.decode(bytes, allowMalformed: true);
+    final bytes = file == null ? null : _inflated(file, left);
+    if (bytes == null) return null;
+    left -= bytes.length;
+    return utf8.decode(bytes, allowMalformed: true);
   }
 
   final shared = [
