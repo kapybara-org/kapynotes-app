@@ -92,11 +92,13 @@ class KapyModel {
     _ => null,
   };
 
-  /// The picker's subline for an account model.
+  /// The picker's subline for an account model. The ones that don't look at
+  /// pictures say so.
   String whereItRuns(String device) => switch (kind) {
-    KapyModelKind.codex || KapyModelKind.claudeCode => 'On this $device',
+    KapyModelKind.codex ||
+    KapyModelKind.claudeCode => 'On this $device · words only',
     KapyModelKind.openRouter => 'Through your key',
-    KapyModelKind.device => 'Answers stay on this $device',
+    KapyModelKind.device => 'Answers stay on this $device · words only',
     KapyModelKind.cloud => 'Kapy AI Cloud',
   };
 
@@ -231,11 +233,85 @@ class KapyNoteRef {
     required this.noteId,
     required this.title,
     required this.edited,
+    this.media,
   });
 
   final String noteId;
   final String title;
   final DateTime edited;
+
+  /// What the answer looked at beyond the note's words, or null when nothing.
+  final KapyMediaRead? media;
+}
+
+/// What a picture an answer looked at was, as the model is told it.
+enum KapyMediaKind { picture, drawing, video, file }
+
+/// The pictures, drawings, videos and files of one note an answer looked at:
+/// "2 pictures · a drawing · budget.pdf".
+///
+/// Counts, and each file by the start of its hash rather than its name, so
+/// that a chat record, which never changes, holds nothing of what the note
+/// says: each device names the files from its own copy of the note, and a
+/// note hidden since names none.
+@immutable
+class KapyMediaRead {
+  const KapyMediaRead({
+    this.pictures = 0,
+    this.drawings = 0,
+    this.videos = 0,
+    this.files = const [],
+  });
+
+  final int pictures;
+  final int drawings;
+  final int videos;
+
+  /// [fileKey] of each file looked at, in the note's order.
+  final List<String> files;
+
+  bool get isEmpty =>
+      pictures == 0 && drawings == 0 && videos == 0 && files.isEmpty;
+
+  /// How a file is known in a record: the first 12 characters of its hash,
+  /// enough to tell the files of one note apart.
+  static String fileKey(String hash) =>
+      hash.length <= 12 ? hash : hash.substring(0, 12);
+
+  Map<String, Object?> toJson() => {
+    if (pictures > 0) 'p': pictures,
+    if (drawings > 0) 'd': drawings,
+    if (videos > 0) 'v': videos,
+    if (files.isNotEmpty) 'f': files,
+  };
+
+  /// Null for anything that is not a record of at least one thing.
+  static KapyMediaRead? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    int count(Object? value) => value is int && value > 0 ? value : 0;
+    final read = KapyMediaRead(
+      pictures: count(raw['p']),
+      drawings: count(raw['d']),
+      videos: count(raw['v']),
+      files: [
+        for (final file in (raw['f'] is List ? raw['f'] as List : const []))
+          if (file is String && file.isNotEmpty && file.length <= 12) file,
+      ],
+    );
+    return read.isEmpty ? null : read;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is KapyMediaRead &&
+      other.pictures == pictures &&
+      other.drawings == drawings &&
+      other.videos == videos &&
+      listEquals(other.files, files);
+
+  @override
+  int get hashCode =>
+      Object.hash(pictures, drawings, videos, Object.hashAll(files));
 }
 
 /// The recording a chat asks about: the note it is in and its hash. Kept in
@@ -265,6 +341,30 @@ class KapyRecordingRef {
   int get hashCode => Object.hash(noteId, hash);
 }
 
+/// [media] as the sources box says it: "2 pictures · a drawing · a video ·
+/// budget.pdf", each file by its name in [names] (by [KapyMediaRead.fileKey])
+/// and as "a file" where this device doesn't know it.
+String kapyMediaLine(KapyMediaRead media, Map<String, String> names) {
+  String count(int n, String one) => n == 1 ? 'a $one' : '$n ${one}s';
+  final unnamed = media.files.where((key) => names[key] == null).length;
+  return [
+    if (media.pictures > 0)
+      media.pictures == 1 ? '1 picture' : '${media.pictures} pictures',
+    if (media.drawings > 0) count(media.drawings, 'drawing'),
+    if (media.videos > 0) count(media.videos, 'video'),
+    for (final key in media.files) ?names[key],
+    if (unnamed > 0) count(unnamed, 'file'),
+  ].join(' · ');
+}
+
+/// A message's left-out lines as a record holds them: strings alone, as many
+/// as an answer makes and each as long as the cloud contract takes.
+List<String> leftOutOf(Object? raw) => [
+  if (raw is List)
+    for (final line in raw.take(6))
+      if (line is String && line.isNotEmpty && line.length <= 200) line,
+];
+
 enum KapyRole { user, assistant }
 
 @immutable
@@ -278,6 +378,8 @@ class KapyMessage {
     this.matching = 0,
     this.model,
     this.readTo,
+    this.leftOut = const [],
+    this.credits,
   });
 
   final String id;
@@ -295,6 +397,13 @@ class KapyMessage {
   /// For an answer about a recording too long to read whole: how far into
   /// it the answer read ("Read the first 12 minutes of 48").
   final Duration? readTo;
+
+  /// For an answer: what it couldn't look at, as the sources box says it
+  /// ("Left out 3 pictures. Kapy AI looks at up to 8 in one answer.").
+  final List<String> leftOut;
+
+  /// For a Kapy AI Cloud answer: the credits it took, when the server said.
+  final int? credits;
 }
 
 @immutable
@@ -564,6 +673,10 @@ abstract class KapyAi extends ChangeNotifier {
   /// notes it read that are still here and not hidden. Empty makes no link
   /// live.
   String linkSources(KapyChat chat, KapyMessage answer) => '';
+
+  /// The sources box's line under each note [answer] looked at more of than
+  /// its words, by note id: "2 pictures · a drawing · budget.pdf".
+  Map<String, String> mediaLines(KapyMessage answer) => const {};
 
   /// Whether [answer], in [chat] about a recording, read its transcript to
   /// the end. One that does not say where it stopped did only when the

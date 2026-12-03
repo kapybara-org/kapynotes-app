@@ -51,6 +51,8 @@ KapyMessage _answer(
   KapyModel? model = FakeKapyAi.appleIntelligence,
   List<KapyNoteRef> read = const [],
   int matching = 0,
+  List<String> leftOut = const [],
+  int? credits,
 }) => KapyMessage(
   id: 'a',
   role: KapyRole.assistant,
@@ -59,6 +61,8 @@ KapyMessage _answer(
   read: read,
   matching: matching,
   model: model,
+  leftOut: leftOut,
+  credits: credits,
 );
 
 const _codexConnected = KapyAccountState(
@@ -532,6 +536,65 @@ void main() {
       },
     );
 
+    testWidgets(
+      'an answer says what it looked at beyond the words, what it left out, '
+      'and what it cost',
+      (tester) async {
+        final ai = FakeKapyAi()..media['n1'] = '2 pictures · budget.pdf';
+        ai.set(
+          current: _chat(
+            'c1',
+            'Trip',
+            messages: [
+              _question('What did I spend?'),
+              KapyMessage(
+                id: 'a',
+                role: KapyRole.assistant,
+                text: 'About 100 euros.',
+                at: _now,
+                read: [
+                  KapyNoteRef(
+                    noteId: 'n1',
+                    title: 'Trip budget',
+                    edited: DateTime(2026, 11, 16),
+                    media: const KapyMediaRead(pictures: 2, files: ['abc']),
+                  ),
+                ],
+                model: KapyModel.cloud,
+                leftOut: const [
+                  'Left out 4 pictures. Kapy AI looks at up to 8 in one answer.',
+                  "Left out 1 voice note that isn't written out yet.",
+                  'A third line the box leaves out.',
+                ],
+                credits: 2,
+              ),
+            ],
+          ),
+        );
+        final controller = KapyAiPanelController()..open();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(_harness(_panel(ai, controller)));
+
+        expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('kapy-ai-media-n1')))
+              .data,
+          '2 pictures · budget.pdf',
+        );
+        expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('kapy-ai-left-out')))
+              .data,
+          'Left out 4 pictures. Kapy AI looks at up to 8 in one answer. Left out 1 voice '
+          "note that isn't written out yet.",
+        );
+        expect(
+          find.textContaining('Kapy AI Cloud · 2 credits'),
+          findsOneWidget,
+        );
+      },
+    );
+
     testWidgets('an answer shows the notes it read, and each opens', (
       tester,
     ) async {
@@ -794,7 +857,7 @@ void main() {
 
       expect(find.text('On this device'), findsOneWidget);
       expect(find.text('Apple Intelligence'), findsWidgets);
-      expect(find.text('On this Mac'), findsNWidgets(2));
+      expect(find.text('On this Mac · words only'), findsNWidgets(2));
       expect(find.text('Codex on this Mac'), findsNothing);
       expect(find.text('Quick answers and short notes'), findsOneWidget);
       expect(find.text('Manage accounts…'), findsOneWidget);
@@ -871,7 +934,7 @@ void main() {
         ],
         [
           'On this device',
-          'Answers stay on this computer',
+          'Answers stay on this computer · words only',
           'Kapy AI',
           'Kapy AI Cloud',
           'Part of Pro',
@@ -2070,8 +2133,9 @@ void main() {
       Widget panel, {
       Brightness brightness = Brightness.dark,
       Future<void> Function()? then,
+      double width = 360,
     }) async {
-      tester.view.physicalSize = const Size(400, 760);
+      tester.view.physicalSize = Size(width + 40, 760);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
@@ -2085,7 +2149,7 @@ void main() {
               child: Builder(
                 builder: (context) => Container(
                   key: frame,
-                  width: 360,
+                  width: width,
                   height: 720,
                   clipBehavior: Clip.antiAlias,
                   decoration: BoxDecoration(
@@ -2112,48 +2176,58 @@ void main() {
       );
     }
 
-    FakeKapyAi withAnswer({bool pro = true}) =>
+    FakeKapyAi withAnswer({bool pro = true, bool media = false}) =>
         FakeKapyAi(
-          pro: pro,
-          usage: CloudUsage(
-            remaining: 412,
-            limit: 500,
-            resetsAt: DateTime(2026, 12),
-          ),
-        )..set(
-          model: KapyModel.cloud,
-          current: _chat(
-            'c1',
-            'Trip budget',
-            messages: [
-              _question('How much have I set aside for flights?'),
-              _answer(
-                'You have set aside **900** for flights across two notes: '
-                '600 for the outbound leg and 300 for the return. The hotel is '
-                'budgeted separately.',
-                model: KapyModel.cloud,
-                matching: 7,
-                read: [
-                  KapyNoteRef(
-                    noteId: 'n1',
-                    title: 'Trip budget',
-                    edited: DateTime(2026, 11, 16),
-                  ),
-                  KapyNoteRef(
-                    noteId: 'n2',
-                    title: 'Lisbon flights',
-                    edited: DateTime(2026, 11, 3),
-                  ),
-                  KapyNoteRef(
-                    noteId: 'n3',
-                    title: 'Packing list',
-                    edited: DateTime(2026, 10, 21),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
+            pro: pro,
+            usage: CloudUsage(
+              remaining: 412,
+              limit: 500,
+              resetsAt: DateTime(2026, 12),
+            ),
+          )
+          ..set(
+            model: KapyModel.cloud,
+            current: _chat(
+              'c1',
+              'Trip budget',
+              messages: [
+                _question('How much have I set aside for flights?'),
+                _answer(
+                  'You have set aside **900** for flights across two notes: '
+                  '600 for the outbound leg and 300 for the return. The hotel is '
+                  'budgeted separately.',
+                  model: KapyModel.cloud,
+                  matching: 7,
+                  leftOut: [
+                    if (media)
+                      'Left out 4 pictures. Kapy AI looks at up to 8 in one answer.',
+                  ],
+                  credits: media ? 2 : null,
+                  read: [
+                    KapyNoteRef(
+                      noteId: 'n1',
+                      title: 'Trip budget',
+                      edited: DateTime(2026, 11, 16),
+                      media: media
+                          ? const KapyMediaRead(pictures: 2, files: ['abc'])
+                          : null,
+                    ),
+                    KapyNoteRef(
+                      noteId: 'n2',
+                      title: 'Lisbon flights',
+                      edited: DateTime(2026, 11, 3),
+                    ),
+                    KapyNoteRef(
+                      noteId: 'n3',
+                      title: 'Packing list',
+                      edited: DateTime(2026, 10, 21),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          )
+          ..media.addAll({if (media) 'n1': '2 pictures · budget.pdf'});
 
     Widget panelFor(FakeKapyAi ai, {String? noteId}) {
       final controller = KapyAiPanelController()..open(noteId: noteId);
@@ -2178,6 +2252,39 @@ void main() {
           'panel_answer_$suffix',
           panelFor(withAnswer(), noteId: 'n1'),
           brightness: brightness,
+        );
+      });
+
+      testWidgets('an answer that looked at pictures and a file, $suffix', (
+        tester,
+      ) async {
+        await shoot(
+          tester,
+          'panel_media_$suffix',
+          panelFor(withAnswer(media: true), noteId: 'n1'),
+          brightness: brightness,
+        );
+      });
+
+      testWidgets('the composer\'s cost on a phone-wide panel, $suffix', (
+        tester,
+      ) async {
+        await shoot(
+          tester,
+          'composer_cloud_narrow_$suffix',
+          panelFor(
+            FakeKapyAi(
+              pro: true,
+              usage: CloudUsage(
+                remaining: 1412,
+                limit: 2000,
+                resetsAt: DateTime(2026, 12),
+              ),
+            )..set(model: KapyModel.cloud),
+            noteId: 'n1',
+          ),
+          brightness: brightness,
+          width: 320,
         );
       });
 

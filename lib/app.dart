@@ -442,6 +442,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         billing: widget.account?.billing,
         chats: widget.chats,
         token: () => widget.account?.token,
+        transcriber: () => _deviceTranscriber,
       );
     }
     final ai = _kapyAi;

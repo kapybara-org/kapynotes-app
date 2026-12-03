@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../ai/kapy_ai.dart';
+import '../../ai/kapy_chat_records.dart' show chatLeftOutMax;
 import '../../ai/period_scope.dart';
 import '../../core/mobile_data.dart';
 import '../../core/phone_keyboard.dart';
@@ -338,6 +339,7 @@ class KapyAiConversation extends StatelessWidget {
             : _Answer(
                 message: message,
                 sources: kapyAi.linkSources(chat, message),
+                media: kapyAi.mediaLines(message),
                 source: _source(message, latest: message.id == latestCloud),
                 period: scope,
                 total: total,
@@ -402,9 +404,10 @@ class KapyAiConversation extends StatelessWidget {
     final named = model.sourceLine(kapyDeviceWord);
     if (model.kind != KapyModelKind.cloud) return named;
     final usage = kapyAi.cloudUsage;
+    final credits = message.credits ?? 1;
     return [
       named,
-      '1 credit',
+      credits == 1 ? '1 credit' : '$credits credits',
       if (latest && usage != null) '${usage.remaining} of ${usage.limit} left',
     ].join(' · ');
   }
@@ -473,6 +476,7 @@ class _Answer extends StatelessWidget {
   const _Answer({
     required this.message,
     required this.sources,
+    required this.media,
     required this.source,
     required this.period,
     required this.total,
@@ -484,6 +488,9 @@ class _Answer extends StatelessWidget {
 
   final KapyMessage message;
   final String sources;
+
+  /// What it looked at beyond each note's words, by note id.
+  final Map<String, String> media;
 
   /// What wrote it, and what it cost.
   final String? source;
@@ -525,6 +532,7 @@ class _Answer extends StatelessWidget {
           const SizedBox(height: 10),
           _NotesRead(
             message: message,
+            media: media,
             period: period,
             total: total,
             noteOf: noteOf,
@@ -578,6 +586,7 @@ class _Answer extends StatelessWidget {
 class _NotesRead extends StatelessWidget {
   const _NotesRead({
     required this.message,
+    required this.media,
     required this.period,
     required this.total,
     required this.noteOf,
@@ -586,6 +595,7 @@ class _NotesRead extends StatelessWidget {
   });
 
   final KapyMessage message;
+  final Map<String, String> media;
   final RecapPeriod? period;
   final int? total;
   final KapyNoteOf noteOf;
@@ -626,7 +636,7 @@ class _NotesRead extends StatelessWidget {
                 ),
               ),
             ),
-            for (final note in message.read)
+            for (final note in message.read) ...[
               Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: _NoteRow(
@@ -636,6 +646,37 @@ class _NotesRead extends StatelessWidget {
                   day: kapyDay(note.edited, now),
                   onTap: () => onOpenNote(note.noteId),
                   noteId: note.noteId,
+                ),
+              ),
+              if (media[note.noteId] case final line?)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(30, 0, 8, 4),
+                  child: Text(
+                    line,
+                    key: ValueKey('kapy-ai-media-${note.noteId}'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: kapyText(
+                      12,
+                      16,
+                      palette.textTertiary,
+                      weight: FontWeight.w400,
+                    ),
+                  ),
+                ),
+            ],
+            if (message.leftOut.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 6, 8, 2),
+                child: Text(
+                  message.leftOut.take(chatLeftOutMax).join(' '),
+                  key: const ValueKey('kapy-ai-left-out'),
+                  style: kapyText(
+                    12,
+                    16,
+                    palette.textTertiary,
+                    weight: FontWeight.w400,
+                  ),
                 ),
               ),
           ],
@@ -833,9 +874,12 @@ class KapyAiNotice extends StatelessWidget {
                     'nothing, and it is never used to train AI.',
               ]
             : [
-                'Kapy AI sends your question and only the notes that match it '
-                    'through Kapy cloud, where an AI service answers it. Kapy '
-                    'keeps nothing, and it is never used to train AI.',
+                'Kapy AI sends your question and only the notes that match '
+                    'it, with their pictures, videos and files, through Kapy '
+                    'cloud, where an AI service answers it. Kapy keeps '
+                    'nothing, and it is never used to train AI.',
+                'Questions with pictures or videos can take more than 1 '
+                    'credit.',
                 'Hidden notes are never used, locked or unlocked.',
               ],
         [
@@ -861,9 +905,9 @@ class KapyAiNotice extends StatelessWidget {
                   'Claude Code. Hidden notes never do. Turn this off in '
                   'Settings › Voice & AI.',
             KapyAccountKind.openRouter =>
-              'Your question and the notes it reads leave this $word through '
-                  'your key. Hidden notes never do. Turn this off in '
-                  'Settings › Voice & AI.',
+              'Your question and the notes it reads, with their pictures and '
+                  'files, leave this $word through your key. Hidden notes '
+                  'never do. Turn this off in Settings › Voice & AI.',
           },
         ],
         [goAhead, pickAnother],

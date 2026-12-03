@@ -58,7 +58,7 @@ void main() {
       hidden: true,
     );
     await world.load();
-    store = MemoryStore()..data['kapyAi.v1'] = {'cloudConsent': true};
+    store = MemoryStore()..data['kapyAi.v1'] = {'cloudMediaConsent': true};
     book = KapyChatBook(store);
     sent = [];
     reads = 0;
