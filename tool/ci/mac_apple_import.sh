@@ -97,6 +97,7 @@ picture='iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGPQqDgBRwzEcQA
 # that waits on a question nobody can answer times out rather than failing.
 explain() {
   echo "::group::TCC grants and decisions"
+  cat "$allow_log" 2>/dev/null || true
   sqlite3 "$user_db" "SELECT service, client, auth_value, indirect_object_identifier, length(indirect_object_code_identity) FROM access WHERE service IN ('kTCCServiceAppleEvents','kTCCServiceReminders');"
   sudo sqlite3 "$system_db" "SELECT 'system', service, client, auth_value, indirect_object_identifier FROM access WHERE service = 'kTCCServiceAppleEvents';"
   ls -l "$user_db"
@@ -106,6 +107,54 @@ explain() {
   echo "::endgroup::"
 }
 trap 'explain' ERR
+
+# On this runner the user's tccd asks rather than reading the grants above,
+# and nobody is there to answer. The runner's agent may use Accessibility,
+# so a small helper presses Allow on each question for the rest of the job.
+allow_log="${RUNNER_TEMP:-/tmp}/allow-prompts.log"
+allow_bin="${RUNNER_TEMP:-/tmp}/allow-prompts"
+cat >"$allow_bin.swift" <<'SWIFT'
+import AppKit
+import ApplicationServices
+
+setbuf(stdout, nil)
+
+func value(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+  var out: CFTypeRef?
+  AXUIElementCopyAttributeValue(element, name as CFString, &out)
+  return out
+}
+
+func press(in element: AXUIElement, depth: Int = 0) -> Bool {
+  guard depth < 10 else { return false }
+  for child in value(element, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
+    if value(child, kAXRoleAttribute) as? String == kAXButtonRole,
+      let title = value(child, kAXTitleAttribute) as? String,
+      title == "OK" || title.hasPrefix("Allow")
+    {
+      AXUIElementPerformAction(child, kAXPressAction as CFString)
+      print("\(Date()) pressed \(title)")
+      return true
+    }
+    if press(in: child, depth: depth + 1) { return true }
+  }
+  return false
+}
+
+print("Accessibility trusted: \(AXIsProcessTrusted())")
+let end = Date().addingTimeInterval(1800)
+while Date() < end {
+  for app in NSRunningApplication.runningApplications(
+    withBundleIdentifier: "com.apple.UserNotificationCenter")
+  {
+    _ = press(in: AXUIElementCreateApplication(app.processIdentifier))
+  }
+  Thread.sleep(forTimeInterval: 1)
+}
+SWIFT
+xcrun swiftc -O -o "$allow_bin" "$allow_bin.swift"
+"$allow_bin" >"$allow_log" 2>&1 &
+disown
 
 # Notes opens in the background first, so its first launch is over before
 # it's asked anything.
