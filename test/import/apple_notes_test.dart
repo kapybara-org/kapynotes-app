@@ -161,6 +161,25 @@ void main() {
     );
   });
 
+  test(
+    'a note Notes won’t give is passed over, and the rest come in',
+    () async {
+      _serve({
+        'folders': [
+          {'id': 'f', 'name': 'Notes', 'parent': null},
+        ],
+        'notes': [
+          {'id': 'gone', 'error': 'Notes got an error: Can’t get note.'},
+          _note('kept', 'f', '<div>Kept</div>'),
+        ],
+      });
+      final read = await const AppleNotesSource().readHere();
+
+      expect(read.notes.single.content.text, contains('Kept'));
+      expect(read.skipped, isEmpty);
+    },
+  );
+
   test('an empty note is counted, not imported', () async {
     _serve({
       'folders': [

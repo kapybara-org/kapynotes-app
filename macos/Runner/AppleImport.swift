@@ -191,7 +191,13 @@ private enum AppleNotes {
               try
                 set fileNames to name of attachments of aNote
               end try
-              set end of out to {id of aNote, name of aNote, id of container of aNote, isLocked, creation date of aNote, modification date of aNote, theBody, fileNames}
+              -- Notes can't answer "id of container of note id …" in one go.
+              set folderId to missing value
+              try
+                set theFolder to container of aNote
+                set folderId to id of theFolder
+              end try
+              set end of out to {id of aNote, name of aNote, folderId, isLocked, creation date of aNote, modification date of aNote, theBody, fileNames}
             on error errText
               set end of out to {contents of noteId, errText}
             end try
