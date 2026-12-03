@@ -81,8 +81,11 @@ void main() {
     final names = appleMaps(index['folders']).map((f) => f['name']);
     debugPrint('Notes folders: ${names.toList()}; ${ids.length} notes');
     for (final note in await channel.notesPage(ids)) {
+      final body = '${note['body'] ?? ''}';
+      final img = RegExp(r'<img[^>]{0,80}').firstMatch(body)?.group(0);
       debugPrint(
-        'Notes gave ${note['name']} in ${note['folder']}'
+        'Notes gave ${note['name']} in ${note['folder']}, '
+        'attachments ${note['attachments']}, picture ${img ?? 'none'}'
         '${note['error'] == null ? '' : ', error: ${note['error']}'}',
       );
     }
