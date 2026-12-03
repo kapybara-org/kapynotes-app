@@ -911,8 +911,9 @@ a takedown rather than a rejection:
    Cloud or the person's own OpenRouter key, sends the question and the open
    note's title through OpenRouter to Exa, a web search service, after a
    one-time question in the app. Exa is not a zero-retention host and may
-   keep them under its own privacy policy; kapynotes.com/privacy and the in-app question
-   both say so. It is the
+   keep them under its own privacy policy. kapynotes.com/privacy names Exa;
+   the in-app question says only "a web search service" (provider names stay
+   out of the app, Sanjay's 20 Nov rule and KAP-624). It is the
    same data as the question Kapy AI Cloud already sends, so no new type is
    added under Other user-generated content (Play) or Other user content
    (Apple). Exa, like OpenRouter, processes it on our behalf, so the same

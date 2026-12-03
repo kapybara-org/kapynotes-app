@@ -204,7 +204,10 @@ void main() {
     );
     await notice(false);
     expect(find.text('Before looking things up'), findsOneWidget);
-    expect(find.textContaining('to Exa, a web search service'), findsOneWidget);
+    expect(
+      find.textContaining('to a web search service, which may keep them'),
+      findsOneWidget,
+    );
     expect(find.textContaining('Nothing else from your notes'), findsOneWidget);
     expect(find.textContaining('Each search takes 2 credits.'), findsOneWidget);
     await tester.tap(find.text('Look it up'));
@@ -213,7 +216,8 @@ void main() {
 
     await notice(true);
     expect(find.textContaining('through your key'), findsOneWidget);
-    expect(find.textContaining('Exa'), findsOneWidget);
+    expect(find.textContaining('which may keep them'), findsOneWidget);
+    expect(find.textContaining('Exa'), findsNothing);
     expect(find.textContaining('credits'), findsNothing);
   });
 
