@@ -1812,12 +1812,34 @@ String? _holds(int notes, int folders, String? place, {required bool empty}) {
       'in ${place ?? 'My notes'}';
 }
 
+/// Add notes over a folder's page so narrow that it would hide the notes:
+/// put away until the page's own Add notes asks for it, and again once its ×
+/// does, so a folder opens to its notes there (KAP-646).
+class _AskedAddNotes extends StatefulWidget {
+  const _AskedAddNotes({required this.builder});
+
+  final Widget Function(bool adding, ValueChanged<bool> onAdding) builder;
+
+  @override
+  State<_AskedAddNotes> createState() => _AskedAddNotesState();
+}
+
+class _AskedAddNotesState extends State<_AskedAddNotes> {
+  bool _adding = false;
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(_adding, (adding) => setState(() => _adding = adding));
+}
+
 /// A folder open in a tab: its name, what it holds and where it sits, the
 /// notes list's filter and view switch, the folders in it as cards, then its
 /// notes by day, those in its folders included. Notes dropped on the page
 /// are filed in the folder, and on a card in that card's folder. Add notes
-/// stands at its right, or over its right edge where the page is narrow,
-/// until its × puts it away for the page's own Add notes to bring back.
+/// stands at its right until its × puts it away for the page's own Add notes
+/// to bring back. Where the page is too narrow for both, it goes over the
+/// page's right edge, and where it would hide the notes there, it opens only
+/// when the page's Add notes asks for it.
 class FolderPage extends StatelessWidget {
   const FolderPage({
     super.key,
@@ -1875,7 +1897,8 @@ class FolderPage extends StatelessWidget {
   final void Function(List<String> noteIds, String folderId, {bool adding})
   onFile;
 
-  /// Whether Add notes is open: what its × and the page's Add notes set.
+  /// Whether Add notes is open beside the page: what its × and the page's
+  /// Add notes set.
   final bool addNotes;
   final ValueChanged<bool> onAddNotes;
 
@@ -1899,13 +1922,18 @@ class FolderPage extends StatelessWidget {
   static const double _panelWidth = 320;
   static const double _pageLeast = 360;
 
+  /// The least a page keeps for Add notes to open over it by itself. Over a
+  /// narrower one it would hide the notes and the page's own Add notes, so
+  /// there it waits to be asked (KAP-646).
+  static const double _overLeast = _panelWidth + 12 + 2 * _edge;
+
   @override
   Widget build(BuildContext context) {
     final folder = tree.byId(folderId);
     if (folder == null) return const SizedBox.shrink();
     final palette = context.palette;
     final loose = tree.notesIn(filed, null);
-    final page = _FolderDrop(
+    Widget page(bool adding, ValueChanged<bool> onAdding) => _FolderDrop(
       tree: tree,
       folderId: folderId,
       deep: true,
@@ -1913,7 +1941,7 @@ class FolderPage extends StatelessWidget {
       builder: (context, over) => Stack(
         fit: StackFit.expand,
         children: [
-          _page(context, folder, loose),
+          _page(context, folder, loose, adding, onAdding),
           if (over)
             IgnorePointer(
               child: Padding(
@@ -1931,22 +1959,22 @@ class FolderPage extends StatelessWidget {
         ],
       ),
     );
-    if (!addNotes) return page;
-    final panel = _AddNotesPanel(
+    Widget panel(ValueChanged<bool> onAdding) => _AddNotesPanel(
       key: const ValueKey('add-notes'),
       folder: folder,
       notes: loose,
       dateOf: dateOf,
       onAdd: (noteIds) => onFile(noteIds, folderId, adding: true),
-      onClose: () => onAddNotes(false),
+      onClose: () => onAdding(false),
     );
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth >= _panelWidth + _pageLeast) {
+          if (!addNotes) return page(false, onAddNotes);
           return Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(child: page),
+              Expanded(child: page(true, onAddNotes)),
               ToastClearance.beside(
                 child: Container(
                   width: _panelWidth,
@@ -1954,49 +1982,62 @@ class FolderPage extends StatelessWidget {
                     color: palette.surfaceBackground,
                     border: Border(left: BorderSide(color: palette.separator)),
                   ),
-                  child: InkLayer(child: panel),
+                  child: InkLayer(child: panel(onAddNotes)),
                 ),
               ),
             ],
           );
         }
         final radius = BorderRadius.circular(AppRadii.surface);
-        return Stack(
+        Widget over(bool adding, ValueChanged<bool> onAdding) => Stack(
           fit: StackFit.expand,
           children: [
-            page,
-            Positioned(
-              top: 12,
-              right: 12,
-              bottom: 12,
-              width: _panelWidth,
-              child: ToastClearance.beside(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: palette.wellBackground,
-                    border: Border.all(color: palette.separator),
-                    borderRadius: radius,
-                    boxShadow: [
-                      BoxShadow(
-                        color: palette.shadowAt(0x99),
-                        offset: const Offset(0, 24),
-                        blurRadius: 48,
-                        spreadRadius: -16,
+            page(adding, onAdding),
+            if (adding)
+              Positioned(
+                top: 12,
+                right: 12,
+                bottom: 12,
+                width: math.min(_panelWidth, constraints.maxWidth - 24),
+                child: ToastClearance.beside(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: palette.wellBackground,
+                      border: Border.all(color: palette.separator),
+                      borderRadius: radius,
+                      boxShadow: [
+                        BoxShadow(
+                          color: palette.shadowAt(0x99),
+                          offset: const Offset(0, 24),
+                          blurRadius: 48,
+                          spreadRadius: -16,
+                        ),
+                        BoxShadow(
+                          color: palette.shadowAt(0x59),
+                          offset: const Offset(0, 2),
+                          blurRadius: 8,
+                        ),
+                      ],
+                    ),
+                    child: InkLayer(
+                      child: ClipRRect(
+                        borderRadius: radius,
+                        child: panel(onAdding),
                       ),
-                      BoxShadow(
-                        color: palette.shadowAt(0x59),
-                        offset: const Offset(0, 2),
-                        blurRadius: 8,
-                      ),
-                    ],
-                  ),
-                  child: InkLayer(
-                    child: ClipRRect(borderRadius: radius, child: panel),
+                    ),
                   ),
                 ),
               ),
-            ),
           ],
+        );
+        if (constraints.maxWidth >= _overLeast) {
+          return over(addNotes, onAddNotes);
+        }
+        return _AskedAddNotes(
+          builder: (adding, onAdding) => over(adding, (shown) {
+            onAdding(shown);
+            onAddNotes(shown);
+          }),
         );
       },
     );
@@ -2007,7 +2048,13 @@ class FolderPage extends StatelessWidget {
   /// labelled button would not both fit, and the name ends in an ellipsis
   /// only where it still does not fit beside the icon. What is left of the
   /// line goes to the filter's chip, which gives way first.
-  Widget _header(BuildContext context, Folder folder, double width) {
+  Widget _header(
+    BuildContext context,
+    Folder folder,
+    double width,
+    bool adding,
+    ValueChanged<bool> onAdding,
+  ) {
     final palette = context.palette;
     final style = TextStyle(
       fontFamily: AppFonts.ui,
@@ -2031,7 +2078,7 @@ class FolderPage extends StatelessWidget {
         _iconWidth + nameWidth + 12 + controlsLeast + 12 + full <= width;
     final addWidth = labelled ? full : AppControlMetrics.tonalButtonHeight;
     final controlsWidth =
-        (width - _iconWidth - nameWidth - 12 - (addNotes ? 0 : 12 + addWidth))
+        (width - _iconWidth - nameWidth - 12 - (adding ? 0 : 12 + addWidth))
             .clamp(controlsLeast, _controlsWidth);
     return Row(
       children: [
@@ -2065,21 +2112,27 @@ class FolderPage extends StatelessWidget {
             ],
           ),
         ),
-        if (!addNotes) ...[
+        if (!adding) ...[
           const SizedBox(width: 12),
           TonalButton(
             key: const ValueKey('folder-page-add-notes'),
             icon: KapyIcons.noteAddRounded,
             label: labelled ? 'Add notes' : null,
             tooltip: labelled ? null : 'Add notes',
-            onPressed: () => onAddNotes(true),
+            onPressed: () => onAdding(true),
           ),
         ],
       ],
     );
   }
 
-  Widget _page(BuildContext context, Folder folder, List<Note> loose) {
+  Widget _page(
+    BuildContext context,
+    Folder folder,
+    List<Note> loose,
+    bool adding,
+    ValueChanged<bool> onAdding,
+  ) {
     final palette = context.palette;
     final folders = tree.childrenOf(folderId);
     final groups = group(context, tree.notesIn(notes, folderId, deep: true));
@@ -2132,7 +2185,9 @@ class FolderPage extends StatelessWidget {
           }
         }
 
-        rows.add((context) => _header(context, folder, width));
+        rows.add(
+          (context) => _header(context, folder, width, adding, onAdding),
+        );
         if (holds != null) {
           gap(6);
           rows.add(
@@ -2157,7 +2212,7 @@ class FolderPage extends StatelessWidget {
             (_) => Text(
               loose.isEmpty
                   ? 'Drag notes here from another folder.'
-                  : addNotes
+                  : adding
                   ? 'Tick notes on the right and add them, or drag notes here.'
                   : 'Use Add notes, or drag notes here.',
               style: _chrome(13, 18, FontWeight.w400, palette.textTertiary),

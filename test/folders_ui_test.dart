@@ -1355,6 +1355,42 @@ void main() {
       expect(names(null), ['Clients', 'Ideas']);
     }, variant: TargetPlatformVariant.desktop());
 
+    testWidgets('in a 400 wide window, a folder opens to its notes with the '
+        "page's Add notes, which alone opens Add notes over it (KAP-646)", (
+      tester,
+    ) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(400, 800),
+        brightness: Brightness.dark,
+        withNote: false,
+      );
+      final work = goldenFolders.create('Work')!;
+      final pricing = goldenNotes.create(body: 'Pricing ideas');
+      goldenNotes.create(body: 'Dentist');
+      goldenFolders.file([pricing.id], work.id);
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'page-show-list');
+      await tapKey(tester, 'notes-switch-folders');
+      await tapKey(tester, 'folder-${work.id}');
+
+      final panel = find.byKey(const ValueKey('add-notes'));
+      final add = find.byKey(const ValueKey('folder-page-add-notes'));
+      expect(panel, findsNothing);
+      expect(add.hitTestable(), findsOneWidget);
+      expect(onPage(find.text('Pricing ideas')).hitTestable(), findsOneWidget);
+
+      await tapKey(tester, 'folder-page-add-notes');
+      expect(panel, findsOneWidget);
+      expect(add, findsNothing);
+      final pageRect = tester.getRect(page());
+      expect(pageRect.intersect(tester.getRect(panel)), tester.getRect(panel));
+
+      await tapKey(tester, 'add-notes-close');
+      expect(panel, findsNothing);
+      expect(add.hitTestable(), findsOneWidget);
+    });
+
     testWidgets("a folder card's menu and the page's More act on that folder, "
         'naming it in a field where the menu was', (tester) async {
       await pumpWindow(tester);
