@@ -99,6 +99,7 @@ const Set<String> wordLikeCurrencyCodes = {
   'MAD',
   'GEL',
   'RON',
+  'CUP',
 };
 
 /// Multi-character operators, longest first so `<=` never lexes as `<`.
@@ -248,10 +249,12 @@ class Lexer {
   }
 
   /// Reads a number, absorbing `,`/`_` group separators, an optional exponent,
-  /// and an attached `k`, `m`, or `M` magnitude suffix. Uppercase `K` remains
-  /// kelvin. A comma only counts as a separator when the digits after it
-  /// complete a grouped integer — `1,250` and the Indian `12,34,567` are
-  /// single numbers, while `max(1, 250)` stays two arguments.
+  /// and an attached `k`, `M` or `mn` magnitude suffix. Uppercase `K` remains
+  /// kelvin. A lone `m` is metres, `6mm wire: 20m`, except after a currency
+  /// sign, where `$20m` is twenty million. A comma only counts as a
+  /// separator when the digits after it complete a grouped integer —
+  /// `1,250` and the Indian `12,34,567` are single numbers, while
+  /// `max(1, 250)` stays two arguments.
   Token _number(int start) {
     final buffer = StringBuffer();
     while (_pos < source.length) {
@@ -307,8 +310,14 @@ class Lexer {
     if (_pos < source.length) {
       final suffix = source[_pos];
       final after = _peek(1);
-      if ((suffix == 'k' || suffix == 'm' || suffix == 'M') &&
-          (after == null || !_isIdentPart(after))) {
+      final ends = after == null || !_isIdentPart(after);
+      if (suffix == 'm' && after == 'n' && !_isIdentPart(_peek(2) ?? ' ')) {
+        multiplier = 1000000;
+        _pos += 2;
+      } else if (ends &&
+          (suffix == 'k' ||
+              suffix == 'M' ||
+              (suffix == 'm' && _afterCurrencySign(start)))) {
         multiplier = suffix == 'k' ? 1000 : 1000000;
         _pos++;
       }
@@ -323,6 +332,15 @@ class Lexer {
       end: _pos,
       number: value,
     );
+  }
+
+  /// Whether a currency sign stands just before [start], spaces aside.
+  bool _afterCurrencySign(int start) {
+    var at = start - 1;
+    while (at >= 0 && _isSpace(source[at])) {
+      at--;
+    }
+    return at >= 0 && currencySymbolCodes.containsKey(source[at]);
   }
 
   /// Reads `0b`, `0o` and `0x` integer literals. Keeping their numeric value

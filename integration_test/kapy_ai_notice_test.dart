@@ -88,7 +88,7 @@ void main() {
         controller: controller,
         compact: phone,
         inSheet: phone,
-        noteTitle: (_) => 'Call with Arjun',
+        noteOf: (_) => (title: 'Call with Arjun', archived: false),
         onOpenNote: (_) {},
         onManageAccounts: () => tapped.add('Use your own account'),
         onSignIn: () => tapped.add('Sign in'),

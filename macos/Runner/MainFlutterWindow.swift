@@ -15,6 +15,7 @@ class MainFlutterWindow: NSWindow {
   private var windowMaterialChannel: FlutterMethodChannel?
   private var windowPinChannel: FlutterMethodChannel?
   private var systemRegionChannel: FlutterMethodChannel?
+  private var fileMenu: FileMenu?
   private var contrastChannel: FlutterMethodChannel?
   private var updaterChannel: FlutterMethodChannel?
   private var toolRunnerChannel: FlutterMethodChannel?
@@ -91,6 +92,7 @@ class MainFlutterWindow: NSWindow {
     systemRegionChannel = SystemRegion.register(
       with: flutterViewController.engine.binaryMessenger
     )
+    fileMenu = FileMenu(messenger: flutterViewController.engine.binaryMessenger)
     contrastChannel = ContrastSetting.register(
       with: flutterViewController.engine.binaryMessenger
     )

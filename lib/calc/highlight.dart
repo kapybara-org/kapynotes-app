@@ -20,7 +20,6 @@ enum HighlightKind {
   variable,
   operator,
   punctuation,
-  comment,
 }
 
 class HighlightSpan {
@@ -159,19 +158,13 @@ class Highlighter {
         CalcEngine.looksLikeMath(calculatorContent, knownNames)) {
       _spansForLine(calculatorContent, valueStart ?? 0, knownNames, out);
     }
-    if (commentStart >= 0) {
-      // Inline comments are valid after prose as well as calculations. Keep
-      // everything before the delimiter in its normal style and mute only
-      // the comment itself.
-      out.add(HighlightSpan(commentStart, line.length, HighlightKind.comment));
-    }
     return out;
   }
 
-  /// A descriptive label containing several words or its own number is prose
-  /// even though a value follows it. Paint only the right side, matching the
-  /// engine's rightmost-colon rule and making it visually clear that `7` in
-  /// `7KvA Solar System: 12000rs` did not enter the calculation.
+  /// The words before a colon are a label, `hotel: 7 * 128` as much as
+  /// `7KvA Solar System: 12000rs`, and stay prose. Paint only the right
+  /// side, matching the engine's rightmost-colon rule, so it is clear that the
+  /// `7` in `7KvA Solar System` did not enter the calculation.
   static int? _explicitDescriptionValueStart(
     String line,
     Set<String> knownNames,
@@ -198,6 +191,7 @@ class Highlighter {
           .length;
       final isDescription =
           identifiers > 1 ||
+          (identifiers == 1 && prefix.length == 1) ||
           prefix.any(
             (token) =>
                 token.type == TokenType.number ||
@@ -297,8 +291,6 @@ class Highlighter {
     switch (token.type) {
       case TokenType.number:
         return HighlightKind.number;
-      case TokenType.comment:
-        return HighlightKind.comment;
       case TokenType.currencySymbol:
         return HighlightKind.currency;
       case TokenType.percent:

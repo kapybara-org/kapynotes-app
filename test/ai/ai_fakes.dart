@@ -34,6 +34,7 @@ Map<String, Object?> noteJson(
   DateTime? updated,
   bool hidden = false,
   bool archived = false,
+  bool trashed = false,
 }) {
   final at = (updated ?? testNow).millisecondsSinceEpoch;
   return {
@@ -43,6 +44,7 @@ Map<String, Object?> noteJson(
     'updatedAt': at,
     if (hidden) 'hiddenAt': at,
     if (archived) 'archivedAt': at,
+    if (trashed) 'trashedAt': at,
   };
 }
 

@@ -74,29 +74,46 @@ void main() {
     expect(result.matching, 1);
   });
 
-  test('the chip note is read first, even without a hit', () async {
-    final store = await notesWith([
-      noteJson('lisbon', 'Lisbon'),
-      noteJson('chip', 'Groceries'),
-    ]);
-    final withHits = retrieve(
-      store: store,
-      question: 'Lisbon',
-      budget: budget,
-      noteId: 'chip',
-    );
-    expect(withHits.notes.map((note) => note.id), ['chip', 'lisbon']);
-    expect(withHits.matching, 2);
+  test(
+    'the chip note is read on its own, whatever the question says',
+    () async {
+      final store = await notesWith([
+        noteJson('lisbon', 'Lisbon'),
+        noteJson('archived', 'Lisbon archive', archived: true),
+        noteJson('chip', 'Groceries'),
+      ]);
+      for (final question in ['Lisbon', 'what do you think about these']) {
+        final result = retrieve(
+          store: store,
+          question: question,
+          budget: budget,
+          noteId: 'chip',
+        );
+        expect(result.notes.map((note) => note.id), ['chip'], reason: question);
+        expect(result.matching, 0, reason: 'nothing was searched');
+      }
+    },
+  );
 
-    final alone = retrieve(
-      store: store,
-      question: 'summarise this',
-      budget: budget,
-      noteId: 'chip',
-    );
-    expect(alone.notes.map((note) => note.id), ['chip']);
-    expect(alone.matching, 1);
-  });
+  test(
+    'never reads a deleted note, nor searches past a deleted chip',
+    () async {
+      final store = await notesWith([
+        noteJson('open', 'Lisbon'),
+        noteJson('deleted', 'Lisbon bin', trashed: true),
+        noteJson('both', 'Lisbon old', archived: true, trashed: true),
+      ]);
+      final search = retrieve(store: store, question: 'Lisbon', budget: budget);
+      expect(search.notes.map((note) => note.id), ['open']);
+      final chip = retrieve(
+        store: store,
+        question: 'Lisbon',
+        budget: budget,
+        noteId: 'deleted',
+      );
+      expect(chip.notes, isEmpty);
+    },
+  );
 
   test('a hidden chip note is never read', () async {
     final store = await notesWith([noteJson('chip', 'Lisbon', hidden: true)]);
