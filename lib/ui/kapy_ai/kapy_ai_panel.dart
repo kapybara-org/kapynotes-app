@@ -752,7 +752,9 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
         _ai.model.kind == KapyModelKind.cloud &&
             usage != null &&
             usage.remaining > 0
-        ? (counted ? '1 credit' : '1 credit · ${usage.remaining} left')
+        ? (counted
+              ? 'From 1 credit'
+              : 'From 1 credit · ${usage.remaining} left')
         : null;
     return Padding(
       padding: EdgeInsets.fromLTRB(12, 4, 12, widget.inSheet ? 12 : 4),

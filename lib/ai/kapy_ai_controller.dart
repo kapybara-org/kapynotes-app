@@ -1,9 +1,10 @@
 import 'dart:async';
-import 'dart:io' show Platform;
+import 'dart:io' show Directory, Platform;
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 
 import '../billing/billing.dart';
 import '../core/platform.dart';
@@ -17,6 +18,7 @@ import '../recaps/recap_record.dart' show recapChatOf;
 import '../recaps/recap_story.dart';
 import '../speech/languages.dart';
 import '../speech/live_translation.dart';
+import '../speech/transcriber.dart';
 import '../sync/config.dart';
 import '../sync/key_store.dart';
 import 'answer_engine.dart';
@@ -26,6 +28,8 @@ import 'kapy_ai.dart';
 import 'kapy_ai_store.dart';
 import 'kapy_chat_book.dart';
 import 'local_tools.dart';
+import 'media_native.dart';
+import 'note_media.dart';
 import 'open_router.dart';
 import 'period_scope.dart';
 import 'recording_context.dart';
@@ -83,7 +87,19 @@ class KapyAiController extends KapyAi {
     DateTime Function()? now,
     Map<String, String>? environment,
     ToolHelper? toolHelper,
+    NoteMediaReader? media,
+    Transcriber? Function()? transcriber,
   }) : _store = KapyAiStore(store),
+       _media =
+           media ??
+           NoteMediaReader(
+             blobs: notes.blobs,
+             native: const PlatformMediaNative(),
+             cache: () async => Directory(
+               '${(await getApplicationSupportDirectory()).path}/ai-media',
+             ),
+             transcriber: transcriber,
+           ),
        _book =
            chats ?? KapyChatBook(store, ready: () => notes.isLoaded, now: now),
        _notes = notes,
@@ -118,6 +134,9 @@ class KapyAiController extends KapyAi {
   }
 
   final KapyAiStore _store;
+
+  /// Reads the pictures, videos and files of the notes a question reads.
+  final NoteMediaReader _media;
   final KapyChatBook _book;
   final NotesStore _notes;
   final DeviceModel _device;
@@ -186,6 +205,7 @@ class KapyAiController extends KapyAi {
       );
     }
     unawaited(_refreshUsage());
+    unawaited(_media.warm());
     if (_sandboxed && AppPlatform.isMacOS) {
       _helperReady = await _toolHelper.available();
     }
@@ -731,6 +751,18 @@ class KapyAiController extends KapyAi {
         ].join('\n');
       }();
 
+  @override
+  Map<String, String> mediaLines(KapyMessage answer) => {
+    for (final ref in answer.read)
+      if (ref.media case final media?)
+        ref.noteId: kapyMediaLine(media, {
+          if (_notes.byId(ref.noteId) case final note?
+              when !note.isHidden && !note.isTrashed)
+            for (final file in note.attachments.whereType<NoteFileRef>())
+              KapyMediaRead.fileKey(file.hash): file.name,
+        }),
+  };
+
   /// Answers the current chat's last question, if nothing holds it up.
   Future<void> _answer() async {
     await _ready();
@@ -866,6 +898,7 @@ class KapyAiController extends KapyAi {
             question: question.text,
             noteId: period == null ? _heldNoteId : null,
             budget: budget,
+            mediaWords: _media.wordsFor,
             scope: gathered == null
                 ? null
                 : RetrievalScope(
@@ -895,6 +928,21 @@ class KapyAiController extends KapyAi {
     final chip = voice == null && period == null && _heldNoteId != null
         ? read.firstOrNull
         : null;
+    final media = voice != null
+        ? GatheredMedia(
+            notes: read,
+            images: const [],
+            leftOut: const [],
+            read: const {},
+          )
+        : await _media.gather(
+            notes: read,
+            store: _notes,
+            budget: budget,
+            pictures: _seesPictures(using),
+          );
+    var looked = media.read;
+    var leftOut = media.leftOut;
     final text = await _engineFor(using).answer(
       using,
       AnswerRequest(
@@ -903,7 +951,9 @@ class KapyAiController extends KapyAi {
             : chip != null
             ? kapyAboutQuestion(kapyNoteLine(chip.title), question.text)
             : question.text,
-        notes: read,
+        notes: media.notes,
+        images: media.images,
+        leftOut: media.leftOut,
         history: [
           for (final message in earlier.sublist(
             max(0, earlier.length - AnswerRequest.maxHistory),
@@ -913,6 +963,19 @@ class KapyAiController extends KapyAi {
         today: _now(),
       ),
     );
+    final cloud = using.kind == KapyModelKind.cloud;
+    if (cloud && media.images.isNotEmpty && !_cloud.sawPictures) {
+      looked = {
+        for (final MapEntry(:key, :value) in looked.entries)
+          if (KapyMediaRead(videos: value.videos, files: value.files)
+              case final words when !words.isEmpty)
+            key: words,
+      };
+      leftOut = [
+        "Left out the pictures. Kapy AI Cloud couldn't look at them just now.",
+        ...leftOut,
+      ].take(NoteMediaCaps.leftOut).toList();
+    }
     final now = _chat(chat.id);
     if (now != null) {
       _replace(
@@ -934,11 +997,14 @@ class KapyAiController extends KapyAi {
                     noteId: note.id,
                     title: note.title,
                     edited: note.edited,
+                    media: looked[note.id],
                   ),
               ],
               matching: retrieval.matching,
               model: using,
               readTo: heard?.readTo,
+              leftOut: leftOut,
+              credits: cloud ? _cloud.credits : null,
             ),
           ],
         ),
@@ -1209,6 +1275,17 @@ class KapyAiController extends KapyAi {
     }
     return 'This recording has no transcript to read.';
   }
+
+  /// Whether [model] is sent a question's pictures: Kapy AI Cloud, and the
+  /// person's own key for a model that sees them. The device's model, Codex
+  /// and Claude Code read words alone.
+  bool _seesPictures(KapyModel model) => switch (model.kind) {
+    KapyModelKind.cloud => true,
+    KapyModelKind.openRouter => _openRouter.seesPictures(model),
+    KapyModelKind.device ||
+    KapyModelKind.codex ||
+    KapyModelKind.claudeCode => false,
+  };
 
   /// What [model] reads of the notes, or of a recording.
   RetrievalBudget _budgetFor(KapyModel model) =>
