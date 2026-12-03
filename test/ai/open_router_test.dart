@@ -204,28 +204,31 @@ void main() {
     expect(content.indexOf('</history>'), lessThan(content.indexOf('<notes>')));
   });
 
-  test('401 on an answer is an account error; 402, 429 and 500 fail with a sentence', () async {
-    final openRouter = account();
-    await openRouter.save(_key);
-    server = (_) => http.Response('{}', 401);
-    await expectLater(
-      openRouter.answer(gemini, request),
-      throwsA(isA<AnswerAccountRejected>()),
-    );
-    expect(openRouter.state.status, KapyAccountStatus.error);
-    for (final status in [402, 429, 500]) {
-      server = (_) => http.Response('{}', status);
+  test(
+    '401 on an answer is an account error; 402, 429 and 500 fail with a sentence',
+    () async {
+      final openRouter = account();
+      await openRouter.save(_key);
+      server = (_) => http.Response('{}', 401);
       await expectLater(
         openRouter.answer(gemini, request),
-        throwsA(isA<AnswerFailed>()),
+        throwsA(isA<AnswerAccountRejected>()),
       );
-    }
-    server = (_) => throw http.ClientException('down');
-    await expectLater(
-      openRouter.answer(gemini, request),
-      throwsA(isA<AnswerOffline>()),
-    );
-  });
+      expect(openRouter.state.status, KapyAccountStatus.error);
+      for (final status in [402, 429, 500]) {
+        server = (_) => http.Response('{}', status);
+        await expectLater(
+          openRouter.answer(gemini, request),
+          throwsA(isA<AnswerFailed>()),
+        );
+      }
+      server = (_) => throw http.ClientException('down');
+      await expectLater(
+        openRouter.answer(gemini, request),
+        throwsA(isA<AnswerOffline>()),
+      );
+    },
+  );
 
   test('the key is in no error message, no state and no JSON store', () async {
     final openRouter = account();
@@ -313,4 +316,95 @@ void main() {
       expect(await secrets.read('kapynotes.openRouterKey'), _key);
     },
   );
+
+  group('a change', () {
+    AnswerRequest acting({required bool research}) => AnswerRequest(
+      question: 'Research when the blossoms peak and add a section',
+      notes: request.notes,
+      history: const [],
+      today: request.today,
+      act: (target: 0, markdownNote: true, research: research),
+    );
+    late List<Map<String, Object?>> asked;
+
+    setUp(() {
+      asked = [];
+      final keys = server;
+      server = (request) {
+        if (!request.url.path.endsWith('/chat/completions')) {
+          return keys(request);
+        }
+        final body = jsonDecode(request.body) as Map<String, Object?>;
+        asked.add(body);
+        final message = body.containsKey('tools')
+            ? {
+                'content': 'Early April, says https://made.up/page',
+                'annotations': [
+                  {
+                    'type': 'url_citation',
+                    'url_citation': {
+                      'url': 'https://www.japan.travel/en/',
+                      'title': 'JNTO',
+                    },
+                  },
+                ],
+              }
+            : {
+                'content': jsonEncode({
+                  'reply': 'Added.',
+                  'changes': [
+                    {'op': 'append', 'text': 'Early April'},
+                  ],
+                  'sources': ['https://made.up/page'],
+                  'searched': ['invented words'],
+                }),
+              };
+        return http.Response(
+          jsonEncode({
+            'choices': [
+              {'message': message},
+            ],
+          }),
+          200,
+        );
+      };
+    });
+
+    test('research searches first, then asks for the change, linking only '
+        'pages the search fetched', () async {
+      final openRouter = account();
+      await openRouter.save(_key);
+      final text = await openRouter.answer(gemini, acting(research: true));
+
+      expect(asked, hasLength(2));
+      final search = asked.first;
+      final tool = (search['tools'] as List).single as Map;
+      expect((tool['parameters'] as Map)['max_uses'], 2);
+      expect(search.containsKey('response_format'), isFalse);
+      expect(jsonEncode(search['messages']), isNot(contains('Lisbon flights')));
+
+      final change = asked.last;
+      expect(change.containsKey('tools'), isFalse);
+      expect((change['response_format'] as Map)['type'], 'json_schema');
+      final prompt = jsonEncode(change['messages']);
+      expect(prompt, contains('<results>'));
+      expect(prompt, contains('https://www.japan.travel/en/'));
+
+      final reply = jsonDecode(text) as Map;
+      expect(reply['sources'], ['https://www.japan.travel/en/']);
+      expect(reply['searched'], isEmpty);
+    });
+
+    test(
+      'a change without research is one call that links nothing new',
+      () async {
+        final openRouter = account();
+        await openRouter.save(_key);
+        final text = await openRouter.answer(gemini, acting(research: false));
+        expect(asked, hasLength(1));
+        expect(asked.single.containsKey('tools'), isFalse);
+        expect((jsonDecode(text) as Map)['sources'], isEmpty);
+      },
+    );
+  });
 }

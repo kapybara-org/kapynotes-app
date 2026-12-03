@@ -230,6 +230,47 @@ void main() {
       expect(applied.undo.possible(), isFalse);
     });
 
+    test('a bare task mark put before each line marks the line itself', () {
+      final id = note('Kal ka kaam\nbank jaana\nmummy ko call');
+      final outcome = apply(
+        reply([
+          for (final line in ['bank jaana', 'mummy ko call'])
+            {'op': 'insert_before', 'quote': line, 'text': '- [ ] '},
+        ]),
+        question: 'isko tasks mein badlo',
+        target: id,
+      );
+      expect(body(id), 'Kal ka kaam\n- [ ] bank jaana\n- [ ] mummy ko call');
+      expect((outcome as ActApplied).counts.tasks, 2);
+
+      final added = note('List\nmilk');
+      apply(
+        reply([
+          {'op': 'insert_before', 'quote': 'milk', 'text': '- [ ] '},
+        ]),
+        question: 'add a task box',
+        target: added,
+        rewrites: false,
+      );
+      expect(body(added), isNot('List\n- [ ] milk'));
+    });
+
+    test('a quote with a line break the note lacks still lands', () {
+      final id = note('Blog: Monsoon in Kerala');
+      apply(
+        reply([
+          {
+            'op': 'replace',
+            'quote': 'Blog: Monsoon in Kerala\n',
+            'text': 'Blog: Monsoon in Kerala\n\nThe rain came early.',
+          },
+        ]),
+        question: 'write a draft for this post',
+        target: id,
+      );
+      expect(body(id), 'Blog: Monsoon in Kerala\n\nThe rain came early.');
+    });
+
     test('a plain note gets its own task boxes and styles', () {
       final id = note('Groceries\nmilk\neggs');
       apply(

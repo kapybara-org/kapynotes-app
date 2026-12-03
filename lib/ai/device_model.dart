@@ -161,7 +161,7 @@ class PlatformDeviceModel extends DeviceModel {
 
   @override
   Future<String> answer(KapyModel model, AnswerRequest request) async {
-    final instructions = answerInstructions(request.today);
+    final instructions = instructionsFor(request);
     final prompt = answerPrompt(request);
     try {
       return state.model == appleIntelligence

@@ -3,6 +3,7 @@ import 'dart:io' show Directory, Platform;
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show TextRange;
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
@@ -12,6 +13,7 @@ import '../data/local_store.dart';
 import '../data/note.dart';
 import '../data/note_attachment.dart';
 import '../data/notes_store.dart';
+import '../mcp/mcp_library.dart';
 import '../recaps/recap_lines.dart' show recapTitle;
 import '../recaps/recap_period.dart';
 import '../recaps/recap_record.dart' show recapChatOf;
@@ -21,6 +23,7 @@ import '../speech/live_translation.dart';
 import '../speech/transcriber.dart';
 import '../sync/config.dart';
 import '../sync/key_store.dart';
+import '../ui/editor/change_wash.dart';
 import 'answer_engine.dart';
 import 'cloud_client.dart';
 import 'device_model.dart';
@@ -29,6 +32,7 @@ import 'kapy_ai_store.dart';
 import 'kapy_chat_book.dart';
 import 'local_tools.dart';
 import 'media_native.dart';
+import 'note_actions.dart';
 import 'note_media.dart';
 import 'open_router.dart';
 import 'period_scope.dart';
@@ -89,7 +93,11 @@ class KapyAiController extends KapyAi {
     ToolHelper? toolHelper,
     NoteMediaReader? media,
     Transcriber? Function()? transcriber,
+    McpLibrary? library,
+    bool Function()? markdownNote,
   }) : _store = KapyAiStore(store),
+       _library = library,
+       _markdownNote = markdownNote ?? (() => true),
        _media =
            media ??
            NoteMediaReader(
@@ -150,6 +158,11 @@ class KapyAiController extends KapyAi {
   final bool _sandboxed;
   final ToolHelper _toolHelper;
 
+  /// What changes notes for an answer. Without it, a question that asks
+  /// for a change gets words, as every question did before.
+  final McpLibrary? _library;
+  final bool Function() _markdownNote;
+
   /// A sandboxed macOS app's helper answered: Codex and Claude Code run
   /// through it.
   bool _helperReady = false;
@@ -179,6 +192,11 @@ class KapyAiController extends KapyAi {
 
   /// The held question's "This note" chip, kept for Try again.
   String? _heldNoteId;
+
+  /// This session's Undo for each answer that changed the notes, and the
+  /// suggestions held for the person's Apply, by answer id.
+  final _undos = <String, McpUndo>{};
+  final _suggestions = <String, _Suggestion>{};
 
   /// Seen moving since the download ask, so a download that has not begun
   /// yet is not mistaken for one that failed.
@@ -867,6 +885,7 @@ class KapyAiController extends KapyAi {
       failed = const KapyFailed('Something went wrong. Try again.');
     } finally {
       _answering = false;
+      _working = null;
       _draft = null;
     }
     // The device's translator couldn't after all: the cloud makes it.
@@ -949,6 +968,31 @@ class KapyAiController extends KapyAi {
     final earlier = cut < 0 ? before : before.sublist(0, cut);
     var looked = media.read;
     var leftOut = media.leftOut;
+    // A question that asks for a change gets one, to the open note or as a
+    // new note. The device's model only adds; only Kapy AI Cloud and the
+    // person's own account look things up.
+    final act =
+        _library != null &&
+            voice == null &&
+            period == null &&
+            asksForChange(question.text)
+        ? (
+            target: chip == null
+                ? null
+                : media.notes.indexWhere((note) => note.id == chip.id),
+            markdownNote: _markdownNote(),
+            research:
+                asksForResearch(question.text) &&
+                (using.kind == KapyModelKind.cloud ||
+                    using.kind == KapyModelKind.openRouter),
+          )
+        : null;
+    if (act != null) {
+      _working = act.research
+          ? 'Looking things up…'
+          : 'Writing it into the note…';
+      _notify();
+    }
     final text = await _engineFor(using).answer(
       using,
       AnswerRequest(
@@ -967,8 +1011,29 @@ class KapyAiController extends KapyAi {
             _clipped(message),
         ],
         today: _now(),
+        act: act,
       ),
     );
+    final id = NotesStore.newId();
+    var said = text;
+    KapyAct? changed;
+    if (act != null) {
+      final reply = parseActReply(text);
+      if (reply == null) {
+        throw const AnswerFailed(
+          "Kapy AI couldn't make that change. Try again.",
+        );
+      }
+      final made = _make(id, (
+        reply: reply,
+        question: question.text,
+        targetId: chip?.id,
+        markdownNote: act.markdownNote,
+        rewrites: using.kind != KapyModelKind.device,
+      ));
+      said = made.refused ?? reply.reply;
+      changed = made.act;
+    }
     final cloud = using.kind == KapyModelKind.cloud;
     if (cloud && media.images.isNotEmpty && !_cloud.sawPictures) {
       looked = {
@@ -990,9 +1055,9 @@ class KapyAiController extends KapyAi {
           messages: [
             ...now.messages,
             KapyMessage(
-              id: NotesStore.newId(),
+              id: id,
               role: KapyRole.assistant,
-              text: text,
+              text: said,
               at: _now(),
               read: [
                 for (final note in {
@@ -1011,11 +1076,149 @@ class KapyAiController extends KapyAi {
               readTo: heard?.readTo,
               leftOut: leftOut,
               credits: cloud ? _cloud.credits : null,
+              act: changed,
             ),
           ],
         ),
       );
     }
+  }
+
+  /// Makes [suggestion], the change answer [id] asks for, unless it is held
+  /// for the person's Apply, which sets [confirmed]. Returns what to record
+  /// on the answer, or why it couldn't be made.
+  ({KapyAct? act, String? refused}) _make(
+    String id,
+    _Suggestion suggestion, {
+    bool confirmed = false,
+  }) {
+    final reply = suggestion.reply;
+    final outcome = applyActReply(
+      _library!,
+      reply,
+      question: suggestion.question,
+      targetId: suggestion.targetId,
+      markdownNote: suggestion.markdownNote,
+      sources: reply.sources,
+      rewrites: suggestion.rewrites,
+      confirmed: confirmed,
+    );
+    switch (outcome) {
+      case ActRefused(:final message):
+        return (act: null, refused: message);
+      case ActHeld(:final reason, :final lines):
+        _suggestions[id] = suggestion;
+        return (
+          act: KapyAct(
+            status: KapyActStatus.suggested,
+            removesMost: reason == ActHold.removesMost,
+            noteId: suggestion.targetId,
+            lines: lines,
+            sources: [...reply.sources],
+            searched: reply.searched,
+          ),
+          refused: null,
+        );
+      case ActApplied(
+        :final written,
+        :final created,
+        :final undo,
+        :final counts,
+        :final lines,
+      ):
+        _suggestions.remove(id);
+        _undos[id] = undo;
+        if (written != null) {
+          ChangeWash.show(written.note.id, written.note.body, [
+            for (final range in written.changed)
+              TextRange(start: range.start, end: range.end),
+          ]);
+        }
+        return (
+          act: KapyAct(
+            status: KapyActStatus.applied,
+            added: counts.added,
+            changed: counts.changed,
+            removed: counts.removed,
+            tasks: counts.tasks,
+            noteId: written?.note.id,
+            newNoteId: created?.id,
+            lines: lines,
+            sources: [...reply.sources],
+            searched: reply.searched,
+          ),
+          refused: null,
+        );
+    }
+  }
+
+  /// Puts [act] on the answer with [id], wherever its chat is.
+  void _record(String id, KapyAct act) {
+    for (final chat in _book.chats) {
+      final at = chat.messages.indexWhere((message) => message.id == id);
+      if (at < 0) continue;
+      _replace(
+        _edit(
+          chat,
+          messages: [...chat.messages]..[at] = chat.messages[at].withAct(act),
+        ),
+      );
+      return;
+    }
+  }
+
+  @override
+  String? get working => _working;
+  String? _working;
+
+  @override
+  bool canUndo(KapyMessage answer) =>
+      answer.act?.status == KapyActStatus.applied &&
+      _undos.containsKey(answer.id);
+
+  @override
+  void undo(KapyMessage answer) {
+    final undo = _undos.remove(answer.id);
+    final act = answer.act;
+    if (undo == null || act == null) return;
+    if (!undo.possible()) {
+      _pending = const KapyFailed(
+        'This can’t be undone here any more, because those lines have '
+        'changed since.',
+        retry: false,
+      );
+      _notify();
+      return;
+    }
+    undo.run();
+    _record(answer.id, act.copyWith(status: KapyActStatus.undone));
+  }
+
+  @override
+  bool canApply(KapyMessage answer) =>
+      answer.act?.status == KapyActStatus.suggested &&
+      _suggestions.containsKey(answer.id);
+
+  @override
+  void applySuggestion(KapyMessage answer) {
+    final suggestion = _suggestions[answer.id];
+    if (suggestion == null || _library == null) return;
+    final made = _make(answer.id, suggestion, confirmed: true);
+    if (made.act case final act?) {
+      _record(answer.id, act);
+      return;
+    }
+    _suggestions.remove(answer.id);
+    _record(answer.id, answer.act!.copyWith(status: KapyActStatus.dismissed));
+    _pending = KapyFailed(made.refused!, retry: false);
+    _notify();
+  }
+
+  @override
+  void dismissSuggestion(KapyMessage answer) {
+    final act = answer.act;
+    if (act == null || _suggestions.remove(answer.id) == null) return;
+    _record(answer.id, act.copyWith(status: KapyActStatus.dismissed));
   }
 
   /// Translates [voice] as [asked] says, a part at a time with [using], or
@@ -1536,6 +1739,15 @@ class KapyAiController extends KapyAi {
     super.dispose();
   }
 }
+
+/// A change an answer asks for, with what applying it needs.
+typedef _Suggestion = ({
+  ActReply reply,
+  String question,
+  String? targetId,
+  bool markdownNote,
+  bool rewrites,
+});
 
 /// The device's translator couldn't make a translation it said it could.
 class _DeviceDeclined implements Exception {

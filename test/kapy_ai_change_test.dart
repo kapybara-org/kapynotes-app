@@ -1,0 +1,182 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_change.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'fake_kapy_ai.dart';
+
+KapyMessage _answer(KapyAct act) => KapyMessage(
+  id: 'a1',
+  role: KapyRole.assistant,
+  text: 'Done.',
+  at: DateTime(2026, 12, 3),
+  act: act,
+);
+
+void main() {
+  late FakeKapyAi ai;
+  late List<String> opened;
+  late List<Uri> launched;
+
+  setUp(() {
+    ai = FakeKapyAi(pro: true);
+    opened = [];
+    launched = [];
+  });
+
+  Future<void> pump(WidgetTester tester, KapyAct act) => tester.pumpWidget(
+    MaterialApp(
+      theme: KapyTheme.light(),
+      home: Scaffold(
+        body: SizedBox(
+          width: 320,
+          child: KapyAiChange(
+            kapyAi: ai,
+            message: _answer(act),
+            noteOf: (id) => id == 'packing'
+                ? (title: 'Kyoto packing', archived: false)
+                : null,
+            onOpenNote: opened.add,
+            launch: (uri) async => launched.add(uri),
+          ),
+        ),
+      ),
+    ),
+  );
+
+  test('the line says what changed in plain words', () {
+    String say(KapyAct act) => KapyAiChange.summary(act);
+    const applied = KapyActStatus.applied;
+    expect(
+      say(const KapyAct(status: applied, changed: 4, tasks: 4)),
+      'Turned 4 lines into tasks',
+    );
+    expect(
+      say(const KapyAct(status: applied, added: 4, tasks: 4)),
+      'Added 4 tasks',
+    );
+    expect(
+      say(const KapyAct(status: applied, added: 1, tasks: 1)),
+      'Added a task',
+    );
+    expect(
+      say(const KapyAct(status: applied, changed: 5, removed: 2)),
+      'Changed 5 lines, removed 2',
+    );
+    expect(say(const KapyAct(status: applied, changed: 1)), 'Changed 1 line');
+    expect(say(const KapyAct(status: applied, removed: 3)), 'Removed 3 lines');
+    expect(say(const KapyAct(status: applied, added: 1)), 'Added a line');
+    expect(
+      say(
+        const KapyAct(
+          status: applied,
+          added: 6,
+          sources: ['https://kyoto.travel/en/'],
+        ),
+      ),
+      'Added a section',
+    );
+  });
+
+  testWidgets('a made change offers Undo while it can, and Show changes lists '
+      'each line', (tester) async {
+    const act = KapyAct(
+      status: KapyActStatus.applied,
+      changed: 1,
+      tasks: 1,
+      noteId: 'kyoto',
+      lines: [
+        (added: false, text: 'Suica card'),
+        (added: true, text: 'Buy a Suica card'),
+      ],
+    );
+    ai.undoable.add('a1');
+    await pump(tester, act);
+    expect(find.text('Turned 1 line into tasks'), findsOneWidget);
+    expect(find.text('Suica card'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-show-changes')));
+    await tester.pump();
+    expect(find.text('Hide changes'), findsOneWidget);
+    final gone = tester.widget<Text>(find.text('Suica card'));
+    expect(gone.style!.decoration, TextDecoration.lineThrough);
+    expect(find.text('Buy a Suica card'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-undo')));
+    expect(ai.calls, ['undo:a1']);
+
+    ai.undoable.clear();
+    await pump(tester, act);
+    expect(find.byKey(const ValueKey('kapy-ai-undo')), findsNothing);
+  });
+
+  testWidgets('undone, it says so and offers nothing more', (tester) async {
+    ai.undoable.add('a1');
+    await pump(
+      tester,
+      const KapyAct(
+        status: KapyActStatus.undone,
+        changed: 1,
+        noteId: 'kyoto',
+        lines: [(added: true, text: 'x')],
+      ),
+    );
+    expect(find.text('Undone. The note is back as it was.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('kapy-ai-undo')), findsNothing);
+    expect(find.byKey(const ValueKey('kapy-ai-show-changes')), findsNothing);
+  });
+
+  testWidgets('a suggestion says nothing has changed, with Apply and Dismiss '
+      'while they can still be used', (tester) async {
+    const act = KapyAct(
+      status: KapyActStatus.suggested,
+      removesMost: true,
+      noteId: 'kyoto',
+    );
+    ai.applicable.add('a1');
+    await pump(tester, act);
+    expect(
+      find.text('This would remove most of the note. Nothing has changed yet.'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-apply')));
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-dismiss')));
+    expect(ai.calls, ['apply:a1', 'dismiss:a1']);
+
+    ai.applicable.clear();
+    await pump(tester, act);
+    expect(find.byKey(const ValueKey('kapy-ai-apply')), findsNothing);
+  });
+
+  testWidgets('a new note is named and opens, and a search shows what it '
+      'searched for and each site', (tester) async {
+    ai.undoable.add('a1');
+    await pump(
+      tester,
+      const KapyAct(
+        status: KapyActStatus.applied,
+        newNoteId: 'packing',
+        sources: ['https://www.japan.travel/en/', 'http://plain.example/'],
+        searched: ['Kyoto weather April', 'cherry blossom forecast'],
+      ),
+    );
+    expect(
+      find.text('Made a new note: Kyoto packing', findRichText: true),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-new-note-packing')));
+    expect(opened, ['packing']);
+    expect(
+      find.text(
+        'Searched for “Kyoto weather April” and “cherry blossom forecast”',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('japan.travel'));
+    await tester.tap(find.text('plain.example'));
+    expect(launched, [Uri.parse('https://www.japan.travel/en/')]);
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-undo')));
+    expect(ai.calls, ['undo:a1']);
+  });
+}

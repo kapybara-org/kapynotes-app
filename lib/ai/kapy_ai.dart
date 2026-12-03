@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import '../recaps/recap_period.dart';
@@ -367,6 +369,139 @@ List<String> leftOutOf(Object? raw) => [
 
 enum KapyRole { user, assistant }
 
+/// What became of an answer's change to the notes.
+enum KapyActStatus {
+  /// Made, and can be undone this session.
+  applied,
+
+  /// Held for the person's Apply.
+  suggested,
+
+  /// Taken back.
+  undone,
+
+  /// A suggestion the person turned down.
+  dismissed,
+}
+
+/// What an answer changed, or suggests changing, in the open note and as a
+/// new note: lines [added], [changed] and [removed], [tasks] added, the
+/// note it made, the [lines] Show changes lists, and the pages a search
+/// found ([sources]) for words [searched]. Kept in the answer's record, which builds that do not know
+/// it read as a plain answer.
+@immutable
+class KapyAct {
+  const KapyAct({
+    required this.status,
+    this.removesMost = false,
+    this.added = 0,
+    this.changed = 0,
+    this.removed = 0,
+    this.tasks = 0,
+    this.noteId,
+    this.newNoteId,
+    this.lines = const [],
+    this.sources = const [],
+    this.searched = const [],
+  });
+
+  final KapyActStatus status;
+
+  /// A suggestion held because it would take out most of the note, rather
+  /// than because the question didn't ask for it.
+  final bool removesMost;
+  final int added;
+  final int changed;
+  final int removed;
+  final int tasks;
+
+  /// The note it changes.
+  final String? noteId;
+
+  /// The note it made.
+  final String? newNoteId;
+
+  /// Each line the change takes out, then each it puts in.
+  final List<({bool added, String text})> lines;
+  final List<String> sources;
+  final List<String> searched;
+
+  KapyAct copyWith({
+    KapyActStatus? status,
+    List<({bool added, String text})>? lines,
+    List<String>? sources,
+    List<String>? searched,
+  }) => KapyAct(
+    status: status ?? this.status,
+    removesMost: removesMost,
+    added: added,
+    changed: changed,
+    removed: removed,
+    tasks: tasks,
+    noteId: noteId,
+    newNoteId: newNoteId,
+    lines: lines ?? this.lines,
+    sources: sources ?? this.sources,
+    searched: searched ?? this.searched,
+  );
+
+  Map<String, Object?> toJson() => {
+    'status': status.name,
+    if (removesMost) 'removesMost': true,
+    if (added > 0) 'added': added,
+    if (changed > 0) 'changed': changed,
+    if (removed > 0) 'removed': removed,
+    if (tasks != 0) 'tasks': tasks,
+    'noteId': ?noteId,
+    'newNoteId': ?newNoteId,
+    if (lines.isNotEmpty)
+      'lines': [
+        for (final line in lines) '${line.added ? '+' : '-'}${line.text}',
+      ],
+    if (sources.isNotEmpty) 'sources': sources,
+    if (searched.isNotEmpty) 'searched': searched,
+  };
+
+  static KapyAct? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final status = KapyActStatus.values.asNameMap()[raw['status']];
+    if (status == null) return null;
+    int count(String key) => switch (raw[key]) {
+      final int value when value.abs() <= 100000 => value,
+      _ => 0,
+    };
+    List<String> strings(String key, int max) => [
+      for (final item in (raw[key] as List?) ?? const [])
+        if (item is String && item.isNotEmpty && item.length <= 2000) item,
+    ].take(max).toList();
+    String? id(String key) => raw[key] is String ? raw[key] as String : null;
+    return KapyAct(
+      status: status,
+      removesMost: raw['removesMost'] == true,
+      added: count('added'),
+      changed: count('changed'),
+      removed: count('removed'),
+      tasks: count('tasks'),
+      noteId: id('noteId'),
+      newNoteId: id('newNoteId'),
+      lines: [
+        for (final line in strings('lines', 40))
+          if (line.startsWith('+') || line.startsWith('-'))
+            (added: line.startsWith('+'), text: line.substring(1)),
+      ],
+      sources: strings('sources', 10),
+      searched: strings('searched', 2),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is KapyAct && jsonEncode(other.toJson()) == jsonEncode(toJson());
+
+  @override
+  int get hashCode => jsonEncode(toJson()).hashCode;
+}
+
 @immutable
 class KapyMessage {
   const KapyMessage({
@@ -380,6 +515,7 @@ class KapyMessage {
     this.readTo,
     this.leftOut = const [],
     this.credits,
+    this.act,
   });
 
   final String id;
@@ -404,6 +540,23 @@ class KapyMessage {
 
   /// For a Kapy AI Cloud answer: the credits it took, when the server said.
   final int? credits;
+
+  /// For an answer to a question that asked for a change: what it changed.
+  final KapyAct? act;
+
+  KapyMessage withAct(KapyAct act) => KapyMessage(
+    id: id,
+    role: role,
+    text: text,
+    at: at,
+    read: read,
+    matching: matching,
+    model: model,
+    readTo: readTo,
+    leftOut: leftOut,
+    credits: credits,
+    act: act,
+  );
 }
 
 @immutable
@@ -677,6 +830,26 @@ abstract class KapyAi extends ChangeNotifier {
   /// The sources box's line under each note [answer] looked at more of than
   /// its words, by note id: "2 pictures · a drawing · budget.pdf".
   Map<String, String> mediaLines(KapyMessage answer) => const {};
+
+  /// What an answer on its way is doing, when it is more than reading the
+  /// notes: "Looking things up…", "Writing it into the note…".
+  String? get working => null;
+
+  /// Whether [answer]'s change can be taken back: it was made this session.
+  bool canUndo(KapyMessage answer) => false;
+
+  /// Takes back all of [answer]'s change.
+  void undo(KapyMessage answer) {}
+
+  /// Whether [answer]'s held suggestion can still be applied: it was made
+  /// this session.
+  bool canApply(KapyMessage answer) => false;
+
+  /// Makes [answer]'s held suggestion, as one step.
+  void applySuggestion(KapyMessage answer) {}
+
+  /// Turns down [answer]'s held suggestion.
+  void dismissSuggestion(KapyMessage answer) {}
 
   /// Whether [answer], in [chat] about a recording, read its transcript to
   /// the end. One that does not say where it stopped did only when the

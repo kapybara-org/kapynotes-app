@@ -576,7 +576,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                       cursorColor: palette.accent,
                       style: kapyText(15, 20, palette.textPrimary),
                       decoration: InputDecoration.collapsed(
-                        hintText: 'Ask about this note',
+                        hintText: 'Ask, or ask for a change',
                         hintStyle: kapyText(15, 20, palette.textTertiary),
                       ),
                     ),
@@ -918,6 +918,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     final canSend = typed && !_ai.answering;
     final line = typed && _ai.answering ? 'Kapy AI is still answering' : null;
     final hint = switch (period) {
+      null when noteId != null => 'Ask, or ask for a change',
       null => 'Ask Kapy AI…',
       _ when _ai.current?.scope == period => 'Ask a follow-up…',
       _ => 'Ask about ${kapyPeriodName(period, widget.now())}…',

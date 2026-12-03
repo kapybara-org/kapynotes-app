@@ -214,4 +214,65 @@ void main() {
     );
     expect(log, isEmpty);
   });
+
+  group('a change', () {
+    final acting = AnswerRequest(
+      question: 'Add a packing list',
+      notes: request.notes,
+      history: const [],
+      today: request.today,
+      act: (target: 0, markdownNote: true, research: true),
+    );
+
+    test(
+      'goes to ai/act with what it may do, and reads the change back',
+      () async {
+        final log = <http.Request>[];
+        final cloud = client(
+          (_) => http.Response(
+            jsonEncode({
+              'reply': 'Added.',
+              'changes': [
+                {'op': 'append', 'text': 'Passport'},
+              ],
+              'sources': ['https://example.org/'],
+              'searched': ['packing list'],
+              'credits': 4,
+              'usage': usage,
+              'answer': 'not read',
+            }),
+            200,
+          ),
+          log: log,
+        );
+        final text = await cloud.answer(KapyModel.cloud, acting);
+        expect(log.single.url.toString(), 'https://api.test/ai/act');
+        final sent = jsonDecode(log.single.body) as Map;
+        expect(sent['target'], 0);
+        expect(sent['markdownNote'], isTrue);
+        expect(sent['research'], isTrue);
+        expect(sent['question'], 'Add a packing list');
+        expect(jsonDecode(text), {
+          'reply': 'Added.',
+          'changes': [
+            {'op': 'append', 'text': 'Passport'},
+          ],
+          'sources': ['https://example.org/'],
+          'searched': ['packing list'],
+        });
+        expect(cloud.credits, 4);
+      },
+    );
+
+    test('without a reply is a broken answer', () async {
+      final cloud = client(
+        (_) =>
+            http.Response(jsonEncode({'answer': 'Yes', 'usage': usage}), 200),
+      );
+      expect(
+        cloud.answer(KapyModel.cloud, acting),
+        throwsA(isA<AnswerFailed>()),
+      );
+    });
+  });
 }

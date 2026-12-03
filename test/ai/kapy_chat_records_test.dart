@@ -411,4 +411,88 @@ void main() {
       expect(elsewhere.chats.single.scope, week);
     });
   });
+
+  group('what an answer changed', () {
+    KapyMessage changed(KapyAct act) => KapyMessage(
+      id: '0195f0d0-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+      role: KapyRole.assistant,
+      text: 'The four lines are tasks now.',
+      at: DateTime.utc(2026, 11, 17, 10),
+      model: KapyModel.cloud,
+      act: act,
+    );
+
+    test('reads back as it was made', () {
+      const act = KapyAct(
+        status: KapyActStatus.applied,
+        changed: 4,
+        tasks: 4,
+        noteId: 'kyoto',
+        lines: [
+          (added: false, text: 'Suica card'),
+          (added: true, text: 'Buy a Suica card'),
+        ],
+        sources: ['https://www.japan.travel/en/'],
+        searched: ['Kyoto cherry blossom peak'],
+      );
+      final parts = chatMessageParts(_chatId, changed(act));
+      final back = chatMessageOf([
+        for (final part in parts)
+          ChatMessagePart.fromPayload(part.toPayload())!,
+      ])!;
+      expect(back.act, act);
+      expect(back.text, 'The four lines are tasks now.');
+    });
+
+    test('a long change keeps its counts and fits its first part, the lines '
+        'that do not fit left off', () {
+      final act = KapyAct(
+        status: KapyActStatus.suggested,
+        removesMost: true,
+        removed: 40,
+        noteId: 'kyoto',
+        lines: [
+          for (var i = 0; i < 40; i++) (added: i.isEven, text: 'Line $i ' * 30),
+        ],
+        sources: [for (var i = 0; i < 10; i++) 'https://example.org/$i'],
+      );
+      final parts = chatMessageParts(_chatId, changed(act));
+      expect(_bytes(parts.first), lessThanOrEqualTo(chatPayloadMax));
+      final back = chatMessageOf(parts)!.act!;
+      expect(back.status, KapyActStatus.suggested);
+      expect(back.removesMost, isTrue);
+      expect(back.removed, 40);
+      expect(back.lines, isNotEmpty);
+      expect(back.lines.length, lessThan(40));
+      expect(back.lines.first, act.lines.first);
+      expect(chatMessageOf(parts)!.text, 'The four lines are tasks now.');
+    });
+
+    test('a record a later build wrote, or a broken one, reads as a plain '
+        'answer', () {
+      final head = chatMessageParts(
+        _chatId,
+        changed(const KapyAct(status: KapyActStatus.applied)),
+      ).single.toPayload();
+      for (final bad in <Object?>[
+        {'status': 'reverted'},
+        'applied',
+        {'added': 3},
+      ]) {
+        final part = ChatMessagePart.fromPayload({...head, 'act': bad})!;
+        expect(chatMessageOf([part])!.act, isNull, reason: '$bad');
+      }
+      final odd = ChatMessagePart.fromPayload({
+        ...head,
+        'act': {
+          'status': 'applied',
+          'lines': ['?no sign', '+kept', 7],
+          'sources': [3, 'https://example.org/'],
+        },
+      })!;
+      final act = chatMessageOf([odd])!.act!;
+      expect(act.lines, [(added: true, text: 'kept')]);
+      expect(act.sources, ['https://example.org/']);
+    });
+  });
 }
