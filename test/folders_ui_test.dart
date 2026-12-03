@@ -1355,6 +1355,43 @@ void main() {
       expect(names(null), ['Clients', 'Ideas']);
     }, variant: TargetPlatformVariant.desktop());
 
+    testWidgets('New folder with the list scrolled away from its field leaves '
+        'the keyboard alone (KAP-645)', (tester) async {
+      await pumpWindow(tester);
+      for (var i = 0; i < 80; i++) {
+        goldenFolders.create('Folder ${i.toString().padLeft(2, '0')}');
+      }
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'notes-switch-folders');
+      final list = tester.state<ScrollableState>(
+        find
+            .descendant(
+              of: find.byKey(const ValueKey('folders-tab')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      list.position.jumpTo(list.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+
+      await tapKey(tester, 'folders-new');
+      await tester.pump(const Duration(seconds: 30));
+      expect(
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.keyH, character: 'h'),
+        isFalse,
+        reason: 'no field took the keyboard, so the key goes where it would',
+      );
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyH);
+
+      list.position.jumpTo(0);
+      await tester.pumpAndSettle();
+      final field = find.descendant(
+        of: find.byKey(const ValueKey('folder-name-field')),
+        matching: find.byType(EditableText),
+      );
+      expect(tester.widget<EditableText>(field).controller.text, isEmpty);
+    }, variant: TargetPlatformVariant.desktop());
+
     testWidgets('in a 400 wide window, a folder opens to its notes with the '
         "page's Add notes, which alone opens Add notes over it (KAP-646)", (
       tester,

@@ -861,11 +861,15 @@ class _TypedAhead {
   /// what was typed for it, even where one stood already.
   int asked = 0;
 
+  /// Catches keys until the field is built, and no longer than the next
+  /// frame: a field that frame doesn't build, as one at the top of a list
+  /// scrolled away from it, would never take them.
   void start() {
     stop();
     asked++;
     _catching = true;
     HardwareKeyboard.instance.addHandler(_key);
+    WidgetsBinding.instance.addPostFrameCallback((_) => stop());
   }
 
   void stop() {
@@ -926,7 +930,8 @@ class _FolderNameField extends StatefulWidget {
   final double inset;
   final String initial;
 
-  /// What was typed before the field was built, which it starts from.
+  /// What was typed before the field was built, taken as it is built and
+  /// started from once it has the keyboard.
   final ({String text, bool enter}) Function()? typedAhead;
   final FolderRefusal? Function(String name) onSubmit;
   final VoidCallback onCancel;
@@ -950,11 +955,11 @@ class _FolderNameFieldState extends State<_FolderNameField> {
   @override
   void initState() {
     super.initState();
+    final (:text, :enter) =
+        widget.typedAhead?.call() ?? (text: '', enter: false);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _focus.requestFocus();
-      final (:text, :enter) =
-          widget.typedAhead?.call() ?? (text: '', enter: false);
       if (text.isNotEmpty) {
         final kept = text.characters.take(folderNameMax).toString();
         _name.value = TextEditingValue(
