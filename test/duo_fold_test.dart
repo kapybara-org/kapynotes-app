@@ -256,6 +256,28 @@ void main() {
     );
   });
 
+  testWidgets('unfold b: a field tapped as the caret comes back keeps it', (
+    tester,
+  ) async {
+    await _pump(tester, _folded);
+    await tester.tap(find.widgetWithText(NoteRow, 'Call with Arjun'));
+    await tester.pumpAndSettle();
+    await tester.showNoteKeyboard();
+
+    tester.view.physicalSize = _sideways.size;
+    tester.view.padding = _sideways.padding;
+    tester.view.viewPadding = _sideways.padding;
+    await tester.pump();
+    tester.testTextInput.closeConnection();
+    await tester.pump();
+    final search = find.byKey(const ValueKey('sidebar-search-field'));
+    await tester.tap(search.first);
+    await tester.pump(const Duration(milliseconds: 700));
+    await tester.pumpAndSettle();
+    expect(_typing(tester), isFalse);
+    expect(FocusManager.instance.primaryFocus, isNot(isA<FocusScopeNode>()));
+  });
+
   testWidgets('unfold c: one Kapy AI, its question kept, from the sheet to '
       'the panel and back', (tester) async {
     await _pump(tester, _folded);
