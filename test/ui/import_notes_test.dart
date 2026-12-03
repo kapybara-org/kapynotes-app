@@ -419,6 +419,10 @@ void main() {
 
       await tapKey(tester, 'import-confirm');
       expect(find.text('Imported 1 note'), findsOneWidget);
+      expect(
+        find.textContaining('From Apple Notes, with their dates and tags.'),
+        findsOneWidget,
+      );
       final chai = notes.allNotes.single;
       expect(chai.body, startsWith('Chai'));
       expect(

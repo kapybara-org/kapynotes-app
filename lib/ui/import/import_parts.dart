@@ -1061,9 +1061,8 @@ class ImportAppWords {
             'Allow it. Kapy Notes only reads your notes.',
       ],
       note:
-          'Each folder becomes a folder inside From Apple Notes. Pictures and '
-          'tags come too. Locked notes, and files such as PDFs and drawings, '
-          'stay in Notes.',
+          'Each folder becomes a folder inside From Apple Notes, and tags come '
+          'too. Pictures, PDFs, drawings and locked notes stay in Notes.',
       which: '',
       notAllowed: 'Kapy Notes can’t open Notes',
       allowIt:
@@ -1225,6 +1224,7 @@ class ImportAppWords {
       ImportApp.todoist ||
       ImportApp.ticktick ||
       ImportApp.reminders => 'tasks and dates',
+      ImportApp.appleNotes when AppPlatform.isMacOS => 'dates and tags',
       _ => 'dates, tags and pictures',
     };
     final dated = plan.datedTaskTotal;
