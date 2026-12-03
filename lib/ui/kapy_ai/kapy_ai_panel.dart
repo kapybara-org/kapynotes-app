@@ -707,6 +707,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                   autofocus: true,
                   style: style,
                   textInputAction: TextInputAction.done,
+                  contextMenuBuilder: kapyTextFieldMenu,
                   decoration: const InputDecoration.collapsed(
                     hintText: 'Chat name',
                   ),
