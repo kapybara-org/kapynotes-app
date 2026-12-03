@@ -1,0 +1,7 @@
+Kapy Notes 1.35.18
+
+- Import notes from Evernote, Google Keep, Todoist, TickTick, Markdown or text files, notes saved from Apple Notes as Markdown, or a Kapy Notes backup, in Settings › Notes › Import notes. You see what comes in before anything is added, and Undo removes it.
+- In the timeline, an earlier month opens straight to its days, and each day sits under its own month.
+- The recap has ‹ and › to go back or forward by a day, week, month or year.
+- A large paste now reaches your other devices straight away.
+- On a phone that folds open, like the iPhone Duo, Kapy Notes shows your list and the note side by side, and keeps your place when you fold or unfold it.

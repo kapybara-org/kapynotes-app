@@ -1,0 +1,6 @@
+Import your notes from other apps.
+
+- Import notes from Evernote, Google Keep, Todoist, TickTick, Markdown or text files, or a Kapy Notes backup, in Settings › Notes › Import notes. You see what comes in before anything is added, and Undo removes it.
+- In the timeline, an earlier month opens straight to its days.
+- The recap has ‹ and › to go back or forward by a day, week, month or year.
+- A large paste now reaches your other devices straight away.
