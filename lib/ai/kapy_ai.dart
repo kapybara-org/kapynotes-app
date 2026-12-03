@@ -399,7 +399,7 @@ class KapyMessage {
   final Duration? readTo;
 
   /// For an answer: what it couldn't look at, as the sources box says it
-  /// ("Left out 3 pictures. One answer looks at up to 8.").
+  /// ("Left out 3 pictures. Kapy AI looks at up to 8 in one answer.").
   final List<String> leftOut;
 
   /// For a Kapy AI Cloud answer: the credits it took, when the server said.

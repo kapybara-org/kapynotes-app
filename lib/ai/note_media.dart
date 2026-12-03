@@ -349,8 +349,8 @@ class NoteMediaReader {
     String are(int count) => count == 1 ? "isn't" : "aren't";
     final leftOut = [
       if (over > 0)
-        'Left out ${n(over, 'picture')}. One answer looks at up to '
-            '${NoteMediaCaps.pictures}.',
+        'Left out ${n(over, 'picture')}. Kapy AI looks at up to '
+            '${NoteMediaCaps.pictures} in one answer.',
       if (unseen) "Pictures aren't read here. Kapy AI Cloud can look at them.",
       if (missing > 0)
         'Left out ${n(missing, 'picture or file', 'pictures or files')} that '
@@ -362,11 +362,11 @@ class NoteMediaReader {
         "Left out the sound in ${n(unheard, 'video')}. It can't be written "
             'out on this device yet.',
       if (videosOver > 0)
-        'Left out ${n(videosOver, 'video')}. One answer looks at up to '
-            '${NoteMediaCaps.videos}.',
+        'Left out ${n(videosOver, 'video')}. Kapy AI looks at up to '
+            '${NoteMediaCaps.videos} in one answer.',
       if (filesOver > 0)
-        'Left out ${n(filesOver, 'file')}. One answer reads up to '
-            '${NoteMediaCaps.files}.',
+        'Left out ${n(filesOver, 'file')}. Kapy AI reads up to '
+            '${NoteMediaCaps.files} in one answer.',
       if (unread > 0)
         'Left out ${n(unread, 'file or picture', 'files or pictures')} Kapy '
             "AI can't read.",

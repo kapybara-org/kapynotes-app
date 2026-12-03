@@ -438,7 +438,7 @@ void main() {
         {'note': 0, 'kind': 'picture', 'data': base64.encode(picture)},
       ]);
       expect(body['leftOut'], [
-        'Left out 1 video. One answer looks at up to 2.',
+        'Left out 1 video. Kapy AI looks at up to 2 in one answer.',
       ]);
       expect(
         (body['notes']! as List).single,
@@ -451,7 +451,7 @@ void main() {
       expect(answer.credits, 2);
       expect(answer.read.single.media, const KapyMediaRead(pictures: 1));
       expect(answer.leftOut, [
-        'Left out 1 video. One answer looks at up to 2.',
+        'Left out 1 video. Kapy AI looks at up to 2 in one answer.',
       ]);
       expect(ai.mediaLines(answer), {'lisbon': '1 picture'});
     });
@@ -2242,7 +2242,9 @@ class _Media implements NoteMediaReader {
         if (pictures)
           AnswerImage(note: 0, kind: KapyMediaKind.picture, jpeg: jpeg),
       ],
-      leftOut: const ['Left out 1 video. One answer looks at up to 2.'],
+      leftOut: const [
+        'Left out 1 video. Kapy AI looks at up to 2 in one answer.',
+      ],
       read: {if (pictures) first.id: const KapyMediaRead(pictures: 1)},
     );
   }

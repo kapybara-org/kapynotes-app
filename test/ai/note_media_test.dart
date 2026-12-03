@@ -206,7 +206,7 @@ void main() {
       expect(media.images, hasLength(NoteMediaCaps.pictures));
       expect(media.images.where((image) => image.note == 0), hasLength(4));
       expect(media.leftOut, [
-        'Left out 4 pictures. One answer looks at up to 8.',
+        'Left out 4 pictures. Kapy AI looks at up to 8 in one answer.',
       ]);
     });
   });

@@ -32,7 +32,9 @@ void main() {
       ),
     ],
     images: images,
-    leftOut: const ['Left out 1 video. One answer looks at up to 2.'],
+    leftOut: const [
+      'Left out 1 video. Kapy AI looks at up to 2 in one answer.',
+    ],
     today: DateTime(2026, 11, 17),
   );
   final withPicture = request(
@@ -190,7 +192,7 @@ void main() {
           {'note': 0, 'kind': 'picture', 'data': base64.encode(picture)},
         ]);
         expect(body['leftOut'], [
-          'Left out 1 video. One answer looks at up to 2.',
+          'Left out 1 video. Kapy AI looks at up to 2 in one answer.',
         ]);
         expect(cloud.credits, 2);
         expect(cloud.sawPictures, isTrue);

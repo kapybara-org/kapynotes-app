@@ -562,7 +562,7 @@ void main() {
                 ],
                 model: KapyModel.cloud,
                 leftOut: const [
-                  'Left out 4 pictures. One answer looks at up to 8.',
+                  'Left out 4 pictures. Kapy AI looks at up to 8 in one answer.',
                   "Left out 1 voice note that isn't written out yet.",
                   'A third line the box leaves out.',
                 ],
@@ -585,7 +585,7 @@ void main() {
           tester
               .widget<Text>(find.byKey(const ValueKey('kapy-ai-left-out')))
               .data,
-          'Left out 4 pictures. One answer looks at up to 8. Left out 1 voice '
+          'Left out 4 pictures. Kapy AI looks at up to 8 in one answer. Left out 1 voice '
           "note that isn't written out yet.",
         );
         expect(
@@ -2199,7 +2199,7 @@ void main() {
                   matching: 7,
                   leftOut: [
                     if (media)
-                      'Left out 4 pictures. One answer looks at up to 8.',
+                      'Left out 4 pictures. Kapy AI looks at up to 8 in one answer.',
                   ],
                   credits: media ? 2 : null,
                   read: [
