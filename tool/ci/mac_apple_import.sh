@@ -15,7 +15,7 @@
 # Reminders:
 # - Groceries: Bananas; Rice, done, with "the 5 kg bag" as its notes;
 # - Family: Call Mum in four days at 6 pm; Book flights on a day ten days on.
-set -euo pipefail
+set -Eeuo pipefail
 
 if [[ ${CI:-} != true ]]; then
   echo 'mac_apple_import.sh is for CI runners: it adds to Notes and Reminders.' >&2
@@ -80,8 +80,10 @@ picture='iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGPQqDgBRwzEcQA
 explain() {
   echo "::group::TCC grants and decisions"
   sqlite3 "$user_db" "SELECT service, client, auth_value, indirect_object_identifier FROM access WHERE service IN ('kTCCServiceAppleEvents','kTCCServiceReminders');"
+  ls -l "$user_db"
+  launchctl print "gui/$(id -u)/com.apple.tccd" 2>&1 | grep -E 'state|pid' | head -3
   log show --last 5m --style compact --predicate 'process == "tccd"' 2>/dev/null |
-    grep -iE 'AppleEvents|Reminders|responsible|attributed|prompt' | tail -60
+    grep -iE 'AppleEvents|Reminders|Notes|responsible|attribut|prompt|database|db' | tail -80
   echo "::endgroup::"
 }
 trap 'explain' ERR
