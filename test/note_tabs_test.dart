@@ -898,6 +898,7 @@ void main() {
 
     testWidgets('a keyboard move is announced, and a move that is refused '
         'says nothing about moving', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
       var accept = true;
       await pumpRow(
         tester,
