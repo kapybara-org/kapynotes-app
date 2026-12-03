@@ -894,6 +894,8 @@ class KapyAiNotice extends StatelessWidget {
                     'nothing, and it is never used to train AI.',
                 'Questions with pictures or videos can take more than 1 '
                     'credit.',
+                'Kapy AI can change the note you’re in when you ask it to. '
+                    'You can undo each change.',
                 'Hidden notes are never used, locked or unlocked.',
               ],
         [
@@ -923,8 +925,34 @@ class KapyAiNotice extends StatelessWidget {
                   'files, leave this $word through your key. Hidden notes '
                   'never do. Turn this off in Settings › Voice & AI.',
           },
+          'Kapy AI can change the note you’re in when you ask it to. You can '
+              'undo each change.',
         ],
         [goAhead, pickAnother],
+      ),
+      KapyResearchConsent(:final own) => (
+        KapyIcons.linkRounded,
+        'Before looking things up',
+        [
+          own
+              ? 'Looking things up sends a few search words through your key, '
+                    'and costs a little on that account.'
+              : 'Looking things up sends a few search words, written from '
+                    'your question and this note, to a web search service. '
+                    'The pages it finds are read and then dropped. Each '
+                    'search takes 2 credits.',
+        ],
+        [
+          KapyAiButton(
+            'Look it up',
+            filled: true,
+            onPressed: () => unawaited(ai.proceed()),
+          ),
+          KapyAiButton(
+            'Change without looking up',
+            onPressed: () => unawaited(ai.withoutLookingUp()),
+          ),
+        ],
       ),
       KapyDownloadAsk(:final totalBytes) => (
         KapyIcons.downloadRounded,

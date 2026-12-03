@@ -97,6 +97,9 @@ class FakeKapyAi extends KapyAi {
   void applySuggestion(KapyMessage answer) => calls.add('apply:${answer.id}');
 
   @override
+  Future<void> withoutLookingUp() async => calls.add('withoutLookingUp');
+
+  @override
   void dismissSuggestion(KapyMessage answer) =>
       calls.add('dismiss:${answer.id}');
 

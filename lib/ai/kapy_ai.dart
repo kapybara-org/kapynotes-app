@@ -634,6 +634,14 @@ class KapyAccountConsent extends KapyPending {
   final KapyAccountKind account;
 }
 
+/// Looking things up, the first time: what a search sends, and for Kapy AI
+/// Cloud what it costs. Look it up · Change without looking up. [own] for
+/// the person's own key.
+class KapyResearchConsent extends KapyPending {
+  const KapyResearchConsent({this.own = false});
+  final bool own;
+}
+
 /// Gemma picked before it is downloaded: Download 2.6 GB · Not now.
 class KapyDownloadAsk extends KapyPending {
   const KapyDownloadAsk(this.totalBytes);
@@ -840,6 +848,10 @@ abstract class KapyAi extends ChangeNotifier {
 
   /// Takes back all of [answer]'s change.
   void undo(KapyMessage answer) {}
+
+  /// Answers the question held for looking things up without looking
+  /// anything up.
+  Future<void> withoutLookingUp() async {}
 
   /// Whether [answer]'s held suggestion can still be applied: it was made
   /// this session.

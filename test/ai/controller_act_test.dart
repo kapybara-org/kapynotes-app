@@ -147,18 +147,42 @@ void main() {
     act['sources'] = ['https://www.japan.travel/en/'];
     act['searched'] = ['Kyoto cherry blossom peak'];
     final ai = await build();
-    await ask(
-      ai,
-      'Research when the cherry blossoms peak and add a section',
-      noteId: 'kyoto',
-    );
+    const asked = 'Research when the cherry blossoms peak and add a section';
+    await ask(ai, asked, noteId: 'kyoto');
+    // Once per device, it says what looking things up sends and costs.
+    expect(ai.pending, isA<KapyResearchConsent>());
+    expect((ai.pending! as KapyResearchConsent).own, isFalse);
+    expect(sent.where((r) => r.url.path.endsWith('/ai/act')), isEmpty);
+    await ai.proceed();
+
     expect(sentBody('/ai/act')['research'], isTrue);
     final made = answerOf(ai).act!;
     expect(made.status, KapyActStatus.applied);
     expect(made.sources, ['https://www.japan.travel/en/']);
     expect(made.searched, ['Kyoto cherry blossom peak']);
     expect(ai.working, isNull);
+
+    await ask(ai, asked, noteId: 'kyoto');
+    expect(ai.pending, isNull);
+    expect(sentBody('/ai/act')['research'], isTrue);
   });
+
+  test(
+    'Change without looking up makes the change from the notes alone',
+    () async {
+      act['changes'] = [
+        {'op': 'append', 'text': 'Blossoms: check nearer the time'},
+      ];
+      final ai = await build();
+      await ask(ai, 'Look up the blossom dates and add them', noteId: 'kyoto');
+      expect(ai.pending, isA<KapyResearchConsent>());
+      await ai.withoutLookingUp();
+      expect(ai.pending, isNull);
+      expect(sentBody('/ai/act')['research'], isFalse);
+      expect(answerOf(ai).act!.status, KapyActStatus.applied);
+      expect(answerOf(ai).leftOut, isEmpty);
+    },
+  );
 
   test('a question that asks for no change is answered in words', () async {
     final ai = await build();
@@ -199,6 +223,14 @@ void main() {
     await ask(ai, 'Add passport to the list', noteId: 'kyoto');
     expect(notes.byId('kyoto')!.body, '$_kyoto\nPassport');
     expect(answerOf(ai).act!.added, 1);
+    expect(answerOf(ai).leftOut, isEmpty);
+
+    await ask(ai, 'Look up opening hours and add them', noteId: 'kyoto');
+    expect(
+      answerOf(ai).leftOut.first,
+      'Looking things up needs Kapy AI Cloud or your own account. Here, '
+      'Kapy AI can only use your notes.',
+    );
   });
 
   test('a new note nobody asked for waits for Apply, and Undo puts it in '

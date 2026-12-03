@@ -173,6 +173,11 @@ class _KapyAiChangeState extends State<KapyAiChange> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ...children,
+            for (final line in message.leftOut)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(30, 2, 8, 2),
+                child: Text(line, style: quiet),
+              ),
             if (live && searched.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(30, 2, 8, 2),

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_change.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_kapy_ai.dart';
@@ -178,5 +179,70 @@ void main() {
     expect(launched, [Uri.parse('https://www.japan.travel/en/')]);
     await tester.tap(find.byKey(const ValueKey('kapy-ai-undo')));
     expect(ai.calls, ['undo:a1']);
+  });
+
+  testWidgets('looking things up asks once, saying what it sends and costs', (
+    tester,
+  ) async {
+    Future<void> notice(bool own) => tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.light(),
+        home: Scaffold(
+          body: SizedBox(
+            width: 340,
+            child: KapyAiNotice(
+              kapyAi: ai,
+              pending: KapyResearchConsent(own: own),
+              onPickAnother: () {},
+              onManageAccounts: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await notice(false);
+    expect(find.text('Before looking things up'), findsOneWidget);
+    expect(find.textContaining('Each search takes 2 credits.'), findsOneWidget);
+    await tester.tap(find.text('Look it up'));
+    await tester.tap(find.text('Change without looking up'));
+    expect(ai.calls, ['proceed', 'withoutLookingUp']);
+
+    await notice(true);
+    expect(find.textContaining('through your key'), findsOneWidget);
+    expect(find.textContaining('credits'), findsNothing);
+  });
+
+  testWidgets('a change made where nothing could be looked up says so', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.light(),
+        home: Scaffold(
+          body: SizedBox(
+            width: 320,
+            child: KapyAiChange(
+              kapyAi: ai,
+              message: KapyMessage(
+                id: 'a2',
+                role: KapyRole.assistant,
+                text: 'Added.',
+                at: DateTime(2026, 12, 3),
+                leftOut: const ['Looking things up needs Kapy AI Cloud.'],
+                act: const KapyAct(
+                  status: KapyActStatus.applied,
+                  added: 1,
+                  noteId: 'kyoto',
+                ),
+              ),
+              noteOf: (_) => null,
+              onOpenNote: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Added a line'), findsOneWidget);
+    expect(find.text('Looking things up needs Kapy AI Cloud.'), findsOneWidget);
   });
 }

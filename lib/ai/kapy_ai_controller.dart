@@ -198,6 +198,9 @@ class KapyAiController extends KapyAi {
   final _undos = <String, McpUndo>{};
   final _suggestions = <String, _Suggestion>{};
 
+  /// The question to change without looking anything up, though it asks to.
+  String? _withoutLookup;
+
   /// Seen moving since the download ask, so a download that has not begun
   /// yet is not mistaken for one that failed.
   bool _downloadMoved = false;
@@ -828,6 +831,16 @@ class KapyAiController extends KapyAi {
       _notify();
       return;
     }
+    if (translation == null &&
+        chat.scope == null &&
+        _researches(question, using) &&
+        !_store.researchConsent) {
+      _pending = KapyResearchConsent(
+        own: using.kind == KapyModelKind.openRouter,
+      );
+      _notify();
+      return;
+    }
 
     _answering = true;
     _pending = null;
@@ -981,12 +994,19 @@ class KapyAiController extends KapyAi {
                 ? null
                 : media.notes.indexWhere((note) => note.id == chip.id),
             markdownNote: _markdownNote(),
-            research:
-                asksForResearch(question.text) &&
-                (using.kind == KapyModelKind.cloud ||
-                    using.kind == KapyModelKind.openRouter),
+            research: _researches(question, using),
           )
         : null;
+    if (act != null &&
+        !act.research &&
+        asksForResearch(question.text) &&
+        question.id != _withoutLookup) {
+      leftOut = [
+        'Looking things up needs Kapy AI Cloud or your own account. Here, '
+            'Kapy AI can only use your notes.',
+        ...leftOut,
+      ].take(NoteMediaCaps.leftOut).toList();
+    }
     if (act != null) {
       _working = act.research
           ? 'Looking things up…'
@@ -1150,6 +1170,24 @@ class KapyAiController extends KapyAi {
           refused: null,
         );
     }
+  }
+
+  /// Whether [question] looks things up on the way to its change: it asks
+  /// to, with [using] one of the routes that can, and the person hasn't
+  /// chosen to go without.
+  bool _researches(KapyMessage question, KapyModel using) =>
+      _library != null &&
+      question.id != _withoutLookup &&
+      asksForChange(question.text) &&
+      asksForResearch(question.text) &&
+      (using.kind == KapyModelKind.cloud ||
+          using.kind == KapyModelKind.openRouter);
+
+  @override
+  Future<void> withoutLookingUp() async {
+    if (_pending is! KapyResearchConsent) return;
+    _withoutLookup = current?.messages.lastOrNull?.id;
+    await _answer();
   }
 
   /// Puts [act] on the answer with [id], wherever its chat is.
@@ -1667,6 +1705,9 @@ class KapyAiController extends KapyAi {
         await _answer();
       case KapyAccountConsent(:final account):
         _store.giveAccountConsent(account);
+        await _answer();
+      case KapyResearchConsent():
+        _store.researchConsent = true;
         await _answer();
       case KapyDownloadAsk():
         _downloadMoved = false;
