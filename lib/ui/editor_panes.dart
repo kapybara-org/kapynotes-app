@@ -16,6 +16,7 @@ class NoteDragData {
     required this.title,
     this.together = const [],
     this.fileable = const [],
+    this.beside = false,
   });
 
   /// The note grabbed, which a pane opens.
@@ -29,6 +30,10 @@ class NoteDragData {
   /// The notes a folder files from this drag: none where a folder takes
   /// none, as with a drawing or someone else's note.
   final List<String> fileable;
+
+  /// Lands only beside a pane, never in its place: a tab's note, which in a
+  /// pane's place would close the note there and the tab in front with it.
+  final bool beside;
 
   /// Every note the drag carries.
   List<String> get notes => together.isEmpty ? [noteId] : together;
@@ -260,8 +265,10 @@ class EditorPaneFrame extends StatefulWidget {
   ///
   /// The outer part of each side means "beside this note", the middle means
   /// "in its place". Capped, so on a wide pane the middle stays the larger
-  /// target rather than a sliver between two vast edges.
-  static PaneDropZone zoneAt(double dx, double width) {
+  /// target rather than a sliver between two vast edges. A note that only
+  /// lands [NoteDragData.beside] a pane has no middle: each half is a side.
+  static PaneDropZone zoneAt(double dx, double width, {bool beside = false}) {
+    if (beside) return dx < width / 2 ? PaneDropZone.left : PaneDropZone.right;
     final edge = math.min(width * 0.3, 180.0);
     if (dx < edge) return PaneDropZone.left;
     if (dx > width - edge) return PaneDropZone.right;
@@ -292,16 +299,20 @@ class _EditorPaneFrameState extends State<EditorPaneFrame> {
   /// The last plan shown, kept while its highlight fades out.
   PaneDropPlan? _shown;
 
-  PaneDropZone? _zoneAt(Offset globalPosition) {
+  PaneDropZone? _zoneAt(DragTargetDetails<NoteDragData> details) {
     final box = context.findRenderObject();
     if (box is! RenderBox || !box.hasSize) return null;
-    final local = box.globalToLocal(globalPosition);
-    return EditorPaneFrame.zoneAt(local.dx, box.size.width);
+    // With the pointer as the drag anchor, the offset is the pointer.
+    final local = box.globalToLocal(details.offset);
+    return EditorPaneFrame.zoneAt(
+      local.dx,
+      box.size.width,
+      beside: details.data.beside,
+    );
   }
 
   void _hover(DragTargetDetails<NoteDragData> details) {
-    // With the pointer as the drag anchor, the offset is the pointer.
-    final zone = _zoneAt(details.offset);
+    final zone = _zoneAt(details);
     final plan = zone == null ? null : widget.planDrop(details.data, zone);
     if (plan == _plan) return;
     setState(() {
@@ -315,7 +326,7 @@ class _EditorPaneFrameState extends State<EditorPaneFrame> {
   }
 
   void _accept(DragTargetDetails<NoteDragData> details) {
-    final zone = _zoneAt(details.offset);
+    final zone = _zoneAt(details);
     // Straight away rather than faded: the panes are about to change under
     // the highlight, and a label left over would describe the old ones.
     setState(() {
