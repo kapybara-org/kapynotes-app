@@ -55,7 +55,8 @@ const double recapPopoverWidth = 372;
 /// Opens the recap drawer on [period]: a bottom sheet on a phone, and on a
 /// desktop a popover beside [anchor], the tapped icon's rect in global
 /// coordinates, so the list stays in view. Its period switch moves between
-/// the day, week, month and year around [period].
+/// the day, week, month and year around [period], and ‹ › step the chosen
+/// one back and on.
 Future<void> showRecapDrawer(
   BuildContext context,
   RecapPeriod period, {
@@ -230,24 +231,51 @@ class RecapDrawer extends StatefulWidget {
 
 class _RecapDrawerState extends State<RecapDrawer> {
   late RecapPeriod _period = widget.period;
+  late DateTime _day = _dayIn(widget.period);
   RecapPeriod? _hoveredPeriod;
   bool _closeHovered = false;
 
-  /// The day, week, month and year around the period it opened on.
-  late final List<RecapPeriod> _periods = () {
-    final period = widget.period;
+  /// The step button under the pointer: -1 for ‹, 1 for ›, 0 for neither.
+  int _stepHovered = 0;
+
+  /// The day weeks start on: the opened week's own, or the person's.
+  late final int _weekday = widget.period.kind == RecapKind.week
+      ? widget.period.first.weekday
+      : widget.maker.firstWeekday;
+
+  /// The first day with a note, which ‹ steps back no further than.
+  late final DateTime? _firstDay = widget.maker.firstDay;
+
+  /// The day the switch's periods are around: today while [period] holds
+  /// it, else its last day.
+  DateTime _dayIn(RecapPeriod period) {
     final today = widget.maker.today;
-    final day = period.contains(today) ? today : period.last;
-    final weekday = period.kind == RecapKind.week
-        ? period.first.weekday
-        : widget.maker.firstWeekday;
-    return [
-      for (final kind in RecapKind.values)
-        kind == period.kind
-            ? period
-            : RecapPeriod.containing(day, kind, firstWeekday: weekday),
-    ];
-  }();
+    return period.contains(today) ? today : period.last;
+  }
+
+  /// The day, week, month and year around [_day], the chosen one as it is.
+  List<RecapPeriod> get _periods => [
+    for (final kind in RecapKind.values)
+      kind == _period.kind
+          ? _period
+          : RecapPeriod.containing(_day, kind, firstWeekday: _weekday),
+  ];
+
+  /// Whether ‹ ([back]) or › has a period to go to: none before the first
+  /// day with a note, and none after the one still going.
+  bool _canStep({required bool back}) {
+    if (!back) return _period.last.isBefore(widget.maker.today);
+    final first = _firstDay;
+    return first != null && _period.first.isAfter(first);
+  }
+
+  void _stepPeriod({required bool back}) {
+    final period = back ? _period.previous : _period.next;
+    setState(() {
+      _period = period;
+      _day = _dayIn(period);
+    });
+  }
 
   void _close() => Navigator.of(context).pop();
 
@@ -395,7 +423,11 @@ class _RecapDrawerState extends State<RecapDrawer> {
             ],
           ),
         ),
-        const SizedBox(width: 8),
+        if (widget.popover) const SizedBox(width: 8),
+        _stepButton(t, s, back: true),
+        if (widget.popover) const SizedBox(width: 6),
+        _stepButton(t, s, back: false),
+        if (widget.popover) const SizedBox(width: 8),
         Semantics(
           button: true,
           label: 'Close',
@@ -422,6 +454,56 @@ class _RecapDrawerState extends State<RecapDrawer> {
           ),
         ),
       ],
+    );
+  }
+
+  /// ‹ ([back]) or ›, beside Close: a 24 px circle in Close's quiet style,
+  /// in a 44 pt target on a phone, faded where there's nowhere to go.
+  Widget _stepButton(RecapTones t, _Shades s, {required bool back}) {
+    final enabled = _canStep(back: back);
+    final side = back ? -1 : 1;
+    final words = '${back ? 'Previous' : 'Next'} ${_period.kind.name}';
+    final target = widget.popover ? 24.0 : 44.0;
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: words,
+      onTap: enabled ? () => _stepPeriod(back: back) : null,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: words,
+        child: InkResponse(
+          key: ValueKey(back ? 'recap-step-previous' : 'recap-step-next'),
+          onTap: enabled ? () => _stepPeriod(back: back) : null,
+          onHover: (hovered) =>
+              setState(() => _stepHovered = hovered ? side : 0),
+          hoverColor: Colors.transparent,
+          radius: target / 2,
+          child: SizedBox.square(
+            dimension: target,
+            child: Center(
+              child: Container(
+                width: 24,
+                height: 24,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: enabled && _stepHovered == side
+                      ? _lift(t, s.box)
+                      : s.box,
+                  shape: BoxShape.circle,
+                ),
+                child: KapyIcon(
+                  back
+                      ? KapyIcons.chevronLeftRounded
+                      : KapyIcons.chevronRightRounded,
+                  size: 14,
+                  color: enabled ? t.secondary : s.grab,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -974,10 +1056,11 @@ class _RecapDrawerState extends State<RecapDrawer> {
 
 /// What the header says under the title: "Today so far · Wednesday, 19
 /// November", "This week so far · 17 to 23 November", "1 to 30 November".
+/// A day and its month never break apart where a long span wraps.
 String recapSpan(RecapPeriod period, {required DateTime today}) {
   final first = period.first;
   final last = period.last;
-  String day(DateTime it) => '${it.day} ${SidebarTimestamp.monthName(it)}';
+  String day(DateTime it) => '${it.day}\u00A0${SidebarTimestamp.monthName(it)}';
   final span = switch (period.kind) {
     RecapKind.day => SidebarTimestamp.fullDay(first),
     _ when first.month == last.month && first.year == last.year =>

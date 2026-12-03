@@ -182,6 +182,8 @@ class Sidebar extends StatelessWidget {
     this.onOpenToSide,
     this.openElsewhereIds = const {},
     this.ofPickedDay,
+    this.pickedLater,
+    this.revealId,
     this.onOpenInNewTab,
     this.onOpenSelectedInNewTab,
     this.tabbedIds = const {},
@@ -272,10 +274,18 @@ class Sidebar extends StatelessWidget {
   /// only move the focus to it.
   final Set<String> openElsewhereIds;
 
-  /// Whether a note is on the day last picked in the page's week, or is one
-  /// of the notes that day opened, which lights it more quietly than the open
-  /// one. Asked only of the rows built.
+  /// Whether a note is on the day last picked in the page's week, whose rows
+  /// are ringed together in their card. Asked only of the rows built.
   final bool Function(Note note)? ofPickedDay;
+
+  /// A later day picked in the week, and its notes, which wait off the list
+  /// until their day: shown under that day's heading over the list while the
+  /// day stays picked.
+  final ({DateTime day, List<Note> notes})? pickedLater;
+
+  /// The note whose row scrolls into view as it comes to this, as a day
+  /// picked in the week names the first of its notes.
+  final String? revealId;
 
   /// Opens a note in a tab of its own behind the one in front: a middle click,
   /// ⌘↵ or Ctrl+Enter, or the menu. Null in the compact and archive layouts,
@@ -351,8 +361,8 @@ class Sidebar extends StatelessWidget {
   /// in the Shared list. Null leaves the heading a label.
   final ValueChanged<String>? onOpenPerson;
 
-  /// Home's list by date on the timeline's rail: today and this week day by
-  /// day, then earlier weeks, months and years folded into cards. Null for
+  /// Home's list by date on the timeline's rail: this week and this month
+  /// day by day, then earlier months and years folded into cards. Null for
   /// every other list, and while a search or a filter narrows this one.
   final SidebarTimeline? timeline;
 
@@ -1279,7 +1289,7 @@ extension on Sidebar {
     onOpenToSide: onOpenToSide == null ? null : () => onOpenToSide!(note.id),
     drag: _dragOf(note),
     openElsewhere: openElsewhereIds.contains(note.id),
-    ofPickedDay: ofPickedDay?.call(note) ?? false,
+    revealed: note.id == revealId,
     onOpenInNewTab: onOpenInNewTab == null
         ? null
         : () => onOpenInNewTab!(note.id),
@@ -1598,11 +1608,18 @@ extension on Sidebar {
           ? context.palette.controlBorder
           : context.palette.pageBorder;
       final radius = phone ? AppRadii.phoneList : AppRadii.card;
+      // The picked day's notes in a run of rows ringed together, the card
+      // keeping its own fill (2UVS-0).
+      bool picked(int index) =>
+          index >= 0 &&
+          index < list.length &&
+          (ofPickedDay?.call(list[index]) ?? false);
       Widget carded(
         BuildContext context,
         Widget child, {
         bool first = false,
         bool last = false,
+        int? index,
       }) {
         if (bare) {
           return Padding(
@@ -1620,17 +1637,29 @@ extension on Sidebar {
             child: child,
           ),
         );
+        final edged = CustomPaint(
+          foregroundPainter: _CardEdge(
+            listCardEdge(context.palette).last.color,
+            radius: radius,
+            first: first,
+            last: last,
+          ),
+          child: slice,
+        );
         return Padding(
           padding: EdgeInsets.only(left: margin + lead, right: end),
-          child: CustomPaint(
-            foregroundPainter: _CardEdge(
-              listCardEdge(context.palette).last.color,
-              radius: radius,
-              first: first,
-              last: last,
-            ),
-            child: slice,
-          ),
+          child: index == null || !picked(index)
+              ? edged
+              : CustomPaint(
+                  foregroundPainter: _CardEdge(
+                    context.palette.checkboxBorder,
+                    radius: radius,
+                    first: !picked(index - 1),
+                    last: !picked(index + 1),
+                    width: 1,
+                  ),
+                  child: edged,
+                ),
         );
       }
 
@@ -1671,6 +1700,7 @@ extension on Sidebar {
                   ),
             first: index == 0,
             last: index == list.length - 1,
+            index: index,
           ),
         );
       }
@@ -1729,7 +1759,7 @@ extension on Sidebar {
       final start = rows.length;
       for (final (index, (row, notes)) in lines.indexed) {
         switch (row) {
-          case RecapDayRow(:final period, :final state, :final depth):
+          case RecapDayRow(:final period, :final state):
             if (index > 0) gap(phone ? 8 : 16);
             onTheRail(
               RecapNode(
@@ -1741,7 +1771,10 @@ extension on Sidebar {
                 key: ValueKey('recap-heading-${keyOf(period)}'),
                 phone: phone,
                 axis: axis,
-                title: dayTitle(period.first, thisWeek: depth == 0),
+                title: dayTitle(
+                  period.first,
+                  thisWeek: !period.first.isBefore(rail.week.first),
+                ),
                 icon: icon(period, state, ground),
               ),
             );
@@ -1970,6 +2003,18 @@ extension on Sidebar {
         } else {
           section(pinned);
         }
+      }
+      if (pickedLater case (:final day, :final notes) when notes.isNotEmpty) {
+        heading(
+          NotesGroupHeading(
+            key: const ValueKey('sidebar-group-picked-later'),
+            label: SidebarTimestamp.dayHeading(
+              day,
+              today: dayShown(now(), displayTime),
+            ).$1,
+          ),
+        );
+        section(notes, clockOnly: true);
       }
       for (final key in groups.groupOrder) {
         // A grid's people heading carries its own room over and under it.
@@ -3450,7 +3495,7 @@ class NoteRow extends StatefulWidget {
     this.drag,
     this.openElsewhere = false,
     this.onPage = false,
-    this.ofPickedDay = false,
+    this.revealed = false,
     this.onOpenInNewTab,
     this.tabbed = false,
     this.onShare,
@@ -3535,9 +3580,8 @@ class NoteRow extends StatefulWidget {
   /// (20DM-0, 21JR-0) draw it: 12 above and below and a regular title.
   final bool onPage;
 
-  /// Whether the note is on the day last picked in the page's week: lit as
-  /// a hovered row is, and scrolled into view once it opens from there.
-  final bool ofPickedDay;
+  /// Whether the row scrolls into view, once, as it comes to this.
+  final bool revealed;
 
   /// Opens the note in a tab of its own behind the one in front: a middle
   /// click and the menu. Null where there are no tabs.
@@ -3627,20 +3671,16 @@ class NoteRow extends StatefulWidget {
 class _NoteRowState extends State<NoteRow> {
   bool _hovering = false;
 
-  bool get _openedFromDay => widget.selected && widget.ofPickedDay;
-
   @override
   void initState() {
     super.initState();
-    if (_openedFromDay) _reveal();
+    if (widget.revealed) _reveal();
   }
 
   @override
   void didUpdateWidget(NoteRow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_openedFromDay && !(oldWidget.selected && oldWidget.ofPickedDay)) {
-      _reveal();
-    }
+    if (widget.revealed && !oldWidget.revealed) _reveal();
   }
 
   /// Scrolls the list so the row shows, once it is laid out.
@@ -4030,7 +4070,7 @@ class _NoteRowState extends State<NoteRow> {
     // highlight only once it is one of them.
     final selected = widget.selected && !widget.selecting;
     final ringed = widget.openElsewhere && !widget.selected;
-    final lit = _hovering || widget.ofPickedDay;
+    final lit = _hovering;
     final face = switch (widget.style) {
       NoteRowStyle.phoneCard => PhoneCardFace(
         note: note,
@@ -4917,16 +4957,18 @@ class _CardEdge extends CustomPainter {
     required this.radius,
     required this.first,
     required this.last,
+    this.width = 0.5,
   });
 
   final Color color;
   final double radius;
   final bool first;
   final bool last;
+  final double width;
 
   @override
   void paint(Canvas canvas, Size size) {
-    const ring = 0.5;
+    final ring = width;
     canvas.clipRect(
       Rect.fromLTRB(
         -ring,
@@ -4960,6 +5002,7 @@ class _CardEdge extends CustomPainter {
   @override
   bool shouldRepaint(_CardEdge old) =>
       old.color != color ||
+      old.width != width ||
       old.radius != radius ||
       old.first != first ||
       old.last != last;

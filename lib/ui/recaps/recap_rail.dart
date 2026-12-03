@@ -170,8 +170,8 @@ class _RowLinePainter extends CustomPainter {
 }
 
 /// What sits on the rail beside a row: a dot for a day, larger for today; a
-/// hollow ring for a week; a firm ring for a month; an orange mark for a
-/// year. Each covers the rail behind it, and none reaches a screen reader.
+/// firm ring for a month; an orange mark for a year. Weeks have no row.
+/// Each covers the rail behind it, and none reaches a screen reader.
 class RecapNode extends StatelessWidget {
   const RecapNode({
     super.key,
@@ -182,7 +182,7 @@ class RecapNode extends StatelessWidget {
 
   final RecapKind kind;
 
-  /// The list's ground, which a hollow ring is filled with.
+  /// The list's ground, which a month's ring is filled with.
   final Color ground;
   final bool today;
 
@@ -191,12 +191,7 @@ class RecapNode extends StatelessWidget {
     final palette = context.palette;
     final (size, fill, border) = switch (kind) {
       RecapKind.day when today => (9.0, palette.textPrimary, null),
-      RecapKind.day => (7.0, palette.textTertiary, null),
-      RecapKind.week => (
-        9.0,
-        ground,
-        Border.all(color: palette.textTertiary, width: 1.5),
-      ),
+      RecapKind.day || RecapKind.week => (7.0, palette.textTertiary, null),
       RecapKind.month => (
         11.0,
         ground,

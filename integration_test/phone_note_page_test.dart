@@ -18,7 +18,6 @@ import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
-import 'package:kapy_notes/data/day_tabs.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -39,6 +38,7 @@ import 'package:material_ui/material_ui.dart';
 import 'keyboard_support.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
+import 'sharing_support.dart' show pumpUntil;
 
 class _MemoryStore extends LocalStore {
   _MemoryStore() : super(fileName: 'phone-note-page-integration.json');
@@ -117,7 +117,6 @@ void main() {
     final tags = TagStore(store, now: () => _now);
     final folders = FolderStore(store, now: () => _now);
     final days = NoteDayStore(store, now: () => _now);
-    final dayTabs = DayTabsStore(store, now: () => _now);
     final library = TaskLibrary(
       notes: notes,
       store: store,
@@ -128,7 +127,6 @@ void main() {
     await tags.load();
     await folders.load();
     await days.load();
-    await dayTabs.load();
     String? parent;
     for (final name in ['Work', 'Clients', 'Acme']) {
       parent = folders.create(name, parentId: parent)!.id;
@@ -147,7 +145,6 @@ void main() {
         tags: tags,
         folders: folders,
         days: days,
-        dayTabs: dayTabs,
         tasks: library,
       ),
     );
@@ -284,10 +281,17 @@ void main() {
     await tap(find.byKey(const ValueKey('phone-tasks-sheet-close')));
     expect(find.byKey(const ValueKey('phone-tasks-sheet')), findsNothing);
 
-    // M11: Fri 21 in the week, a blank page for that day, ready to type, the
-    // week still open.
-    await tap(find.byKey(const ValueKey('day-strip-2025-11-21')));
+    // M11: Fri 21 in the week has no notes, so a toast says so with New note,
+    // which opens a blank page for that day, ready to type, the week still
+    // open. On a device the toast's lifetime is an animation, so it is waited
+    // for as it arrives rather than settled away.
+    await tester.tap(find.byKey(const ValueKey('day-strip-2025-11-21')));
+    final newNote = find.byKey(const ValueKey('toast-action'));
+    await pumpUntil(tester, () => newNote.evaluate().isNotEmpty);
+    expect(find.textContaining('No notes'), findsOneWidget);
+    await tap(newNote);
     await settleKeyboard(tester, up: true);
+    expect(field().controller.text, isEmpty);
     expect(find.byKey(const ValueKey('day-strip-2025-11-21')), findsOneWidget);
     await shot('m11-another-day-blank-page');
     // Back while typing (KAP-305): the words are kept and the keyboard
@@ -320,8 +324,9 @@ void main() {
     expect(written.text, words);
     expect(notes.notes.any((note) => note.body.startsWith(words)), isTrue);
 
-    // KAP-345: Fri 17 Oct, five weeks back, a day of several, opens its
-    // notes as tabs under the week, the earliest written first, on the first.
+    // KAPY-129: Fri 17 Oct, five weeks back, a day of several, lists its notes
+    // in a sheet. Nothing behind it changes until one is picked, which opens
+    // in a tab right after the open one.
     await tap(find.widgetWithText(NoteRow, 'Call with Arjun'));
     expect(find.byKey(const ValueKey('day-strip-2025-11-19')), findsOneWidget);
     for (var week = 0; week < 5; week++) {
@@ -331,41 +336,51 @@ void main() {
       );
       await tester.pumpAndSettle();
     }
-    await tap(find.byKey(const ValueKey('day-strip-2025-10-17')));
-    Finder tab(String id) => find.byKey(ValueKey('day-tab-$id'));
-    final count = find.byKey(const ValueKey('day-tabs-count'));
-    final dayNotes = find.byKey(const ValueKey('day-notes-sheet'));
+    Finder tab(String id) => find.byKey(ValueKey('phone-tab-$id'));
+    final row = find.byKey(const ValueKey('phone-tabs'));
+    final dayNotes = find.byKey(const ValueKey('notes-sheet'));
     Future<void> pick(String id) async {
-      final listed = find.byKey(ValueKey('day-notes-$id'));
+      await tap(find.byKey(const ValueKey('day-strip-2025-10-17')));
+      expect(dayNotes, findsOneWidget);
+      final listed = find.byKey(ValueKey('notes-sheet-$id'));
       await tester.ensureVisible(listed);
       await tester.pumpAndSettle();
       await tap(listed);
       expect(dayNotes, findsNothing);
     }
 
+    expect(row, findsOneWidget);
+    expect(tab('arjun'), findsOneWidget);
+    await tap(find.byKey(const ValueKey('day-strip-2025-10-17')));
+    expect(dayNotes, findsOneWidget);
+    expect(field().controller.text, startsWith('Call with Arjun'));
+    expect(tab('oct-run'), findsNothing);
+    await shot('tabs-day-list');
+    await tester.tapAt(const Offset(200, 60));
+    await tester.pumpAndSettle();
+    expect(dayNotes, findsNothing);
+    expect(field().controller.text, startsWith('Call with Arjun'));
+
+    await pick('oct-run');
     expect(field().controller.text, startsWith('Morning run'));
-    expect(find.descendant(of: count, matching: find.text('7')), findsOne);
-    // A3 and A4: the count lists the day's notes in their tabs' order, and
-    // the one picked opens in its tab, which the row glides into view, faded
-    // at both ends. Opened again, the list is at the note, ticked.
-    await tap(count);
     await pick('oct-lunch');
     expect(field().controller.text, startsWith('Lunch with Maya'));
-    await shot('tabs-crowded-day');
-    await tap(count);
-    expect(dayNotes, findsOneWidget);
-    await shot('tabs-day-list');
     await pick('oct-reading');
     expect(field().controller.text, startsWith('Reading list'));
-    // A5 and A7: a hold, let go, offers Pin tab, which puts the tab first
-    // with a pin; held again, here in light, it offers Unpin tab.
+    expect(
+      tester.getRect(tab('oct-run')).left,
+      lessThan(tester.getRect(tab('oct-lunch')).left),
+    );
+    await shot('tabs-crowded-day');
+    // A hold, let go, offers Pin tab, which puts the tab first with a pin;
+    // held again, here in light, it offers Unpin tab.
     await tester.longPress(tab('oct-reading'));
     await tester.pumpAndSettle();
     await shot('tabs-hold-menu-dark');
     await tap(find.text('Pin tab'));
     expect(
       tester.getRect(tab('oct-reading')).left,
-      lessThan(tester.getRect(tab('oct-run')).left),
+      lessThan(tester.getRect(tab('arjun')).left),
     );
     await shot('tabs-pinned');
     prefs.appearance = AppearanceMode.light;
@@ -377,8 +392,8 @@ void main() {
     await tester.tapAt(const Offset(8, 8));
     await tester.pumpAndSettle();
     expect(find.text('Unpin tab'), findsNothing);
-    // A8: + starts a note on the day as the last tab, ready to type.
-    await tap(find.byKey(const ValueKey('day-tabs-new')));
+    // + starts a note in a new tab right after the open one, ready to type.
+    await tap(find.byKey(const ValueKey('phone-tabs-new')));
     await settleKeyboard(tester, up: true);
     const plumber = 'Call the plumber';
     field().controller.value = const TextEditingValue(
@@ -387,15 +402,12 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('day-tabs')),
-        matching: find.text(plumber),
-      ),
+      find.descendant(of: row, matching: find.text(plumber)),
       findsOneWidget,
     );
     await shot('tabs-new-typing');
-    // An earlier day's tab keeps its place, its pin too, till the day is
-    // left, though its note's first words move it to today.
+    // A tab keeps its place and its pin, though its note's first words move
+    // the note to today.
     await tester.ensureVisible(tab('oct-reading'));
     await tester.pumpAndSettle();
     await tap(tab('oct-reading'));

@@ -349,24 +349,36 @@ void main() {
       expect(notes.tombstones, isEmpty);
     });
 
-    testWidgets("the page's own Delete takes the reader back to Home, whose "
-        "notice's Undo puts the note back in the list", (tester) async {
+    testWidgets("the page's own Delete closes the note's tab and shows the "
+        "tab beside it, and the notice's Undo brings both back", (
+      tester,
+    ) async {
       prefs.askBeforeDeleting = false;
       await pump(tester);
       final before = _titles(tester);
+      Finder tab(String id) => find.byKey(ValueKey('phone-tab-$id'));
       await tester.tap(_row('Budget'));
       await tester.pumpAndSettle();
+      expect(tab('groceries'), findsOneWidget);
+      expect(tab('budget'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('page-more')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Delete note'));
       await tester.pumpAndSettle();
-      expect(_row('Budget'), findsNothing);
       expect(find.text('Moved to Recently deleted'), findsOneWidget);
+      expect(tab('budget'), findsNothing);
+      expect(tab('groceries'), findsOneWidget);
+      expect(prefs.lastOpenedNoteId, 'groceries');
 
       await tester.tap(find.text('Undo'));
       await tester.pumpAndSettle();
-      expect(_titles(tester), before);
       expect(notes.byId('budget')!.isTrashed, isFalse);
+      expect(tab('budget'), findsOneWidget);
+      expect(prefs.lastOpenedNoteId, 'budget');
+
+      await tester.tap(find.byKey(const ValueKey('note-back')));
+      await tester.pumpAndSettle();
+      expect(_titles(tester), before);
     });
   });
 

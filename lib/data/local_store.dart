@@ -56,6 +56,11 @@ class LocalStore {
 
   Map<String, Object?> get data => _data;
 
+  /// What older builds kept here that nothing reads any more, such as the
+  /// per-day tab order: dropped as the store loads, and gone from the file
+  /// with its next write.
+  static const retiredKeys = ['dayTabs.v1'];
+
   Future<void> load() => _loadFuture ??= _load();
 
   Future<void> _load() async {
@@ -72,6 +77,11 @@ class LocalStore {
           ? jsonDecode(text)
           : await Isolate.run<Object?>(() => jsonDecode(text));
       if (decoded is Map<String, Object?>) _data = decoded;
+      for (final key in retiredKeys) {
+        if (!_data.containsKey(key)) continue;
+        put(key, null);
+        _data.remove(key);
+      }
     } catch (error, stack) {
       // A corrupt or unreadable store must not stop the app from opening;
       // it starts empty and the next successful write repairs it.

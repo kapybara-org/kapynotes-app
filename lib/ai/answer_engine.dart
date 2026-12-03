@@ -58,8 +58,11 @@ class AnswerLimitReached extends AnswerFailure {
 /// The person's own account said no: a sign-in that expired, a key that was
 /// revoked, Claude Code signed out.
 class AnswerAccountRejected extends AnswerFailure {
-  const AnswerAccountRejected(this.account);
+  const AnswerAccountRejected(this.account, {this.trouble});
   final KapyAccountKind account;
+
+  /// Why Codex or Claude Code was turned down, when the answer showed it.
+  final KapyToolTrouble? trouble;
 }
 
 /// Kapy AI Cloud needs someone signed in: nobody is on this device, or the

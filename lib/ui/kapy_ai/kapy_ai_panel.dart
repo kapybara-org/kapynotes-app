@@ -128,7 +128,7 @@ class KapyAiPanel extends StatefulWidget {
     super.key,
     required this.kapyAi,
     required this.controller,
-    required this.noteTitle,
+    required this.noteOf,
     required this.onOpenNote,
     required this.onManageAccounts,
     required this.onClose,
@@ -161,7 +161,7 @@ class KapyAiPanel extends StatefulWidget {
 
   /// A note's title, or null for a note this device cannot open: deleted,
   /// hidden, or never here.
-  final String? Function(String noteId) noteTitle;
+  final KapyNoteOf noteOf;
   final ValueChanged<String> onOpenNote;
 
   /// Settings › Voice & AI at Your accounts.
@@ -511,7 +511,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: Text(
-            'About ${widget.noteTitle(noteId)}',
+            'About ${widget.noteOf(noteId)?.title}',
             key: const ValueKey('kapy-ai-about'),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -524,7 +524,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
               : KapyAiConversation(
                   kapyAi: _ai,
                   chat: chat,
-                  noteTitle: widget.noteTitle,
+                  noteOf: widget.noteOf,
                   onOpenNote: widget.onOpenNote,
                   onPickAnother: () {
                     setState(() => _picking = true);
@@ -893,7 +893,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     return KapyAiConversation(
       kapyAi: _ai,
       chat: chat,
-      noteTitle: widget.noteTitle,
+      noteOf: widget.noteOf,
       onOpenNote: widget.onOpenNote,
       onPickAnother: () => setState(() => _picking = true),
       onManageAccounts: widget.onManageAccounts,
@@ -906,7 +906,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   /// The chip's note, while this device can still open it.
   String? get _noteId {
     final id = widget.controller.noteId;
-    return id != null && widget.noteTitle(id) != null ? id : null;
+    return id != null && widget.noteOf(id) != null ? id : null;
   }
 
   Widget _composer() {
@@ -964,7 +964,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                         key: const ValueKey('kapy-ai-chip'),
                         removeKey: const ValueKey('kapy-ai-chip-remove'),
                         icon: KapyIcons.noteOutlined,
-                        label: 'This note · ${widget.noteTitle(noteId)!}',
+                        label: 'This note · ${widget.noteOf(noteId)!.title}',
                         onRemove: widget.controller.detachNote,
                       ),
                       const SizedBox(height: 8),

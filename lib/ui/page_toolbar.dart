@@ -79,6 +79,7 @@ class PageToolbar extends StatelessWidget {
     this.present = const [],
     this.currentUserId = '',
     this.onShare,
+    this.calculations,
     this.assistant,
     this.moreActions = const [],
     this.onMore,
@@ -136,6 +137,10 @@ class PageToolbar extends StatelessWidget {
   /// Opens the note's sharing from the avatars of the people it is shared
   /// with. Share itself is the first of More's actions.
   final VoidCallback? onShare;
+
+  /// The open note's calculations switch, before Kapy AI, while the note has
+  /// a calculation (KAP-601).
+  final Widget? calculations;
 
   /// Kapy AI's button, before More. It hides while Kapy AI is off.
   final Widget? assistant;
@@ -321,15 +326,30 @@ class PageToolbar extends StatelessWidget {
     );
   }
 
-  /// The collaborators, giving way first, then the save status, Kapy AI
-  /// behind its hairline, and More last.
+  /// The save status, then the collaborators, giving way first, the
+  /// calculations switch, Kapy AI behind its hairline, and More last. The
+  /// save status keeps its width while its words come and go, so it goes
+  /// before the collaborators, and its empty room never opens between them
+  /// and the buttons.
   List<Widget> _actions(double width, double extent) {
     final updates = this.updates;
     final actions = this.actions;
     final onMore = this.onMore;
+    final calculations = this.calculations;
     final assistant = this.assistant;
     final save = this.save;
     return [
+      if (actions == null &&
+          noteOpen &&
+          savedFits(width, unloadedPictures: unloadedPictures)) ...[
+        if (unloadedPictures > 0)
+          UnloadedPicturesStatus(
+            count: unloadedPictures,
+            onPressed: onShowUnloadedPicture,
+          )
+        else if (save != null)
+          _Saved(save),
+      ],
       if (actions == null && members.any((m) => m.userId != currentUserId))
         Flexible(
           child: ConstrainedBox(
@@ -351,23 +371,11 @@ class PageToolbar extends StatelessWidget {
           wide: width >= _updateLabelWidth,
           gap: 8,
         ),
-      if (actions != null)
-        ...actions
-      else ...[
-        if (noteOpen &&
-            savedFits(width, unloadedPictures: unloadedPictures)) ...[
-          if (unloadedPictures > 0)
-            UnloadedPicturesStatus(
-              count: unloadedPictures,
-              onPressed: onShowUnloadedPicture,
-            )
-          else if (save != null)
-            _Saved(save),
-        ],
-      ],
+      ...?actions,
+      if (calculations != null) ...[calculations, const SizedBox(width: 4)],
       ?assistant,
       if (onMore != null) ...[
-        if (assistant != null)
+        if (assistant != null || calculations != null)
           const SizedBox(width: 4)
         else if (actions?.isNotEmpty ?? false)
           const SizedBox(width: 8),
@@ -823,11 +831,11 @@ class _Level extends StatelessWidget {
   }
 }
 
-/// The save status in the bar, 12 before Kapy AI or More, so the tonal box
-/// Kapy AI takes while its panel is open, or on hover, never crowds the
-/// words. The slot is always the widest notice, so Saving and Saved coming
-/// and going never move the week or the avatars. The words sit on the right
-/// of that slot, which keeps them 12 before what follows.
+/// The save status in the bar, 12 before the collaborators, Kapy AI or More,
+/// so the tonal box Kapy AI takes while its panel is open, or on hover, never
+/// crowds the words. The slot is always the widest notice, so Saving and
+/// Saved coming and going never move the week or the avatars. The words sit
+/// on the right of that slot, which keeps them 12 before what follows.
 class _Saved extends StatelessWidget {
   const _Saved(this.save);
 

@@ -42,12 +42,12 @@ void main() {
   group('the rows', () {
     for (final phone in [true, false]) {
       testWidgets(
-        'this week by day, then earlier weeks, months and years folded '
-        'under their headings (${phone ? 'phone' : 'desktop'})',
+        "this week and this month by day, then earlier months and years "
+        'folded under their headings (${phone ? 'phone' : 'desktop'})',
         (tester) async {
           final app = TimelineApp()..sample();
           await app.pump(tester, phone: phone);
-          await _tall(tester, 2400);
+          await _tall(tester, 6000);
 
           final order = [
             'recap-heading-day-2026-11-19',
@@ -55,8 +55,9 @@ void main() {
             'recap-heading-day-2026-11-16',
             'recap-heading-day-2026-11-15',
             'recap-heading-month-2026-11-1',
-            'recap-card-week-2026-11-8',
-            'recap-card-week-2026-11-1',
+            'recap-heading-day-2026-11-14',
+            'recap-heading-day-2026-11-8',
+            'recap-heading-day-2026-11-1',
             'recap-heading-year-2026-1-1',
             'recap-card-month-2026-10-1',
             'recap-card-month-2026-9-1',
@@ -76,13 +77,22 @@ void main() {
             matching: find.byType(RecapDayTitle),
           );
           expect(tester.widget<RecapDayTitle>(today).label, 'Today');
-          expect(find.text('Morning pages'), findsOneWidget);
-          expect(find.text('Week note 8'), findsNothing);
+          final morning = find.descendant(
+            of: find.byType(Sidebar),
+            matching: find.text('Morning pages'),
+          );
+          expect(morning, findsOneWidget);
+          expect(_key('recap-card-week-2026-11-8'), findsNothing);
+          final earlier = find.descendant(
+            of: _key('recap-heading-day-2026-11-14'),
+            matching: find.byType(RecapDayTitle),
+          );
+          expect(tester.widget<RecapDayTitle>(earlier).label, 'Sat 14');
 
           final column = phone ? 24.0 : 20.0;
           final rail = tester.getRect(find.byType(RecapRailLine).first);
           final node = tester.getRect(find.byType(RecapNode).first);
-          final title = tester.getTopLeft(find.text('Morning pages'));
+          final title = tester.getTopLeft(morning);
           expect(title.dx, greaterThan(node.right));
           expect(
             node.center.dx - rail.left,
@@ -164,12 +174,12 @@ void main() {
       final app = TimelineApp()..sample();
       await app.pump(tester, phone: true);
       final semantics = tester.ensureSemantics();
-      final card = _key('recap-card-week-2026-11-8');
+      final card = _key('recap-card-month-2026-10-1');
       await _reach(tester, card);
       expect(
         tester.getSemantics(card),
         matchesSemantics(
-          label: '8–14 November, 14 notes, folded',
+          label: 'October, 10 notes, folded',
           hint: 'Double-tap to open.',
           isButton: true,
           hasTapAction: true,
@@ -181,20 +191,26 @@ void main() {
       expect(
         tester.getSemantics(card),
         matchesSemantics(
-          label: '8–14 November, 14 notes, open',
+          label: 'October, 10 notes, open',
           hint: 'Double-tap to fold.',
           isButton: true,
           hasTapAction: true,
         ),
       );
-      expect(_key('recap-heading-day-2026-11-14'), findsOneWidget);
-      final under = tester.getTopLeft(_key('recap-heading-day-2026-11-14'));
+      expect(_key('recap-card-week-2026-9-27'), findsNothing);
+      expect(_key('recap-heading-day-2026-10-28'), findsOneWidget);
+      final under = tester.getTopLeft(_key('recap-heading-day-2026-10-28'));
       expect(under.dy, greaterThan(tester.getBottomLeft(card).dy));
+      final day = find.descendant(
+        of: _key('recap-heading-day-2026-10-28'),
+        matching: find.byType(RecapDayTitle),
+      );
+      expect(tester.widget<RecapDayTitle>(day).label, 'Wed 28');
 
       await tester.tap(card);
       await tester.pumpAndSettle();
-      expect(_key('recap-heading-day-2026-11-14'), findsNothing);
-      expect(find.text('Week note 14'), findsNothing);
+      expect(_key('recap-heading-day-2026-10-28'), findsNothing);
+      expect(find.text('October 28'), findsNothing);
       semantics.dispose();
     });
 
@@ -207,7 +223,13 @@ void main() {
       final october = _key('recap-card-month-2026-10-1');
       await _reach(tester, october);
       expect(tester.getSemantics(october).label, endsWith(', open'));
-      await _reach(tester, find.text('October 4'));
+      await _reach(
+        tester,
+        find.descendant(
+          of: find.byType(Sidebar),
+          matching: find.text('October 4'),
+        ),
+      );
       expect(find.text('October 4'), findsWidgets);
       expect(_key('recap-card-month-2026-9-1'), findsOneWidget);
       expect(
@@ -254,9 +276,9 @@ void main() {
   group('the recap icon', () {
     testWidgets('says what it will do in each state', (tester) async {
       final app = TimelineApp()..sample();
-      await app.pump(tester, phone: false, made: [TimelineApp.firstWeek]);
+      await app.pump(tester, phone: false);
       final semantics = tester.ensureSemantics();
-      await _tall(tester, 2400);
+      await _tall(tester, 6000);
 
       String label(String key) => tester.getSemantics(_key(key)).label;
       expect(label('recap-icon-day-2026-11-19'), 'Recap of Thu 19 so far');
@@ -274,12 +296,8 @@ void main() {
       );
       expect(label('recap-icon-month-2026-11-1'), 'Recap of November so far');
       expect(
-        label('recap-icon-week-2026-11-8'),
-        'Make a recap of 8–14 November',
-      );
-      expect(
-        label('recap-icon-week-2026-11-1'),
-        'Watch the recap of 1–7 November',
+        find.byKey(const ValueKey('recap-icon-week-2026-11-8')),
+        findsNothing,
       );
       expect(label('recap-icon-month-2026-10-1'), 'Make a recap of October');
       expect(
@@ -294,8 +312,8 @@ void main() {
     });
 
     for (final phone in [true, false]) {
-      testWidgets('a week card and its drawer cover the same days, and a '
-          'day\'s drawer offers the rail\'s week '
+      testWidgets("a day's drawer offers the rail's week, and ‹ steps it to "
+          'the week before, keeping that day '
           '(${phone ? 'phone' : 'desktop'})', (tester) async {
         final app = TimelineApp()..sample();
         await app.pump(tester, phone: phone);
@@ -315,18 +333,17 @@ void main() {
           TimelineApp.week(DateTime(2026, 11, 18)).label,
           reason: 'this week on the rail runs 15–21 Nov',
         );
-        await tester.tapAt(Offset.zero);
+        await tester.tap(_key('recap-period-week'));
         await tester.pumpAndSettle();
-        if (_key('recap-drawer').evaluate().isNotEmpty) {
-          Navigator.of(tester.element(_key('recap-drawer'))).pop();
-          await tester.pumpAndSettle();
-        }
-
-        final icon = _key('recap-icon-week-2026-11-8');
-        await _reach(tester, icon);
-        await tester.tap(icon);
+        expect(find.bySemanticsLabel('Previous week'), findsOneWidget);
+        await tester.tap(_key('recap-step-previous'));
         await tester.pumpAndSettle();
         expect(weekShown(), TimelineApp.lastWeek.label);
+        expect(
+          find.text('${TimelineApp.lastWeek.label} recap'),
+          findsOneWidget,
+        );
+        expect(find.text('Sat 14'), findsOneWidget);
         expect(
           TimelineApp.makerOf(tester).quote(TimelineApp.lastWeek).plan.period,
           TimelineApp.lastWeek,
@@ -364,15 +381,20 @@ void main() {
       final engine = GatedEngine();
       app.ai.engine = engine;
       final maker = TimelineApp.makerOf(tester);
-      final icon = _key('recap-icon-week-2026-11-8');
+      final icon = _key('recap-icon-month-2026-10-1');
       await _reach(tester, icon);
+      final october = RecapPeriod.containing(
+        DateTime(2026, 10, 1),
+        RecapKind.month,
+        firstWeekday: DateTime.sunday,
+      );
 
-      final made = maker.make(maker.quote(TimelineApp.lastWeek));
+      final made = maker.make(maker.quote(october));
       await tester.pump();
-      final progress = maker.progressOf(TimelineApp.lastWeek)!;
+      final progress = maker.progressOf(october)!;
       expect(
         tester.getSemantics(icon).label,
-        'Making the recap of 8–14 November, 0 of ${progress.parts} parts done',
+        'Making the recap of October, 0 of ${progress.parts} parts done',
       );
       expect(
         find.descendant(of: icon, matching: _key('recap-making-pie')),
@@ -385,8 +407,8 @@ void main() {
       }
       await made;
       await tester.pumpAndSettle();
-      expect(maker.progressOf(TimelineApp.lastWeek), isNull);
-      expect(tester.getSemantics(icon).label, 'Make a recap of 8–14 November');
+      expect(maker.progressOf(october), isNull);
+      expect(tester.getSemantics(icon).label, 'Make a recap of October');
       expect(_key('recap-making-pie'), findsNothing);
       semantics.dispose();
     });

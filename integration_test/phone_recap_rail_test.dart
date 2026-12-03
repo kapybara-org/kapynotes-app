@@ -6,10 +6,11 @@
 //     --target integration_test/phone_recap_rail_test.dart -d <device> \
 //     --dart-define=KAPYNOTES_SYNC=false
 //
-// Home lists this week by day and folds the weeks before into cards on the
-// rail. An earlier week's recap icon opens its recap drawer as a sheet, and
-// its Ask Kapy AI closes the drawer and opens Kapy AI about that week. Home
-// and the drawer are shots, dark and light.
+// Home lists this week and this month by day and folds earlier months into
+// cards on the rail. An earlier day's recap icon opens its recap drawer as a
+// sheet, where the week switch and ‹ › reach any week, and its Ask Kapy AI
+// closes the drawer and opens Kapy AI about that week. Home and the drawer
+// are shots, dark and light.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
@@ -53,15 +54,12 @@ Finder _keyed(String prefix) => find.byWidgetPredicate(
   },
 );
 
-String _keyOf(Finder finder) =>
-    (finder.evaluate().first.widget.key! as ValueKey<String>).value;
-
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   for (final appearance in [AppearanceMode.dark, AppearanceMode.light]) {
-    testWidgets('an earlier week opens its recap drawer from its row, '
-        '${appearance.name}', (tester) async {
+    testWidgets("an earlier day's recap drawer reaches its week and the one "
+        'before, ${appearance.name}', (tester) async {
       kapyAiAvailable = true;
       final today = DateTime.now();
       var clock = today;
@@ -77,7 +75,7 @@ void main() {
       await tags.load();
       await folders.load();
       await chats.load();
-      for (var back = 13; back > 0; back--) {
+      for (var back = 20; back > 0; back--) {
         for (final (hour, body) in [
           (9, 'Morning pages\nThree things for the day'),
           (13, 'Lunch with Nadia\nTalked about the launch'),
@@ -157,17 +155,20 @@ void main() {
         return rows.first;
       }
 
-      // Last week sits under this month's heading as a card, or, where it
-      // ended in the month before, in that month's card.
-      await reach('recap-card-');
-      if (_keyed('recap-card-week-').evaluate().isEmpty) {
-        await tester.tap(await reach('recap-card-month-'));
+      // Eight days back is before this week: a day under this month's
+      // heading, or in the month before's card, which opens straight to its
+      // days. Weeks have no row.
+      final earlier = today.subtract(const Duration(days: 8));
+      final key = 'day-${earlier.year}-${earlier.month}-${earlier.day}';
+      if (earlier.month != today.month) {
+        await tester.tap(
+          await reach('recap-card-month-${earlier.year}-${earlier.month}-1'),
+        );
         await tester.pumpAndSettle();
       }
-      final week = await reach('recap-card-week-');
-      final icon = find.byKey(
-        ValueKey(_keyOf(week).replaceFirst('recap-card-', 'recap-icon-')),
-      );
+      await reach('recap-heading-$key');
+      expect(_keyed('recap-card-week-'), findsNothing);
+      final icon = find.byKey(ValueKey('recap-icon-$key'));
       expect(icon, findsOneWidget);
       expect(tester.getSize(icon), const Size(44, 44));
 
@@ -185,7 +186,31 @@ void main() {
         find.ancestor(of: drawer, matching: find.byType(BottomSheet)),
         findsOneWidget,
       );
+
+      // Its week, then the week before by ‹ and back by ›.
+      String weekShown() => tester
+          .widget<Text>(
+            find.descendant(
+              of: find.byKey(const ValueKey('recap-period-week')),
+              matching: find.byType(Text),
+            ),
+          )
+          .data!;
+      await tester.tap(find.byKey(const ValueKey('recap-period-week')));
+      await tester.pumpAndSettle();
+      final itsWeek = weekShown();
+      expect(find.text('$itsWeek recap'), findsOneWidget);
       expect(find.byKey(const ValueKey('recap-create')), findsOneWidget);
+      expect(
+        tester.getSize(find.byKey(const ValueKey('recap-step-previous'))),
+        const Size(44, 44),
+      );
+      await tester.tap(find.byKey(const ValueKey('recap-step-previous')));
+      await tester.pumpAndSettle();
+      expect(weekShown(), isNot(itsWeek));
+      await tester.tap(find.byKey(const ValueKey('recap-step-next')));
+      await tester.pumpAndSettle();
+      expect(weekShown(), itsWeek);
       await screenshot('recap-drawer-week-${appearance.name}');
 
       await tester.tap(find.byKey(const ValueKey('recap-ask')));

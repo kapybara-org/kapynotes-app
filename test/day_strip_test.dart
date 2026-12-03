@@ -32,7 +32,6 @@ void main() {
     double room = 1200,
     DateTime? Function(Note note)? ownDay,
     bool phone = false,
-    bool opensTabs = false,
   }) async {
     final picks = <(DateTime, List<String>)>[];
     var current = picked;
@@ -63,7 +62,6 @@ void main() {
                   ownDay: ownDay,
                   compact: compact,
                   phone: phone,
-                  opensTabs: opensTabs,
                 ),
               ),
             ),
@@ -335,44 +333,27 @@ void main() {
     expect(day(19), findsNothing);
   });
 
-  testWidgets('a day says it opens its notes as tabs, and once picked that '
-      'it brings the tabs back', (tester) async {
+  testWidgets('a day has no hint and no tooltip about tabs, picked or not, '
+      'and the picked one is only marked selected', (tester) async {
     final semantics = tester.ensureSemantics();
     final picks = await pumpStrip(
       tester,
-      opensTabs: true,
       notes: [
         note('standup', 'Standup notes', DateTime(2026, 11, 18, 10, 5)),
         note('ideas', 'Book ideas', DateTime(2026, 11, 18, 22, 10)),
         note('pricing', 'Pricing ideas', DateTime(2026, 11, 17, 16, 20)),
       ],
     );
-    expect(
-      tester.getSemantics(day(18)),
-      isSemantics(hint: 'Opens its notes as tabs'),
-    );
-    expect(tester.getSemantics(day(17)), isSemantics(hint: 'Opens its note'));
-    expect(
-      tester.getSemantics(day(16)),
-      isSemantics(hint: 'Opens a page to write on it'),
-    );
-    expect(find.byTooltip('Back to your tabs'), findsNothing);
+    expect(tester.getSemantics(day(18)), isSemantics(hint: ''));
+    expect(tester.getSemantics(day(16)), isSemantics(hint: ''));
 
-    // A click picks the day with all its notes, and lists none of them.
     await tap(tester, day(18));
     expect(picks.single.$1, DateTime(2026, 11, 18));
     expect(picks.single.$2, ['standup', 'ideas']);
-    expect(find.text('Wednesday, 18 November'), findsNothing);
+    expect(tester.getSemantics(day(18)), isSemantics(isSelected: true));
     expect(
-      tester.getSemantics(day(18)),
-      isSemantics(isSelected: true, hint: 'Back to your tabs'),
-    );
-    expect(
-      find.descendant(
-        of: day(18),
-        matching: find.byTooltip('Back to your tabs'),
-      ),
-      findsOneWidget,
+      find.descendant(of: day(18), matching: find.byType(Tooltip)),
+      findsNothing,
     );
     semantics.dispose();
   });

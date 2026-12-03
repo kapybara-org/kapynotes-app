@@ -35,6 +35,7 @@ class NotesStore extends ChangeNotifier {
   static const String _key = 'notes.v2';
   static const String _legacyKey = 'notes.v1';
   static const String _pinnedKey = 'pinnedNoteIds.v1';
+  static const String _calculationsHiddenKey = 'calculationsHiddenNoteIds.v1';
   static const String _writingDaysKey = 'writingDays.v1';
   static const String _nameHereKey = 'nameHereNoteIds.v1';
   static const String _privateCopiesKey = 'privateCopies.v1';
@@ -56,6 +57,7 @@ class NotesStore extends ChangeNotifier {
   List<Note> _hiddenTrashedNotes = const [];
   List<Tombstone> _tombstones = const [];
   Set<String> _pinnedNoteIds = const {};
+  Set<String> _calculationsHidden = const {};
 
   /// Notes deleted while Undo is still on offer: out of every list, but
   /// whole, and written and synced as they were, until [deleteAll] takes
@@ -181,7 +183,7 @@ class NotesStore extends ChangeNotifier {
       }
     }
 
-    _loadPinnedNoteIds();
+    _loadDeviceMarks();
     _loadNameHere();
     _loadWritingDays();
     _dropAbandonedBlanks();
@@ -283,6 +285,22 @@ class NotesStore extends ChangeNotifier {
     _store.putNow(_pinnedKey, _pinnedNoteIds.toList(growable: false));
     notifyListeners();
     return changed;
+  }
+
+  /// Whether this device keeps the note's answers and totals out of sight.
+  /// Like a pin it is this device's choice rather than note content, so the
+  /// note, its timestamp and what a collaborator sees stay as they are.
+  bool calculationsHidden(String id) => _calculationsHidden.contains(id);
+
+  void setCalculationsHidden(String id, {required bool hidden}) {
+    final updated = Set<String>.of(_calculationsHidden);
+    if (!(hidden ? updated.add(id) : updated.remove(id))) return;
+    _calculationsHidden = Set.unmodifiable(updated);
+    _store.putNow(
+      _calculationsHiddenKey,
+      _calculationsHidden.toList(growable: false),
+    );
+    notifyListeners();
   }
 
   /// Creates a note at the top of the list and returns it.
@@ -1670,29 +1688,38 @@ class NotesStore extends ChangeNotifier {
       'notes': _encodeNotes(),
       'tombstones': _tombstones.map((stone) => stone.toJson()).toList(),
     });
-    _prunePinnedNoteIds();
+    _pruneDeviceMarks();
     notifyListeners();
   }
 
-  void _loadPinnedNoteIds() {
-    final raw = _store.data[_pinnedKey];
-    if (raw is! List) {
-      _pinnedNoteIds = const {};
-      return;
-    }
+  /// This device's own marks on notes, pins and hidden calculations, kept
+  /// only for notes that still exist.
+  void _loadDeviceMarks() {
     final liveIds = _notes.map((note) => note.id).toSet();
-    _pinnedNoteIds = Set.unmodifiable(
-      raw.whereType<String>().where(liveIds.contains),
-    );
+    Set<String> read(String key) => switch (_store.data[key]) {
+      final List raw => Set.unmodifiable(
+        raw.whereType<String>().where(liveIds.contains),
+      ),
+      _ => const {},
+    };
+    _pinnedNoteIds = read(_pinnedKey);
+    _calculationsHidden = read(_calculationsHiddenKey);
   }
 
-  void _prunePinnedNoteIds() {
-    if (_pinnedNoteIds.isEmpty) return;
+  void _pruneDeviceMarks() {
+    if (_pinnedNoteIds.isEmpty && _calculationsHidden.isEmpty) return;
     final liveIds = _notes.map((note) => note.id).toSet();
-    final remaining = _pinnedNoteIds.where(liveIds.contains).toSet();
-    if (remaining.length == _pinnedNoteIds.length) return;
-    _pinnedNoteIds = Set.unmodifiable(remaining);
-    _store.putNow(_pinnedKey, _pinnedNoteIds.toList(growable: false));
+    Set<String>? pruned(Set<String> ids, String key) {
+      final remaining = ids.where(liveIds.contains).toSet();
+      if (remaining.length == ids.length) return null;
+      _store.putNow(key, remaining.toList(growable: false));
+      return Set.unmodifiable(remaining);
+    }
+
+    _pinnedNoteIds = pruned(_pinnedNoteIds, _pinnedKey) ?? _pinnedNoteIds;
+    _calculationsHidden =
+        pruned(_calculationsHidden, _calculationsHiddenKey) ??
+        _calculationsHidden;
   }
 
   /// The record of days written, or — the first time a build that keeps one

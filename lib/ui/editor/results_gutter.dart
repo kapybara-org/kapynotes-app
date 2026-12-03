@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../calc/engine.dart';
+import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
 
@@ -88,9 +89,7 @@ class ResultChip extends StatefulWidget {
     final painter = TextPainter(
       text: TextSpan(
         text: result.text,
-        style: DefaultTextStyle.of(
-          context,
-        ).style.merge(_textStyle()),
+        style: DefaultTextStyle.of(context).style.merge(_textStyle()),
       ),
       textDirection: TextDirection.ltr,
       textScaler: scaler,
@@ -125,9 +124,7 @@ class ResultChip extends StatefulWidget {
     final painter = TextPainter(
       text: TextSpan(
         text: result.text,
-        style: DefaultTextStyle.of(
-          context,
-        ).style.merge(_textStyle()),
+        style: DefaultTextStyle.of(context).style.merge(_textStyle()),
       ),
       textDirection: TextDirection.ltr,
       textScaler: scaler,
@@ -199,6 +196,27 @@ class _ResultChipState extends State<ResultChip> {
         isError: true,
       );
     }
+  }
+
+  /// What hovering the chip says: the result in words when they help, then,
+  /// quieter, what a click does and why the total left the line out.
+  TextSpan _hint(CalcPalette palette) {
+    final result = widget.result;
+    final words = result.words;
+    final into = result.count?.into;
+    final quiet = TextStyle(color: palette.textSecondary);
+    final copy = AppPlatform.hasPointer ? 'Click to copy' : 'Tap to copy';
+    return TextSpan(
+      children: [
+        if (words != null) TextSpan(text: '$words\n'),
+        TextSpan(text: copy, style: words == null ? null : quiet),
+        if (into != null)
+          TextSpan(
+            text: '\nNot added to the total, which is in $into',
+            style: quiet,
+          ),
+      ],
+    );
   }
 
   @override
@@ -291,7 +309,7 @@ class _ResultChipState extends State<ResultChip> {
         onTap: _copy,
         behavior: HitTestBehavior.opaque,
         child: Tooltip(
-          message: widget.result.tooltipText,
+          richMessage: _hint(palette),
           child: ConstrainedBox(
             // Hovering lets a truncated result grow leftward over the text.
             constraints: BoxConstraints(

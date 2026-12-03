@@ -34,6 +34,7 @@ Map<String, Object?> noteJson(
   DateTime? updated,
   bool hidden = false,
   bool archived = false,
+  bool trashed = false,
 }) {
   final at = (updated ?? testNow).millisecondsSinceEpoch;
   return {
@@ -43,6 +44,7 @@ Map<String, Object?> noteJson(
     'updatedAt': at,
     if (hidden) 'hiddenAt': at,
     if (archived) 'archivedAt': at,
+    if (trashed) 'trashedAt': at,
   };
 }
 
@@ -142,6 +144,7 @@ class FakeLocalTool implements LocalTool {
   @override
   final KapyAccountKind kind;
   KapyAccountStatus status;
+  KapyToolTrouble trouble = KapyToolTrouble.signedOut;
   final List<AnswerRequest> asked = [];
   Object? failure;
 
@@ -156,6 +159,7 @@ class FakeLocalTool implements LocalTool {
   @override
   Future<LocalToolCheck> check() async => (
     status: status,
+    trouble: status == KapyAccountStatus.error ? trouble : null,
     models: status == KapyAccountStatus.connected ? [model] : <KapyModel>[],
   );
 
