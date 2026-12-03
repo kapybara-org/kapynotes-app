@@ -54,6 +54,7 @@ import 'data/note.dart';
 import 'data/note_attachment.dart';
 import 'data/notes_store.dart';
 import 'data/onboarding.dart';
+import 'ui/onboarding/onboarding_flow.dart';
 import 'data/rates.dart';
 import 'data/shortcut_prefs.dart';
 import 'data/store_updates.dart';
@@ -345,6 +346,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// something to do in the note once the note is on screen.
   LaunchIntent _launchIntent = LaunchIntent.open;
 
+  /// Whether this launch arrived with the person already writing, which
+  /// keeps the first-run steps for the next one.
+  bool _launchedWriting = false;
+
   /// Whether the window has a blurred desktop behind the Flutter view. The
   /// transparency setting asks for one; this is whether it got it. Until it
   /// has, and wherever it cannot, the surfaces keep their opaque paint, since
@@ -557,6 +562,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     // in the list rather than in its way.
     _welcomeNoteId = Onboarding(widget.store).seedWelcomeNote(widget.notes)?.id;
     _launchIntent = intent;
+    _launchedWriting = capturedText.isNotEmpty || intent != LaunchIntent.open;
     final openingId = widget.prefs.resolveOpeningNoteId(
       widget.notes.notes.map((note) => note.id),
     );
@@ -1024,41 +1030,52 @@ class _KapyNotesAppState extends State<KapyNotesApp>
               account: widget.account,
               child: withNoteDays(
                 widget.days,
-                HomePage(
-                  notes: widget.notes,
-                  engines: _engines!,
-                  rates: widget.rates,
-                  prefs: widget.prefs,
-                  shortcuts: widget.shortcuts,
-                  updates: widget.updates,
-                  desktopIntegration: widget.desktopIntegration,
-                  account: widget.account,
-                  tasks: widget.tasks,
-                  tags: widget.tags,
-                  folders: widget.folders,
-                  days: widget.days,
+                FirstRunSteps(
                   store: widget.store,
-                  welcomeNoteId: _welcomeNoteId,
-                  launchIntent: _launchIntent,
-                  recording: _recording,
-                  player: _player,
-                  transcriptions: _transcriptions,
-                  voicePrefs: _voicePrefs,
-                  cloudAccess: _cloudAccess,
-                  localModels: _localModels,
-                  deviceSummarizer: _deviceSummarizer,
-                  deviceTranscriber: _deviceTranscriber,
-                  liveTranslation: _recording.live,
-                  summarizer: _summarizer,
-                  transcriber: _transcriber,
-                  imageAcquirer: widget.imageAcquirer,
-                  phoneCameraAcquirer: widget.phoneCameraAcquirer,
-                  lostImageRetriever: widget.lostImageRetriever,
-                  hiddenNotesGate: _hiddenNotesGate,
+                  prefs: widget.prefs,
+                  notes: widget.notes,
+                  folders: widget.folders,
+                  tags: widget.tags,
+                  days: widget.days,
+                  account: widget.account,
                   kapyAi: _kapyAi,
-                  recaps: _recaps,
-                  titleModel: _titleModel,
-                  storeUpdates: _storeUpdates,
+                  held: _launchedWriting,
+                  child: HomePage(
+                    notes: widget.notes,
+                    engines: _engines!,
+                    rates: widget.rates,
+                    prefs: widget.prefs,
+                    shortcuts: widget.shortcuts,
+                    updates: widget.updates,
+                    desktopIntegration: widget.desktopIntegration,
+                    account: widget.account,
+                    tasks: widget.tasks,
+                    tags: widget.tags,
+                    folders: widget.folders,
+                    days: widget.days,
+                    store: widget.store,
+                    welcomeNoteId: _welcomeNoteId,
+                    launchIntent: _launchIntent,
+                    recording: _recording,
+                    player: _player,
+                    transcriptions: _transcriptions,
+                    voicePrefs: _voicePrefs,
+                    cloudAccess: _cloudAccess,
+                    localModels: _localModels,
+                    deviceSummarizer: _deviceSummarizer,
+                    deviceTranscriber: _deviceTranscriber,
+                    liveTranslation: _recording.live,
+                    summarizer: _summarizer,
+                    transcriber: _transcriber,
+                    imageAcquirer: widget.imageAcquirer,
+                    phoneCameraAcquirer: widget.phoneCameraAcquirer,
+                    lostImageRetriever: widget.lostImageRetriever,
+                    hiddenNotesGate: _hiddenNotesGate,
+                    kapyAi: _kapyAi,
+                    recaps: _recaps,
+                    titleModel: _titleModel,
+                    storeUpdates: _storeUpdates,
+                  ),
                 ),
               ),
             ),

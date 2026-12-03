@@ -14,11 +14,15 @@ class AppearanceModes extends StatelessWidget {
     required this.theme,
     required this.selected,
     required this.onSelected,
+    this.large = false,
   });
 
   final AppTheme theme;
   final AppearanceMode selected;
   final ValueChanged<AppearanceMode> onSelected;
+
+  /// The onboarding's size: bigger windows, each named under it everywhere.
+  final bool large;
 
   /// The chosen window's ring is drawn outside it, so each window carries
   /// this much room all round for the ring to sit inside its own bounds.
@@ -31,7 +35,12 @@ class AppearanceModes extends StatelessWidget {
     final light = KapyTheme.palette(theme, Brightness.light);
     final dark = KapyTheme.palette(theme, Brightness.dark);
     const lights = [Color(0xFFFF5F57), Color(0xFFFEBC2E), Color(0xFF28C840)];
-    final (width, height) = pointer ? (36.0, 24.0) : (48.0, 32.0);
+    final (width, height) = large
+        ? (92.0, 60.0)
+        : pointer
+        ? (36.0, 24.0)
+        : (48.0, 32.0);
+    final named = large || !pointer;
 
     Widget window(AppearanceMode mode) {
       final chosen = mode == selected;
@@ -102,7 +111,7 @@ class AppearanceModes extends StatelessWidget {
           borderRadius: BorderRadius.circular(7),
           child: Padding(
             padding: const EdgeInsets.all(_ring),
-            child: pointer
+            child: !named
                 ? preview
                 : Column(
                     mainAxisSize: MainAxisSize.min,
@@ -126,7 +135,7 @@ class AppearanceModes extends StatelessWidget {
           ),
         ),
       );
-      return pointer ? Tooltip(message: mode.label, child: button) : button;
+      return named ? button : Tooltip(message: mode.label, child: button);
     }
 
     return Row(
@@ -135,7 +144,7 @@ class AppearanceModes extends StatelessWidget {
       children: [
         for (final mode in AppearanceMode.values) ...[
           if (mode != AppearanceMode.values.first)
-            SizedBox(width: (pointer ? 8 : 14) - 2 * _ring),
+            SizedBox(width: (named ? 14 : 8) - 2 * _ring),
           window(mode),
         ],
       ],
