@@ -38,6 +38,10 @@ abstract final class NoteMediaCaps {
   static const int fileChars = 8000;
   static const int pdfPages = 2;
   static const int leftOut = 6;
+
+  /// The largest picture or file read at all: anything bigger is left out
+  /// rather than loaded whole into memory.
+  static const int readBytes = 32 * 1024 * 1024;
 }
 
 /// Renders a PDF's first [pages] pages as PNGs.
@@ -285,10 +289,12 @@ class NoteMediaReader {
             final extension = ref.extension.replaceFirst('.', '');
             if (ref.mime.startsWith('image/')) {
               if (free(1) == 0) continue;
-              final jpeg = await shrinkPicture(
-                await file.readAsBytes(),
-                NoteMediaCaps.pictureSide,
-              );
+              final jpeg = await file.length() > NoteMediaCaps.readBytes
+                  ? null
+                  : await shrinkPicture(
+                      await file.readAsBytes(),
+                      NoteMediaCaps.pictureSide,
+                    );
               if (jpeg == null) {
                 unread++;
               } else {
@@ -434,7 +440,14 @@ class NoteMediaReader {
     if (extension == 'pdf') {
       text = await _native.pdfText(file.path, NoteMediaCaps.fileChars);
     } else if (fileWordsReads(extension)) {
-      text = await compute(_fileWords, (await file.readAsBytes(), extension));
+      final bytes = fileWordsZipped(extension)
+          ? await file.length() > NoteMediaCaps.readBytes
+                ? null
+                : await file.readAsBytes()
+          : await _head(file);
+      text = bytes == null
+          ? null
+          : await compute(_fileWords, (bytes, extension));
     } else {
       return null;
     }
@@ -443,8 +456,19 @@ class NoteMediaReader {
     return words.isEmpty ? null : words;
   }
 
+  /// The first [fileHeadBytes] of [file], all [fileWords] reads of it.
+  Future<Uint8List> _head(File file) async {
+    final open = await file.open();
+    try {
+      return await open.read(fileHeadBytes);
+    } finally {
+      await open.close();
+    }
+  }
+
   Future<List<Uint8List>> _pages(File file) async {
     try {
+      if (await file.length() > NoteMediaCaps.readBytes) return const [];
       return await _pdfPages(await file.readAsBytes(), NoteMediaCaps.pdfPages);
     } catch (error) {
       debugPrint(

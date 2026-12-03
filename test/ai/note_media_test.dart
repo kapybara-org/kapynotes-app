@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:kapy_notes/ai/file_words.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/media_native.dart';
 import 'package:kapy_notes/ai/note_media.dart';
@@ -365,6 +366,31 @@ void main() {
       final media = await gather([zip]);
 
       expect(media.notes.single.text, contains('[File "box.zip"]'));
+      expect(media.leftOut, ["Left out 1 file or picture Kapy AI can't read."]);
+    });
+  });
+
+  testWidgets('an oversized log is read from its start, and a picture too '
+      'big to load is left out unread', (tester) async {
+    await tester.runAsync(() async {
+      final log = await file(
+        5,
+        'huge.log',
+        'Start of log\n${'x' * (2 * fileHeadBytes)}\nVisa number 12'.codeUnits,
+      );
+      final shot = await file(9, 'huge.png', png(40, 20));
+      final stored = (await blobs.fileFor(
+        shot.hash,
+      ))!.openSync(mode: FileMode.append);
+      stored.truncateSync(NoteMediaCaps.readBytes + 1);
+      stored.closeSync();
+      final media = await gather([
+        note('a', 'Box', [log, shot]),
+      ]);
+
+      expect(media.notes.single.text, contains('Start of log'));
+      expect(media.notes.single.text, isNot(contains('Visa number 12')));
+      expect(media.images, isEmpty);
       expect(media.leftOut, ["Left out 1 file or picture Kapy AI can't read."]);
     });
   });

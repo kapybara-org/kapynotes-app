@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -8,15 +9,20 @@ import 'package:archive/archive.dart';
 /// and OpenDocument files. Null for anything else, or a file that can't be
 /// read. PDFs are read by the platform (lib/ai/media_native.dart).
 ///
-/// Runs in an isolate: [bytes] is the whole file, and the work is a loop
-/// over it.
+/// Runs in an isolate. [bytes] is the whole file for the zipped formats
+/// ([fileWordsZipped]); of any other only the first [fileHeadBytes] are
+/// read, and a zipped member is inflated to [zipMemberBytes] at most, so a
+/// crafted or huge file someone shared can't run the app out of memory.
 String? fileWords(Uint8List bytes, String extension, int maxChars) {
   final String? text;
+  final head = bytes.length <= fileHeadBytes
+      ? bytes
+      : Uint8List.sublistView(bytes, 0, fileHeadBytes);
   try {
     text = switch (extension) {
-      _ when plainFileExtensions.contains(extension) => _plain(bytes),
-      'html' || 'htm' || 'xml' || 'svg' => _untagged(_plain(bytes)),
-      'rtf' => _rtf(_plain(bytes)),
+      _ when plainFileExtensions.contains(extension) => _plain(head),
+      'html' || 'htm' || 'xml' || 'svg' => _untagged(_plain(head)),
+      'rtf' => _rtf(_plain(head)),
       'docx' => _zipped(bytes, (name) => name == 'word/document.xml', 'w:p'),
       'pptx' => _zipped(
         bytes,
@@ -51,13 +57,23 @@ const Set<String> plainFileExtensions = {
   'sh', 'sql', 'css',
 };
 
+/// The most of a file that isn't zipped [fileWords] reads, from its start.
+const int fileHeadBytes = 64 * 1024;
+
+/// The most one zipped member is inflated to: past it the member is
+/// skipped, whatever its header says.
+const int zipMemberBytes = 4 * 1024 * 1024;
+
 /// Whether [fileWords] can read a file with [extension].
 bool fileWordsReads(String extension) =>
     plainFileExtensions.contains(extension) ||
-    const {
-      'html', 'htm', 'xml', 'svg', 'rtf', 'docx', 'pptx', 'xlsx', //
-      'odt', 'ods', 'odp',
-    }.contains(extension);
+    const {'html', 'htm', 'xml', 'svg', 'rtf'}.contains(extension) ||
+    fileWordsZipped(extension);
+
+/// Whether a file with [extension] is a zip [fileWords] needs whole.
+bool fileWordsZipped(String extension) => const {
+  'docx', 'pptx', 'xlsx', 'odt', 'ods', 'odp', //
+}.contains(extension);
 
 String _plain(Uint8List bytes) {
   var start = 0;
@@ -115,12 +131,59 @@ String? _zipped(
   if (members.isEmpty) return null;
   return [
     for (final member in members)
-      _untagged(
-        utf8
-            .decode(member.content, allowMalformed: true)
-            .replaceAll('</$paragraph>', '\n'),
-      ),
+      if (_inflated(member) case final bytes?)
+        _untagged(
+          utf8
+              .decode(bytes, allowMalformed: true)
+              .replaceAll('</$paragraph>', '\n'),
+        ),
   ].join('\n\n');
+}
+
+/// [member]'s bytes, or null when it says or turns out to be bigger than
+/// [zipMemberBytes]: inflated a kilobyte at a time and stopped there, so a
+/// zip bomb that lies in its header costs [zipMemberBytes] and no more.
+Uint8List? _inflated(ArchiveFile member) {
+  if (member.size > zipMemberBytes) return null;
+  final zipped = member.rawContent;
+  if (zipped is! ZipFile) return member.readBytes();
+  final raw = zipped.getStream(decompress: false).toUint8List();
+  switch (zipped.compressionMethod) {
+    case CompressionType.none:
+      return raw.length > zipMemberBytes ? null : raw;
+    case CompressionType.deflate:
+      final out = _Capped();
+      final inflate = ZLibCodec(raw: true).decoder.startChunkedConversion(out);
+      try {
+        for (var at = 0; at < raw.length; at += 1024) {
+          inflate.add(
+            Uint8List.sublistView(raw, at, (at + 1024).clamp(0, raw.length)),
+          );
+        }
+        inflate.close();
+      } on _TooBig {
+        return null;
+      }
+      return out.bytes.takeBytes();
+    default:
+      return null;
+  }
+}
+
+class _TooBig implements Exception {}
+
+/// Collects inflated bytes and throws [_TooBig] past [zipMemberBytes].
+class _Capped implements Sink<List<int>> {
+  final bytes = BytesBuilder(copy: false);
+
+  @override
+  void add(List<int> chunk) {
+    bytes.add(chunk);
+    if (bytes.length > zipMemberBytes) throw _TooBig();
+  }
+
+  @override
+  void close() {}
 }
 
 String _natural(String name) =>
@@ -132,9 +195,8 @@ String? _sheets(Uint8List bytes) {
   final archive = ZipDecoder().decodeBytes(bytes);
   String? member(String name) {
     final file = archive.findFile(name);
-    return file == null
-        ? null
-        : utf8.decode(file.content, allowMalformed: true);
+    final bytes = file == null ? null : _inflated(file);
+    return bytes == null ? null : utf8.decode(bytes, allowMalformed: true);
   }
 
   final shared = [

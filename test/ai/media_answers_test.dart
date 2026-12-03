@@ -114,6 +114,42 @@ void main() {
       );
     });
 
+    test('a zip bomb stops at the cap, whatever its header says', () {
+      final big = '<w:p>Plans</w:p>${'a' * (zipMemberBytes + 1)}';
+      expect(fileWords(zip({'word/document.xml': big}), 'docx', 100), isNull);
+
+      final lying = zip({'word/document.xml': big});
+      final view = ByteData.sublistView(lying);
+      for (var at = 0; at + 4 <= lying.length; at++) {
+        switch (view.getUint32(at, Endian.little)) {
+          case 0x04034b50:
+            view.setUint32(at + 22, 100, Endian.little);
+          case 0x02014b50:
+            view.setUint32(at + 24, 100, Endian.little);
+          case 0x08074b50:
+            view.setUint32(at + 12, 100, Endian.little);
+        }
+      }
+      final decoded = ZipDecoder().decodeBytes(lying);
+      expect(decoded.findFile('word/document.xml')!.size, 100);
+      expect(fileWords(lying, 'docx', 100), isNull);
+      expect(
+        fileWords(
+          zip({'word/document.xml': '<w:p>Plans</w:p>${'a' * 1000}'}),
+          'docx',
+          100,
+        ),
+        startsWith('Plans'),
+      );
+    });
+
+    test('of a file that is not zipped, only the start is read', () {
+      final log = 'Start of log\n${'x' * fileHeadBytes}\nVisa number 12';
+      final words = fileWords(text(log), 'log', 1 << 20)!;
+      expect(words, startsWith('Start of log'));
+      expect(words, isNot(contains('Visa number 12')));
+    });
+
     test('anything else, or a broken file, is nothing', () {
       expect(fileWords(text('x'), 'zip', 100), isNull);
       expect(fileWords(text('not a zip'), 'docx', 100), isNull);

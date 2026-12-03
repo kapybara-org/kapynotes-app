@@ -916,6 +916,28 @@ class KapyAiController extends KapyAi {
         if (readable.contains(note) || (gathered != null && note.id.isEmpty))
           note,
     ];
+    final held = voice == null && period == null && _heldNoteId != null
+        ? read.firstOrNull
+        : null;
+    final media = _stillReadable(
+      voice != null
+          ? GatheredMedia(
+              notes: read,
+              images: const [],
+              leftOut: const [],
+              read: const {},
+            )
+          : await _media.gather(
+              notes: read,
+              store: _notes,
+              budget: budget,
+              pictures: _seesPictures(using),
+            ),
+      keepUnnamed: gathered != null,
+    );
+    final chip = held != null && media.notes.any((note) => note.id == held.id)
+        ? held
+        : null;
     final hidden = {
       for (final note in _notes.allNotes)
         if (note.isHidden || note.isTrashed) note.id,
@@ -925,22 +947,6 @@ class KapyAiController extends KapyAi {
       (message) => message.read.any((ref) => hidden.contains(ref.noteId)),
     );
     final earlier = cut < 0 ? before : before.sublist(0, cut);
-    final chip = voice == null && period == null && _heldNoteId != null
-        ? read.firstOrNull
-        : null;
-    final media = voice != null
-        ? GatheredMedia(
-            notes: read,
-            images: const [],
-            leftOut: const [],
-            read: const {},
-          )
-        : await _media.gather(
-            notes: read,
-            store: _notes,
-            budget: budget,
-            pictures: _seesPictures(using),
-          );
     var looked = media.read;
     var leftOut = media.leftOut;
     final text = await _engineFor(using).answer(
@@ -990,7 +996,7 @@ class KapyAiController extends KapyAi {
               at: _now(),
               read: [
                 for (final note in {
-                  for (final note in read)
+                  for (final note in media.notes)
                     if (note.id.isNotEmpty) note.id: note,
                 }.values)
                   KapyNoteRef(
@@ -1274,6 +1280,35 @@ class KapyAiController extends KapyAi {
       return "Kapy AI doesn't read notes in Recently deleted.";
     }
     return 'This recording has no transcript to read.';
+  }
+
+  /// [media] with the notes hidden or deleted while it was gathered taken
+  /// out, and their pictures with them: a video written out can take
+  /// minutes, and nothing of a hidden note may reach a model. A note of no
+  /// note of its own, a period's tasks or recap, stays when [keepUnnamed].
+  GatheredMedia _stillReadable(
+    GatheredMedia media, {
+    required bool keepUnnamed,
+  }) {
+    final readable = readableNotes(_notes, media.notes).toSet();
+    final kept = [
+      for (final (index, note) in media.notes.indexed)
+        if (readable.contains(note) || (keepUnnamed && note.id.isEmpty)) index,
+    ];
+    if (kept.length == media.notes.length) return media;
+    return GatheredMedia(
+      notes: [for (final index in kept) media.notes[index]],
+      images: [
+        for (final image in media.images)
+          if (kept.indexOf(image.note) case final at when at >= 0)
+            AnswerImage(note: at, kind: image.kind, jpeg: image.jpeg),
+      ],
+      leftOut: media.leftOut,
+      read: {
+        for (final note in kept.map((index) => media.notes[index]))
+          note.id: ?media.read[note.id],
+      },
+    );
   }
 
   /// Whether [model] is sent a question's pictures: Kapy AI Cloud, and the
