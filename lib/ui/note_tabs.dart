@@ -1216,19 +1216,19 @@ class _TabDraggable extends Draggable<_TabDrag> {
 /// nowhere, and the pointer moves and the release that follow do nothing.
 class _EscapableDrag implements Drag {
   _EscapableDrag(this._drag) {
-    HardwareKeyboard.instance.addHandler(_onKey);
+    FocusManager.instance.addEarlyKeyEventHandler(_onKey);
   }
 
   final Drag _drag;
   bool _over = false;
 
-  bool _onKey(KeyEvent event) {
+  KeyEventResult _onKey(KeyEvent event) {
     if (event is! KeyDownEvent ||
         event.logicalKey != LogicalKeyboardKey.escape) {
-      return false;
+      return KeyEventResult.ignored;
     }
     cancel();
-    return true;
+    return KeyEventResult.handled;
   }
 
   @override
@@ -1240,7 +1240,7 @@ class _EscapableDrag implements Drag {
   void end(DragEndDetails details) {
     if (_over) return;
     _over = true;
-    HardwareKeyboard.instance.removeHandler(_onKey);
+    FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
     _drag.end(details);
   }
 
@@ -1248,7 +1248,7 @@ class _EscapableDrag implements Drag {
   void cancel() {
     if (_over) return;
     _over = true;
-    HardwareKeyboard.instance.removeHandler(_onKey);
+    FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
     _drag.cancel();
   }
 }

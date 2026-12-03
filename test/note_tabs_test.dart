@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/semantics.dart'
     show CustomSemanticsAction, SemanticsAction;
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -696,6 +696,56 @@ void main() {
       await gesture.up();
       await tester.pumpAndSettle();
       expect(moves, [('t0', 2)]);
+    });
+
+    testWidgets('the Escape that puts a drag down goes no further', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1000, 200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      var escapes = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: Focus(
+              autofocus: true,
+              onKeyEvent: (node, event) {
+                if (event is KeyDownEvent &&
+                    event.logicalKey == LogicalKeyboardKey.escape) {
+                  escapes++;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: NoteTabRow(
+                tabs: tabsOf(['One', 'Two', 'Three']),
+                activeId: 't0',
+                recentIds: const ['t0', 't1', 't2'],
+                onSelect: (_) {},
+                onClose: (_) {},
+                onCloseOthers: (_) {},
+                onNew: () {},
+                onMove: (_, _) => true,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final gesture = await grab(tester, 't0');
+      await dragTo(tester, gesture, tester.getCenter(tab('t2')).dx + 6);
+      expect(mark, findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(mark, findsNothing);
+      expect(escapes, 0);
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      expect(escapes, 1, reason: 'Escape after the drag is the page\'s again');
     });
 
     testWidgets('a drag carries on when the page builds its tabs anew', (
