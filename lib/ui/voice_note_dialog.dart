@@ -21,6 +21,7 @@ import 'editor/voice_chip.dart';
 import 'settings_rows.dart' show SettingsPie, SettingsSegmented;
 import 'tag_colours.dart';
 import 'tonal_button.dart';
+import 'touch_sheet.dart';
 import 'voice_note_ask.dart';
 
 /// What the dialog can offer beyond playback, decided by the caller.
@@ -106,18 +107,9 @@ Future<void> openVoiceNoteDialog(
     asSheet: asSheet,
   );
 
-  if (!AppPlatform.isMobile) {
-    return showDialog<void>(
-      context: context,
-      builder: (context) => build(asSheet: false),
-    );
-  }
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    barrierColor: Theme.of(context).drawerTheme.scrimColor,
-    builder: (context) => build(asSheet: true),
+  return showSheetOrDialog<void>(
+    context,
+    builder: (asSheet) => build(asSheet: asSheet),
   );
 }
 
@@ -469,16 +461,17 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
     if (widget.asSheet) {
       // The keyboard lifts the whole sheet, so Ask's bar stays above it.
       final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+      final card = inTouchCard(context);
       return Padding(
         padding: EdgeInsets.only(bottom: keyboard),
         child: FractionallySizedBox(
-          heightFactor: 0.92,
+          heightFactor: card ? 1 : 0.92,
           child: Container(
             decoration: BoxDecoration(
               color: palette.surfaceBackground,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(16),
-              ),
+              borderRadius: card
+                  ? null
+                  : const BorderRadius.vertical(top: Radius.circular(16)),
             ),
             child: SafeArea(top: false, bottom: keyboard == 0, child: body),
           ),
@@ -1046,11 +1039,8 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
     }
   }
 
-  Future<String?> _showMoreSheet(KapyMenu menu) => showModalBottomSheet<String>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    barrierColor: Theme.of(context).drawerTheme.scrimColor,
+  Future<String?> _showMoreSheet(KapyMenu menu) => showTouchSheet<String>(
+    context,
     builder: (sheetContext) {
       final palette = sheetContext.palette;
       final groups = menu.groups.where((group) => group.isNotEmpty).toList();

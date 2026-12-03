@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../context_menu.dart';
+import '../touch_sheet.dart';
 import 'markdown_syntax.dart';
 
 /// One table where it is drawn now, in global coordinates: the top of every
@@ -251,10 +252,10 @@ Future<TableCommand?> _showTableSheet(
   MarkdownCellAlign? alignment,
 ) {
   final palette = context.palette;
-  return showModalBottomSheet<TableCommand>(
-    context: context,
-    isScrollControlled: true,
+  return showTouchSheet<TableCommand>(
+    context,
     backgroundColor: palette.surfaceBackground,
+    barrierColor: Colors.black54,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(
         top: Radius.circular(AppRadii.surface),
@@ -267,17 +268,18 @@ Future<TableCommand?> _showTableSheet(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Center(
-              child: Container(
-                width: 34,
-                height: 4,
-                margin: const EdgeInsets.only(bottom: 4),
-                decoration: BoxDecoration(
-                  color: palette.controlBorder,
-                  borderRadius: BorderRadius.circular(2),
+            if (!inTouchCard(sheetContext))
+              Center(
+                child: Container(
+                  width: 34,
+                  height: 4,
+                  margin: const EdgeInsets.only(bottom: 4),
+                  decoration: BoxDecoration(
+                    color: palette.controlBorder,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
-            ),
             for (final (index, section) in sections.indexed) ...[
               if (index > 0) Divider(height: 9, color: palette.separator),
               if (section.first.align != null)

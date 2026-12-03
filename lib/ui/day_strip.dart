@@ -15,6 +15,7 @@ import 'notes_grouping.dart';
 import 'sheet_grabber.dart';
 import 'sidebar_timestamp.dart';
 import 'tag_ui.dart' show PopoverAtPoint;
+import 'touch_sheet.dart';
 
 TextStyle _chrome(double size, double line, FontWeight weight, Color color) =>
     chromeStyle(
@@ -68,7 +69,8 @@ class DayStrip extends StatefulWidget {
     this.ownDay,
     this.compact = false,
     this.phone = false,
-  });
+    this.regular = false,
+  }) : assert(!(phone && regular), 'a strip is a phone\'s or a regular one');
 
   /// The day the list shows as today.
   final DateTime today;
@@ -108,6 +110,15 @@ class DayStrip extends StatefulWidget {
   /// a whole week. It has no arrows, which read as Back on a phone.
   final bool phone;
 
+  /// A regular layout's note strip, on a touch screen wide enough for the
+  /// list beside the note: ‹, then as many days as the width holds (seven,
+  /// five or three), then ›, each day 44 across and 56 tall, weekday over
+  /// date, and no month. The day picked, or today while none is, stays in the
+  /// middle, filled. ‹ and › move the days by as many as are shown and leave
+  /// the pick alone. A day tapped goes to [onPick] and comes to the middle,
+  /// as does a day picked from outside.
+  final bool regular;
+
   /// The room the whole week is given at [days] days: 68 a day, 2 between
   /// them, and an arrow with 2 clear at each end. With the Mac's 24 arrows,
   /// seven days need 540, five 400, three 260, and today alone 120; a touch
@@ -116,6 +127,15 @@ class DayStrip extends StatefulWidget {
   static const double _dayRoom = 68;
   static const double _roomGap = 2;
   static const double _dayGap = 4;
+
+  /// How many days a regular strip shows in [room], the width between its
+  /// edges: seven from 396, five from 308 and otherwise three, each day
+  /// 44 across between two 44 arrows.
+  static int regularDaysIn(double room) => room >= 396
+      ? 7
+      : room >= 308
+      ? 5
+      : 3;
 
   /// How wide an arrow is: 24 under a pointer, and the 48 a finger needs.
   static double get _arrowWidth =>
@@ -148,6 +168,10 @@ class _DayStripState extends State<DayStrip> {
 
   /// How many days the week is paged away from today's, in days.
   int _shift = 0;
+
+  /// The day a regular strip is turned to, in the middle, while that is not
+  /// the day picked or today: a day tapped, or the arrows' turn.
+  DateTime? _centre;
 
   /// Whether the calendar is open, which turns its button tonal.
   bool _choosing = false;
@@ -224,6 +248,10 @@ class _DayStripState extends State<DayStrip> {
   @override
   void didUpdateWidget(DayStrip oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.regular) {
+      if (widget.picked != oldWidget.picked) _centre = null;
+      return;
+    }
     if (widget.picked case final picked? when picked != oldWidget.picked) {
       _bringIntoView(picked);
     }
@@ -395,6 +423,9 @@ class _DayStripState extends State<DayStrip> {
   Widget build(BuildContext context) {
     if (widget.phone) {
       return widget.place(const SizedBox.shrink(), _phoneWeek());
+    }
+    if (widget.regular) {
+      return widget.place(const SizedBox.shrink(), _regularWeek());
     }
     final palette = context.palette;
     final compact = widget.compact;
@@ -584,6 +615,95 @@ class _DayStripState extends State<DayStrip> {
             physics: const _WeekScrollPhysics(),
             itemBuilder: week,
           ),
+        ),
+      ),
+    );
+  }
+
+  /// A regular note's strip: ‹, the days with the middle one filled, ›.
+  Widget _regularWeek() {
+    final palette = context.palette;
+    final today = widget.today;
+    final picked = widget.picked;
+    final filled = picked ?? today;
+    final middle = _centre ?? filled;
+    final counts = _countsByDay();
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: SizedBox(
+        height: 60,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final count = DayStrip.regularDaysIn(constraints.maxWidth);
+            final centre = (count - 1) ~/ 2;
+            DateTime moved(int days) =>
+                DateTime(middle.year, middle.month, middle.day + days);
+            Widget arrow(
+              String key,
+              String tooltip,
+              KapyIconData icon,
+              int by,
+            ) => CompactIconButton(
+              key: ValueKey(key),
+              tooltip: tooltip,
+              semanticLabel: tooltip,
+              extent: 44,
+              radius: 10,
+              onPressed: () => setState(() => _centre = moved(by * count)),
+              icon: KapyIcon(icon, size: 16),
+            );
+            return Row(
+              children: [
+                arrow(
+                  'day-strip-back',
+                  'Earlier days',
+                  KapyIcons.chevronLeftRounded,
+                  -1,
+                ),
+                for (var index = 0; index < count; index++)
+                  Expanded(
+                    child: Center(
+                      child: Builder(
+                        builder: (context) {
+                          final day = moved(index - centre);
+                          return DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: day == filled
+                                  ? palette.controlBackground
+                                  : null,
+                              borderRadius: BorderRadius.circular(7),
+                            ),
+                            child: SizedBox(
+                              width: 44,
+                              height: 56,
+                              child: _Day(
+                                key: ValueKey('day-strip-${_date(day)}'),
+                                day: day,
+                                today: day == today,
+                                picked: day == picked,
+                                filled: day == filled,
+                                count: counts[day] ?? 0,
+                                stacked: true,
+                                onTap: () {
+                                  setState(() => _centre = day);
+                                  _choose(day);
+                                },
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                arrow(
+                  'day-strip-forward',
+                  'Later days',
+                  KapyIcons.chevronRightRounded,
+                  1,
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -1144,14 +1264,16 @@ class _DayPickerState extends State<DayPicker> {
 }
 
 /// Asks for a day on a month to pick from, and gives the day picked: Move to
-/// another day. In the middle of the window, or on a phone as a sheet over
-/// the dimmed page under its name (M12).
+/// another day, or what [title] says. In the middle of the window, or on a
+/// touch screen as a sheet over the dimmed page under its name (M12), a
+/// centred card at regular width.
 Future<DateTime?> showDayPicker(
   BuildContext context, {
   required DateTime today,
   required DateTime filled,
   required int firstWeekday,
   bool sheet = false,
+  String title = 'Move to another day',
 }) {
   Widget picker(BuildContext context) => DayPicker(
     month: DateTime(filled.year, filled.month),
@@ -1173,9 +1295,9 @@ Future<DateTime?> showDayPicker(
       ),
     );
   }
-  return showModalBottomSheet<DateTime>(
-    context: context,
-    isScrollControlled: true,
+  return showTouchSheet<DateTime>(
+    context,
+    backgroundColor: null,
     builder: (context) => SafeArea(
       top: false,
       child: Padding(
@@ -1186,10 +1308,7 @@ Future<DateTime?> showDayPicker(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const SheetGrabber(),
-            Text(
-              'Move to another day',
-              style: surfaceTitleStyle(context.palette),
-            ),
+            Text(title, style: surfaceTitleStyle(context.palette)),
             const SizedBox(height: 20),
             picker(context),
           ],

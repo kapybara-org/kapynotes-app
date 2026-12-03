@@ -13,6 +13,7 @@ import '../../recaps/recap_story.dart';
 import '../context_menu.dart';
 import '../kapy_ai/kapy_ai_parts.dart';
 import '../sidebar_timestamp.dart';
+import '../touch_sheet.dart';
 import 'recap_cards.dart';
 import 'recap_story_view.dart';
 
@@ -82,14 +83,7 @@ Future<void> showRecapDrawer(
       ),
     );
   }
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    elevation: 0,
-    barrierColor: Theme.of(context).drawerTheme.scrimColor,
-    builder: (_) => drawer(false),
-  );
+  return showTouchSheet<void>(context, builder: (_) => drawer(false));
 }
 
 /// Opens [period]'s recap in the story viewer, read against its notes as
@@ -331,11 +325,14 @@ class _RecapDrawerState extends State<RecapDrawer> {
         ),
       );
     }
+    final card = inTouchCard(context);
     return Material(
       key: const ValueKey('recap-drawer'),
       color: s.sheet,
       shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        borderRadius: card
+            ? const BorderRadius.all(Radius.circular(AppRadii.surface))
+            : const BorderRadius.vertical(top: Radius.circular(28)),
         side: BorderSide(color: t.cardEdge, width: 0.5),
       ),
       clipBehavior: Clip.antiAlias,
@@ -347,17 +344,18 @@ class _RecapDrawerState extends State<RecapDrawer> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Center(
-                child: Container(
-                  width: 36,
-                  height: 5,
-                  margin: const EdgeInsets.only(bottom: 12),
-                  decoration: BoxDecoration(
-                    color: s.grab,
-                    borderRadius: BorderRadius.circular(3),
+              if (!card)
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 5,
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: s.grab,
+                      borderRadius: BorderRadius.circular(3),
+                    ),
                   ),
                 ),
-              ),
               body,
             ],
           ),

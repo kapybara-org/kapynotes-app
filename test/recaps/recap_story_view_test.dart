@@ -327,6 +327,46 @@ void main() {
       expect(barrier.color, recapScrim);
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
+    testWidgets('an unfolded phone gets the frame, and keeps its card when it '
+        'folds and unfolds with the story open', (tester) async {
+      await open(tester, sampleWeek(), size: const Size(466, 678));
+      expect(find.bySemanticsLabel('Next card'), findsNothing);
+      await next(tester);
+      expect(showing('Your week'), isTrue);
+      final state = tester.state(find.byType(RecapStoryView));
+
+      tester.view
+        ..physicalSize = const Size(951, 669)
+        ..padding = const FakeViewPadding(right: 84, bottom: 34);
+      await settle(tester);
+      expect(tester.state(find.byType(RecapStoryView)), same(state));
+      expect(showing('Your week'), isTrue);
+      expect(find.bySemanticsLabel('Next card'), findsOneWidget);
+
+      tester.view
+        ..physicalSize = const Size(466, 678)
+        ..padding = const FakeViewPadding(top: 54, bottom: 34);
+      await settle(tester);
+      expect(tester.state(find.byType(RecapStoryView)), same(state));
+      expect(showing('Your week'), isTrue);
+      expect(find.bySemanticsLabel('Next card'), findsNothing);
+    });
+
+    testWidgets('a tap beside the frame closes it on an unfolded phone', (
+      tester,
+    ) async {
+      await open(tester, sampleDay(), size: const Size(951, 669));
+      expect(find.bySemanticsLabel('Next card'), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await settle(tester);
+      expect(find.byType(RecapStoryView), findsNothing);
+    });
+
+    testWidgets('a tablet keeps the full-screen story', (tester) async {
+      await open(tester, sampleDay(), size: const Size(1024, 1366));
+      expect(find.bySemanticsLabel('Next card'), findsNothing);
+    });
+
     testWidgets('Tab keeps the focus in the frame', (tester) async {
       await open(tester, sampleDay(), desktop: true);
       for (var i = 0; i < 6; i++) {
