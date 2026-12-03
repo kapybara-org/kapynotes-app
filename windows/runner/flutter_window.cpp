@@ -54,6 +54,8 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine()->messenger(), GetHandle());
   audio_decode_channel_ =
       RegisterAudioDecodeChannel(flutter_controller_->engine()->messenger());
+  ai_media_channel_ =
+      RegisterAiMediaChannel(flutter_controller_->engine()->messenger());
   system_region_channel_ =
       RegisterSystemRegionChannel(flutter_controller_->engine()->messenger());
   shutdown_channel_ =
