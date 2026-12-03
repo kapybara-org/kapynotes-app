@@ -598,9 +598,7 @@ class ImportAppList extends StatelessWidget {
                       Expanded(
                         child: _Titled(
                           title: app.label,
-                          subtitle: ImportAppWords.of(
-                            app,
-                          ).phoneSubtitleOrSubtitle,
+                          subtitle: ImportAppWords.of(app).subtitle,
                           titleStyle: chromeStyle(
                             size: 16,
                             line: 21,
@@ -1016,14 +1014,12 @@ class ImportAppWords {
     required this.short,
     required this.steps,
     required this.which,
-    this.phoneSubtitle,
     this.phoneSteps,
     this.note,
     this.link,
   });
 
   final String subtitle;
-  final String? phoneSubtitle;
 
   /// The app's name in a sentence: "Keep's bin".
   final String short;
@@ -1135,8 +1131,7 @@ class ImportAppWords {
       which: 'Choose Markdown or text files, or a folder of them.',
     ),
     ImportApp.kapyBackup => const ImportAppWords(
-      subtitle: 'A backup you saved from Kapy Notes',
-      phoneSubtitle: 'A backup you saved',
+      subtitle: 'A backup you saved',
       short: 'Kapy Notes',
       steps: [
         'Choose a file you saved with Export all notes.',
@@ -1147,8 +1142,6 @@ class ImportAppWords {
   };
 
   List<String> get phoneStepsOrSteps => phoneSteps ?? steps;
-
-  String get phoneSubtitleOrSubtitle => phoneSubtitle ?? subtitle;
 
   /// Why notes past the account's cap on folders and filed notes stay in
   /// My notes.
