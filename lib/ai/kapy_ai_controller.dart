@@ -883,6 +883,10 @@ class KapyAiController extends KapyAi {
         model: using,
         fallbacks: _alternativesTo(using, device: !cloudOnly),
       );
+    } on AnswerResearchUnavailable catch (unavailable) {
+      failed = KapyResearchUnavailable(
+        left: unavailable.short ? _cloud.usage?.remaining ?? 0 : null,
+      );
     } on AnswerSignInNeeded {
       failed = _cloudLocked(using, signIn: true, device: !cloudOnly);
     } on AnswerProNeeded {
@@ -984,7 +988,7 @@ class KapyAiController extends KapyAi {
     // A question that asks for a change gets one, to the open note or as a
     // new note. The device's model only adds; only Kapy AI Cloud and the
     // person's own account look things up.
-    var act =
+    final act =
         _library != null &&
             voice == null &&
             period == null &&
@@ -1031,24 +1035,7 @@ class KapyAiController extends KapyAi {
       today: _now(),
       act: act,
     );
-    String text;
-    try {
-      text = await _engineFor(using).answer(using, request());
-    } on AnswerResearchNeedsCredits {
-      act = (
-        target: act!.target,
-        markdownNote: act.markdownNote,
-        research: false,
-      );
-      leftOut = [
-        'Looking things up needs ${AnswerResearchNeedsCredits.credits} '
-            'credits left this month, so Kapy AI used only your notes.',
-        ...leftOut,
-      ].take(NoteMediaCaps.leftOut).toList();
-      _working = 'Writing it into the note…';
-      _notify();
-      text = await _engineFor(using).answer(using, request());
-    }
+    final text = await _engineFor(using).answer(using, request());
     final id = NotesStore.newId();
     var said = text;
     KapyAct? changed;
@@ -1059,15 +1046,18 @@ class KapyAiController extends KapyAi {
           "Kapy AI couldn't make that change. Try again.",
         );
       }
-      final made = _make(id, (
-        reply: reply,
-        question: question.text,
-        targetId: chip?.id,
-        markdownNote: act.markdownNote,
-        rewrites: using.kind != KapyModelKind.device,
-      ));
-      said = made.refused ?? reply.reply;
-      changed = made.act;
+      said = reply.reply;
+      if (reply.changesSomething) {
+        final made = _make(id, (
+          reply: reply,
+          question: question.text,
+          targetId: chip?.id,
+          markdownNote: act.markdownNote,
+          rewrites: using.kind != KapyModelKind.device,
+        ));
+        said = made.refused ?? reply.reply;
+        changed = made.act;
+      }
     }
     final cloud = using.kind == KapyModelKind.cloud;
     if (cloud && media.images.isNotEmpty && !_cloud.sawPictures) {
@@ -1198,7 +1188,10 @@ class KapyAiController extends KapyAi {
 
   @override
   Future<void> withoutLookingUp() async {
-    if (_pending is! KapyResearchConsent) return;
+    if (_pending is! KapyResearchConsent &&
+        _pending is! KapyResearchUnavailable) {
+      return;
+    }
     _withoutLookup = current?.messages.lastOrNull?.id;
     await _answer();
   }
@@ -1740,7 +1733,11 @@ class KapyAiController extends KapyAi {
         }
       case KapyAccountError() || KapyOffline() || KapyFailed():
         await _answer();
-      case KapyDownloading() || KapyLimitReached() || KapyCloudLocked() || null:
+      case KapyDownloading() ||
+          KapyLimitReached() ||
+          KapyResearchUnavailable() ||
+          KapyCloudLocked() ||
+          null:
         return;
     }
   }

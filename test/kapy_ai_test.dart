@@ -2491,5 +2491,257 @@ void main() {
         brightness: Brightness.light,
       );
     });
+
+    group('a change', () {
+      const kyoto = {'n1': 'Kyoto in April', 'n4': 'Kyoto packing'};
+      const tasks = KapyAct(
+        status: KapyActStatus.applied,
+        changed: 2,
+        tasks: 2,
+        noteId: 'n1',
+        lines: [
+          (added: false, text: 'Suica card'),
+          (added: false, text: 'rain jacket'),
+          (added: true, text: 'Buy a Suica card'),
+          (added: true, text: 'Pack the rain jacket'),
+        ],
+      );
+
+      KapyMessage answer(
+        String text, {
+        KapyAct? act,
+        KapyModel model = KapyModel.cloud,
+        List<String> leftOut = const [],
+        int? credits,
+      }) => KapyMessage(
+        id: 'a',
+        role: KapyRole.assistant,
+        text: text,
+        at: _now,
+        model: model,
+        leftOut: leftOut,
+        credits: credits,
+        act: act,
+      );
+
+      Future<void> change(
+        WidgetTester tester,
+        String name,
+        String question,
+        KapyMessage? reply, {
+        required Brightness brightness,
+        required bool phone,
+        bool undoable = false,
+        bool applicable = false,
+        KapyPending? pending,
+        Future<void> Function()? then,
+      }) {
+        final ai =
+            FakeKapyAi(
+              pro: true,
+              usage: CloudUsage(
+                remaining: 494,
+                limit: 500,
+                resetsAt: DateTime(2026, 12),
+              ),
+            )..set(
+              model: KapyModel.cloud,
+              current: _chat(
+                'c1',
+                'Kyoto in April',
+                messages: [_question(question), ?reply],
+              ),
+              pending: pending,
+            );
+        if (undoable) ai.undoable.add('a');
+        if (applicable) ai.applicable.add('a');
+        final controller = KapyAiPanelController()..open(noteId: 'n1');
+        addTearDown(controller.dispose);
+        return shoot(
+          tester,
+          name,
+          _panel(ai, controller, titles: kyoto, inSheet: phone),
+          brightness: brightness,
+          width: phone ? 390 : 360,
+          then: then,
+        );
+      }
+
+      for (final brightness in Brightness.values) {
+        for (final phone in [false, true]) {
+          final where = '${phone ? 'phone' : 'desktop'}_${brightness.name}';
+
+          testWidgets('the card after a change, $where', (tester) async {
+            await change(
+              tester,
+              'change_made_$where',
+              'Turn these into tasks',
+              answer(
+                'The two lines under Before we go are tasks now.',
+                act: tasks,
+              ),
+              brightness: brightness,
+              phone: phone,
+              undoable: true,
+            );
+          });
+
+          testWidgets('Show changes open, $where', (tester) async {
+            await change(
+              tester,
+              'change_shown_$where',
+              'Turn these into tasks',
+              answer(
+                'The two lines under Before we go are tasks now.',
+                act: tasks,
+              ),
+              brightness: brightness,
+              phone: phone,
+              undoable: true,
+              then: () => tester.tap(find.text('Show changes')),
+            );
+          });
+
+          testWidgets('a change undone, $where', (tester) async {
+            await change(
+              tester,
+              'change_undone_$where',
+              'Turn these into tasks',
+              answer(
+                'The two lines under Before we go are tasks now.',
+                act: const KapyAct(
+                  status: KapyActStatus.undone,
+                  changed: 2,
+                  tasks: 2,
+                  noteId: 'n1',
+                ),
+              ),
+              brightness: brightness,
+              phone: phone,
+            );
+          });
+
+          testWidgets('a suggestion, $where', (tester) async {
+            await change(
+              tester,
+              'change_suggested_$where',
+              'Add a packing list',
+              answer(
+                'Here is a packing list for the trip, as a new note.',
+                act: const KapyAct(
+                  status: KapyActStatus.suggested,
+                  added: 4,
+                  lines: [
+                    (added: true, text: 'Kyoto packing'),
+                    (added: true, text: 'Passport'),
+                    (added: true, text: 'Plug adapter'),
+                    (added: true, text: 'Walking shoes'),
+                  ],
+                ),
+              ),
+              brightness: brightness,
+              phone: phone,
+              applicable: true,
+            );
+          });
+
+          testWidgets('a change that looked things up, $where', (tester) async {
+            await change(
+              tester,
+              'change_research_$where',
+              'Research when the cherry blossoms peak and add a section',
+              answer(
+                'Added a Cherry blossoms section after Day 1, with where it '
+                'came from.',
+                credits: 6,
+                act: const KapyAct(
+                  status: KapyActStatus.applied,
+                  added: 7,
+                  noteId: 'n1',
+                  sources: [
+                    'https://www.japan-guide.com/e/e2011_when.html',
+                    'https://kyoto.travel/en/seasonal-info/cherryblossom/',
+                    'https://www.insidekyoto.com/when-do-cherry-blossoms-bloom-in-kyoto',
+                  ],
+                ),
+              ),
+              brightness: brightness,
+              phone: phone,
+              undoable: true,
+            );
+          });
+
+          testWidgets('a change the model here can’t make, $where', (
+            tester,
+          ) async {
+            await change(
+              tester,
+              'change_cant_$where',
+              'Turn these into tasks',
+              answer(
+                'With the model on this device, Kapy AI can only add to '
+                'notes. Pick Kapy AI Cloud to change what’s there.',
+                model: FakeKapyAi.appleIntelligence,
+              ),
+              brightness: brightness,
+              phone: phone,
+            );
+          });
+
+          testWidgets(
+            'a change made where nothing could be looked up, $where',
+            (tester) async {
+              await change(
+                tester,
+                'change_no_lookup_$where',
+                'Look up opening hours and add them',
+                answer(
+                  'Added a line for the opening hours, to fill in.',
+                  model: FakeKapyAi.appleIntelligence,
+                  leftOut: const [
+                    'Looking things up needs Kapy AI Cloud or your own '
+                        'account. Here, Kapy AI can only use your notes.',
+                  ],
+                  act: const KapyAct(
+                    status: KapyActStatus.applied,
+                    added: 1,
+                    noteId: 'n1',
+                  ),
+                ),
+                brightness: brightness,
+                phone: phone,
+                undoable: true,
+              );
+            },
+          );
+
+          testWidgets('before looking things up, $where', (tester) async {
+            await change(
+              tester,
+              'change_research_notice_$where',
+              'Research when the cherry blossoms peak and add a section',
+              null,
+              brightness: brightness,
+              phone: phone,
+              pending: const KapyResearchConsent(),
+            );
+          });
+
+          testWidgets('too few credits to look things up, $where', (
+            tester,
+          ) async {
+            await change(
+              tester,
+              'change_research_short_$where',
+              'Research when the cherry blossoms peak and add a section',
+              null,
+              brightness: brightness,
+              phone: phone,
+              pending: const KapyResearchUnavailable(left: 3),
+            );
+          });
+        }
+      }
+    });
   });
 }

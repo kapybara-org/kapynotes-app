@@ -910,7 +910,9 @@ a takedown rather than a rejection:
    KAPY-140).** A change that asks Kapy AI to look something up, on Kapy AI
    Cloud or the person's own OpenRouter key, sends the question and the open
    note's title through OpenRouter to Exa, a web search service, after a
-   one-time question in the app. kapynotes.com/privacy names Exa. It is the
+   one-time question in the app. Exa is not a zero-retention host and keeps
+   them under its own policy; kapynotes.com/privacy and the in-app question
+   both say so. It is the
    same data as the question Kapy AI Cloud already sends, so no new type is
    added under Other user-generated content (Play) or Other user content
    (Apple). Exa, like OpenRouter, processes it on our behalf, so the same

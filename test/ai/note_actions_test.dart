@@ -119,6 +119,21 @@ void main() {
       expect(asksForResearch('internet se dhoondo'), isTrue);
       expect(asksForResearch('Turn these into tasks'), isFalse);
       expect(asksForResearch('find my tasks'), isFalse);
+      expect(
+        asksForResearch('search the web for ryokans and add them'),
+        isTrue,
+      );
+      for (final question in [
+        'What are my current tasks?',
+        'Sort my recent notes into tasks',
+        'Search my notes and make a list',
+        'Add the latest numbers to the total',
+        'List my income sources as tasks',
+        'Find out which tasks are late',
+        'note me dhoondo aur tasks banao',
+      ]) {
+        expect(asksForResearch(question), isFalse, reason: question);
+      }
       expect(asksForNote('Make a new note for the packing list'), isTrue);
       expect(asksForNote('start a note about Kyoto'), isTrue);
       expect(asksForNote('naya note banao'), isTrue);

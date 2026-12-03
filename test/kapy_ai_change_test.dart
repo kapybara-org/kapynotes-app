@@ -62,6 +62,14 @@ void main() {
       'Added a task',
     );
     expect(
+      say(const KapyAct(status: applied, changed: 4, tasks: 4, removed: 1)),
+      'Turned 4 lines into tasks, removed 1',
+    );
+    expect(
+      say(const KapyAct(status: applied, added: 2, tasks: 2, removed: 3)),
+      'Added 2 tasks, removed 3',
+    );
+    expect(
       say(const KapyAct(status: applied, changed: 5, removed: 2)),
       'Changed 5 lines, removed 2',
     );
@@ -196,6 +204,8 @@ void main() {
     );
     await notice(false);
     expect(find.text('Before looking things up'), findsOneWidget);
+    expect(find.textContaining('to Exa, a web search service'), findsOneWidget);
+    expect(find.textContaining('Nothing else from your notes'), findsOneWidget);
     expect(find.textContaining('Each search takes 2 credits.'), findsOneWidget);
     await tester.tap(find.text('Look it up'));
     await tester.tap(find.text('Change without looking up'));
@@ -203,7 +213,61 @@ void main() {
 
     await notice(true);
     expect(find.textContaining('through your key'), findsOneWidget);
+    expect(find.textContaining('Exa'), findsOneWidget);
     expect(find.textContaining('credits'), findsNothing);
+  });
+
+  testWidgets('when it can\'t look things up, it offers the change without, '
+      'and says why', (tester) async {
+    Future<void> notice(int? left) => tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.light(),
+        home: Scaffold(
+          body: SizedBox(
+            width: 340,
+            child: KapyAiNotice(
+              kapyAi: ai,
+              pending: KapyResearchUnavailable(left: left),
+              onPickAnother: () {},
+              onManageAccounts: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await notice(3);
+    expect(find.text('Not enough credits to look things up'), findsOneWidget);
+    expect(
+      find.text(
+        'Looking things up needs 5 credits, and 3 are left this month. Kapy '
+        'AI can make the change without looking anything up.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Change without looking up'));
+    expect(ai.calls, ['withoutLookingUp']);
+
+    await notice(1);
+    expect(find.textContaining('and 1 is left'), findsOneWidget);
+
+    await notice(null);
+    expect(find.text('Can’t look things up right now'), findsOneWidget);
+    expect(find.textContaining('credits'), findsNothing);
+  });
+
+  testWidgets('a new note that has gone says so in one line', (tester) async {
+    await pump(
+      tester,
+      const KapyAct(status: KapyActStatus.applied, newNoteId: 'gone'),
+    );
+    expect(
+      find.text(
+        'Made a new note, which isn’t here any more',
+        findRichText: true,
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Note not available'), findsNothing);
   });
 
   testWidgets('a change made where nothing could be looked up says so', (

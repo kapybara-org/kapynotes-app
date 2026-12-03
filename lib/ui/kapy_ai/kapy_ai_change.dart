@@ -36,11 +36,12 @@ class KapyAiChange extends StatefulWidget {
     String lines(int count) => count == 1 ? '1 line' : '$count lines';
     final tasks = act.tasks;
     if (tasks > 0) {
-      return act.added == 0 && act.changed >= tasks
+      final made = act.added == 0 && act.changed >= tasks
           ? 'Turned ${lines(tasks)} into tasks'
           : tasks == 1
           ? 'Added a task'
           : 'Added $tasks tasks';
+      return act.removed > 0 ? '$made, removed ${act.removed}' : made;
     }
     if (act.changed > 0) {
       return act.removed > 0
@@ -245,22 +246,21 @@ class _KapyAiChangeState extends State<KapyAiChange> {
               key: ValueKey('kapy-ai-new-note-$id'),
               onTap: title == null ? null : () => widget.onOpenNote(id),
               child: Text.rich(
-                TextSpan(
-                  text: 'Made a new note: ',
-                  children: [
-                    title == null
-                        ? TextSpan(
-                            text: 'Note not available',
-                            style: TextStyle(color: palette.textTertiary),
-                          )
-                        : TextSpan(
+                title == null
+                    ? const TextSpan(
+                        text: 'Made a new note, which isn’t here any more',
+                      )
+                    : TextSpan(
+                        text: 'Made a new note: ',
+                        children: [
+                          TextSpan(
                             text: title,
                             style: const TextStyle(
                               decoration: TextDecoration.underline,
                             ),
                           ),
-                  ],
-                ),
+                        ],
+                      ),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: style,

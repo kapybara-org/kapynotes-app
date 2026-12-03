@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../ai/answer_engine.dart' show AnswerResearchUnavailable;
 import '../../ai/kapy_ai.dart';
 import '../../ai/kapy_chat_records.dart' show chatLeftOutMax;
 import '../../ai/period_scope.dart';
@@ -935,12 +936,17 @@ class KapyAiNotice extends StatelessWidget {
         'Before looking things up',
         [
           own
-              ? 'Looking things up sends a few search words through your key, '
-                    'and costs a little on that account.'
+              ? 'Looking things up sends a few search words, written from '
+                    'your question and this note’s title, through your key '
+                    'to Exa, a web search service, which keeps them under '
+                    'its own policy. Nothing else from your notes goes '
+                    'there. It costs a little on that account.'
               : 'Looking things up sends a few search words, written from '
-                    'your question and this note, to a web search service. '
-                    'The pages it finds are read and then dropped. Each '
-                    'search takes 2 credits.',
+                    'your question and this note’s title, to Exa, a web '
+                    'search service, which keeps them under its own policy. '
+                    'Nothing else from your notes goes there. The pages it '
+                    'finds are read and then dropped. Each search takes 2 '
+                    'credits.',
         ],
         [
           KapyAiButton(
@@ -952,6 +958,29 @@ class KapyAiNotice extends StatelessWidget {
             'Change without looking up',
             onPressed: () => unawaited(ai.withoutLookingUp()),
           ),
+        ],
+      ),
+      KapyResearchUnavailable(:final left) => (
+        KapyIcons.linkRounded,
+        left == null
+            ? 'Can’t look things up right now'
+            : 'Not enough credits to look things up',
+        [
+          left == null
+              ? 'Kapy AI can make the change without looking anything up.'
+              : 'Looking things up needs '
+                    '${AnswerResearchUnavailable.credits} credits, and '
+                    '${left == 1 ? '1 is' : '$left are'} left this month. '
+                    'Kapy AI can make the change without looking anything '
+                    'up.',
+        ],
+        [
+          KapyAiButton(
+            'Change without looking up',
+            filled: true,
+            onPressed: () => unawaited(ai.withoutLookingUp()),
+          ),
+          KapyAiButton('Not now', onPressed: ai.dismissPending),
         ],
       ),
       KapyDownloadAsk(:final totalBytes) => (

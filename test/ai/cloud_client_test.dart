@@ -272,9 +272,32 @@ void main() {
       );
       await expectLater(
         cloud.answer(KapyModel.cloud, acting),
-        throwsA(isA<AnswerResearchNeedsCredits>()),
+        throwsA(
+          isA<AnswerResearchUnavailable>().having(
+            (e) => e.short,
+            'short',
+            true,
+          ),
+        ),
       );
       expect(cloud.usage, isNotNull);
+    });
+
+    test('looking things up turned off on the server is the same failure, '
+        'not for credits', () async {
+      final cloud = client(
+        (_) => http.Response(jsonEncode({'error': 'research off'}), 503),
+      );
+      await expectLater(
+        cloud.answer(KapyModel.cloud, acting),
+        throwsA(
+          isA<AnswerResearchUnavailable>().having(
+            (e) => e.short,
+            'short',
+            false,
+          ),
+        ),
+      );
     });
 
     test('without a reply is a broken answer', () async {

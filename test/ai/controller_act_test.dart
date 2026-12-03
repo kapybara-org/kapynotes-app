@@ -21,7 +21,7 @@ void main() {
   late FakeDeviceModel device;
   late List<http.Request> sent;
   late Map<String, Object?> act;
-  late bool shortOfCredits;
+  late String? noResearch;
 
   setUp(() async {
     store = MemoryStore();
@@ -29,7 +29,7 @@ void main() {
     device = FakeDeviceModel();
     sent = [];
     act = {'reply': 'Done.'};
-    shortOfCredits = false;
+    noResearch = null;
     ChangeWash.latest.value = null;
   });
 
@@ -58,11 +58,11 @@ void main() {
           'resetsAt': testNow.add(const Duration(days: 9)).toIso8601String(),
         };
         if (request.url.path.endsWith('/ai/act')) {
-          if (shortOfCredits &&
+          if (noResearch != null &&
               (jsonDecode(request.body) as Map)['research'] == true) {
             return http.Response(
-              jsonEncode({'error': 'research needs credits', 'usage': usage}),
-              429,
+              jsonEncode({'error': noResearch, 'usage': usage}),
+              noResearch == 'research off' ? 503 : 429,
             );
           }
           return http.Response(
@@ -100,6 +100,19 @@ void main() {
     await ai.ask(question, noteId: noteId);
     if (ai.pending is KapyCloudConsent) await ai.proceed();
   }
+
+  test('a question with a change word that only asks to know gets its '
+      'answer', () async {
+    act = {'reply': 'Two are left: Suica card and rain jacket.'};
+    final ai = await build();
+    await ask(ai, 'Which tasks are left in this note?', noteId: 'kyoto');
+
+    final answer = answerOf(ai);
+    expect(answer.text, 'Two are left: Suica card and rain jacket.');
+    expect(answer.act, isNull);
+    expect(ai.pending, isNull);
+    expect(notes.byId('kyoto')!.body, _kyoto);
+  });
 
   test('a change it was asked for is made at once, washed, and undone in '
       'one step', () async {
@@ -191,32 +204,38 @@ void main() {
     },
   );
 
-  test('with too few credits to look things up, the change is made from '
-      'the notes alone, and says so', () async {
-    shortOfCredits = true;
-    act['changes'] = [
-      {'op': 'append', 'text': 'Blossoms: check nearer the time'},
-    ];
-    final ai = await build();
-    await ask(ai, 'Look up the blossom dates and add them', noteId: 'kyoto');
-    await ai.proceed();
+  for (final (refusal, left) in [
+    ('research needs credits', 497),
+    ('research off', null),
+  ]) {
+    test('when the server won\'t look things up ($refusal), nothing changes '
+        'until the person picks Change without looking up', () async {
+      noResearch = refusal;
+      act['changes'] = [
+        {'op': 'append', 'text': 'Blossoms: check nearer the time'},
+      ];
+      final ai = await build();
+      await ask(ai, 'Look up the blossom dates and add them', noteId: 'kyoto');
+      await ai.proceed();
 
-    final acts = [
-      for (final request in sent)
-        if (request.url.path.endsWith('/ai/act'))
-          (jsonDecode(request.body) as Map)['research'],
-    ];
-    expect(acts, [true, false]);
-    final answer = answerOf(ai);
-    expect(answer.act!.status, KapyActStatus.applied);
-    expect(notes.byId('kyoto')!.body, contains('check nearer the time'));
-    expect(
-      answer.leftOut.first,
-      'Looking things up needs 5 credits left this month, so Kapy AI used '
-      'only your notes.',
-    );
-    expect(ai.pending, isNull);
-  });
+      expect(ai.pending, isA<KapyResearchUnavailable>());
+      expect((ai.pending! as KapyResearchUnavailable).left, left);
+      expect(notes.byId('kyoto')!.body, _kyoto);
+      expect(ai.current!.messages.last.role, KapyRole.user);
+
+      await ai.withoutLookingUp();
+      final acts = [
+        for (final request in sent)
+          if (request.url.path.endsWith('/ai/act'))
+            (jsonDecode(request.body) as Map)['research'],
+      ];
+      expect(acts, [true, false]);
+      expect(ai.pending, isNull);
+      expect(answerOf(ai).act!.status, KapyActStatus.applied);
+      expect(notes.byId('kyoto')!.body, contains('check nearer the time'));
+      expect(answerOf(ai).leftOut, isEmpty);
+    });
+  }
 
   test('a question that asks for no change is answered in words', () async {
     final ai = await build();
