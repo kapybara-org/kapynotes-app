@@ -150,8 +150,8 @@ void main() {
     expect(find.byKey(const ValueKey('kapy-ai-apply')), findsNothing);
   });
 
-  testWidgets('a new note is named and opens, and a search shows what it '
-      'searched for and each site', (tester) async {
+  testWidgets('a new note is named and opens, and a search shows each '
+      'site it read', (tester) async {
     ai.undoable.add('a1');
     await pump(
       tester,
@@ -159,7 +159,6 @@ void main() {
         status: KapyActStatus.applied,
         newNoteId: 'packing',
         sources: ['https://www.japan.travel/en/', 'http://plain.example/'],
-        searched: ['Kyoto weather April', 'cherry blossom forecast'],
       ),
     );
     expect(
@@ -168,12 +167,7 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('kapy-ai-new-note-packing')));
     expect(opened, ['packing']);
-    expect(
-      find.text(
-        'Searched for “Kyoto weather April” and “cherry blossom forecast”',
-      ),
-      findsOneWidget,
-    );
+    expect(find.textContaining('Searched for'), findsNothing);
     await tester.tap(find.text('japan.travel'));
     await tester.tap(find.text('plain.example'));
     expect(launched, [Uri.parse('https://www.japan.travel/en/')]);

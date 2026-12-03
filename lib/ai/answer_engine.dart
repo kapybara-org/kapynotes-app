@@ -95,6 +95,16 @@ class AnswerLimitReached extends AnswerFailure {
   final CloudUsage usage;
 }
 
+/// Kapy AI Cloud won't look things up with fewer than
+/// [AnswerResearchNeedsCredits.credits] credits left, and counted nothing:
+/// the same question without looking things up still goes.
+class AnswerResearchNeedsCredits extends AnswerFailure {
+  const AnswerResearchNeedsCredits();
+
+  /// The credits a change that looks things up needs before it starts.
+  static const int credits = 5;
+}
+
 /// The person's own account said no: a sign-in that expired, a key that was
 /// revoked, Claude Code signed out.
 class AnswerAccountRejected extends AnswerFailure {

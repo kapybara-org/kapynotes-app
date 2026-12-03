@@ -321,17 +321,15 @@ List<ChatMessagePart> chatMessageParts(String chatId, KapyMessage message) {
     read = read.sublist(0, read.length - 1);
   }
   // What a change did keeps its counts and notes, and as many of the lines
-  // Show changes lists, then the pages and searches, as still fit.
+  // Show changes lists, then the pages, as still fit.
   act = message.act;
   while (act != null &&
       size(head('', chatMessagePartsMax)) > _readBytesMax + _actBytesMax) {
-    final KapyAct(:lines, :sources, :searched) = act;
+    final KapyAct(:lines, :sources) = act;
     act = lines.isNotEmpty
         ? act.copyWith(lines: lines.sublist(0, lines.length - 1))
         : sources.isNotEmpty
         ? act.copyWith(sources: sources.sublist(0, sources.length - 1))
-        : searched.isNotEmpty
-        ? act.copyWith(searched: searched.sublist(0, searched.length - 1))
         : null;
   }
   final firstRoom = chatPayloadMax - size(head('', chatMessagePartsMax));

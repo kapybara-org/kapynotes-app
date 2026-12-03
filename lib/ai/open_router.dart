@@ -306,8 +306,7 @@ String _results(Map<Object?, Object?> message, Set<String> sources) => [
 ].join('\n\n');
 
 /// [text], the change step's JSON, with "sources" set to [sources] whatever
-/// the model wrote there, so only pages the search fetched can be linked,
-/// and no "searched": OpenRouter doesn't say what it searched for.
+/// the model wrote there, so only pages the search fetched can be linked.
 String _withSources(String text, Set<String> sources) {
   final start = text.indexOf('{');
   final end = text.lastIndexOf('}');
@@ -315,11 +314,7 @@ String _withSources(String text, Set<String> sources) {
   try {
     final decoded = jsonDecode(text.substring(start, end + 1));
     if (decoded is! Map<String, Object?>) return text;
-    return jsonEncode({
-      ...decoded,
-      'sources': sources.toList(),
-      'searched': const <String>[],
-    });
+    return jsonEncode({...decoded, 'sources': sources.toList()});
   } on FormatException {
     return text;
   }

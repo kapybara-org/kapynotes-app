@@ -433,7 +433,6 @@ void main() {
           (added: true, text: 'Buy a Suica card'),
         ],
         sources: ['https://www.japan.travel/en/'],
-        searched: ['Kyoto cherry blossom peak'],
       );
       final parts = chatMessageParts(_chatId, changed(act));
       final back = chatMessageOf([

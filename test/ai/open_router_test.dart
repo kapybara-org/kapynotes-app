@@ -356,7 +356,6 @@ void main() {
                     {'op': 'append', 'text': 'Early April'},
                   ],
                   'sources': ['https://made.up/page'],
-                  'searched': ['invented words'],
                 }),
               };
         return http.Response(
@@ -392,7 +391,6 @@ void main() {
 
       final reply = jsonDecode(text) as Map;
       expect(reply['sources'], ['https://www.japan.travel/en/']);
-      expect(reply['searched'], isEmpty);
     });
 
     test(

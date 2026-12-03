@@ -21,6 +21,7 @@ void main() {
   late FakeDeviceModel device;
   late List<http.Request> sent;
   late Map<String, Object?> act;
+  late bool shortOfCredits;
 
   setUp(() async {
     store = MemoryStore();
@@ -28,6 +29,7 @@ void main() {
     device = FakeDeviceModel();
     sent = [];
     act = {'reply': 'Done.'};
+    shortOfCredits = false;
     ChangeWash.latest.value = null;
   });
 
@@ -56,6 +58,13 @@ void main() {
           'resetsAt': testNow.add(const Duration(days: 9)).toIso8601String(),
         };
         if (request.url.path.endsWith('/ai/act')) {
+          if (shortOfCredits &&
+              (jsonDecode(request.body) as Map)['research'] == true) {
+            return http.Response(
+              jsonEncode({'error': 'research needs credits', 'usage': usage}),
+              429,
+            );
+          }
           return http.Response(
             jsonEncode({...act, 'usage': usage, 'credits': 2}),
             200,
@@ -145,7 +154,6 @@ void main() {
       {'op': 'append', 'text': 'Cherry blossoms\nEarly April.'},
     ];
     act['sources'] = ['https://www.japan.travel/en/'];
-    act['searched'] = ['Kyoto cherry blossom peak'];
     final ai = await build();
     const asked = 'Research when the cherry blossoms peak and add a section';
     await ask(ai, asked, noteId: 'kyoto');
@@ -159,7 +167,6 @@ void main() {
     final made = answerOf(ai).act!;
     expect(made.status, KapyActStatus.applied);
     expect(made.sources, ['https://www.japan.travel/en/']);
-    expect(made.searched, ['Kyoto cherry blossom peak']);
     expect(ai.working, isNull);
 
     await ask(ai, asked, noteId: 'kyoto');
@@ -183,6 +190,33 @@ void main() {
       expect(answerOf(ai).leftOut, isEmpty);
     },
   );
+
+  test('with too few credits to look things up, the change is made from '
+      'the notes alone, and says so', () async {
+    shortOfCredits = true;
+    act['changes'] = [
+      {'op': 'append', 'text': 'Blossoms: check nearer the time'},
+    ];
+    final ai = await build();
+    await ask(ai, 'Look up the blossom dates and add them', noteId: 'kyoto');
+    await ai.proceed();
+
+    final acts = [
+      for (final request in sent)
+        if (request.url.path.endsWith('/ai/act'))
+          (jsonDecode(request.body) as Map)['research'],
+    ];
+    expect(acts, [true, false]);
+    final answer = answerOf(ai);
+    expect(answer.act!.status, KapyActStatus.applied);
+    expect(notes.byId('kyoto')!.body, contains('check nearer the time'));
+    expect(
+      answer.leftOut.first,
+      'Looking things up needs 5 credits left this month, so Kapy AI used '
+      'only your notes.',
+    );
+    expect(ai.pending, isNull);
+  });
 
   test('a question that asks for no change is answered in words', () async {
     final ai = await build();

@@ -8,8 +8,8 @@ import '../../core/theme.dart';
 import 'kapy_ai_parts.dart';
 
 /// The card under an answer that changed a note, or suggests a change: what
-/// it did in a line, Undo or Apply, what it searched for and the pages it
-/// read, and Show changes with each line it took out and put in.
+/// it did in a line, Undo or Apply, the pages a search read, and Show
+/// changes with each line it took out and put in.
 class KapyAiChange extends StatefulWidget {
   const KapyAiChange({
     super.key,
@@ -163,7 +163,6 @@ class _KapyAiChangeState extends State<KapyAiChange> {
     final live =
         act.status == KapyActStatus.applied ||
         act.status == KapyActStatus.suggested;
-    final searched = act.searched;
     return DecoratedBox(
       key: const ValueKey('kapy-ai-change'),
       decoration: kapyCard(palette),
@@ -177,15 +176,6 @@ class _KapyAiChangeState extends State<KapyAiChange> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(30, 2, 8, 2),
                 child: Text(line, style: quiet),
-              ),
-            if (live && searched.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(30, 2, 8, 2),
-                child: Text(
-                  'Searched for '
-                  '${searched.map((words) => '“$words”').join(' and ')}',
-                  style: kapyText(12, 16, palette.textSecondary),
-                ),
               ),
             if (live && act.sources.isNotEmpty) ...[
               Padding(

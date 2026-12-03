@@ -37,7 +37,6 @@ class ActReply {
     this.changes = const [],
     this.newNote,
     this.sources = const {},
-    this.searched = const [],
   });
 
   /// One or two sentences for the conversation.
@@ -48,9 +47,6 @@ class ActReply {
   /// The pages a search fetched, as the route that searched says, never as
   /// the model wrote them: only these may be linked.
   final Set<String> sources;
-
-  /// The words searched for, as the route says.
-  final List<String> searched;
 
   bool get changesSomething => changes.isNotEmpty || newNote != null;
 }
@@ -138,7 +134,6 @@ ActReply? parseActReply(String raw) {
     changes: changes,
     newNote: newNote,
     sources: strings(json['sources']).take(ActLimits.sources).toSet(),
-    searched: strings(json['searched']).take(2).toList(),
   );
 }
 

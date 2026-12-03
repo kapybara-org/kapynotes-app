@@ -387,8 +387,8 @@ enum KapyActStatus {
 /// What an answer changed, or suggests changing, in the open note and as a
 /// new note: lines [added], [changed] and [removed], [tasks] added, the
 /// note it made, the [lines] Show changes lists, and the pages a search
-/// found ([sources]) for words [searched]. Kept in the answer's record, which builds that do not know
-/// it read as a plain answer.
+/// found ([sources]). Kept in the answer's record, which builds that do not
+/// know read as a plain answer.
 @immutable
 class KapyAct {
   const KapyAct({
@@ -402,7 +402,6 @@ class KapyAct {
     this.newNoteId,
     this.lines = const [],
     this.sources = const [],
-    this.searched = const [],
   });
 
   final KapyActStatus status;
@@ -424,13 +423,11 @@ class KapyAct {
   /// Each line the change takes out, then each it puts in.
   final List<({bool added, String text})> lines;
   final List<String> sources;
-  final List<String> searched;
 
   KapyAct copyWith({
     KapyActStatus? status,
     List<({bool added, String text})>? lines,
     List<String>? sources,
-    List<String>? searched,
   }) => KapyAct(
     status: status ?? this.status,
     removesMost: removesMost,
@@ -442,7 +439,6 @@ class KapyAct {
     newNoteId: newNoteId,
     lines: lines ?? this.lines,
     sources: sources ?? this.sources,
-    searched: searched ?? this.searched,
   );
 
   Map<String, Object?> toJson() => {
@@ -459,7 +455,6 @@ class KapyAct {
         for (final line in lines) '${line.added ? '+' : '-'}${line.text}',
       ],
     if (sources.isNotEmpty) 'sources': sources,
-    if (searched.isNotEmpty) 'searched': searched,
   };
 
   static KapyAct? fromJson(Object? raw) {
@@ -490,7 +485,6 @@ class KapyAct {
             (added: line.startsWith('+'), text: line.substring(1)),
       ],
       sources: strings('sources', 10),
-      searched: strings('searched', 2),
     );
   }
 

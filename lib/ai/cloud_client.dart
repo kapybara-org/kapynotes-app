@@ -10,9 +10,9 @@ import 'kapy_ai.dart';
 /// Kapy AI Cloud: Kapy's server, which hands the question and the notes it
 /// read to a model it never names, and keeps nothing but a count.
 ///
-/// The contract is `GET /ai/usage` and `POST /ai/answer` (see the kapynotes
-/// repository), behind the same session and protocol header as every other
-/// call, and Pro only.
+/// The contract is `GET /ai/usage`, `POST /ai/answer` and `POST /ai/act`
+/// (see the kapynotes repository), behind the same session and protocol
+/// header as every other call, and Pro only.
 class KapyCloudClient implements AnswerEngine {
   KapyCloudClient({
     required Uri baseUrl,
@@ -68,13 +68,7 @@ class KapyCloudClient implements AnswerEngine {
     if (request.act != null) {
       if (body['reply'] is! String) throw const AnswerFailed(_broken);
       return jsonEncode({
-        for (final key in [
-          'reply',
-          'changes',
-          'newNote',
-          'sources',
-          'searched',
-        ])
+        for (final key in ['reply', 'changes', 'newNote', 'sources'])
           if (body.containsKey(key)) key: body[key],
       });
     }
@@ -157,6 +151,9 @@ class KapyCloudClient implements AnswerEngine {
           'Update Kapy Notes to use Kapy AI Cloud.',
           retry: false,
         );
+      case 429 when body['error'] == 'research needs credits':
+        usage = _usageFrom(body['usage']) ?? usage;
+        throw const AnswerResearchNeedsCredits();
       case 429:
         final usage = _usageFrom(body['usage']);
         if (usage == null) {

@@ -984,7 +984,7 @@ class KapyAiController extends KapyAi {
     // A question that asks for a change gets one, to the open note or as a
     // new note. The device's model only adds; only Kapy AI Cloud and the
     // person's own account look things up.
-    final act =
+    var act =
         _library != null &&
             voice == null &&
             period == null &&
@@ -1013,27 +1013,42 @@ class KapyAiController extends KapyAi {
           : 'Writing it into the note…';
       _notify();
     }
-    final text = await _engineFor(using).answer(
-      using,
-      AnswerRequest(
-        question: period != null
-            ? kapyPeriodQuestion(period, question.text)
-            : chip != null
-            ? kapyAboutQuestion(kapyNoteLine(chip.title), question.text)
-            : question.text,
-        notes: media.notes,
-        images: media.images,
-        leftOut: media.leftOut,
-        history: [
-          for (final message in earlier.sublist(
-            max(0, earlier.length - AnswerRequest.maxHistory),
-          ))
-            _clipped(message),
-        ],
-        today: _now(),
-        act: act,
-      ),
+    AnswerRequest request() => AnswerRequest(
+      question: period != null
+          ? kapyPeriodQuestion(period, question.text)
+          : chip != null
+          ? kapyAboutQuestion(kapyNoteLine(chip.title), question.text)
+          : question.text,
+      notes: media.notes,
+      images: media.images,
+      leftOut: media.leftOut,
+      history: [
+        for (final message in earlier.sublist(
+          max(0, earlier.length - AnswerRequest.maxHistory),
+        ))
+          _clipped(message),
+      ],
+      today: _now(),
+      act: act,
     );
+    String text;
+    try {
+      text = await _engineFor(using).answer(using, request());
+    } on AnswerResearchNeedsCredits {
+      act = (
+        target: act!.target,
+        markdownNote: act.markdownNote,
+        research: false,
+      );
+      leftOut = [
+        'Looking things up needs ${AnswerResearchNeedsCredits.credits} '
+            'credits left this month, so Kapy AI used only your notes.',
+        ...leftOut,
+      ].take(NoteMediaCaps.leftOut).toList();
+      _working = 'Writing it into the note…';
+      _notify();
+      text = await _engineFor(using).answer(using, request());
+    }
     final id = NotesStore.newId();
     var said = text;
     KapyAct? changed;
@@ -1135,7 +1150,6 @@ class KapyAiController extends KapyAi {
             noteId: suggestion.targetId,
             lines: lines,
             sources: [...reply.sources],
-            searched: reply.searched,
           ),
           refused: null,
         );
@@ -1165,7 +1179,6 @@ class KapyAiController extends KapyAi {
             newNoteId: created?.id,
             lines: lines,
             sources: [...reply.sources],
-            searched: reply.searched,
           ),
           refused: null,
         );

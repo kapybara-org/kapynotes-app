@@ -236,7 +236,6 @@ void main() {
                 {'op': 'append', 'text': 'Passport'},
               ],
               'sources': ['https://example.org/'],
-              'searched': ['packing list'],
               'credits': 4,
               'usage': usage,
               'answer': 'not read',
@@ -258,11 +257,25 @@ void main() {
             {'op': 'append', 'text': 'Passport'},
           ],
           'sources': ['https://example.org/'],
-          'searched': ['packing list'],
         });
         expect(cloud.credits, 4);
       },
     );
+
+    test('too few credits to look things up is its own failure, with the '
+        'usage', () async {
+      final cloud = client(
+        (_) => http.Response(
+          jsonEncode({'error': 'research needs credits', 'usage': usage}),
+          429,
+        ),
+      );
+      await expectLater(
+        cloud.answer(KapyModel.cloud, acting),
+        throwsA(isA<AnswerResearchNeedsCredits>()),
+      );
+      expect(cloud.usage, isNotNull);
+    });
 
     test('without a reply is a broken answer', () async {
       final cloud = client(
