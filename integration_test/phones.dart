@@ -30,6 +30,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
+import 'ai_media_native_test.dart' as ai_media_native;
 import 'kapy_ai_notice_test.dart' as kapy_ai_notice;
 import 'kapy_ai_page_test.dart' as kapy_ai_page;
 import 'kapy_ai_sheet_test.dart' as kapy_ai_sheet;
@@ -60,6 +61,7 @@ import 'phone_voice_chip_test.dart' as phone_voice_chip;
 import 'phone_voice_window_test.dart' as phone_voice_window;
 
 const _tests = <String, void Function()>{
+  'ai_media_native': ai_media_native.main,
   'kapy_ai_notice': kapy_ai_notice.main,
   'kapy_ai_page': kapy_ai_page.main,
   'kapy_ai_sheet': kapy_ai_sheet.main,
