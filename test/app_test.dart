@@ -5770,6 +5770,25 @@ void main() {
       expect(tabTitles(tester), ['Second note']);
     });
 
+    testWidgets('Escape during a tab drag over the editor puts the tab back '
+        '(KAP-349)', (tester) async {
+      await threeNotes(tester);
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Second note'));
+      final before = tabTitles(tester);
+      final gesture = await holdTab(tester, 'Second note');
+      await gesture.moveTo(spotIn(tester, 0, PaneDropZone.right));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Open on the right'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Open on the right'), findsNothing);
+      await letGo(tester, gesture);
+      expect(panesOf(tester), ['First note']);
+      expect(tabTitles(tester), before);
+      expect(find.byType(NoteDragFeedback), findsNothing);
+    });
+
     testWidgets('a tab let go over its own note, or holding no note of its '
         'own, promises nothing and changes nothing (KAP-349)', (tester) async {
       await threeNotes(tester);

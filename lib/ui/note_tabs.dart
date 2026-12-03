@@ -5,7 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart'
     show CustomSemanticsAction, SemanticsService;
 import 'package:flutter/services.dart'
-    show HardwareKeyboard, LogicalKeyboardKey;
+    show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/platform.dart';
@@ -1206,7 +1206,51 @@ class _TabDraggable extends Draggable<_TabDrag> {
     GestureMultiDragStartCallback onStart,
   ) =>
       _TabDragRecognizer(allowedButtonsFilter: allowedButtonsFilter)
-        ..onStart = onStart;
+        ..onStart = (position) {
+          final drag = onStart(position);
+          return drag == null ? null : _EscapableDrag(drag);
+        };
+}
+
+/// A drag that Escape puts down, leaving the tab where it was: the drop goes
+/// nowhere, and the pointer moves and the release that follow do nothing.
+class _EscapableDrag implements Drag {
+  _EscapableDrag(this._drag) {
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  final Drag _drag;
+  bool _over = false;
+
+  bool _onKey(KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape) {
+      return false;
+    }
+    cancel();
+    return true;
+  }
+
+  @override
+  void update(DragUpdateDetails details) {
+    if (!_over) _drag.update(details);
+  }
+
+  @override
+  void end(DragEndDetails details) {
+    if (_over) return;
+    _over = true;
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    _drag.end(details);
+  }
+
+  @override
+  void cancel() {
+    if (_over) return;
+    _over = true;
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    _drag.cancel();
+  }
 }
 
 /// Starts a drag once the pointer has moved past the slop in any direction,

@@ -662,6 +662,42 @@ void main() {
       });
     }
 
+    testWidgets('Escape puts a drag down: the tab stays where it was, nothing '
+        'is picked or moved, and the next drag works', (tester) async {
+      final moves = <(String, int)>[];
+      final picked = <String>[];
+      await pumpRow(
+        tester,
+        tabsOf(['One', 'Two', 'Three', 'Four']),
+        onSelect: picked.add,
+        onMove: (id, to) {
+          moves.add((id, to));
+          return true;
+        },
+      );
+
+      var gesture = await grab(tester, 't0');
+      await dragTo(tester, gesture, tester.getCenter(tab('t2')).dx + 6);
+      expect(mark, findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      expect(mark, findsNothing);
+      expect(find.byType(NoteDragFeedback), findsNothing);
+      await dragTo(tester, gesture, tester.getCenter(tab('t3')).dx);
+      expect(mark, findsNothing, reason: 'the drag is over');
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(moves, isEmpty);
+      expect(picked, isEmpty);
+      expect(tester.takeException(), isNull);
+
+      gesture = await grab(tester, 't0');
+      await dragTo(tester, gesture, tester.getCenter(tab('t2')).dx + 6);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(moves, [('t0', 2)]);
+    });
+
     testWidgets('a drag carries on when the page builds its tabs anew', (
       tester,
     ) async {
