@@ -23,12 +23,27 @@ if [[ ${CI:-} != true ]]; then
 fi
 
 now=$(date +%s)
+# What macOS writes when a person allows an Apple Event: the target app's
+# code requirement, compiled, as hex.
+identity() {
+  local app=$1 out
+  out=$(mktemp)
+  codesign -d -r- "$app" 2>/dev/null | sed -n 's/^designated => //p' |
+    csreq -r- -b "$out"
+  xxd -p "$out" | tr -d '\n'
+  rm -f "$out"
+}
+notes_identity=$(identity /System/Applications/Notes.app) || notes_identity=
+reminders_identity=$(identity /System/Applications/Reminders.app) || reminders_identity=
+
 grant() {
+  local code=NULL
+  [[ -n ${6:-} ]] && code="X'$6'"
   echo "INSERT OR REPLACE INTO access
     (service, client, client_type, auth_value, auth_reason, auth_version,
-     indirect_object_identifier_type, indirect_object_identifier, flags,
-     last_modified)
-    VALUES ('$1', '$2', $3, 2, 4, 1, $4, '$5', 0, $now);"
+     indirect_object_identifier_type, indirect_object_identifier,
+     indirect_object_code_identity, flags, last_modified)
+    VALUES ('$1', '$2', $3, 2, 3, 1, $4, '$5', $code, 0, $now);"
 }
 
 # The app reads Reminders and controls Notes. This script's osascript, run
@@ -39,13 +54,13 @@ for client in com.kapybara.kapynotes /bin/bash /usr/bin/osascript \
   /opt/hca/hosted-compute-agent /usr/local/opt/runner/provisioner/provisioner; do
   type=1
   [[ $client == /* ]] || type=0
-  for target in com.apple.Notes com.apple.reminders; do
-    grants+=$(grant kTCCServiceAppleEvents "$client" "$type" 0 "$target")
-  done
+  grants+=$(grant kTCCServiceAppleEvents "$client" "$type" 0 com.apple.Notes "$notes_identity")
+  grants+=$(grant kTCCServiceAppleEvents "$client" "$type" 0 com.apple.reminders "$reminders_identity")
   if ((type == 1)); then
     grants+=$(grant kTCCServiceReminders "$client" 1 NULL UNUSED)
   fi
 done
+
 # The user's database exists only once something has asked it a question,
 # which on a fresh runner nothing may have. Asking tccd to forget the app
 # makes it open one; failing that, it starts as a copy of the system's, which
@@ -62,11 +77,14 @@ if [[ ! -f $user_db ]]; then
   sudo cp "$system_db" "$user_db"
   sudo chown "$USER" "$user_db"
   sqlite3 "$user_db" 'DELETE FROM access;'
-  launchctl kickstart -k "gui/$(id -u)/com.apple.tccd" || true
 fi
 sqlite3 "$user_db" "$grants"
-sudo sqlite3 "$system_db" \
-  "$(grant kTCCServiceReminders com.kapybara.kapynotes 0 NULL UNUSED)"
+# The runner image keeps its own Apple Events grants in the system database,
+# and that is where tccd honours them.
+sudo sqlite3 "$system_db" "$grants"
+# tccd reads the grants afresh once it starts again.
+launchctl kickstart -k "gui/$(id -u)/com.apple.tccd" || true
+sleep 2
 
 # macOS has no timeout(1); an AppleScript that waits on a question nobody
 # answers ends here instead of at the job's limit.
@@ -79,11 +97,12 @@ picture='iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGPQqDgBRwzEcQA
 # that waits on a question nobody can answer times out rather than failing.
 explain() {
   echo "::group::TCC grants and decisions"
-  sqlite3 "$user_db" "SELECT service, client, auth_value, indirect_object_identifier FROM access WHERE service IN ('kTCCServiceAppleEvents','kTCCServiceReminders');"
+  sqlite3 "$user_db" "SELECT service, client, auth_value, indirect_object_identifier, length(indirect_object_code_identity) FROM access WHERE service IN ('kTCCServiceAppleEvents','kTCCServiceReminders');"
+  sudo sqlite3 "$system_db" "SELECT 'system', service, client, auth_value, indirect_object_identifier FROM access WHERE service = 'kTCCServiceAppleEvents';"
   ls -l "$user_db"
   launchctl print "gui/$(id -u)/com.apple.tccd" 2>&1 | grep -E 'state|pid' | head -3
   log show --last 5m --style compact --predicate 'process == "tccd"' 2>/dev/null |
-    grep -iE 'AppleEvents|Reminders|Notes|responsible|attribut|prompt|database|db' | tail -80
+    grep -E 'AppleEvents|indirect object|com.apple.Notes|osascript' | tail -60
   echo "::endgroup::"
 }
 trap 'explain' ERR
