@@ -2051,6 +2051,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  /// Moves a tab along the row to place [to], counted once it has left its
+  /// own. Returns whether it moved.
+  bool _moveTab(String tabId, int to) {
+    var moved = false;
+    setState(() => moved = _workspace.moveTab(_tabIndex(tabId), to));
+    return moved;
+  }
+
+  /// Moves the note of the tab with [tabId], one it holds alone, beside the
+  /// note in front, as Open to the side in the list does for a note.
+  void _openTabToSide(String tabId) {
+    final index = _tabIndex(tabId);
+    if (index < 0) return;
+    if (_workspace.tabs[index].noteIds case [final id]) _openNoteToSide(id);
+  }
+
   /// Opens the tab closed last again, in front and in its place on the row,
   /// and takes down the toast that offered it back.
   void _reopenTab() {
@@ -5648,6 +5664,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               title: note.title,
               icon: _tabIcon(note),
               pinned: tab.pinned,
+              noteId: tab.noteIds.length == 1 ? note.id : null,
             ),
       ],
       activeId: front == null ? null : '${front.id}',
@@ -5655,6 +5672,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onSelect: _activateTab,
       onClose: _closeTab,
       onCloseOthers: _closeOtherTabs,
+      onMove: _moveTab,
+      onOpenToSide: _openTabToSide,
       onNew: _newNoteInNewTab,
       newShortcut: widget.shortcuts
           .hintFor(ShortcutAction.newNoteInNewTab)
