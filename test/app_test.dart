@@ -45,6 +45,9 @@ import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/print/print_fonts.dart';
+import 'package:pdf/pdf.dart' show PdfPageFormat;
+import 'package:kapy_notes/core/system_region.dart';
 import 'package:kapy_notes/data/stamped.dart';
 import 'package:kapy_notes/data/writing_streak.dart';
 import 'package:kapy_notes/images/camera_capture.dart';
@@ -3977,10 +3980,7 @@ void main() {
     await tester.enterNote('Revenue\nrev = 7000000');
     await tester.pumpAndSettle();
     expect(find.widgetWithText(ResultChip, '7,000,000'), findsOneWidget);
-    expect(
-      find.byTooltip('Seven million\n7 million\nClick to copy'),
-      findsOneWidget,
-    );
+    expect(find.byTooltip('7 million\nClick to copy'), findsOneWidget);
 
     await openSettings(tester, section: SettingsSection.notes);
     final indian = find.byKey(const ValueKey('number-system-indian'));
@@ -3995,10 +3995,7 @@ void main() {
 
     // The open note re-evaluates against the new engine without being touched.
     expect(find.widgetWithText(ResultChip, '70,00,000'), findsOneWidget);
-    expect(
-      find.byTooltip('Seventy lakh\n0.7 crore\nClick to copy'),
-      findsOneWidget,
-    );
+    expect(find.byTooltip('70 lakh\nClick to copy'), findsOneWidget);
     expect(
       tester
           .widget<Text>(find.byKey(const ValueKey('note-total')))
@@ -9803,6 +9800,121 @@ void main() {
     expect(find.byKey(const ValueKey('notes-filter-hidden')), findsOneWidget);
   });
 
+  group("a note's calculations switch (KAP-601)", () {
+    final calculations = find.byKey(const ValueKey('note-calculations'));
+    const budget = 'Budget\nrent 1200\nfood 300 + 50\nsalary 9226\ntotal';
+
+    testWidgets(
+      'hides and shows the answers and total of the note in front, from its '
+      'bar and its More, with every word kept',
+      (tester) async {
+        asDesktop();
+        await pumpApp(tester, size: const Size(1400, 800));
+        final note = notes.create(body: budget);
+        notes.create(body: 'Plain\nJust words');
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(NoteRow, 'Budget'));
+        await tester.pumpAndSettle();
+        expect(find.byType(ResultChip), findsWidgets);
+        expect(find.byTooltip('Hide calculations'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: calculations,
+            matching: findKapyIcon(KapyIcons.calculatorOutlined),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester.widget<CompactIconButton>(calculations).foregroundColor,
+          isNull,
+        );
+
+        await tester.tap(calculations);
+        await tester.pumpAndSettle();
+
+        expect(notes.calculationsHidden(note.id), isTrue);
+        expect(find.byType(ResultChip), findsNothing);
+        expect(find.text('10,776'), findsNothing);
+        expect(openNoteBody(tester), budget);
+        expect(notes.byId(note.id)!.body, budget);
+        expect(find.byTooltip('Show calculations'), findsOneWidget);
+        expect(
+          tester.widget<CompactIconButton>(calculations).foregroundColor,
+          isNotNull,
+          reason: 'the off look',
+        );
+
+        await tester.tap(find.byKey(const ValueKey('page-more')));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('page-more-calculations')),
+            matching: find.text('Show calculations'),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const ValueKey('page-more-calculations')));
+        await tester.pumpAndSettle();
+        expect(notes.calculationsHidden(note.id), isFalse);
+        expect(find.byType(ResultChip), findsWidgets);
+
+        await tester.tap(find.widgetWithText(NoteRow, 'Plain'));
+        await tester.pumpAndSettle();
+        expect(calculations, findsNothing);
+        await tester.tap(find.byKey(const ValueKey('page-more')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('page-more-calculations')),
+          findsNothing,
+        );
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'a calculation typed into a note whose calculations are hidden brings '
+      'the struck switch straight away, with no answer',
+      (tester) async {
+        asDesktop();
+        await pumpApp(tester, size: const Size(1400, 800));
+        final note = notes.create(body: 'Budget\nJust words');
+        notes.setCalculationsHidden(note.id, hidden: true);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(NoteRow, 'Budget'));
+        await tester.pumpAndSettle();
+        expect(calculations, findsNothing);
+
+        openNoteField(tester).controller.text = 'Budget\nJust words\n2 + 2';
+        await tester.pumpAndSettle();
+
+        expect(find.byTooltip('Show calculations'), findsOneWidget);
+        expect(find.byType(ResultChip), findsNothing);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'with answers off for the whole app, no note offers the switch',
+      (tester) async {
+        asDesktop();
+        prefs.resultsVisible = false;
+        await pumpApp(tester, size: const Size(1400, 800));
+        notes.create(body: budget);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(NoteRow, 'Budget'));
+        await tester.pumpAndSettle();
+        expect(calculations, findsNothing);
+        await tester.tap(find.byKey(const ValueKey('page-more')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('page-more-calculations')),
+          findsNothing,
+        );
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.linux),
+    );
+  });
+
   testWidgets('system image UI does not close an unlocked hidden note', (
     tester,
   ) async {
@@ -10405,6 +10517,167 @@ void main() {
         }
       });
     }
+  });
+
+  group('Print', () {
+    const printing = MethodChannel('net.nfet.printing');
+
+    /// The system's print window as the printing plugin reaches it: whether
+    /// this device can print, and each document handed to it, with its name
+    /// and paper. A job closes at once, as if the person pressed Cancel.
+    List<Map<Object?, Object?>> printer(
+      WidgetTester tester, {
+      bool canPrint = true,
+      String? region,
+    }) {
+      final jobs = <Map<Object?, Object?>>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        SystemRegion.channel,
+        (_) async => region,
+      );
+      messenger.setMockMethodCallHandler(printing, (call) async {
+        switch (call.method) {
+          case 'printingInfo':
+            return {'canPrint': canPrint};
+          case 'printPdf':
+            final args = call.arguments as Map;
+            jobs.add(args);
+            scheduleMicrotask(
+              () => messenger.handlePlatformMessage(
+                printing.name,
+                printing.codec.encodeMethodCall(
+                  MethodCall('onCompleted', {
+                    'job': args['job'],
+                    'completed': false,
+                  }),
+                ),
+                (_) {},
+              ),
+            );
+            return 1;
+        }
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(printing, null);
+        messenger.setMockMethodCallHandler(SystemRegion.channel, null);
+      });
+      return jobs;
+    }
+
+    Future<void> openNote(WidgetTester tester, TargetPlatform platform) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      // The bundled fonts are read for real, which a widget test's clock
+      // never lets finish, so they're read ahead, outside it.
+      await tester.runAsync(PrintFonts.load);
+      await pumpApp(tester);
+      notes.create(body: 'Lisbon trip\nFlights 420');
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(NoteRow, 'Lisbon trip'));
+      await tester.pumpAndSettle();
+    }
+
+    for (final platform in [
+      TargetPlatform.macOS,
+      TargetPlatform.windows,
+      TargetPlatform.linux,
+    ]) {
+      testWidgets('${platform == TargetPlatform.macOS ? "Cmd" : "Ctrl"}+P '
+          'hands the open note to the print window on ${platform.name}', (
+        tester,
+      ) async {
+        final jobs = printer(tester);
+        await openNote(tester, platform);
+        final binding = shortcuts.bindingFor(ShortcutAction.printNote)!;
+        expect(binding.logicalKey, LogicalKeyboardKey.keyP);
+        expect(binding.meta, platform == TargetPlatform.macOS);
+        expect(binding.control, platform != TargetPlatform.macOS);
+
+        await pressShortcut(tester, binding);
+        await tester.pumpAndSettle();
+        expect(jobs.map((job) => job['name']), ['Lisbon trip']);
+      });
+    }
+
+    testWidgets("Print… sits after Share in the note's menu, shows its keys, "
+        'and prints', (tester) async {
+      final jobs = printer(tester);
+      await openNote(tester, TargetPlatform.macOS);
+      await tester.tap(find.byKey(const ValueKey('page-more')));
+      await tester.pumpAndSettle();
+
+      final item = find.byKey(const ValueKey('page-more-print'));
+      expect(
+        find.descendant(of: item, matching: find.text('Print…')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: item, matching: find.text('⌘P')),
+        findsOneWidget,
+      );
+      expect(
+        tester.getRect(item).top,
+        greaterThan(
+          tester.getRect(find.byKey(const ValueKey('page-more-share'))).top,
+        ),
+      );
+
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+      expect(jobs.map((job) => job['name']), ['Lisbon trip']);
+    });
+
+    for (final (region, paper, name) in [
+      ('US', PdfPageFormat.letter, 'Letter'),
+      ('IN', PdfPageFormat.a4, 'A4'),
+      (null, PdfPageFormat.a4, 'A4'),
+    ]) {
+      testWidgets('the print window starts on $name where the region is '
+          '$region', (tester) async {
+        final jobs = printer(tester, region: region);
+        await openNote(tester, TargetPlatform.macOS);
+        await pressShortcut(
+          tester,
+          shortcuts.bindingFor(ShortcutAction.printNote)!,
+        );
+        await tester.pumpAndSettle();
+        expect(jobs.single['width'], paper.width);
+        expect(jobs.single['height'], paper.height);
+      });
+    }
+
+    testWidgets("a device that can't print says so, and opens nothing", (
+      tester,
+    ) async {
+      final jobs = printer(tester, canPrint: false);
+      await openNote(tester, TargetPlatform.linux);
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.printNote)!,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text("This device can't print"), findsOneWidget);
+      expect(jobs, isEmpty);
+      Toast.debugTimeUp();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('with no note open, Print does nothing', (tester) async {
+      final jobs = printer(tester);
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await pumpApp(tester);
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.printNote)!,
+      );
+      await tester.pumpAndSettle();
+      expect(jobs, isEmpty);
+      expect(find.text("This device can't print"), findsNothing);
+    });
   });
 
   group('the Delete key in the notes list', () {
@@ -11601,7 +11874,7 @@ void main() {
       final keys = RegExp(r'Ctrl|Cmd|Alt \+|Option \+|[⌘⌥⌃⇧]');
       List<String> tooltips() => [
         for (final tooltip in tester.widgetList<Tooltip>(find.byType(Tooltip)))
-          tooltip.message ?? '',
+          tooltip.message ?? tooltip.richMessage?.toPlainText() ?? '',
       ];
       void expectNoKeys() {
         expect(tooltips().where(keys.hasMatch), isEmpty);
@@ -11619,7 +11892,7 @@ void main() {
       expect(find.byKey(const ValueKey('phone-format-bar')), findsOneWidget);
       expect(find.semantics.byLabel('Bold'), findsOneWidget);
       expect(
-        tooltips().where((message) => message.endsWith('\nTap to copy')),
+        tooltips().where((message) => message.endsWith('Tap to copy')),
         isNotEmpty,
       );
       expect(tooltips().where((message) => message.contains('Click')), isEmpty);
@@ -18279,7 +18552,7 @@ void main() {
     void expectNoKeys(String where) {
       final shown = [
         for (final tooltip in tester.widgetList<Tooltip>(find.byType(Tooltip)))
-          tooltip.message ?? '',
+          tooltip.message ?? tooltip.richMessage?.toPlainText() ?? '',
         for (final text in tester.widgetList<Text>(find.byType(Text)))
           text.data ?? text.textSpan?.toPlainText() ?? '',
         for (final rich in tester.widgetList<RichText>(find.byType(RichText)))

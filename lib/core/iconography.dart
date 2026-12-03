@@ -278,6 +278,10 @@ class KapyIcons {
     0xE032,
     HugeIcons.strokeRoundedInformationCircle,
   );
+  static const printerOutlined = KapyIconData(
+    0xE0F8,
+    HugeIcons.strokeRoundedPrinter,
+  );
   static const shareRounded = KapyIconData(
     0xE033,
     HugeIcons.strokeRoundedShare08,
@@ -674,5 +678,11 @@ class KapyIcons {
   static const recapOutlined = KapyIconData(
     0xE0F5,
     HugeIcons.strokeRoundedLayersLogo,
+  );
+
+  /// A note's calculations, shown or hidden (KAP-601).
+  static const calculatorOutlined = KapyIconData(
+    0xE0F9,
+    HugeIcons.strokeRoundedCalculator01,
   );
 }

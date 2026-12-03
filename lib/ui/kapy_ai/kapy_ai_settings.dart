@@ -161,8 +161,16 @@ String kapyAccountLine(KapyAccountState account) {
     (KapyAccountKind.openRouter, _) =>
       'Get a key, then add it here, for answers from a plan you pay for',
     (_, KapyAccountStatus.connected) => 'Found on this $word',
-    (_, KapyAccountStatus.error) =>
-      'Signed out. Sign in there, then check again',
+    (_, KapyAccountStatus.error) => switch (account.trouble) {
+      KapyToolTrouble.unsupportedVersion =>
+        'This version is newer than Kapy Notes knows. '
+            'Update Kapy Notes, then check again',
+      KapyToolTrouble.couldNotRun =>
+        'Kapy Notes couldn’t start it. Check again',
+      KapyToolTrouble.tooSlow => 'It took too long to answer. Check again',
+      KapyToolTrouble.signedOut ||
+      null => 'Signed out. Sign in there, then check again',
+    },
     _ => 'Not found on this $word. Install it, sign in, then check again',
   };
 }
@@ -202,6 +210,21 @@ class _KapyAccountRowState extends State<KapyAccountRow> {
 
   /// OpenRouter turned the last key down, until another is tried.
   bool _rejected = false;
+
+  /// Check again was pressed and has not finished, or finished too quickly
+  /// to be seen: a check that finds the same as before still shows it ran.
+  bool _checking = false;
+
+  static const Duration _checkingShown = Duration(milliseconds: 600);
+
+  Future<void> _checkAgain(Future<void> Function() check) async {
+    setState(() => _checking = true);
+    try {
+      await Future.wait([check(), Future<void>.delayed(_checkingShown)]);
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -254,8 +277,13 @@ class _KapyAccountRowState extends State<KapyAccountRow> {
     final kind = account.kind;
     final name = kapyAccountName(kind);
     if (_editing) return _keyField();
-    final error = account.status == KapyAccountStatus.error || _rejected;
-    final line = _rejected ? 'This key was rejected' : kapyAccountLine(account);
+    final error =
+        !_checking && (account.status == KapyAccountStatus.error || _rejected);
+    final line = _checking
+        ? 'Checking…'
+        : _rejected
+        ? 'This key was rejected'
+        : kapyAccountLine(account);
 
     if (kind != KapyAccountKind.openRouter &&
         account.status == KapyAccountStatus.connected) {
@@ -292,17 +320,17 @@ class _KapyAccountRowState extends State<KapyAccountRow> {
           ],
         ),
       },
-      KapyAccountKind.codex => SettingsRowButton(
+      KapyAccountKind.codex || KapyAccountKind.claudeCode => SettingsRowButton(
         label: 'Check again',
-        onPressed: account.status == KapyAccountStatus.connecting
+        onPressed: _checking
             ? null
-            : () => unawaited(ai.checkCodex()),
-      ),
-      KapyAccountKind.claudeCode => SettingsRowButton(
-        label: 'Check again',
-        onPressed: account.status == KapyAccountStatus.connecting
-            ? null
-            : () => unawaited(ai.checkClaudeCode()),
+            : () => unawaited(
+                _checkAgain(
+                  kind == KapyAccountKind.codex
+                      ? ai.checkCodex
+                      : ai.checkClaudeCode,
+                ),
+              ),
       ),
     };
     if (!error) {

@@ -794,8 +794,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
 
   /// The themes a window wears now. Increase contrast follows the system
   /// until the switch in Settings says otherwise. Its mode is the one text
-  /// weighs itself for: see [AppWeight.drawn].
-  WindowLook _look({bool transparency = false}) {
+  /// weighs itself for, at the density of the screen at [ratio]: see
+  /// [AppWeight.drawn].
+  WindowLook _look({bool transparency = false, double? ratio}) {
     final prefs = widget.prefs;
     final look = KapyTheme.window(
       mode: prefs.appearance,
@@ -805,6 +806,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       increaseContrast: prefs.increaseContrast ?? _systemAsksForContrast,
       transparency: transparency && prefs.transparencyEnabled,
       amount: prefs.transparencyAmount,
+      ratio: ratio,
     );
     AppWeight.mode = look.mode;
     return look;

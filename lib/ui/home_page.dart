@@ -63,6 +63,7 @@ import '../recaps/recap_period.dart';
 import '../recaps/recap_timeline.dart' show RecapFolds;
 import '../core/file_export.dart' show FileExportOutcome;
 import '../core/text_file_export.dart';
+import '../core/mac_file_menu.dart';
 import 'recaps/recap_drawer.dart';
 import 'recaps/recap_rail.dart';
 import '../sync/aead.dart';
@@ -82,6 +83,7 @@ import '../data/writing_streak.dart';
 import '../images/camera_capture.dart';
 import '../images/desktop_camera.dart';
 import '../images/image_picker.dart';
+import '../print/print_note.dart';
 import '../video/video_picker.dart';
 import '../video/video_shrink.dart';
 import 'desktop_camera_window.dart';
@@ -386,6 +388,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Whether a phone note's week is open under its header. It opens by
   /// default, and only the day button closes it (M11).
   bool _phoneWeekOpen = true;
+
+  /// The notes whose editor found a calculation, answered or hidden, which
+  /// are the only ones that offer to hide or show them (KAP-601).
+  final Set<String> _calculating = {};
 
   bool get _showingPinnedOnly =>
       _pinnedOnly && !_specialMode && widget.notes.pinnedNoteIds.isNotEmpty;
@@ -2552,6 +2558,34 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return !_limitHolds(note);
   }
 
+  /// Prints the open note, or null when no note is open.
+  VoidCallback? get _printOpenNote {
+    final note = _shownNote(_selectedId);
+    return note == null ? null : () => unawaited(_printNote(note));
+  }
+
+  Future<void> _printNote(Note note) async {
+    final blobs = widget.notes.blobs;
+    final fetch = widget.account?.imageFetch;
+    final printed = await printNote(
+      note,
+      markdown: widget.prefs.markdownEnabled,
+      showResults: widget.prefs.resultsVisible,
+      calculationsHidden: widget.notes.calculationsHidden(note.id),
+      engine: widget.engines.engine,
+      writingFont: widget.prefs.writingFont,
+      day: _ownDayOf(note),
+      imageBytes: (hash) async =>
+          await blobs.read(hash) ?? await fetch?.call(hash),
+    );
+    if (printed || !mounted) return;
+    Toast.show(
+      context,
+      "This device can't print",
+      icon: KapyIcons.errorOutlined,
+    );
+  }
+
   /// What the archive shortcut does to the note that is open.
   ///
   /// The rule the notes list follows too: the key does what that note's own
@@ -3725,9 +3759,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// A note's title for the panel, or null for one it may not name: gone,
   /// or hidden, since Hidden notes never reach Kapy AI.
-  String? _kapyNoteTitle(String id) {
+  ({String title, bool archived})? _kapyNoteOf(String id) {
     final note = widget.notes.byId(id);
-    return note == null || note.isHidden ? null : note.title;
+    return note == null || note.isHidden || note.isTrashed
+        ? null
+        : (title: note.title, archived: note.isArchived);
+  }
+
+  /// Opens a note an answer read where it lives, so its page is never empty:
+  /// in Archive, Shared or Drawings when the list on screen doesn't hold it,
+  /// as a task's note opens in Shared.
+  void _openKapySource(String id) {
+    final note = widget.notes.byId(id);
+    if (note == null || _kapyNoteOf(id) == null) return;
+    if (_shownNote(id) == null) {
+      final sharing = widget.account?.sharing;
+      _showSpace(
+        note.isDrawing && !note.hasTextBesideDrawing
+            ? LibrarySpace.drawings
+            : sharing != null &&
+                  sidebarTabOf(note, sharing) == SidebarTab.shared
+            ? LibrarySpace.shared
+            : LibrarySpace.notes,
+      );
+      if (note.isArchived) _setShow(NotesShow.archive);
+    }
+    _openFromPage(id);
   }
 
   /// The button beside the pin and ⌘J: the panel beside the page, or the
@@ -3873,9 +3930,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final shown = aboutNote && period == null
         ? _shownNote(_selectedId)?.id
         : null;
-    final noteId = shown != null && _kapyNoteTitle(shown) != null
-        ? shown
-        : null;
+    final noteId = shown != null && _kapyNoteOf(shown) != null ? shown : null;
     final draft = question != null && ai.answering ? question : null;
     if (question != null && draft == null) {
       ai.newChat();
@@ -3900,7 +3955,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           onExpand: expand,
           onOpenNote: (id) {
             close();
-            _openFromPage(id);
+            _openKapySource(id);
           },
         ),
       ).whenComplete(_kapyPanel.close),
@@ -3920,7 +3975,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     inSheet: inSheet,
     onExpand: onExpand,
     controller: _kapyPanel,
-    noteTitle: _kapyNoteTitle,
+    noteOf: _kapyNoteOf,
     onOpenNote: onOpenNote,
     onManageAccounts: () => _manageKapyAccounts(ai),
     onSignIn: _kapySignIn,
@@ -3953,7 +4008,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return KapyAiDock(
       kapyAi: ai,
       controller: _kapyPanel,
-      panel: _kapyAiPanel(ai, onClose: _kapyPanel.close, onOpenNote: _select),
+      panel: _kapyAiPanel(
+        ai,
+        onClose: _kapyPanel.close,
+        onOpenNote: _openKapySource,
+      ),
       child: page,
     );
   }
@@ -4684,6 +4743,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 ? widget.prefs.toggleAlwaysOnTop
                 : null,
             onDeleteNote: _removeOpenNote,
+            onPrintNote: _tasksMode ? null : _printOpenNote,
             onToggleKapyAi: _kapyAi == null ? null : _toggleKapyAi,
             child: content,
           ),
@@ -5017,6 +5077,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                     currentUserId:
                                         widget.account?.sharing?.userId ?? '',
                                     onShare: _shareSelected,
+                                    calculations: _folderInFront == null
+                                        ? _calculationsButton(
+                                            selected,
+                                            phone: false,
+                                            extent: PageToolbar.buttonExtent,
+                                            radius: PageToolbar.buttonRadius,
+                                            iconSize: 16,
+                                          )
+                                        : null,
                                     assistant: assistant,
                                     actions: _folderInFront == null
                                         ? null
@@ -5187,6 +5256,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           enabled: _shareSelected != null,
         ),
       KapyMenuAction(
+        value: 'print',
+        label: 'Print…',
+        icon: KapyIcons.printerOutlined,
+        hint: widget.shortcuts.hintFor(ShortcutAction.printNote)?.keycapLabel,
+        enabled: note != null,
+      ),
+      KapyMenuAction(
         value: 'split',
         label: canSplit ? 'Split view' : splitBlocker ?? 'Split view',
         icon: KapyIcons.viewColumnOutlined,
@@ -5196,6 +5272,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         enabled: canSplit,
       ),
       ?_onTopAction,
+      ?_calculationsAction(note, phone: false),
       if (note != null && !_specialMode)
         KapyMenuAction(
           value: 'pin',
@@ -5302,6 +5379,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ],
         ],
         [
+          ?_calculationsAction(note, phone: true),
           if (!_specialMode)
             KapyMenuAction(
               value: 'pin',
@@ -5316,6 +5394,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               label: note.isShared ? 'Sharing' : 'Share note',
               icon: KapyIcons.shareRounded,
             ),
+          const KapyMenuAction(
+            value: 'print',
+            label: 'Print',
+            icon: KapyIcons.printerOutlined,
+          ),
           if (widget.folders != null &&
               !_specialMode &&
               _canFile(note) &&
@@ -5387,6 +5470,58 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  /// Hide calculations or Show calculations, for a note that has one while
+  /// its page shows answers at all: a phone always does, a desktop unless
+  /// they are off for the whole app.
+  KapyMenuAction? _calculationsAction(Note? note, {required bool phone}) {
+    if (note == null ||
+        !(phone || widget.prefs.resultsVisible) ||
+        !_calculating.contains(note.id)) {
+      return null;
+    }
+    final hidden = widget.notes.calculationsHidden(note.id);
+    return KapyMenuAction(
+      value: 'calculations',
+      label: hidden ? 'Show calculations' : 'Hide calculations',
+      icon: KapyIcons.calculatorOutlined,
+    );
+  }
+
+  /// The note's calculations switch for a bar: the calculator, quieter while
+  /// they are hidden, and a tooltip for what a press does.
+  Widget? _calculationsButton(
+    Note? note, {
+    required bool phone,
+    required double extent,
+    required double radius,
+    required double iconSize,
+  }) {
+    final action = _calculationsAction(note, phone: phone);
+    if (note == null || action == null) return null;
+    final hidden = widget.notes.calculationsHidden(note.id);
+    return CompactIconButton(
+      key: const ValueKey('note-calculations'),
+      tooltip: action.label,
+      extent: extent,
+      radius: radius,
+      onPressed: () => _toggleCalculations(note.id),
+      foregroundColor: hidden ? context.palette.textTertiary : null,
+      icon: KapyIcon(KapyIcons.calculatorOutlined, size: iconSize),
+    );
+  }
+
+  void _sayCalculates(String id, bool calculates) {
+    if (calculates == _calculating.contains(id)) return;
+    setState(() => calculates ? _calculating.add(id) : _calculating.remove(id));
+  }
+
+  void _toggleCalculations(String id) => setState(
+    () => widget.notes.setCalculationsHidden(
+      id,
+      hidden: !widget.notes.calculationsHidden(id),
+    ),
+  );
+
   /// Does what the page's More menu names: the window's own actions, then
   /// the folder's in front or the open note's. [at] is where a list or a
   /// field it opens goes.
@@ -5405,6 +5540,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     if (note == null) return;
     switch (action) {
+      case 'calculations':
+        _toggleCalculations(note.id);
       case 'day':
         unawaited(_moveToAnotherDay(note));
       case 'undate':
@@ -5413,6 +5550,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _togglePinnedNote(note.id);
       case 'share':
         _shareNote(note.id);
+      case 'print':
+        unawaited(_printNote(note));
       case 'folder':
         unawaited(moveNotesToFolder(context, at, widget.folders!, [note.id]));
       case 'tags':
@@ -6648,6 +6787,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       present: _selectedPresence,
       currentUserId: widget.account?.sharing?.userId ?? '',
       onMembers: _shareSelected,
+      calculations: _calculationsButton(
+        note,
+        phone: true,
+        extent: AppControlMetrics.iconButtonExtent,
+        radius: 10,
+        iconSize: AppControlMetrics.iconAction,
+      ),
       assistant: _kapyAiButton(
         extent: AppControlMetrics.iconButtonExtent,
         gap: 2,
@@ -6912,6 +7058,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           highlighter: widget.engines.highlighter,
           keepResultRoom: true,
           resultsVisible: true,
+          calculationsHidden: widget.notes.calculationsHidden(note.id),
+          onCalculations: (calculates) => _sayCalculates(note.id, calculates),
           autofocus: ready,
           startAtEnd: ready,
           namedByPerson: !(_namer?.willName(note) ?? false),
@@ -7017,6 +7165,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           engine: widget.engines.engine,
           highlighter: widget.engines.highlighter,
           resultsVisible: widget.prefs.resultsVisible,
+          calculationsHidden: widget.notes.calculationsHidden(note.id),
+          onCalculations: (calculates) => _sayCalculates(note.id, calculates),
           autofocus:
               active && !_selectionAutofocusSuppressed && _readyToTypeIn(note),
           startAtEnd: active && _readyToTypeIn(note),
@@ -7165,6 +7315,7 @@ class _DesktopShortcuts extends StatelessWidget {
     required this.onToggleResults,
     required this.onToggleAlwaysOnTop,
     required this.onDeleteNote,
+    required this.onPrintNote,
     required this.onToggleKapyAi,
     required this.shortcuts,
   });
@@ -7253,6 +7404,7 @@ class _DesktopShortcuts extends StatelessWidget {
   final VoidCallback onToggleResults;
   final VoidCallback? onToggleAlwaysOnTop;
   final VoidCallback? onDeleteNote;
+  final VoidCallback? onPrintNote;
 
   /// Null where Kapy AI is not built in, which leaves its chord unbound.
   final VoidCallback? onToggleKapyAi;
@@ -7326,6 +7478,8 @@ class _DesktopShortcuts extends StatelessWidget {
             ?onToggleAlwaysOnTop,
         ?shortcuts.bindingFor(ShortcutAction.deleteNote)?.activator:
             ?onDeleteNote,
+        ?shortcuts.bindingFor(ShortcutAction.printNote)?.activator:
+            ?onPrintNote,
         ?shortcuts.bindingFor(ShortcutAction.toggleKapyAi)?.activator:
             ?onToggleKapyAi,
         // A Mac's other next and previous tab, as Safari and Xcode have it:
@@ -7352,7 +7506,19 @@ class _DesktopShortcuts extends StatelessWidget {
         node: focusNode,
         autofocus: true,
         onKeyEvent: _pairKey,
-        child: child,
+        child: AppPlatform.isMacOS
+            ? MacFileMenu(
+                shortcuts: shortcuts,
+                commands: {
+                  ShortcutAction.newNote: onNewNote,
+                  ShortcutAction.newDrawing: onNewDrawing,
+                  ShortcutAction.closeTab: onCloseTab,
+                  ShortcutAction.reopenTab: onReopenTab,
+                  ShortcutAction.printNote: onPrintNote,
+                },
+                child: child,
+              )
+            : child,
       ),
     );
   }

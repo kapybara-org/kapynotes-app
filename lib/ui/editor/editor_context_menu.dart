@@ -183,7 +183,10 @@ class _EditorContextMenuButton extends StatelessWidget {
               color: enabled ? palette.textPrimary : palette.textTertiary,
               fontSize: AppTypeScale.control,
               fontWeight: AppWeight.font(AppWeight.regular),
-              fontVariations: AppWeight.wght(AppWeight.regular),
+              fontVariations: AppWeight.wght(
+                AppWeight.regular,
+                ratio: View.of(context).devicePixelRatio,
+              ),
             ),
           ),
         ),

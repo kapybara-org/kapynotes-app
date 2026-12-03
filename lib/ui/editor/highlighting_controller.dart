@@ -72,6 +72,17 @@ class HighlightingController extends TextEditingController {
   List<NoteLink> _cachedWebLinks = const [];
   Set<(int, int)> _cachedWebSpans = const {};
 
+  /// The lines whose result the note shows. Only these are drawn in the
+  /// calculator's colours, so a note with no results reads as plain text.
+  Set<int> _calculating = const {};
+
+  set calculating(Set<int> lines) {
+    if (setEquals(_calculating, lines)) return;
+    _calculating = lines;
+    _invalidate();
+    notifyListeners();
+  }
+
   /// Swapped in when exchange rates arrive and new currency codes become
   /// colourable.
   set highlighter(Highlighter value) {
@@ -309,7 +320,17 @@ class HighlightingController extends TextEditingController {
       for (final link in _cachedWebLinks) (link.start, link.end),
     };
     _cachedLinks = markdown.linksWith(_cachedWebLinks);
-    _cachedSpans = _highlighter.spans(view, links: _cachedWebLinks);
+    final spans = <HighlightSpan>[];
+    var line = 0;
+    var lineEnd = view.indexOf('\n');
+    for (final span in _highlighter.spans(view, links: _cachedWebLinks)) {
+      while (lineEnd >= 0 && span.start > lineEnd) {
+        line++;
+        lineEnd = view.indexOf('\n', lineEnd + 1);
+      }
+      if (_calculating.contains(line)) spans.add(span);
+    }
+    _cachedSpans = spans;
     _cachedText = source;
     return _cachedSpans;
   }
@@ -787,12 +808,6 @@ class HighlightingController extends TextEditingController {
       var segmentStyle = active == null || literal
           ? base
           : base.merge(_styleFor(active.kind));
-      // A comment is muted as a whole, so a link written in one keeps the
-      // comment's colour rather than lighting up in the middle of it. It is
-      // still a link: it opens, and spelling leaves it alone.
-      final segmentLinkColor = active?.kind == HighlightKind.comment
-          ? _palette.comment
-          : linkColor;
       if (markdown != 0) {
         segmentStyle = _markdownBlockStyle(segmentStyle, base, marked);
       }
@@ -850,7 +865,7 @@ class HighlightingController extends TextEditingController {
         segmentStyle = _markdownInlineStyle(
           segmentStyle,
           marked,
-          segmentLinkColor,
+          linkColor,
           script == null ? '' : source.substring(script.start, script.end),
         );
       }
@@ -877,9 +892,9 @@ class HighlightingController extends TextEditingController {
         segmentStyle = _chipLink(activeLink) && start >= titleEnd
             ? _linkChipStyle(segmentStyle)
             : segmentStyle.copyWith(
-                color: segmentLinkColor,
+                color: linkColor,
                 decoration: TextDecoration.underline,
-                decorationColor: segmentLinkColor,
+                decorationColor: linkColor,
               );
       }
       if (done) {
@@ -1612,8 +1627,6 @@ class HighlightingController extends TextEditingController {
       case HighlightKind.operator:
       case HighlightKind.punctuation:
         return TextStyle(color: _palette.operator);
-      case HighlightKind.comment:
-        return TextStyle(color: _palette.comment, fontStyle: FontStyle.italic);
       case HighlightKind.plain:
         return const TextStyle();
     }
