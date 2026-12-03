@@ -1,0 +1,81 @@
+#!/bin/bash
+# Notes and Reminders for integration_test/apple_import_test.dart on a macOS
+# runner: lets the app read both, then fills them with the test library the
+# test expects. GitHub's images run with SIP off, which is what lets this
+# write the grants into TCC's databases, as mac_microphone.sh does. It adds
+# to Notes and Reminders, so like mac_tests.sh it refuses to run anywhere but
+# CI.
+#
+#   bash tool/ci/mac_apple_import.sh
+#
+# Notes ("On My Mac", as a Mac with no iCloud account keeps it):
+# - Recipes / Chai: a heading, bold words, a list, a picture and "#recipes";
+# - Notes / Shopping list;
+# - Gone already, deleted, so it sits in Recently Deleted.
+# Reminders:
+# - Groceries: Bananas; Rice, done, with "the 5 kg bag" as its notes;
+# - Family: Call Mum in four days at 6 pm; Book flights on a day ten days on.
+set -euo pipefail
+
+if [[ ${CI:-} != true ]]; then
+  echo 'mac_apple_import.sh is for CI runners: it adds to Notes and Reminders.' >&2
+  exit 2
+fi
+
+now=$(date +%s)
+grant() {
+  echo "INSERT OR REPLACE INTO access
+    (service, client, client_type, auth_value, auth_reason, auth_version,
+     indirect_object_identifier_type, indirect_object_identifier, flags,
+     last_modified)
+    VALUES ('$1', '$2', $3, 2, 4, 1, $4, '$5', 0, $now);"
+}
+
+# The app reads Reminders and controls Notes. This script's osascript, run
+# from bash under the runner's agents, controls Notes and Reminders to fill
+# them, and Reminders lets it.
+grants=$(grant kTCCServiceReminders com.kapybara.kapynotes 0 NULL UNUSED)
+for client in com.kapybara.kapynotes /bin/bash /usr/bin/osascript \
+  /opt/hca/hosted-compute-agent /usr/local/opt/runner/provisioner/provisioner; do
+  type=1
+  [[ $client == /* ]] || type=0
+  for target in com.apple.Notes com.apple.reminders; do
+    grants+=$(grant kTCCServiceAppleEvents "$client" "$type" 0 "$target")
+  done
+  if ((type == 1)); then
+    grants+=$(grant kTCCServiceReminders "$client" 1 NULL UNUSED)
+  fi
+done
+sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "$grants"
+sudo sqlite3 '/Library/Application Support/com.apple.TCC/TCC.db' \
+  "$(grant kTCCServiceReminders com.kapybara.kapynotes 0 NULL UNUSED)"
+
+picture='iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGPQqDgBRwzEcQA/UhaB575xBAAAAABJRU5ErkJggg=='
+timeout 180 osascript <<EOF
+tell application id "com.apple.Notes"
+  set theAccount to first account
+  set recipes to make new folder at theAccount with properties {name:"Recipes"}
+  make new note at recipes with properties {body:"<div><h1>Chai</h1></div><div>Boil <b>water</b> with ginger</div><ul><li>Tea</li><li>Milk</li></ul><div><img src=\"data:image/png;base64,$picture\"></div><div>#recipes</div>"}
+  make new note at folder "Notes" of theAccount with properties {body:"<div><h1>Shopping list</h1></div><div>Oats, lemons, coffee</div>"}
+  set gone to make new note at folder "Notes" of theAccount with properties {body:"<div>Gone already</div>"}
+  delete gone
+  return (name of every folder of theAccount) & (name of every note)
+end tell
+EOF
+
+timeout 180 osascript <<'EOF'
+set callDay to (current date) + 4 * days
+set hours of callDay to 18
+set minutes of callDay to 0
+set seconds of callDay to 0
+set flightsDay to (current date) + 10 * days
+tell application id "com.apple.reminders"
+  set groceries to make new list with properties {name:"Groceries"}
+  make new reminder at groceries with properties {name:"Bananas"}
+  make new reminder at groceries with properties {name:"Rice", body:"the 5 kg bag", completed:true}
+  set family to make new list with properties {name:"Family"}
+  make new reminder at family with properties {name:"Call Mum", due date:callDay}
+  make new reminder at family with properties {name:"Book flights", allday due date:flightsDay}
+  return name of every reminder
+end tell
+EOF

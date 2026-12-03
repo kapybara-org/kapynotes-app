@@ -17,7 +17,6 @@
    "notes": null,
    "completed": false,
    "due": null,
-   "priority": 0,
    "created": "2026-11-28T08:00:00Z",
    "modified": "2026-11-28T08:00:00Z",
    "url": null
@@ -30,7 +29,6 @@
    "completed": true,
    "completionDate": "2026-11-29T08:00:00Z",
    "due": null,
-   "priority": 0,
    "created": "2026-11-28T08:01:00Z",
    "modified": "2026-11-29T08:00:00Z",
    "url": null
@@ -42,15 +40,12 @@
    "notes": null,
    "completed": false,
    "due": {
-    "year": 2026,
-    "month": 12,
-    "day": 7,
-    "hour": 18,
-    "minute": 0,
-    "timeZone": "Asia/Kolkata"
+    "at": "2026-12-07T12:30:00Z"
    },
-   "priority": 1,
-   "recurrence": "weekly",
+   "recurrence": {
+    "frequency": "weekly",
+    "interval": 1
+   },
    "created": "2026-11-01T08:00:00Z",
    "modified": "2026-11-01T08:00:00Z",
    "url": null
@@ -62,11 +57,8 @@
    "notes": null,
    "completed": false,
    "due": {
-    "year": 2026,
-    "month": 12,
-    "day": 15
+    "date": "2026-12-15"
    },
-   "priority": 5,
    "created": "2026-11-02T08:00:00Z",
    "modified": "2026-11-02T08:00:00Z",
    "url": "https://example.com/flights"
@@ -78,7 +70,6 @@
    "notes": null,
    "completed": false,
    "due": null,
-   "priority": 0,
    "created": "2026-11-02T08:00:00Z",
    "modified": "2026-11-02T08:00:00Z",
    "url": null

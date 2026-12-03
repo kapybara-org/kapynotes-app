@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/folders.dart';
@@ -11,9 +13,12 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/export/archive.dart';
 import 'package:kapy_notes/export/archive_service.dart';
+import 'package:kapy_notes/import/apple_channel.dart';
 import 'package:kapy_notes/import/import_model.dart';
 import 'package:kapy_notes/ui/import/import_notes.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../test_fonts.dart';
 
 class _MemoryStore extends LocalStore {
   _MemoryStore() : super(fileName: 'import-notes-test.json');
@@ -349,6 +354,169 @@ void main() {
         readExportArchive(Uint8List.fromList(List.filled(32, 9))),
       );
       expect(find.text('This backup couldn’t be read'), findsOneWidget);
+    });
+  });
+
+  group('Notes and Reminders, read on this device', () {
+    const channel = MethodChannel(AppleImportChannel.channelName);
+
+    void answer(Future<Object?> Function(MethodCall call) handler) =>
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, handler);
+
+    Object? fixture(String path) => jsonDecode(File(path).readAsStringSync());
+
+    setUpAll(loadTestFonts);
+
+    tearDown(() {
+      AppPlatform.debugTargetPlatformOverride = null;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    testWidgets('a Mac reads Notes itself, and names what stayed behind', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      final data =
+          fixture('test/fixtures/import/apple-notes/apple-events.json')!
+              as Map<String, Object?>;
+      final all = (data['notes']! as List).cast<Map<String, Object?>>();
+      answer(
+        (call) async => switch (call.method) {
+          'notesIndex' => {
+            'folders': data['folders'],
+            'notes': [for (final note in all) note['id']],
+          },
+          _ => [
+            for (final note in all)
+              if ((call.arguments as List).contains(note['id'])) note,
+          ],
+        },
+      );
+      await open(tester);
+      expect(find.text('Read straight from Notes'), findsOneWidget);
+      expect(find.text('Lists and due dates'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('import-app-appleNotes')));
+      await tester.pumpAndSettle();
+      expect(find.text('Read from Notes'), findsOneWidget);
+      expect(find.text('Or drop the files on this window'), findsNothing);
+
+      await tapKey(tester, 'import-read');
+      expect(find.text('1 note and 1 picture'), findsOneWidget);
+      expect(
+        find.text('1 note had files that stayed in Notes: Chai'),
+        findsOneWidget,
+      );
+      expect(
+        find.text(
+          '1 locked note. Unlock it in Notes and import again to '
+          'bring it.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('1 note in Recently Deleted'), findsOneWidget);
+
+      await tapKey(tester, 'import-confirm');
+      expect(find.text('Imported 1 note'), findsOneWidget);
+      final chai = notes.allNotes.single;
+      expect(chai.body, startsWith('Chai'));
+      expect(
+        folders.tree.folders.map((f) => f.name),
+        containsAll(['From Apple Notes', 'Notes', 'Recipes']),
+      );
+    });
+
+    testWidgets('when Notes isn’t allowed, it says where to allow it', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      answer((call) async => throw PlatformException(code: 'denied'));
+      await open(tester);
+      await tester.tap(find.byKey(const ValueKey('import-app-appleNotes')));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'import-read');
+
+      expect(find.text('Kapy Notes can’t open Notes'), findsOneWidget);
+      expect(
+        find.text(
+          'Allow it in System Settings, under Privacy & Security, then '
+          'Automation.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Open System Settings'), findsOneWidget);
+      expect(find.text('Read from Notes'), findsNothing);
+    });
+
+    testWidgets('when Notes stops answering, it offers another go', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      answer((call) async => throw PlatformException(code: 'failed'));
+      await open(tester);
+      await tester.tap(find.byKey(const ValueKey('import-app-appleNotes')));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'import-read');
+
+      expect(find.text('Kapy Notes couldn’t read Notes'), findsOneWidget);
+      expect(find.text('Read from Notes'), findsOneWidget);
+    });
+
+    testWidgets('a Mac imports Reminders, each list in a folder', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      answer(
+        (call) async => fixture('test/fixtures/import/reminders/eventkit.json'),
+      );
+      await open(tester);
+      await tester.tap(find.byKey(const ValueKey('import-app-reminders')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Each list becomes a folder inside From Reminders. Tags '
+          'and pictures in Reminders stay behind.',
+        ),
+        findsOneWidget,
+      );
+      await tapKey(tester, 'import-read');
+      expect(find.text('3 notes and 4 tasks'), findsOneWidget);
+
+      await tapKey(tester, 'import-confirm');
+      expect(find.text('Imported 3 notes and 4 tasks'), findsOneWidget);
+      expect(
+        find.text(
+          'They’re in From Reminders, with their tasks and dates. The 2 '
+          'tasks with a date are in notes for their days.',
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('an iPhone that won’t share Reminders points to Settings', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      tester.view.physicalSize = const Size(393, 852) * 3;
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      answer((call) async => throw PlatformException(code: 'denied'));
+      await open(tester);
+      expect(find.text('Notes you saved as files'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('import-app-reminders')));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'import-read');
+
+      expect(find.text('Kapy Notes can’t see your reminders'), findsOneWidget);
+      expect(
+        find.text(
+          'Allow it in Settings, under Apps, then Kapy Notes. Your '
+          'reminders stay as they are.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Open Settings'), findsOneWidget);
     });
   });
 }

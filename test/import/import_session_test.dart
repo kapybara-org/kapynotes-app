@@ -45,6 +45,28 @@ class _Source extends ImportSource {
   }
 }
 
+/// Reads [app] on this device: refuses with [fault], or reads [notes],
+/// telling the count after each.
+class _Direct extends ImportDirectSource {
+  _Direct(this.app, {this.notes = const [], this.fault});
+
+  @override
+  final ImportApp app;
+  final List<ImportedNote> notes;
+  final Exception? fault;
+
+  @override
+  Future<ImportRead> readHere({
+    void Function(int done, int total)? progress,
+  }) async {
+    if (fault case final fault?) throw fault;
+    for (var i = 1; i <= notes.length; i++) {
+      progress?.call(i, notes.length);
+    }
+    return ImportRead(app: app, notes: notes);
+  }
+}
+
 ImportedNote _note(String key) => ImportedNote(
   key: key,
   content: ImportedContent(text: 'Note $key'),
@@ -156,5 +178,61 @@ void main() {
     expect(session.stage, isNull);
     expect(session.plan, isNull);
     expect(evernote.cleaned, 1);
+  });
+
+  group('an app read on this device', () {
+    ImportSession direct(_Direct source) => ImportSession(
+      notes: notes,
+      folders: folders,
+      limits: () => const ImportLimits(maxFileBytes: 1000),
+      sources: [evernote, source],
+    );
+
+    test('reads with no files, and the count moves as it reads', () async {
+      final here = direct(
+        _Direct(ImportApp.reminders, notes: [_note('r1'), _note('r2')]),
+      );
+      addTearDown(here.dispose);
+      final seen = <(ImportStage?, int, int)>[];
+      here.addListener(() => seen.add((here.stage, here.done, here.total)));
+
+      expect(here.readsHere(ImportApp.reminders), isTrue);
+      expect(here.readsHere(ImportApp.evernote), isFalse);
+      await here.read(const [], app: ImportApp.reminders);
+
+      expect(seen, [
+        (ImportStage.reading, 0, 0),
+        (ImportStage.reading, 1, 2),
+        (ImportStage.reading, 2, 2),
+        (ImportStage.preview, 2, 2),
+      ]);
+      expect(here.plan!.noteTotal, 2);
+    });
+
+    test('a refusal is a problem that asks for leave', () async {
+      final here = direct(
+        _Direct(
+          ImportApp.appleNotes,
+          fault: const ImportNotAllowed(ImportApp.appleNotes),
+        ),
+      );
+      addTearDown(here.dispose);
+      await here.read(const [], app: ImportApp.appleNotes);
+      expect(here.problem, ImportProblem.notAllowed);
+      expect(here.stage, isNull);
+    });
+
+    test('an app that can’t be reached is a problem too', () async {
+      final here = direct(
+        _Direct(
+          ImportApp.appleNotes,
+          fault: const ImportUnreachable(ImportApp.appleNotes),
+        ),
+      );
+      addTearDown(here.dispose);
+      await here.read(const [], app: ImportApp.appleNotes);
+      expect(here.problem, ImportProblem.unreachable);
+      expect(here.stage, isNull);
+    });
   });
 }

@@ -3,18 +3,23 @@
   {
    "id": "x-coredata://F/ICFolder/p1",
    "name": "Notes",
-   "parent": null
+   "parent": null,
+   "account": "On My Mac",
+   "trash": false
   },
   {
    "id": "x-coredata://F/ICFolder/p2",
    "name": "Recipes",
-   "parent": "x-coredata://F/ICFolder/p1"
+   "parent": "x-coredata://F/ICFolder/p1",
+   "account": "On My Mac",
+   "trash": false
   },
   {
    "id": "x-coredata://F/ICFolder/p9",
    "name": "Recently Deleted",
    "parent": null,
-   "trash": true
+   "trash": true,
+   "account": "On My Mac"
   }
  ],
  "notes": [
@@ -27,14 +32,8 @@
    "modified": "2025-11-02T07:00:00Z",
    "body": "<div><h1>Chai</h1></div><div>Boil <b>water</b> with ginger</div><ul><li>Tea</li><li>Milk</li></ul><div><img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGPQqDgBRwzEcQA/UhaB575xBAAAAABJRU5ErkJggg==\"></div><div>#recipes</div>",
    "attachments": [
-    {
-     "name": "Chai.png",
-     "kind": "image"
-    },
-    {
-     "name": "Menu.pdf",
-     "kind": "file"
-    }
+    "Chai.png",
+    "Menu.pdf"
    ]
   },
   {

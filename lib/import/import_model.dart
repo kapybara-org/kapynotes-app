@@ -127,7 +127,16 @@ class ImportPause {
 }
 
 /// Why something was left out.
-enum ImportSkipReason { locked, empty, trashed, tooBig, unreadable }
+enum ImportSkipReason {
+  locked,
+  empty,
+  trashed,
+  tooBig,
+  unreadable,
+
+  /// The note came, but some of its files couldn't and stayed in the app.
+  filesStayed,
+}
 
 class ImportSkip {
   const ImportSkip(this.reason, {this.name});
@@ -178,6 +187,22 @@ class ImportNotThisApp implements Exception {
   final ImportApp app;
 }
 
+/// Thrown by a source that reads an app on this device when the person
+/// hasn't let Kapy Notes read it.
+class ImportNotAllowed implements Exception {
+  const ImportNotAllowed(this.app);
+
+  final ImportApp app;
+}
+
+/// Thrown by a source that reads an app on this device when the app
+/// couldn't be reached, or stopped answering part way.
+class ImportUnreachable implements Exception {
+  const ImportUnreachable(this.app);
+
+  final ImportApp app;
+}
+
 /// Reads one app's export.
 abstract class ImportSource {
   const ImportSource();
@@ -189,4 +214,19 @@ abstract class ImportSource {
   bool claims(ImportInput input);
 
   Future<ImportRead> read(List<ImportInput> inputs);
+}
+
+/// Reads an app straight from this device, with no files to choose.
+abstract class ImportDirectSource extends ImportSource {
+  const ImportDirectSource();
+
+  @override
+  bool claims(ImportInput input) => false;
+
+  @override
+  Future<ImportRead> read(List<ImportInput> inputs) => readHere();
+
+  /// Reads the app. [progress] hears how many of its items are read so far,
+  /// out of how many, as the reading goes.
+  Future<ImportRead> readHere({void Function(int done, int total)? progress});
 }
