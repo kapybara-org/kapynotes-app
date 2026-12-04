@@ -40,6 +40,7 @@ import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/folders.dart';
+import 'package:kapy_notes/data/editor_workspace.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_days.dart';
@@ -129,6 +130,20 @@ void main() {
       notes.create(body: body);
     }
     clock = DateTime.now();
+    // Left as the app was last used, on the newest note in a tab of its own,
+    // so today's row doesn't open with every note written a minute apart.
+    if (bodies.isNotEmpty) {
+      store.data[EditorWorkspace.storeKey] = {
+        'tabs': [
+          {
+            'panes': [
+              notes.allNotes.firstWhere((n) => n.body == bodies.last).id,
+            ],
+          },
+        ],
+        'tab': 0,
+      };
+    }
     prepare?.call(tags, days);
     folderStore = folders;
     if (folders != null) file!(folders);
@@ -732,9 +747,10 @@ void main() {
 
   // The Friday note (PFP-0): the list leaves it out until its day, and the
   // board picks Fri 21 in the week, which shows it over the list under its
-  // day, ringed, while the note on screen stays (KAPY-129). A click opens it.
+  // day, ringed, and shows Friday's own tabs, which open on its note
+  // (KAP-650). A click on its row keeps it.
   testWidgets("The Friday note's board: the day after tomorrow picked in the "
-      'week shows its note over the list, and a click opens it', (
+      "week shows its note over the list, open in Friday's tabs", (
     tester,
   ) async {
     await board(tester);
@@ -780,7 +796,16 @@ void main() {
     );
     expect(
       tester.widget<NoteField>(openNote).controller.text,
-      startsWith('Morning pages\n'),
+      startsWith('Renewal notes\n'),
+    );
+    expect(
+      [
+        for (final tab
+            in tester.widget<NoteTabRow>(find.byType(NoteTabRow)).tabs)
+          tab.title,
+      ],
+      ['Renewal notes'],
+      reason: "Friday's own row, on its first visit",
     );
     await boardShot(tester, 'pfp-friday-picked');
 
@@ -805,10 +830,11 @@ void main() {
     await boardShot(tester, 'pfp-friday-note');
   });
 
-  // A day picked in the week (KAPY-129) only moves the list: it lights the
-  // day's notes there and opens, closes and switches no tab.
-  testWidgets('A day picked in the week lights its notes in the list and '
-      'leaves the tabs and the note alone', (tester) async {
+  // The day already shown, picked again in the week, changes nothing: it
+  // lights the day's notes there and opens, closes and switches no tab
+  // (KAP-650).
+  testWidgets('The day shown, picked again in the week, lights its notes in '
+      'the list and leaves the tabs and the note alone', (tester) async {
     await board(tester);
     await click(tester, row('Call with Arjun'));
     final now = notes.now();
