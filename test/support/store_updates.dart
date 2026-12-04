@@ -62,7 +62,7 @@ List<Map<String, Object?>> aboutReleases() => [
 /// What a phone hears from its store, for a test: it runs [installed] as
 /// [build], the store answers with [answer] (nothing, when it is left out),
 /// and the changelog, when given, is [releases] as read today. The store's
-/// page outside the app goes to [launch], and opens nowhere without it.
+/// page outside the app goes to [launch] when it is given.
 /// Nothing reaches the network, and the test disposes of it when it ends.
 StoreUpdates fakeStoreUpdates(
   LocalStore store, {
@@ -88,7 +88,7 @@ StoreUpdates fakeStoreUpdates(
       buildNumber: '$build',
     ),
     lookup: (_) async => answer?.call(),
-    launch: launch ?? (_) async => false,
+    launch: launch,
   );
   addTearDown(updates.dispose);
   return updates;
