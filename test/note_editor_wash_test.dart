@@ -85,6 +85,7 @@ void main() {
     shortcutPrefs = ShortcutPrefs(_MemoryStore())..load();
     sent = [];
     ChangeWash.latest.value = null;
+    ChangeWash.sheetCover.value = 0;
   });
 
   testWidgets('washes the new text in the accent and fades in 4 seconds', (
@@ -178,6 +179,44 @@ void main() {
     expect(
       scrollable.position.pixels,
       lessThanOrEqualTo(scrollable.position.maxScrollExtent),
+    );
+  });
+
+  testWidgets('a change on a short note comes up above a sheet over it', (
+    tester,
+  ) async {
+    final lines = [for (var i = 0; i < 12; i++) 'line $i'].join('\n');
+    stored = lines;
+    await tester.pumpWidget(harness(stored));
+    await tester.pumpAndSettle();
+    final scrollable = tester.state<ScrollableState>(
+      find.byType(Scrollable).first,
+    );
+    expect(scrollable.position.maxScrollExtent, 0, reason: 'it fits');
+    final screen =
+        tester.view.physicalSize.height / tester.view.devicePixelRatio;
+    ChangeWash.sheetCover.value = screen * 0.6;
+    await tester.pump();
+
+    final after = '$lines\nSummary';
+    await assistantWrites(tester, after, [
+      TextRange(start: lines.length + 1, end: after.length),
+    ]);
+    await tester.pump();
+    await tester.pump();
+    final washed = NoteDriver(tester).state
+        .caretRectAt(TextPosition(offset: after.length))!
+        .shift(tester.getTopLeft(noteField));
+    expect(scrollable.position.pixels, greaterThan(0));
+    expect(washed.bottom, lessThan(screen * 0.4));
+
+    final held = scrollable.position.maxScrollExtent;
+    ChangeWash.sheetCover.value = 0;
+    await tester.pump();
+    expect(
+      scrollable.position.maxScrollExtent,
+      lessThan(held - screen * 0.5),
+      reason: 'the room goes with the sheet',
     );
   });
 

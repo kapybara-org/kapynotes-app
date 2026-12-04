@@ -285,6 +285,15 @@ void main() {
       expect(find.text('Turned 1 line into tasks'), findsOneWidget);
       expect(resting(), isTrue, reason: 'the sheet stays at its rest');
       await tester.pump(const Duration(milliseconds: 300));
+      final washed = tester
+          .state<NoteFieldState>(find.byType(NoteField))
+          .caretRectAt(TextPosition(offset: changed.length))!
+          .shift(tester.getTopLeft(find.byType(NoteField)));
+      expect(
+        washed.bottom,
+        lessThan(tester.getRect(sheet).top),
+        reason: 'the changed line shows above the sheet',
+      );
       await screenshot('kapy-ai-sheet-1x-change-dark', device: true);
     });
   }

@@ -55,6 +55,7 @@ class NoteField extends StatefulWidget {
     this.wash,
     this.keyboardRoom,
     this.onKeyboardRoom,
+    this.coveredBelow = 0,
   });
 
   final HighlightingController controller;
@@ -137,6 +138,11 @@ class NoteField extends StatefulWidget {
   /// up and held still, to be offered back as [keyboardRoom], or zero when
   /// the room offered was held and no keyboard came.
   final void Function(double width, double room)? onKeyboardRoom;
+
+  /// Room held after the note for something drawn over the bottom of the
+  /// field, such as Kapy AI's sheet, so the note's last lines can scroll up
+  /// above it.
+  final double coveredBelow;
 
   @override
   State<NoteField> createState() => NoteFieldState();
@@ -2436,6 +2442,10 @@ class NoteFieldState extends State<NoteField>
                                     ),
                                   ),
                                 ),
+                          ),
+                        if (widget.coveredBelow > 0)
+                          SliverToBoxAdapter(
+                            child: SizedBox(height: widget.coveredBelow),
                           ),
                       ],
                     ),

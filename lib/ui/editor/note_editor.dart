@@ -801,6 +801,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _lastValue = _controller.value;
     _controller.addListener(_onControllerChanged);
     ChangeWash.latest.addListener(_onChangeWash);
+    ChangeWash.sheetCover.addListener(_onSheetCover);
     _focusNode.addListener(_handleFocusChanged);
     // Anchored to a rect that scrolling invalidates, so it goes rather than
     // drifts away from the link it points at.
@@ -925,6 +926,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   void dispose() {
     _releaseCardDrag();
     ChangeWash.latest.removeListener(_onChangeWash);
+    ChangeWash.sheetCover.removeListener(_onSheetCover);
     _washTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _lineMarkSources.removeListener(_scheduleLineMarks);
@@ -4881,7 +4883,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       final rect = _field?.caretRectAt(TextPosition(offset: offset));
       if (rect == null || !_scrollController.hasClients) return;
       final position = _scrollController.position;
-      final view = position.viewportDimension;
+      final view = _uncovered(position);
       if (rect.top >= 0 && rect.bottom <= view) return;
       final target = clampDouble(
         position.pixels + rect.center.dy - view / 2,
@@ -4893,6 +4895,23 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       _reveal(offset, wanted, attempts - 1);
     });
   }
+
+  /// How much of the note's height, from its top, shows above an
+  /// assistant's sheet resting over it: all of it with no sheet up.
+  double _uncovered(ScrollPosition position) {
+    final view = position.viewportDimension;
+    final cover = ChangeWash.sheetCover.value;
+    final box = position.context.notificationContext?.findRenderObject();
+    if (cover <= 0 || box is! RenderBox || !box.hasSize) return view;
+    final top = box.localToGlobal(Offset.zero).dy;
+    return clampDouble(
+      MediaQuery.sizeOf(context).height - cover - top,
+      0,
+      view,
+    );
+  }
+
+  void _onSheetCover() => setState(() {});
 
   /// Washes what an assistant just wrote in this note once the editor holds
   /// it: at once when it already does, or as it takes the store's text.
@@ -10035,6 +10054,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 wash: _wash(),
                 keyboardRoom: widget.keyboardRoom,
                 onKeyboardRoom: widget.onKeyboardRoom,
+                coveredBelow: ChangeWash.sheetCover.value,
                 cursorWidth: EditorMetrics.cursorWidth,
                 cursorHeight: EditorMetrics.cursorHeight(
                   widget.writingFont,

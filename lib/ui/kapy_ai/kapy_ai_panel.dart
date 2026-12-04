@@ -15,6 +15,7 @@ import '../../core/toast.dart';
 import '../../recaps/recap_period.dart';
 import '../compact_icon_button.dart';
 import '../context_menu.dart';
+import '../editor/change_wash.dart';
 import '../editor/editor_context_menu.dart';
 import '../regular_width.dart';
 import 'kapy_ai_chats.dart';
@@ -1394,6 +1395,7 @@ class _KapyAiSheetState extends State<_KapyAiSheet> {
   @override
   void dispose() {
     _sheet.dispose();
+    _cover(0);
     super.dispose();
   }
 
@@ -1402,6 +1404,12 @@ class _KapyAiSheetState extends State<_KapyAiSheet> {
     _size = _sheet.size;
     if (wasCompact != _size < _kapyAiSheetFull) setState(() {});
   }
+
+  /// Tells the note behind how much of the screen's bottom the sheet covers
+  /// at its rest, for it to keep what Kapy AI changed above the sheet.
+  void _cover(double height) => WidgetsBinding.instance.addPostFrameCallback(
+    (_) => ChangeWash.sheetCover.value = height,
+  );
 
   void _expand() {
     if (!_sheet.isAttached) return;
@@ -1420,6 +1428,7 @@ class _KapyAiSheetState extends State<_KapyAiSheet> {
     final keyboard = media.viewInsets.bottom;
     final above = media.size.height - keyboard;
     final compact = _size < _kapyAiSheetFull;
+    _cover(keyboard + above * kapyAiSheetRest);
     // The sheet lives in the space above the keyboard, so its rest and full
     // height are shares of that space and the field always sits just above
     // the keyboard; with the keyboard down, that is the whole screen.
