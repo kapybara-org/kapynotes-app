@@ -77,6 +77,11 @@ final _goldenNow = DateTime(2026, 9, 1, 15, 38);
 /// tasks of notes added one after another keep that order rather than
 /// tying and falling back to their random ids.
 var _goldenTaskNow = _goldenNow;
+
+/// The notes' clock: [_goldenNow] unless a fixture moves it on, so notes made
+/// one after another keep that order in a day's first row rather than tying
+/// and falling back to their random ids.
+var _goldenNotesNow = _goldenNow;
 final _goldenRatesFetchedAt = DateTime(2026, 9, 2, 12);
 
 /// Renders the whole app at a fixed size for visual review.
@@ -274,9 +279,10 @@ Future<void> pumpForGolden(
     if (updateReady) await updates.checkIfDue();
   }
 
+  _goldenNotesNow = _goldenNow;
   final notes = NotesStore(
     store,
-    now: () => _goldenNow,
+    now: () => _goldenNotesNow,
     blobs: withImages || withImageStore ? _imageStore : null,
   );
   final prefs = LayoutPrefs(store);
@@ -404,6 +410,7 @@ Future<void> pumpForGolden(
     }
     if (withPinnedNote) {
       notes.togglePinned(note.id);
+      _goldenNotesNow = _goldenNow.add(const Duration(milliseconds: 1));
       notes.create(body: 'Today\nFollow up on the launch checklist');
     }
   }
