@@ -795,6 +795,19 @@ void main() {
       await expectCaretAt(desk, at);
     }, variant: _mac);
 
+    testWidgets('a click that lifts before the next frame, as a quick one '
+        'often does', (tester) async {
+      final (desk, frame) = await open(tester, body: body);
+      final at = inWords(frame, 1, 1, 52);
+      final click = await tester.startGesture(
+        at,
+        kind: PointerDeviceKind.mouse,
+      );
+      await click.up();
+      await desk.settle();
+      await expectCaretAt(desk, at);
+    }, variant: _mac);
+
     testWidgets('from another open cell, too', (tester) async {
       final (desk, frame) = await open(tester, body: body);
       await desk.click(cell(frame, 2, 0));

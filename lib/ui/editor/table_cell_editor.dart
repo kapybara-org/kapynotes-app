@@ -224,8 +224,12 @@ class TableCellEditor extends ChangeNotifier {
   Offset? _pressExtent;
 
   /// Whether the field still has to be laid out over the pressed cell before
-  /// a point on the screen can be turned into a place in its words.
+  /// a point on the screen can be turned into a place in its words. A quick
+  /// click often lifts before that, and the caret still lands.
   bool _pressPending = false;
+
+  /// Whether the press from [pressAt] is still down, so it can drag.
+  bool _pressHeld = false;
 
   /// Puts the caret where [global] went down on the cell this has just opened
   /// over, as one click in the note's own words does, and starts counting
@@ -236,11 +240,13 @@ class TableCellEditor extends ChangeNotifier {
     _pressBase = global;
     _pressExtent = null;
     _pressPending = true;
+    _pressHeld = true;
     WidgetsBinding.instance
       ..addPostFrameCallback((_) {
         _pressPending = false;
         final base = _pressBase;
         if (base != null) _selectAt(base, _pressExtent, 1);
+        if (!_pressHeld) _forgetPress();
       })
       ..ensureVisualUpdate();
   }
@@ -248,15 +254,21 @@ class TableCellEditor extends ChangeNotifier {
   /// The press from [pressAt], dragged to [global]: the words between are
   /// selected, as dragging over the note's own words selects them.
   void extendTo(Offset global) {
-    if (_pressBase == null) return;
+    if (!_pressHeld || _pressBase == null) return;
     _pressExtent = global;
     if (!_pressPending) _selectAt(_pressBase!, global, 1);
   }
 
   /// The press from [pressAt] has lifted.
   void endPress() {
+    _pressHeld = false;
+    if (!_pressPending) _forgetPress();
+  }
+
+  void _forgetPress() {
     _pressBase = null;
     _pressExtent = null;
+    _pressHeld = false;
   }
 
   /// Selects at [base] in the field's words as [clicks] clicks there do: the
@@ -377,7 +389,7 @@ class TableCellEditor extends ChangeNotifier {
     _onRedo = onRedo;
     if (reset) {
       _lastPress = null;
-      endPress();
+      _forgetPress();
     }
     if (reset || field.text != text) {
       field.value = TextEditingValue(
@@ -429,7 +441,7 @@ class TableCellEditor extends ChangeNotifier {
     _onTab = null;
     _onArrow = null;
     _lastPress = null;
-    endPress();
+    _forgetPress();
     _onCommand = null;
     _onContextMenu = null;
     _onUndo = null;
