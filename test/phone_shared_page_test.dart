@@ -270,7 +270,7 @@ void main() {
       );
       expect(quiet.style?.fontSize, 13);
       expect(quiet.style?.color, palette.textTertiary);
-      expect(quiet.maxLines, 2);
+      expect(quiet.maxLines, isNull, reason: 'it wraps rather than cut');
       expect(tester.getSize(find.text(line)).height, 16, reason: 'one line');
       final nameRect = tester.getRect(find.text(name));
       expect(
@@ -527,6 +527,28 @@ void main() {
       expect(paragraph.didExceedMaxLines, isFalse, reason: device.name);
       expect(tester.getRect(time).right, edge - 16, reason: device.name);
     }
+  });
+
+  testWidgets('in the Duo’s narrowest column a heading’s line wraps whole, '
+      'never cut', (tester) async {
+    await shareAround(tester, long: true);
+    await pumpPage(tester, onOpenPerson: (_) {}, device: _Phone.duoUpright);
+    for (final line in [
+      'You shared 2 notes · waiting for luca',
+      'Shared 1 note with you',
+    ]) {
+      final text = find.text(line).first;
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: text, matching: find.byType(RichText)),
+      );
+      expect(paragraph.didExceedMaxLines, isFalse, reason: line);
+      expect(tester.getRect(text).right, lessThanOrEqualTo(260 - 20));
+    }
+    expect(
+      tester.getSize(find.text('You shared 2 notes · waiting for luca')).height,
+      greaterThan(16),
+      reason: 'it takes another line here',
+    );
   });
 
   testWidgets('at 1.3× text a heading grows with its words rather than '

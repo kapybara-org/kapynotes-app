@@ -4847,12 +4847,11 @@ class _PhoneShareHeading extends StatelessWidget {
                           style: _phoneHeadingStyle(palette),
                         ),
                         if (line != null)
-                          // Two lines where a narrow column would cut who
-                          // is still to join.
+                          // Wraps rather than cut, so a narrow column still
+                          // says who is to join; its names stop at "and N
+                          // others".
                           Text(
                             line,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
                             style: chromeStyle(
                               size: 13,
                               line: 16,
