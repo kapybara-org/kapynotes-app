@@ -194,12 +194,6 @@ final class _PreferredTextScaler extends TextScaler {
   int get hashCode => Object.hash(device, factor);
 }
 
-/// The sheet behind the writing.
-///
-/// Only the light theme has paper to speak of: the fibres are a warm tint
-/// that reads as stock on a pale page and as dirt on a dark one, and the
-/// ruling is drawn in the same ink. [PaperStyle.notepad] therefore looks like
-/// [PaperStyle.plain] in the dark, which is what it always did.
 /// How wide a note's writing runs on a computer's page. A phone's page is its
 /// screen, whatever this is.
 enum PageWidth { standard, wide }
@@ -219,6 +213,12 @@ extension PageWidthDetails on PageWidth {
   };
 }
 
+/// The sheet behind the writing.
+///
+/// Only the light theme has paper to speak of: the fibres are a warm tint
+/// that reads as stock on a pale page and as dirt on a dark one, and the
+/// ruling is drawn in the same ink. [PaperStyle.notepad] therefore looks like
+/// [PaperStyle.plain] in the dark, which is what it always did.
 enum PaperStyle { plain, notepad, ruled }
 
 extension PaperStyleDetails on PaperStyle {
