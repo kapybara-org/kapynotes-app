@@ -8449,6 +8449,12 @@ void main() {
         },
       ];
       await pumpApp(tester, size: const Size(420, 800));
+      for (final key in ['note-back', 'bar-folders', 'folders-drawings-tile']) {
+        await tester.tap(find.byKey(ValueKey(key)));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.widgetWithText(NoteRow, 'Sketch'));
+      await tester.pumpAndSettle();
       expect(find.byType(DrawingCanvas), findsOneWidget);
 
       // Long and sideways: the shape of a page swipe, which opened the notes
