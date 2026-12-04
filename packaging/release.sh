@@ -332,6 +332,30 @@ detach_dmg() {
   hdiutil detach "$mounted" -force >/dev/null || [[ ! -d "$mounted" ]]
 }
 
+# Converts the read-write image into the shipped one. Every try starts from a
+# clean output path, so a partial file from a failed try cannot block the next.
+# KAPY_DMG_FAIL_FIRST=1 fails the first try here too.
+convert_dmg() {
+  local temp_dmg="$1" dmg="$2"
+  local attempt target
+  for (( attempt = 1; attempt <= DMG_TRIES; attempt++ )); do
+    target="$dmg"
+    if [[ "${KAPY_DMG_FAIL_FIRST:-0}" == 1 && $attempt -eq 1 ]]; then
+      target="$OUT/no-such-folder/$(basename "$dmg")"
+    fi
+    rm -f "$dmg"
+    if hdiutil convert "$temp_dmg" -format ULMO -o "$target" >/dev/null; then
+      return 0
+    fi
+    if (( attempt < DMG_TRIES )); then
+      echo "  hdiutil convert failed (try $attempt of $DMG_TRIES); retrying in ${DMG_RETRY_SECS}s" >&2
+      sleep "$DMG_RETRY_SECS"
+    fi
+  done
+  echo "error: hdiutil could not convert the image after $DMG_TRIES tries" >&2
+  return 1
+}
+
 build_disk_image() {
   local app="$1"
   local dmg="$2"
@@ -366,7 +390,7 @@ build_disk_image() {
   # LZMA rather than zlib: a sixth smaller for the same app (42 MB became
   # 35 MB), which is what every download and every Sparkle update moves.
   # Needs macOS 10.15 to mount, and the app needs 12.
-  hdiutil convert "$temp_dmg" -format ULMO -o "$dmg" >/dev/null
+  convert_dmg "$temp_dmg" "$dmg"
   rm -f "$temp_dmg"
 }
 
@@ -480,20 +504,8 @@ build_dmg_template() {
   stage_dmg_contents "$app" "$staging"
   size_mb=$(( $(du -sm "$staging" | cut -f1) + 60 ))
   temp_dmg="$OUT/$DMG_NAME-template.dmg"
-  rm -f "$temp_dmg"
-  hdiutil create -volname "$APP_NAME" -srcfolder "$staging" -ov \
-    -format UDRW -fs HFS+ -size "${size_mb}m" "$temp_dmg" >/dev/null
+  mounted="$(create_and_attach_dmg "$temp_dmg" "$staging" "$size_mb")"
   rm -rf "$staging"
-
-  if [[ -d "/Volumes/$APP_NAME" ]]; then
-    hdiutil detach "/Volumes/$APP_NAME" -force >/dev/null 2>&1 || true
-  fi
-  mounted="$(hdiutil attach "$temp_dmg" -noautoopen | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1)"
-  if [[ "$mounted" != "/Volumes/$APP_NAME" ]]; then
-    echo "error: image mounted at '$mounted', not /Volumes/$APP_NAME" >&2
-    hdiutil detach "$mounted" -force >/dev/null 2>&1 || true
-    exit 1
-  fi
 
   if ! apply_dmg_layout "$APP_NAME"; then
     echo "error: could not script Finder. Grant Automation permission to this" >&2
@@ -510,7 +522,7 @@ build_dmg_template() {
   fi
   cp "$mounted/.DS_Store" "$DMG_TEMPLATE"
 
-  hdiutil detach "$mounted" >/dev/null 2>&1 || hdiutil detach "$mounted" -force >/dev/null
+  detach_dmg "$mounted"
   rm -f "$temp_dmg"
   echo "  → $DMG_TEMPLATE ($(stat -f%z "$DMG_TEMPLATE") bytes) — commit this"
 }
