@@ -81,6 +81,7 @@ class Desk {
     List<NoteAttachmentRef> initialAttachments = const [],
     TagStore? tags,
     bool readOnly = false,
+    double editorTextScale = 1,
     Widget? below,
     Brightness brightness = Brightness.dark,
     bool showDebugBanner = true,
@@ -120,6 +121,7 @@ class Desk {
       resultsVisible: results,
       markdownEnabled: true,
       readOnly: readOnly,
+      editorTextScale: editorTextScale,
       now: now,
       autofocus: true,
       onDocumentChanged: (text, _, refs, _) {

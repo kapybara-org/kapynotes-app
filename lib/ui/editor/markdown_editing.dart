@@ -1759,6 +1759,92 @@ TextEditingValue? separateTypingFromTables(
   return null;
 }
 
+/// Whether a line of words follows [table] straight on in [text], with no
+/// blank line between. The editor shows a blank line's room under such a
+/// table all the same, so writing that blank line moves nothing.
+bool markdownTableMeetsText(String text, MarkdownTable table) =>
+    table.end < text.length - 1 &&
+    text.codeUnitAt(table.end) == 0x0A &&
+    text.codeUnitAt(table.end + 1) != 0x0A;
+
+/// [value] with a blank line written after every table that a line of words
+/// follows straight on, or null when none does.
+///
+/// This version reads such a line as the paragraph after the table, but GFM,
+/// and every version before this one, reads it as one more row. A blank line
+/// between them makes both agree.
+TextEditingValue? separateTextFromTables(
+  TextEditingValue value,
+  MarkdownAnalysis analysis,
+) {
+  final text = value.text;
+  final gaps = [
+    for (final table in analysis.tables)
+      if (markdownTableMeetsText(text, table)) table.end,
+  ];
+  if (gaps.isEmpty) return null;
+  int moved(int offset) =>
+      offset < 0 ? offset : offset + gaps.where((at) => at < offset).length;
+  final out = StringBuffer();
+  var from = 0;
+  for (final at in gaps) {
+    out
+      ..write(text.substring(from, at))
+      ..write('\n');
+    from = at;
+  }
+  out.write(text.substring(from));
+  final selection = value.selection;
+  final composing = value.composing;
+  return TextEditingValue(
+    text: out.toString(),
+    selection: selection.copyWith(
+      baseOffset: moved(selection.baseOffset),
+      extentOffset: moved(selection.extentOffset),
+    ),
+    composing: composing.isValid
+        ? TextRange(start: moved(composing.start), end: moved(composing.end))
+        : composing,
+  );
+}
+
+/// The table whose last cell Backspace at the start of the paragraph after it
+/// should go to, when [newValue] is [oldValue] with that Backspace done.
+///
+/// Taking away the line break there would join the paragraph to the table:
+/// in GFM, and so in every version before this one, a line straight after a
+/// table is one more row of it. So the paragraph stays where it is and the
+/// caret goes back into the table, as Backspace after a table in Word does.
+/// An empty line there is simply taken away, which joins nothing, and so is
+/// one of two or more blank lines between them.
+MarkdownTable? backspaceIntoTable(
+  TextEditingValue oldValue,
+  TextEditingValue newValue,
+  MarkdownAnalysis analysis,
+) {
+  final selection = oldValue.selection;
+  if (!selection.isValid || !selection.isCollapsed) return null;
+  final old = oldValue.text;
+  final at = selection.baseOffset;
+  if (at < 1 ||
+      at > old.length ||
+      old.codeUnitAt(at - 1) != 0x0A ||
+      newValue.text != old.replaceRange(at - 1, at, '')) {
+    return null;
+  }
+  final lineEnd = old.indexOf('\n', at);
+  if (old.substring(at, lineEnd < 0 ? old.length : lineEnd).trim().isEmpty) {
+    return null;
+  }
+  for (final table in analysis.tables) {
+    if (table.end < at &&
+        RegExp(r'^\n\n?$').hasMatch(old.substring(table.end, at))) {
+      return table;
+    }
+  }
+  return null;
+}
+
 /// The table [offset] is in, if it is in one.
 MarkdownTable? markdownTableAt(MarkdownAnalysis analysis, int offset) {
   for (final table in analysis.tables) {

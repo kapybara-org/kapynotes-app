@@ -2,7 +2,8 @@ import 'dart:convert';
 
 import 'package:dart_markdown/dart_markdown.dart' as md;
 
-import '../ui/editor/markdown_syntax.dart' show maskOperatorAsterisks;
+import '../ui/editor/markdown_syntax.dart'
+    show NoteTableSyntax, maskOperatorAsterisks;
 import 'html_reader.dart';
 import 'paste_tree.dart';
 
@@ -46,6 +47,8 @@ md.Markdown _parser() => md.Markdown(
   enableTaskList: true,
   enableEmoji: false,
   enableFencedBlockquote: false,
+  enableTable: false,
+  extensions: [const NoteTableSyntax()],
 );
 
 /// Markdown text as it goes into a markdown note: as written, except that
