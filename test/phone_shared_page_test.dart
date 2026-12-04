@@ -544,10 +544,34 @@ void main() {
       expect(paragraph.didExceedMaxLines, isFalse, reason: line);
       expect(tester.getRect(text).right, lessThanOrEqualTo(260 - 20));
     }
+    final line = find.text('You shared 2 notes · waiting for luca');
     expect(
-      tester.getSize(find.text('You shared 2 notes · waiting for luca')).height,
-      greaterThan(16),
-      reason: 'it takes another line here',
+      tester.getSize(line).height,
+      greaterThan(32),
+      reason: 'it takes two more lines here',
+    );
+    // The faces and the › stay level with the name and the line's first
+    // line, not the middle of the wrapped block.
+    final name = tester.getRect(find.text('Priya and luca'));
+    final level = (name.top + name.top + 22 + 2 + 16) / 2;
+    expect(
+      tester
+          .getRect(find.byKey(const ValueKey('share-face-priya@example.com')))
+          .center
+          .dy,
+      moreOrLessEquals(level, epsilon: 0.5),
+    );
+    expect(
+      tester
+          .getRect(
+            find.descendant(
+              of: heading('Priya and luca'),
+              matching: findKapyIcon(KapyIcons.chevronRightRounded),
+            ),
+          )
+          .center
+          .dy,
+      moreOrLessEquals(level, epsilon: 0.5),
     );
   });
 

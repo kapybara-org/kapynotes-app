@@ -4790,6 +4790,14 @@ class _PhoneShareHeading extends StatelessWidget {
       for (final person in people)
         if (present.contains(person.userId)) person.firstName,
     ];
+    // The faces and the › stay level with the name and the first line under
+    // it, however many lines a narrow column wraps that line to.
+    final scaler = MediaQuery.textScalerOf(context);
+    final lead = scaler.scale(22) + (line == null ? 0 : 2 + scaler.scale(16));
+    Widget level(Widget child, {double least = 0}) => SizedBox(
+      height: math.max(lead, least),
+      child: Center(child: child),
+    );
     return Semantics(
       header: true,
       button: onTap != null,
@@ -4804,15 +4812,18 @@ class _PhoneShareHeading extends StatelessWidget {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
-          child: ConstrainedBox(
+          child: Container(
             constraints: const BoxConstraints(minHeight: 44),
-            child: Padding(
-              // In line with the words in the card under it.
-              padding: const EdgeInsets.only(left: NoteListRowFace.textStart),
-              child: Row(
-                spacing: 12,
-                children: [
-                  if (people.isNotEmpty)
+            alignment: Alignment.centerLeft,
+            // In line with the words in the card under it.
+            padding: const EdgeInsets.only(left: NoteListRowFace.textStart),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 12,
+              children: [
+                if (people.isNotEmpty)
+                  level(
+                    least: 32,
                     AvatarStack(
                       keyPrefix: 'share-face',
                       extent: 32,
@@ -4834,49 +4845,53 @@ class _PhoneShareHeading extends StatelessWidget {
                           ),
                       ],
                     ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 2,
-                      children: [
-                        Text(
-                          name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: _phoneHeadingStyle(palette),
-                        ),
-                        if (line != null)
-                          // Wraps rather than cut, so a narrow column still
-                          // says who is to join; its names stop at "and N
-                          // others".
-                          Text(
-                            line,
-                            style: chromeStyle(
-                              size: 13,
-                              line: 16,
-                              weight: AppWeight.regular,
-                              color: palette.textTertiary,
-                              tabular: true,
-                            ),
-                          ),
-                      ],
-                    ),
                   ),
-                  if (attention)
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 2,
+                    children: [
+                      Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _phoneHeadingStyle(palette),
+                      ),
+                      if (line != null)
+                        // Wraps rather than cut, so a narrow column still
+                        // says who is to join; its names stop at "and N
+                        // others".
+                        Text(
+                          line,
+                          style: chromeStyle(
+                            size: 13,
+                            line: 16,
+                            weight: AppWeight.regular,
+                            color: palette.textTertiary,
+                            tabular: true,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (attention)
+                  level(
                     KapyIcon(
                       KapyIcons.errorOutlined,
                       size: 14,
                       color: palette.clay,
                     ),
-                  if (onTap != null)
+                  ),
+                if (onTap != null)
+                  level(
                     KapyIcon(
                       KapyIcons.chevronRightRounded,
                       size: 14,
                       color: palette.textTertiary,
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
           ),
         ),
