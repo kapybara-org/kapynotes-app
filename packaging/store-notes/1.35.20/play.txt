@@ -1,0 +1,7 @@
+Kapy AI can change your note, and better tables.
+
+- Ask Kapy AI to change the note you're on, and undo it with one tap.
+- Each day keeps its own row of tabs.
+- Wide tables scroll sideways, and Return starts a new line in a table cell.
+- A quiet line on Home says when an update is ready.
+- The Shared page reads like your notes list.
