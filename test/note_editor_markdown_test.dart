@@ -1425,7 +1425,9 @@ void main() {
       TextEditingController field() =>
           tester.widget<TextField>(cell).controller!;
 
-      // The caret is at the end of `Tea`, so Right has nowhere left to go.
+      // With the caret at the end of `Tea`, Right has nowhere left to go.
+      field().selection = const TextSelection.collapsed(offset: 3);
+      await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pumpAndSettle();
       expect(field().text, '4');
