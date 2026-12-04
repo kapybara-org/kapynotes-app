@@ -158,15 +158,18 @@ void main() {
       expect((LayoutPrefs(store)..load()).pageWidth, PageWidth.standard);
     });
 
-    test('Standard is a little wider than the old 680px page, Wide wider '
-        'still, and Full has no limit', () {
+    test('Full, from a build that offered it, reads as Wide', () {
+      final store = _MemoryStore()..data['pageWidth.v1'] = 'full';
+      expect((LayoutPrefs(store)..load()).pageWidth, PageWidth.wide);
+    });
+
+    test('Standard is a little wider than the old 680px page, and Wide has '
+        'no limit', () {
       expect(PageWidth.standard.column, 760);
-      expect(PageWidth.wide.column, 960);
-      expect(PageWidth.full.column, double.infinity);
+      expect(PageWidth.wide.column, double.infinity);
       expect(PageWidth.values.map((width) => width.label), [
         'Standard',
         'Wide',
-        'Full',
       ]);
     });
 
@@ -177,8 +180,7 @@ void main() {
       window(tester, const Size(1440, 800));
       for (final (width, column) in [
         (PageWidth.standard, 760.0),
-        (PageWidth.wide, 960.0),
-        (PageWidth.full, 1440 - EditorMetrics.padding.horizontal),
+        (PageWidth.wide, 1440 - EditorMetrics.padding.horizontal),
       ]) {
         await tester.pumpWidget(_page(_small, pageWidth: width));
         await tester.pumpAndSettle();
@@ -293,8 +295,8 @@ void main() {
       cleared();
     });
 
-    testWidgets('is as wide at Wide as it wants once the window has room, '
-        'and fills a Full page', (tester) async {
+    testWidgets('is as wide as it wants at Standard once the window has '
+        'room, and fills a Wide page', (tester) async {
       onDesktop();
       window(tester, const Size(1440, 800));
       final widths = <PageWidth, double>{};
@@ -305,9 +307,8 @@ void main() {
         expect(_frame(tester).view, isNull, reason: '$width');
       }
       expect(widths[PageWidth.standard], greaterThan(960));
-      expect(widths[PageWidth.wide], closeTo(widths[PageWidth.standard]!, 1));
       expect(
-        widths[PageWidth.full],
+        widths[PageWidth.wide],
         closeTo(1440 - EditorMetrics.padding.horizontal, 1),
       );
       cleared();

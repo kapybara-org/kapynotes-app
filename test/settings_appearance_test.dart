@@ -412,7 +412,7 @@ void main() {
     });
   });
 
-  testWidgets('Page width offers Standard, Wide and Full, and keeps the '
+  testWidgets('Page width offers Standard and Wide, and keeps the '
       'choice', (tester) async {
     await onDesktop(() async {
       final prefs = await open(tester);

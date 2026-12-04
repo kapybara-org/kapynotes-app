@@ -202,22 +202,20 @@ final class _PreferredTextScaler extends TextScaler {
 /// [PaperStyle.plain] in the dark, which is what it always did.
 /// How wide a note's writing runs on a computer's page. A phone's page is its
 /// screen, whatever this is.
-enum PageWidth { standard, wide, full }
+enum PageWidth { standard, wide }
 
 extension PageWidthDetails on PageWidth {
   String get label => switch (this) {
     PageWidth.standard => 'Standard',
     PageWidth.wide => 'Wide',
-    PageWidth.full => 'Full',
   };
 
   /// The writing column before the window narrows it: Standard's a little
-  /// wider than a printed page's text, Wide's for long lines, and Full the
-  /// whole window less its margins.
+  /// wider than a printed page's text, and Wide the whole window less its
+  /// margins.
   double get column => switch (this) {
     PageWidth.standard => 760,
-    PageWidth.wide => 960,
-    PageWidth.full => double.infinity,
+    PageWidth.wide => double.infinity,
   };
 }
 

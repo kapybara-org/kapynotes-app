@@ -497,7 +497,9 @@ class LayoutPrefs extends ChangeNotifier {
     );
     _zoom.value = _nearestZoomLevel(_readDouble(_zoomKey) ?? 1);
     _paperStyle = _readEnum(_paperKey, PaperStyle.values, PaperStyle.plain);
-    _pageWidth = _readEnum(_pageWidthKey, PageWidth.values, PageWidth.standard);
+    _pageWidth = _store.read<String>(_pageWidthKey) == 'full'
+        ? PageWidth.wide
+        : _readEnum(_pageWidthKey, PageWidth.values, PageWidth.standard);
     _transparencyEnabled.value =
         supportsTransparency && (_store.read<bool>(_transparencyKey) ?? false);
     _transparencyAmount.value =
