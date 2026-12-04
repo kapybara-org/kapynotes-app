@@ -1810,7 +1810,8 @@ TextEditingValue? separateTextFromTables(
 /// in GFM, and so in every version before this one, a line straight after a
 /// table is one more row of it. So the paragraph stays where it is and the
 /// caret goes back into the table, as Backspace after a table in Word does.
-/// An empty line there is simply taken away, which joins nothing.
+/// An empty line there is simply taken away, which joins nothing, and so is
+/// one of two or more blank lines between them.
 MarkdownTable? backspaceIntoTable(
   TextEditingValue oldValue,
   TextEditingValue newValue,
@@ -1832,7 +1833,7 @@ MarkdownTable? backspaceIntoTable(
   }
   for (final table in analysis.tables) {
     if (table.end < at &&
-        RegExp(r'^\n+$').hasMatch(old.substring(table.end, at))) {
+        RegExp(r'^\n\n?$').hasMatch(old.substring(table.end, at))) {
       return table;
     }
   }

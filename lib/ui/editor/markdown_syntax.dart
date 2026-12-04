@@ -1796,7 +1796,10 @@ class _WordRun extends md.InlineSyntax {
 ///
 /// Otherwise exactly GFM's table, read where it stood among the block
 /// syntaxes: a line that a heading, a list, a quote, a code block or a blank
-/// line claims before a table could is still theirs.
+/// line claims before a table could is still theirs. It finds that place by
+/// the HTML block syntax, so a parser using it keeps HTML blocks on, and a
+/// dart_markdown update must still have both syntaxes where they are imported
+/// from above.
 class NoteTableSyntax extends md_table.TableSyntax {
   const NoteTableSyntax();
 

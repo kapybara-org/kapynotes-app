@@ -149,6 +149,29 @@ void main() {
     }, variant: _mac);
   });
 
+  test('Backspace under more than one blank line after a table takes one '
+      'away, as it joins nothing', () {
+    for (final gap in ['\n\n\n', '\n\n\n\n']) {
+      final old = '$_table$gap$_stray';
+      final at = old.indexOf(_stray);
+      expect(
+        backspaceIntoTable(
+          TextEditingValue(
+            text: old,
+            selection: TextSelection.collapsed(offset: at),
+          ),
+          TextEditingValue(
+            text: old.replaceRange(at - 1, at, ''),
+            selection: TextSelection.collapsed(offset: at - 1),
+          ),
+          MarkdownAnalyzer.analyzeWhole(old),
+        ),
+        isNull,
+        reason: '${gap.length} line breaks',
+      );
+    }
+  });
+
   test('a blank line is written after each table a paragraph meets', () {
     const value = TextEditingValue(
       text: '$_table\nwords\n\n$_table\nmore',
