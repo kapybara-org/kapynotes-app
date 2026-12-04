@@ -136,6 +136,7 @@ import 'sidebar.dart';
 import 'sidebar_timestamp.dart';
 import 'trashed_note_bar.dart';
 import 'settings_dialog.dart';
+import 'store_update_notice.dart';
 import 'storage_full_sheet.dart';
 import 'settings/sharing_section.dart' show SharingStart;
 import 'tag_colours.dart';
@@ -6535,6 +6536,24 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             child: tasks != null ? tasksPage! : notes,
           ),
         ),
+        // Just above the phone's bar, whose height the page's padding holds,
+        // and away while the keyboard is up.
+        if (widget.storeUpdates case final updates?
+            when storeUpdateLook == StoreUpdateLook.pill &&
+                turns &&
+                ai == null &&
+                tasks == null &&
+                _phoneHome &&
+                !_showingPinnedOnly &&
+                MediaQuery.viewInsetsOf(context).bottom == 0)
+          Builder(
+            builder: (context) => Positioned(
+              left: 20,
+              right: 20,
+              bottom: MediaQuery.paddingOf(context).bottom + 8,
+              child: Center(child: StoreUpdatePill(updates: updates)),
+            ),
+          ),
         if (ai != null)
           KapyAiPage(
             key: _kapyAiPage,
@@ -6898,6 +6917,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
               child: _phoneFolderTiles(rows: regular),
             )
+          : null,
+      notice:
+          widget.storeUpdates != null &&
+              storeUpdateLook == StoreUpdateLook.row &&
+              _phoneHome &&
+              !page &&
+              !tree &&
+              !pinnedPage
+          ? StoreUpdateRow(updates: widget.storeUpdates!)
           : null,
       folderBelow: tree && regular
           ? (
