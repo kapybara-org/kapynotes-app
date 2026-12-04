@@ -49,11 +49,14 @@ import 'phone_page_turn_test.dart' as phone_page_turn;
 import 'phone_recap_rail_test.dart' as phone_recap_rail;
 import 'phone_recap_story_test.dart' as phone_recap_story;
 import 'phone_recording_away_test.dart' as phone_recording_away;
+import 'phone_reminders_refused_test.dart' as phone_reminders_refused;
+import 'phone_reminders_test.dart' as phone_reminders;
 import 'phone_remove_noise_test.dart' as phone_remove_noise;
 import 'phone_sharing_test.dart' as phone_sharing;
 import 'phone_tasks_test.dart' as phone_tasks;
 import 'phone_time_line_test.dart' as phone_time_line;
 import 'phone_trash_test.dart' as phone_trash;
+import 'phone_update_notice_test.dart' as phone_update_notice;
 import 'phone_v2_test.dart' as phone_v2;
 import 'phone_video_test.dart' as phone_video;
 import 'phone_video_shrink_test.dart' as phone_video_shrink;
@@ -80,11 +83,14 @@ const _tests = <String, void Function()>{
   'phone_recap_rail': phone_recap_rail.main,
   'phone_recap_story': phone_recap_story.main,
   'phone_recording_away': phone_recording_away.main,
+  'phone_reminders': phone_reminders.main,
+  'phone_reminders_refused': phone_reminders_refused.main,
   'phone_remove_noise': phone_remove_noise.main,
   'phone_sharing': phone_sharing.main,
   'phone_tasks': phone_tasks.main,
   'phone_time_line': phone_time_line.main,
   'phone_trash': phone_trash.main,
+  'phone_update_notice': phone_update_notice.main,
   'phone_v2': phone_v2.main,
   'phone_video': phone_video.main,
   'phone_video_shrink': phone_video_shrink.main,

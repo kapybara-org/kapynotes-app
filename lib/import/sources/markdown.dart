@@ -133,13 +133,7 @@ class MarkdownSource extends ImportSource {
           body.add(line);
           continue;
         }
-        for (final match in _tag.allMatches(line.replaceAll(_codeSpan, ' '))) {
-          final tag = _cleanTag(match.group(1)!);
-          if (tag != null &&
-              !tags.any((t) => t.toLowerCase() == tag.toLowerCase())) {
-            tags.add(tag);
-          }
-        }
+        addHashTags(tags, line.replaceAll(_codeSpan, ' '));
         body.add(
           _withoutWikiLinks(
             _withPictures(line, noteDir, folder, files, pictures),
@@ -244,6 +238,16 @@ final RegExp _image = RegExp(
   r'''!\[([^\]]*)\]\((<[^>]*>|[^)\s]*)(?:\s+(?:"[^"]*"|'[^']*'))?\)''',
 );
 final RegExp _wiki = RegExp(r'\[\[([^\]\n]+?)\]\]');
+
+/// Adds the "#tags" in [text] to [tags], each once whatever its case.
+void addHashTags(List<String> tags, String text) {
+  for (final match in _tag.allMatches(text)) {
+    final tag = _cleanTag(match.group(1)!);
+    if (tag != null && !tags.any((t) => t.toLowerCase() == tag.toLowerCase())) {
+      tags.add(tag);
+    }
+  }
+}
 
 String? _cleanTag(String tag) {
   var clean = tag.replaceAll(RegExp(r'[/\-]+$'), '');

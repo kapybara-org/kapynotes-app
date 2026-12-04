@@ -162,7 +162,14 @@ void main() {
         expect(tester.getTopLeft(today).dx, edge + margin + 36);
         expect(tester.getTopLeft(card).dx, edge + margin);
         expect(
-          tester.getTopLeft(find.text('Call with Arjun')).dx,
+          tester
+              .getTopLeft(
+                find.descendant(
+                  of: card,
+                  matching: find.text('Call with Arjun'),
+                ),
+              )
+              .dx,
           edge + margin + 14,
         );
       },

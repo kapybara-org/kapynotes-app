@@ -82,8 +82,8 @@ wanted() {
   [[ -z ${PHONE_TESTS:-} || " $PHONE_TESTS " == *" $1 "* ]]
 }
 
-tests=(phone_v2 phone_back phone_format_bar phone_sharing phone_home kapy_ai_page kapy_ai_sheet kapy_ai_notice phone_keyboard phone_tasks phone_note_page phone_about phone_note_swipe phone_trash phone_voice_chip phone_card_move phone_voice_window phone_time_line phone_video phone_video_shrink ai_media_native phone_camera phone_page_turn phone_recap_story phone_note_open phone_recap_rail)
-phone_tests=" ${tests[*]} phone_remove_noise phone_recording_away phone_bar_android "
+tests=(phone_v2 phone_back phone_format_bar phone_sharing phone_home kapy_ai_page kapy_ai_sheet kapy_ai_notice phone_keyboard phone_tasks phone_note_page phone_about phone_note_swipe phone_trash phone_voice_chip phone_card_move phone_voice_window phone_time_line phone_video phone_video_shrink ai_media_native phone_camera phone_page_turn phone_recap_story phone_note_open phone_recap_rail phone_update_notice)
+phone_tests=" ${tests[*]} phone_reminders_refused phone_reminders phone_remove_noise phone_recording_away phone_bar_android "
 picked=
 set -f
 for name in ${PHONE_TESTS:-}; do
@@ -331,6 +331,18 @@ navbar() {
 for test in "${tests[@]}"; do
   drive "$test"
 done
+
+# Reminders, on an iPhone only: Android has none. An iPhone ends an app
+# whose permissions change while it runs, and flutter drive uninstalls the
+# app when a file ends, taking its permissions with it, so each file's are
+# set before it starts: refused, for the screen that points to Settings, then
+# allowed.
+if ! $android; then
+  xcrun simctl privacy "$device" revoke reminders com.kapybara.kapynotes || status=1
+  drive phone_reminders_refused
+  xcrun simctl privacy "$device" grant reminders com.kapybara.kapynotes || status=1
+  drive phone_reminders
+fi
 
 # The tests that record come last, phone_recording_away the very last: it
 # records, locks the phone and opens Settings over the app, none of which the

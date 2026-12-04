@@ -25,6 +25,19 @@
 	<!-- Printing a note: the sandbox refuses the print window without it. -->
 	<key>com.apple.security.print</key>
 	<true/>
+	<!-- Import reads Reminders; the sandbox files reminders under calendars. -->
+	<key>com.apple.security.personal-information.calendars</key>
+	<true/>
+	<!-- Import reads Notes over Apple Events. The hardened runtime refuses
+	     to send any without the first key, and the sandbox refuses them to
+	     any app but Notes without the second; Notes publishes no scripting
+	     access groups, so a scripting-targets entitlement can't name it. -->
+	<key>com.apple.security.automation.apple-events</key>
+	<true/>
+	<key>com.apple.security.temporary-exception.apple-events</key>
+	<array>
+		<string>com.apple.Notes</string>
+	</array>
 	<!-- Release.entitlements plus the keychain access group for the session
 	     and master key (see macOsKeychain in lib/sync/key_store.dart). Only
 	     the Developer ID archive in release.sh uses this file, because macOS

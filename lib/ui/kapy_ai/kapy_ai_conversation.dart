@@ -15,6 +15,7 @@ import '../kapy_cursor_peek.dart';
 import '../../recaps/recap_period.dart';
 import '../mobile_data_sheet.dart';
 import '../settings_rows.dart' show SettingsPie;
+import 'kapy_ai_change.dart';
 import 'kapy_ai_markdown.dart';
 import 'kapy_ai_parts.dart';
 
@@ -337,6 +338,7 @@ class KapyAiConversation extends StatelessWidget {
         message.role == KapyRole.user
             ? _Question(message.text, compact: compact)
             : _Answer(
+                kapyAi: kapyAi,
                 message: message,
                 sources: kapyAi.linkSources(chat, message),
                 media: kapyAi.mediaLines(message),
@@ -357,7 +359,7 @@ class KapyAiConversation extends StatelessWidget {
           onSignIn: onSignIn,
           onUpgrade: onUpgrade,
         ),
-      if (waiting) const _Thinking(),
+      if (waiting) _Thinking(kapyAi.working),
     ];
     final column = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -474,6 +476,7 @@ class _Question extends StatelessWidget {
 
 class _Answer extends StatelessWidget {
   const _Answer({
+    required this.kapyAi,
     required this.message,
     required this.sources,
     required this.media,
@@ -486,6 +489,7 @@ class _Answer extends StatelessWidget {
     required this.compact,
   });
 
+  final KapyAi kapyAi;
   final KapyMessage message;
   final String sources;
 
@@ -528,7 +532,15 @@ class _Answer extends StatelessWidget {
           sources: sources,
           style: compact ? kapyText(15, 22, palette.textPrimary) : null,
         ),
-        if (message.read.isNotEmpty) ...[
+        if (message.act != null) ...[
+          const SizedBox(height: 10),
+          KapyAiChange(
+            kapyAi: kapyAi,
+            message: message,
+            noteOf: noteOf,
+            onOpenNote: onOpenNote,
+          ),
+        ] else if (message.read.isNotEmpty) ...[
           const SizedBox(height: 10),
           _NotesRead(
             message: message,
@@ -778,11 +790,13 @@ class _NoteRow extends StatelessWidget {
 
 /// Said while an answer is on its way and nothing of it has arrived yet.
 class _Thinking extends StatelessWidget {
-  const _Thinking();
+  const _Thinking(this.working);
+
+  final String? working;
 
   @override
   Widget build(BuildContext context) => Text(
-    'Reading your notes…',
+    working ?? 'Reading your notes…',
     key: const ValueKey('kapy-ai-thinking'),
     style: kapyText(12.5, 18, context.palette.textTertiary),
   );
@@ -880,6 +894,8 @@ class KapyAiNotice extends StatelessWidget {
                     'nothing, and it is never used to train AI.',
                 'Questions with pictures or videos can take more than 1 '
                     'credit.',
+                'Kapy AI can change the note you’re in when you ask it to. '
+                    'You can undo each change.',
                 'Hidden notes are never used, locked or unlocked.',
               ],
         [
@@ -909,8 +925,39 @@ class KapyAiNotice extends StatelessWidget {
                   'files, leave this $word through your key. Hidden notes '
                   'never do. Turn this off in Settings › Voice & AI.',
           },
+          'Kapy AI can change the note you’re in when you ask it to. You can '
+              'undo each change.',
         ],
         [goAhead, pickAnother],
+      ),
+      KapyResearchConsent(:final own) => (
+        KapyIcons.linkRounded,
+        'Before looking things up',
+        [
+          own
+              ? 'Looking things up sends a few search words, written from '
+                    'your question and this note’s title, through your key '
+                    'to a web search service, which may keep them under '
+                    'its own privacy policy. Nothing else from your notes '
+                    'goes there. It costs a little on that account.'
+              : 'Looking things up sends a few search words, written from '
+                    'your question and this note’s title, to a web search '
+                    'service, which may keep them under its own '
+                    'privacy policy. Nothing else from your notes goes there. '
+                    'The pages it finds are read and then dropped. Each '
+                    'search takes 2 credits.',
+        ],
+        [
+          KapyAiButton(
+            'Look it up',
+            filled: true,
+            onPressed: () => unawaited(ai.proceed()),
+          ),
+          KapyAiButton(
+            'Change without looking up',
+            onPressed: () => unawaited(ai.withoutLookingUp()),
+          ),
+        ],
       ),
       KapyDownloadAsk(:final totalBytes) => (
         KapyIcons.downloadRounded,

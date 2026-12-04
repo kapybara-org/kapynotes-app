@@ -3,7 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart'
+    show LogicalKeyboardKey, MethodCall, StandardMethodCodec;
 import 'package:image/image.dart' as img;
 
 import 'package:material_ui/material_ui.dart';
@@ -77,6 +78,11 @@ final _goldenNow = DateTime(2026, 9, 1, 15, 38);
 /// tasks of notes added one after another keep that order rather than
 /// tying and falling back to their random ids.
 var _goldenTaskNow = _goldenNow;
+
+/// The notes' clock: [_goldenNow] unless a fixture moves it on, so notes made
+/// one after another keep that order in a day's first row rather than tying
+/// and falling back to their random ids.
+var _goldenNotesNow = _goldenNow;
 final _goldenRatesFetchedAt = DateTime(2026, 9, 2, 12);
 
 /// Renders the whole app at a fixed size for visual review.
@@ -274,9 +280,10 @@ Future<void> pumpForGolden(
     if (updateReady) await updates.checkIfDue();
   }
 
+  _goldenNotesNow = _goldenNow;
   final notes = NotesStore(
     store,
-    now: () => _goldenNow,
+    now: () => _goldenNotesNow,
     blobs: withImages || withImageStore ? _imageStore : null,
   );
   final prefs = LayoutPrefs(store);
@@ -404,6 +411,7 @@ Future<void> pumpForGolden(
     }
     if (withPinnedNote) {
       notes.togglePinned(note.id);
+      _goldenNotesNow = _goldenNow.add(const Duration(milliseconds: 1));
       notes.create(body: 'Today\nFollow up on the launch checklist');
     }
   }
@@ -1134,31 +1142,36 @@ void main() {
     );
   });
 
-  // Sun 30 picked, a day with no notes, so the notice offers New note, in a
-  // window then narrowed to 820, where the list beside the page leaves it
-  // 408. The notice centres on the page, clear of the list's Notes and
-  // Folders switch, which it covered when it centred on the window.
-  testWidgets('desktop dark narrow, a notice beside the notes list', (
-    tester,
-  ) async {
-    await pumpForGolden(
-      tester,
-      size: const Size(1280, 800),
-      brightness: Brightness.dark,
-      withWeek: true,
-      withDays: true,
-    );
-    await tester.tap(find.byKey(const ValueKey('day-strip-2026-8-30')));
-    await tester.pumpAndSettle();
-    tester.view.physicalSize = const Size(820, 800);
-    await tester.pumpAndSettle();
-    expect(find.text('No notes on Sun 30'), findsOneWidget);
-    expect(find.text('New note'), findsWidgets);
-    await expectLater(
-      find.byType(KapyNotesApp),
-      matchesGoldenFile('goldens/desktop_dark_narrow_notice.png'),
-    );
-  });
+  // Sun 30 picked, a day with no notes: no tabs, and the day's own page
+  // with its name and New note in the middle, in the full window and in one
+  // narrowed to 820, where the list beside the page leaves it 408.
+  for (final brightness in Brightness.values) {
+    for (final (width, room) in const [(1280.0, 'wide'), (820.0, 'narrow')]) {
+      testWidgets('desktop ${brightness.name} $room, a day with no notes', (
+        tester,
+      ) async {
+        await pumpForGolden(
+          tester,
+          size: const Size(1280, 800),
+          brightness: brightness,
+          withWeek: true,
+          withDays: true,
+        );
+        await tester.tap(find.byKey(const ValueKey('day-strip-2026-8-30')));
+        await tester.pumpAndSettle();
+        tester.view.physicalSize = Size(width, 800);
+        await tester.pumpAndSettle();
+        expect(find.text('Sunday, 30 August'), findsOneWidget);
+        expect(find.byType(NoteTabRow), findsNothing);
+        await expectLater(
+          find.byType(KapyNotesApp),
+          matchesGoldenFile(
+            'goldens/desktop_${brightness.name}_${room}_day_page.png',
+          ),
+        );
+      });
+    }
+  }
 
   testWidgets('desktop dark compact header hover', (tester) async {
     await pumpForGolden(
@@ -1269,19 +1282,39 @@ void main() {
     );
   });
 
-  testWidgets('desktop dark drawings, none yet and none open', (tester) async {
-    await pumpForGolden(
+  for (final brightness in Brightness.values) {
+    final b = brightness.name;
+    testWidgets('desktop $b drawings, none yet and none open', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1100, 720),
+        brightness: brightness,
+        withNote: false,
+      );
+      await _openDrawings(tester);
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${b}_drawings_empty.png'),
+      );
+    });
+
+    testWidgets('desktop $b drawings, none open, the list hidden', (
       tester,
-      size: const Size(1100, 720),
-      brightness: Brightness.dark,
-      withNote: false,
-    );
-    await _openDrawings(tester);
-    await expectLater(
-      find.byType(KapyNotesApp),
-      matchesGoldenFile('goldens/desktop_dark_drawings_empty.png'),
-    );
-  });
+    ) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1100, 720),
+        brightness: brightness,
+        withDrawings: true,
+        sidebarVisible: false,
+      );
+      await _openDrawings(tester);
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${b}_drawings_page.png'),
+      );
+    });
+  }
 
   // The Folders tab as KAPY-72's boards draw it: New folder across the list
   // under the search, a folder open two levels down with the open note
@@ -1504,23 +1537,14 @@ void main() {
   Finder tabTitled(String title) =>
       find.descendant(of: find.byType(NoteTabRow), matching: find.text(title));
 
-  /// Mon 31 picked, with the tab the app opened on closed, then Standup
-  /// notes, Gym plan and Book ideas opened from the list, one tab each, and
-  /// Gym plan's tab pinned from its menu.
+  /// Mon 31 picked, whose own tabs open on Standup notes, Gym plan and Book
+  /// ideas, then Book ideas brought forward and Gym plan's tab pinned from
+  /// its menu.
   Future<void> openThreePinGym(WidgetTester tester) async {
     await tester.tap(find.byKey(const ValueKey('day-strip-2026-8-31')));
     await tester.pumpAndSettle();
-    await tester.tap(
-      tabTitled('Lisbon trip budget'),
-      buttons: kSecondaryButton,
-    );
+    await tester.tap(tabTitled('Book ideas'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Close tab'));
-    await tester.pumpAndSettle();
-    for (final title in ['Standup notes', 'Gym plan', 'Book ideas']) {
-      await tester.tap(find.widgetWithText(NoteRow, title));
-      await tester.pumpAndSettle();
-    }
     await tester.tap(tabTitled('Gym plan'), buttons: kSecondaryButton);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Pin tab'));
@@ -2023,6 +2047,15 @@ void main() {
         matchesGoldenFile('goldens/phone_${screen}_$name.png'),
       );
 
+      // Wed 2 tapped in the page's week, a day with no notes: the day's own
+      // page under its header, with its name and New note.
+      testWidgets('phone a day with no notes, $name', (tester) async {
+        await pumpPhone(tester, withDays: true);
+        await tapAndSettle(tester, 'day-strip-2026-9-2');
+        expect(find.text('Wednesday, 2 September'), findsOneWidget);
+        await matches('day_page');
+      });
+
       testWidgets('phone first launch, $name', (tester) async {
         await pumpPhone(tester, firstRun: true);
         await matches('first_launch');
@@ -2381,6 +2414,60 @@ void main() {
           await tester.pumpAndSettle();
           await matches('about_large_text');
         });
+      }
+
+      // Home's update notice (KAP-656), a row at the top of the Notes list;
+      // and on Android, once Play has downloaded the update, its Restart and
+      // Settings' own.
+      if (phone != 'se') {
+        Future<StoreUpdates> offered() async {
+          final updates = fakeStoreUpdates(
+            MemoryStore(),
+            releases: aboutReleases(),
+            answer: () async => platform == TargetPlatform.android
+                ? const StoreOffer(build: 47, staleDays: 4)
+                : const StoreOffer(
+                    version: '1.35.5',
+                    released: '2026-11-25T12:00:00Z',
+                  ),
+          );
+          await updates.check();
+          return updates;
+        }
+
+        testWidgets('phone update notice, $name', (tester) async {
+          await pumpPhone(tester, storeUpdates: await offered());
+          await tapAndSettle(tester, 'note-back');
+          expect(
+            find.byKey(const ValueKey('store-update-row')),
+            findsOneWidget,
+          );
+          await matches('update_row');
+        });
+
+        if (phone == 'android' && brightness == Brightness.dark) {
+          testWidgets('phone update downloaded, $name', (tester) async {
+            await pumpPhone(tester, storeUpdates: await offered());
+            await TestDefaultBinaryMessengerBinding
+                .instance
+                .defaultBinaryMessenger
+                .handlePlatformMessage(
+                  StoreUpdates.channel.name,
+                  const StandardMethodCodec().encodeMethodCall(
+                    MethodCall('installState', 'downloaded'),
+                  ),
+                  (_) {},
+                );
+            await tapAndSettle(tester, 'note-back');
+            expect(find.text('Update downloaded'), findsOneWidget);
+            await matches('update_restart');
+
+            await tapAndSettle(tester, 'phone-account');
+            await tapAndSettle(tester, 'settings-section-about');
+            expect(find.text('Restart to update'), findsOneWidget);
+            await matches('about_restart');
+          });
+        }
       }
     }
   }

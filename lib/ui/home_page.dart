@@ -136,6 +136,7 @@ import 'sidebar.dart';
 import 'sidebar_timestamp.dart';
 import 'trashed_note_bar.dart';
 import 'settings_dialog.dart';
+import 'store_update_notice.dart';
 import 'storage_full_sheet.dart';
 import 'settings/sharing_section.dart' show SharingStart;
 import 'tag_colours.dart';
@@ -609,24 +610,27 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       );
     }
     _untouchedWelcomeId = widget.welcomeNoteId;
-    final ids = widget.notes.notes.map((note) => note.id);
-    final openingId = widget.prefs.resolveOpeningNoteId(ids);
-    _workspace = EditorWorkspace(widget.store)
-      ..load(
-        availableNoteIds: ids,
-        today: _today,
-        launchNoteId: widget.prefs.defaultNoteId,
-        firstNoteId: openingId ?? widget.notes.lastEditedNote?.id,
-      );
-    // A draft still blank after a restart is still one nobody wrote in.
-    if (widget.notes.byId(_workspace.draft) case final draft?
-        when draft.isEmpty && draft.attachments.isEmpty) {
-      _freshNoteIds.add(draft.id);
+    final ids = _rowNoteIds;
+    _workspace = EditorWorkspace(widget.store);
+    final saved = _workspace.load(availableNoteIds: ids);
+    // The first launch of a day shows today; a launch later the same day comes
+    // back to the day it was left on. The note Settings opens on, where one
+    // is set, comes forward on its own day, as a note opened from the list
+    // does; and with nothing saved yet, the note last opened or edited.
+    if (_workspace.startDay(WritingStreak.dayOf(_todayShown)) ||
+        _workspace.shownDay == null) {
+      _showRowOf(_todayShown);
     }
-    if (_workspace.startDay(_today) && widget.prefs.defaultNoteId == null) {
-      _openDraft();
+    final opening = widget.prefs.resolveOpeningNoteId(ids);
+    final launch =
+        widget.prefs.defaultNoteId ??
+        (saved ? null : opening ?? widget.notes.lastEditedNote?.id);
+    if (launch != null && ids.contains(launch)) {
+      _showDayOf(launch);
+      _workspace.open(launch);
     }
     _selectedId = _workspace.selectedNoteId;
+    _phoneDayPage = _selectedId == null;
     // Opens on the tab that lists the note it opens on.
     _showTabOf(_selectedId);
     widget.notes.addListener(_onNotesChanged);
@@ -749,7 +753,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // A phone shows only the focused pane's note. An empty pane has none, so
     // focus a pane that does rather than show nothing at all.
     if (mounted &&
-        !_specialMode &&
+        !_ownPage &&
         _touchLayout &&
         _workspace.selectedNoteId == null) {
       final filled = _workspace.panes.indexWhere((pane) => pane.noteId != null);
@@ -829,27 +833,47 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// editor is the one beside the list and must not slide away as a copy.
   bool _folding = false;
 
-  /// Today, by the clock the notes are dated by.
-  int get _today => WritingStreak.dayOf(widget.notes.now());
+  /// Today, as the list and the week show it.
+  DateTime get _todayShown =>
+      dayShown(widget.notes.now(), widget.prefs.displayTime);
 
-  /// Opens the day's blank draft, on the first launch of a new day, in a tab
-  /// right after the one in front. Nothing closes. One left blank from an
-  /// earlier day is used again rather than another made beside it, and like
-  /// any new note it is discarded if it is left without a word in it. False
-  /// where the note limit leaves no room for one.
-  bool _openDraft() {
-    final kept = widget.notes.byId(_workspace.draft);
-    final reused = kept != null && _isBlankPage(kept);
-    if (!reused && !(_noteLimit?.canCreate ?? true)) return false;
-    final id = reused
-        ? kept.id
-        : widget.notes.create(body: Note.blankBody, authored: false).id;
-    if (reused) widget.notes.startAsNew(id);
-    _freshNoteIds.add(id);
-    _workspace
-      ..open(id)
-      ..draft = id;
-    return true;
+  /// The day whose tabs are on screen, which the week lights.
+  DateTime get _shownDate {
+    final day = _workspace.shownDay;
+    if (day == null) return _todayShown;
+    final at = DateTime.utc(1970).add(Duration(days: day));
+    return DateTime(at.year, at.month, at.day);
+  }
+
+  /// Puts [day]'s tabs on screen: as they were left, or on its first visit
+  /// its notes, earliest started first; with none, its own page. The list
+  /// stops marking a day picked before. Returns whether anything moved.
+  bool _showRowOf(DateTime day) {
+    final moved = _workspace.showDay(
+      WritingStreak.dayOf(day),
+      () => [for (final note in _notesOn(day)) note.id],
+    );
+    if (moved && _pickedDay != day) _pickedDay = null;
+    return moved;
+  }
+
+  /// Shows the tabs of the day [id] sits under in the list, unless it is open
+  /// on the day shown already or an empty pane in front waits for it.
+  void _showDayOf(String id) {
+    final note = widget.notes.byId(id);
+    if (note == null || _workspace.tabOf(id) >= 0) return;
+    if (_workspace.frontTab != null && _workspace.selectedNoteId == null) {
+      return;
+    }
+    _showRowOf(_dayOfNote(note));
+  }
+
+  /// Gives [id], a note just made, the day shown, where that isn't today: it
+  /// is written on the day picked.
+  void _writeOnShownDay(String id) {
+    if (widget.days == null) return;
+    final day = _shownDate;
+    if (day != _todayShown) _dayOfFreshNote[id] ??= day;
   }
 
   void _beginOpenSession() {
@@ -1552,7 +1576,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_touchLayout) {
       return _selectedId == noteId ? _phoneEditorKey.currentState : null;
     }
-    if (_specialMode) {
+    if (_ownPage) {
       return _selectedId == noteId ? _archiveEditorKey.currentState : null;
     }
     return _paneEditorKeys[noteId]?.currentState;
@@ -1616,13 +1640,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Keeps the selection pointing at a note that still exists.
   void _reconcileSelection() {
     final available = _collection;
-    if (_specialMode) {
-      if (available.isEmpty) {
-        _setSelectedId(null);
-        return;
-      }
+    if (_ownPage) {
       if (available.any((note) => note.id == _selectedId)) return;
-      _setSelectedId(available.first.id);
+      _setSelectedId(_specialMode ? available.firstOrNull?.id : null);
       return;
     }
 
@@ -1653,7 +1673,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           .firstOrNull;
       if (copy != null) _workspace.replace(id, copy.id);
     }
-    _workspace.reconcile(available.map((note) => note.id));
+    _workspace.reconcile(_rowNoteIds);
     _adoptWorkspaceSelection(
       previous,
       keepList: _touchLayout && !_phonePageOpen,
@@ -1737,7 +1757,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _setSelectedId(String? id, {bool selectionPreview = false}) {
     if (!selectionPreview) _listWalkStart = null;
     final previous = _selectedId;
-    if (_specialMode) {
+    final wasOwnPage = _ownPage;
+    if (!selectionPreview) _showTabOf(id);
+    if (wasOwnPage && !_ownPage) _workspace.reconcile(_rowNoteIds);
+    if (_ownPage) {
       if (previous != id) {
         _archiveEditorKey = GlobalKey<NoteEditorState>();
         _phoneEditorKey = _phoneEditorFor(id);
@@ -1752,9 +1775,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (id == null) {
       _workspace.reconcile(const <String>[], persist: true);
     } else if (selectionPreview) {
+      _showDayOf(id);
       _workspace.walk(id, begins: _walkBegins);
       _walkBegins = false;
     } else {
+      _showDayOf(id);
       _workspace.open(id);
     }
     _adoptWorkspaceSelection(previous, selectionPreview: selectionPreview);
@@ -1769,6 +1794,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     bool keepList = false,
   }) {
     final next = _workspace.selectedNoteId;
+    if (next != null) _phoneDayPage = false;
     if (previous != next) {
       widget.account?.sync?.leaveNote(previous);
       _namer?.left(previous);
@@ -1802,7 +1828,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// writing, picture or recording is a real note from then on, and stops
   /// being a candidate even if later emptied.
   void _discardAbandonedBlanks() {
-    final open = _workspace.tabbedNoteIds;
+    final open = _workspace.heldNoteIds;
     final abandoned = <String>[];
     for (final id in _freshNoteIds.toList()) {
       if (id == _selectedId || open.contains(id) || id == _recordingIntoId) {
@@ -1938,7 +1964,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Set<String> _leavingFor(String? id) {
     if (id == null) return _workspace.openNoteIds;
     if (id == _selectedId) return const {};
-    if (_touchLayout || _specialMode) return {?_selectedId};
+    if (_touchLayout || _ownPage) return {?_selectedId};
     if (_workspace.paneOf(id) >= 0 || _workspace.selectedNoteId == null) {
       return const {};
     }
@@ -1961,7 +1987,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     // Already open in another pane, whose editor is not rebuilt, so it will
     // not take the keyboard by itself.
-    if (focusEditor && !_specialMode && _workspace.activePane != paneBefore) {
+    if (focusEditor && !_ownPage && _workspace.activePane != paneBefore) {
       _focusSelectedEditorHere();
     }
   }
@@ -1975,7 +2001,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   void _openNoteToSide(String id) {
-    if (_touchLayout || _specialMode) return;
+    if (_touchLayout || _ownPage) return;
     _dismissListOverlay();
     _afterRecordingLeaves({
       ?_workspace.displacedByOpenToSide(id),
@@ -1995,7 +2021,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// The note's editor lets go of the keyboard first: More hands it back to
   /// that editor as it closes, which would focus the note's pane again.
   void _splitEditor() {
-    if (_touchLayout || _specialMode || !_workspace.canSplit) return;
+    if (_touchLayout || _ownPage || !_workspace.canSplit) return;
     final previous = _selectedId;
     _selectedEditor?.releaseKeyboard();
     setState(() {
@@ -2015,7 +2041,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   void _activatePane(int index) {
-    if (_specialMode || _touchLayout) return;
+    if (_ownPage || _touchLayout) return;
     final previous = _selectedId;
     if (!_workspace.activate(index)) return;
     setState(() => _adoptWorkspaceSelection(previous));
@@ -2025,7 +2051,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Focuses the pane at [index] and puts the keyboard in its note: the
   /// pane's number shortcut, and a click on its title.
   void _focusPane(int index) {
-    if (_specialMode || _touchLayout) return;
+    if (_ownPage || _touchLayout) return;
     if (index >= _workspace.paneCount) return;
     _activatePane(index);
     _focusSelectedEditorHere();
@@ -2033,7 +2059,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Closes a pane. The note in it stays exactly where it is in the list.
   void _closePane(int index) {
-    if (_specialMode || _touchLayout) return;
+    if (_ownPage || _touchLayout) return;
     if (index >= _workspace.paneCount) return;
     final pane = _workspace.panes[index];
     _afterRecordingLeaves({?pane.noteId}, () {
@@ -2046,7 +2072,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   PaneDropPlan? _planDrop(NoteDragData data, int index, PaneDropZone zone) {
-    if (_specialMode ||
+    if (_ownPage ||
         data.notes.length > 1 ||
         widget.notes.byId(data.noteId) == null) {
       return null;
@@ -2085,7 +2111,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     bool Function() change, {
     bool focus = true,
   }) {
-    if (_specialMode) return;
+    if (_ownPage) return;
     _listWalkStart = null;
     _afterRecordingLeaves(leaving, () {
       if (!mounted) return;
@@ -2110,7 +2136,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// no other note is reached, and with one tab nothing moves.
   void _cycleTab(int delta) {
     final tabs = _workspace.tabs;
-    if (_specialMode || _touchLayout || tabs.length < 2) return;
+    if (_ownPage || _touchLayout || tabs.length < 2) return;
     _activateTab(
       '${tabs[(_workspace.frontTabIndex + delta) % tabs.length].id}',
     );
@@ -2285,7 +2311,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// the last one included. Unbound with no tab open, so
   /// the chord never leaves an empty page the reader did not mean to.
   VoidCallback? get _closeShortcutAction {
-    if (_specialMode || _touchLayout) return null;
+    if (_ownPage || _touchLayout) return null;
     if (_workspace.isSplit) return () => _closePane(_workspace.activePane);
     final front = _workspace.frontTab;
     if (front == null) return null;
@@ -2295,7 +2321,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Opens each of [ids] in a tab of its own right after the one in front,
   /// in their order, and leaves the screen as it is.
   void _openInNewTabs(List<String> ids) {
-    if (_specialMode || _touchLayout) return;
+    if (_ownPage || _touchLayout) return;
     final previous = _selectedId;
     var opened = false;
     for (final id in ids.reversed) {
@@ -2402,10 +2428,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// The note of [_pickedDay] the list scrolls to once the day is picked.
   String? _pickedDayReveal;
 
-  /// A day picked in the page's week or its month: the list marks it and its
-  /// notes and scrolls to them. The tabs and the note on screen stay as they
-  /// are. A day with no notes says so, with New note to write on it.
+  /// A day picked in the page's week or its month: its tabs come on screen
+  /// ([_showRowOf]), and the list marks it and its notes and scrolls to them.
+  /// Picking the day shown already changes nothing.
   void _pickDay(DateTime day, List<Note> notes) {
+    if (day == _shownDate) return;
     final pinned = widget.notes.pinnedNoteIds;
     setState(() {
       _pickedDay = day;
@@ -2414,30 +2441,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   notes.firstOrNull)
               ?.id;
     });
-    if (notes.isEmpty) _sayNoNotesOn(day, folderId: _folderInFront);
-  }
-
-  /// "No notes on Sat 22", with New note to write on [day], in [folderId]
-  /// where there is one.
-  void _sayNoNotesOn(DateTime day, {String? folderId}) {
-    final brief = SidebarTimestamp.briefDay(
-      day,
-      today: dayShown(widget.notes.now(), widget.prefs.displayTime),
-    );
-    Toast.show(
-      context,
-      switch (brief) {
-        'Today' ||
-        'Yesterday' ||
-        'Tomorrow' => 'No notes ${brief.toLowerCase()}',
-        _ => 'No notes on $brief',
-      },
-      icon: KapyIcons.calendarOutlined,
-      action: widget.days == null ? null : 'New note',
-      onAction: widget.days == null
-          ? null
-          : () => _writeOnDay(day, folderId: folderId),
-    );
+    _holdEditorAutofocus();
+    _changeTabs(_workspace.openNoteIds, () => _showRowOf(day), focus: false);
   }
 
   /// The day a note started from a tapped day will be given once it has its
@@ -2447,23 +2452,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Why a note can't be given a day, once 20,000 notes have one.
   static const _dayCap =
       '20,000 notes already have a day, the most Kapy Notes keeps.';
-
-  /// Writes on [day]: a page with no note behind it until the first words, so
-  /// leaving it untouched leaves nothing. With [folderId] the page goes into
-  /// that folder, as one made with the folder's tab in front does.
-  void _writeOnDay(DateTime day, {String? folderId}) {
-    if (widget.days == null) return;
-    _createNote(
-      titled: false,
-      onMade: (id) {
-        _dayOfFreshNote[id] = day;
-        if (folderId == null) return;
-        if (widget.folders?.file([id], folderId) case final refusal?) {
-          Toast.show(context, folderRefusalText(refusal), isError: true);
-        }
-      },
-    );
-  }
 
   /// + on the tab row: a new note in a new tab right after the one in front,
   /// with its title picked to type over, as New note starts one. It goes into
@@ -2481,6 +2469,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         hidden: _hiddenMode,
       );
       _freshNoteIds.add(note.id);
+      _writeOnShownDay(note.id);
       if (folderId != null) {
         if (widget.folders?.file([note.id], folderId) case final refusal?) {
           Toast.show(context, folderRefusalText(refusal), isError: true);
@@ -2506,7 +2495,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (picked == null || !mounted) return;
     if (days.setDay(note.id, picked) == false) {
       Toast.show(context, "Couldn't move this note. $_dayCap", isError: true);
+      return;
     }
+    // The note goes to its new day's tabs, and the page goes with it.
+    if (_workspace.tabOf(note.id) < 0) return;
+    _changeTabs(const {}, () {
+      _showRowOf(picked);
+      _workspace.open(note.id);
+      return true;
+    }, focus: false);
   }
 
   /// Shows a note just made in a tab of its own right after the one in front,
@@ -2514,7 +2511,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Archive and Recently deleted show no tabs, so there it takes the place
   /// of the note on screen.
   void _showMade(String id) {
-    if (_specialMode) return _setSelectedId(id);
+    if (_ownPage) return _setSelectedId(id);
     final previous = _selectedId;
     _listWalkStart = null;
     _workspace.openInNewTab(id, front: true);
@@ -2635,6 +2632,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     } else {
       widget.notes.startAsEmpty(blank.id);
     }
+    if (!drawing && !creatingHidden) _writeOnShownDay(note.id);
     onMade?.call(note.id);
     if (folderId != null) {
       if (widget.folders?.file([note.id], folderId) case final refusal?) {
@@ -3169,11 +3167,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final trashed = notes.trashAll(trashing);
     _picks.drop(removing);
     setState(() {
-      if (losingSelected && _specialMode) {
+      if (losingSelected && _ownPage) {
         _setSelectedId(_visibleNotes.firstOrNull?.id);
       }
     });
-    if (losingSelected && _specialMode) {
+    if (losingSelected && _ownPage) {
       widget.prefs.lastOpenedNoteId = _selectedId;
     } else if (losingSelected) {
       _afterOpenNoteLeft();
@@ -3196,7 +3194,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ..undoTrash(trashed);
         if (reopen == null || !mounted || _selectedId != inItsPlace) return;
         setState(() {
-          if (_specialMode) return _setSelectedId(reopen);
+          if (_ownPage) return _setSelectedId(reopen);
           final previous = _selectedId;
           if (place == null) {
             _workspace.open(reopen);
@@ -3312,12 +3310,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (entering) {
         _setSelectedId(_narrowed(_collection).firstOrNull?.id);
       } else {
-        final previous = _selectedId;
-        _workspace.reconcile(widget.notes.notes.map((note) => note.id));
-        _adoptWorkspaceSelection(previous);
+        _backFromShown(_selectedId);
       }
     });
     widget.prefs.lastOpenedNoteId = _selectedId;
+  }
+
+  /// Back from Archive, Hidden Notes or Recently deleted: in Drawings to its
+  /// own page with nothing open, and elsewhere to the day's tabs as they were.
+  void _backFromShown(String? previous) {
+    if (_drawingsOnly) return _setSelectedId(null);
+    _workspace.reconcile(_rowNoteIds);
+    _adoptWorkspaceSelection(previous);
   }
 
   /// The archive toast's View: Notes with Archive chosen, on the note that
@@ -3360,8 +3364,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     setState(() {
       _hiddenMode = false;
       _archiveQuery = '';
-      _workspace.reconcile(widget.notes.notes.map((note) => note.id));
-      _adoptWorkspaceSelection(previous);
+      _backFromShown(previous);
     });
     widget.prefs.lastOpenedNoteId = _selectedId;
   }
@@ -4367,8 +4370,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// The page's days, in My notes and on a folder in front, counting what
-  /// the list shows or what the folder holds; a day picked there moves the
-  /// list to it ([_pickDay]). Their month takes the bar's top left, so
+  /// the list shows or what the folder holds, the day whose tabs are on
+  /// screen lit; a day picked there shows its own tabs ([_pickDay]). Their
+  /// month takes the bar's top left, so
   /// the open note's folders go in the line above its title. Kapy AI open
   /// over the page's right edge leaves them the one button for the day.
   Widget Function(bool compact, PlaceDays place)? _pageDays() {
@@ -4388,7 +4392,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 (_kapyAi?.enabled ?? false) &&
                 MediaQuery.sizeOf(context).width < kapyAiOverlayBelow),
         today: dayShown(widget.notes.now(), displayTime),
-        picked: _pickedDay,
+        picked: _shownDate,
         onPick: _pickDay,
         notes: folderId == null
             ? _filtered(widget.notes.search(''), anyTime: true)
@@ -4708,6 +4712,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// What opening [space] sets up, whether or not the list was reset.
   void _openSpace(LibrarySpace space) {
     setState(() {
+      final previous = _selectedId;
+      final before = _space;
+      final wasOwnPage = _ownPage;
       _phonePageOpen = false;
       _findOnBack = null;
       // A phone's Drawings and Shared are pages of Folders; the other spaces
@@ -4720,7 +4727,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _sidebarTab = space == LibrarySpace.shared
           ? SidebarTab.shared
           : SidebarTab.mine;
-      if (_tasksMode || _specialMode || _touchLayout) return;
+      if (_specialMode) return;
+      if (_ownPage) {
+        if (_space != before) _setSelectedId(null);
+        return;
+      }
+      if (wasOwnPage) {
+        _workspace.reconcile(_rowNoteIds);
+        _adoptWorkspaceSelection(previous, keepList: true);
+      }
+      if (_tasksMode || _touchLayout) return;
       final open = widget.notes.byId(_selectedId);
       final parked = widget.notes.byId(_noteBeforeSpace);
       if (parked != null && _selectedId == _openedBySpace && _inSpace(parked)) {
@@ -4737,6 +4753,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _setSelectedId(first.id);
     });
   }
+
+  /// The notes a day's row may hold: the person's notes, and never a
+  /// drawing, which opens on Drawings' own page.
+  List<String> get _rowNoteIds => [
+    for (final note in widget.notes.notes)
+      if (!note.isDrawing || note.hasTextBesideDrawing) note.id,
+  ];
 
   /// Whether [note] belongs to the space on screen, so the page only ever
   /// holds an item of the section the list is showing. The note a space
@@ -4770,7 +4793,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// The folder the tab in front shows, where it shows one.
   String? get _folderInFront =>
-      _specialMode || _touchLayout || widget.folders == null
+      _ownPage || _touchLayout || widget.folders == null
       ? null
       : _workspace.frontTab?.folderId;
 
@@ -4874,21 +4897,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onShowArchive: () => _showNotes(NotesShow.archive),
             showsTasks: _taskController != null,
             showsShared: widget.account?.sharing != null,
-            onNewNoteInNewTab: _specialMode || _touchLayout
+            onNewNoteInNewTab: _ownPage || _touchLayout
                 ? null
                 : _newNoteInNewTab,
             onNextTab: () => _cycleTab(1),
             onPreviousTab: () => _cycleTab(-1),
-            onSplitEditor: _specialMode || !_workspace.canSplit
+            onSplitEditor: _ownPage || !_workspace.canSplit
                 ? null
                 : _splitEditor,
             onCloseTab: _closeShortcutAction,
-            onReopenTab: _specialMode ? null : _reopenTab,
-            onGoBack: _specialMode ? null : _goBack,
-            onGoForward: _specialMode ? null : _goForward,
+            onReopenTab: _ownPage ? null : _reopenTab,
+            onGoBack: _ownPage ? null : _goBack,
+            onGoForward: _ownPage ? null : _goForward,
             onFocusPane: [
               for (var index = 0; index < EditorWorkspace.maxPanes; index++)
-                _specialMode || index >= _workspace.paneCount
+                _ownPage || index >= _workspace.paneCount
                     ? null
                     : () => _focusPane(index),
             ],
@@ -5000,15 +5023,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               onEnterSelected: AppPlatform.isDesktop
                   ? _enterSelectedEditorFromSidebar
                   : null,
-              onOpenToSide: _specialMode ? null : _openNoteToSide,
-              onOpenInNewTab: _specialMode
-                  ? null
-                  : (id) => _openInNewTabs([id]),
-              onOpenSelectedInNewTab: _specialMode
-                  ? null
-                  : _openSelectedInNewTab,
-              tabbedIds: _specialMode ? const {} : _workspace.tabbedNoteIds,
-              openElsewhereIds: _specialMode
+              onOpenToSide: _ownPage ? null : _openNoteToSide,
+              onOpenInNewTab: _ownPage ? null : (id) => _openInNewTabs([id]),
+              onOpenSelectedInNewTab: _ownPage ? null : _openSelectedInNewTab,
+              tabbedIds: _ownPage ? const {} : _workspace.tabbedNoteIds,
+              openElsewhereIds: _ownPage
                   ? const {}
                   : _workspace.openNoteIds.difference({?_selectedId}),
               onArchive: _archiveNote,
@@ -5267,7 +5286,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                   ),
                                 TabRowReveal(
                                   shown:
-                                      !_specialMode &&
+                                      !_ownPage &&
                                       !cramped &&
                                       _workspace.tabs.isNotEmpty,
                                   child: BackForwardArea(
@@ -5398,14 +5417,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// the window's own actions, then the open note's, in the order and on the
   /// terms of that note's menu in the list.
   List<KapyMenuAction> _pageActions(Note? note) {
-    final splitBlocker = _specialMode
+    final splitBlocker = _ownPage
         ? null
         : _workspace.paneCount >= EditorWorkspace.maxPanes
         ? 'Up to three notes side by side'
         : _selectedId == null
         ? 'Choose a note for this pane first'
         : null;
-    final canSplit = !_specialMode && _workspace.canSplit;
+    final canSplit = !_ownPage && _workspace.canSplit;
     final mayEdit = note != null && _canEditNote(note);
     final trashed = note?.isTrashed ?? false;
     final removeShortcut = widget.shortcuts
@@ -5864,10 +5883,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       : KapyIcons.noteOutlined;
 
   Widget _buildWideWorkspace(Sidebar sidebar, {required bool cramped}) {
-    if (_specialMode) {
+    if (_ownPage) {
       final selected = widget.notes.byId(_selectedId);
       return selected == null
-          ? EmptyState(onCreate: _createNote, hint: _visibleNotes.isNotEmpty)
+          ? _emptyPage()
           : _withTrashBar(
               selected,
               _buildEditor(
@@ -6050,7 +6069,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             pages: [
               MaterialPage(key: _phoneListPage, child: _phoneList(root: true)),
               if (level != null) MaterialPage(key: level, child: _phoneList()),
-              if (_phonePageOpen && selected != null)
+              if (_phonePageShown)
                 MaterialPage(
                   key: _phoneTopPage,
                   child: _phonePage(selected, _phoneEditorKey),
@@ -6131,7 +6150,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               : null;
           final main = chats
               ? chat ?? ColoredBox(color: palette.sidebarColor)
-              : selected == null
+              : selected == null && !_noteDays
               ? ColoredBox(
                   color: palette.sidebarColor,
                   child: SafeArea(child: _emptyPage()),
@@ -6283,8 +6302,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _when != NotesWhen.anyTime ||
       filtersNarrowed(show: _show, media: _mediaFilter, tags: _tagsNarrowed);
 
-  /// Whether a phone's page is up, over the list.
-  bool get _phonePageShown => _phonePageOpen && _shownNote(_selectedId) != null;
+  /// Whether a phone's page is up, over the list: a note's, or the day's own
+  /// page where a day with no tab in front was picked.
+  bool get _phonePageShown =>
+      _phonePageOpen &&
+      (_shownNote(_selectedId) != null || _phoneDayPage && _noteDays);
+
+  /// Whether a phone shows the day's own page while no note is open: after
+  /// a day is picked or the app opens on one with no tab in front. A page
+  /// left with no note otherwise goes back to the list, as closing its last
+  /// tab or deleting its note does.
+  bool _phoneDayPage = false;
 
   /// Back from the page to the list it was pushed over.
   void _closePhonePage() {
@@ -6677,6 +6705,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// arrow goes back to.
   bool get _sharedPage => !_specialMode && _space == LibrarySpace.shared;
 
+  /// Whether the page shows one note on its own, with no tabs: in Archive,
+  /// Hidden Notes and Recently deleted, and in Drawings, whose drawings never
+  /// join a day's tabs. The day's row waits as it was.
+  bool get _ownPage => _specialMode || _drawingsOnly;
+
   /// Home on a phone: Notes or Tasks, under the header that turns between
   /// them, rather than Drawings, Shared, Archive or Hidden.
   bool get _phoneHome =>
@@ -6899,6 +6932,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               child: _phoneFolderTiles(rows: regular),
             )
           : null,
+      notice:
+          widget.storeUpdates != null &&
+              _phoneHome &&
+              !page &&
+              !tree &&
+              !pinnedPage
+          ? StoreUpdateRow(updates: widget.storeUpdates!)
+          : null,
       folderBelow: tree && regular
           ? (
               folder: folder,
@@ -6963,10 +7004,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// A note's page on a phone: back, then the note's own actions, over the
   /// editor that [editor] keys.
-  Widget _phonePage(Note note, GlobalKey<NoteEditorState> editor) {
+  Widget _phonePage(Note? note, GlobalKey<NoteEditorState> editor) {
     // A stroke from a drawing's left edge draws, so its page lets go of the
     // back swipe; Back and the page's Home still leave.
-    final drawing = _opensAsDrawing(note) && _canWriteNote(note);
+    final drawing =
+        note != null && _opensAsDrawing(note) && _canWriteNote(note);
     return PopScope(
       canPop: !drawing,
       onPopInvokedWithResult: (didPop, _) {
@@ -6978,8 +7020,34 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// A phone note's page, which a sideways drag turns to the tab before or
-  /// after it, following the finger, in the row's order.
-  Widget _phonePageBody(Note note, GlobalKey<NoteEditorState> editor) {
+  /// after it, following the finger, in the row's order. With no [note], the
+  /// day's own page under the day's header.
+  Widget _phonePageBody(Note? note, GlobalKey<NoteEditorState> editor) {
+    if (note == null) {
+      return Scaffold(
+        backgroundColor: context.palette.sidebarColor,
+        body: ListenableBuilder(
+          listenable: _toolbarSources,
+          builder: (context, _) {
+            final head = _phoneNoteHeader(null, typing: false);
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SafeArea(bottom: false, child: head.header),
+                Expanded(
+                  child: _phoneNoteArea(
+                    null,
+                    null,
+                    cramped: false,
+                    end: head.end,
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+    }
     final tabs = _phoneTabs.notes;
     final at = tabs.indexWhere((tab) => tab.id == note.id);
     final before = at > 0 ? tabs[at - 1] : null;
@@ -7072,10 +7140,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   final Map<String, GlobalKey<NoteEditorState>> _phoneTurnEditors = {};
 
   /// A phone note's page under its header: the header's [end], with the
-  /// day's tabs, then the note, or nothing for a blank day's page before it
-  /// has one.
+  /// day's tabs, then the note, or with none the day's own page.
   Widget _phoneNoteArea(
-    Note note,
+    Note? note,
     GlobalKey<NoteEditorState>? editor, {
     required bool cramped,
     bool ahead = false,
@@ -7096,8 +7163,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               padding: EdgeInsets.symmetric(
                 horizontal: _regularSideways(context) ? 12 : 0,
               ),
-              child: editor == null
-                  ? const SizedBox.shrink()
+              child: note == null || editor == null
+                  ? _emptyPage()
                   : _phoneEditor(note, editor, cramped: cramped, ahead: ahead),
             ),
           ),
@@ -7120,22 +7187,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// turns with the note: the open tabs (A1), then the hairline. The week is
   /// only for My notes, as on a Mac.
   ({Widget header, Widget end}) _phoneNoteHeader(
-    Note note, {
+    Note? note, {
     required bool typing,
   }) {
     final displayTime = widget.prefs.displayTime;
     final today = dayShown(widget.notes.now(), displayTime);
-    final day = noteDay(
-      note,
-      displayTime,
-      ownDay: _dayOfFreshNote[note.id] ?? _ownDayOf(note),
-    );
+    final day = _shownDate;
     final hasDays = _noteDays;
     final counted = hasDays
         ? _filtered(widget.notes.search(''), anyTime: true)
         : const <Note>[];
     final tasks = hasDays ? _phoneTasksOn(day, today) : 0;
-    final tabs = _specialMode ? null : _phoneTabs;
+    final tabs = _ownPage ? null : _phoneTabs;
     final end = PhoneNoteHeaderEnd(
       weekOpen: hasDays && _phoneWeekOpen,
       tasksLine: tasks == 0
@@ -7147,12 +7210,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           : PhoneTabRow(
               notes: tabs.notes,
               pinned: tabs.pinned,
-              open: note.id,
+              open: note?.id,
               onOpen: (id) => _select(id, focusEditor: false),
               onClose: _closeNoteTab,
               onNew: _newNoteInNewTab,
               onList: () =>
-                  unawaited(_openNotesSheet('Open tabs', tabs.notes, note.id)),
+                  unawaited(_openNotesSheet('Open tabs', tabs.notes, note?.id)),
               onPin: (id, {required pin}) {
                 final index = _workspace.tabOf(id);
                 if (index >= 0) {
@@ -7168,7 +7231,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onList: regular ? () => _setListShown(!_listShown) : null,
       listShown: _listShown,
       onPickDay: regular && hasDays
-          ? () => unawaited(_pickRegularDay(note, day, today))
+          ? () => unawaited(_pickRegularDay(day, today))
           : null,
       typing: typing,
       day: hasDays ? day : null,
@@ -7182,7 +7245,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               place: (_, week) => week!,
               today: today,
               picked: day,
-              onPick: (day, _) => _pickPhoneDay(day, note.id),
+              onPick: (day, _) => _pickPhoneDay(day),
               notes: counted,
               displayTime: displayTime,
               firstWeekday: firstWeekday(context),
@@ -7205,15 +7268,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         gap: 2,
         showsOpen: false,
       ),
-      menu: _phoneMenu(note),
-      onMenu: (action, at) => _runPageAction(action, note, at),
+      menu: note == null ? (heading: null, groups: const []) : _phoneMenu(note),
+      onMenu: (action, at) {
+        if (note != null) _runPageAction(action, note, at);
+      },
     );
     return (header: header, end: end);
   }
 
   /// The regular layout's day chip: the calendar, on [day] as the note's
   /// week has it, whose pick goes where a day picked in the week goes.
-  Future<void> _pickRegularDay(Note note, DateTime day, DateTime today) async {
+  Future<void> _pickRegularDay(DateTime day, DateTime today) async {
     final picked = await showDayPicker(
       context,
       today: today,
@@ -7223,7 +7288,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       title: 'Go to a day',
     );
     if (picked == null || !mounted) return;
-    _pickPhoneDay(picked, note.id);
+    _pickPhoneDay(picked);
   }
 
   /// The open notes in their tabs' order, and how many from the front are
@@ -7262,19 +7327,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
-  /// A day tapped in a phone note's week: that day's notes in a sheet, and
-  /// the one picked opens in its tab. Nothing behind the sheet changes. A day
-  /// with no notes says so, with New note to write on it.
-  void _pickPhoneDay(DateTime day, String open) {
-    final notes = _phoneDayNotes(day);
-    if (notes.isEmpty) return _sayNoNotesOn(day);
-    unawaited(_openNotesSheet(SidebarTimestamp.fullDay(day), notes, open));
+  /// A day tapped in a phone note's week: its tabs come on the page
+  /// ([_showRowOf]), or with none in front, its own page with New note.
+  void _pickPhoneDay(DateTime day) {
+    if (day == _shownDate) return;
+    setState(() => _phoneDayPage = true);
+    _changeTabs(_workspace.openNoteIds, () => _showRowOf(day), focus: false);
   }
 
-  /// The notes on [day] a phone's week counts, earliest started first, and a
-  /// note started on the day still blank, which the week counts from its
-  /// first words.
-  List<Note> _phoneDayNotes(DateTime day) =>
+  /// The notes on [day], earliest started first, and a note started on the
+  /// day still blank, which the week counts from its first words: what the
+  /// day's tabs open with on its first visit.
+  List<Note> _notesOn(DateTime day) =>
       [
         for (final note in _filtered(widget.notes.search(''), anyTime: true))
           if (!_dayOfFreshNote.containsKey(note.id) && _dayOfNote(note) == day)
@@ -7291,7 +7355,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Future<void> _openNotesSheet(
     String title,
     List<Note> notes,
-    String open,
+    String? open,
   ) async {
     FocusManager.instance.primaryFocus?.unfocus();
     final id = await showNotesSheet(
@@ -7501,6 +7565,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           idlePeekHeld: () => _kapyAi?.answering ?? false,
           dailySeparatorsEnabled: widget.prefs.dailySeparatorsEnabled,
           paperStyle: widget.prefs.paperStyle,
+          pageWidth: widget.prefs.pageWidth,
           displayTime: widget.prefs.displayTime,
           writingFont: widget.prefs.writingFont,
           editorTextScale: widget.prefs.editorTextScale,
@@ -7610,6 +7675,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           idlePeekHeld: () => _kapyAi?.answering ?? false,
           dailySeparatorsEnabled: widget.prefs.dailySeparatorsEnabled,
           paperStyle: widget.prefs.paperStyle,
+          pageWidth: widget.prefs.pageWidth,
           displayTime: widget.prefs.displayTime,
           writingFont: widget.prefs.writingFont,
           editorTextScale: widget.prefs.editorTextScale,
@@ -7663,15 +7729,47 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _opensAsDrawing(Note note) =>
       note.isDrawing && (_drawingsOnly || !note.hasTextBesideDrawing);
 
-  /// The page with nothing open on it, which in Drawings points at New
-  /// drawing rather than offering a note.
-  Widget _emptyPage() => _drawingsOnly
+  /// The page with nothing open on it. In Drawings it offers New drawing,
+  /// unless the list beside it offers its own over "No drawings yet", and
+  /// with the list hidden the latest drawings to open right there, so the
+  /// page is no dead end; beside the list they would only repeat its cards.
+  /// In My notes it is the day's own page: its name, and New note to write on
+  /// it.
+  Widget _emptyPage() => _drawingsOnly && !_specialMode
       ? EmptyState.drawings(
-          shortcut: widget.shortcuts
-              .hintFor(ShortcutAction.newNote)
-              ?.keycapLabel,
+          onCreate:
+              _listShown && _when == NotesWhen.anyTime && _visibleNotes.isEmpty
+              ? null
+              : () => _createNote(drawing: true),
+          recent: _listShown
+              ? const []
+              : [
+                  for (final note
+                      in widget.notes.notes
+                          .where((note) => note.isDrawing)
+                          .take(EmptyState.recentDrawings))
+                    (note: note, date: _drawingDate(note)),
+                ],
+          onOpen: (id) => _select(id, focusEditor: false),
+        )
+      : _noteDays
+      ? EmptyState.day(
+          key: ValueKey('day-page-${_workspace.shownDay}'),
+          day: SidebarTimestamp.fullDay(_shownDate),
+          onCreate: () => _createNote(titled: false),
         )
       : EmptyState(onCreate: _createNote, hint: _visibleNotes.isNotEmpty);
+
+  /// When [note] was last drawn on, as a card in Drawings' grid says it: the
+  /// time today, and the day before that.
+  String _drawingDate(Note note) {
+    final displayTime = widget.prefs.displayTime;
+    final day = dayShown(note.updatedAt, displayTime);
+    final today = dayShown(widget.notes.now(), displayTime);
+    return day == today
+        ? SidebarTimestamp.clock(displayTime(note.updatedAt))
+        : SidebarTimestamp.briefDay(day, today: today);
+  }
 
   Widget _buildDrawing(Note note, {VoidCallback? onFocus}) {
     final canWrite = _canWriteNote(note);

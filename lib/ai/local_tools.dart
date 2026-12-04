@@ -756,7 +756,7 @@ class CodexCli extends _Cli {
     final run = await _run(
       ['exec', '--model', model.id, ...lockedDown, '-'],
       stdin:
-          '${answerInstructions(request.today)}\n\n'
+          '${instructionsFor(request)}\n\n'
           '${answerPrompt(request)}',
       expectVersion: await _vettedVersion(),
     );
@@ -859,7 +859,7 @@ class ClaudeCodeCli extends _Cli {
         '--output-format',
         'json',
         '--system-prompt',
-        answerInstructions(request.today),
+        instructionsFor(request),
       ],
       stdin: answerPrompt(request),
       expectVersion: version,

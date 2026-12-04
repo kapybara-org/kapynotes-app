@@ -10,10 +10,12 @@ import UIKit
   private var audioDecodeChannel: FlutterMethodChannel?
   private var aiMediaChannel: FlutterMethodChannel?
   private var systemRegionChannel: FlutterMethodChannel?
+  private var appleImportChannel: FlutterMethodChannel?
   private var fileExportChannel: FlutterMethodChannel?
   private var cameraSupportChannel: FlutterMethodChannel?
   private var videoShrinkChannel: FlutterMethodChannel?
   private var noiseBackgroundChannel: FlutterMethodChannel?
+  private var storeUpdateChannel: FlutterMethodChannel?
 
   override func application(
     _ application: UIApplication,
@@ -46,6 +48,9 @@ import UIKit
     systemRegionChannel = SystemRegion.register(
       with: engineBridge.applicationRegistrar.messenger()
     )
+    appleImportChannel = AppleImport.register(
+      with: engineBridge.applicationRegistrar.messenger()
+    )
     fileExportChannel = FileExport.register(
       with: engineBridge.applicationRegistrar.messenger()
     )
@@ -56,6 +61,9 @@ import UIKit
       with: engineBridge.applicationRegistrar.messenger()
     )
     noiseBackgroundChannel = NoiseBackground.register(
+      with: engineBridge.applicationRegistrar.messenger()
+    )
+    storeUpdateChannel = StoreUpdate.shared.register(
       with: engineBridge.applicationRegistrar.messenger()
     )
     RecordingActivity.shared.register(with: engineBridge.applicationRegistrar.messenger())

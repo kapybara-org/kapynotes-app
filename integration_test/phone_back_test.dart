@@ -173,13 +173,11 @@ void main() {
     await phoneBack();
     atHome("the phone's back");
 
-    // (b) A note opened from inside another, here from its week's sheet,
-    // opens in a tab beside it, so Back, either way, still goes to Home.
+    // (b) Another day picked in the note's week shows that day's note in
+    // place of this one, so Back, either way, still goes to Home.
     for (final byButton in [true, false]) {
       await openArjun();
       await tap(find.byKey(const ValueKey('day-strip-2025-11-18')));
-      await tap(find.byKey(const ValueKey('notes-sheet-standup')));
-      expect(find.byKey(const ValueKey('notes-sheet')), findsNothing);
       expect(header, findsOneWidget);
       expect(
         find.byType(NoteEditor, skipOffstage: false),

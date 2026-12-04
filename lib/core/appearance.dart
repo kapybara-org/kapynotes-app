@@ -194,6 +194,25 @@ final class _PreferredTextScaler extends TextScaler {
   int get hashCode => Object.hash(device, factor);
 }
 
+/// How wide a note's writing runs on a computer's page. A phone's page is its
+/// screen, whatever this is.
+enum PageWidth { standard, wide }
+
+extension PageWidthDetails on PageWidth {
+  String get label => switch (this) {
+    PageWidth.standard => 'Standard',
+    PageWidth.wide => 'Wide',
+  };
+
+  /// The writing column before the window narrows it: Standard's a little
+  /// wider than a printed page's text, and Wide the whole window less its
+  /// margins.
+  double get column => switch (this) {
+    PageWidth.standard => 760,
+    PageWidth.wide => double.infinity,
+  };
+}
+
 /// The sheet behind the writing.
 ///
 /// Only the light theme has paper to speak of: the fibres are a warm tint

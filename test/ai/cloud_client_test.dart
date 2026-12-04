@@ -214,4 +214,91 @@ void main() {
     );
     expect(log, isEmpty);
   });
+
+  group('a change', () {
+    final acting = AnswerRequest(
+      question: 'Add a packing list',
+      notes: request.notes,
+      history: const [],
+      today: request.today,
+      act: (target: 0, markdownNote: true, research: true),
+    );
+
+    test(
+      'goes to ai/act with what it may do, and reads the change back',
+      () async {
+        final log = <http.Request>[];
+        final cloud = client(
+          (_) => http.Response(
+            jsonEncode({
+              'reply': 'Added.',
+              'changes': [
+                {'op': 'append', 'text': 'Passport'},
+              ],
+              'sources': ['https://example.org/'],
+              'credits': 4,
+              'usage': usage,
+              'answer': 'not read',
+            }),
+            200,
+          ),
+          log: log,
+        );
+        final text = await cloud.answer(KapyModel.cloud, acting);
+        expect(log.single.url.toString(), 'https://api.test/ai/act');
+        final sent = jsonDecode(log.single.body) as Map;
+        expect(sent['target'], 0);
+        expect(sent['markdownNote'], isTrue);
+        expect(sent['research'], isTrue);
+        expect(sent['question'], 'Add a packing list');
+        expect(jsonDecode(text), {
+          'reply': 'Added.',
+          'changes': [
+            {'op': 'append', 'text': 'Passport'},
+          ],
+          'sources': ['https://example.org/'],
+        });
+        expect(cloud.credits, 4);
+      },
+    );
+
+    test('too few credits to look things up is its own failure, with the '
+        'usage', () async {
+      final cloud = client(
+        (_) => http.Response(
+          jsonEncode({'error': 'research needs credits', 'usage': usage}),
+          429,
+        ),
+      );
+      await expectLater(
+        cloud.answer(KapyModel.cloud, acting),
+        throwsA(isA<AnswerResearchUnavailable>()),
+      );
+      expect(cloud.usage, isNotNull);
+    });
+
+    test(
+      'looking things up turned off on the server is the same failure',
+      () async {
+        final cloud = client(
+          (_) => http.Response(jsonEncode({'error': 'research off'}), 503),
+        );
+        await expectLater(
+          cloud.answer(KapyModel.cloud, acting),
+          throwsA(isA<AnswerResearchUnavailable>()),
+        );
+      },
+    );
+
+    test('without a reply is a broken answer', () async {
+      final cloud = client(
+        (_) =>
+            http.Response(jsonEncode({'answer': 'Yes', 'usage': usage}), 200),
+      );
+      expect(
+        cloud.answer(KapyModel.cloud, acting),
+        throwsA(isA<AnswerFailed>()),
+      );
+    });
+  });
 }

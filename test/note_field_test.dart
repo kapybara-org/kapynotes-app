@@ -12,6 +12,7 @@ import 'package:kapy_notes/core/type_ahead.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/calc/highlight.dart';
 import 'package:kapy_notes/core/editor_font.dart';
+import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/editor/highlighting_controller.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
@@ -60,7 +61,7 @@ Widget _app(NoteField field) => MaterialApp(
   home: Align(
     alignment: Alignment.topLeft,
     child: SizedBox(
-      width: EditorMetrics.columnWidth,
+      width: PageWidth.standard.column,
       height: 600,
       child: field,
     ),
@@ -956,7 +957,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       final box = _lastCall(tester, 'TextInput.setEditableSizeAndTransform');
-      expect(box['width'], EditorMetrics.columnWidth);
+      expect(box['width'], PageWidth.standard.column);
       expect(box['height'], 600);
       final caret = _rect(_lastCall(tester, 'TextInput.setCaretRect'));
       expect(caret.height, greaterThan(0));

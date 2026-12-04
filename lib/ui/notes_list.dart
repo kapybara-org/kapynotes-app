@@ -774,7 +774,7 @@ class NoteListRowFace extends StatelessWidget {
   final bool touch;
 
   /// A phone's row straight on the page rather than in a card, as 20DM-0
-  /// and 21JR-0 draw Pinned and Shared: 12 above and below, a 17 / 22
+  /// draws Pinned: 12 above and below, a 17 / 22
   /// regular title and 4 between it and the line under it, the tags' dots
   /// in a 20 wide slot after the date on every row, and a figure's preview
   /// in the title's ink.

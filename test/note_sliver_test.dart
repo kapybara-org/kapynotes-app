@@ -6,6 +6,7 @@ import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/calc/highlight.dart';
 import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/editor/highlighting_controller.dart';
 import 'package:kapy_notes/ui/editor/note_lines.dart';
@@ -65,7 +66,7 @@ Widget _view(
   child: Align(
     alignment: Alignment.topLeft,
     child: SizedBox(
-      width: EditorMetrics.columnWidth,
+      width: PageWidth.standard.column,
       height: height,
       child: CustomScrollView(
         controller: scroll,
@@ -286,7 +287,7 @@ total''';
         ),
         textDirection: TextDirection.ltr,
         strutStyle: strut,
-      )..layout(maxWidth: EditorMetrics.columnWidth);
+      )..layout(maxWidth: PageWidth.standard.column);
       addTearDown(whole.dispose);
       final spansIn = controller.spansIn(context, _style);
 

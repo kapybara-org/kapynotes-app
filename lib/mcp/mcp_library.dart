@@ -1,3 +1,7 @@
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+
 import '../calc/engine.dart';
 import '../crdt/text_diff.dart';
 import '../data/folders.dart';
@@ -37,17 +41,39 @@ sealed class McpEdit {
 }
 
 /// Puts [replacement] in place of [find]: its only occurrence, the
-/// [occurrence]th from 1, or every one when [occurrence] is 0.
+/// [occurrence]th from 1, or every one when [occurrence] is 0. [formats]
+/// are the bold, italic, heading and subtitle [replacement] carries, from
+/// its own start.
 class McpReplace extends McpEdit {
   const McpReplace({
     required this.find,
     required this.replacement,
     this.occurrence,
+    this.formats = const [],
   });
 
   final String find;
   final String replacement;
   final int? occurrence;
+  final List<NoteFormatRange> formats;
+}
+
+/// Puts [text] on lines of its own just after the line where [anchor]
+/// ends, or just before the line where it starts when [before]. [anchor]
+/// is in the note exactly once; without one, [text] goes at the end.
+/// [formats] are the styles [text] carries, from its own start.
+class McpInsert extends McpEdit {
+  const McpInsert({
+    this.anchor,
+    this.before = false,
+    required this.text,
+    this.formats = const [],
+  });
+
+  final String? anchor;
+  final bool before;
+  final String text;
+  final List<NoteFormatRange> formats;
 }
 
 /// Puts [text] between [start] and [end], offsets in the text read_note
@@ -67,7 +93,27 @@ class McpSplice extends McpEdit {
   final String? expected;
 }
 
-typedef _Region = ({int start, int end, String text});
+/// Text that goes between [start] and [end] of a note's own text, with the
+/// styles it carries from its own start.
+typedef McpRegion = ({
+  int start,
+  int end,
+  String text,
+  List<NoteFormatRange> formats,
+});
+
+/// A change the person can take back while [possible] says nothing has
+/// changed it since.
+typedef McpUndo = ({bool Function() possible, void Function() run});
+
+/// A change to a note's text: the note after it, the stretches of its text
+/// that are new, and how to take it back. [undo] is null when nothing
+/// changed.
+typedef McpWritten = ({
+  Note note,
+  List<({int start, int end})> changed,
+  McpUndo? undo,
+});
 
 /// Everything an assistant can reach, and the only way it reaches anything.
 ///
@@ -224,13 +270,27 @@ class McpLibrary {
     );
   }
 
-  Note create({required String title, String body = ''}) {
+  /// A new note called [title] that says [body] below it, with [formats]
+  /// over [body] from its start.
+  Note create({
+    required String title,
+    String body = '',
+    List<NoteFormatRange> formats = const [],
+  }) {
     final heading = _clean(title, maxTitle, 'title').trim();
     if (heading.isEmpty) throw const McpRefusal('A note needs a title.');
     final rest = _clean(body, maxNoteText, 'body');
     _checkCreate();
     final text = rest.isEmpty ? heading : '$heading\n$rest';
-    return notes.create(body: text, authored: false);
+    final note = notes.create(body: text, authored: false);
+    if (formats.isEmpty || rest.isEmpty) return note;
+    notes.updateForAssistant(
+      note.id,
+      text,
+      diffTexts(text, text),
+      formats: _shift(formats, heading.length + 1),
+    );
+    return notes.byId(note.id)!;
   }
 
   void _checkCreate() {
@@ -241,30 +301,51 @@ class McpLibrary {
     }
   }
 
-  Note append(String id, String text) {
+  McpWritten append(String id, String text) {
     final addition = _clean(text, maxAppend, 'text');
     if (addition.trim().isEmpty) {
       throw const McpRefusal('There’s no text to add.');
     }
     final note = _writable(id);
-    final body = note.body;
-    final joined = body.isEmpty || body.endsWith('\n')
-        ? '$body$addition'
-        : '$body\n$addition';
-    return _write(note, joined);
+    return _splice(note, [_atEnd(note.body, addition)]);
   }
 
-  McpTask addTask(String noteId, String text) {
+  ({McpTask task, McpUndo? undo}) addTask(String noteId, String text) {
     final words = _taskWords(text);
     final note = _writable(noteId);
-    final line = '${_box(note)}$words';
-    final body = note.body;
-    final joined = body.isEmpty || body.endsWith('\n')
-        ? '$body$line'
-        : '$body\n$line';
-    final written = _write(note, joined);
-    return tasksIn(written).lastWhere((task) => task.text == words);
+    final written = _splice(note, [
+      _atEnd(note.body, '${taskBoxOf(note)}$words'),
+    ]);
+    return (
+      task: tasksIn(written.note).lastWhere((task) => task.text == words),
+      undo: written.undo,
+    );
   }
+
+  /// [text] at the end of [body], on a line of its own.
+  static McpRegion _atEnd(
+    String body,
+    String text, [
+    List<NoteFormatRange> formats = const [],
+  ]) {
+    final lead = body.isEmpty || body.endsWith('\n') ? '' : '\n';
+    return (
+      start: body.length,
+      end: body.length,
+      text: '$lead$text',
+      formats: _shift(formats, lead.length),
+    );
+  }
+
+  static List<NoteFormatRange> _shift(List<NoteFormatRange> formats, int by) =>
+      [
+        for (final range in formats)
+          NoteFormatRange(
+            start: range.start + by,
+            end: range.end + by,
+            format: range.format,
+          ),
+      ];
 
   McpTask setTaskDone(String taskId, {required bool done}) {
     final task = _taskAt(taskId);
@@ -369,48 +450,113 @@ class McpLibrary {
   /// Makes every edit in [edits] to the note as it stands now: offsets and
   /// matches all refer to that one text, and no two may overlap. An edit
   /// can't cut an attachment out. Styles and attachments move with the text
-  /// around them.
-  Note edit(String id, List<McpEdit> edits) {
+  /// around them. At most [limit] edits, each adding at most [maxText]
+  /// characters.
+  McpWritten edit(
+    String id,
+    List<McpEdit> edits, {
+    int limit = maxEdits,
+    int maxText = maxAppend,
+  }) {
+    final planned = plan(id, edits, limit: limit, maxText: maxText);
+    return _splice(planned.note, planned.regions);
+  }
+
+  /// Where each of [edits] would land in the note with [id], checked as
+  /// [edit] checks them, without writing anything: the note as read, and
+  /// the regions in its own text, sorted and apart. Text inserted where
+  /// another edit starts goes before it, in the order the edits came.
+  ({Note note, List<McpRegion> regions}) plan(
+    String id,
+    List<McpEdit> edits, {
+    int limit = maxEdits,
+    int maxText = maxAppend,
+  }) {
     if (edits.isEmpty) throw const McpRefusal('There are no edits.');
-    if (edits.length > maxEdits) {
-      throw const McpRefusal('That’s more than $maxEdits edits at once.');
+    if (edits.length > limit) {
+      throw McpRefusal('That’s more than $limit edits at once.');
     }
     final note = _writable(id);
     final body = note.body;
-    final regions = <_Region>[];
+    final regions = <McpRegion>[];
     for (final edit in edits) {
       switch (edit) {
-        case McpReplace(:final find, :final replacement, :final occurrence):
-          final needle = _clean(find, maxAppend, 'find');
-          final text = _clean(replacement, maxAppend, 'replacement');
+        case McpReplace(
+          :final find,
+          :final replacement,
+          :final occurrence,
+          :final formats,
+        ):
+          final needle = _clean(find, maxText, 'find');
+          final text = _clean(replacement, maxText, 'replacement');
           if (needle.isEmpty) throw const McpRefusal('find can’t be empty.');
-          final found = <int>[];
-          for (var at = body.indexOf(needle); at >= 0;) {
-            found.add(at);
-            at = body.indexOf(needle, at + needle.length);
-          }
+          final found = _occurrences(body, needle);
           final quoted = '“${_clipped(needle)}”';
-          if (found.isEmpty) throw McpRefusal('$quoted isn’t in the note.');
           final List<int> chosen;
           if (occurrence == null) {
-            if (found.length > 1) {
-              throw McpRefusal(
-                '$quoted is in the note ${found.length} times. Say which '
-                'occurrence, or all.',
-              );
-            }
-            chosen = found;
+            chosen = [_only(found, quoted)];
           } else if (occurrence == 0) {
+            if (found.isEmpty) throw McpRefusal('$quoted isn’t in the note.');
             chosen = found;
           } else if (occurrence > found.length) {
             throw McpRefusal(
-              '$quoted is in the note only ${found.length} times.',
+              found.isEmpty
+                  ? '$quoted isn’t in the note.'
+                  : '$quoted is in the note only ${found.length} times.',
             );
           } else {
             chosen = [found[occurrence - 1]];
           }
           for (final at in chosen) {
-            regions.add((start: at, end: at + needle.length, text: text));
+            regions.add((
+              start: at,
+              end: at + needle.length,
+              text: text,
+              formats: formats,
+            ));
+          }
+        case McpInsert(
+          :final anchor,
+          :final before,
+          :final text,
+          :final formats,
+        ):
+          final lines = _clean(
+            text,
+            maxText,
+            'text',
+          ).replaceFirst(RegExp(r'\n+$'), '');
+          if (lines.trim().isEmpty) {
+            throw const McpRefusal('There’s no text to add.');
+          }
+          if (anchor == null) {
+            regions.add(_atEnd(body, lines, formats));
+            break;
+          }
+          final needle = _clean(
+            anchor,
+            maxText,
+            'anchor',
+          ).replaceAll(RegExp(r'^\n+|\n+$'), '');
+          if (needle.isEmpty) throw const McpRefusal('anchor can’t be empty.');
+          final at = _only(_occurrences(body, needle), '“${_clipped(needle)}”');
+          if (before) {
+            final start = at == 0 ? 0 : body.lastIndexOf('\n', at - 1) + 1;
+            regions.add((
+              start: start,
+              end: start,
+              text: '$lines\n',
+              formats: formats,
+            ));
+          } else {
+            final lineEnd = body.indexOf('\n', at + needle.length);
+            final end = lineEnd < 0 ? body.length : lineEnd;
+            regions.add((
+              start: end,
+              end: end,
+              text: '\n$lines',
+              formats: _shift(formats, 1),
+            ));
           }
         case McpSplice(:final start, :final end, :final text, :final expected):
           final from = _realOffset(note, start);
@@ -430,23 +576,68 @@ class McpLibrary {
           regions.add((
             start: from,
             end: to,
-            text: _clean(text, maxAppend, 'text'),
+            text: _clean(text, maxText, 'text'),
+            formats: const [],
           ));
       }
     }
-    regions.sort((a, b) => a.start.compareTo(b.start));
-    for (var i = 1; i < regions.length; i++) {
-      if (regions[i].start < regions[i - 1].end ||
-          regions[i].start == regions[i - 1].start) {
+    final sorted = [for (var i = 0; i < regions.length; i++) (i, regions[i])]
+      ..sort(
+        (a, b) => a.$2.start != b.$2.start
+            ? a.$2.start.compareTo(b.$2.start)
+            : a.$2.end != b.$2.end
+            ? a.$2.end.compareTo(b.$2.end)
+            : a.$1.compareTo(b.$1),
+      );
+    final apart = <McpRegion>[];
+    for (final (_, region) in sorted) {
+      final last = apart.isEmpty ? null : apart.last;
+      if (last != null &&
+          last.start == last.end &&
+          last.start == region.start) {
+        apart.last = (
+          start: last.start,
+          end: region.end,
+          text: last.text + region.text,
+          formats: [
+            ...last.formats,
+            ..._shift(region.formats, last.text.length),
+          ],
+        );
+      } else if (last != null && region.start < last.end) {
         throw const McpRefusal('Two of those edits overlap.');
+      } else {
+        apart.add(region);
       }
     }
-    return _splice(note, regions);
+    return (note: note, regions: apart);
+  }
+
+  static List<int> _occurrences(String body, String needle) => [
+    for (
+      var at = body.indexOf(needle);
+      at >= 0;
+      at = body.indexOf(needle, at + needle.length)
+    )
+      at,
+  ];
+
+  /// The one place [found] holds, or a refusal that names [quoted].
+  static int _only(List<int> found, String quoted) {
+    if (found.isEmpty) throw McpRefusal('$quoted isn’t in the note.');
+    if (found.length > 1) {
+      throw McpRefusal(
+        '$quoted is in the note ${found.length} times. Say which '
+        'occurrence, or all.',
+      );
+    }
+    return found.single;
   }
 
   /// Writes [regions], sorted and apart, into [note], moving styles and
-  /// attachments along. None of them holds an attachment's anchor.
-  Note _splice(Note note, List<_Region> regions) {
+  /// attachments along and giving each region its own styles. None of them
+  /// holds an attachment's anchor.
+  McpWritten _splice(Note note, List<McpRegion> regions) {
     var text = note.body;
     var formats = note.formats;
     var attachments = note.attachments;
@@ -466,6 +657,13 @@ class McpLibrary {
             end: moved(range.end),
             format: range.format,
           ),
+        for (final range in region.formats)
+          if (range.start < range.end && range.end <= region.text.length)
+            NoteFormatRange(
+              start: region.start + range.start,
+              end: region.start + range.end,
+              format: range.format,
+            ),
       ];
       attachments = [
         for (final ref in attachments)
@@ -474,11 +672,180 @@ class McpLibrary {
               : ref,
       ];
     }
-    return _write(
+    final written = _write(
       note,
       text,
       formats: normalizeNoteFormats(formats, text.length),
       attachments: attachments,
+    );
+    final changed = <({int start, int end})>[];
+    final back = <McpRegion>[];
+    var shift = 0;
+    for (final region in regions) {
+      final start = region.start + shift;
+      final end = start + region.text.length;
+      changed.add((start: start, end: end));
+      back.add((
+        start: start,
+        end: end,
+        text: note.body.substring(region.start, region.end),
+        formats: _within(note.formats, region.start, region.end),
+      ));
+      shift += region.text.length - (region.end - region.start);
+    }
+    final same =
+        written.body == note.body &&
+        listEquals(written.formats, note.formats) &&
+        listEquals(written.attachments, note.attachments);
+    return (
+      note: written,
+      changed: changed,
+      undo: same ? null : _undo(note, written, back),
+    );
+  }
+
+  /// The parts of [formats] between [start] and [end], from [start].
+  static List<NoteFormatRange> _within(
+    List<NoteFormatRange> formats,
+    int start,
+    int end,
+  ) => [
+    for (final range in formats)
+      if (range.start < end && range.end > start)
+        NoteFormatRange(
+          start: max(range.start, start) - start,
+          end: min(range.end, end) - start,
+          format: range.format,
+        ),
+  ];
+
+  /// Where each offset of [after] is in [now], for offsets on lines [now]
+  /// kept as they were, or at the start of one; null for the rest. Lines are
+  /// matched as the longest run they share in order, so typing on other
+  /// lines, however many, moves an offset without losing it.
+  static int? Function(int) _keptLines(String after, String now) {
+    List<int> starts(String text) => [
+      0,
+      for (var i = 0; i < text.length; i++)
+        if (text.codeUnitAt(i) == 0x0A) i + 1,
+    ];
+    final a = starts(after);
+    final b = starts(now);
+    String line(String text, List<int> at, int i) =>
+        text.substring(at[i], i + 1 < at.length ? at[i + 1] : text.length);
+    final pairs = <int, int>{};
+    var head = 0;
+    while (head < a.length &&
+        head < b.length &&
+        line(after, a, head) == line(now, b, head)) {
+      pairs[head] = head;
+      head++;
+    }
+    var tail = 0;
+    while (tail < a.length - head &&
+        tail < b.length - head &&
+        line(after, a, a.length - 1 - tail) ==
+            line(now, b, b.length - 1 - tail)) {
+      pairs[a.length - 1 - tail] = b.length - 1 - tail;
+      tail++;
+    }
+    final n = a.length - head - tail;
+    final m = b.length - head - tail;
+    if (n > 0 && m > 0 && n * m <= 1000000) {
+      final lengths = List.generate(n + 1, (_) => List.filled(m + 1, 0));
+      for (var i = n - 1; i >= 0; i--) {
+        for (var j = m - 1; j >= 0; j--) {
+          lengths[i][j] = line(after, a, head + i) == line(now, b, head + j)
+              ? lengths[i + 1][j + 1] + 1
+              : max(lengths[i + 1][j], lengths[i][j + 1]);
+        }
+      }
+      for (var i = 0, j = 0; i < n && j < m;) {
+        if (line(after, a, head + i) == line(now, b, head + j)) {
+          pairs[head + i++] = head + j++;
+        } else if (lengths[i + 1][j] >= lengths[i][j + 1]) {
+          i++;
+        } else {
+          j++;
+        }
+      }
+    }
+    return (at) {
+      var i = a.length - 1;
+      while (a[i] > at) {
+        i--;
+      }
+      final j = pairs[i];
+      if (j != null) return b[j] + at - a[i];
+      final above = i > 0 && at == a[i] ? pairs[i - 1] : null;
+      return above == null ? null : b[above] + a[i] - a[i - 1];
+    };
+  }
+
+  /// Takes [after] back to [before] by writing [back], the old text of each
+  /// changed stretch, over it. Possible while the note may still be changed
+  /// and every stretch is as it was written; typing elsewhere in the note
+  /// since is kept.
+  McpUndo _undo(Note before, Note after, List<McpRegion> back) {
+    List<McpRegion>? located() {
+      final now = notes.byId(after.id);
+      if (now == null ||
+          now.isHidden ||
+          now.isTrashed ||
+          now.isDrawing ||
+          readOnlyReason(now) != null) {
+        return null;
+      }
+      if (now.body == after.body) return back;
+      final edit = diffTexts(after.body, now.body);
+      final delta = edit.newEnd - edit.oldEnd;
+      final kept = _keptLines(after.body, now.body);
+      int? moved(int at, {required bool end}) {
+        if (end ? at <= edit.start : at < edit.start) return at;
+        if (end ? at > edit.oldEnd : at >= edit.oldEnd) return at + delta;
+        return kept(at);
+      }
+
+      final out = <McpRegion>[];
+      for (final region in back) {
+        final start = moved(region.start, end: false);
+        final end = moved(region.end, end: true);
+        if (start == null ||
+            end == null ||
+            end - start != region.end - region.start ||
+            now.body.substring(start, end) !=
+                after.body.substring(region.start, region.end)) {
+          return null;
+        }
+        out.add((
+          start: start,
+          end: end,
+          text: region.text,
+          formats: region.formats,
+        ));
+      }
+      return out;
+    }
+
+    return (
+      possible: () => located() != null,
+      run: () {
+        final regions = located();
+        if (regions == null) return;
+        final now = notes.byId(after.id)!;
+        if (now.body == after.body &&
+            listEquals(now.formats, after.formats) &&
+            listEquals(now.attachments, after.attachments)) {
+          _write(
+            now,
+            before.body,
+            formats: before.formats,
+            attachments: before.attachments,
+          );
+          return;
+        }
+        _splice(now, regions);
+      },
     );
   }
 
@@ -698,8 +1065,13 @@ class McpLibrary {
     final words = _taskWords(text);
     final task = _taskAt(taskId);
     final note = _splice(task.note, [
-      (start: task.line.textStart, end: task.line.end, text: words),
-    ]);
+      (
+        start: task.line.textStart,
+        end: task.line.end,
+        text: words,
+        formats: const [],
+      ),
+    ]).note;
     return tasksIn(
       note,
     ).firstWhere((each) => each.line.start == task.line.start);
@@ -708,7 +1080,7 @@ class McpLibrary {
   /// Takes a task's line out of its note. The note stays.
   Note removeTask(String taskId) {
     final task = _taskAt(taskId);
-    return _splice(task.note, [_lineOf(task)]);
+    return _splice(task.note, [_lineOf(task)]).note;
   }
 
   /// Moves a task to the end of [noteId], or before [beforeTaskId] there,
@@ -725,15 +1097,16 @@ class McpLibrary {
     if (before != null && before.note.id != noteId) {
       throw const McpRefusal('before_task_id is a task in that note.');
     }
-    final line = '${_box(target, done: task.done)}${task.text}';
+    final line = '${taskBoxOf(target, done: task.done)}${task.text}';
     final body = target.body;
-    final _Region insert = before != null
-        ? (start: before.line.start, end: before.line.start, text: '$line\n')
-        : (
-            start: body.length,
-            end: body.length,
-            text: body.isEmpty || body.endsWith('\n') ? line : '\n$line',
-          );
+    final McpRegion insert = before != null
+        ? (
+            start: before.line.start,
+            end: before.line.start,
+            text: '$line\n',
+            formats: const [],
+          )
+        : _atEnd(body, line);
     final removal = _lineOf(task);
     var at = insert.start + (insert.text.startsWith('\n') ? 1 : 0);
     final Note written;
@@ -742,12 +1115,12 @@ class McpLibrary {
       written = _splice(
         target,
         [removal, insert]..sort((a, b) => a.start.compareTo(b.start)),
-      );
+      ).note;
     } else {
       if (body.length + insert.text.length > maxNoteLength) {
         throw const McpRefusal('That would make the note too long.');
       }
-      written = _splice(target, [insert]);
+      written = _splice(target, [insert]).note;
       _splice(task.note, [removal]);
     }
     return tasksIn(written).firstWhere((each) => each.line.start == at);
@@ -755,7 +1128,7 @@ class McpLibrary {
 
   /// The whole line [task] is on, with the line break that ends it, or the
   /// one before it at the end of a note.
-  _Region _lineOf(McpTask task) {
+  McpRegion _lineOf(McpTask task) {
     final body = task.note.body;
     final line = body.substring(task.line.start, task.line.end);
     if (line.contains(_anchor)) {
@@ -764,10 +1137,15 @@ class McpLibrary {
       );
     }
     if (task.line.end < body.length) {
-      return (start: task.line.start, end: task.line.end + 1, text: '');
+      return (
+        start: task.line.start,
+        end: task.line.end + 1,
+        text: '',
+        formats: const [],
+      );
     }
     final start = task.line.start > 0 ? task.line.start - 1 : 0;
-    return (start: start, end: task.line.end, text: '');
+    return (start: start, end: task.line.end, text: '', formats: const []);
   }
 
   String _taskWords(String text) {
@@ -779,7 +1157,7 @@ class McpLibrary {
   }
 
   /// A task box in the style [note]'s tasks already use.
-  String _box(Note note, {bool done = false}) {
+  String taskBoxOf(Note note, {bool done = false}) {
     final existing = taskLines(note.body);
     final markdown =
         existing.isNotEmpty &&
@@ -875,7 +1253,9 @@ class McpLibrary {
     if (body.length > maxNoteLength) {
       throw const McpRefusal('That would make the note too long.');
     }
-    if (body == note.body) return note;
+    if (body == note.body && formats == null && attachments == null) {
+      return note;
+    }
     notes.updateForAssistant(
       note.id,
       body,
