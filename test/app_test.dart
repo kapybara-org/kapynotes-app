@@ -1527,21 +1527,30 @@ void main() {
     }, variant: TargetPlatformVariant.desktop());
 
     testWidgets(
-      'New drawing opens the drawing in a new tab and keeps the note',
+      "New drawing opens the drawing on Drawings' own page, with no tabs, "
+      'and the note waits in its tab for Notes',
       (tester) async {
         await openNote(tester);
         await press(tester, ShortcutAction.newDrawing);
         expect(notes.notes.where((note) => note.isDrawing), hasLength(1));
-        final drawing = notes.notes.singleWhere((note) => note.isDrawing);
-        expectAfterOpenNote(tester, drawing.title);
         expect(find.byType(DrawingCanvas), findsOneWidget);
+        expect(
+          tester.widget<TabRowReveal>(find.byType(TabRowReveal)).shown,
+          isFalse,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('rail-notes')));
+        await tester.pumpAndSettle();
+        expect(tabTitles(tester), ['Open note']);
+        expect(activeTitle(tester), 'Open note');
+        expect(find.byType(DrawingCanvas), findsNothing);
       },
       variant: TargetPlatformVariant.desktop(),
     );
 
     testWidgets(
       'a new note made from Quick find opens in a new tab, whether it starts '
-      'from words typed or from none, and so does a new drawing',
+      "from words typed or from none, and a new drawing on Drawings' own page",
       (tester) async {
         await openNote(tester);
         Finder row(String title) =>
@@ -1563,13 +1572,16 @@ void main() {
         expectAfterOpenNote(tester, 'Call the garage');
 
         await choose('', 'New drawing');
-        final drawing = notes.notes.singleWhere((note) => note.isDrawing);
-        expect(tabTitles(tester), [
-          'Open note',
-          'Call the garage',
-          drawing.title,
-        ]);
-        expect(activeTitle(tester), drawing.title);
+        expect(notes.notes.where((note) => note.isDrawing), hasLength(1));
+        expect(find.byType(DrawingCanvas), findsOneWidget);
+        expect(
+          tester.widget<TabRowReveal>(find.byType(TabRowReveal)).shown,
+          isFalse,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('rail-notes')));
+        await tester.pumpAndSettle();
+        expectAfterOpenNote(tester, 'Call the garage');
       },
       variant: TargetPlatformVariant.desktop(),
     );
@@ -8437,6 +8449,12 @@ void main() {
         },
       ];
       await pumpApp(tester, size: const Size(420, 800));
+      for (final key in ['note-back', 'bar-folders', 'folders-drawings-tile']) {
+        await tester.tap(find.byKey(ValueKey(key)));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.widgetWithText(NoteRow, 'Sketch'));
+      await tester.pumpAndSettle();
       expect(find.byType(DrawingCanvas), findsOneWidget);
 
       // Long and sideways: the shape of a page swipe, which opened the notes
@@ -16138,6 +16156,43 @@ void main() {
       expect(await openFilter(), findsOneWidget);
     });
 
+    testWidgets('a drawing left in a tab by an older build opens in no tab, '
+        'and the app opens on Notes even when the drawing was the last one '
+        'open', (tester) async {
+      store.data['notes.v1'] = [
+        {'id': 'words', 'body': 'Words', 'createdAt': 2000, 'updatedAt': 2000},
+        {
+          'id': 'sketch',
+          'body': 'Sketch',
+          'createdAt': 3000,
+          'updatedAt': 3000,
+          'drawing': {'elements': <Object?>[]},
+        },
+      ];
+      store.data[EditorWorkspace.storeKey] = {
+        'tabs': [
+          {
+            'panes': ['words'],
+          },
+          {
+            'panes': ['sketch'],
+          },
+        ],
+        'tab': 1,
+      };
+      prefs.lastOpenedNoteId = 'sketch';
+      await pumpApp(tester);
+      expect(spaceTitle(tester), 'My notes');
+      expect(find.byType(DrawingCanvas), findsNothing);
+      expect(
+        tester
+            .widget<NoteTabRow>(find.byType(NoteTabRow))
+            .tabs
+            .map((tab) => tab.title),
+        ['Words'],
+      );
+    });
+
     testWidgets('Drawings says so while there are none', (tester) async {
       await notes.load();
       notes.create(body: 'Words');
@@ -16167,7 +16222,9 @@ void main() {
     });
 
     testWidgets('Notes lists notes and Drawings drawings, and a drawing '
-        'opens in Drawings wherever it was found', (tester) async {
+        "opens on Drawings' own page wherever it was found, never in a tab", (
+      tester,
+    ) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
       store.data['notes.v1'] = [
@@ -16188,19 +16245,97 @@ void main() {
       await openSpace(tester, 'drawings');
       expect(rowTitles(tester), ['Sketch']);
 
-      // Back in Notes on Words, Back goes to the drawing, and the list goes
-      // with it.
+      // Found from Notes, the drawing takes the list to Drawings, and the
+      // day's tabs wait as they were.
       await openSpace(tester, 'notes');
       expect(openNoteBody(tester), 'Words');
-      await pressShortcut(tester, shortcuts.bindingFor(ShortcutAction.goBack)!);
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.findNotes)!,
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('command-menu-field')),
+        'Sketch',
+      );
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(find.byType(DrawingCanvas), findsOneWidget);
       expect(spaceTitle(tester), 'Drawings');
       expect(rowTitles(tester), ['Sketch']);
+      expect(
+        tester.widget<TabRowReveal>(find.byType(TabRowReveal)).shown,
+        isFalse,
+      );
+
+      await openSpace(tester, 'notes');
+      expect(openNoteBody(tester), 'Words');
+      expect(
+        tester
+            .widget<NoteTabRow>(find.byType(NoteTabRow))
+            .tabs
+            .map((tab) => tab.title),
+        ['Words'],
+      );
     });
 
-    testWidgets('Drawings opens its own first drawing in place of the note, '
-        'and Notes gets the note back', (tester) async {
+    for (final (drawings, listShown, newDrawing, recent) in [
+      (false, true, false, false),
+      (true, true, true, false),
+      (true, false, true, true),
+    ]) {
+      testWidgets(
+        "Drawings' own page with ${drawings ? 'drawings' : 'none yet'} and "
+        'the list ${listShown ? 'shown' : 'hidden'} has '
+        '${newDrawing ? 'New drawing' : 'no button'} and '
+        '${recent ? 'Recent' : 'no Recent'}',
+        (tester) async {
+          store.data['notes.v1'] = [
+            {
+              'id': 'words',
+              'body': 'Words',
+              'createdAt': 2000,
+              'updatedAt': 2000,
+            },
+            if (drawings)
+              {
+                'id': 'sketch',
+                'body': 'Sketch',
+                'createdAt': 1000,
+                'updatedAt': 1000,
+                'drawing': {'elements': <Object?>[]},
+              },
+          ];
+          prefs.lastOpenedNoteId = 'words';
+          await pumpApp(tester);
+          if (!listShown) {
+            prefs.toggleSidebar();
+            await tester.pumpAndSettle();
+          }
+          await openSpace(tester, 'drawings');
+
+          expect(find.text('No drawing open'), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('empty-new-drawing')),
+            newDrawing ? findsOneWidget : findsNothing,
+          );
+          expect(
+            find.byKey(const ValueKey('sidebar-empty-new-drawing')),
+            !drawings && listShown ? findsOneWidget : findsNothing,
+            reason: 'the list offers New drawing over its own No drawings yet',
+          );
+          expect(
+            find.byKey(const ValueKey('recent-drawing-sketch')),
+            recent ? findsOneWidget : findsNothing,
+          );
+        },
+      );
+    }
+
+    testWidgets("Drawings opens on its own page, with New drawing and the "
+        'recent drawings to open there, and Notes gets the note back', (
+      tester,
+    ) async {
       store.data['notes.v1'] = [
         {'id': 'words', 'body': 'Words', 'createdAt': 2000, 'updatedAt': 2000},
         {
@@ -16217,16 +16352,85 @@ void main() {
 
       await openSpace(tester, 'drawings');
       expect(noteField, findsNothing);
+      expect(find.byType(DrawingCanvas), findsNothing);
+      expect(find.byKey(const ValueKey('empty-new-drawing')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('recent-drawing-sketch')),
+        findsNothing,
+        reason: 'beside the list Recent would only repeat its cards',
+      );
+      prefs.toggleSidebar();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('recent-drawing-sketch')));
+      await tester.pumpAndSettle();
       expect(find.byType(DrawingCanvas), findsOneWidget);
+      expect(
+        tester.widget<TabRowReveal>(find.byType(TabRowReveal)).shown,
+        isFalse,
+      );
 
       await openSpace(tester, 'notes');
       expect(find.byType(DrawingCanvas), findsNothing);
       expect(openNoteBody(tester), 'Words');
+
+      await openSpace(tester, 'drawings');
+      await tester.tap(find.byKey(const ValueKey('empty-new-drawing')));
+      await tester.pumpAndSettle();
+      expect(notes.notes.where((note) => note.isDrawing), hasLength(2));
+      expect(find.byType(DrawingCanvas), findsOneWidget);
+      expect(spaceTitle(tester), 'Drawings');
     });
 
+    for (final shown in ['archive', 'trash']) {
+      testWidgets('leaving the $shown opened from Drawings comes back to '
+          "Drawings' own page, and Notes still has the note", (tester) async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        store.data['notes.v1'] = [
+          {
+            'id': 'words',
+            'body': 'Words',
+            'createdAt': 2000,
+            'updatedAt': 2000,
+          },
+          {
+            'id': 'sketch',
+            'body': 'Sketch',
+            'createdAt': 1000,
+            'updatedAt': 1000,
+            'drawing': {'elements': <Object?>[]},
+          },
+        ];
+        prefs.lastOpenedNoteId = 'words';
+        await pumpApp(tester);
+        await openSpace(tester, 'drawings');
+        await tester.tap(find.widgetWithText(NoteRow, 'Sketch'));
+        await tester.pumpAndSettle();
+        expect(find.byType(DrawingCanvas), findsOneWidget);
+
+        for (final show in [shown, 'all']) {
+          await tester.tap(find.byKey(const ValueKey('notes-view')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(ValueKey('notes-filter-$show')));
+          await tester.pumpAndSettle();
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+        }
+        expect(spaceTitle(tester), 'Drawings');
+        expect(find.byKey(const ValueKey('empty-new-drawing')), findsOneWidget);
+        expect(
+          tester.widget<TabRowReveal>(find.byType(TabRowReveal)).shown,
+          isFalse,
+        );
+
+        await openSpace(tester, 'notes');
+        expect(openNoteBody(tester), 'Words');
+      });
+    }
+
     for (final leave in ['hidden', 'archived']) {
-      testWidgets('a note $leave while Drawings has it parked does not come '
-          'back on the page in Notes', (tester) async {
+      testWidgets('a note $leave while Drawings is open does not come back '
+          'on the page in Notes', (tester) async {
         store.data['notes.v1'] = [
           {
             'id': 'words',
@@ -16247,6 +16451,8 @@ void main() {
         expect(openNoteBody(tester), 'Words');
 
         await openSpace(tester, 'drawings');
+        await tester.tap(find.widgetWithText(NoteRow, 'Sketch'));
+        await tester.pumpAndSettle();
         expect(find.byType(DrawingCanvas), findsOneWidget);
         if (leave == 'hidden') {
           notes.hide('words');

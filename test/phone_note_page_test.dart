@@ -937,6 +937,40 @@ void main() {
       expect(find.byTooltip('Close tab'), findsOneWidget);
     });
 
+    testWidgets("a drawing's page has no tabs, and the note's tabs wait for "
+        'Notes as they were', (tester) async {
+      (store.data['notes.v1']! as List).add({
+        'id': 'sketch',
+        'body': 'Floor plan',
+        'createdAt': _now.millisecondsSinceEpoch,
+        'updatedAt': _now.millisecondsSinceEpoch,
+        'drawing': {'elements': <Object?>[]},
+      });
+      await threeTabs(tester);
+      expect(tabs, findsNWidgets(3));
+      Future<void> press(String key) async {
+        await tester.tap(find.byKey(ValueKey(key)));
+        await tester.pumpAndSettle();
+      }
+
+      await press('note-back');
+      await press('bar-folders');
+      await press('folders-drawings-tile');
+      await tester.tap(find.widgetWithText(NoteRow, 'Floor plan'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('drawing-sketch')), findsOneWidget);
+      expect(row, findsNothing);
+      expect(tabs, findsNothing);
+
+      await press('note-back');
+      await press('bar-notes');
+      await tester.tap(find.widgetWithText(NoteRow, 'Call with Arjun'));
+      await tester.pumpAndSettle();
+      expect(tabs, findsNWidgets(3));
+      expect(tab('sketch'), findsNothing);
+      expect(openNoteBody(tester), startsWith('Call with Arjun'));
+    });
+
     testWidgets('the × closes the open tab and shows the tab on its right, or '
         'on its left for the last, and closing the last tab goes back to '
         'the list', (tester) async {
