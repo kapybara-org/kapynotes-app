@@ -215,23 +215,26 @@ void main() {
       expect(desk.text, endsWith('\n\nafter'));
     }, variant: desktopPlatforms);
 
-    testWidgets('Return goes down a column; Escape returns to the note', (
-      tester,
-    ) async {
-      final desk = Desk(tester);
-      await desk.open(body);
-      await desk.click(desk.at(body.indexOf('| Tea')));
-      await desk.key(LogicalKeyboardKey.enter);
-      await desk.settle();
-      expect(desk.text, contains('| Tea | 4 |\n|  |  |'));
-      await desk.key(LogicalKeyboardKey.escape);
-      await desk.settle();
-      expect(cell, findsNothing);
-      await desk.type('z');
-      expect(desk.text, endsWith('after'));
-      expect(desk.text, contains('z'));
-      expect(desk.text, isNot(contains('| z')));
-    }, variant: desktopPlatforms);
+    testWidgets(
+      'Return starts a line in the cell; Escape returns to the note',
+      (tester) async {
+        final desk = Desk(tester);
+        await desk.open(body);
+        await desk.click(desk.at(body.indexOf('| Tea')));
+        expect(await desk.key(LogicalKeyboardKey.enter), isFalse);
+        await desk.typeInField('\n');
+        expect(desk.text, contains('| Tea<br> | 4 |\n\nafter'));
+        expect(editing(tester), 'Tea\n');
+        await desk.key(LogicalKeyboardKey.escape);
+        await desk.settle();
+        expect(cell, findsNothing);
+        await desk.type('z');
+        expect(desk.text, endsWith('after'));
+        expect(desk.text, contains('z'));
+        expect(desk.text, isNot(contains('| z')));
+      },
+      variant: desktopPlatforms,
+    );
   });
 
   group('pictures and files', () {

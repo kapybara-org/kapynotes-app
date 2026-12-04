@@ -65,7 +65,6 @@ class TableCellEditor extends ChangeNotifier {
   /// grips, whose finger-sized targets reach over the cell's edge.
   bool Function(Offset global)? _passThrough;
   ValueChanged<bool>? _onTab;
-  VoidCallback? _onEnter;
   ValueChanged<AxisDirection>? _onArrow;
   ValueChanged<TableCommand>? _onCommand;
   ValueChanged<({Offset at, List<ContextMenuButtonItem> items})>?
@@ -73,9 +72,10 @@ class TableCellEditor extends ChangeNotifier {
   VoidCallback? _onUndo;
   VoidCallback? _onRedo;
 
-  /// Claims Tab, Shift+Tab, Return, Escape, undo and redo, and an arrow key
-  /// pressed at the edge of the cell's words; every other key belongs to the
-  /// field.
+  /// Claims Tab, Shift+Tab, Escape, undo and redo, and an arrow key pressed
+  /// at the edge of the cell's words; every other key belongs to the field,
+  /// Return among them, which starts a new line in the cell as it does in Word
+  /// and Google Docs.
   ///
   /// Any other modifier is left alone, so `Ctrl+Tab` still walks to the next
   /// note — the same rule the note's own Tab handling follows — and Shift with
@@ -110,12 +110,6 @@ class TableCellEditor extends ChangeNotifier {
         keyboard.isControlPressed ||
         keyboard.isMetaPressed ||
         keyboard.isAltPressed;
-    if (key == LogicalKeyboardKey.enter ||
-        key == LogicalKeyboardKey.numpadEnter) {
-      if (modified) return false;
-      _onEnter?.call();
-      return true;
-    }
     final direction = switch (key) {
       LogicalKeyboardKey.arrowUp => AxisDirection.up,
       LogicalKeyboardKey.arrowDown => AxisDirection.down,
@@ -175,7 +169,7 @@ class TableCellEditor extends ChangeNotifier {
 
   /// Whether an arrow key has nowhere left to go inside the cell: Left with
   /// the caret before the first character, Right after the last, Up on the
-  /// first line the words wrap onto, Down on the last.
+  /// first line of the cell, Down on the last.
   bool _atEdge(AxisDirection direction) {
     final selection = field.selection;
     if (!selection.isValid || !selection.isCollapsed) return false;
@@ -243,7 +237,6 @@ class TableCellEditor extends ChangeNotifier {
     required VoidCallback onDone,
     required ValueChanged<Offset> onTapOutside,
     required ValueChanged<bool> onTab,
-    required VoidCallback onEnter,
     required ValueChanged<AxisDirection> onArrow,
     required ValueChanged<TableCommand> onCommand,
     required ValueChanged<({Offset at, List<ContextMenuButtonItem> items})>
@@ -268,7 +261,6 @@ class TableCellEditor extends ChangeNotifier {
     _onDone = onDone;
     _onTapOutside = onTapOutside;
     _onTab = onTab;
-    _onEnter = onEnter;
     _onArrow = onArrow;
     _onCommand = onCommand;
     _onContextMenu = onContextMenu;
@@ -322,7 +314,6 @@ class TableCellEditor extends ChangeNotifier {
     _onDone = null;
     _onTapOutside = null;
     _onTab = null;
-    _onEnter = null;
     _onArrow = null;
     _onCommand = null;
     _onContextMenu = null;
@@ -350,11 +341,10 @@ class TableCellEditor extends ChangeNotifier {
 class _TableCellInputFormatter extends TextInputFormatter {
   const _TableCellInputFormatter();
 
-  /// A cell holds one line of source: pasted lines are kept apart as the
-  /// <br> a cell draws as a line break, and a bare pipe is escaped so it
-  /// can't end the cell.
+  /// A line break of any platform's kind is the `\n` the field shows a
+  /// `<br>` as, and a bare pipe is escaped so it can't end the cell.
   String _safe(String text) => text
-      .replaceAll(RegExp(r'[ \t]*(\r\n|\r|\n)+[ \t]*'), '<br>')
+      .replaceAll(RegExp(r'\r\n?'), '\n')
       .replaceAll(RegExp(r'(?<!\\)\|'), r'\|');
 
   int _map(String text, int offset) =>
@@ -469,11 +459,10 @@ class _TableCellEditorBody extends StatelessWidget {
     cursorRadius: const Radius.circular(1),
     maxLines: null,
     expands: false,
-    // A cell is one line of the note however many lines its words wrap onto,
-    // so Return moves down rather than splitting the row.
-    keyboardType: TextInputType.text,
-    textInputAction: TextInputAction.next,
-    onSubmitted: (_) => editor._onEnter?.call(),
+    // Return starts a new line in the cell, on a phone's keyboard as on a
+    // desktop's; it is kept in the note as a <br>.
+    keyboardType: TextInputType.multiline,
+    textInputAction: TextInputAction.newline,
     onChanged: (value) => editor._onChanged?.call(value),
     // With a pointer, a right-click in the cell gets the table's own menu,
     // which leads with this field's Cut, Copy and Paste. A phone keeps its

@@ -203,16 +203,47 @@ void main() {
       expect(table.rows.last.cells.first.text, 'a | b');
     });
 
-    test('a line break becomes a space: a row is one line', () {
+    test('a line break of any kind becomes <br>: a row is one line', () {
       final edit = setMarkdownTableCell(
         valueOf(simple),
         tableIn(simple),
         row: 1,
         column: 0,
-        text: 'a\nb',
+        text: 'a\nb\r\nc\rd',
       );
       expect(edit.value.text.split('\n').length, 3);
-      expect(tableIn(edit.value.text).rows.last.cells.first.text, 'a b');
+      expect(
+        tableIn(edit.value.text).rows.last.cells.first.text,
+        'a<br>b<br>c<br>d',
+      );
+    });
+
+    test('a cell with lines is what every version since 1.15 reads: one row '
+        'of one table, drawn with a line break at each <br>', () {
+      final edit = setMarkdownTableCell(
+        valueOf(simple),
+        tableIn(simple),
+        row: 1,
+        column: 0,
+        text: 'back;\nmain members',
+      );
+      final analysis = MarkdownAnalyzer.analyzeWhole(edit.value.text);
+      final table = analysis.tables.single;
+      expect(table.rows, hasLength(tableIn(simple).rows.length));
+      final cell = table.rows.last.cells.first;
+      final drawn = analysis.runsIn(cell.start, cell.end).map((r) => r.text);
+      expect(drawn.join(), 'back;\nmain members');
+    });
+
+    test('a cell shows the <br> tags the grid breaks at as lines, and those '
+        'alone', () {
+      const source = '| h |\n| --- |\n| a<br>b <BR/> c `x<br>y` |';
+      final analysis = MarkdownAnalyzer.analyzeWhole(source);
+      final cell = analysis.tables.single.rows.last.cells.single;
+      expect(
+        markdownCellLines(source, cell.start, cell.end, analysis.lineBreaks),
+        'a\nb \n c `x<br>y`',
+      );
     });
 
     test('a trailing space survives, or a second word could not be typed', () {

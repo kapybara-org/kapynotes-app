@@ -1309,7 +1309,7 @@ void main() {
       await tester.enterText(field, 'a | b\nc');
       await tester.pumpAndSettle();
 
-      expect(tester.widget<TextField>(field).controller!.text, r'a \| b<br>c');
+      expect(tester.widget<TextField>(field).controller!.text, 'a \\| b\nc');
       expect(latest, '| a | b |\n| --- | --- |\n| a \\| b<br>c | 4 |');
     });
 
@@ -1350,7 +1350,7 @@ void main() {
       expect(editing(), isEmpty, reason: 'the new row\'s first cell');
     });
 
-    testWidgets('Return moves down the column and appends at the bottom', (
+    testWidgets('Return starts a new line in the cell, kept as <br>', (
       tester,
     ) async {
       const body = '| a | b |\n| --- | --- |\n| Tea | 4 |';
@@ -1362,12 +1362,14 @@ void main() {
       final rowStart = body.indexOf('| Tea');
       await tester.tapAt(centerOfRange(tester, rowStart, rowStart + 1));
       await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(await tester.sendKeyEvent(LogicalKeyboardKey.enter), isFalse);
+      await tester.enterText(
+        find.byKey(const ValueKey('table-cell-editor')),
+        'Tea\nand cake',
+      );
       await tester.pumpAndSettle();
 
-      expect(latest, '$body\n|  |  |');
-      final cell = find.byKey(const ValueKey('table-cell-editor'));
-      expect(tester.widget<TextField>(cell).controller!.text, isEmpty);
+      expect(latest, '| a | b |\n| --- | --- |\n| Tea<br>and cake | 4 |');
     });
 
     testWidgets('every keystroke stays in the cell, not only the first', (
@@ -1389,7 +1391,7 @@ void main() {
       await tester.tapAt(centerOfRange(tester, rowStart, rowStart + 1));
       await tester.pumpAndSettle();
       // Down a row, so the note's parked caret has somewhere new to go.
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
 
       for (final typed in ['Teas', 'Teas a', 'Teas an', 'Teas and']) {

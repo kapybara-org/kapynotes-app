@@ -7696,7 +7696,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     }
     final cells = table.rows[row].cells;
     final words = column < cells.length
-        ? _controller.text.substring(cells[column].start, cells[column].end)
+        ? _cellLines(cells[column].start, cells[column].end)
         : '';
     if (command != TableCommand.paste) {
       await Clipboard.setData(ClipboardData(text: words));
@@ -8049,27 +8049,6 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _scheduleTableCell(table.start, next.row, next.column);
   }
 
-  /// Return moves down in the same column, adding a row at the bottom just as
-  /// Tab does. A cell is one source line no matter how many painted lines it
-  /// wraps onto, so Return is navigation rather than a newline.
-  void _moveDownTable() {
-    final active = _activeTableCell();
-    if (active == null || widget.readOnly) return;
-    final nextRow = active.row + 1;
-    if (nextRow < active.table.rows.length) {
-      final field = _field;
-      final rect = field == null
-          ? null
-          : _cellRect(field, active.table, nextRow, active.column);
-      if (rect != null) {
-        _showCellEditor(active.table, nextRow, active.column, rect);
-      }
-      return;
-    }
-    _applyTableEdit(appendMarkdownTableRow(_controller.value, active.table));
-    _scheduleTableCell(active.table.start, nextRow, active.column);
-  }
-
   /// The arrow keys at the edge of a cell's words: on to the neighbouring
   /// cell, or out of the table altogether past its first or last one.
   ///
@@ -8165,6 +8144,18 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     height: 20 / 15,
   );
 
+  /// The words of the cell [start, end) of the note with its line breaks as
+  /// lines, as its field shows them and the clipboard takes them.
+  String _cellLines(int start, int end) {
+    final text = _controller.text;
+    return markdownCellLines(
+      text,
+      start,
+      end,
+      _controller.markdownFor(text).lineBreaks,
+    );
+  }
+
   void _showCellEditor(
     MarkdownTable table,
     int row,
@@ -8174,7 +8165,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   }) {
     final cells = table.rows[row].cells;
     final source = column < cells.length
-        ? _controller.text.substring(cells[column].start, cells[column].end)
+        ? _cellLines(cells[column].start, cells[column].end)
         : '';
     final target = (tableStart: table.start, row: row, column: column);
     final moved = _editingCell != target;
@@ -8215,7 +8206,6 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       onTapOutside: _cellTappedOutside,
       passThrough: AppPlatform.isMobile ? _tableControls.claims : null,
       onTab: (backwards) => _moveToCell(backwards: backwards),
-      onEnter: _moveDownTable,
       onArrow: _moveByArrow,
       onCommand: (command) => unawaited(
         _runTableCommand(table.start, command, row: row, column: column),

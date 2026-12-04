@@ -88,6 +88,21 @@ void main() {
         '| one<br>two | `x\\|y` |',
       );
     });
+
+    test('a cell of paragraphs, as Word and Google Docs write one, keeps '
+        'them as lines', () {
+      expect(
+        read(
+          '<table><tr><td><p>Item</p></td><td><p>Spec</p></td></tr>'
+          '<tr><td><p>Frame</p></td>'
+          '<td><p class="MsoNormal">6 ft front → 8 ft back;</p>'
+          '<p dir="ltr"><span>main members ≥ 3 mm</span></p></td></tr></table>',
+        ),
+        '| Item | Spec |\n'
+        '| --- | --- |\n'
+        '| Frame | 6 ft front → 8 ft back;<br>main members ≥ 3 mm |',
+      );
+    });
   });
 
   group('code', () {
