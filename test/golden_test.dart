@@ -1274,19 +1274,39 @@ void main() {
     );
   });
 
-  testWidgets('desktop dark drawings, none yet and none open', (tester) async {
-    await pumpForGolden(
+  for (final brightness in Brightness.values) {
+    final b = brightness.name;
+    testWidgets('desktop $b drawings, none yet and none open', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1100, 720),
+        brightness: brightness,
+        withNote: false,
+      );
+      await _openDrawings(tester);
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${b}_drawings_empty.png'),
+      );
+    });
+
+    testWidgets('desktop $b drawings, none open, the list hidden', (
       tester,
-      size: const Size(1100, 720),
-      brightness: Brightness.dark,
-      withNote: false,
-    );
-    await _openDrawings(tester);
-    await expectLater(
-      find.byType(KapyNotesApp),
-      matchesGoldenFile('goldens/desktop_dark_drawings_empty.png'),
-    );
-  });
+    ) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1100, 720),
+        brightness: brightness,
+        withDrawings: true,
+        sidebarVisible: false,
+      );
+      await _openDrawings(tester);
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${b}_drawings_page.png'),
+      );
+    });
+  }
 
   // The Folders tab as KAPY-72's boards draw it: New folder across the list
   // under the search, a folder open two levels down with the open note
