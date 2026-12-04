@@ -10,28 +10,32 @@ typedef RecentDrawing = ({Note note, String date});
 
 /// Shown in the main pane when there is no note to edit.
 class EmptyState extends StatelessWidget {
-  const EmptyState({super.key, required this.onCreate, this.hint = true})
-    : day = null,
-      drawings = false,
-      recent = const [],
-      onOpen = null;
+  const EmptyState({
+    super.key,
+    required VoidCallback this.onCreate,
+    this.hint = true,
+  }) : day = null,
+       drawings = false,
+       recent = const [],
+       onOpen = null;
 
   /// A day's own page, with no tab in front: the day's name, and New note in
   /// the middle to write on it. Enter makes the note too.
   const EmptyState.day({
     super.key,
     required String this.day,
-    required this.onCreate,
+    required VoidCallback this.onCreate,
   }) : hint = false,
        drawings = false,
        recent = const [],
        onOpen = null;
 
   /// The page in Drawings with nothing open: New drawing in the middle, and
-  /// under it the latest [recent] drawings, which [onOpen] opens.
+  /// under it the latest [recent] drawings, which [onOpen] opens. With no
+  /// [onCreate] the page leaves New drawing to the list beside it.
   const EmptyState.drawings({
     super.key,
-    required this.onCreate,
+    this.onCreate,
     required this.recent,
     required ValueChanged<String> this.onOpen,
   }) : hint = false,
@@ -44,7 +48,7 @@ class EmptyState extends StatelessWidget {
   static const double _cardWidth = 140;
   static const double _cardGap = 12;
 
-  final VoidCallback onCreate;
+  final VoidCallback? onCreate;
   final bool drawings;
 
   /// Whether to point at the list, which has notes to pick.
@@ -60,6 +64,7 @@ class EmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final onOpen = this.onOpen;
+    final onCreate = this.onCreate;
     // The paper runs to the window's edges; the words in it stay clear of the
     // home indicator, the same bargain the notes list makes.
     final page = Container(
@@ -96,48 +101,50 @@ class EmptyState extends StatelessWidget {
               ),
             ),
           ],
-          const SizedBox(height: 16),
-          Material(
-            color: palette.controlBackground,
-            borderRadius: BorderRadius.circular(7),
-            child: Semantics(
-              button: true,
-              child: InkWell(
-                key: ValueKey(
-                  drawings ? 'empty-new-drawing' : 'empty-new-note',
-                ),
-                onTap: onCreate,
-                borderRadius: BorderRadius.circular(7),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
+          if (onCreate != null) ...[
+            const SizedBox(height: 16),
+            Material(
+              color: palette.controlBackground,
+              borderRadius: BorderRadius.circular(7),
+              child: Semantics(
+                button: true,
+                child: InkWell(
+                  key: ValueKey(
+                    drawings ? 'empty-new-drawing' : 'empty-new-note',
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 6,
-                    children: [
-                      KapyIcon(
-                        KapyIcons.addRounded,
-                        size: 14,
-                        color: palette.textPrimary,
-                      ),
-                      Text(
-                        drawings ? 'New drawing' : 'New note',
-                        style: TextStyle(
-                          fontSize: AppTypeScale.control,
-                          height: 18 / 13,
-                          fontWeight: AppWeight.font(AppWeight.regular),
-                          fontVariations: AppWeight.wght(AppWeight.regular),
+                  onTap: onCreate,
+                  borderRadius: BorderRadius.circular(7),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 6,
+                      children: [
+                        KapyIcon(
+                          KapyIcons.addRounded,
+                          size: 14,
                           color: palette.textPrimary,
                         ),
-                      ),
-                    ],
+                        Text(
+                          drawings ? 'New drawing' : 'New note',
+                          style: TextStyle(
+                            fontSize: AppTypeScale.control,
+                            height: 18 / 13,
+                            fontWeight: AppWeight.font(AppWeight.regular),
+                            fontVariations: AppWeight.wght(AppWeight.regular),
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
+          ],
           if (onOpen != null && recent.isNotEmpty) ...[
             const SizedBox(height: 40),
             Text(
@@ -182,7 +189,7 @@ class EmptyState extends StatelessWidget {
                 event.logicalKey != LogicalKeyboardKey.numpadEnter)) {
           return KeyEventResult.ignored;
         }
-        onCreate();
+        onCreate?.call();
         return KeyEventResult.handled;
       },
       child: page,

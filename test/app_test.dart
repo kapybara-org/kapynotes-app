@@ -16279,6 +16279,59 @@ void main() {
       );
     });
 
+    for (final (drawings, listShown, newDrawing, recent) in [
+      (false, true, false, false),
+      (true, true, true, false),
+      (true, false, true, true),
+    ]) {
+      testWidgets(
+        "Drawings' own page with ${drawings ? 'drawings' : 'none yet'} and "
+        'the list ${listShown ? 'shown' : 'hidden'} has '
+        '${newDrawing ? 'New drawing' : 'no button'} and '
+        '${recent ? 'Recent' : 'no Recent'}',
+        (tester) async {
+          store.data['notes.v1'] = [
+            {
+              'id': 'words',
+              'body': 'Words',
+              'createdAt': 2000,
+              'updatedAt': 2000,
+            },
+            if (drawings)
+              {
+                'id': 'sketch',
+                'body': 'Sketch',
+                'createdAt': 1000,
+                'updatedAt': 1000,
+                'drawing': {'elements': <Object?>[]},
+              },
+          ];
+          prefs.lastOpenedNoteId = 'words';
+          await pumpApp(tester);
+          if (!listShown) {
+            prefs.toggleSidebar();
+            await tester.pumpAndSettle();
+          }
+          await openSpace(tester, 'drawings');
+
+          expect(find.text('No drawing open'), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('empty-new-drawing')),
+            newDrawing ? findsOneWidget : findsNothing,
+          );
+          expect(
+            find.byKey(const ValueKey('sidebar-empty-new-drawing')),
+            !drawings && listShown ? findsOneWidget : findsNothing,
+            reason: 'the list offers New drawing over its own No drawings yet',
+          );
+          expect(
+            find.byKey(const ValueKey('recent-drawing-sketch')),
+            recent ? findsOneWidget : findsNothing,
+          );
+        },
+      );
+    }
+
     testWidgets("Drawings opens on its own page, with New drawing and the "
         'recent drawings to open there, and Notes gets the note back', (
       tester,

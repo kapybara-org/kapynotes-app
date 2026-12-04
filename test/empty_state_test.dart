@@ -161,4 +161,35 @@ void main() {
     expect(find.text('Recent'), findsNothing);
     expect(find.byKey(const ValueKey('empty-new-drawing')), findsOneWidget);
   });
+
+  testWidgets('Drawings with no New drawing leaves the button to the list, '
+      'and keeps its Recent', (tester) async {
+    final opened = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.light(),
+        home: Scaffold(
+          body: EmptyState.drawings(
+            recent: [
+              (
+                note: Note(
+                  id: 'd1',
+                  body: 'Sketch',
+                  createdAt: DateTime(2026, 12, 4),
+                  updatedAt: DateTime(2026, 12, 4),
+                  drawing: NoteDrawing.empty,
+                ),
+                date: '9:41',
+              ),
+            ],
+            onOpen: opened.add,
+          ),
+        ),
+      ),
+    );
+    expect(find.text('No drawing open'), findsOneWidget);
+    expect(find.byKey(const ValueKey('empty-new-drawing')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('recent-drawing-d1')));
+    expect(opened, ['d1']);
+  });
 }
