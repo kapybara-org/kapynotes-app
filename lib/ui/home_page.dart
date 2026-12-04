@@ -136,6 +136,7 @@ import 'sidebar.dart';
 import 'sidebar_timestamp.dart';
 import 'trashed_note_bar.dart';
 import 'settings_dialog.dart';
+import 'store_update_notice.dart';
 import 'storage_full_sheet.dart';
 import 'settings/sharing_section.dart' show SharingStart;
 import 'tag_colours.dart';
@@ -6930,6 +6931,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
               child: _phoneFolderTiles(rows: regular),
             )
+          : null,
+      notice:
+          widget.storeUpdates != null &&
+              _phoneHome &&
+              !page &&
+              !tree &&
+              !pinnedPage
+          ? StoreUpdateRow(updates: widget.storeUpdates!)
           : null,
       folderBelow: tree && regular
           ? (

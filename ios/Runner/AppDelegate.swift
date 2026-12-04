@@ -15,6 +15,7 @@ import UIKit
   private var cameraSupportChannel: FlutterMethodChannel?
   private var videoShrinkChannel: FlutterMethodChannel?
   private var noiseBackgroundChannel: FlutterMethodChannel?
+  private var storeUpdateChannel: FlutterMethodChannel?
 
   override func application(
     _ application: UIApplication,
@@ -60,6 +61,9 @@ import UIKit
       with: engineBridge.applicationRegistrar.messenger()
     )
     noiseBackgroundChannel = NoiseBackground.register(
+      with: engineBridge.applicationRegistrar.messenger()
+    )
+    storeUpdateChannel = StoreUpdate.shared.register(
       with: engineBridge.applicationRegistrar.messenger()
     )
     RecordingActivity.shared.register(with: engineBridge.applicationRegistrar.messenger())

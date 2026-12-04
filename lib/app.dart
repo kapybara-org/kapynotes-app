@@ -700,14 +700,15 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     }
 
     final updates = widget.updates;
-    if (updates == null) return;
+    final storeUpdates = _storeUpdates;
+    if (updates == null && storeUpdates == null) return;
     _updateCheckTimer?.cancel();
-    // Rate-limited to once a day inside the checker, so firing this on every
-    // resume costs nothing but keeps a long-lived window current.
-    _updateCheckTimer = Timer(
-      _updateCheckDelay,
-      () => unawaited(updates.checkIfDue()),
-    );
+    // Each rate-limited to once a day inside, so firing this on every resume
+    // costs nothing but keeps a long-lived window, or a phone's Home, current.
+    _updateCheckTimer = Timer(_updateCheckDelay, () {
+      unawaited(updates?.checkIfDue());
+      unawaited(storeUpdates?.check());
+    });
   }
 
   /// Deletes for good the notes whose time in Recently deleted is up, and

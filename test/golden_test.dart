@@ -3,7 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart'
+    show LogicalKeyboardKey, MethodCall, StandardMethodCodec;
 import 'package:image/image.dart' as img;
 
 import 'package:material_ui/material_ui.dart';
@@ -2413,6 +2414,60 @@ void main() {
           await tester.pumpAndSettle();
           await matches('about_large_text');
         });
+      }
+
+      // Home's update notice (KAP-656), a row at the top of the Notes list;
+      // and on Android, once Play has downloaded the update, its Restart and
+      // Settings' own.
+      if (phone != 'se') {
+        Future<StoreUpdates> offered() async {
+          final updates = fakeStoreUpdates(
+            MemoryStore(),
+            releases: aboutReleases(),
+            answer: () async => platform == TargetPlatform.android
+                ? const StoreOffer(build: 47, staleDays: 4)
+                : const StoreOffer(
+                    version: '1.35.5',
+                    released: '2026-11-25T12:00:00Z',
+                  ),
+          );
+          await updates.check();
+          return updates;
+        }
+
+        testWidgets('phone update notice, $name', (tester) async {
+          await pumpPhone(tester, storeUpdates: await offered());
+          await tapAndSettle(tester, 'note-back');
+          expect(
+            find.byKey(const ValueKey('store-update-row')),
+            findsOneWidget,
+          );
+          await matches('update_row');
+        });
+
+        if (phone == 'android' && brightness == Brightness.dark) {
+          testWidgets('phone update downloaded, $name', (tester) async {
+            await pumpPhone(tester, storeUpdates: await offered());
+            await TestDefaultBinaryMessengerBinding
+                .instance
+                .defaultBinaryMessenger
+                .handlePlatformMessage(
+                  StoreUpdates.channel.name,
+                  const StandardMethodCodec().encodeMethodCall(
+                    MethodCall('installState', 'downloaded'),
+                  ),
+                  (_) {},
+                );
+            await tapAndSettle(tester, 'note-back');
+            expect(find.text('Update downloaded'), findsOneWidget);
+            await matches('update_restart');
+
+            await tapAndSettle(tester, 'phone-account');
+            await tapAndSettle(tester, 'settings-section-about');
+            expect(find.text('Restart to update'), findsOneWidget);
+            await matches('about_restart');
+          });
+        }
       }
     }
   }

@@ -59,6 +59,7 @@ import 'settings_rows.dart';
 import 'theme_cards.dart';
 import 'settings_search.dart';
 import 'settings_update_card.dart';
+import 'store_update_notice.dart';
 import 'sheet_grabber.dart';
 import 'sidebar_timestamp.dart';
 import 'tag_ui.dart';
@@ -6055,7 +6056,7 @@ class _StoreAboutPaneState extends State<_StoreAboutPane> {
           // where a tonal button's single line would not fit.
           action: TextButton(
             key: const ValueKey('store-update-open'),
-            onPressed: () => unawaited(_openStoreListing(context)),
+            onPressed: () => unawaited(actOnStoreUpdate(context, updates)),
             style: TextButton.styleFrom(
               minimumSize: const Size.fromHeight(44),
               backgroundColor: palette.tonalBackground,
@@ -6071,7 +6072,9 @@ class _StoreAboutPaneState extends State<_StoreAboutPane> {
               ),
             ),
             child: Text(
-              AppPlatform.isIOS
+              updates.downloaded
+                  ? 'Restart to update'
+                  : AppPlatform.isIOS
                   ? 'Update on the App Store'
                   : 'Update on Google Play',
               textAlign: TextAlign.center,
@@ -6133,31 +6136,6 @@ class _StoreAboutPaneState extends State<_StoreAboutPane> {
         ],
       );
     },
-  );
-}
-
-/// Our listing, in the store's own app, or on the web where that will not
-/// open.
-Future<void> _openStoreListing(BuildContext context) async {
-  final appStore = AppPlatform.isIOS;
-  for (final listing
-      in appStore
-          ? [StoreUpdates.appStoreApp, StoreUpdates.appStorePage]
-          : [StoreUpdates.playApp, StoreUpdates.playPage]) {
-    try {
-      if (await launchUrl(listing, mode: LaunchMode.externalApplication)) {
-        return;
-      }
-    } catch (_) {
-      // On to the next way in.
-    }
-  }
-  if (!context.mounted) return;
-  Toast.show(
-    context,
-    appStore ? 'Could not open the App Store' : 'Could not open Google Play',
-    icon: KapyIcons.errorOutlined,
-    isError: true,
   );
 }
 
