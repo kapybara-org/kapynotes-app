@@ -121,11 +121,10 @@ void main() {
 
     for (final byButton in [true, false]) {
       await open(arjun);
-      await tap(find.byKey(const ValueKey('day-strip-2025-11-18')));
-      await open(find.byKey(const ValueKey('notes-sheet-standup')));
+      await open(find.byKey(const ValueKey('day-strip-2025-11-18')));
       await leave(
-        '${byButton ? "the page's Back" : "the phone's back"} from a note '
-        'opened from a note',
+        '${byButton ? "the page's Back" : "the phone's back"} from a day '
+        'picked on a note',
         byButton: byButton,
       );
     }

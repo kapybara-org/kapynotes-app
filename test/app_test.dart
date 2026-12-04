@@ -5259,8 +5259,14 @@ void main() {
       await closeFront();
       expect(tabRow(), findsNothing);
       expect(find.byType(EmptyState), findsOneWidget);
-      expect(find.text('No note open'), findsOneWidget);
-      expect(find.text('Pick a note on the left to open it.'), findsOneWidget);
+      final now = DateTime.now();
+      expect(
+        find.text(
+          SidebarTimestamp.fullDay(DateTime(now.year, now.month, now.day)),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('No note open'), findsNothing);
       expect(notes.notes, hasLength(3), reason: 'a tab closes no note');
 
       await tester.tap(emptyStateNewNote());
@@ -5531,8 +5537,8 @@ void main() {
     });
 
     testWidgets(
-      'a new day closes no tab, and the blank draft opens in a new tab '
-      'right after the one in front',
+      "a new day opens today's notes in today's own tabs, and makes no "
+      'blank note',
       (tester) async {
         final first = notes.create(body: 'First note');
         final second = notes.create(body: 'Second note');
@@ -5549,14 +5555,12 @@ void main() {
           'day': WritingStreak.dayOf(DateTime.now()) - 1,
         };
         await pumpApp(tester, size: const Size(1400, 800));
-        final draft = notes.notes.singleWhere((note) => note.isEmpty);
-        expect(openNoteBody(tester), draft.body.trimRight());
-        expect(tabTitles(tester), ['First note', 'Second note', draft.title]);
-
-        // The draft, closed without a word in it, was never a note.
-        await press(tester, ShortcutAction.closeTab);
-        expect(tabTitles(tester), ['First note', 'Second note']);
-        expect(openNoteBody(tester), 'Second note');
+        expect(notes.notes.where((note) => note.isEmpty), isEmpty);
+        expect(
+          tabTitles(tester),
+          unorderedEquals(['First note', 'Second note']),
+        );
+        expect(openNoteBody(tester), tabTitles(tester).first);
         expect(notes.notes.map((note) => note.id), [second.id, first.id]);
       },
     );
@@ -6093,11 +6097,26 @@ void main() {
 
     // Thursday 19 November, at noon. Call with Arjun was started on the 2nd
     // and last edited today.
+    /// The four notes, today Thu 19 November 2026, with [tabs] left open on
+    /// today, the first in front, where there are some.
     Future<void> library(
       WidgetTester tester, {
       FolderStore? folders,
       NoteDayStore? days,
+      List<String>? tabs,
     }) async {
+      if (tabs != null) {
+        store.data[EditorWorkspace.storeKey] = {
+          'shown': WritingStreak.dayOf(DateTime(2026, 11, 19)),
+          'tabs': [
+            for (final id in tabs)
+              {
+                'panes': [id],
+              },
+          ],
+          'tab': 0,
+        };
+      }
       int at(int month, int day, int hour) =>
           DateTime(2026, month, day, hour).millisecondsSinceEpoch;
       Map<String, Object?> note(String body, int created, int updated) => {
@@ -6332,19 +6351,20 @@ void main() {
         tab.title,
     ];
 
-    testWidgets('a day in the week marks its notes in the list and scrolls to '
-        'them, and changes neither the tabs nor the note on screen', (
+    testWidgets("a day in the week shows that day's own tabs, its note in "
+        'front, and marks its notes in the list and scrolls to them', (
       tester,
     ) async {
       await library(tester);
       expect(find.byType(DayStrip), findsOneWidget);
       expect(openNoteBody(tester), 'Call with Arjun');
       expect(tabTitles(tester), ['Call with Arjun']);
+      expect(tester.getSemantics(day(19)), isSemantics(isSelected: true));
 
       await tap(tester, day(18));
-      expect(openNoteBody(tester), 'Call with Arjun');
-      expect(tabTitles(tester), ['Call with Arjun']);
-      expect(rowOf(tester, 'Call with Arjun').selected, isTrue);
+      expect(openNoteBody(tester), 'Standup notes');
+      expect(tabTitles(tester), ['Standup notes']);
+      expect(rowOf(tester, 'Standup notes').selected, isTrue);
       expect(lit(tester), ['Standup notes']);
       expect(rowOf(tester, 'Standup notes').revealed, isTrue);
       expect(headings(tester), hasLength(wholeList));
@@ -6352,6 +6372,12 @@ void main() {
       expect(tester.getSemantics(day(18)), isSemantics(isSelected: true));
       expect(find.textContaining('Opened'), findsNothing);
       expect(find.text('Undo'), findsNothing);
+
+      await tap(tester, day(19));
+      expect(openNoteBody(tester), 'Call with Arjun');
+      expect(tabTitles(tester), ['Call with Arjun']);
+      await tap(tester, day(19));
+      expect(tabTitles(tester), ['Call with Arjun']);
     });
 
     testWidgets("a picked day's note, once typed in, moves under Today and is "
@@ -6373,31 +6399,36 @@ void main() {
       expect(tester.getSemantics(day(18)), isSemantics(isSelected: true));
     });
 
-    testWidgets('a day with several notes lights them all in the list and '
-        'opens none of them', (tester) async {
+    testWidgets('a day with several notes opens them all in its tabs, the '
+        'earliest started first and in front, and lights them in the list', (
+      tester,
+    ) async {
       final days = NoteDayStore(store);
       await days.load();
       await library(tester, days: days);
       days.setDay('October plan', DateTime(2026, 11, 18));
       await tester.pumpAndSettle();
-      await tap(tester, find.widgetWithText(NoteRow, 'Pricing ideas'));
-      expect(tabTitles(tester), ['Call with Arjun', 'Pricing ideas']);
       final kept = {for (final note in notes.allNotes) note.id};
 
       await tap(tester, day(18));
-      expect(tabTitles(tester), ['Call with Arjun', 'Pricing ideas']);
-      expect(openNoteBody(tester), 'Pricing ideas');
+      expect(tabTitles(tester), ['October plan', 'Standup notes']);
+      expect(openNoteBody(tester), 'October plan');
       expect(lit(tester), unorderedEquals(['Standup notes', 'October plan']));
-      expect(find.textContaining('Opened'), findsNothing);
       expect({for (final note in notes.allNotes) note.id}, kept);
     });
 
-    testWidgets('a note opened from the list keeps the day picked, and another '
-        'day takes its place, with the tabs only the click on a note '
-        'changes', (tester) async {
+    testWidgets("a note opened from the list shows its own day's tabs and "
+        'lights that day, and its tab stays with that day', (tester) async {
       await library(tester);
-      await tap(tester, day(18));
-      expect(openNoteBody(tester), 'Call with Arjun');
+      await tap(tester, find.widgetWithText(NoteRow, 'Standup notes'));
+      expect(openNoteBody(tester), 'Standup notes');
+      expect(tabTitles(tester), ['Standup notes']);
+      expect(tester.getSemantics(day(18)), isSemantics(isSelected: true));
+      expect(tester.getSemantics(day(19)), isSemantics(isSelected: false));
+
+      await tap(tester, find.widgetWithText(NoteRow, 'Call with Arjun'));
+      expect(tabTitles(tester), ['Call with Arjun']);
+      expect(tester.getSemantics(day(19)), isSemantics(isSelected: true));
 
       // October's note sits in its folded month.
       await tap(
@@ -6406,50 +6437,67 @@ void main() {
       );
       await tap(tester, find.widgetWithText(NoteRow, 'October plan'));
       expect(openNoteBody(tester), 'October plan');
-      expect(tabTitles(tester), ['Call with Arjun', 'October plan']);
-      expect(lit(tester), ['Standup notes']);
-      expect(tester.getSemantics(day(18)), isSemantics(isSelected: true));
-
-      await tap(tester, day(17));
-      expect(openNoteBody(tester), 'October plan');
-      expect(tabTitles(tester), ['Call with Arjun', 'October plan']);
-      expect(lit(tester), ['Pricing ideas']);
-      expect(tester.getSemantics(day(17)), isSemantics(isSelected: true));
-      expect(tester.getSemantics(day(18)), isSemantics(isSelected: false));
+      expect(tabTitles(tester), ['October plan']);
+      expect(lit(tester), isEmpty);
     });
 
-    testWidgets('a day with no notes says so, with New note, which writes a '
-        'page on that day in a new tab', (tester) async {
+    testWidgets("a day with no notes starts fresh: no tabs, and its own page "
+        "with the day's name and New note, which writes a page on that day", (
+      tester,
+    ) async {
       final days = NoteDayStore(store);
       await days.load();
       await library(tester, days: days);
       final kept = {for (final note in notes.allNotes) note.id};
 
       await tap(tester, day(16));
-      expect(find.text('No notes on Mon 16'), findsOneWidget);
-      expect(openNoteBody(tester), 'Call with Arjun');
-      expect(tabTitles(tester), ['Call with Arjun']);
+      expect(
+        find.text(SidebarTimestamp.fullDay(DateTime(2026, 11, 16))),
+        findsOneWidget,
+      );
+      expect(find.byType(NoteEditor), findsNothing);
+      expect(find.byType(NoteTabRow), findsNothing);
+      expect(find.text('No notes on Mon 16'), findsNothing);
       expect({for (final note in notes.allNotes) note.id}, kept);
       expect(tester.getSemantics(day(16)), isSemantics(isSelected: true));
 
       await tap(tester, find.text('New note'));
       expect(openNoteBody(tester), isEmpty);
-      expect(
-        tester.widget<NoteTabRow>(find.byType(NoteTabRow)).tabs,
-        hasLength(2),
-      );
+      expect(tabTitles(tester), hasLength(1));
 
       await tester.enterNote('Lunch');
       await tester.pumpAndSettle();
       final lunch = notes.allNotes.singleWhere((note) => note.title == 'Lunch');
       expect(days.dayOf(lunch.id), DateTime(2026, 11, 16));
 
-      await tap(tester, day(20));
-      expect(find.text('No notes tomorrow'), findsOneWidget);
+      await tap(tester, day(19));
+      expect(tabTitles(tester), ['Call with Arjun']);
+      await tap(tester, day(16));
+      expect(tabTitles(tester), ['Lunch']);
     });
 
-    testWidgets('Return on a day picks it and leaves the keyboard on the day, '
-        'and nothing opens', (tester) async {
+    testWidgets("Return on a day's own page writes on that day", (
+      tester,
+    ) async {
+      final days = NoteDayStore(store);
+      await days.load();
+      await library(tester, days: days);
+      await tap(tester, day(20));
+      expect(
+        find.text(SidebarTimestamp.fullDay(DateTime(2026, 11, 20))),
+        findsOneWidget,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byType(NoteEditor), findsOneWidget);
+      await tester.enterNote('Plans');
+      await tester.pumpAndSettle();
+      final plans = notes.allNotes.singleWhere((note) => note.title == 'Plans');
+      expect(days.dayOf(plans.id), DateTime(2026, 11, 20));
+    });
+
+    testWidgets("Return on a day picks it, shows its tabs, and leaves the "
+        'keyboard on the day', (tester) async {
       await library(tester);
       Focus.of(
         tester.element(
@@ -6460,8 +6508,8 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
-      expect(openNoteBody(tester), 'Call with Arjun');
-      expect(tabTitles(tester), ['Call with Arjun']);
+      expect(openNoteBody(tester), 'Standup notes');
+      expect(tabTitles(tester), ['Standup notes']);
       expect(lit(tester), ['Standup notes']);
       expect(
         FocusManager.instance.primaryFocus?.context
@@ -6492,8 +6540,8 @@ void main() {
 
       final later = find.byKey(const ValueKey('sidebar-group-picked-later'));
       await tap(tester, day(21));
-      expect(openNoteBody(tester), 'Call with Arjun');
-      expect(tabTitles(tester), ['Call with Arjun']);
+      expect(openNoteBody(tester), 'Pricing ideas');
+      expect(tabTitles(tester), ['Pricing ideas']);
       expect(later, findsOneWidget);
       expect(find.widgetWithText(NoteRow, 'Pricing ideas'), findsOneWidget);
       expect(lit(tester), ['Pricing ideas']);
@@ -6529,7 +6577,7 @@ void main() {
     }
 
     testWidgets("a later day's note past the week is found from ⌘K, and the "
-        'month picks its day without opening it', (tester) async {
+        'month picks its day, which shows it', (tester) async {
       final days = NoteDayStore(store);
       await days.load();
       await library(tester, days: days);
@@ -6539,8 +6587,8 @@ void main() {
 
       await tap(tester, find.byKey(const ValueKey('day-strip-month')));
       await tap(tester, find.byKey(const ValueKey('day-month-2026-11-28')));
-      expect(openNoteBody(tester), 'Call with Arjun');
-      expect(tabTitles(tester), ['Call with Arjun']);
+      expect(openNoteBody(tester), 'Pricing ideas');
+      expect(tabTitles(tester), ['Pricing ideas']);
 
       await pressShortcut(
         tester,
@@ -6591,7 +6639,8 @@ void main() {
     });
 
     testWidgets('on a folder in front the week counts that folder alone, and '
-        "a day picked leaves the folder's page in front", (tester) async {
+        "a day picked shows that day's tabs, the folder's staying with its "
+        'own day', (tester) async {
       final folders = FolderStore(store);
       await folders.load();
       await library(tester, folders: folders);
@@ -6606,42 +6655,27 @@ void main() {
       expect(dots(19), findsNothing);
       expect(dots(18), findsOneWidget);
       await tap(tester, day(18));
-      expect(find.byKey(ValueKey('folder-page-${work.id}')), findsOneWidget);
+      expect(find.byKey(ValueKey('folder-page-${work.id}')), findsNothing);
+      expect(openNoteBody(tester), 'Standup notes');
       expect(find.text('Undo'), findsNothing);
+
+      await tap(tester, day(19));
+      expect(find.byKey(ValueKey('folder-page-${work.id}')), findsOneWidget);
     });
 
-    testWidgets("an empty day picked on a folder's page writes its page in "
-        'that folder with New note', (tester) async {
-      final folders = FolderStore(store);
-      await folders.load();
-      final days = NoteDayStore(store);
-      await days.load();
-      await library(tester, folders: folders, days: days);
-      final work = folders.create('Work')!;
-      prefs.foldersShown = true;
-      await tester.pumpAndSettle();
-      await tap(tester, find.byKey(ValueKey('folder-${work.id}')));
-
-      await tap(tester, day(16));
-      expect(find.text('No notes on Mon 16'), findsOneWidget);
-      await tap(tester, find.text('New note'));
-      await tester.enterNote('Agenda');
-      await tester.pumpAndSettle();
-      final made = notes.allNotes.singleWhere((note) => note.title == 'Agenda');
-      expect(folders.tree.folderOf(made.id), work.id);
-      expect(days.dayOf(made.id), DateTime(2026, 11, 16));
-    });
-
-    testWidgets('a day picked leaves a blank page as it is, and the note stays '
-        'for the tab', (tester) async {
+    testWidgets("a day picked keeps a blank page in its own day's tab, and "
+        'the note stays for the tab', (tester) async {
       await library(tester);
       await tap(tester, find.byKey(const ValueKey('sidebar-new-note')));
       final blank = notes.allNotes.singleWhere((note) => note.isEmpty);
 
       await tap(tester, day(18));
-      expect(openNoteBody(tester), blank.body.trimRight());
+      expect(openNoteBody(tester), 'Standup notes');
       expect(notes.byId(blank.id), isNotNull);
       expect(lit(tester), ['Standup notes']);
+
+      await tap(tester, day(19));
+      expect(openNoteBody(tester), blank.body.trimRight());
     });
 
     /// The tab on the row titled [title].
@@ -6667,9 +6701,11 @@ void main() {
 
     testWidgets("Pin tab in a tab's menu moves it first with a pin in its "
         "icon's place, and Unpin tab puts the pin away", (tester) async {
-      await library(tester);
-      await tap(tester, find.widgetWithText(NoteRow, 'Standup notes'));
-      await tap(tester, find.widgetWithText(NoteRow, 'Pricing ideas'));
+      await library(
+        tester,
+        tabs: ['Call with Arjun', 'Standup notes', 'Pricing ideas'],
+      );
+      await tap(tester, tabOf('Pricing ideas'));
       expect(tabTitles(tester), [
         'Call with Arjun',
         'Standup notes',
@@ -6716,8 +6752,8 @@ void main() {
     testWidgets("a screen reader pins and unpins a tab with the tab's own "
         'action', (tester) async {
       final handle = tester.ensureSemantics();
-      await library(tester);
-      await tap(tester, find.widgetWithText(NoteRow, 'Standup notes'));
+      await library(tester, tabs: ['Call with Arjun', 'Standup notes']);
+      await tap(tester, tabOf('Standup notes'));
       SemanticsNode node(String title) => tester.semantics.find(
         find.descendant(of: tabOf(title), matching: find.text(title)).first,
       );
@@ -6750,11 +6786,10 @@ void main() {
     testWidgets('a tab split with another note beside it can be pinned too', (
       tester,
     ) async {
-      await library(tester);
+      await library(tester, tabs: ['Call with Arjun', 'Pricing ideas']);
       await pickPageAction(tester, 'split');
       await tap(tester, find.widgetWithText(NoteRow, 'Standup notes'));
       expect(bodyInPane(tester, 1), 'Standup notes');
-      await tap(tester, find.widgetWithText(NoteRow, 'Pricing ideas'));
       expect(tabTitles(tester), ['Standup notes', 'Pricing ideas']);
 
       await tabMenu(tester, 'Pricing ideas');
@@ -7215,7 +7250,7 @@ void main() {
 
       // Picked in the week, the day after tomorrow's note is not under Today.
       await tap(tester, day(21));
-      expect(openNoteBody(tester), 'Call with Arjun');
+      expect(openNoteBody(tester), 'October plan');
       await when('today');
       expect(listed(), {'Call with Arjun'});
 
@@ -7277,7 +7312,16 @@ void main() {
     final tags = TagStore(store);
     await tags.load();
     notes.create(body: 'Right note');
-    notes.create(body: 'Left note\n☑ One\n☐ Two\n☐ Three');
+    final left = notes.create(body: 'Left note\n☑ One\n☐ Two\n☐ Three');
+    store.data[EditorWorkspace.storeKey] = {
+      'shown': WritingStreak.dayOf(DateTime.now()),
+      'tabs': [
+        {
+          'panes': [left.id],
+        },
+      ],
+      'tab': 0,
+    };
     await pumpApp(tester, tags: tags);
     await tester.tap(find.widgetWithText(NoteRow, 'Left note'));
     await tester.pumpAndSettle();
@@ -11687,7 +11731,18 @@ void main() {
         await pumpApp(tester, size: const Size(420, 800));
 
         expect(find.byType(NoteEditor), findsOneWidget);
-        expect(find.text('Edited last'), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byType(NoteEditor),
+            matching: find.text('Edited last'),
+          ),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('phone-tab-edited-last')),
+          findsOneWidget,
+          reason: "its day's other note waits in its tab",
+        );
         expect(find.byType(NoteRow), findsNothing);
 
         final field = tester.widget<NoteField>(noteField);
@@ -11952,6 +12007,7 @@ void main() {
       expect(find.byType(NoteEditor), findsNothing);
       expect(find.byKey(const ValueKey('phone-bar')), findsOneWidget);
 
+      await openEarlierCards(tester);
       await tester.tap(find.widgetWithText(NoteRow, 'Lisbon trip'));
       await tester.pumpAndSettle();
       await relaunch();
@@ -15179,8 +15235,6 @@ void main() {
           await tap(tester, find.byKey(const ValueKey('day-strip-forward')));
         }
         await tap(tester, day);
-        expect(openNoteBody(tester), startsWith('Standup'));
-        await tap(tester, find.byKey(ValueKey('notes-sheet-$renewal')));
         expect(openNoteBody(tester), startsWith('Renewal notes'));
 
         await tap(tester, find.byKey(const ValueKey('page-more')));
@@ -17528,12 +17582,21 @@ void main() {
       final now = notes.now();
       final later = DateTime(now.year, now.month, now.day + 2);
       // The recording lands in its note first, on the real clock, and only
-      // then does New note on the empty day open the new page.
+      // then does the empty day's own page come up, whose New note opens the
+      // new page.
       await tester.runAsync(() async {
         await tester.tap(chip(later));
-        await tester.pump();
-        await tester.tap(find.text('New note'));
+        final newNote = find.descendant(
+          of: find.byType(EmptyState),
+          matching: find.text('New note'),
+        );
+        for (var wait = 0; wait < 100 && newNote.evaluate().isEmpty; wait++) {
+          await tester.pump();
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        await tester.tap(newNote);
         for (var wait = 0; wait < 100 && notes.notes.length == 1; wait++) {
+          await tester.pump();
           await Future<void>.delayed(const Duration(milliseconds: 20));
         }
       });

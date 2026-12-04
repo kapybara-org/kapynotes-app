@@ -367,8 +367,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Moved to Recently deleted'), findsOneWidget);
       expect(tab('budget'), findsNothing);
-      expect(tab('groceries'), findsOneWidget);
-      expect(prefs.lastOpenedNoteId, 'groceries');
+      expect(tab('offsite'), findsOneWidget);
+      expect(prefs.lastOpenedNoteId, 'offsite');
 
       await tester.tap(find.text('Undo'));
       await tester.pumpAndSettle();
