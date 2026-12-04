@@ -12,6 +12,7 @@ import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
+import 'package:kapy_notes/ui/kapy_page_peek.dart';
 import 'package:kapy_notes/ui/editor/table_controls.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -563,6 +564,47 @@ void main() {
         narrow.view!.right,
         closeTo(1860 - EditorMetrics.padding.right, 0.5),
       );
+      cleared();
+    });
+  });
+
+  group('Kapy at the page corner', () {
+    Future<Rect?> idle(WidgetTester tester) async {
+      for (var i = 0; i < 125; i++) {
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+      await tester.pump(KapyPagePeek.slide + const Duration(milliseconds: 50));
+      final kapy = find.byKey(KapyPagePeek.imageKey);
+      return kapy.evaluate().isEmpty ? null : tester.getRect(kapy);
+    }
+
+    testWidgets('waits while a table that grew into the margin covers its '
+        'corner', (tester) async {
+      onDesktop();
+      window(tester, const Size(1100, 800));
+      final below = 'Notes\n${'Line\n' * 20}$_quote';
+      await tester.pumpWidget(_page(below, width: 1100));
+      await tester.pumpAndSettle();
+      final grid = _frame(tester).grid;
+      final spot = Rect.fromLTRB(
+        1106 - KapyPagePeek.width,
+        800 - KapyPagePeek.height,
+        1106,
+        800,
+      );
+      expect(grid.overlaps(spot), isTrue, reason: '$grid');
+      expect(await idle(tester), isNull);
+      cleared();
+    });
+
+    testWidgets('peeks beside a table that leaves its corner free', (
+      tester,
+    ) async {
+      onDesktop();
+      window(tester, const Size(1100, 800));
+      await tester.pumpWidget(_page(_quote, width: 1100));
+      await tester.pumpAndSettle();
+      expect(await idle(tester), isNotNull);
       cleared();
     });
   });

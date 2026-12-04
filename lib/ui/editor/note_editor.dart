@@ -7639,6 +7639,24 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     );
   }
 
+  /// Kapy's peek at the page's bottom-right corner.
+  final GlobalKey _peekKey = GlobalKey();
+
+  /// Whether a table grown into the right margin covers the corner Kapy
+  /// peeks from, so that Kapy waits rather than sit on it.
+  bool _tableUnderPeek() {
+    final box = _peekKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.attached) return false;
+    final corner = box.localToGlobal(box.size.bottomRight(Offset.zero));
+    final spot = Rect.fromLTRB(
+      corner.dx - KapyPagePeek.width,
+      corner.dy - KapyPagePeek.height,
+      corner.dx,
+      corner.dy,
+    );
+    return _tableFrames().any((frame) => frame.grid.overlaps(spot));
+  }
+
   /// Every table on screen where it is drawn, for the controls over it.
   List<TableFrame> _tableFrames() {
     final field = _field;
@@ -9916,7 +9934,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                           right: -6,
                           bottom: 0,
                           child: KapyPagePeek(
-                            held: widget.idlePeekHeld,
+                            key: _peekKey,
+                            held: () =>
+                                (widget.idlePeekHeld?.call() ?? false) ||
+                                _tableUnderPeek(),
                             activity: _controller,
                           ),
                         ),
