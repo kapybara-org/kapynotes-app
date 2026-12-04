@@ -158,7 +158,6 @@ jobs:
       - name: Build unsigned DMG
         env:
           FLUTTER: flutter
-          KAPY_DMG_FAIL_FIRST: 1
         run: packaging/release.sh mac-unsigned
 
       # The menu bar panel stands on a private engine switch
