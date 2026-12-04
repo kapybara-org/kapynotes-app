@@ -184,19 +184,21 @@ void main() {
     ) async {
       final desk = Desk(tester);
       await desk.open(body);
+      // At the row's hidden pipe, which is the cell's left edge on screen: the
+      // caret lands where the click does, before the words.
       await desk.click(desk.at(body.indexOf('| Tea')));
       expect(cell, findsOneWidget);
       expect(editing(tester), 'Tea');
       await desk.typeInField('!');
-      expect(desk.text, contains('| Tea! | 4 |'));
+      expect(desk.text, contains('| !Tea | 4 |'));
       await desk.key(LogicalKeyboardKey.tab);
       await desk.settle();
       expect(editing(tester), '4');
       await desk.typeInField('2');
-      expect(desk.text, contains('| Tea! | 42 |'));
+      expect(desk.text, contains('| !Tea | 42 |'));
       await desk.key(LogicalKeyboardKey.tab, shift: true);
       await desk.settle();
-      expect(editing(tester), 'Tea!');
+      expect(editing(tester), '!Tea');
     }, variant: desktopPlatforms);
 
     testWidgets('Tab past the last cell adds a row and moves into it', (
@@ -223,8 +225,8 @@ void main() {
         await desk.click(desk.at(body.indexOf('| Tea')));
         expect(await desk.key(LogicalKeyboardKey.enter), isFalse);
         await desk.typeInField('\n');
-        expect(desk.text, contains('| Tea<br> | 4 |\n\nafter'));
-        expect(editing(tester), 'Tea\n');
+        expect(desk.text, contains('| <br>Tea | 4 |\n\nafter'));
+        expect(editing(tester), '\nTea');
         await desk.key(LogicalKeyboardKey.escape);
         await desk.settle();
         expect(cell, findsNothing);

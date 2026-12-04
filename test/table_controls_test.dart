@@ -749,6 +749,153 @@ void main() {
     }, variant: _phone);
   });
 
+  group('a click in a cell', () {
+    const words = '1C × 6 sq mm copper solar cable, EN 50618';
+    final body = _with(
+      '| Item | Spec |\n'
+      '| --- | --- |\n'
+      '| DC Cable | $words |\n'
+      '| AC Cable | 4C × 6 sq mm copper |',
+    );
+    final field = find.byKey(const ValueKey('table-cell-editor'));
+    TextEditingController editing(WidgetTester tester) =>
+        tester.widget<TextField>(field).controller!;
+    int offsetAt(WidgetTester tester, Offset at) => tester
+        .state<EditableTextState>(
+          find.descendant(of: field, matching: find.byType(EditableText)),
+        )
+        .renderEditable
+        .getPositionForPoint(at)
+        .offset;
+
+    /// A point on the first line of a cell's words, [into] past its padding.
+    Offset inWords(TableFrame frame, int row, int column, double into) =>
+        Offset(frame.columnEdges[column] + 10 + into, frame.rowEdges[row] + 18);
+
+    /// The caret is where [at] is in the open cell's words, between its
+    /// first and last character, and typing goes there.
+    Future<void> expectCaretAt(Desk desk, Offset at) async {
+      final tester = desk.tester;
+      expect(field, findsOneWidget);
+      final caret = offsetAt(tester, at);
+      final text = editing(tester).text;
+      expect(caret, inExclusiveRange(0, text.length));
+      expect(editing(tester).selection.isCollapsed, isTrue);
+      expect(editing(tester).selection.baseOffset, caret);
+      await desk.typeInField('#');
+      expect(editing(tester).text, text.replaceRange(caret, caret, '#'));
+    }
+
+    testWidgets('lands the caret where it is clicked, the first time', (
+      tester,
+    ) async {
+      final (desk, frame) = await open(tester, body: body);
+      final at = inWords(frame, 1, 1, 52);
+      await desk.click(at);
+      await expectCaretAt(desk, at);
+    }, variant: _mac);
+
+    testWidgets('from another open cell, too', (tester) async {
+      final (desk, frame) = await open(tester, body: body);
+      await desk.click(cell(frame, 2, 0));
+      expect(editing(tester).text, 'AC Cable');
+      final at = inWords(frame, 2, 1, 60);
+      await desk.click(at);
+      expect(editing(tester).text, '4C × 6 sq mm copper');
+      await expectCaretAt(desk, at);
+    }, variant: _mac);
+
+    testWidgets('after typing in the note, and after a scroll', (tester) async {
+      final long = [
+        '| Day | Item |',
+        '| --- | --- |',
+        for (var i = 1; i <= 60; i++) '| $i | Item number $i |',
+      ].join('\n');
+      final (desk, _) = await open(tester, body: 'Trip\n\n$long\n\nafter');
+      await desk.click(desk.on('after', 3));
+      await desk.type('word');
+      expect(desk.text, endsWith('aftworder'));
+
+      var frame = frameOf(desk);
+      var at = inWords(frame, 58, 1, 40);
+      await desk.click(at);
+      await expectCaretAt(desk, at);
+
+      final wheel = TestPointer(9, PointerDeviceKind.mouse);
+      await tester.sendEventToBinding(wheel.hover(at));
+      await tester.sendEventToBinding(wheel.scroll(const Offset(0, -500)));
+      await tester.pumpAndSettle();
+      frame = frameOf(desk);
+      final row = frame.rowEdges.indexWhere((edge) => edge > 120);
+      at = inWords(frame, row, 1, 40);
+      await desk.click(at);
+      expect(editing(tester).text, 'Item number $row');
+      await expectCaretAt(desk, at);
+    }, variant: _mac);
+
+    testWidgets('a drag from the first press selects what it passes over', (
+      tester,
+    ) async {
+      final (desk, frame) = await open(tester, body: body);
+      final from = inWords(frame, 1, 1, 30);
+      final to = inWords(frame, 1, 1, 120);
+      await desk.drag(from, to);
+      expect(field, findsOneWidget);
+      final selection = editing(tester).selection;
+      expect(selection.baseOffset, offsetAt(tester, from));
+      expect(selection.extentOffset, offsetAt(tester, to));
+      expect(selection.extentOffset, greaterThan(selection.baseOffset + 4));
+      expect(desk.text, body, reason: 'a drag writes nothing');
+    }, variant: _mac);
+
+    testWidgets('a double click selects the word, a triple click the cell', (
+      tester,
+    ) async {
+      final (desk, frame) = await open(tester, body: body);
+      final at = inWords(frame, 1, 1, 75);
+      await desk.click(at, times: 2);
+      final editable = tester
+          .state<EditableTextState>(
+            find.descendant(of: field, matching: find.byType(EditableText)),
+          )
+          .renderEditable;
+      final word = editable.getWordBoundary(editable.getPositionForPoint(at));
+      final selection = editing(tester).selection;
+      expect((selection.start, selection.end), (word.start, word.end));
+      expect(selection.textInside(words), matches(RegExp(r'^\S+$')));
+
+      await desk.click(Offset(frame.grid.left + 10, frame.grid.bottom + 60));
+      expect(field, findsNothing);
+      await desk.click(at, times: 3);
+      expect(
+        editing(tester).selection,
+        TextSelection(baseOffset: 0, extentOffset: words.length),
+      );
+    }, variant: _mac);
+
+    testWidgets('Shift+click extends from the caret', (tester) async {
+      final (desk, frame) = await open(tester, body: body);
+      final from = inWords(frame, 1, 1, 30);
+      final to = inWords(frame, 1, 1, 110);
+      await desk.click(from);
+      await desk.click(to, shift: true);
+      final selection = editing(tester).selection;
+      expect(selection.baseOffset, offsetAt(tester, from));
+      expect(selection.extentOffset, offsetAt(tester, to));
+      expect(selection.isCollapsed, isFalse);
+    }, variant: _mac);
+
+    testWidgets('a tap on a phone lands the caret where it is tapped', (
+      tester,
+    ) async {
+      final (desk, frame) = await open(tester, window: const Size(390, 640));
+      final at = inWords(frame, 2, 1, 22);
+      await tester.tapAt(at);
+      await desk.settle();
+      await expectCaretAt(desk, at);
+    }, variant: _phone);
+  });
+
   group('shortcuts', () {
     final cellField = find.byKey(const ValueKey('table-cell-editor'));
     String editing(WidgetTester tester) =>

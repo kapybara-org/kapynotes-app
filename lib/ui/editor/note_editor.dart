@@ -637,6 +637,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// [_collapseLineTerminatorSelection].
   int? _stillPress;
 
+  /// A mouse press that opened a table's cell where it went down, while it is
+  /// held: its drag selects in the cell, and its release is not a tap on the
+  /// note. See [_handlePointerDown].
+  int? _cellPress;
+
   Set<NoteFormat>? _nextInsertedFormats;
   bool _imageActionBusy = false;
   bool _videoActionBusy = false;
@@ -5166,6 +5171,29 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       text: _controller.text,
     );
     _stillPress = event.pointer;
+    _cellPress = null;
+    // With a mouse a cell opens as the button goes down, with the caret where
+    // it went down, so a drag from there selects in the cell as it would in
+    // the note's own words. A finger waits for the tap, as a swipe over a
+    // table scrolls the note.
+    final field = _field;
+    if (touch ||
+        _rightClicked ||
+        event.buttons & kPrimaryButton == 0 ||
+        field == null ||
+        field.box == null ||
+        _tableControls.claims(event.position) ||
+        _belowWriting(field, event.position)) {
+      return;
+    }
+    if (_openTableCellAt(
+      field,
+      event.position,
+      field.positionAt(event.position).offset,
+      event.timeStamp,
+    )) {
+      _cellPress = event.pointer;
+    }
   }
 
   /// A press that moves as far as the field's own drag threshold is a drag,
@@ -5175,12 +5203,16 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// they are fed by the pointer router, after the hit-test path — so the
   /// mark is gone before the drag's first selection lands.
   void _handlePointerMove(PointerMoveEvent event) {
-    if (_stillPress != event.pointer) return;
-    final down = _pointerDownDetails[event.pointer];
-    if (down == null ||
-        (event.position - down.position).distance >
-            computeHitSlop(event.kind, null)) {
-      _stillPress = null;
+    if (_stillPress == event.pointer) {
+      final down = _pointerDownDetails[event.pointer];
+      if (down == null ||
+          (event.position - down.position).distance >
+              computeHitSlop(event.kind, null)) {
+        _stillPress = null;
+      }
+    }
+    if (_cellPress == event.pointer && _stillPress != event.pointer) {
+      _cellEditor.extendTo(event.position);
     }
   }
 
@@ -5207,11 +5239,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// Returns whether the click was in that empty region, in which case there
   /// is nothing below it to be a checkbox, a link or a calculator word.
   bool _clickedBelowWriting(NoteFieldState field, Offset globalPosition) {
-    if (widget.readOnly) return false;
-    final box = field.box;
-    final end = field.lineTop(field.lines.length);
-    if (box == null || end == null) return false;
-    if (globalPosition.dy <= box.localToGlobal(Offset(0, end)).dy) return false;
+    if (widget.readOnly || !_belowWriting(field, globalPosition)) return false;
     final text = _controller.text;
     if (_endsInBlock(text)) {
       _controller.value = TextEditingValue(
@@ -5220,6 +5248,16 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       );
     }
     return true;
+  }
+
+  /// Whether [globalPosition] is below everything the note has been written
+  /// into.
+  bool _belowWriting(NoteFieldState field, Offset globalPosition) {
+    final box = field.box;
+    final end = field.lineTop(field.lines.length);
+    return box != null &&
+        end != null &&
+        globalPosition.dy > box.localToGlobal(Offset(0, end)).dy;
   }
 
   /// Whether [text]'s last line is a block rather than a line of words.
@@ -5324,6 +5362,15 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   void _handlePointerCancel(PointerCancelEvent event) {
     _pointerDownDetails.remove(event.pointer);
     if (_stillPress == event.pointer) _stillPress = null;
+    if (_cellPress == event.pointer) _endCellPress();
+  }
+
+  /// The mouse press that opened a cell has lifted. The note's own field saw
+  /// it too and may have taken focus for it, so the cell takes it back.
+  void _endCellPress() {
+    _cellPress = null;
+    _cellEditor.endPress();
+    _keepCellFocus();
   }
 
   /// What the editor claims about itself under the pointer. An I-beam over
@@ -5334,6 +5381,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   void _handlePointerUp(PointerUpEvent event) {
     final down = _pointerDownDetails.remove(event.pointer);
     _releaseStillPress(event.pointer);
+    if (_cellPress == event.pointer) {
+      _endCellPress();
+      return;
+    }
     if (down == null ||
         !down.wasPrimary ||
         event.timeStamp - down.timeStamp >= kLongPressTimeout ||
@@ -5388,7 +5439,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
     // Before links: a link inside a cell is reached by editing the cell, not
     // instead of it.
-    if (_openTableCellAt(field, event.position, offset)) return;
+    if (_openTableCellAt(field, event.position, offset, down.timeStamp)) {
+      return;
+    }
 
     final hit = _linkAtPoint(field, event.position, offset);
     if (hit != null) {
@@ -7296,8 +7349,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// The header keeps the `|---|` line underneath it, which is a line of the
   /// note in its own right and already as tall as a row, so the header asks only
   /// for whatever it needs beyond that.
-  /// Opens the cell editor over the cell under [globalPosition], and says
-  /// whether there was one.
+  /// Opens the cell editor over the cell under [globalPosition], with the
+  /// caret there, and says whether there was one. [time] is when the press
+  /// went down, which a double click is counted from.
   ///
   /// The row comes from the text offset and the column from where the press
   /// landed: a table's own text is hidden, so every glyph of a row sits at the
@@ -7308,6 +7362,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     NoteFieldState field,
     Offset globalPosition,
     int textOffset,
+    Duration time,
   ) {
     if (widget.readOnly) return false;
     final markdown = _controller.markdownFor(_controller.text);
@@ -7338,15 +7393,25 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final rect = _cellRect(field, table, where.row, column);
     if (rect == null) return false;
     _showCellEditor(table, where.row, column, rect);
-    // The note's own field handles the same tap after this does, and on a
-    // touch screen it asks for the keyboard as it does — taking focus from the
-    // cell that was just opened. Once the tap is over, the cell takes it back.
-    final opened = _editingCell;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _editingCell != opened || !_cellEditor.isVisible) return;
-      if (!_cellEditor.focus.hasFocus) _cellEditor.focus.requestFocus();
-    });
+    _cellEditor.pressAt(globalPosition, time);
+    _keepCellFocus();
     return true;
+  }
+
+  /// The note's own field handles a press on a cell after this editor does,
+  /// and on a touch screen it asks for the keyboard as it does, taking focus
+  /// from the cell that was just opened. Once the press is over, the cell
+  /// takes it back.
+  void _keepCellFocus() {
+    final opened = _editingCell;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (!mounted || _editingCell != opened || !_cellEditor.isVisible) {
+          return;
+        }
+        if (!_cellEditor.focus.hasFocus) _cellEditor.focus.requestFocus();
+      })
+      ..ensureVisualUpdate();
   }
 
   /// Where one cell is drawn, in global coordinates.
