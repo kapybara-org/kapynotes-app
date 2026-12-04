@@ -262,6 +262,76 @@ end timeout
 APPLESCRIPT
 }
 
+# hdiutil on the xcode-27 runners fails now and then on a healthy image
+# (KAP-575): create says "No such file or directory", attach says "no
+# mountable file systems", or the volume vanishes mid-step with -43. Each
+# failure is transient, so the steps below retry a few seconds apart and log
+# every retry.
+DMG_TRIES=3
+DMG_RETRY_SECS=5
+
+# Creates the read-write image and mounts it, as one unit: a failed attach can
+# leave a bad image behind, so every try starts from a fresh create. Prints the
+# mount point; progress goes to stderr.
+# KAPY_DMG_FAIL_FIRST=1 makes the first try's create fail (its output folder
+# does not exist), so a log shows a retry recovering.
+create_and_attach_dmg() {
+  local temp_dmg="$1" staging="$2" size_mb="$3"
+  local attempt target mounted
+  for (( attempt = 1; attempt <= DMG_TRIES; attempt++ )); do
+    target="$temp_dmg"
+    if [[ "${KAPY_DMG_FAIL_FIRST:-0}" == 1 && $attempt -eq 1 ]]; then
+      target="$OUT/no-such-folder/$DMG_NAME-rw.dmg"
+    fi
+    rm -f "$temp_dmg"
+    # A leftover mount from an earlier build or try owns the volume name we
+    # need, and macOS would silently mount this one as "Kapy Notes 1" instead.
+    if [[ -d "/Volumes/$APP_NAME" ]]; then
+      echo "  detaching an already-mounted $APP_NAME volume" >&2
+      hdiutil detach "/Volumes/$APP_NAME" -force >/dev/null 2>&1 || true
+    fi
+    mounted=""
+    # Read the mount point back rather than assuming it, so a renamed volume
+    # is caught here instead of silently shipping the wrong image.
+    if hdiutil create \
+        -volname "$APP_NAME" \
+        -srcfolder "$staging" \
+        -ov \
+        -format UDRW \
+        -fs HFS+ \
+        -size "${size_mb}m" \
+        "$target" >/dev/null &&
+      mounted="$(hdiutil attach "$temp_dmg" -noautoopen |
+        awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1)" &&
+      [[ "$mounted" == "/Volumes/$APP_NAME" ]]; then
+      echo "$mounted"
+      return 0
+    fi
+    if [[ -n "$mounted" ]]; then
+      hdiutil detach "$mounted" -force >/dev/null 2>&1 || true
+    fi
+    if (( attempt < DMG_TRIES )); then
+      echo "  hdiutil create/attach failed (try $attempt of $DMG_TRIES); retrying in ${DMG_RETRY_SECS}s" >&2
+      sleep "$DMG_RETRY_SECS"
+    fi
+  done
+  echo "error: hdiutil could not create and mount the image after $DMG_TRIES tries" >&2
+  return 1
+}
+
+# Spotlight or a stray Finder window can still be holding the volume, and a
+# volume that is already gone counts as detached.
+detach_dmg() {
+  local mounted="$1" attempt
+  for (( attempt = 1; attempt <= DMG_TRIES; attempt++ )); do
+    hdiutil detach "$mounted" >/dev/null 2>&1 && return 0
+    [[ -d "$mounted" ]] || return 0
+    echo "  hdiutil detach failed (try $attempt of $DMG_TRIES); retrying in ${DMG_RETRY_SECS}s" >&2
+    sleep "$DMG_RETRY_SECS"
+  done
+  hdiutil detach "$mounted" -force >/dev/null || [[ ! -d "$mounted" ]]
+}
+
 build_disk_image() {
   local app="$1"
   local dmg="$2"
@@ -285,39 +355,14 @@ build_disk_image() {
   # enough to flag the custom volume icon, which needs a mounted volume.
   size_mb=$(( $(du -sm "$staging" | cut -f1) + 60 ))
   temp_dmg="$OUT/$DMG_NAME-rw.dmg"
-  rm -f "$temp_dmg"
-  hdiutil create \
-    -volname "$APP_NAME" \
-    -srcfolder "$staging" \
-    -ov \
-    -format UDRW \
-    -fs HFS+ \
-    -size "${size_mb}m" \
-    "$temp_dmg" >/dev/null
+  mounted="$(create_and_attach_dmg "$temp_dmg" "$staging" "$size_mb")"
   rm -rf "$staging"
-
-  # A leftover mount from an earlier build owns the volume name we need, and
-  # macOS would silently mount this one as "Kapy Notes 1" instead.
-  if [[ -d "/Volumes/$APP_NAME" ]]; then
-    echo "  detaching an already-mounted $APP_NAME volume"
-    hdiutil detach "/Volumes/$APP_NAME" -force >/dev/null 2>&1 || true
-  fi
-  # Read the mount point back rather than assuming it, so a renamed volume
-  # fails loudly here instead of silently shipping the wrong image.
-  mounted="$(hdiutil attach "$temp_dmg" -noautoopen | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1)"
-  if [[ "$mounted" != "/Volumes/$APP_NAME" ]]; then
-    echo "error: image mounted at '$mounted', not /Volumes/$APP_NAME" >&2
-    hdiutil detach "$mounted" -force >/dev/null 2>&1 || true
-    exit 1
-  fi
 
   # Marks the volume as having a custom icon, so .VolumeIcon.icns is used.
   SetFile -a C "$mounted" 2>/dev/null || true
   sync
 
-  # Spotlight or a stray Finder window can still be holding the volume.
-  hdiutil detach "$mounted" >/dev/null 2>&1 ||
-    hdiutil detach "$mounted" -force >/dev/null
+  detach_dmg "$mounted"
   # LZMA rather than zlib: a sixth smaller for the same app (42 MB became
   # 35 MB), which is what every download and every Sparkle update moves.
   # Needs macOS 10.15 to mount, and the app needs 12.
