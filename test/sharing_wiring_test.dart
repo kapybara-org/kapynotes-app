@@ -32,7 +32,8 @@ import 'package:kapy_notes/ui/settings/sharing_section.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/spaces_rail.dart';
-import 'package:kapy_notes/core/theme.dart' show waitingMarker;
+import 'package:kapy_notes/core/theme.dart'
+    show CalcPaletteAccess, waitingMarker;
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_kapy_ai.dart';
@@ -261,7 +262,8 @@ void main() {
     );
   });
 
-  testWidgets("a phone's Shared is rows between hairlines", (tester) async {
+  testWidgets("a phone's Shared puts each person's notes in a card, as "
+      'Notes puts a day’s', (tester) async {
     await signIn(tester);
     await shareWithPriya(tester);
     await pumpApp(tester, phone: true);
@@ -274,18 +276,24 @@ void main() {
     expect(rows.map((row) => row.note.title), contains('Trip budget'));
     expect(rows.every((row) => row.style == NoteRowStyle.touch), isTrue);
     expect(find.byType(NoteCardFace), findsNothing);
-    final width = tester.getSize(find.byType(Sidebar)).width - 2 * 4;
+    final width = tester.getSize(find.byType(Sidebar)).width - 2 * 20;
+    final card = tester.element(find.byType(Sidebar)).palette.cardBackground;
     for (final row in rows) {
       expect(
         tester.getSize(find.byWidget(row)).width,
         width,
-        reason: 'a row on the page, its words 20 in, as 21JR-0',
+        reason: 'a row in the card, 20 in from each edge, as Notes has',
+      );
+      expect(
+        find.ancestor(
+          of: find.byWidget(row),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is ColoredBox && widget.color == card,
+          ),
+        ),
+        findsOne,
       );
     }
-    expect(
-      find.descendant(of: find.byType(Sidebar), matching: find.byType(Divider)),
-      findsAtLeastNWidgets(rows.length - 1),
-    );
   });
 
   for (final phone in [false, true]) {

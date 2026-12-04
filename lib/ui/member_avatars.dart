@@ -55,6 +55,7 @@ class AvatarStack extends StatelessWidget {
     this.reserve = 0,
     this.fitWidth = false,
     this.tooltipBeside = false,
+    this.ring,
   });
 
   final List<StackedAvatar> avatars;
@@ -77,6 +78,10 @@ class AvatarStack extends StatelessWidget {
   /// for another circle.
   final double reserve;
 
+  /// What the stack stands on, which rings each circle off the next. The
+  /// surface behind a bar unless a list's own ground is given.
+  final Color? ring;
+
   /// How much of the previous circle each one covers. Enough to read as one
   /// group, not so much that an initial is hidden.
   static const double overlap = 0.28;
@@ -95,6 +100,7 @@ class AvatarStack extends StatelessWidget {
 
   Widget _build(BuildContext context, double available) {
     final palette = context.palette;
+    final ring = this.ring ?? palette.surfaceBackground;
     final step = extent * (1 - overlap);
     final usable = available - reserve;
 
@@ -127,7 +133,7 @@ class AvatarStack extends StatelessWidget {
               child: _AvatarCircle(
                 key: ValueKey('$keyPrefix-more'),
                 extent: extent,
-                ring: palette.surfaceBackground,
+                ring: ring,
                 background: palette.controlBackground,
                 foreground: palette.textSecondary,
                 label: '+$hidden',
@@ -140,7 +146,7 @@ class AvatarStack extends StatelessWidget {
                 key: ValueKey('$keyPrefix-${shown[i].id}'),
                 avatar: shown[i],
                 extent: extent,
-                ring: palette.surfaceBackground,
+                ring: ring,
                 tooltipBeside: tooltipBeside,
               ),
             ),

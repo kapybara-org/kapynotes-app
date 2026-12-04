@@ -43,7 +43,7 @@ import 'sharing_sheet.dart';
 import 'sidebar_timestamp.dart';
 import 'tag_colours.dart';
 import 'tag_ui.dart';
-import 'tasks/task_marks.dart' show dayTitleStyle, metaStyle, uiStyle;
+import 'tasks/task_marks.dart' show metaStyle, uiStyle;
 import 'tonal_button.dart';
 import 'touch_sheet.dart';
 import 'window_drag_area.dart';
@@ -1266,7 +1266,7 @@ extension on Sidebar {
     inset: inset,
     clockOnly: clockOnly,
     placeUnder: placeUnder,
-    onPage: phone && (pinnedOnly || _onSharedTab),
+    onPage: phone && pinnedOnly,
     laterDay: clockOnly ? null : _laterDay(note),
     folders: _files(note) && !note.isTrashed ? folders?.store : null,
     engine: engine,
@@ -1465,6 +1465,7 @@ extension on Sidebar {
             key: ValueKey('share-group-$key'),
             group: group,
             title: title,
+            count: notes.length,
             present: present,
             attention: attention,
             onTap: onTap,
@@ -1595,11 +1596,12 @@ extension on Sidebar {
       // A hairline between two rows, from the text to the card's edge, left
       // out beside the open row, whose fill is edge enough. A phone's is a
       // line of its own; a desktop's lies over the top of the row under it.
-      // A phone's Drawings, Pinned and Shared sit on the page with no card,
-      // as boards 20AF-0, 20DM-0 and 21JR-0 draw them: rows and lines both
-      // 20 in from the screen's edges.
+      // A phone's Drawings and Pinned sit on the page with no card, as
+      // boards 20AF-0 and 20DM-0 draw them: rows and lines both 20 in from
+      // the screen's edges. Shared's people each have a card, as Notes' days
+      // do.
       final indent = NoteListRowFace.textStart;
-      final bare = phone && (drawings || pinnedOnly || _onSharedTab);
+      final bare = phone && (drawings || pinnedOnly);
       Color hairline(BuildContext context, int index) =>
           list[index - 1].id == selectedId || list[index].id == selectedId
           ? Colors.transparent
@@ -1913,15 +1915,9 @@ extension on Sidebar {
         heading(const PhoneDayHeading(lead: 'Pinned', pin: true));
         section(pinned);
       }
-      // A group's heading carries the room above it and sits right on its
-      // first row, whose own padding is the gap under it (16RO-0).
+      // Each person over their notes' card, as Notes heads a day.
       for (final key in groups.groupOrder) {
-        rows.add(
-          (_) => Padding(
-            padding: EdgeInsets.symmetric(horizontal: margin),
-            child: _groupHeading(groups, key),
-          ),
-        );
+        heading(_groupHeading(groups, key));
         section(groups.byGroup[key]!);
       }
       if (drawings) {
@@ -2989,16 +2985,22 @@ class _InvitationCard extends StatelessWidget {
       ),
     );
     final initial = who.trim().isEmpty ? '?' : who.trim()[0].toUpperCase();
+    // A phone's card stands on the list's edges and rounds as its notes'
+    // cards do, its face in line with their titles.
     return Padding(
       padding: touch
-          ? const EdgeInsets.fromLTRB(16, 0, 16, 8)
+          ? const EdgeInsets.fromLTRB(20, 0, 20, 8)
           : const EdgeInsets.fromLTRB(8, 0, 8, 8),
       child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+        padding: touch
+            ? const EdgeInsets.fromLTRB(16, 12, 12, 10)
+            : const EdgeInsets.fromLTRB(12, 12, 12, 10),
         decoration: BoxDecoration(
           color: palette.cardBackground,
           boxShadow: listCardEdge(palette),
-          borderRadius: BorderRadius.circular(AppRadii.control),
+          borderRadius: BorderRadius.circular(
+            touch ? AppRadii.phoneList : AppRadii.control,
+          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -4686,44 +4688,30 @@ List<({String? lead, String date, List<Note> notes})> _phoneDays(
   ];
 }
 
-/// Who a shared note on a phone's row, or a group on a phone's Shared page,
-/// is open to: a face for each person, with their initial, and an envelope
-/// for anyone who has not joined yet.
+/// Who a shared note on a phone's row is open to: a face for each person,
+/// with their initial, and an envelope for anyone who has not joined yet.
 class _SharePeople extends StatelessWidget {
-  const _SharePeople({required this.group, this.present});
+  const _SharePeople({required this.group});
 
   final ShareGroup group;
-
-  /// Set on a phone's Shared heading, whose faces are larger and carry a
-  /// sage dot for whoever is in one of its notes now, by account. Null on a
-  /// row.
-  final Set<String>? present;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final present = this.present;
-    final heading = present != null;
-    final extent = heading ? 24.0 : 16.0;
-    final ring = heading ? 2.0 : 1.5;
-    final step = extent - (heading ? 6 : 5);
-    final ground = heading ? palette.sidebarColor : palette.paperColor;
+    const extent = 16.0;
+    const step = extent - 5;
     final people = group.people.take(3).toList();
     Widget face(SharePerson person) => Container(
       width: extent,
       height: extent,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: heading ? palette.selectedBackground : palette.controlBackground,
+        color: palette.controlBackground,
         shape: BoxShape.circle,
-        border: Border.all(color: ground, width: ring),
+        border: Border.all(color: palette.paperColor, width: 1.5),
       ),
       child: person.isInvited
-          ? KapyIcon(
-              KapyIcons.mailOutlined,
-              size: heading ? 12 : 9,
-              color: heading ? palette.textSecondary : palette.textMuted,
-            )
+          ? KapyIcon(KapyIcons.mailOutlined, size: 9, color: palette.textMuted)
           : Text(
               (person.name.trim().isEmpty ? person.email : person.name.trim())
                       .characters
@@ -4732,9 +4720,9 @@ class _SharePeople extends StatelessWidget {
                   '?',
               textScaler: TextScaler.noScaling,
               style: chromeStyle(
-                size: heading ? 11 : 9,
-                line: heading ? 14 : 10,
-                weight: heading ? 500 : 600,
+                size: 9,
+                line: 10,
+                weight: 600,
                 color: palette.textPrimary,
               ),
             ),
@@ -4752,28 +4740,7 @@ class _SharePeople extends StatelessWidget {
                 Positioned(
                   key: ValueKey('share-face-${person.email}'),
                   left: index * step,
-                  child: present?.contains(person.userId) ?? false
-                      ? Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            face(person),
-                            Positioned(
-                              right: -3,
-                              bottom: -3,
-                              child: Container(
-                                key: const ValueKey('share-face-here'),
-                                width: 10,
-                                height: 10,
-                                decoration: BoxDecoration(
-                                  color: palette.accentText,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(color: ground, width: 2),
-                                ),
-                              ),
-                            ),
-                          ],
-                        )
-                      : face(person),
+                  child: face(person),
                 ),
             ],
           ),
@@ -4783,15 +4750,20 @@ class _SharePeople extends StatelessWidget {
   }
 }
 
-/// The heading over a group of a phone's Shared page (16RO-0): the faces,
-/// whose notes they are in the serif, and a › that opens that person in
-/// Settings → Sharing. A group this device cannot name yet has its words
-/// alone. A changed safety code puts a clay mark after the faces.
+/// The heading over one person's card on a phone's Shared page, as Notes
+/// heads a day's: their faces as a shared note's bar draws them, ringed in
+/// their colour while they are in one of its notes, their names in the
+/// list's heading style, and under them in the time's quieter ink which way
+/// the notes go and how many. The whole row opens that person in Settings →
+/// Sharing, with a › on the card's edge, as View all has. A group this
+/// device cannot name yet has its words alone. A changed safety code puts a
+/// clay mark before the ›.
 class _PhoneShareHeading extends StatelessWidget {
   const _PhoneShareHeading({
     super.key,
     required this.group,
     required this.title,
+    required this.count,
     required this.present,
     required this.attention,
     required this.onTap,
@@ -4799,6 +4771,9 @@ class _PhoneShareHeading extends StatelessWidget {
 
   final ShareGroup? group;
   final String title;
+
+  /// How many of its notes the list shows under it.
+  final int count;
   final Set<String> present;
   final bool attention;
   final VoidCallback? onTap;
@@ -4809,6 +4784,8 @@ class _PhoneShareHeading extends StatelessWidget {
     final group = this.group;
     final onTap = this.onTap;
     final people = group?.people ?? const <SharePerson>[];
+    final name = group?.names ?? title;
+    final line = group?.line(count);
     final here = [
       for (final person in people)
         if (present.contains(person.userId)) person.firstName,
@@ -4818,7 +4795,8 @@ class _PhoneShareHeading extends StatelessWidget {
       button: onTap != null,
       onTap: onTap,
       label: [
-        title,
+        name,
+        ?line,
         ?presenceStatusText(here),
         if (attention) "A member's safety code changed",
       ].join('. '),
@@ -4826,33 +4804,72 @@ class _PhoneShareHeading extends StatelessWidget {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
-          child: Padding(
-            // A 44 pt target: the 19 above the heading, its 24, and 1 under
-            // it. A list item takes no taps outside itself, so the point the
-            // 19 and 24 leave short sits under the heading, not above it.
-            padding: const EdgeInsets.only(top: 19, bottom: 1),
-            // 24 at 1×, and taller as the text grows.
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Padding(
+              // In line with the words in the card under it.
+              padding: const EdgeInsets.only(left: NoteListRowFace.textStart),
               child: Row(
-                spacing: 8,
+                spacing: 12,
                 children: [
-                  if (group != null && people.isNotEmpty)
-                    _SharePeople(group: group, present: present),
+                  if (people.isNotEmpty)
+                    AvatarStack(
+                      keyPrefix: 'share-face',
+                      extent: 32,
+                      maxAvatars: 3,
+                      ring: palette.sidebarColor,
+                      avatars: [
+                        for (final person in people)
+                          StackedAvatar(
+                            id: person.email,
+                            name: person.name,
+                            image: person.image,
+                            pending: person.isInvited,
+                            highlight: present.contains(person.userId)
+                                ? collaboratorColor(
+                                    person.userId!,
+                                    on: palette.brightness,
+                                  )
+                                : null,
+                          ),
+                      ],
+                    ),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 2,
+                      children: [
+                        Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _phoneHeadingStyle(palette),
+                        ),
+                        if (line != null)
+                          // Two lines where a narrow column would cut who
+                          // is still to join.
+                          Text(
+                            line,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: chromeStyle(
+                              size: 13,
+                              line: 16,
+                              weight: AppWeight.regular,
+                              color: palette.textTertiary,
+                              tabular: true,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                   if (attention)
                     KapyIcon(
                       KapyIcons.errorOutlined,
                       size: 14,
                       color: palette.clay,
                     ),
-                  Flexible(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: dayTitleStyle(palette.textPrimary),
-                    ),
-                  ),
                   if (onTap != null)
                     KapyIcon(
                       KapyIcons.chevronRightRounded,
