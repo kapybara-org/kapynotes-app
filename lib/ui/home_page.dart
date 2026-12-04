@@ -2051,7 +2051,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         widget.notes.byId(data.noteId) == null) {
       return null;
     }
-    return _workspace.planDrop(data.noteId, index, zone);
+    final plan = _workspace.planDrop(data.noteId, index, zone);
+    // With three panes open there is no room beside one.
+    if (data.beside && plan?.zone == PaneDropZone.center) return null;
+    return plan;
   }
 
   void _dropNote(NoteDragData data, int index, PaneDropZone zone) {

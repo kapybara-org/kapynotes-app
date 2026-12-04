@@ -5559,25 +5559,12 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     field.showToolbar();
   }
 
-  /// Ticked boxes, and every box in the note.
-  ///
-  /// Markdown tasks count alongside the app's own boxes: a list is finished
-  /// when neither kind has anything left open. With markdown off there are
-  /// none, the way the old null was: a table is all that view holds. See
-  /// HighlightingController.markdownFor.
+  /// Ticked tasks, and every task in the note, as [taskLines] reads them for
+  /// the notes list and Tasks: one per line, the app's own boxes and markdown
+  /// ones alike, and only a box with words after it.
   ({int done, int total}) _checklist() {
-    final text = _controller.text;
-    final tasks = _controller.markdownFor(text).tasks;
-    final done =
-        checkedPrefix.allMatches(text).length +
-        tasks.where((task) => task.checked).length;
-    return (
-      done: done,
-      total:
-          done +
-          uncheckedPrefix.allMatches(text).length +
-          tasks.where((task) => !task.checked).length,
-    );
+    final tasks = taskLines(_controller.text);
+    return (done: tasks.where((task) => task.done).length, total: tasks.length);
   }
 
   /// Confetti over the box just ticked, with a fuller burst for the last one.
@@ -10059,6 +10046,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 inputFormatters: [
                   _StaleInputFormatter(_rebaseStaleInput),
                   _dailySeparatorFormatter,
+                  const _OneBoxFormatter(),
                   if (widget.markdownEnabled) ...[
                     _MarkdownShortcutFormatter(
                       _controller.markdownFor,
@@ -10335,6 +10323,42 @@ class _ImageLineFormatter extends TextInputFormatter {
     TextEditingValue oldValue,
     TextEditingValue newValue,
   ) => keepImageLinesToThemselves(oldValue, newValue);
+}
+
+/// A box's shorthand typed on a row that already has a box, as "- [ ] " on
+/// the row Enter makes in a checklist: the space that completes it spends
+/// the shorthand, so the row keeps its one box and takes only the words.
+class _OneBoxFormatter extends TextInputFormatter {
+  const _OneBoxFormatter();
+
+  static final _shorthandAfterBox = RegExp(
+    r'^[ \t]*(?:[☐☑] |[-*+] \[[ xX]\] )((?:[-*+] )?\[[ xX]?\])$',
+  );
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final selection = oldValue.selection;
+    if (!selection.isValid || !selection.isCollapsed) return newValue;
+    final caret = selection.extentOffset;
+    if (newValue.text != oldValue.text.replaceRange(caret, caret, ' ')) {
+      return newValue;
+    }
+    final text = oldValue.text;
+    final lineStart = caret == 0 ? 0 : text.lastIndexOf('\n', caret - 1) + 1;
+    final match = _shorthandAfterBox.firstMatch(
+      text.substring(lineStart, caret),
+    );
+    if (match == null) return newValue;
+    final shorthand = caret - match.group(1)!.length;
+    return TextEditingValue(
+      text: text.replaceRange(shorthand, caret, ''),
+      selection: TextSelection.collapsed(offset: shorthand),
+      composing: TextRange.empty,
+    );
+  }
 }
 
 class _ListShorthandFormatter extends TextInputFormatter {
