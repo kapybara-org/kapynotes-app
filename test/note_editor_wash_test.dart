@@ -210,13 +210,12 @@ void main() {
     expect(scrollable.position.pixels, greaterThan(0));
     expect(washed.bottom, lessThan(screen * 0.4));
 
-    final held = scrollable.position.maxScrollExtent;
     ChangeWash.sheetCover.value = 0;
     await tester.pump();
     expect(
       scrollable.position.maxScrollExtent,
-      lessThan(held - screen * 0.5),
-      reason: 'the room goes with the sheet',
+      0,
+      reason: 'the room goes with the sheet, and the note fits again',
     );
   });
 
