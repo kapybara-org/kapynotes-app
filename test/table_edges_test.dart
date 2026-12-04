@@ -87,39 +87,51 @@ void main() {
       }
     }, variant: _mac);
 
-    testWidgets('sits a blank line below the grid from the start, so the '
-        'first edit anywhere in the note moves nothing', (tester) async {
-      final desk = Desk(tester);
-      await desk.open(_tail, window: const Size(900, 700));
-      await desk.settle();
-      List<double> where() {
-        final frame = desk.editor.debugTableFrames.single;
-        return [
-          ...frame.rowEdges,
-          desk.on(_stray).dy,
-          desk.on('Scope and terms').dy,
-        ];
-      }
+    for (final scale in [1.0, 1.5]) {
+      testWidgets('sits a blank line below the grid from the start, so the '
+          'first edit anywhere in the note moves nothing, at $scale×', (
+        tester,
+      ) async {
+        final desk = Desk(tester);
+        await desk.open(
+          _tail,
+          window: const Size(900, 700),
+          editorTextScale: scale,
+        );
+        await desk.settle();
+        // From the title, which an edit there may scroll into view.
+        List<double> where() {
+          final frame = desk.editor.debugTableFrames.single;
+          final title = desk.on('quote').dy;
+          return [
+            for (final y in [
+              ...frame.rowEdges,
+              desk.on(_stray).dy,
+              desk.on('Scope and terms').dy,
+            ])
+              y - title,
+          ];
+        }
 
-      final before = where();
-      final grid = desk.editor.debugTableFrames.single.rowEdges.last;
-      expect(
-        before[before.length - 2] - grid,
-        greaterThan(20),
-        reason: 'a blank line of room between the grid and the words',
-      );
+        final before = where();
+        expect(
+          before[before.length - 2] - before[before.length - 3],
+          greaterThan(20),
+          reason: 'a blank line of room between the grid and the words',
+        );
 
-      desk.place('Solar'.length);
-      await desk.type('s');
-      await desk.settle();
-      expect(desk.text, startsWith('Solars quote\n\n'));
-      expect(
-        desk.text,
-        contains('DCDB | — |\n\n'),
-        reason: 'the edit wrote the blank line',
-      );
-      expect(where(), before);
-    }, variant: _mac);
+        desk.place('Solar'.length);
+        await desk.type('s');
+        await desk.settle();
+        expect(desk.text, startsWith('Solars quote\n\n'));
+        expect(
+          desk.text,
+          contains('DCDB | — |\n\n'),
+          reason: 'the edit wrote the blank line',
+        );
+        expect(where(), before);
+      }, variant: _mac);
+    }
 
     testWidgets('a click in that room puts the caret at the start of the '
         'words, as on the blank line it stands for', (tester) async {
