@@ -16321,6 +16321,53 @@ void main() {
       expect(spaceTitle(tester), 'Drawings');
     });
 
+    for (final shown in ['archive', 'trash']) {
+      testWidgets('leaving the $shown opened from Drawings comes back to '
+          "Drawings' own page, and Notes still has the note", (tester) async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        store.data['notes.v1'] = [
+          {
+            'id': 'words',
+            'body': 'Words',
+            'createdAt': 2000,
+            'updatedAt': 2000,
+          },
+          {
+            'id': 'sketch',
+            'body': 'Sketch',
+            'createdAt': 1000,
+            'updatedAt': 1000,
+            'drawing': {'elements': <Object?>[]},
+          },
+        ];
+        prefs.lastOpenedNoteId = 'words';
+        await pumpApp(tester);
+        await openSpace(tester, 'drawings');
+        await tester.tap(find.byKey(const ValueKey('recent-drawing-sketch')));
+        await tester.pumpAndSettle();
+        expect(find.byType(DrawingCanvas), findsOneWidget);
+
+        for (final show in [shown, 'all']) {
+          await tester.tap(find.byKey(const ValueKey('notes-view')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(ValueKey('notes-filter-$show')));
+          await tester.pumpAndSettle();
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+        }
+        expect(spaceTitle(tester), 'Drawings');
+        expect(find.byKey(const ValueKey('empty-new-drawing')), findsOneWidget);
+        expect(
+          tester.widget<TabRowReveal>(find.byType(TabRowReveal)).shown,
+          isFalse,
+        );
+
+        await openSpace(tester, 'notes');
+        expect(openNoteBody(tester), 'Words');
+      });
+    }
+
     for (final leave in ['hidden', 'archived']) {
       testWidgets('a note $leave while Drawings is open does not come back '
           'on the page in Notes', (tester) async {

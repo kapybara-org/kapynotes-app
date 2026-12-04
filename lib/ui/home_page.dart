@@ -3309,12 +3309,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (entering) {
         _setSelectedId(_narrowed(_collection).firstOrNull?.id);
       } else {
-        final previous = _selectedId;
-        _workspace.reconcile(_rowNoteIds);
-        _adoptWorkspaceSelection(previous);
+        _backFromShown(_selectedId);
       }
     });
     widget.prefs.lastOpenedNoteId = _selectedId;
+  }
+
+  /// Back from Archive, Hidden Notes or Recently deleted: in Drawings to its
+  /// own page with nothing open, and elsewhere to the day's tabs as they were.
+  void _backFromShown(String? previous) {
+    if (_drawingsOnly) return _setSelectedId(null);
+    _workspace.reconcile(_rowNoteIds);
+    _adoptWorkspaceSelection(previous);
   }
 
   /// The archive toast's View: Notes with Archive chosen, on the note that
@@ -3357,8 +3363,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     setState(() {
       _hiddenMode = false;
       _archiveQuery = '';
-      _workspace.reconcile(_rowNoteIds);
-      _adoptWorkspaceSelection(previous);
+      _backFromShown(previous);
     });
     widget.prefs.lastOpenedNoteId = _selectedId;
   }
@@ -7721,7 +7726,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ? EmptyState.drawings(
           onCreate: () => _createNote(drawing: true),
           recent: [
-            for (final note in _visibleNotes.take(EmptyState.recentDrawings))
+            for (final note
+                in widget.notes.notes
+                    .where((note) => note.isDrawing)
+                    .take(EmptyState.recentDrawings))
               (note: note, date: _drawingDate(note)),
           ],
           onOpen: (id) => _select(id, focusEditor: false),
