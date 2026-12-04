@@ -1,4 +1,11 @@
 import 'package:dart_markdown/dart_markdown.dart' as md;
+// Neither the table nor the HTML block syntax is exported. NoteTableSyntax
+// below changes how the one ends, in the place the other marks.
+// ignore: implementation_imports
+import 'package:dart_markdown/src/block_syntaxes/html_block_syntax.dart'
+    as md_html;
+// ignore: implementation_imports
+import 'package:dart_markdown/src/block_syntaxes/table_syntax.dart' as md_table;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show TextRange, TextSelection;
 
@@ -1611,7 +1618,13 @@ _Parts _parse(String source) {
     // `>>>` quote fence nothing else reads.
     enableEmoji: false,
     enableFencedBlockquote: false,
-    extensions: [const _DisplayMathSyntax(), _InlineMathSyntax(), _WordRun()],
+    enableTable: false,
+    extensions: [
+      const _DisplayMathSyntax(),
+      const NoteTableSyntax(),
+      _InlineMathSyntax(),
+      _WordRun(),
+    ],
   );
   final List<md.Node> nodes;
   try {
@@ -1771,6 +1784,38 @@ class _WordRun extends md.InlineSyntax {
     parser.advanceBy(match[0]!.length);
     return null;
   }
+}
+
+/// GFM's tables, except that a line with no pipe in it ends one.
+///
+/// GFM reads a line straight after a table as one more row of it, pipes or
+/// not, so a sentence written under the last row was drawn inside the grid
+/// as a row with one cell, where its words could not be selected or edited
+/// as words. A line without a pipe is never meant as a row, so it is the
+/// paragraph after the table, as the person sees it written.
+///
+/// Otherwise exactly GFM's table, read where it stood among the block
+/// syntaxes: a line that a heading, a list, a quote, a code block or a blank
+/// line claims before a table could is still theirs.
+class NoteTableSyntax extends md_table.TableSyntax {
+  const NoteTableSyntax();
+
+  static final _pipe = RegExp(r'(?<!\\)\|');
+
+  @override
+  bool canParse(md.BlockParser parser) {
+    if (!super.canParse(parser)) return false;
+    for (final syntax in parser.blockSyntaxes) {
+      if (syntax is md_html.HtmlBlockSyntax) break;
+      if (syntax is NoteTableSyntax || syntax is _DisplayMathSyntax) continue;
+      if (syntax.canParse(parser)) return false;
+    }
+    return true;
+  }
+
+  @override
+  bool shouldEnd(md.BlockParser parser) =>
+      super.shouldEnd(parser) || !_pipe.hasMatch(parser.current.content.text);
 }
 
 /// Display math: `$$` at the start of a line, and the TeX up to the `$$`

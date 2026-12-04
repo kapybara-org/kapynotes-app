@@ -8024,6 +8024,17 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     return (table: table, row: cell.row, column: cell.column);
   }
 
+  /// Backspace at the start of the paragraph after [table]: the caret goes to
+  /// the end of its last cell. See [backspaceIntoTable].
+  void _openLastCell(MarkdownTable table) {
+    if (widget.readOnly) return;
+    _scheduleTableCell(
+      table.start,
+      table.rows.length - 1,
+      markdownTableColumnCount(table) - 1,
+    );
+  }
+
   void _scheduleTableCell(int tableStart, int row, int column) {
     setState(() {
       _editingCell = (tableStart: tableStart, row: row, column: column);
@@ -10033,6 +10044,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                     _controller.markdownFor,
                     staged: () =>
                         _nextAttachments != null || _nextFormats != null,
+                    intoTable: _openLastCell,
                   ),
                   // Last, so it sees whatever the others made of the edit: a
                   // continuation or a shorthand landing on a picture's line
@@ -10366,14 +10378,22 @@ class _ListShorthandFormatter extends TextInputFormatter {
   }
 }
 
-/// See [separateTypingFromTables].
+/// Keeps the writing after a table out of it: see [separateTypingFromTables],
+/// [backspaceIntoTable] and [separateTextFromTables].
 class _TableEdgeFormatter extends TextInputFormatter {
-  const _TableEdgeFormatter(this.markdown, {required this.staged});
+  const _TableEdgeFormatter(
+    this.markdown, {
+    required this.staged,
+    required this.intoTable,
+  });
 
   final MarkdownAnalysis Function(String text) markdown;
 
   /// Whether the edit on its way carries formats or pictures of its own.
   final bool Function() staged;
+
+  /// Takes the caret to the end of [table]'s last cell.
+  final ValueChanged<MarkdownTable> intoTable;
 
   @override
   TextEditingValue formatEditUpdate(
@@ -10381,12 +10401,14 @@ class _TableEdgeFormatter extends TextInputFormatter {
     TextEditingValue newValue,
   ) {
     if (staged()) return newValue;
-    return separateTypingFromTables(
-          oldValue,
-          newValue,
-          markdown(oldValue.text),
-        ) ??
-        newValue;
+    final before = markdown(oldValue.text);
+    if (backspaceIntoTable(oldValue, newValue, before) case final table?) {
+      intoTable(table);
+      return oldValue;
+    }
+    final typed = separateTypingFromTables(oldValue, newValue, before);
+    final value = typed ?? newValue;
+    return separateTextFromTables(value, markdown(value.text)) ?? value;
   }
 }
 
