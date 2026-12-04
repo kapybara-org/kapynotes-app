@@ -5746,4 +5746,47 @@ total to usd''';
       );
     });
   });
+
+  group('one box per row, and one count per task (KAP-644)', () {
+    Future<String> typeEach(WidgetTester tester, String typed) async {
+      final field = tester.widget<NoteField>(noteField);
+      var text = field.controller.text;
+      for (final character in typed.split('')) {
+        await tester.enterNote(text + character);
+        await tester.pump();
+        text = field.controller.text;
+      }
+      await tester.pumpAndSettle();
+      return text;
+    }
+
+    for (final (markdown, box) in [(true, '- [ ] '), (false, '☐ ')]) {
+      testWidgets('a box typed on the row Enter makes adds only the words, '
+          'markdown ${markdown ? 'on' : 'off'}', (tester) async {
+        await tester.pumpWidget(
+          harness('Tasks\n${box}alpha', markdown: markdown),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterNote('Tasks\n${box}alpha\n');
+        await tester.pumpAndSettle();
+
+        expect(
+          await typeEach(tester, '- [ ] beta'),
+          'Tasks\n${box}alpha\n${box}beta',
+        );
+        expect(find.text('0 of 2 done'), findsOneWidget);
+      });
+    }
+
+    testWidgets('each task counts once, and an empty box not at all', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        harness('Tasks\n- [x] alpha\n- [ ] - [ ] beta\n☐ gamma\n- [ ] \n☐ '),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 of 3 done'), findsOneWidget);
+    });
+  });
 }

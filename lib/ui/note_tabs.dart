@@ -134,10 +134,11 @@ class NoteTabRow extends StatefulWidget {
 }
 
 /// A tab being dragged: along the row, or as the note it holds to the editor,
-/// where the panes take it as they take a note dragged from the list. A tab
-/// with no note of its own carries none, so no pane takes it.
+/// where it opens beside a pane, never in one's place. A tab with no note of
+/// its own carries none, so no pane takes it.
 class _TabDrag extends NoteDragData {
-  _TabDrag(this.tab) : super(noteId: tab.noteId ?? '', title: tab.title);
+  _TabDrag(this.tab)
+    : super(noteId: tab.noteId ?? '', title: tab.title, beside: true);
 
   final NoteTab tab;
 }

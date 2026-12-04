@@ -1317,6 +1317,117 @@ void main() {
       }, variant: TargetPlatformVariant.desktop());
     }
 
+    testWidgets('a name typed straight after New folder, before the field is '
+        'built, lands in it and Enter keeps it (KAP-645)', (tester) async {
+      await pumpWindow(tester);
+      await tapKey(tester, 'notes-switch-folders');
+
+      Future<void> typeAtOnce(String typed) async {
+        for (final character in typed.split('')) {
+          final key = switch (character) {
+            '\b' => LogicalKeyboardKey.backspace,
+            '\n' => LogicalKeyboardKey.enter,
+            _ => LogicalKeyboardKey(character.toLowerCase().codeUnitAt(0)),
+          };
+          final printable = character != '\b' && character != '\n';
+          await tester.sendKeyDownEvent(
+            key,
+            character: printable ? character : null,
+          );
+          await tester.sendKeyUpEvent(key);
+        }
+      }
+
+      final field = find.byKey(const ValueKey('folder-name-field'));
+      await tester.tap(find.byKey(const ValueKey('folders-new')));
+      await typeAtOnce('Clientx\bs\n');
+      expect(field, findsNothing);
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+      expect(names(null), ['Clients']);
+
+      await tapKey(tester, 'folders-new');
+      expect(field, findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('folders-new')));
+      await typeAtOnce('Ideas\n');
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+      expect(names(null), ['Clients', 'Ideas']);
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets('New folder with the list scrolled away from its field leaves '
+        'the keyboard alone (KAP-645)', (tester) async {
+      await pumpWindow(tester);
+      for (var i = 0; i < 80; i++) {
+        goldenFolders.create('Folder ${i.toString().padLeft(2, '0')}');
+      }
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'notes-switch-folders');
+      final list = tester.state<ScrollableState>(
+        find
+            .descendant(
+              of: find.byKey(const ValueKey('folders-tab')),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      list.position.jumpTo(list.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+
+      await tapKey(tester, 'folders-new');
+      await tester.pump(const Duration(seconds: 30));
+      expect(
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.keyH, character: 'h'),
+        isFalse,
+        reason: 'no field took the keyboard, so the key goes where it would',
+      );
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyH);
+
+      list.position.jumpTo(0);
+      await tester.pumpAndSettle();
+      final field = find.descendant(
+        of: find.byKey(const ValueKey('folder-name-field')),
+        matching: find.byType(EditableText),
+      );
+      expect(tester.widget<EditableText>(field).controller.text, isEmpty);
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets('in a 400 wide window, a folder opens to its notes with the '
+        "page's Add notes, which alone opens Add notes over it (KAP-646)", (
+      tester,
+    ) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(400, 800),
+        brightness: Brightness.dark,
+        withNote: false,
+      );
+      final work = goldenFolders.create('Work')!;
+      final pricing = goldenNotes.create(body: 'Pricing ideas');
+      goldenNotes.create(body: 'Dentist');
+      goldenFolders.file([pricing.id], work.id);
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'page-show-list');
+      await tapKey(tester, 'notes-switch-folders');
+      await tapKey(tester, 'folder-${work.id}');
+
+      final panel = find.byKey(const ValueKey('add-notes'));
+      final add = find.byKey(const ValueKey('folder-page-add-notes'));
+      expect(panel, findsNothing);
+      expect(add.hitTestable(), findsOneWidget);
+      expect(onPage(find.text('Pricing ideas')).hitTestable(), findsOneWidget);
+
+      await tapKey(tester, 'folder-page-add-notes');
+      expect(panel, findsOneWidget);
+      expect(add, findsNothing);
+      final pageRect = tester.getRect(page());
+      expect(pageRect.intersect(tester.getRect(panel)), tester.getRect(panel));
+
+      await tapKey(tester, 'add-notes-close');
+      expect(panel, findsNothing);
+      expect(add.hitTestable(), findsOneWidget);
+    });
+
     testWidgets("a folder card's menu and the page's More act on that folder, "
         'naming it in a field where the menu was', (tester) async {
       await pumpWindow(tester);
