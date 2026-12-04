@@ -10,6 +10,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
+import 'store_written.dart';
+
 class _FakePaths extends PathProviderPlatform with MockPlatformInterfaceMixin {
   _FakePaths(this.root);
 
@@ -197,10 +199,7 @@ void main() {
       findsOneWidget,
     );
     final danger = KapyTheme.dark().colorScheme.error;
-    expect(
-      tester.widget<Text>(says("Couldn't save")).style?.color,
-      danger,
-    );
+    expect(tester.widget<Text>(says("Couldn't save")).style?.color, danger);
     expect(
       tester
           .widget<KapyIcon>(
@@ -390,8 +389,7 @@ void main() {
       expect(store.writes.value, StoreWrite.failed);
 
       await blocker.delete();
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      expect(store.writes.value, StoreWrite.written);
+      await storeWritten(store);
       expect(
         await File('${root.path}/notes.json').readAsString(),
         contains('"a":3'),

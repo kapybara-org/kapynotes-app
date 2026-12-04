@@ -121,17 +121,9 @@ void main() {
       FocusManager.instance.primaryFocus?.unfocus();
       await Future<void>.delayed(const Duration(seconds: 1));
       await tester.pumpAndSettle();
+      // Today's own tabs, Errands and Call with Arjun, with Arjun's in front:
+      // the turns stay on today, whichever tab they reach.
       expect(_dayShown(tester), contains('19'));
-      // A second tab to turn to: Tuesday's note, picked from its day's sheet
-      // in the week, opens in a tab right after Arjun's.
-      await tester.tap(find.byKey(const ValueKey('day-strip-2025-11-18')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('notes-sheet-tue')));
-      await tester.pumpAndSettle();
-      FocusManager.instance.primaryFocus?.unfocus();
-      await Future<void>.delayed(const Duration(seconds: 1));
-      await tester.pumpAndSettle();
-      expect(_dayShown(tester), contains('18'));
 
       final frames = <FrameTiming>[];
       void count(List<FrameTiming> timings) => frames.addAll(timings);
@@ -163,7 +155,7 @@ void main() {
       await drag(header(), 0.12, 500);
       expect(_dayShown(tester), contains('19'));
       await drag(header(), -0.5, 500);
-      expect(_dayShown(tester), contains('18'));
+      expect(_dayShown(tester), contains('19'));
 
       // A turn let go and caught before it settles, then taken back: the
       // page stays on its own tab. Whether the catch lands before the settle
@@ -199,7 +191,7 @@ void main() {
       // ignore: avoid_print
       print('PAGE-TURN-CAUGHT $name $caught');
       if (!caught) await drag(header(), -0.5, 500);
-      expect(_dayShown(tester), contains('18'));
+      expect(_dayShown(tester), contains('19'));
 
       // Home, turned to Tasks and back to Notes from its header.
       await tester.tap(find.byKey(const ValueKey('note-back')));

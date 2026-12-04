@@ -18,6 +18,7 @@ import 'package:path_provider_platform_interface/path_provider_platform_interfac
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 import 'fake_kapy_ai.dart';
+import 'store_written.dart';
 import 'test_fonts.dart';
 
 class _Saying extends SaveStatus {
@@ -71,8 +72,7 @@ void main() {
     await store.flush();
     expect(store.writes.value, StoreWrite.failed);
     await blocker.delete();
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    expect(store.writes.value, StoreWrite.written);
+    await storeWritten(store);
   });
 
   test('a keystroke during a failed write cancels the retry and saves on '
@@ -94,9 +94,12 @@ void main() {
     await blocker.delete();
 
     store.put('a', 2);
-    await Future<void>.delayed(const Duration(milliseconds: 200));
-    expect(store.writes.value, StoreWrite.written);
+    await storeWritten(store);
     expect(store.read<int>('a'), 2);
+    expect(
+      File('${root.path}/notes.json').readAsStringSync(),
+      contains('"a":2'),
+    );
   });
 
   testWidgets('Saving and Saved do not move the week or the avatars', (

@@ -9,6 +9,7 @@ import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
+import 'package:kapy_notes/data/editor_workspace.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/notes_store.dart';
@@ -48,7 +49,8 @@ class _OpenGate implements HiddenNotesGate {
 
 /// The desktop app, on a Mac unless [platform] says otherwise, with the list
 /// beside the page, holding [bodies] newest last: the list reads them bottom
-/// up.
+/// up. It was left with one tab, the newest note's, so the day's row starts
+/// there rather than with every note of the day.
 Future<void> _pump(
   WidgetTester tester, {
   List<String> bodies = const ['First', 'Second', 'Third', 'Fourth'],
@@ -66,6 +68,14 @@ Future<void> _pump(
     notes.create();
     notes.updateBody(notes.notes.first.id, body);
   }
+  store.data[EditorWorkspace.storeKey] = {
+    'tabs': [
+      {
+        'panes': [notes.notes.first.id],
+      },
+    ],
+    'tab': 0,
+  };
   prefs.load();
   if (!prefs.sidebarVisible) prefs.toggleSidebar();
   await tester.pumpWidget(
