@@ -87,6 +87,58 @@ void main() {
       }
     }, variant: _mac);
 
+    testWidgets('sits a blank line below the grid from the start, so the '
+        'first edit anywhere in the note moves nothing', (tester) async {
+      final desk = Desk(tester);
+      await desk.open(_tail, window: const Size(900, 700));
+      await desk.settle();
+      List<double> where() {
+        final frame = desk.editor.debugTableFrames.single;
+        return [
+          ...frame.rowEdges,
+          desk.on(_stray).dy,
+          desk.on('Scope and terms').dy,
+        ];
+      }
+
+      final before = where();
+      final grid = desk.editor.debugTableFrames.single.rowEdges.last;
+      expect(
+        before[before.length - 2] - grid,
+        greaterThan(20),
+        reason: 'a blank line of room between the grid and the words',
+      );
+
+      desk.place('Solar'.length);
+      await desk.type('s');
+      await desk.settle();
+      expect(desk.text, startsWith('Solars quote\n\n'));
+      expect(
+        desk.text,
+        contains('DCDB | — |\n\n'),
+        reason: 'the edit wrote the blank line',
+      );
+      expect(where(), before);
+    }, variant: _mac);
+
+    testWidgets('a click in that room puts the caret at the start of the '
+        'words, as on the blank line it stands for', (tester) async {
+      final desk = Desk(tester);
+      await desk.open(_tail, window: const Size(900, 700));
+      await desk.settle();
+      final frame = desk.editor.debugTableFrames.single;
+      await desk.click(
+        Offset(frame.columnEdges.first + 40, frame.rowEdges.last + 4),
+      );
+      await desk.settle();
+      expect(find.byKey(const ValueKey('table-cell-editor')), findsNothing);
+      expect(
+        desk.selection,
+        TextSelection.collapsed(offset: _tail.indexOf(_stray)),
+      );
+      expect(desk.text, _tail);
+    }, variant: _mac);
+
     testWidgets('gains a blank line above it once the note is edited, so '
         'older versions read it the same way', (tester) async {
       final desk = Desk(tester);

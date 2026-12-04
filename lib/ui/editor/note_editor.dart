@@ -663,6 +663,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// note. See [_handlePointerDown].
   int? _cellPress;
 
+  /// The end of the table whose room under its grid the press that is held
+  /// went down in: the caret it puts there goes to the line of words below,
+  /// as it would on the blank line that room stands for. See [_roomUnder].
+  int? _pressUnder;
+
   Set<NoteFormat>? _nextInsertedFormats;
   bool _imageActionBusy = false;
   bool _videoActionBusy = false;
@@ -5302,6 +5307,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     );
     _stillPress = event.pointer;
     _cellPress = null;
+    _pressUnder = _field == null
+        ? null
+        : _tableEndAbove(_field!, event.position);
     // With a mouse a cell opens as the button goes down, with the caret where
     // it went down, so a drag from there selects in the cell as it would in
     // the note's own words. A finger waits for the tap, as a swipe over a
@@ -5378,6 +5386,25 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       );
     }
     return true;
+  }
+
+  /// The end of the table whose room under its grid [globalPosition] is in,
+  /// if it is in one. See [_roomUnder].
+  int? _tableEndAbove(NoteFieldState field, Offset globalPosition) {
+    final box = field.box;
+    if (box == null) return null;
+    final text = _controller.text;
+    for (final table in _controller.markdownFor(text).tables) {
+      if (!markdownTableMeetsText(text, table)) continue;
+      final band = _tableRowBand(field, table, table.rows.length - 1);
+      final below = field.lineTop(field.lines.lineAt(table.end) + 1);
+      if (band == null || below == null) continue;
+      final y = globalPosition.dy;
+      if (y >= band.bottom && y < box.localToGlobal(Offset(0, below)).dy) {
+        return table.end;
+      }
+    }
+    return null;
   }
 
   /// Whether [globalPosition] is below everything the note has been written
@@ -5509,6 +5536,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   MouseCursor _hoverCursor = _textCursor;
 
   void _handlePointerUp(PointerUpEvent event) {
+    // After the field's own tap, which lands later in this same event.
+    scheduleMicrotask(() => _pressUnder = null);
     final down = _pointerDownDetails.remove(event.pointer);
     _releaseStillPress(event.pointer);
     if (_cellPress == event.pointer) {
@@ -6736,6 +6765,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       now.baseOffset,
     );
     if (table == null) return false;
+    if (now.baseOffset == table.end && _pressUnder == table.end) {
+      _pressUnder = null;
+      _controller.selection = TextSelection.collapsed(offset: table.end + 1);
+      return true;
+    }
     final fromBelow = previous.isValid && previous.baseOffset >= table.end;
     final keys = HardwareKeyboard.instance.logicalKeysPressed;
     final arrowed =
@@ -7521,7 +7555,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (column == null) return false;
 
     final rect = _cellRect(field, table, where.row, column);
-    if (rect == null) return false;
+    if (rect == null || globalPosition.dy >= rect.bottom) return false;
     _showCellEditor(table, where.row, column, rect);
     _cellEditor.pressAt(globalPosition, time);
     _keepCellFocus();
@@ -8124,7 +8158,23 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     );
     if (top == null || bottom == null || bottom <= top) return null;
     final origin = box.localToGlobal(Offset.zero).dy;
-    return (top: origin + top, bottom: origin + bottom);
+    return (
+      top: origin + top,
+      bottom: origin + bottom - _roomUnder(field, table, line),
+    );
+  }
+
+  /// The blank line's room the last row of [table] keeps under the grid when
+  /// a line of words follows the table straight on, or 0.
+  double _roomUnder(
+    NoteFieldState field,
+    MarkdownTable table,
+    MarkdownTableRow row,
+  ) {
+    return row == table.rows.last &&
+            markdownTableMeetsText(_controller.text, table)
+        ? field.layout.rowHeight
+        : 0;
   }
 
   /// Where a collaborator's caret sits inside the painted grid.
@@ -8204,7 +8254,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final last = lines.lineAt(
       math.max(row.start, (row.header ? table.delimiterEnd : row.end) - 1),
     );
-    final height = heights.topOf(last + 1) - heights.topOf(line);
+    final height =
+        heights.topOf(last + 1) -
+        heights.topOf(line) -
+        _roomUnder(field, table, row);
     final words = Offset(0, (height - geometry.rowHeight(row)) / 2);
     final frame = Rect.fromLTWH(
       geometry.frameLeft,
@@ -9622,7 +9675,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                       if (_tableGrids[table] case final grid?)
                         row.start:
                             grid.rowHeight(row) /
-                            textScaler.scale(widget.editorTextScale),
+                                textScaler.scale(widget.editorTextScale) +
+                            (row == table.rows.last &&
+                                    markdownTableMeetsText(markdown.text, table)
+                                ? EditorMetrics.lineHeight
+                                : 0),
                 });
                 final spacers = {
                   for (final MapEntry(:key, :value) in _buildAttachmentSpans(

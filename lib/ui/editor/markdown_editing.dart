@@ -1759,6 +1759,14 @@ TextEditingValue? separateTypingFromTables(
   return null;
 }
 
+/// Whether a line of words follows [table] straight on in [text], with no
+/// blank line between. The editor shows a blank line's room under such a
+/// table all the same, so writing that blank line moves nothing.
+bool markdownTableMeetsText(String text, MarkdownTable table) =>
+    table.end < text.length - 1 &&
+    text.codeUnitAt(table.end) == 0x0A &&
+    text.codeUnitAt(table.end + 1) != 0x0A;
+
 /// [value] with a blank line written after every table that a line of words
 /// follows straight on, or null when none does.
 ///
@@ -1772,10 +1780,7 @@ TextEditingValue? separateTextFromTables(
   final text = value.text;
   final gaps = [
     for (final table in analysis.tables)
-      if (table.end < text.length - 1 &&
-          text.codeUnitAt(table.end) == 0x0A &&
-          text.codeUnitAt(table.end + 1) != 0x0A)
-        table.end,
+      if (markdownTableMeetsText(text, table)) table.end,
   ];
   if (gaps.isEmpty) return null;
   int moved(int offset) =>

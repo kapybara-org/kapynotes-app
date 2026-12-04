@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/iconography.dart';
 import '../../core/theme.dart' show EditorMetrics;
+import 'markdown_editing.dart' show markdownTableMeetsText;
 import 'markdown_syntax.dart';
 import 'note_field.dart';
 import 'table_geometry.dart';
@@ -609,6 +610,17 @@ class RenderMarkdownBackdrop extends RenderBox {
       bands.add((top: rowY(rows.$1), bottom: rowY(rows.$2), row: row));
     }
     if (bands.isEmpty) return;
+    // A line of words straight under the table sits a blank line below it,
+    // in room its last row's line keeps under the grid.
+    if (bands.last.row == table.rows.last &&
+        markdownTableMeetsText(_analysis.text, table)) {
+      final last = bands.removeLast();
+      bands.add((
+        top: last.top,
+        bottom: last.bottom - field.layout.rowHeight,
+        row: last.row,
+      ));
+    }
 
     // Paper's table: rows ruled across with no lines between columns, the
     // header on a panel, all in a rounded edge.
