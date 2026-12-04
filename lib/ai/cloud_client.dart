@@ -10,9 +10,9 @@ import 'kapy_ai.dart';
 /// Kapy AI Cloud: Kapy's server, which hands the question and the notes it
 /// read to a model it never names, and keeps nothing but a count.
 ///
-/// The contract is `GET /ai/usage` and `POST /ai/answer` (see the kapynotes
-/// repository), behind the same session and protocol header as every other
-/// call, and Pro only.
+/// The contract is `GET /ai/usage`, `POST /ai/answer` and `POST /ai/act`
+/// (see the kapynotes repository), behind the same session and protocol
+/// header as every other call, and Pro only.
 class KapyCloudClient implements AnswerEngine {
   KapyCloudClient({
     required Uri baseUrl,
@@ -65,6 +65,13 @@ class KapyCloudClient implements AnswerEngine {
     final took = body['credits'];
     credits = took is int && took > 0 ? took : null;
     sawPictures = pictures && credits != null;
+    if (request.act != null) {
+      if (body['reply'] is! String) throw const AnswerFailed(_broken);
+      return jsonEncode({
+        for (final key in ['reply', 'changes', 'newNote', 'sources'])
+          if (body.containsKey(key)) key: body[key],
+      });
+    }
     final answer = body['answer'];
     if (answer is! String || answer.trim().isEmpty) {
       throw const AnswerFailed(_broken);
@@ -75,33 +82,42 @@ class KapyCloudClient implements AnswerEngine {
   http.Request _answerRequest(
     AnswerRequest request, {
     required bool pictures,
-  }) => http.Request('POST', _baseUrl.resolve('ai/answer'))
-    ..headers['content-type'] = 'application/json'
-    ..body = jsonEncode({
-      'question': request.question,
-      'notes': [
-        for (final note in request.notes)
-          {
-            'title': note.title,
-            'text': note.text,
-            'edited': note.edited.toUtc().toIso8601String(),
+  }) =>
+      http.Request(
+          'POST',
+          _baseUrl.resolve(request.act == null ? 'ai/answer' : 'ai/act'),
+        )
+        ..headers['content-type'] = 'application/json'
+        ..body = jsonEncode({
+          if (request.act case final act?) ...{
+            'target': act.target,
+            'markdownNote': act.markdownNote,
+            'research': act.research,
           },
-      ],
-      'history': [
-        for (final message in request.history)
-          {'role': message.role.name, 'text': message.text},
-      ],
-      if (pictures && request.images.isNotEmpty)
-        'images': [
-          for (final image in request.images)
-            {
-              'note': image.note,
-              'kind': image.kind.name,
-              'data': base64.encode(image.jpeg),
-            },
-        ],
-      if (request.leftOut.isNotEmpty) 'leftOut': request.leftOut,
-    });
+          'question': request.question,
+          'notes': [
+            for (final note in request.notes)
+              {
+                'title': note.title,
+                'text': note.text,
+                'edited': note.edited.toUtc().toIso8601String(),
+              },
+          ],
+          'history': [
+            for (final message in request.history)
+              {'role': message.role.name, 'text': message.text},
+          ],
+          if (pictures && request.images.isNotEmpty)
+            'images': [
+              for (final image in request.images)
+                {
+                  'note': image.note,
+                  'kind': image.kind.name,
+                  'data': base64.encode(image.jpeg),
+                },
+            ],
+          if (request.leftOut.isNotEmpty) 'leftOut': request.leftOut,
+        });
 
   Future<Map<String, Object?>> _send(http.Request request) async {
     final token = _token();
@@ -135,6 +151,11 @@ class KapyCloudClient implements AnswerEngine {
           'Update Kapy Notes to use Kapy AI Cloud.',
           retry: false,
         );
+      case 429 when body['error'] == 'research needs credits':
+        usage = _usageFrom(body['usage']) ?? usage;
+        throw const AnswerResearchUnavailable();
+      case 503 when body['error'] == 'research off':
+        throw const AnswerResearchUnavailable();
       case 429:
         final usage = _usageFrom(body['usage']);
         if (usage == null) {

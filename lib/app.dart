@@ -329,6 +329,24 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// memory: it has to be told when the app goes away.
   GemmaSummarizer? _gemma;
   EngineProvider? _engines;
+
+  /// How assistants read and change notes: the ones connected to this
+  /// computer, and Kapy AI. The calculator is there once the notes are.
+  late final McpLibrary _library = McpLibrary(
+    notes: widget.notes,
+    engine: () => _engines!.engine,
+    tags: widget.tags,
+    folders: widget.folders,
+    sharedWithMe: (note) {
+      if (!note.isShared) return false;
+      final sharing = widget.account?.sharing;
+      if (sharing == null) return true;
+      final space = sharing.spaceOf(note);
+      return space == null || space.ownerId != sharing.userId;
+    },
+    canCreate: () => widget.account?.noteLimit?.canCreate ?? true,
+    isLocked: (note) => widget.account?.noteLimit?.isLocked(note) ?? false,
+  );
   Future<void>? _hydration;
   Timer? _rateRefreshTimer;
   Timer? _updateCheckTimer;
@@ -448,6 +466,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         chats: widget.chats,
         token: () => widget.account?.token,
         transcriber: () => _deviceTranscriber,
+        library: _library,
+        markdownNote: () => widget.prefs.markdownEnabled,
       );
     }
     final ai = _kapyAi;
@@ -592,26 +612,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     widget.rates.loadCache();
     _engines = EngineProvider(widget.rates, widget.prefs, widget.notes.now);
     if (AppPlatform.isDesktop && !AppPlatform.isFlutterTest) {
-      final engines = _engines!;
       _mcp = McpService(
         store: widget.store,
         secrets: defaultSecureStore(),
-        library: McpLibrary(
-          notes: widget.notes,
-          engine: () => engines.engine,
-          tags: widget.tags,
-          folders: widget.folders,
-          sharedWithMe: (note) {
-            if (!note.isShared) return false;
-            final sharing = widget.account?.sharing;
-            if (sharing == null) return true;
-            final space = sharing.spaceOf(note);
-            return space == null || space.ownerId != sharing.userId;
-          },
-          canCreate: () => widget.account?.noteLimit?.canCreate ?? true,
-          isLocked: (note) =>
-              widget.account?.noteLimit?.isLocked(note) ?? false,
-        ),
+        library: _library,
       );
     }
     _ready = true;

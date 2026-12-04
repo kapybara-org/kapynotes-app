@@ -45,6 +45,10 @@ class KapyAiStore {
   bool get recordingCloudConsent => _settings['recordingCloudConsent'] == true;
   set recordingCloudConsent(bool value) => _set('recordingCloudConsent', value);
 
+  /// Looking things up, agreed to once per device.
+  bool get researchConsent => _settings['researchConsent'] == true;
+  set researchConsent(bool value) => _set('researchConsent', value);
+
   /// "Goes to OpenAI", once per account. The person's own key is asked once
   /// more since its notice says pictures and files go too.
   bool hasAccountConsent(KapyAccountKind account) =>

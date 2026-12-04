@@ -51,6 +51,7 @@ import '../celebrate.dart';
 import '../kapy_cursor_peek.dart';
 import '../kapy_page_peek.dart';
 import 'card_mover.dart';
+import 'change_wash.dart';
 import 'editor_formatting.dart';
 import 'highlighting_controller.dart';
 import 'link_popover.dart';
@@ -110,7 +111,7 @@ import 'paste_feedback.dart';
 import 'remote_carets.dart';
 import 'note_field.dart';
 import 'note_sliver.dart'
-    show LineSpan, LineTrailing, NoteFound, lineTrailingGap;
+    show LineSpan, LineTrailing, NoteFound, NoteWash, lineTrailingGap;
 import 'task_details_chrome.dart';
 import 'task_details_editing.dart';
 import 'results_gutter.dart';
@@ -584,6 +585,14 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// The find in this note, kept from the first time its bar opened so that
   /// it opens again on the same words, and whether the bar is open.
   NoteFind? _find;
+
+  /// An assistant's change to this note that the editor hasn't taken yet.
+  ChangeWashMark? _washPending;
+
+  /// Text an assistant just wrote here, washed while [_washLeft] lasts.
+  List<TextRange> _washRanges = const [];
+  double _washLeft = 0;
+  Timer? _washTimer;
   bool _findOpen = false;
 
   /// Whether this note is being written in; see [_editingNote].
@@ -791,6 +800,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     }
     _lastValue = _controller.value;
     _controller.addListener(_onControllerChanged);
+    ChangeWash.latest.addListener(_onChangeWash);
+    ChangeWash.sheetCover.addListener(_onSheetCover);
     _focusNode.addListener(_handleFocusChanged);
     // Anchored to a rect that scrolling invalidates, so it goes rather than
     // drifts away from the link it points at.
@@ -914,6 +925,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   @override
   void dispose() {
     _releaseCardDrag();
+    ChangeWash.latest.removeListener(_onChangeWash);
+    ChangeWash.sheetCover.removeListener(_onSheetCover);
+    _washTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _lineMarkSources.removeListener(_scheduleLineMarks);
     _lineMarks.dispose();
@@ -1342,6 +1356,18 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       _applyingRemote = false;
     }
     _lastValue = _controller.value;
+    if (_washPending case final mark? when mark.body == stored.body) {
+      _washPending = null;
+      _startWash([
+        for (final range in mark.ranges)
+          TextRange(
+            start: merge.mapRemoteStart(range.start),
+            end: merge.mapRemoteEnd(range.end),
+          ),
+      ]);
+    } else {
+      _endWash();
+    }
     if (editingCell != null && mappedTableProbe != null) {
       final table = markdownTableAt(
         _controller.markdownFor(newText),
@@ -1407,7 +1433,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     // of yet. A table cell's edits, and its undo, are this editor's, made on
     // the text as it stands; taken for stale, deleting in a cell what just
     // arrived would be put back, and the note would stop matching the cell.
-    if (!_focusNode.hasFocus || _editingCell != null) {
+    // An undo puts back what was there on purpose, the take included.
+    if (!_focusNode.hasFocus ||
+        _editingCell != null ||
+        (_field?.restoring ?? false)) {
       _lastTake = null;
       return newValue;
     }
@@ -1520,6 +1549,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       return;
     }
     _reportDefaultTitleEntered();
+    if (value.text != previous.text) _endWash();
     // The composition that held the store's text back has ended, with a
     // keystroke or without one. The keystroke is written below; the store's
     // text is taken after it.
@@ -4835,18 +4865,25 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   }
 
   /// Scrolls the match the find is on to the middle of the note, unless it
-  /// shows already, and again on the frame after while the lines measured
-  /// on the way move it. Folded details that hold it unfold first.
-  void _revealFound([int attempts = 3]) {
+  /// shows already.
+  void _revealFound() {
     final match = _find?.currentMatch;
-    if (match == null || attempts == 0) return;
-    _openFoldAt(match.start);
+    if (match == null) return;
+    _reveal(match.start, () => _findOpen && _find?.currentMatch == match);
+  }
+
+  /// Scrolls [offset] to the middle of the note, unless it shows already,
+  /// and again on the frame after while the lines measured on the way move
+  /// it, as long as [wanted]. Folded details that hold it unfold first.
+  void _reveal(int offset, bool Function() wanted, [int attempts = 3]) {
+    if (attempts == 0) return;
+    _openFoldAt(offset);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_findOpen || _find?.currentMatch != match) return;
-      final rect = _field?.caretRectAt(TextPosition(offset: match.start));
+      if (!mounted || !wanted()) return;
+      final rect = _field?.caretRectAt(TextPosition(offset: offset));
       if (rect == null || !_scrollController.hasClients) return;
       final position = _scrollController.position;
-      final view = position.viewportDimension;
+      final view = _uncovered(position);
       if (rect.top >= 0 && rect.bottom <= view) return;
       final target = clampDouble(
         position.pixels + rect.center.dy - view / 2,
@@ -4855,8 +4892,89 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       );
       if ((target - position.pixels).abs() < 1) return;
       _scrollController.jumpTo(target);
-      _revealFound(attempts - 1);
+      _reveal(offset, wanted, attempts - 1);
     });
+  }
+
+  /// How much of the note's height, from its top, shows above an
+  /// assistant's sheet resting over it: all of it with no sheet up.
+  double _uncovered(ScrollPosition position) {
+    final view = position.viewportDimension;
+    final cover = ChangeWash.sheetCover.value;
+    final box = position.context.notificationContext?.findRenderObject();
+    if (cover <= 0 || box is! RenderBox || !box.hasSize) return view;
+    final top = box.localToGlobal(Offset.zero).dy;
+    return clampDouble(
+      MediaQuery.sizeOf(context).height - cover - top,
+      0,
+      view,
+    );
+  }
+
+  void _onSheetCover() => setState(() {});
+
+  /// Washes what an assistant just wrote in this note once the editor holds
+  /// it: at once when it already does, or as it takes the store's text.
+  void _onChangeWash() {
+    final mark = ChangeWash.latest.value;
+    if (mark == null || mark.noteId != widget.noteId) return;
+    if (_storeBase != mark.body) {
+      _washPending = mark;
+      return;
+    }
+    if (_controller.text == mark.body) _startWash(mark.ranges);
+  }
+
+  /// Washes [ranges] in the accent, fading over 4 seconds or gone at the
+  /// next keystroke, and brings the first into view.
+  void _startWash(List<TextRange> ranges) {
+    final shown = [
+      for (final range in ranges)
+        if (range.isValid && range.end > range.start) range,
+    ]..sort((a, b) => a.start.compareTo(b.start));
+    _washTimer?.cancel();
+    if (shown.isEmpty) return;
+    setState(() {
+      _washRanges = shown;
+      _washLeft = 1;
+    });
+    _washTimer = Timer.periodic(_washStep, (_) {
+      if (_washLeft <= _washStep.inMilliseconds / _washFade.inMilliseconds) {
+        _endWash();
+      } else {
+        setState(
+          () =>
+              _washLeft -= _washStep.inMilliseconds / _washFade.inMilliseconds,
+        );
+      }
+    });
+    _reveal(shown.first.start, () => identical(_washRanges, shown));
+  }
+
+  static const _washFade = Duration(seconds: 4);
+  static const _washStep = Duration(milliseconds: 250);
+
+  void _endWash() {
+    if (_washRanges.isEmpty) return;
+    _washTimer?.cancel();
+    _washTimer = null;
+    setState(() {
+      _washRanges = const [];
+      _washLeft = 0;
+    });
+  }
+
+  /// The wash over what an assistant just wrote, in the accent at 11 % on
+  /// light and 13 % on dark, as it fades.
+  NoteWash? _wash() {
+    if (_washRanges.isEmpty) return null;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return (
+      ranges: _washRanges,
+      color: context.palette.accent.withValues(
+        alpha: (dark ? 0.13 : 0.11) * _washLeft,
+      ),
+    );
   }
 
   /// What the find found, for the field to fill, while its bar is open: the
@@ -9933,8 +10051,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 selectionOf: _tableSelectionOf,
                 adjustSpan: _adjustTaskFold,
                 found: _found(),
+                wash: _wash(),
                 keyboardRoom: widget.keyboardRoom,
                 onKeyboardRoom: widget.onKeyboardRoom,
+                coveredBelow: ChangeWash.sheetCover.value,
                 cursorWidth: EditorMetrics.cursorWidth,
                 cursorHeight: EditorMetrics.cursorHeight(
                   widget.writingFont,

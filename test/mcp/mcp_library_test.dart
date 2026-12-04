@@ -173,12 +173,12 @@ void main() {
   });
 
   test('appends on a new line', () {
-    final note = f.library.append(f.plain, 'Remember the charger');
+    final note = f.library.append(f.plain, 'Remember the charger').note;
     expect(note.body, endsWith('☑ Pack bag\nRemember the charger'));
   });
 
   test('adds a task in the style the note already uses', () {
-    final task = f.library.addTask(f.plain, 'Print tickets');
+    final task = f.library.addTask(f.plain, 'Print tickets').task;
     expect(f.notes.byId(f.plain)!.body, endsWith('\n☐ Print tickets'));
     expect(task.done, isFalse);
 

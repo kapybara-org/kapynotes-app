@@ -916,7 +916,7 @@ void main() {
       expect(find.text('Kapy AI'), findsOneWidget);
       expect(find.text('Close'), findsOneWidget);
       expect(find.text('About Call with Arjun'), findsOneWidget);
-      expect(find.text('Ask about this note'), findsOneWidget);
+      expect(find.text('Ask, or ask for a change'), findsOneWidget);
       for (final gone in [chip, picker, chats, newChat]) {
         expect(gone, findsNothing);
       }
@@ -1081,7 +1081,7 @@ void main() {
       expect(ai.calls.last, startsWith('ask:sintra:'));
       expect(sheetTop(tester), moreOrLessEquals(0, epsilon: 1));
       expect(chats, findsOneWidget);
-      expect(find.text('Ask about this note'), findsNothing);
+      expect(find.text('About Call with Arjun'), findsNothing);
     });
 
     double restTop(double keyboard) =>

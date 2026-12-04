@@ -96,6 +96,7 @@ class FakeDeviceModel extends DeviceModel {
 
   final List<AnswerRequest> asked = [];
   Object? failure;
+  String reply = 'device answer';
   int downloads = 0;
   int cancels = 0;
 
@@ -133,7 +134,7 @@ class FakeDeviceModel extends DeviceModel {
     asked.add(request);
     final failure = this.failure;
     if (failure != null) throw failure;
-    return 'device answer';
+    return reply;
   }
 }
 

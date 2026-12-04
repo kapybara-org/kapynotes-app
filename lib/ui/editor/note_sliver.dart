@@ -41,7 +41,8 @@ typedef NoteCaret = ({
 
 /// What the lines draw besides their text: the selection, in
 /// [selectionColor] while it shows, the caret, in [caretColor] while it
-/// shows, and what a find in the note [found]. While [handles] are given, the
+/// shows, what a find in the note [found], and the [wash] over text an
+/// assistant just wrote. While [handles] are given, the
 /// lines holding the selection's ends lead them, for the selection handles to
 /// follow.
 typedef NoteMarks = ({
@@ -51,7 +52,13 @@ typedef NoteMarks = ({
   NoteCaret caret,
   ({LayerLink start, LayerLink end})? handles,
   NoteFound? found,
+  NoteWash? wash,
 });
+
+/// Text an assistant just wrote: [ranges], sorted and apart, each line of
+/// them filled in [color] under the writing, as a rounded band reaching a
+/// little past the words on either side.
+typedef NoteWash = ({List<TextRange> ranges, Color color});
 
 /// What a find in the note found: [ranges], sorted and apart, each filled
 /// in [color] under the writing, and the one at [current] in [currentColor],
@@ -267,6 +274,7 @@ class NoteLayout {
     ),
     handles: null,
     found: null,
+    wash: null,
   );
   set marks(NoteMarks value) {
     if (value == _marks) return;
@@ -1066,6 +1074,9 @@ class RenderNoteLine extends RenderBox
     final end = start + layout.lines[_line].length;
     final selection = marks.selection;
     final inked = <Rect>[];
+    if (marks.wash case final wash?) {
+      _paintWash(context.canvas, offset, wash, start, end);
+    }
     if (marks.found case final found?) {
       _paintFound(context.canvas, offset, found, start, end, inked);
     }
@@ -1196,6 +1207,58 @@ class RenderNoteLine extends RenderBox
     }
     if (selection.end >= start && selection.end <= end) {
       lead(handles.end, first: false);
+    }
+  }
+
+  /// Fills what [wash] covers on this line, [start] to [end] in the note,
+  /// a rounded band to a row, 8 px past the words on either side.
+  void _paintWash(
+    Canvas canvas,
+    Offset offset,
+    NoteWash wash,
+    int start,
+    int end,
+  ) {
+    final fill = Paint()..color = wash.color;
+    for (final range in wash.ranges) {
+      final from = math.max(range.start, start) - start;
+      final to = math.min(range.end, end) - start;
+      if (from >= to) continue;
+      final rows = <Rect>[];
+      final drawn =
+          _noteLayout.selectionOf?.call(
+            _line,
+            TextRange(start: from, end: to),
+          ) ??
+          [
+            for (final box in _paragraph!.getBoxesForSelection(
+              TextSelection(baseOffset: from, extentOffset: to),
+              boxHeightStyle: BoxHeightStyle.strut,
+            ))
+              box.toRect(),
+          ];
+      for (final rect in drawn) {
+        final row = rows.indexWhere((row) => (row.top - rect.top).abs() < 0.5);
+        if (row < 0) {
+          rows.add(rect);
+        } else {
+          rows[row] = rows[row].expandToInclude(rect);
+        }
+      }
+      for (final row in rows) {
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTRB(
+              row.left - 8,
+              row.top,
+              row.right + 8,
+              row.bottom,
+            ).shift(offset),
+            const Radius.circular(8),
+          ),
+          fill,
+        );
+      }
     }
   }
 

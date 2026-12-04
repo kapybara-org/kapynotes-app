@@ -8,10 +8,6 @@ import '../data/tags.dart';
 import 'mcp_drawing.dart';
 import 'mcp_library.dart';
 
-/// A change the person can take back from Recent activity, while
-/// [possible] says nothing has changed it since.
-typedef McpUndo = ({bool Function() possible, void Function() run});
-
 /// The answer to one tool call, the line it leaves in Recent activity, and
 /// how to take it back when that is cheap.
 typedef McpToolResult = ({
@@ -948,24 +944,28 @@ class McpTools {
   }
 
   McpToolResult _append(Map<String, Object?> args) {
-    final note = library.append(_required(args, 'id'), _required(args, 'text'));
+    final written = library.append(
+      _required(args, 'id'),
+      _required(args, 'text'),
+    );
+    final note = written.note;
     return (
       output: {'note': _summaryOf(note)},
       error: null,
-      undo: null,
+      undo: written.undo,
       activity: 'Added to “${_clip(note.title, 40)}”',
     );
   }
 
   McpToolResult _addTask(Map<String, Object?> args) {
-    final task = library.addTask(
+    final (:task, :undo) = library.addTask(
       _required(args, 'note_id'),
       _required(args, 'text'),
     );
     return (
       output: {'task': _taskOf(task)},
       error: null,
-      undo: null,
+      undo: undo,
       activity: 'Added a task to “${_clip(task.note.title, 40)}”',
     );
   }
@@ -1069,11 +1069,12 @@ class McpTools {
           ),
         },
     ];
-    final note = library.edit(_required(args, 'id'), edits);
+    final written = library.edit(_required(args, 'id'), edits);
+    final note = written.note;
     return (
       output: {'note': _summaryOf(note)},
       error: null,
-      undo: null,
+      undo: written.undo,
       activity: 'Edited “${_clip(note.title, 40)}”',
     );
   }

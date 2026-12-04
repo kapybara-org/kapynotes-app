@@ -79,6 +79,30 @@ class FakeKapyAi extends KapyAi {
   @override
   Map<String, String> mediaLines(KapyMessage answer) => media;
 
+  /// The answers whose change Undo can take back, and whose suggestion
+  /// Apply can still make.
+  final Set<String> undoable = {};
+  final Set<String> applicable = {};
+
+  @override
+  bool canUndo(KapyMessage answer) => undoable.contains(answer.id);
+
+  @override
+  void undo(KapyMessage answer) => calls.add('undo:${answer.id}');
+
+  @override
+  bool canApply(KapyMessage answer) => applicable.contains(answer.id);
+
+  @override
+  void applySuggestion(KapyMessage answer) => calls.add('apply:${answer.id}');
+
+  @override
+  Future<void> withoutLookingUp() async => calls.add('withoutLookingUp');
+
+  @override
+  void dismissSuggestion(KapyMessage answer) =>
+      calls.add('dismiss:${answer.id}');
+
   set pro(bool value) {
     _pro = value;
     notifyListeners();
