@@ -1221,6 +1221,30 @@ void main() {
       },
     );
 
+    test('a day left on a pinned tab that was unpinned on another day comes '
+        'back with the tab beside it in front, never its empty page', () {
+      final store = _MemoryStore();
+      final workspace = _opened('alpha', store: store)
+        ..open('bravo')
+        ..pin(1, pin: true)
+        ..showDay(_today + 1, notes(['charlie', 'delta']))
+        ..activateTab(0)
+        ..showDay(_today, () => fail('asked'))
+        ..pin(0, pin: false);
+      expect(workspace.pinnedCount, 0);
+
+      final restored = _restored(store);
+      workspace.showDay(_today + 1, () => fail('asked'));
+      expect(_tabsOf(workspace), [
+        ['charlie'],
+        ['delta'],
+      ]);
+      expect(workspace.selectedNoteId, 'charlie');
+
+      restored.showDay(_today + 1, () => fail('asked'));
+      expect(restored.selectedNoteId, 'charlie');
+    });
+
     test('a note is open on one day at most', () {
       final workspace = _opened('alpha')..open('bravo');
       workspace.showDay(_today + 1, notes(['charlie']));

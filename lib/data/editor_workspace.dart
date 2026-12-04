@@ -110,11 +110,14 @@ typedef _Closed = ({List<String> notes, String? folderId, int? at});
 
 /// A day's row while another day is shown: its own tabs, the one that was in
 /// front, which may be a pinned tab or none, and its closed tabs and Back's
-/// walk.
+/// walk. [at] is where the tab in front sat, pinned tabs first, so the tab
+/// beside it comes forward if that one has gone by the time the day is
+/// shown again.
 class _DayRow {
   final List<EditorTab> tabs = [];
   final List<EditorTab> recent = [];
   EditorTab? front;
+  int? at;
   final List<_Place> used = [];
   final List<_Closed> closed = [];
 }
@@ -416,11 +419,15 @@ class EditorWorkspace {
       row.tabs.add(tab.._pinned = false);
     }
     row.recent.addAll(_recentOf(tabs, saved['recent'], front: null));
-    row.front = switch ((saved['tab'], saved['pin'])) {
-      (final int at, _) => tabs[at],
-      (_, final int pin) when pin < pinnedCount => _tabs[pin],
-      _ => null,
+    final (front, at) = switch ((saved['tab'], saved['pin'], saved['at'])) {
+      (final int at, _, _) => (tabs[at], pinnedCount + at),
+      (_, final int pin, _) => (pin < pinnedCount ? _tabs[pin] : null, pin),
+      (_, _, final int at) => (null, at),
+      _ => (null, null),
     };
+    row
+      ..front = front
+      ..at = at;
     if (saved['used'] case final List used) {
       for (final entry in used) {
         if (entry is String && available.contains(entry)) {
@@ -544,6 +551,7 @@ class EditorWorkspace {
         ..tabs.addAll(_tabs.where((tab) => !tab._pinned))
         ..recent.addAll(_recent.where((tab) => !tab._pinned))
         ..front = frontTab
+        ..at = frontTab == null ? null : _front
         ..used.addAll(_used)
         ..closed.addAll(_closed);
       while (_days.length > dayRowLimit) {
@@ -564,7 +572,14 @@ class EditorWorkspace {
       _recent.insertAll(0, row.recent);
       _used.addAll(row.used);
       _closed.addAll(row.closed);
-      if (row.front case final front?) _front = _tabs.indexOf(front);
+      if (row.at case final at? when _tabs.isNotEmpty) {
+        final front = row.front;
+        _front = front == null ? -1 : _tabs.indexOf(front);
+        if (_front < 0) {
+          _front = at.clamp(0, _tabs.length - 1);
+          _useFront();
+        }
+      }
     } else {
       for (final id in notes()) {
         if (_tabs.length - pinned.length == dayTabLimit) break;
@@ -1418,7 +1433,9 @@ class EditorWorkspace {
       if (front != null && row.tabs.contains(front))
         'tab': row.tabs.indexOf(front)
       else if (pin >= 0 && pin < pinnedCount)
-        'pin': pin,
+        'pin': pin
+      else
+        'at': ?row.at,
       'recent': [for (final tab in row.recent) row.tabs.indexOf(tab)],
       'used': _usedJson(row.used),
       'closed': _closedJson(row.closed),
