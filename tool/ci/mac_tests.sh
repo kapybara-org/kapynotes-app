@@ -13,6 +13,9 @@
 # - apple_transcribe and voice_recording, which need speech recognition or
 #   the microphone. voice_recording runs when it's named, after
 #   mac_microphone.sh has given the runner one;
+# - apple_import, which reads Notes and Reminders. It runs when it's named,
+#   after mac_apple_import.sh has filled them, which sets
+#   APPLE_IMPORT_SEEDED=true;
 # - gemma_summary and parakeet_transcribe, which skip themselves without
 #   their models, 2.6 GB and 670 MB.
 #
@@ -33,6 +36,7 @@ else
     case ${test#integration_test/} in
       phone_* | kapy_ai_page_test.dart | kapy_ai_sheet_test.dart) ;;
       apple_transcribe_test.dart | voice_recording_test.dart) ;;
+      apple_import_test.dart) ;;
       gemma_summary_test.dart | parakeet_transcribe_test.dart) ;;
       *) tests+=("$test") ;;
     esac
@@ -45,6 +49,7 @@ for test in "${tests[@]}"; do
     --driver test_driver/integration_test.dart \
     --target "$test" \
     --dart-define=KAPYNOTES_SYNC=false \
+    --dart-define=KAPYNOTES_APPLE_IMPORT_SEEDED="${APPLE_IMPORT_SEEDED:-false}" \
     --timeout=600 || status=1
 done
 exit "$status"

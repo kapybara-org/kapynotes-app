@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'mcp_library.dart';
 import 'mcp_tools.dart';
 
 /// The MCP endpoint: Streamable HTTP on 127.0.0.1, answering in JSON.

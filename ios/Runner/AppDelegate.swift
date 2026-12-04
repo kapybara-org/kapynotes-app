@@ -10,6 +10,7 @@ import UIKit
   private var audioDecodeChannel: FlutterMethodChannel?
   private var aiMediaChannel: FlutterMethodChannel?
   private var systemRegionChannel: FlutterMethodChannel?
+  private var appleImportChannel: FlutterMethodChannel?
   private var fileExportChannel: FlutterMethodChannel?
   private var cameraSupportChannel: FlutterMethodChannel?
   private var videoShrinkChannel: FlutterMethodChannel?
@@ -44,6 +45,9 @@ import UIKit
       with: engineBridge.applicationRegistrar.messenger()
     )
     systemRegionChannel = SystemRegion.register(
+      with: engineBridge.applicationRegistrar.messenger()
+    )
+    appleImportChannel = AppleImport.register(
       with: engineBridge.applicationRegistrar.messenger()
     )
     fileExportChannel = FileExport.register(

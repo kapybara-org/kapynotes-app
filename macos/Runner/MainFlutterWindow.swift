@@ -16,6 +16,7 @@ class MainFlutterWindow: NSWindow {
   private var windowMaterialChannel: FlutterMethodChannel?
   private var windowPinChannel: FlutterMethodChannel?
   private var systemRegionChannel: FlutterMethodChannel?
+  private var appleImportChannel: FlutterMethodChannel?
   private var fileMenu: FileMenu?
   private var contrastChannel: FlutterMethodChannel?
   private var updaterChannel: FlutterMethodChannel?
@@ -94,6 +95,9 @@ class MainFlutterWindow: NSWindow {
       with: flutterViewController.engine.binaryMessenger
     )
     systemRegionChannel = SystemRegion.register(
+      with: flutterViewController.engine.binaryMessenger
+    )
+    appleImportChannel = AppleImport.register(
       with: flutterViewController.engine.binaryMessenger
     )
     fileMenu = FileMenu(messenger: flutterViewController.engine.binaryMessenger)

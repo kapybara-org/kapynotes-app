@@ -49,6 +49,8 @@ import 'phone_page_turn_test.dart' as phone_page_turn;
 import 'phone_recap_rail_test.dart' as phone_recap_rail;
 import 'phone_recap_story_test.dart' as phone_recap_story;
 import 'phone_recording_away_test.dart' as phone_recording_away;
+import 'phone_reminders_refused_test.dart' as phone_reminders_refused;
+import 'phone_reminders_test.dart' as phone_reminders;
 import 'phone_remove_noise_test.dart' as phone_remove_noise;
 import 'phone_sharing_test.dart' as phone_sharing;
 import 'phone_tasks_test.dart' as phone_tasks;
@@ -80,6 +82,8 @@ const _tests = <String, void Function()>{
   'phone_recap_rail': phone_recap_rail.main,
   'phone_recap_story': phone_recap_story.main,
   'phone_recording_away': phone_recording_away.main,
+  'phone_reminders': phone_reminders.main,
+  'phone_reminders_refused': phone_reminders_refused.main,
   'phone_remove_noise': phone_remove_noise.main,
   'phone_sharing': phone_sharing.main,
   'phone_tasks': phone_tasks.main,

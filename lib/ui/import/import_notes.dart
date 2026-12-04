@@ -87,11 +87,13 @@ Future<void> showImportNotes(
   ),
 );
 
-/// The apps the list offers here. Reminders, and reading Notes straight from
-/// the Mac, come with their own reading code.
+/// The apps the list offers here: Notes and Reminders only where they are.
 List<ImportApp> get importAppsHere => [
   ImportApp.evernote,
-  if (AppPlatform.isMacOS || AppPlatform.isIOS) ImportApp.appleNotes,
+  if (AppPlatform.isMacOS || AppPlatform.isIOS) ...[
+    ImportApp.appleNotes,
+    ImportApp.reminders,
+  ],
   ImportApp.keep,
   ImportApp.todoist,
   ImportApp.ticktick,
@@ -308,6 +310,7 @@ class _ImportNotesState extends State<ImportNotes> {
 
   ImportView _steps(ImportApp app, {bool reading = false}) {
     final words = ImportAppWords.of(app);
+    if (_session.readsHere(app)) return _readHere(app, words, reading: reading);
     final fault = app == ImportApp.kapyBackup ? _backupFault : null;
     final (String? heading, String? detail) = switch (_session.problem) {
       ImportProblem.notThisApp => (
@@ -373,6 +376,75 @@ class _ImportNotesState extends State<ImportNotes> {
     );
   }
 
+  /// The steps for an app read straight from this device, with the one
+  /// button that reads it, or that opens the setting it needs.
+  ImportView _readHere(
+    ImportApp app,
+    ImportAppWords words, {
+    required bool reading,
+  }) {
+    final (String? heading, String? detail) = switch (_session.problem) {
+      ImportProblem.notAllowed => (words.notAllowed, words.allowIt),
+      ImportProblem.unreachable => (
+        'Kapy Notes couldn’t read ${words.short}',
+        'Try again in a moment.',
+      ),
+      _ => (null, null),
+    };
+    final total = _session.total;
+    return ImportView(
+      title: widget.asSheet ? app.label : 'Import notes',
+      app: app,
+      back: widget.asSheet ? () => unawaited(_back()) : null,
+      body: ImportSteps(
+        app: app,
+        heading: heading,
+        detail: detail,
+        steps: widget.asSheet ? words.phoneStepsOrSteps : words.steps,
+        note: words.note,
+        showTitle: !widget.asSheet,
+      ),
+      list: widget.asSheet ? null : _appList(),
+      actions: [
+        if (_session.problem == ImportProblem.notAllowed)
+          ImportAction(
+            key: const ValueKey('import-open-settings'),
+            label: AppPlatform.isMacOS
+                ? 'Open System Settings'
+                : 'Open Settings',
+            onPressed: () => unawaited(
+              launchUrl(
+                Uri.parse(switch (app) {
+                  _ when !AppPlatform.isMacOS => 'app-settings:',
+                  ImportApp.appleNotes =>
+                    'x-apple.systempreferences:com.apple.preference.security'
+                        '?Privacy_Automation',
+                  _ =>
+                    'x-apple.systempreferences:com.apple.preference.security'
+                        '?Privacy_Reminders',
+                }),
+                mode: LaunchMode.externalApplication,
+              ),
+            ),
+            primary: true,
+          )
+        else
+          ImportAction(
+            key: const ValueKey('import-read'),
+            label: !reading
+                ? 'Read from ${words.short}'
+                : total == 0
+                ? 'Reading…'
+                : 'Reading ${_session.done} of $total…',
+            onPressed: reading
+                ? null
+                : () => unawaited(_read(const [], app: app)),
+            primary: true,
+          ),
+      ],
+    );
+  }
+
   ImportView _preview() {
     final plan = _session.plan!;
     final app = _session.app!;
@@ -395,6 +467,8 @@ class _ImportNotesState extends State<ImportNotes> {
               : 'Everything here is already in Kapy Notes',
           detail: broken
               ? 'It may have been cut off, so try exporting it again.'
+              : nothing && _session.readsHere(app)
+              ? '${ImportAppWords.of(app).short} has nothing to import.'
               : nothing
               ? 'These files hold no notes or tasks.'
               : 'Nothing new to add.',
@@ -655,17 +729,24 @@ class _ImportNotesState extends State<ImportNotes> {
     final empty = count(ImportSkipReason.empty);
     final trashed = count(ImportSkipReason.trashed);
     final unreadable = named(ImportSkipReason.unreadable);
+    final unnamed = count(ImportSkipReason.unreadable) - unreadable.length;
     final big = [
       ...named(ImportSkipReason.tooBig),
       ...(result?.tooBig ?? plan.tooBig),
     ];
+    final stayed = named(ImportSkipReason.filesStayed);
     final them = locked == 1 ? 'it' : 'them';
+    final again = _session.readsHere(app) ? 'import' : 'export';
     return [
       if (locked > 0)
         '$locked locked ${locked == 1 ? 'note' : 'notes'}. Unlock $them in '
-            '$short and export again to bring $them.',
+            '$short and $again again to bring $them.',
       if (trashed > 0)
-        '$trashed ${trashed == 1 ? 'note' : 'notes'} in $short’s bin',
+        '$trashed ${trashed == 1 ? 'note' : 'notes'} in '
+            '${app == ImportApp.appleNotes ? 'Recently Deleted' : '$short’s bin'}',
+      if (stayed.isNotEmpty)
+        'Pictures or files stayed in $short for ${stayed.length} '
+            '${stayed.length == 1 ? 'note' : 'notes'}: ${stayed.join(', ')}',
       if (empty > 0) '$empty empty ${empty == 1 ? 'note' : 'notes'}',
       if (big.isNotEmpty)
         '${big.length} ${big.length == 1 ? 'file' : 'files'} over '
@@ -673,6 +754,9 @@ class _ImportNotesState extends State<ImportNotes> {
       if (unreadable.isNotEmpty)
         '${unreadable.length} ${unreadable.length == 1 ? 'file' : 'files'} '
             'couldn’t be read: ${unreadable.join(', ')}',
+      if (unnamed > 0)
+        '$unnamed ${unnamed == 1 ? 'note' : 'notes'} couldn’t be read from '
+            '$short',
     ];
   }
 
