@@ -636,14 +636,6 @@ class KapyResearchConsent extends KapyPending {
   final bool own;
 }
 
-/// Kapy AI Cloud can't look things up: [left] credits this month, fewer than
-/// the 5 it needs, or null when looking things up is off for now. Change
-/// without looking up · Not now.
-class KapyResearchUnavailable extends KapyPending {
-  const KapyResearchUnavailable({this.left});
-  final int? left;
-}
-
 /// Gemma picked before it is downloaded: Download 2.6 GB · Not now.
 class KapyDownloadAsk extends KapyPending {
   const KapyDownloadAsk(this.totalBytes);

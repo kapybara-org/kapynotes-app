@@ -883,10 +883,6 @@ class KapyAiController extends KapyAi {
         model: using,
         fallbacks: _alternativesTo(using, device: !cloudOnly),
       );
-    } on AnswerResearchUnavailable catch (unavailable) {
-      failed = KapyResearchUnavailable(
-        left: unavailable.short ? _cloud.usage?.remaining ?? 0 : null,
-      );
     } on AnswerSignInNeeded {
       failed = _cloudLocked(using, signIn: true, device: !cloudOnly);
     } on AnswerProNeeded {
@@ -988,7 +984,7 @@ class KapyAiController extends KapyAi {
     // A question that asks for a change gets one, to the open note or as a
     // new note. The device's model only adds; only Kapy AI Cloud and the
     // person's own account look things up.
-    final act =
+    var act =
         _library != null &&
             voice == null &&
             period == null &&
@@ -1001,7 +997,8 @@ class KapyAiController extends KapyAi {
             research: _researches(question, using),
           )
         : null;
-    if (act != null &&
+    if (kapyAiResearch &&
+        act != null &&
         !act.research &&
         asksForResearch(question.text) &&
         question.id != _withoutLookup) {
@@ -1035,7 +1032,21 @@ class KapyAiController extends KapyAi {
       today: _now(),
       act: act,
     );
-    final text = await _engineFor(using).answer(using, request());
+    String text;
+    try {
+      text = await _engineFor(using).answer(using, request());
+    } on AnswerResearchUnavailable {
+      // Kapy AI Cloud won't look things up: the same change, from what the
+      // model already knows.
+      act = (
+        target: act!.target,
+        markdownNote: act.markdownNote,
+        research: false,
+      );
+      _working = 'Writing it into the note…';
+      _notify();
+      text = await _engineFor(using).answer(using, request());
+    }
     final id = NotesStore.newId();
     var said = text;
     KapyAct? changed;
@@ -1179,6 +1190,7 @@ class KapyAiController extends KapyAi {
   /// to, with [using] one of the routes that can, and the person hasn't
   /// chosen to go without.
   bool _researches(KapyMessage question, KapyModel using) =>
+      kapyAiResearch &&
       _library != null &&
       question.id != _withoutLookup &&
       asksForChange(question.text) &&
@@ -1188,10 +1200,7 @@ class KapyAiController extends KapyAi {
 
   @override
   Future<void> withoutLookingUp() async {
-    if (_pending is! KapyResearchConsent &&
-        _pending is! KapyResearchUnavailable) {
-      return;
-    }
+    if (_pending is! KapyResearchConsent) return;
     _withoutLookup = current?.messages.lastOrNull?.id;
     await _answer();
   }
@@ -1733,11 +1742,7 @@ class KapyAiController extends KapyAi {
         }
       case KapyAccountError() || KapyOffline() || KapyFailed():
         await _answer();
-      case KapyDownloading() ||
-          KapyLimitReached() ||
-          KapyResearchUnavailable() ||
-          KapyCloudLocked() ||
-          null:
+      case KapyDownloading() || KapyLimitReached() || KapyCloudLocked() || null:
         return;
     }
   }

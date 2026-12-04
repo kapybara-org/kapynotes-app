@@ -400,7 +400,13 @@ void main() {
         await openRouter.save(_key);
         final text = await openRouter.answer(gemini, acting(research: false));
         expect(asked, hasLength(1));
-        expect(asked.single.containsKey('tools'), isFalse);
+        final call = asked.single;
+        expect(call.containsKey('tools'), isFalse);
+        expect(call.containsKey('plugins'), isFalse);
+        expect('${call['model']}', isNot(contains(':online')));
+        final prompt = jsonEncode(call['messages']);
+        expect(prompt, contains('You cannot look anything up on the web'));
+        expect(prompt, isNot(contains('<results>')));
         expect((jsonDecode(text) as Map)['sources'], isEmpty);
       },
     );

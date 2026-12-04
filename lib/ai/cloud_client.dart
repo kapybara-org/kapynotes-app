@@ -153,7 +153,7 @@ class KapyCloudClient implements AnswerEngine {
         );
       case 429 when body['error'] == 'research needs credits':
         usage = _usageFrom(body['usage']) ?? usage;
-        throw const AnswerResearchUnavailable(short: true);
+        throw const AnswerResearchUnavailable();
       case 503 when body['error'] == 'research off':
         throw const AnswerResearchUnavailable();
       case 429:

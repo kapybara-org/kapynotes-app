@@ -2645,32 +2645,6 @@ void main() {
             );
           });
 
-          testWidgets('a change that looked things up, $where', (tester) async {
-            await change(
-              tester,
-              'change_research_$where',
-              'Research when the cherry blossoms peak and add a section',
-              answer(
-                'Added a Cherry blossoms section after Day 1, with where it '
-                'came from.',
-                credits: 6,
-                act: const KapyAct(
-                  status: KapyActStatus.applied,
-                  added: 7,
-                  noteId: 'n1',
-                  sources: [
-                    'https://www.japan-guide.com/e/e2011_when.html',
-                    'https://kyoto.travel/en/seasonal-info/cherryblossom/',
-                    'https://www.insidekyoto.com/when-do-cherry-blossoms-bloom-in-kyoto',
-                  ],
-                ),
-              ),
-              brightness: brightness,
-              phone: phone,
-              undoable: true,
-            );
-          });
-
           testWidgets('a change the model here can’t make, $where', (
             tester,
           ) async {
@@ -2688,56 +2662,28 @@ void main() {
             );
           });
 
-          testWidgets(
-            'a change made where nothing could be looked up, $where',
-            (tester) async {
-              await change(
-                tester,
-                'change_no_lookup_$where',
-                'Look up opening hours and add them',
-                answer(
-                  'Added a line for the opening hours, to fill in.',
-                  model: FakeKapyAi.appleIntelligence,
-                  leftOut: const [
-                    'Looking things up needs Kapy AI Cloud or your own '
-                        'account. Here, Kapy AI can only use your notes.',
+          testWidgets('a change asked to look something up, made from what '
+              'the model knows, $where', (tester) async {
+            await change(
+              tester,
+              'change_known_$where',
+              'Research when the cherry blossoms peak and add a section',
+              answer(
+                'Added a Cherry blossoms section after Day 1.',
+                act: const KapyAct(
+                  status: KapyActStatus.applied,
+                  added: 3,
+                  noteId: 'n1',
+                  lines: [
+                    (added: true, text: 'Cherry blossoms'),
+                    (added: true, text: 'Usually late March to early April.'),
+                    (added: true, text: 'Philosopher’s Path early in the day.'),
                   ],
-                  act: const KapyAct(
-                    status: KapyActStatus.applied,
-                    added: 1,
-                    noteId: 'n1',
-                  ),
                 ),
-                brightness: brightness,
-                phone: phone,
-                undoable: true,
-              );
-            },
-          );
-
-          testWidgets('before looking things up, $where', (tester) async {
-            await change(
-              tester,
-              'change_research_notice_$where',
-              'Research when the cherry blossoms peak and add a section',
-              null,
+              ),
               brightness: brightness,
               phone: phone,
-              pending: const KapyResearchConsent(),
-            );
-          });
-
-          testWidgets('too few credits to look things up, $where', (
-            tester,
-          ) async {
-            await change(
-              tester,
-              'change_research_short_$where',
-              'Research when the cherry blossoms peak and add a section',
-              null,
-              brightness: brightness,
-              phone: phone,
-              pending: const KapyResearchUnavailable(left: 3),
+              undoable: true,
             );
           });
         }

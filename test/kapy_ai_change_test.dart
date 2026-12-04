@@ -221,44 +221,6 @@ void main() {
     expect(find.textContaining('credits'), findsNothing);
   });
 
-  testWidgets('when it can\'t look things up, it offers the change without, '
-      'and says why', (tester) async {
-    Future<void> notice(int? left) => tester.pumpWidget(
-      MaterialApp(
-        theme: KapyTheme.light(),
-        home: Scaffold(
-          body: SizedBox(
-            width: 340,
-            child: KapyAiNotice(
-              kapyAi: ai,
-              pending: KapyResearchUnavailable(left: left),
-              onPickAnother: () {},
-              onManageAccounts: () {},
-            ),
-          ),
-        ),
-      ),
-    );
-    await notice(3);
-    expect(find.text('Not enough credits to look things up'), findsOneWidget);
-    expect(
-      find.text(
-        'Looking things up needs 5 credits, and 3 are left this month. Kapy '
-        'AI can make the change without looking anything up.',
-      ),
-      findsOneWidget,
-    );
-    await tester.tap(find.text('Change without looking up'));
-    expect(ai.calls, ['withoutLookingUp']);
-
-    await notice(1);
-    expect(find.textContaining('and 1 is left'), findsOneWidget);
-
-    await notice(null);
-    expect(find.text('Can’t look things up right now'), findsOneWidget);
-    expect(find.textContaining('credits'), findsNothing);
-  });
-
   testWidgets('a new note that has gone says so in one line', (tester) async {
     await pump(
       tester,

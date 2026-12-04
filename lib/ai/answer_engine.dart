@@ -95,15 +95,11 @@ class AnswerLimitReached extends AnswerFailure {
   final CloudUsage usage;
 }
 
-/// Kapy AI Cloud won't look things up, and counted nothing: with fewer than
-/// [credits] credits left when [short], or because looking things up is off
-/// on the server. The same question without looking things up still goes.
+/// Kapy AI Cloud won't look things up, and counted nothing: it is off on the
+/// server, or too few credits are left for it. The same question without
+/// looking things up still goes.
 class AnswerResearchUnavailable extends AnswerFailure {
-  const AnswerResearchUnavailable({this.short = false});
-  final bool short;
-
-  /// The credits a change that looks things up needs before it starts.
-  static const int credits = 5;
+  const AnswerResearchUnavailable();
 }
 
 /// The person's own account said no: a sign-in that expired, a key that was

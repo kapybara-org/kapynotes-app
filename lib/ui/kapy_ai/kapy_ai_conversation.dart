@@ -4,7 +4,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../ai/answer_engine.dart' show AnswerResearchUnavailable;
 import '../../ai/kapy_ai.dart';
 import '../../ai/kapy_chat_records.dart' show chatLeftOutMax;
 import '../../ai/period_scope.dart';
@@ -958,29 +957,6 @@ class KapyAiNotice extends StatelessWidget {
             'Change without looking up',
             onPressed: () => unawaited(ai.withoutLookingUp()),
           ),
-        ],
-      ),
-      KapyResearchUnavailable(:final left) => (
-        KapyIcons.linkRounded,
-        left == null
-            ? 'Can’t look things up right now'
-            : 'Not enough credits to look things up',
-        [
-          left == null
-              ? 'Kapy AI can make the change without looking anything up.'
-              : 'Looking things up needs '
-                    '${AnswerResearchUnavailable.credits} credits, and '
-                    '${left == 1 ? '1 is' : '$left are'} left this month. '
-                    'Kapy AI can make the change without looking anything '
-                    'up.',
-        ],
-        [
-          KapyAiButton(
-            'Change without looking up',
-            filled: true,
-            onPressed: () => unawaited(ai.withoutLookingUp()),
-          ),
-          KapyAiButton('Not now', onPressed: ai.dismissPending),
         ],
       ),
       KapyDownloadAsk(:final totalBytes) => (

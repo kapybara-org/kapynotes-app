@@ -906,21 +906,6 @@ a takedown rather than a rejection:
      is the sort of judgement worth writing down with a date and a name
      against it before the form is submitted.
 
-   **Kapy AI looking things up adds a second search recipient (3 Dec 2026,
-   KAPY-140).** A change that asks Kapy AI to look something up, on Kapy AI
-   Cloud or the person's own OpenRouter key, sends the question and the open
-   note's title through OpenRouter to Exa, a web search service, after a
-   one-time question in the app. Exa is not a zero-retention host and may
-   keep them under its own privacy policy. kapynotes.com/privacy names Exa;
-   the in-app question says only "a web search service" (provider names stay
-   out of the app, Sanjay's 20 Nov rule and KAP-624). It is the
-   same data as the question Kapy AI Cloud already sends, so no new type is
-   added under Other user-generated content (Play) or Other user content
-   (Apple). Exa, like OpenRouter, processes it on our behalf, so the same
-   service-provider judgement about "shared" applies. Whether a question
-   that searches the web also counts as Apple's *Search history* is a call to
-   make, and record here, before the next App Privacy publish.
-
    **Photos and videos → Photos.** That day came: images shipped in 1.13.0,
    `lib/images/image_picker.dart` exists, and `lib/sync/image_sync.dart`
    uploads them through `createAttachment`. Optional, App functionality.

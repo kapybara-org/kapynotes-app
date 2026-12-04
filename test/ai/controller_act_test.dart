@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_ai_controller.dart';
+import 'package:kapy_notes/ai/note_actions.dart' show kapyAiResearch;
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart';
@@ -162,80 +163,108 @@ void main() {
     expect(ai.canUndo(answerOf(ai)), isFalse);
   });
 
-  test('research is asked for only when the question asks for it', () async {
-    act['changes'] = [
-      {'op': 'append', 'text': 'Cherry blossoms\nEarly April.'},
-    ];
-    act['sources'] = ['https://www.japan.travel/en/'];
-    final ai = await build();
-    const asked = 'Research when the cherry blossoms peak and add a section';
-    await ask(ai, asked, noteId: 'kyoto');
-    // Once per device, it says what looking things up sends and costs.
-    expect(ai.pending, isA<KapyResearchConsent>());
-    expect((ai.pending! as KapyResearchConsent).own, isFalse);
-    expect(sent.where((r) => r.url.path.endsWith('/ai/act')), isEmpty);
-    await ai.proceed();
-
-    expect(sentBody('/ai/act')['research'], isTrue);
-    final made = answerOf(ai).act!;
-    expect(made.status, KapyActStatus.applied);
-    expect(made.sources, ['https://www.japan.travel/en/']);
-    expect(ai.working, isNull);
-
-    await ask(ai, asked, noteId: 'kyoto');
-    expect(ai.pending, isNull);
-    expect(sentBody('/ai/act')['research'], isTrue);
-  });
-
   test(
-    'Change without looking up makes the change from the notes alone',
+    'while looking things up is held, a question that asks to gets its '
+    'change from what the model knows, with no offer and no sources',
     () async {
       act['changes'] = [
-        {'op': 'append', 'text': 'Blossoms: check nearer the time'},
+        {'op': 'append', 'text': 'Cherry blossoms\nUsually early April.'},
       ];
       final ai = await build();
-      await ask(ai, 'Look up the blossom dates and add them', noteId: 'kyoto');
-      expect(ai.pending, isA<KapyResearchConsent>());
-      await ai.withoutLookingUp();
+      await ask(
+        ai,
+        'Research when the cherry blossoms peak and add a section',
+        noteId: 'kyoto',
+      );
       expect(ai.pending, isNull);
       expect(sentBody('/ai/act')['research'], isFalse);
-      expect(answerOf(ai).act!.status, KapyActStatus.applied);
-      expect(answerOf(ai).leftOut, isEmpty);
+      final answer = answerOf(ai);
+      expect(answer.act!.status, KapyActStatus.applied);
+      expect(answer.act!.sources, isEmpty);
+      expect(answer.leftOut, isEmpty);
+      expect(notes.byId('kyoto')!.body, contains('Usually early April.'));
     },
   );
 
-  for (final (refusal, left) in [
-    ('research needs credits', 497),
-    ('research off', null),
-  ]) {
-    test('when the server won\'t look things up ($refusal), nothing changes '
-        'until the person picks Change without looking up', () async {
-      noResearch = refusal;
+  group('with looking things up on', () {
+    setUp(() => kapyAiResearch = true);
+    tearDown(() => kapyAiResearch = false);
+
+    test('research is asked for only when the question asks for it', () async {
       act['changes'] = [
-        {'op': 'append', 'text': 'Blossoms: check nearer the time'},
+        {'op': 'append', 'text': 'Cherry blossoms\nEarly April.'},
       ];
+      act['sources'] = ['https://www.japan.travel/en/'];
       final ai = await build();
-      await ask(ai, 'Look up the blossom dates and add them', noteId: 'kyoto');
+      const asked = 'Research when the cherry blossoms peak and add a section';
+      await ask(ai, asked, noteId: 'kyoto');
+      // Once per device, it says what looking things up sends and costs.
+      expect(ai.pending, isA<KapyResearchConsent>());
+      expect((ai.pending! as KapyResearchConsent).own, isFalse);
+      expect(sent.where((r) => r.url.path.endsWith('/ai/act')), isEmpty);
       await ai.proceed();
 
-      expect(ai.pending, isA<KapyResearchUnavailable>());
-      expect((ai.pending! as KapyResearchUnavailable).left, left);
-      expect(notes.byId('kyoto')!.body, _kyoto);
-      expect(ai.current!.messages.last.role, KapyRole.user);
+      expect(sentBody('/ai/act')['research'], isTrue);
+      final made = answerOf(ai).act!;
+      expect(made.status, KapyActStatus.applied);
+      expect(made.sources, ['https://www.japan.travel/en/']);
+      expect(ai.working, isNull);
 
-      await ai.withoutLookingUp();
-      final acts = [
-        for (final request in sent)
-          if (request.url.path.endsWith('/ai/act'))
-            (jsonDecode(request.body) as Map)['research'],
-      ];
-      expect(acts, [true, false]);
+      await ask(ai, asked, noteId: 'kyoto');
       expect(ai.pending, isNull);
-      expect(answerOf(ai).act!.status, KapyActStatus.applied);
-      expect(notes.byId('kyoto')!.body, contains('check nearer the time'));
-      expect(answerOf(ai).leftOut, isEmpty);
+      expect(sentBody('/ai/act')['research'], isTrue);
     });
-  }
+
+    test(
+      'Change without looking up makes the change from the notes alone',
+      () async {
+        act['changes'] = [
+          {'op': 'append', 'text': 'Blossoms: check nearer the time'},
+        ];
+        final ai = await build();
+        await ask(
+          ai,
+          'Look up the blossom dates and add them',
+          noteId: 'kyoto',
+        );
+        expect(ai.pending, isA<KapyResearchConsent>());
+        await ai.withoutLookingUp();
+        expect(ai.pending, isNull);
+        expect(sentBody('/ai/act')['research'], isFalse);
+        expect(answerOf(ai).act!.status, KapyActStatus.applied);
+        expect(answerOf(ai).leftOut, isEmpty);
+      },
+    );
+
+    for (final refusal in ['research off', 'research needs credits']) {
+      test("when the server won't look things up ($refusal), the same change "
+          'is made without, saying nothing of it', () async {
+        noResearch = refusal;
+        act['changes'] = [
+          {'op': 'append', 'text': 'Blossoms: check nearer the time'},
+        ];
+        final ai = await build();
+        await ask(
+          ai,
+          'Look up the blossom dates and add them',
+          noteId: 'kyoto',
+        );
+        await ai.proceed();
+
+        final acts = [
+          for (final request in sent)
+            if (request.url.path.endsWith('/ai/act'))
+              (jsonDecode(request.body) as Map)['research'],
+        ];
+        expect(acts, [true, false]);
+        expect(ai.pending, isNull);
+        expect(answerOf(ai).act!.status, KapyActStatus.applied);
+        expect(answerOf(ai).act!.sources, isEmpty);
+        expect(notes.byId('kyoto')!.body, contains('check nearer the time'));
+        expect(answerOf(ai).leftOut, isEmpty);
+      });
+    }
+  });
 
   test('a question that asks for no change is answered in words', () async {
     final ai = await build();
@@ -278,6 +307,11 @@ void main() {
     expect(answerOf(ai).act!.added, 1);
     expect(answerOf(ai).leftOut, isEmpty);
 
+    await ask(ai, 'Look up opening hours and add them', noteId: 'kyoto');
+    expect(answerOf(ai).leftOut, isEmpty, reason: 'looking things up is held');
+
+    kapyAiResearch = true;
+    addTearDown(() => kapyAiResearch = false);
     await ask(ai, 'Look up opening hours and add them', noteId: 'kyoto');
     expect(
       answerOf(ai).leftOut.first,
