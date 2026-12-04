@@ -2670,6 +2670,10 @@ void main() {
               'Research when the cherry blossoms peak and add a section',
               answer(
                 'Added a Cherry blossoms section after Day 1.',
+                leftOut: const [
+                  'Nothing was looked up online. This comes from what Kapy AI '
+                      'already knows.',
+                ],
                 act: const KapyAct(
                   status: KapyActStatus.applied,
                   added: 3,

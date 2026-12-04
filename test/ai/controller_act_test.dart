@@ -165,7 +165,7 @@ void main() {
 
   test(
     'while looking things up is held, a question that asks to gets its '
-    'change from what the model knows, with no offer and no sources',
+    'change from what the model knows, says so, and shows no offer or sources',
     () async {
       act['changes'] = [
         {'op': 'append', 'text': 'Cherry blossoms\nUsually early April.'},
@@ -181,7 +181,10 @@ void main() {
       final answer = answerOf(ai);
       expect(answer.act!.status, KapyActStatus.applied);
       expect(answer.act!.sources, isEmpty);
-      expect(answer.leftOut, isEmpty);
+      expect(answer.leftOut, [
+        'Nothing was looked up online. This comes from what Kapy AI already '
+            'knows.',
+      ]);
       expect(notes.byId('kyoto')!.body, contains('Usually early April.'));
     },
   );
@@ -261,7 +264,10 @@ void main() {
         expect(answerOf(ai).act!.status, KapyActStatus.applied);
         expect(answerOf(ai).act!.sources, isEmpty);
         expect(notes.byId('kyoto')!.body, contains('check nearer the time'));
-        expect(answerOf(ai).leftOut, isEmpty);
+        expect(answerOf(ai).leftOut, [
+          'Nothing was looked up online. This comes from what Kapy AI '
+              'already knows.',
+        ]);
       });
     }
   });
@@ -308,7 +314,10 @@ void main() {
     expect(answerOf(ai).leftOut, isEmpty);
 
     await ask(ai, 'Look up opening hours and add them', noteId: 'kyoto');
-    expect(answerOf(ai).leftOut, isEmpty, reason: 'looking things up is held');
+    expect(answerOf(ai).leftOut, [
+      'Nothing was looked up online. This comes from what Kapy AI already '
+          'knows.',
+    ], reason: 'looking things up is held');
 
     kapyAiResearch = true;
     addTearDown(() => kapyAiResearch = false);

@@ -997,16 +997,18 @@ class KapyAiController extends KapyAi {
             research: _researches(question, using),
           )
         : null;
-    if (kapyAiResearch &&
-        act != null &&
+    void notLookedUp(String line) =>
+        leftOut = [line, ...leftOut].take(NoteMediaCaps.leftOut).toList();
+    if (act != null &&
         !act.research &&
         asksForResearch(question.text) &&
         question.id != _withoutLookup) {
-      leftOut = [
-        'Looking things up needs Kapy AI Cloud or your own account. Here, '
-            'Kapy AI can only use your notes.',
-        ...leftOut,
-      ].take(NoteMediaCaps.leftOut).toList();
+      notLookedUp(
+        kapyAiResearch
+            ? 'Looking things up needs Kapy AI Cloud or your own account. '
+                  'Here, Kapy AI can only use your notes.'
+            : _knownOnly,
+      );
     }
     if (act != null) {
       _working = act.research
@@ -1043,6 +1045,7 @@ class KapyAiController extends KapyAi {
         markdownNote: act.markdownNote,
         research: false,
       );
+      notLookedUp(_knownOnly);
       _working = 'Writing it into the note…';
       _notify();
       text = await _engineFor(using).answer(using, request());
@@ -1185,6 +1188,11 @@ class KapyAiController extends KapyAi {
         );
     }
   }
+
+  /// Said under a change that was asked to look something up and didn't.
+  static const _knownOnly =
+      'Nothing was looked up online. This comes from what Kapy AI already '
+      'knows.';
 
   /// Whether [question] looks things up on the way to its change: it asks
   /// to, with [using] one of the routes that can, and the person hasn't

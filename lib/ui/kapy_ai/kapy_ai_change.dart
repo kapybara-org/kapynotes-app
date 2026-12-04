@@ -80,8 +80,14 @@ class _KapyAiChangeState extends State<KapyAiChange> {
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 2, 4, 2),
           child: Row(
+            crossAxisAlignment: end == null
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.center,
             children: [
-              KapyIcon(icon, size: 14, color: color),
+              Padding(
+                padding: EdgeInsets.only(top: end == null ? 2 : 0),
+                child: KapyIcon(icon, size: 14, color: color),
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(text, style: kapyText(13, 18, palette.textPrimary)),
