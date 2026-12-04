@@ -16,6 +16,7 @@ import 'package:kapy_notes/export/archive_service.dart';
 import 'package:kapy_notes/import/apple_channel.dart';
 import 'package:kapy_notes/import/import_model.dart';
 import 'package:kapy_notes/ui/import/import_notes.dart';
+import 'package:kapy_notes/ui/import/import_parts.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../test_fonts.dart';
@@ -89,14 +90,22 @@ void main() {
 
   tearDown(() => temp.delete(recursive: true));
 
-  /// Lets real file reads and writes finish between frames.
+  /// Lets the import's real file reads, image work and writes finish, however
+  /// long they take: Import shows 'Reading…' or its progress for as long as
+  /// it works, so this gives real time to the event loop until neither shows.
   Future<void> settle(WidgetTester tester) async {
-    for (var i = 0; i < 60; i++) {
+    await tester.pump();
+    await tester.pump();
+    bool busy() =>
+        find.textContaining('Reading').evaluate().isNotEmpty ||
+        find.byType(ImportProgress).evaluate().isNotEmpty;
+    while (busy()) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 10)),
       );
       await tester.pump(const Duration(milliseconds: 20));
     }
+    await tester.pumpAndSettle();
   }
 
   Future<void> open(

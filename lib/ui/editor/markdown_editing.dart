@@ -2199,12 +2199,40 @@ String _alignSource(MarkdownCellAlign align, int dashes) {
   };
 }
 
-/// Words as they can live inside a cell: no line breaks, and a pipe escaped so
-/// it stays in the words instead of becoming another divider.
+/// Words as they can live inside a cell: each line break written as the
+/// `<br>` a cell draws as one, since a row is one line of the note, and a pipe
+/// escaped so it stays in the words instead of becoming another divider.
+///
+/// `<br>` because every reader of a note already knows it: the grid has drawn
+/// it as a line break since 1.15, and GitHub, Word and Google Docs read it the
+/// same way in a markdown table.
 ///
 /// Deliberately not trimmed. This runs on every keystroke of a cell being
 /// edited, and dropping a trailing space would stop a second word being typed.
 String _cellWords(String text) => text
-    .replaceAll('\r\n', ' ')
-    .replaceAll('\n', ' ')
+    .replaceAll(RegExp(r'\r\n?|\n'), '<br>')
     .replaceAll(RegExp(r'(?<!\\)\|'), r'\|');
+
+/// The words of the cell [start, end) of [source] as its field shows them:
+/// each of [breaks], the `<br>` tags the grid draws as line breaks, is a line
+/// break, which [setMarkdownTableCell] writes back as `<br>`.
+///
+/// Only those tags: one inside a code span is words, shown as written.
+String markdownCellLines(
+  String source,
+  int start,
+  int end,
+  Iterable<TextRange> breaks,
+) {
+  final out = StringBuffer();
+  var at = start;
+  for (final tag in breaks) {
+    if (tag.start < at || tag.end > end) continue;
+    out
+      ..write(source.substring(at, tag.start))
+      ..write('\n');
+    at = tag.end;
+  }
+  out.write(source.substring(at, end));
+  return out.toString();
+}
