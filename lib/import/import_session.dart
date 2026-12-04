@@ -1,27 +1,35 @@
 import 'package:flutter/foundation.dart';
 
+import '../core/platform.dart';
 import '../data/folders.dart';
 import '../data/note_days.dart';
 import '../data/notes_store.dart';
 import '../data/tags.dart';
 import 'import_model.dart';
 import 'import_writer.dart';
+import 'sources/apple_notes.dart';
 import 'sources/evernote.dart';
 import 'sources/keep.dart';
 import 'sources/markdown.dart';
+import 'sources/reminders.dart';
 import 'sources/ticktick.dart';
 import 'sources/todoist.dart';
 
-/// The file sources, most particular first: Markdown claims any folder, so
-/// it is asked last when a drop names no app, and a drop of Markdown is
-/// read as Other apps rather than Apple Notes.
-List<ImportSource> importFileSources({DateTime Function()? now}) => [
+/// The sources, most particular first: Markdown claims any folder, so it is
+/// asked last when a drop names no app, and a drop of Markdown is read as
+/// Other apps rather than Apple Notes. A Mac reads Notes itself; an iPhone
+/// takes the Markdown files Notes saves. Reminders are read on both.
+List<ImportSource> importSources({DateTime Function()? now}) => [
   EvernoteSource(now: now),
   KeepSource(now: now),
   TodoistSource(now: now),
   TickTickSource(now: now),
   MarkdownSource(now: now),
-  MarkdownSource(now: now, app: ImportApp.appleNotes),
+  if (AppPlatform.isMacOS)
+    const AppleNotesSource()
+  else
+    MarkdownSource(now: now, app: ImportApp.appleNotes),
+  RemindersSource(now: now),
 ];
 
 /// The limits an import is planned against, read when it is planned.
@@ -51,6 +59,12 @@ enum ImportProblem {
 
   /// The files were that app's, but held nothing to import.
   nothing,
+
+  /// The person hasn't let Kapy Notes read the app on this device.
+  notAllowed,
+
+  /// The app on this device couldn't be reached, or stopped answering.
+  unreachable,
 }
 
 /// One run of Import, from the files to the summary, for the dialog and
@@ -63,7 +77,7 @@ class ImportSession extends ChangeNotifier {
     this.tags,
     this.days,
     List<ImportSource>? sources,
-  }) : sources = sources ?? importFileSources();
+  }) : sources = sources ?? importSources();
 
   final NotesStore notes;
   final FolderStore? folders;
@@ -92,6 +106,9 @@ class ImportSession extends ChangeNotifier {
   int get done => _done;
   int get total => _total;
   bool get undone => _undone;
+
+  /// Whether [app] is read straight from this device, with no files.
+  bool readsHere(ImportApp app) => sourceFor(app) is ImportDirectSource;
 
   ImportSource? sourceFor(ImportApp app) {
     for (final source in sources) {
@@ -127,13 +144,29 @@ class ImportSession extends ChangeNotifier {
       return;
     }
     _stage = ImportStage.reading;
+    _done = 0;
+    _total = 0;
     _notify();
     final ImportRead read;
     try {
-      read = await source.read(inputs);
-    } on ImportNotThisApp {
+      read = source is ImportDirectSource
+          ? await source.readHere(
+              progress: (done, total) {
+                _done = done;
+                _total = total;
+                _notify();
+              },
+            )
+          : await source.read(inputs);
+    } on Exception catch (e) {
       if (_closed) return;
-      _problem = ImportProblem.notThisApp;
+      _problem = switch (e) {
+        ImportNotThisApp() => ImportProblem.notThisApp,
+        ImportNotAllowed() => ImportProblem.notAllowed,
+        ImportUnreachable() => ImportProblem.unreachable,
+        _ => null,
+      };
+      if (_problem == null) rethrow;
       _stage = null;
       _notify();
       return;

@@ -1017,6 +1017,8 @@ class ImportAppWords {
     this.phoneSteps,
     this.note,
     this.link,
+    this.notAllowed,
+    this.allowIt,
   });
 
   final String subtitle;
@@ -1031,6 +1033,11 @@ class ImportAppWords {
   final String which;
   final ImportLink? link;
 
+  /// What Import says when the person hasn't let Kapy Notes read the app on
+  /// this device, and where to allow it.
+  final String? notAllowed;
+  final String? allowIt;
+
   static ImportAppWords of(ImportApp app) => switch (app) {
     ImportApp.evernote => const ImportAppWords(
       subtitle: 'Notes, notebooks and tags',
@@ -1044,6 +1051,23 @@ class ImportAppWords {
           'Each notebook becomes a folder inside From Evernote. Tags, '
           'checklists, pictures and dates come too.',
       which: 'Choose the files Evernote saved. Their names end in “.enex”.',
+    ),
+    ImportApp.appleNotes when AppPlatform.isMacOS => const ImportAppWords(
+      subtitle: 'Read straight from Notes',
+      short: 'Notes',
+      steps: [
+        'Choose Read from Notes.',
+        'The first time, your Mac asks whether Kapy Notes may use Notes. '
+            'Allow it. Kapy Notes only reads your notes.',
+      ],
+      note:
+          'Each folder becomes a folder inside From Apple Notes, and tags come '
+          'too. Pictures, PDFs, drawings and locked notes stay in Notes.',
+      which: '',
+      notAllowed: 'Kapy Notes can’t open Notes',
+      allowIt:
+          'Allow it in System Settings, under Privacy & Security, then '
+          'Automation.',
     ),
     ImportApp.appleNotes => const ImportAppWords(
       subtitle: 'Notes you saved as files',
@@ -1063,11 +1087,24 @@ class ImportAppWords {
           'they’ll appear here too.',
       which: 'Choose the files Notes saved. Their names end in “.md”.',
     ),
-    ImportApp.reminders => const ImportAppWords(
+    ImportApp.reminders => ImportAppWords(
       subtitle: 'Lists and due dates',
       short: 'Reminders',
-      steps: [],
+      steps: [
+        'Choose Read from Reminders.',
+        'The first time, your ${AppPlatform.isMacOS ? 'Mac' : 'iPhone'} asks '
+            'whether Kapy Notes may see your reminders. Allow it.',
+      ],
+      note:
+          'Each list becomes a folder inside From Reminders. Tags and '
+          'pictures in Reminders stay behind.',
       which: '',
+      notAllowed: 'Kapy Notes can’t see your reminders',
+      allowIt: AppPlatform.isMacOS
+          ? 'Allow it in System Settings, under Privacy & Security, then '
+                'Reminders.'
+          : 'Allow it in Settings, under Apps, then Kapy Notes. Your '
+                'reminders stay as they are.',
     ),
     ImportApp.keep => ImportAppWords(
       subtitle: 'Notes, lists and labels',
@@ -1166,7 +1203,10 @@ class ImportAppWords {
       ImportApp.evernote => '$into, with a folder for each notebook.',
       ImportApp.keep => '$into. Labels become tags.',
       ImportApp.todoist => '$into, with a folder for each project.',
-      ImportApp.ticktick => '$into, with a folder for each list.',
+      ImportApp.ticktick ||
+      ImportApp.reminders => '$into, with a folder for each list.',
+      ImportApp.appleNotes when AppPlatform.isMacOS =>
+        '$into, with their folders.',
       ImportApp.other => '$into, with their folders.',
       _ => '$into.',
     };
@@ -1181,7 +1221,10 @@ class ImportAppWords {
   String went(ImportPlan plan, {int unfiled = 0, int notes = 0}) {
     final what = switch (plan.read.app) {
       ImportApp.keep => 'labels, pictures and dates',
-      ImportApp.todoist || ImportApp.ticktick => 'tasks and dates',
+      ImportApp.todoist ||
+      ImportApp.ticktick ||
+      ImportApp.reminders => 'tasks and dates',
+      ImportApp.appleNotes when AppPlatform.isMacOS => 'dates and tags',
       _ => 'dates, tags and pictures',
     };
     final dated = plan.datedTaskTotal;

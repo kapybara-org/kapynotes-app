@@ -22,7 +22,7 @@ class ImportDropTarget extends StatefulWidget {
 
   /// Whether Import reads any of [inputs].
   static bool takes(List<ImportInput> inputs) {
-    final sources = importFileSources();
+    final sources = importSources();
     return inputs.any((input) => sources.any((s) => s.claims(input)));
   }
 

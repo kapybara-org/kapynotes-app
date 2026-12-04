@@ -11,7 +11,9 @@ import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/sync/account.dart';
-import 'package:kapy_notes/ui/import/import_notes.dart' show ImportNotes;
+import 'package:kapy_notes/import/import_model.dart' show ImportApp;
+import 'package:kapy_notes/ui/import/import_notes.dart'
+    show ImportNotes, importAppsHere;
 import 'package:kapy_notes/ui/import/import_parts.dart' show ImportAppWords;
 import 'package:kapy_notes/ui/onboarding/onboarding_art.dart';
 import 'package:kapy_notes/ui/onboarding/onboarding_flow.dart';
@@ -278,7 +280,7 @@ void main() {
       expect(
         find.text(
           'Bring in notes from ${drawn.join(', ')} and more, with their '
-          'folders, tags and pictures.',
+          'folders and tags.',
         ),
         findsOneWidget,
       );
@@ -295,6 +297,18 @@ void main() {
       await _tap(tester, find.text('Choose an app…'));
       expect(find.byType(ImportNotes), findsOneWidget);
       expect(find.textContaining('Kapy Notes export'), findsNothing);
+    });
+
+    test('the import step leaves out Reminders, which holds to-dos', () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      expect(importAppsHere, contains(ImportApp.reminders));
+      expect(onboardingImportApps, [
+        ImportApp.evernote,
+        ImportApp.appleNotes,
+        ImportApp.keep,
+        ImportApp.todoist,
+      ]);
     });
 
     testWidgets('Esc ends them from any step', (tester) async {

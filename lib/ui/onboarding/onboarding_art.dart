@@ -337,7 +337,10 @@ class _OnboardingVisualState extends State<OnboardingVisual>
 }
 
 /// The apps step 4 draws: the first four Import offers on this device.
-List<ImportApp> get onboardingImportApps => importAppsHere.take(4).toList();
+/// The first four apps Import offers here that hold notes; Reminders holds
+/// to-dos, so the tour leaves it out.
+List<ImportApp> get onboardingImportApps =>
+    importAppsHere.where((app) => app != ImportApp.reminders).take(4).toList();
 
 /// The welcome note's total, which the first step counts up to.
 const double welcomeNoteTotal = 22.89;
