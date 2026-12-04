@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/empty_state.dart';
@@ -58,5 +59,38 @@ void main() {
       isSemantics(label: 'New note', isButton: true, hasTapAction: true),
     );
     semantics.dispose();
+  });
+
+  testWidgets("a day's own page names the day, with New note in the middle, "
+      'and Return makes the note too', (tester) async {
+    var created = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.dark(),
+        home: Scaffold(
+          body: EmptyState.day(
+            day: 'Friday, 4 December',
+            onCreate: () => created++,
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Friday, 4 December'), findsOneWidget);
+    expect(find.text('No note open'), findsNothing);
+    expect(find.text('Pick a note on the left to open it.'), findsNothing);
+    expect(
+      tester.getCenter(find.text('Friday, 4 December')).dx,
+      tester.getCenter(find.byType(Scaffold)).dx,
+    );
+
+    await tester.tap(find.text('New note'));
+    expect(created, 1);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(created, 2);
+    await tester.sendKeyEvent(LogicalKeyboardKey.numpadEnter);
+    expect(created, 3);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    expect(created, 3);
   });
 }

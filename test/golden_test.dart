@@ -1134,31 +1134,36 @@ void main() {
     );
   });
 
-  // Sun 30 picked, a day with no notes, so the notice offers New note, in a
-  // window then narrowed to 820, where the list beside the page leaves it
-  // 408. The notice centres on the page, clear of the list's Notes and
-  // Folders switch, which it covered when it centred on the window.
-  testWidgets('desktop dark narrow, a notice beside the notes list', (
-    tester,
-  ) async {
-    await pumpForGolden(
-      tester,
-      size: const Size(1280, 800),
-      brightness: Brightness.dark,
-      withWeek: true,
-      withDays: true,
-    );
-    await tester.tap(find.byKey(const ValueKey('day-strip-2026-8-30')));
-    await tester.pumpAndSettle();
-    tester.view.physicalSize = const Size(820, 800);
-    await tester.pumpAndSettle();
-    expect(find.text('No notes on Sun 30'), findsOneWidget);
-    expect(find.text('New note'), findsWidgets);
-    await expectLater(
-      find.byType(KapyNotesApp),
-      matchesGoldenFile('goldens/desktop_dark_narrow_notice.png'),
-    );
-  });
+  // Sun 30 picked, a day with no notes: no tabs, and the day's own page
+  // with its name and New note in the middle, in the full window and in one
+  // narrowed to 820, where the list beside the page leaves it 408.
+  for (final brightness in Brightness.values) {
+    for (final (width, room) in const [(1280.0, 'wide'), (820.0, 'narrow')]) {
+      testWidgets('desktop ${brightness.name} $room, a day with no notes', (
+        tester,
+      ) async {
+        await pumpForGolden(
+          tester,
+          size: const Size(1280, 800),
+          brightness: brightness,
+          withWeek: true,
+          withDays: true,
+        );
+        await tester.tap(find.byKey(const ValueKey('day-strip-2026-8-30')));
+        await tester.pumpAndSettle();
+        tester.view.physicalSize = Size(width, 800);
+        await tester.pumpAndSettle();
+        expect(find.text('Sunday, 30 August'), findsOneWidget);
+        expect(find.byType(NoteTabRow), findsNothing);
+        await expectLater(
+          find.byType(KapyNotesApp),
+          matchesGoldenFile(
+            'goldens/desktop_${brightness.name}_${room}_day_page.png',
+          ),
+        );
+      });
+    }
+  }
 
   testWidgets('desktop dark compact header hover', (tester) async {
     await pumpForGolden(
@@ -1504,23 +1509,14 @@ void main() {
   Finder tabTitled(String title) =>
       find.descendant(of: find.byType(NoteTabRow), matching: find.text(title));
 
-  /// Mon 31 picked, with the tab the app opened on closed, then Standup
-  /// notes, Gym plan and Book ideas opened from the list, one tab each, and
-  /// Gym plan's tab pinned from its menu.
+  /// Mon 31 picked, whose own tabs open on Standup notes, Gym plan and Book
+  /// ideas, then Book ideas brought forward and Gym plan's tab pinned from
+  /// its menu.
   Future<void> openThreePinGym(WidgetTester tester) async {
     await tester.tap(find.byKey(const ValueKey('day-strip-2026-8-31')));
     await tester.pumpAndSettle();
-    await tester.tap(
-      tabTitled('Lisbon trip budget'),
-      buttons: kSecondaryButton,
-    );
+    await tester.tap(tabTitled('Book ideas'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Close tab'));
-    await tester.pumpAndSettle();
-    for (final title in ['Standup notes', 'Gym plan', 'Book ideas']) {
-      await tester.tap(find.widgetWithText(NoteRow, title));
-      await tester.pumpAndSettle();
-    }
     await tester.tap(tabTitled('Gym plan'), buttons: kSecondaryButton);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Pin tab'));
@@ -2022,6 +2018,15 @@ void main() {
         find.byType(KapyNotesApp),
         matchesGoldenFile('goldens/phone_${screen}_$name.png'),
       );
+
+      // Wed 2 tapped in the page's week, a day with no notes: the day's own
+      // page under its header, with its name and New note.
+      testWidgets('phone a day with no notes, $name', (tester) async {
+        await pumpPhone(tester, withDays: true);
+        await tapAndSettle(tester, 'day-strip-2026-9-2');
+        expect(find.text('Wednesday, 2 September'), findsOneWidget);
+        await matches('day_page');
+      });
 
       testWidgets('phone first launch, $name', (tester) async {
         await pumpPhone(tester, firstRun: true);

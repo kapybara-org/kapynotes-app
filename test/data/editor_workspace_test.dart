@@ -24,16 +24,17 @@ EditorWorkspace _opened(
   String first, {
   LocalStore? store,
   List<String> available = _notes,
-}) =>
-    EditorWorkspace(store ?? _MemoryStore())
-      ..load(availableNoteIds: available, today: _today, launchNoteId: first);
+}) => _restored(store ?? _MemoryStore(), available: available)..open(first);
 
-/// What a restart finds: the saved tabs, and nothing else opened.
+/// What a restart finds: the saved tabs, on [today], and nothing else
+/// opened.
 EditorWorkspace _restored(
   LocalStore store, {
   int today = _today,
   List<String> available = _notes,
-}) => EditorWorkspace(store)..load(availableNoteIds: available, today: today);
+}) => EditorWorkspace(store)
+  ..load(availableNoteIds: available)
+  ..showDay(today, () => const []);
 
 /// Three panes, alpha to charlie, the last one focused.
 EditorWorkspace _threeOpen({LocalStore? store}) =>
@@ -539,8 +540,7 @@ void main() {
         expect(workspace.reconcile(_notes), isFalse);
         expect(workspace.tabs, isEmpty);
 
-        final restored = EditorWorkspace(store)
-          ..load(availableNoteIds: _notes, today: _today, firstNoteId: 'bravo');
+        final restored = _restored(store);
         expect(restored.tabs, isEmpty);
         expect(restored.selectedNoteId, isNull);
       },
@@ -795,8 +795,7 @@ void main() {
         ..open('charlie')
         ..open('delta')
         ..closeTab(2)
-        ..activateTab(1)
-        ..draft = 'charlie';
+        ..activateTab(1);
 
       final restored = _restored(store);
       expect(_tabsOf(restored), [
@@ -808,13 +807,9 @@ void main() {
       expect(restored.recentlyClosed, [
         ['delta'],
       ]);
-      expect(restored.draft, 'charlie');
-      expect(restored.startDay(_today), isFalse);
 
       restored.activateTab(0);
       expect(restored.activePane, 1);
-      restored.closeTab(1);
-      expect(restored.draft, isNull, reason: 'the draft went with its tab');
     });
 
     test('a file from before tabs is one tab, for today', () {
@@ -830,7 +825,7 @@ void main() {
         ['bravo', 'alpha'],
       ]);
       expect(restored.selectedNoteId, 'alpha');
-      expect(restored.startDay(_today), isFalse);
+      expect(restored.shownDay, _today);
     });
   });
 
@@ -1087,101 +1082,224 @@ void main() {
     });
   });
 
-  group('a new day', () {
-    test('is told once, and closes nothing', () {
-      final store = _MemoryStore();
-      final workspace = _opened('alpha', store: store)
-        ..openToSide('bravo')
-        ..openFolder('work')
-        ..open('charlie');
-      final before = _rowOf(workspace);
+  group('each day', () {
+    Iterable<String> Function() notes(List<String> ids) =>
+        () => ids;
 
-      expect(workspace.startDay(_today), isFalse);
-      expect(workspace.startDay(_today + 1), isTrue);
-      expect(workspace.day, _today + 1);
-      expect(workspace.startDay(_today + 1), isFalse);
-      expect(_rowOf(workspace), before);
+    test('opens its notes, earliest first, the first in front, on its first '
+        'visit, and comes back as it was left', () {
+      final store = _MemoryStore();
+      final workspace = _opened('alpha', store: store)..open('bravo');
+      expect(workspace.shownDay, _today);
+
+      expect(
+        workspace.showDay(_today + 1, notes(['charlie', 'delta'])),
+        isTrue,
+      );
+      expect(workspace.shownDay, _today + 1);
+      expect(_tabsOf(workspace), [
+        ['charlie'],
+        ['delta'],
+      ]);
       expect(workspace.selectedNoteId, 'charlie');
-      expect(workspace.canReopen, isFalse);
+      workspace
+        ..activateTab(1)
+        ..closeTab(0);
+      expect(workspace.canReopen, isTrue);
+
+      expect(workspace.showDay(_today, notes(['charlie'])), isTrue);
+      expect(_tabsOf(workspace), [
+        ['alpha'],
+        ['bravo'],
+      ]);
+      expect(workspace.selectedNoteId, 'bravo');
+      expect(workspace.canReopen, isFalse, reason: 'closed on another day');
       expect(workspace.canGoBack, isTrue);
+      expect(workspace.backNoteId, 'alpha');
+
+      workspace.showDay(_today + 1, () => fail('asked again'));
+      expect(_tabsOf(workspace), [
+        ['delta'],
+      ]);
+      expect(workspace.selectedNoteId, 'delta');
+      expect(workspace.canReopen, isTrue);
 
       final restored = _restored(store, today: _today + 1);
-      expect(_rowOf(restored), before);
-      expect(restored.selectedNoteId, 'charlie');
-      expect(restored.startDay(_today + 1), isFalse);
-    });
-  });
-
-  group('starting up', () {
-    test('the launch note comes forward in the tab it already has', () {
-      final store = _MemoryStore();
-      _opened('alpha', store: store)
-        ..open('bravo')
-        ..activateTab(0);
-
-      final restored = EditorWorkspace(store)
-        ..load(availableNoteIds: _notes, today: _today, launchNoteId: 'bravo');
+      expect(_tabsOf(restored), [
+        ['delta'],
+      ]);
+      restored.showDay(_today, () => fail('asked again'));
       expect(_tabsOf(restored), [
         ['alpha'],
         ['bravo'],
       ]);
       expect(restored.selectedNoteId, 'bravo');
-      expect(restored.frontTabIndex, 1);
     });
 
-    test('the launch note without a tab opens in a new one right after the '
-        'tab that was in front', () {
+    test('a new day since the last start is told once, and survives a '
+        'restart', () {
       final store = _MemoryStore();
-      _opened('alpha', store: store)
-        ..open('bravo')
-        ..activateTab(0);
+      final workspace = _opened('alpha', store: store);
+      expect(workspace.startDay(_today), isTrue);
+      expect(workspace.startDay(_today), isFalse);
+      expect(_restored(store).startDay(_today), isFalse);
+      expect(_restored(store).startDay(_today + 1), isTrue);
+    });
 
-      final restored = EditorWorkspace(store)
-        ..load(availableNoteIds: _notes, today: _today, launchNoteId: 'delta');
-      expect(_tabsOf(restored), [
+    test('the day shown already changes nothing', () {
+      final workspace = _opened('alpha')..open('bravo');
+      expect(workspace.showDay(_today, () => fail('asked')), isFalse);
+      expect(_tabsOf(workspace), [
+        ['alpha'],
+        ['bravo'],
+      ]);
+      expect(workspace.selectedNoteId, 'bravo');
+    });
+
+    test('a day with no notes starts with no tabs and none in front', () {
+      final workspace = _opened('alpha');
+      expect(workspace.showDay(_today + 3, notes(const [])), isTrue);
+      expect(workspace.tabs, isEmpty);
+      expect(workspace.frontTab, isNull);
+      expect(workspace.selectedNoteId, isNull);
+      expect(workspace.openNoteIds, isEmpty);
+
+      workspace.open('delta');
+      expect(_tabsOf(workspace), [
+        ['delta'],
+      ]);
+      workspace.showDay(_today, () => fail('asked'));
+      expect(_tabsOf(workspace), [
+        ['alpha'],
+      ]);
+    });
+
+    test('opens no more than its share of tabs', () {
+      final ids = [for (var i = 0; i < 20; i++) 'note$i'];
+      final workspace = _restored(_MemoryStore(), available: ids)
+        ..showDay(_today + 1, () => ids);
+      expect(workspace.tabs, hasLength(EditorWorkspace.dayTabLimit));
+      expect(workspace.selectedNoteId, 'note0');
+    });
+
+    test(
+      'pinned tabs show first on every day, and a day can be left on one',
+      () {
+        final store = _MemoryStore();
+        final workspace = _opened('alpha', store: store)
+          ..open('bravo')
+          ..pin(1, pin: true);
+        expect(_tabsOf(workspace), [
+          ['bravo'],
+          ['alpha'],
+        ]);
+
+        workspace.showDay(_today + 1, notes(['charlie']));
+        expect(_tabsOf(workspace), [
+          ['bravo'],
+          ['charlie'],
+        ]);
+        expect(workspace.selectedNoteId, 'charlie');
+        expect(workspace.pinnedCount, 1);
+        workspace.activateTab(0);
+
+        workspace.showDay(_today, () => fail('asked'));
+        expect(_tabsOf(workspace), [
+          ['bravo'],
+          ['alpha'],
+        ]);
+        workspace.showDay(_today + 1, () => fail('asked'));
+        expect(workspace.selectedNoteId, 'bravo');
+
+        final restored = _restored(store);
+        restored.showDay(_today + 1, () => fail('asked'));
+        expect(_tabsOf(restored), [
+          ['bravo'],
+          ['charlie'],
+        ]);
+        expect(restored.selectedNoteId, 'bravo');
+      },
+    );
+
+    test('a note is open on one day at most', () {
+      final workspace = _opened('alpha')..open('bravo');
+      workspace.showDay(_today + 1, notes(['charlie']));
+      workspace.open('bravo');
+      expect(_tabsOf(workspace), [
+        ['charlie'],
+        ['bravo'],
+      ]);
+      workspace.showDay(_today, () => fail('asked'));
+      expect(_tabsOf(workspace), [
+        ['alpha'],
+      ]);
+
+      workspace.showDay(_today + 2, notes(['alpha', 'delta']));
+      expect(_tabsOf(workspace), [
         ['alpha'],
         ['delta'],
-        ['bravo'],
       ]);
-      expect(restored.selectedNoteId, 'delta');
+      workspace.showDay(_today, () => fail('asked'));
+      expect(workspace.tabs, isEmpty);
+      expect(workspace.selectedNoteId, isNull);
     });
 
-    test('the launch note is ignored when it no longer exists', () {
+    test('a note deleted leaves the days not shown too', () {
       final store = _MemoryStore();
-      _opened('alpha', store: store).activateTab(0);
+      final workspace = _opened('alpha', store: store)
+        ..openToSide('bravo')
+        ..showDay(_today + 1, notes(['charlie']));
+      expect(workspace.reconcile(['charlie', 'bravo']), isTrue);
+      workspace.showDay(_today, () => fail('asked'));
+      expect(_tabsOf(workspace), [
+        ['bravo'],
+      ]);
+      expect(_restored(store).selectedNoteId, 'bravo');
+    });
 
-      final restored = EditorWorkspace(store)
-        ..load(availableNoteIds: _notes, today: _today, launchNoteId: 'gone');
-      expect(_tabsOf(restored), [
+    test('a folder deleted leaves the days not shown too', () {
+      final workspace = _opened('alpha')
+        ..openFolder('work')
+        ..showDay(_today + 1, notes(['charlie']));
+      expect(workspace.reconcileFolders((id) => id != 'work'), isTrue);
+      workspace.showDay(_today, () => fail('asked'));
+      expect(_rowOf(workspace), [
         ['alpha'],
       ]);
     });
 
-    test('the first note opens only when no file was saved', () {
-      final fresh = EditorWorkspace(_MemoryStore())
-        ..load(availableNoteIds: _notes, today: _today, firstNoteId: 'alpha');
-      expect(_tabsOf(fresh), [
-        ['alpha'],
-      ]);
-
-      final store = _MemoryStore();
-      _opened('bravo', store: store).activateTab(0);
-      final restored = EditorWorkspace(store)
-        ..load(availableNoteIds: _notes, today: _today, firstNoteId: 'alpha');
-      expect(_tabsOf(restored), [
+    test('keeps the rows of the days shown last', () {
+      final workspace = _opened('alpha');
+      for (var day = 1; day <= EditorWorkspace.dayRowLimit + 1; day++) {
+        workspace.showDay(_today + day, notes(const []));
+      }
+      workspace.showDay(_today, notes(['bravo']));
+      expect(_tabsOf(workspace), [
         ['bravo'],
-      ]);
+      ], reason: 'shown longest ago, so its row went');
     });
+  });
 
-    test('a saved file whose tabs were all closed opens nothing', () {
-      final store = _MemoryStore();
-      _opened('alpha', store: store).closeTab(0);
+  group('starting up', () {
+    test('a file saved before each day had its row is the row of the day it '
+        'was saved on', () {
+      final store = _MemoryStore()
+        ..data[EditorWorkspace.storeKey] = {
+          'tabs': [
+            {
+              'panes': ['alpha'],
+            },
+          ],
+          'tab': 0,
+          'day': _today - 1,
+        };
 
-      final restored = EditorWorkspace(store)
-        ..load(availableNoteIds: _notes, today: _today, firstNoteId: 'alpha');
+      final restored = _restored(store);
       expect(restored.tabs, isEmpty);
-      expect(restored.selectedNoteId, isNull);
-      expect(restored.canReopen, isTrue);
+      restored.showDay(_today - 1, () => fail('asked'));
+      expect(_tabsOf(restored), [
+        ['alpha'],
+      ]);
     });
 
     test('a file saved while a day\'s notes were the tabs gets the tabs put '
@@ -1347,8 +1465,7 @@ void main() {
     });
 
     test('a folder opens in a tab of its own when no tab is open', () {
-      final workspace = EditorWorkspace(_MemoryStore())
-        ..load(availableNoteIds: const [], today: _today);
+      final workspace = _restored(_MemoryStore(), available: const []);
       expect(workspace.openFolder('work'), isTrue);
       expect(_rowOf(workspace), ['work']);
     });

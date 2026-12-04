@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
@@ -10,6 +11,17 @@ class EmptyState extends StatelessWidget {
     required VoidCallback this.onCreate,
     this.hint = true,
   }) : drawings = false,
+       shortcut = null,
+       day = null;
+
+  /// A day's own page, with no tab in front: the day's name, and New note in
+  /// the middle to write on it. Enter makes the note too.
+  const EmptyState.day({
+    super.key,
+    required String this.day,
+    required VoidCallback this.onCreate,
+  }) : drawings = false,
+       hint = false,
        shortcut = null;
 
   /// The page in Drawings with nothing open: a quiet hint at New drawing,
@@ -17,7 +29,8 @@ class EmptyState extends StatelessWidget {
   const EmptyState.drawings({super.key, this.shortcut})
     : drawings = true,
       hint = false,
-      onCreate = null;
+      onCreate = null,
+      day = null;
 
   final VoidCallback? onCreate;
   final bool drawings;
@@ -27,6 +40,9 @@ class EmptyState extends StatelessWidget {
 
   /// The keys for New drawing, named in the hint.
   final String? shortcut;
+
+  /// The day's name, "Friday, 4 December", on a day's own page.
+  final String? day;
 
   @override
   Widget build(BuildContext context) {
@@ -75,7 +91,7 @@ class EmptyState extends StatelessWidget {
 
     // The paper runs to the window's edges; the words in it stay clear of the
     // home indicator, the same bargain the notes list makes.
-    return Container(
+    final page = Container(
       color: palette.paperColor,
       alignment: Alignment.center,
       padding: EdgeInsets.fromLTRB(
@@ -88,7 +104,7 @@ class EmptyState extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            'No note open',
+            day ?? 'No note open',
             style: TextStyle(
               fontSize: AppTypeScale.title,
               height: 20 / 15,
@@ -151,6 +167,20 @@ class EmptyState extends StatelessWidget {
           ),
         ],
       ),
+    );
+    if (day == null) return page;
+    return Focus(
+      autofocus: true,
+      onKeyEvent: (_, event) {
+        if (event is! KeyDownEvent ||
+            (event.logicalKey != LogicalKeyboardKey.enter &&
+                event.logicalKey != LogicalKeyboardKey.numpadEnter)) {
+          return KeyEventResult.ignored;
+        }
+        onCreate?.call();
+        return KeyEventResult.handled;
+      },
+      child: page,
     );
   }
 }

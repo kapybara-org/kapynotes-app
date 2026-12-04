@@ -38,7 +38,6 @@ import 'package:material_ui/material_ui.dart';
 import 'keyboard_support.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
-import 'sharing_support.dart' show pumpUntil;
 
 class _MemoryStore extends LocalStore {
   _MemoryStore() : super(fileName: 'phone-note-page-integration.json');
@@ -281,15 +280,13 @@ void main() {
     await tap(find.byKey(const ValueKey('phone-tasks-sheet-close')));
     expect(find.byKey(const ValueKey('phone-tasks-sheet')), findsNothing);
 
-    // M11: Fri 21 in the week has no notes, so a toast says so with New note,
-    // which opens a blank page for that day, ready to type, the week still
-    // open. On a device the toast's lifetime is an animation, so it is waited
-    // for as it arrives rather than settled away.
-    await tester.tap(find.byKey(const ValueKey('day-strip-2025-11-21')));
-    final newNote = find.byKey(const ValueKey('toast-action'));
-    await pumpUntil(tester, () => newNote.evaluate().isNotEmpty);
-    expect(find.textContaining('No notes'), findsOneWidget);
-    await tap(newNote);
+    // M11: Fri 21 in the week has no notes, so its own page shows its name
+    // and New note, which opens a blank page for that day, ready to type,
+    // the week still open.
+    await tap(find.byKey(const ValueKey('day-strip-2025-11-21')));
+    expect(find.text('Friday, 21 November'), findsOneWidget);
+    await shot('day-page');
+    await tap(find.byKey(const ValueKey('empty-new-note')));
     await settleKeyboard(tester, up: true);
     expect(field().controller.text, isEmpty);
     expect(find.byKey(const ValueKey('day-strip-2025-11-21')), findsOneWidget);
@@ -338,28 +335,20 @@ void main() {
     }
     Finder tab(String id) => find.byKey(ValueKey('phone-tab-$id'));
     final row = find.byKey(const ValueKey('phone-tabs'));
-    final dayNotes = find.byKey(const ValueKey('notes-sheet'));
     Future<void> pick(String id) async {
-      await tap(find.byKey(const ValueKey('day-strip-2025-10-17')));
-      expect(dayNotes, findsOneWidget);
-      final listed = find.byKey(ValueKey('notes-sheet-$id'));
-      await tester.ensureVisible(listed);
+      await tester.ensureVisible(tab(id));
       await tester.pumpAndSettle();
-      await tap(listed);
-      expect(dayNotes, findsNothing);
+      await tap(tab(id));
     }
 
     expect(row, findsOneWidget);
     expect(tab('arjun'), findsOneWidget);
+    // A day tapped in the week shows its own tabs: its notes, the earliest
+    // started first and in front, and none of today's.
     await tap(find.byKey(const ValueKey('day-strip-2025-10-17')));
-    expect(dayNotes, findsOneWidget);
-    expect(field().controller.text, startsWith('Call with Arjun'));
-    expect(tab('oct-run'), findsNothing);
-    await shot('tabs-day-list');
-    await tester.tapAt(const Offset(200, 60));
-    await tester.pumpAndSettle();
-    expect(dayNotes, findsNothing);
-    expect(field().controller.text, startsWith('Call with Arjun'));
+    expect(field().controller.text, startsWith('Morning run'));
+    expect(tab('arjun'), findsNothing);
+    await shot('tabs-day-row');
 
     await pick('oct-run');
     expect(field().controller.text, startsWith('Morning run'));
@@ -380,7 +369,7 @@ void main() {
     await tap(find.text('Pin tab'));
     expect(
       tester.getRect(tab('oct-reading')).left,
-      lessThan(tester.getRect(tab('arjun')).left),
+      lessThan(tester.getRect(tab('oct-run')).left),
     );
     await shot('tabs-pinned');
     prefs.appearance = AppearanceMode.light;

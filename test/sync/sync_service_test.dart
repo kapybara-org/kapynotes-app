@@ -1805,10 +1805,10 @@ void main() {
         expect(device.notes.notes.map((note) => note.id), [written.id]);
         // What the page restores on launch, with the draft gone from the list.
         final workspace = EditorWorkspace(device.store)
-          ..load(
-            availableNoteIds: device.notes.notes.map((note) => note.id),
-            today: WritingStreak.dayOf(device.notes.now()),
-            launchNoteId: device.notes.lastEditedNote?.id,
+          ..load(availableNoteIds: device.notes.notes.map((note) => note.id))
+          ..showDay(
+            WritingStreak.dayOf(device.notes.now()),
+            () => device.notes.notes.map((note) => note.id),
           );
         expect(workspace.openNoteIds, {written.id});
         expect(workspace.selectedNoteId, written.id);
