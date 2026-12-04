@@ -90,6 +90,17 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
 }
 
+/// The store's page inside the app, which can't open here, so the button
+/// goes on to the store's own app or the web.
+void _noStoreInApp() {
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(StoreUpdates.channel, (_) async => null);
+  addTearDown(
+    () => messenger.setMockMethodCallHandler(StoreUpdates.channel, null),
+  );
+}
+
 /// Every link opened from here on, each opening or not as [opens] says.
 List<String> _launches(bool Function(String url) opens) {
   final launched = <String>[];
@@ -162,6 +173,7 @@ void main() {
     await _pump(tester, TargetPlatform.iOS, store, updates);
     await _tap(tester, _about);
 
+    _noStoreInApp();
     var opens = (String url) => url.startsWith('https:');
     final launched = _launches((url) => opens(url));
     await _tap(tester, _storeButton);
@@ -200,6 +212,7 @@ void main() {
     expect(_allChanges, findsNothing);
     expect(find.text('Installed'), findsOneWidget);
 
+    _noStoreInApp();
     final launched = _launches((_) => true);
     await _tap(tester, _storeButton);
     expect(launched, ['market://details?id=com.kapybara.kapynotes']);

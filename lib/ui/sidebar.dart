@@ -218,6 +218,7 @@ class Sidebar extends StatelessWidget {
     this.now = DateTime.now,
     this.phone = false,
     this.phoneTiles,
+    this.notice,
     this.folderBelow,
     this.filtersOpen = true,
     this.filtersActive = false,
@@ -408,6 +409,10 @@ class Sidebar extends StatelessWidget {
   /// The tiles a phone's Folders puts over its tree: Drawings and Shared.
   final Widget? phoneTiles;
 
+  /// A phone's Home notice at the top of the list, under the search: see
+  /// [StoreUpdateRow]. Put away while notes are being picked.
+  final Widget? notice;
+
   /// In the regular layout, the folder chosen in the tree, whose notes the
   /// Folders tab shows under it: see [FoldersTab.below].
   final ({Folder? folder, List<Note> notes})? folderBelow;
@@ -574,6 +579,7 @@ class Sidebar extends StatelessWidget {
                       padding: const EdgeInsets.only(bottom: 2),
                       child: controls,
                     ),
+                if (notice case final notice? when !_picking) notice,
                 if (_picking ||
                     ((archiveMode || trashMode) && notes.isNotEmpty))
                   _pickBar(context),
