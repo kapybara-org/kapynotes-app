@@ -270,11 +270,7 @@ class RenderMarkdownBackdrop extends RenderBox {
     // Across the writing and the room its rows keep for the caret. On the
     // page, the column: the field runs on past it for attachments.
     final width = field.layout.width;
-    final right =
-        origin.dx +
-        (width == null
-            ? box.size.width
-            : math.min(width, EditorMetrics.columnWidth));
+    final right = origin.dx + (width ?? box.size.width);
     for (final block in _analysis.blocks) {
       if (!onScreen(block.start, block.end)) continue;
       if (block.kind == MarkdownBlockKind.quote && block.depth > 1) continue;
@@ -616,16 +612,36 @@ class RenderMarkdownBackdrop extends RenderBox {
 
     // Paper's table: rows ruled across with no lines between columns, the
     // header on a panel, all in a rounded edge.
+    // A grid wider than its frame is seen through it, scrolled, and cut off at
+    // its edges, which is what shows there is more of it.
     final top = bands.first.top;
     final bottom = bands.last.bottom;
-    final width = geometry.width;
-    final grid = Rect.fromLTRB(left, top, left + width, bottom);
+    final frameLeft = left + geometry.frameLeft;
+    final grid = Rect.fromLTRB(
+      left + geometry.left,
+      top,
+      left + geometry.left + geometry.width,
+      bottom,
+    );
     final outline = RRect.fromRectAndRadius(grid, const Radius.circular(10));
     final lines = Paint()
       ..color = colors.panelBorder
       ..strokeWidth = 1;
 
+    final frame = Rect.fromLTRB(
+      frameLeft,
+      top - 1,
+      frameLeft + geometry.frameWidth,
+      bottom + 1,
+    );
+    final scrolls = geometry.maxScroll > 0;
+    if (scrolls) {
+      canvas.saveLayer(frame, Paint());
+    } else {
+      canvas.save();
+    }
     canvas
+      ..clipRect(frame)
       ..save()
       ..clipRRect(outline);
     for (final band in bands) {
@@ -663,13 +679,42 @@ class RenderMarkdownBackdrop extends RenderBox {
         x += cellWidth;
       }
     }
+    canvas
+      ..restore()
+      ..drawRRect(
+        outline.deflate(0.5),
+        Paint()
+          ..color = colors.panelBorder
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1,
+      );
+    // A soft edge on each side the grid goes on past, so there is plainly
+    // more of it to scroll to.
+    if (scrolls) {
+      const fade = 28.0;
+      final gone = Paint()..blendMode = BlendMode.dstOut;
+      void soften(Rect edge, Alignment from) => canvas.drawRect(
+        edge,
+        gone
+          ..shader = LinearGradient(
+            begin: from,
+            end: -from,
+            colors: const [Color(0xFF000000), Color(0x00000000)],
+          ).createShader(edge),
+      );
+      if (geometry.scroll > 0) {
+        soften(
+          Rect.fromLTWH(frame.left, frame.top, fade, frame.height),
+          Alignment.centerLeft,
+        );
+      }
+      if (geometry.scroll < geometry.maxScroll) {
+        soften(
+          Rect.fromLTWH(frame.right - fade, frame.top, fade, frame.height),
+          Alignment.centerRight,
+        );
+      }
+    }
     canvas.restore();
-    canvas.drawRRect(
-      outline.deflate(0.5),
-      Paint()
-        ..color = colors.panelBorder
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1,
-    );
   }
 }

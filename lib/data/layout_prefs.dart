@@ -151,6 +151,7 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _appTextSizeKey = 'appTextSize.v1';
   static const String _zoomKey = 'zoom.v1';
   static const String _paperKey = 'paper.v1';
+  static const String _pageWidthKey = 'pageWidth.v1';
   static const String _defaultNoteKey = 'defaultNote.v1';
 
   final LocalStore _store;
@@ -200,6 +201,7 @@ class LayoutPrefs extends ChangeNotifier {
   );
   final ValueNotifier<double> _zoom = ValueNotifier(1);
   PaperStyle _paperStyle = PaperStyle.plain;
+  PageWidth _pageWidth = PageWidth.standard;
   final ValueNotifier<bool> _transparencyEnabled = ValueNotifier(false);
   final ValueNotifier<double> _transparencyAmount = ValueNotifier(
     defaultTransparencyAmount,
@@ -338,6 +340,10 @@ class LayoutPrefs extends ChangeNotifier {
 
   /// What the sheet behind the writing looks like.
   PaperStyle get paperStyle => _paperStyle;
+
+  /// How wide notes are on this computer's page. Kept on the device: it's how
+  /// this window shows notes, not part of them.
+  PageWidth get pageWidth => _pageWidth;
   bool get transparencyEnabled => _transparencyEnabled.value;
 
   /// A property-specific signal for the app theme.
@@ -491,6 +497,7 @@ class LayoutPrefs extends ChangeNotifier {
     );
     _zoom.value = _nearestZoomLevel(_readDouble(_zoomKey) ?? 1);
     _paperStyle = _readEnum(_paperKey, PaperStyle.values, PaperStyle.plain);
+    _pageWidth = _readEnum(_pageWidthKey, PageWidth.values, PageWidth.standard);
     _transparencyEnabled.value =
         supportsTransparency && (_store.read<bool>(_transparencyKey) ?? false);
     _transparencyAmount.value =
@@ -671,6 +678,13 @@ class LayoutPrefs extends ChangeNotifier {
     if (value == _paperStyle) return;
     _paperStyle = value;
     _store.putNow(_paperKey, value.name);
+    notifyListeners();
+  }
+
+  set pageWidth(PageWidth value) {
+    if (value == _pageWidth) return;
+    _pageWidth = value;
+    _store.putNow(_pageWidthKey, value.name);
     notifyListeners();
   }
 

@@ -6,6 +6,7 @@ import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/calc/highlight.dart';
 import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_format.dart';
@@ -189,7 +190,8 @@ void main() {
   });
 
   testWidgets(
-    'the writing is a 680px column of the interface face at weight 400',
+    'the writing is a Standard-width column of the interface face at weight '
+    '400',
     (tester) async {
       window(tester);
       await tester.pumpWidget(_page(_body));
@@ -201,8 +203,11 @@ void main() {
       expect(body.fontSize, 15);
       expect(body.fontWeight, FontWeight.w400);
       final field = _editable(tester);
-      expect(field.columnWidth, closeTo(EditorMetrics.columnWidth, 0.5));
-      expect(field.toGlobal(Offset.zero).dx, closeTo((1200 - 680) / 2, 2));
+      expect(field.columnWidth, closeTo(PageWidth.standard.column, 0.5));
+      expect(
+        field.toGlobal(Offset.zero).dx,
+        closeTo((1200 - PageWidth.standard.column) / 2, 2),
+      );
 
       await tester.pumpWidget(_page(_body, width: 500));
       await tester.pumpAndSettle();
