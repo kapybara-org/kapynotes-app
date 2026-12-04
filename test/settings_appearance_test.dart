@@ -411,4 +411,43 @@ void main() {
       expect(tester.getTopLeft(rail).dx, lessThan(260));
     });
   });
+
+  testWidgets('Page width offers Standard and Wide, and keeps the '
+      'choice', (tester) async {
+    await onDesktop(() async {
+      final prefs = await open(tester);
+      final wide = find.byKey(const ValueKey('page-width-wide'));
+      await tester.ensureVisible(wide);
+      await tester.pumpAndSettle();
+      expect(find.text('Page width'), findsOneWidget);
+      expect(find.text('How wide notes are in the window'), findsOneWidget);
+      for (final PageWidth(:name) in PageWidth.values) {
+        expect(find.byKey(ValueKey('page-width-$name')), findsOneWidget);
+      }
+      await tester.tap(wide);
+      await tester.pumpAndSettle();
+      expect(prefs.pageWidth, PageWidth.wide);
+    });
+  });
+
+  testWidgets('a phone has no page width to choose: its page is its screen', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      await open(tester, size: const Size(390, 860));
+      // Built beside Paper, so with Paper in sight it would be too.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('paper-style-plain')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('writing-font-clean')), findsOneWidget);
+      expect(find.text('Page width'), findsNothing);
+      expect(find.byKey(const ValueKey('page-width-standard')), findsNothing);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+      AppPlatform.debugTargetPlatformOverride = null;
+    }
+  });
 }

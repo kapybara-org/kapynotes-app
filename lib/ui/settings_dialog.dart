@@ -2065,6 +2065,19 @@ class _SettingsDialogState extends State<SettingsDialog>
             keyPrefix: 'paper-style',
             keywords: ['ruled', 'lined', 'notepad', 'plain', 'texture'],
           ),
+          if (EditorMetrics.page)
+            _choice<PageWidth>(
+              'page-width-setting',
+              'Page width',
+              'How wide notes are in the window',
+              options: PageWidth.values,
+              selected: prefs.pageWidth,
+              label: (width) => width.label,
+              onSelected: (width) => prefs.pageWidth = width,
+              byDefault: PageWidth.standard,
+              keyPrefix: 'page-width',
+              keywords: ['wider', 'narrow', 'margins', 'column', 'full width'],
+            ),
           _choice<WritingFont>(
             'writing-font-setting',
             'Writing font',

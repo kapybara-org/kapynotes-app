@@ -763,9 +763,10 @@ extension CrispFills on CalcPalette {
 class EditorMetrics {
   const EditorMetrics._();
 
-  /// Whether the note is laid out as Riverbank's page: a 680px column under
-  /// a title with its meta row, headings with room above them, and rows of
-  /// [lineHeight] that may grow. Phones keep their own structure.
+  /// Whether the note is laid out as Riverbank's page: a column as wide as the
+  /// page width chosen, under a title with its meta row, headings with room
+  /// above them, and rows of [lineHeight] that may grow. Phones keep their own
+  /// structure.
   static bool get page => !AppPlatform.isMobile;
 
   /// How far in a quote's words start on the page, past its 3px bar and the
@@ -775,10 +776,6 @@ class EditorMetrics {
   /// One row of writing: Refine D v2's 24px line (2KEM-0), and 29pt on a
   /// phone (2IW2-0).
   static double get lineHeight => AppPlatform.isMobile ? 29 : 24;
-
-  /// The writing column on the page. A window narrower than this plus
-  /// [padding] gives the column what it has.
-  static const double columnWidth = 680;
 
   /// The note's first line, its title: 28 semibold, the one title on the
   /// page, so it names the note without shouting over it, on a 30 line drawn

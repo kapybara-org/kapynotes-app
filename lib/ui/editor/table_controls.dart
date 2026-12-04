@@ -22,6 +22,7 @@ class TableFrame {
     required this.rowEdges,
     required this.columnEdges,
     required this.columnLimits,
+    this.view,
   });
 
   /// Where the table's source starts, which is how the editor finds it again.
@@ -33,35 +34,48 @@ class TableFrame {
   /// whole, and the room the other columns' longest words leave.
   final List<({double min, double max})> columnLimits;
 
+  /// The part of a grid wider than its frame that shows, scrolled inside it,
+  /// left to right; null when the whole grid shows.
+  final ({double left, double right})? view;
+
   int get rows => rowEdges.length - 1;
   int get columns => columnEdges.length - 1;
+
+  /// Whether [x] is on the part of the grid that shows.
+  bool shows(double x) =>
+      view == null || (x >= view!.left - 0.5 && x <= view!.right + 0.5);
 
   /// The row [y] is in, or null off the grid.
   int? rowAt(double y) => _indexIn(rowEdges, y);
 
-  /// The column [x] is in, or null off the grid.
-  int? columnAt(double x) => _indexIn(columnEdges, x);
+  /// The column [x] is in, or null off the grid or the part of it that shows.
+  int? columnAt(double x) => shows(x) ? _indexIn(columnEdges, x) : null;
 
+  /// The grid as it shows.
   Rect get grid => Rect.fromLTRB(
-    columnEdges.first,
+    math.max(columnEdges.first, view?.left ?? double.negativeInfinity),
     rowEdges.first,
-    columnEdges.last,
+    math.min(columnEdges.last, view?.right ?? double.infinity),
     rowEdges.last,
   );
 
-  Rect band(TableAxis axis, int index) => axis == TableAxis.row
-      ? Rect.fromLTRB(
-          columnEdges.first,
-          rowEdges[index],
-          columnEdges.last,
-          rowEdges[index + 1],
-        )
-      : Rect.fromLTRB(
-          columnEdges[index],
-          rowEdges.first,
-          columnEdges[index + 1],
-          rowEdges.last,
-        );
+  /// A row or column as it shows, empty when a column is scrolled out of sight.
+  Rect band(TableAxis axis, int index) {
+    final shown = grid;
+    return axis == TableAxis.row
+        ? Rect.fromLTRB(
+            shown.left,
+            rowEdges[index],
+            shown.right,
+            rowEdges[index + 1],
+          )
+        : Rect.fromLTRB(
+            math.min(math.max(columnEdges[index], shown.left), shown.right),
+            rowEdges.first,
+            math.max(math.min(columnEdges[index + 1], shown.right), shown.left),
+            rowEdges.last,
+          );
+  }
 }
 
 int? _indexIn(List<double> edges, double at) {
@@ -988,14 +1002,20 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
           hovered &&
           (pointer.dy - grid.top).abs() <= TableControlsLayer.gripReach;
       final rowGap = atLeft ? _gap(frame.rowEdges, pointer.dy) : null;
-      final columnGap = atTop ? _gap(frame.columnEdges, pointer.dx) : null;
+      final gap = atTop ? _gap(frame.columnEdges, pointer.dx) : null;
+      final columnGap = gap != null && frame.shows(frame.columnEdges[gap])
+          ? gap
+          : null;
       int? border;
       if (hovered &&
           !atTop &&
           pointer.dy > grid.top &&
           pointer.dy < grid.bottom) {
         for (var i = 1; i < frame.columnEdges.length; i++) {
-          if ((pointer.dx - frame.columnEdges[i]).abs() <= 4) border = i;
+          if ((pointer.dx - frame.columnEdges[i]).abs() <= 4 &&
+              frame.shows(frame.columnEdges[i])) {
+            border = i;
+          }
         }
       }
 
@@ -1014,6 +1034,7 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
         );
       }
       for (var c = 0; c < frame.columns; c++) {
+        if (frame.band(TableAxis.column, c).width <= 0) continue;
         if (!_isPicked(frame, TableAxis.column, c) &&
             (c != column || columnGap != null || border != null)) {
           continue;
@@ -1080,7 +1101,9 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
         children.add(rule(Rect.fromLTRB(x - 1, grid.top, x + 1, grid.bottom)));
       }
       for (var i = 1; i < frame.columnEdges.length; i++) {
-        children.add(_resizeStrip(frame, i, handle));
+        if (frame.shows(frame.columnEdges[i])) {
+          children.add(_resizeStrip(frame, i, handle));
+        }
       }
 
       children

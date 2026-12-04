@@ -8,7 +8,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart'
     show
         GestureBinding,
+        HorizontalDragGestureRecognizer,
         PointerDeviceKind,
+        PointerPanZoomStartEvent,
+        PointerScrollEvent,
+        PointerSignalEvent,
         computeHitSlop,
         kDoubleTapTimeout,
         kLongPressTimeout,
@@ -235,6 +239,7 @@ class NoteEditor extends StatefulWidget {
     this.createdAt,
     this.dailySeparatorsEnabled = false,
     this.paperStyle = PaperStyle.notepad,
+    this.pageWidth = PageWidth.standard,
     this.now,
     this.displayTime,
   });
@@ -476,6 +481,9 @@ class NoteEditor extends StatefulWidget {
   /// The sheet behind the writing. Only [PaperStyle.ruled] needs anything of
   /// the editor, and only because its lines have to land under the rows.
   final PaperStyle paperStyle;
+
+  /// How wide the writing runs on a computer's page.
+  final PageWidth pageWidth;
   final DateTime Function()? now;
   final DateTime Function(DateTime)? displayTime;
 
@@ -567,6 +575,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// and — later — where a tap lands.
   final TableGeometryCache _tableGeometry = TableGeometryCache();
   Map<MarkdownTable, TableGeometry> _tableGrids = const {};
+
+  /// How far each of the note's tables, by its place among them, is scrolled
+  /// sideways inside its frame.
+  final Map<int, double> _tableScrolls = {};
 
   /// The field that opens over a cell, and which cell it is over.
   ///
@@ -7516,6 +7528,78 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     return true;
   }
 
+  /// The table wider than its frame whose frame [position] is over, by its
+  /// place among the note's tables.
+  int? _scrollableTableAt(Offset position) {
+    final field = _field;
+    final box = field?.box;
+    if (field == null || box == null || !box.attached) return null;
+    final left = box.localToGlobal(Offset.zero).dx;
+    final tables = _controller.markdownFor(_controller.text).tables;
+    for (final (i, table) in tables.indexed) {
+      final geometry = _tableGrids[table];
+      if (geometry == null || geometry.maxScroll <= 0) continue;
+      final first = _tableRowBand(field, table, 0);
+      final last = _tableRowBand(field, table, table.rows.length - 1);
+      if (first == null || last == null) continue;
+      final frame = Rect.fromLTRB(
+        left + geometry.frameLeft,
+        first.top,
+        left + geometry.frameLeft + geometry.frameWidth,
+        last.bottom,
+      );
+      if (frame.contains(position)) return i;
+    }
+    return null;
+  }
+
+  /// Scrolls the [index]th table sideways by [delta] inside its frame.
+  void _scrollTable(int index, double delta) {
+    final tables = _controller.markdownFor(_controller.text).tables;
+    if (index >= tables.length) return;
+    final geometry = _tableGrids[tables[index]];
+    if (geometry == null) return;
+    final before = geometry.scroll;
+    geometry.scroll = before + delta;
+    if (geometry.scroll == before) return;
+    setState(() => _tableScrolls[index] = geometry.scroll);
+  }
+
+  /// A wheel's sideways turn, or Shift with an upright one, over a table wider
+  /// than its frame scrolls the table rather than the note.
+  void _handlePointerSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    final delta = event.scrollDelta.dx != 0
+        ? event.scrollDelta.dx
+        : HardwareKeyboard.instance.isShiftPressed
+        ? event.scrollDelta.dy
+        : 0.0;
+    if (delta == 0) return;
+    final index = _scrollableTableAt(event.position);
+    if (index == null) return;
+    GestureBinding.instance.pointerSignalResolver.register(
+      event,
+      (_) => _scrollTable(index, delta),
+    );
+  }
+
+  /// The table a finger or a trackpad is dragging sideways.
+  int? _draggedTable;
+
+  /// Presses that went down on a table where it has grown into the margin
+  /// left of the field, which the field's own listener never hears.
+  final Set<int> _marginPointers = {};
+
+  /// Whether [position] is on a table, left of the field.
+  bool _inTableMargin(Offset position) {
+    final field = _field;
+    final box = field?.box;
+    if (field == null || box == null || !box.attached) return false;
+    final left = box.localToGlobal(Offset.zero).dx;
+    if (position.dx >= left) return false;
+    return _tableFrames().any((frame) => frame.grid.contains(position));
+  }
+
   /// The note's own field handles a press on a cell after this editor does,
   /// and on a touch screen it asks for the keyboard as it does, taking focus
   /// from the cell that was just opened. Once the press is over, the cell
@@ -7555,6 +7639,24 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     );
   }
 
+  /// Kapy's peek at the page's bottom-right corner.
+  final GlobalKey _peekKey = GlobalKey();
+
+  /// Whether a table grown into the right margin covers the corner Kapy
+  /// peeks from, so that Kapy waits rather than sit on it.
+  bool _tableUnderPeek() {
+    final box = _peekKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.attached) return false;
+    final corner = box.localToGlobal(box.size.bottomRight(Offset.zero));
+    final spot = Rect.fromLTRB(
+      corner.dx - KapyPagePeek.width,
+      corner.dy - KapyPagePeek.height,
+      corner.dx,
+      corner.dy,
+    );
+    return _tableFrames().any((frame) => frame.grid.overlaps(spot));
+  }
+
   /// Every table on screen where it is drawn, for the controls over it.
   List<TableFrame> _tableFrames() {
     final field = _field;
@@ -7571,7 +7673,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         rowEdges.add(band.bottom);
       }
       if (rowEdges.length != table.rows.length + 1) continue;
-      var x = left;
+      var x = left + geometry.left;
       final columnEdges = [x];
       for (final width in geometry.columns) {
         columnEdges.add(x += width);
@@ -7588,6 +7690,12 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 max: geometry.maximumWidth(c) ?? double.infinity,
               ),
           ],
+          view: geometry.maxScroll > 0
+              ? (
+                  left: left + geometry.frameLeft,
+                  right: left + geometry.frameLeft + geometry.frameWidth,
+                )
+              : null,
         ),
       );
     }
@@ -8098,10 +8206,14 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     );
     final height = heights.topOf(last + 1) - heights.topOf(line);
     final words = Offset(0, (height - geometry.rowHeight(row)) / 2);
-    if (start <= row.start && end >= row.end) {
-      return [Rect.fromLTWH(0, 0, geometry.width, height)];
-    }
-    return [
+    final frame = Rect.fromLTWH(
+      geometry.frameLeft,
+      0,
+      geometry.frameWidth,
+      height,
+    );
+    if (start <= row.start && end >= row.end) return [frame];
+    final shown = [
       for (
         var column = 0;
         column < row.cells.length && column < geometry.columns.length;
@@ -8124,6 +8236,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               math.min(end, cell.end),
             ))
               rect.shift(words + Offset(geometry.columnLeft(column), 0)),
+    ];
+    return [
+      for (final rect in shown)
+        if (rect.intersect(frame) case final part when part.width > 0) part,
     ];
   }
 
@@ -8515,11 +8631,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       final first = _tableRowBand(field, table, 0);
       final last = _tableRowBand(field, table, table.rows.length - 1);
       if (geometry != null && first != null && last != null) {
-        final left = box.localToGlobal(Offset.zero).dx;
+        final left = box.localToGlobal(Offset.zero).dx + geometry.frameLeft;
         final grid = Rect.fromLTRB(
           left,
           first.top,
-          left + geometry.width,
+          left + geometry.frameWidth,
           last.bottom,
         );
         if (grid.contains(position)) return;
@@ -9362,10 +9478,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                     _results.isNotEmpty;
                 final textPaneWidth = constraints.maxWidth;
 
-                // The page centres a column of [EditorMetrics.columnWidth].
+                // The page centres a column of the page width chosen.
                 final side = math.max(
                   basePadding.left,
-                  (textPaneWidth - EditorMetrics.columnWidth) / 2,
+                  (textPaneWidth - widget.pageWidth.column) / 2,
                 );
                 final padding = basePadding.copyWith(left: side, right: side);
 
@@ -9409,10 +9525,12 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 final concealment = _controller.markdownConcealment();
                 if (_findOpen) _refreshFind(_find!);
 
-                // Every table's grid, fitted to the writing column so that a
-                // wide one shrinks and wraps rather than running off the side of
-                // a phone. Worked out here for the same reason images are sized
-                // here: it is the first point at which the width is known.
+                // Every table's grid, fitted to the writing column, or wider
+                // than it into the margins up to the page's own, so that a wide
+                // one grows, then wraps, then scrolls rather than running off the
+                // side of the window or a phone. Worked out here for the same
+                // reason images are sized here: it is the first point at which
+                // the width is known.
                 final rowHeight = textScaler.scale(
                   EditorMetrics.lineHeight * widget.editorTextScale,
                 );
@@ -9425,6 +9543,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                       base: cellStyle,
                       scaler: textScaler,
                       fitToWidth: drawnWidth,
+                      reach: math.max(
+                        drawnWidth,
+                        textPaneWidth - basePadding.horizontal,
+                      ),
                       fill: true,
                       minRowHeight: textScaler.scale(
                         EditorMetrics.tableRow * widget.editorTextScale,
@@ -9463,6 +9585,24 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                       },
                     ),
                 };
+                for (final (i, table) in markdown.tables.indexed) {
+                  final grid = _tableGrids[table]!
+                    ..scroll = _tableScrolls[i] ?? 0;
+                  // The cell being edited is kept in sight as it is opened and
+                  // typed in, its start first where it is wider than the frame.
+                  if (_editingCell case final cell?
+                      when cell.tableStart == table.start &&
+                          cell.column < grid.columns.length) {
+                    final start = grid.columnLeft(cell.column) - grid.left;
+                    final end = start + grid.columns[cell.column];
+                    if (start < grid.scroll || end - start > grid.frameWidth) {
+                      grid.scroll = start;
+                    } else if (end > grid.scroll + grid.frameWidth) {
+                      grid.scroll = end - grid.frameWidth;
+                    }
+                  }
+                  _tableScrolls[i] = grid.scroll;
+                }
 
                 _controller.setMathWidthDuringLayout(attachmentWidth);
                 _controller.setTableRowsDuringLayout({
@@ -9789,12 +9929,15 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                           ),
                         ),
                       // Only where there is room for it beside the writing.
-                      if (textPaneWidth >= EditorMetrics.columnWidth + 120)
+                      if (side >= 60)
                         Positioned(
                           right: -6,
                           bottom: 0,
                           child: KapyPagePeek(
-                            held: widget.idlePeekHeld,
+                            key: _peekKey,
+                            held: () =>
+                                (widget.idlePeekHeld?.call() ?? false) ||
+                                _tableUnderPeek(),
                             activity: _controller,
                           ),
                         ),
@@ -9916,28 +10059,79 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        Padding(
-          padding: EdgeInsets.only(
-            left: padding.left,
-            top: padding.top,
-            bottom: padding.bottom,
-          ),
-          child: Focus(
-            // Not a focus stop of its own; it only watches the field below for Tab
-            // before the app's traversal shortcuts can claim it.
-            canRequestFocus: false,
-            skipTraversal: true,
-            onKeyEvent: _handleEditorKey,
-            child: Actions(
-              actions: {
-                UndoTextIntent: _UndoFirstAction<UndoTextIntent>(
-                  () => _undoMarkdownShortcut() || _undoCardMove(redo: false),
+        // A table grown into the margin left of the field is the note's there
+        // too: a press on it, a wheel over it, a finger dragging it.
+        Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: (event) {
+            if (!_inTableMargin(event.position)) return;
+            _marginPointers.add(event.pointer);
+            _handlePointerDown(event);
+          },
+          onPointerMove: (event) {
+            if (_marginPointers.contains(event.pointer)) {
+              _handlePointerMove(event);
+            }
+          },
+          onPointerUp: (event) {
+            if (_marginPointers.remove(event.pointer)) _handlePointerUp(event);
+          },
+          onPointerCancel: (event) {
+            if (_marginPointers.remove(event.pointer)) {
+              _handlePointerCancel(event);
+            }
+          },
+          onPointerSignal: (event) {
+            if (_inTableMargin(event.position)) _handlePointerSignal(event);
+          },
+          child: RawGestureDetector(
+            behavior: HitTestBehavior.translucent,
+            gestures: {
+              _TableScrollRecognizer:
+                  GestureRecognizerFactoryWithHandlers<_TableScrollRecognizer>(
+                    () => _TableScrollRecognizer(
+                      over: (position) => _scrollableTableAt(position) != null,
+                    ),
+                    (recognizer) => recognizer
+                      ..onStart = ((details) {
+                        _draggedTable = _scrollableTableAt(
+                          details.globalPosition,
+                        );
+                      })
+                      ..onUpdate = ((details) {
+                        if (_draggedTable case final index?) {
+                          _scrollTable(index, -details.delta.dx);
+                        }
+                      })
+                      ..onEnd = ((_) => _draggedTable = null)
+                      ..onCancel = (() => _draggedTable = null),
+                  ),
+            },
+            child: Padding(
+              padding: EdgeInsets.only(
+                left: padding.left,
+                top: padding.top,
+                bottom: padding.bottom,
+              ),
+              child: Focus(
+                // Not a focus stop of its own; it only watches the field below
+                // for Tab before the app's traversal shortcuts can claim it.
+                canRequestFocus: false,
+                skipTraversal: true,
+                onKeyEvent: _handleEditorKey,
+                child: Actions(
+                  actions: {
+                    UndoTextIntent: _UndoFirstAction<UndoTextIntent>(
+                      () =>
+                          _undoMarkdownShortcut() || _undoCardMove(redo: false),
+                    ),
+                    RedoTextIntent: _UndoFirstAction<RedoTextIntent>(
+                      () => _undoCardMove(redo: true),
+                    ),
+                  },
+                  child: _textField(textStyle, strut, columnWidth, trailingOf),
                 ),
-                RedoTextIntent: _UndoFirstAction<RedoTextIntent>(
-                  () => _undoCardMove(redo: true),
-                ),
-              },
-              child: _textField(textStyle, strut, columnWidth, trailingOf),
+              ),
             ),
           ),
         ),
@@ -9981,6 +10175,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           onPointerMove: _handlePointerMove,
           onPointerUp: _handlePointerUp,
           onPointerCancel: _handlePointerCancel,
+          onPointerSignal: _handlePointerSignal,
           // The field builds its copy and paste with `Action.overridable`, so
           // these take their place: the rich copy, and the paste that brings
           // pictures along.
@@ -11031,4 +11226,68 @@ class _RenderReportsHeight extends RenderProxyBox {
     _reported = height;
     WidgetsBinding.instance.addPostFrameCallback((_) => onHeight(height));
   }
+}
+
+/// A sideways drag by a finger or on a trackpad that starts on a table wider
+/// than its frame: it scrolls the table. A mouse drag there still selects.
+///
+/// A finger's drag is taken once it is plainly sideways, at half the touch
+/// slop: the field's own drag, which on Android moves the selection, waits
+/// for the whole slop, and a drag that goes up or down first is left to the
+/// note's scroll.
+class _TableScrollRecognizer extends HorizontalDragGestureRecognizer {
+  _TableScrollRecognizer({required this.over})
+    : super(
+        supportedDevices: const {
+          PointerDeviceKind.touch,
+          PointerDeviceKind.stylus,
+          PointerDeviceKind.trackpad,
+        },
+      );
+
+  final bool Function(Offset position) over;
+
+  final Map<int, Offset> _downs = {};
+  Offset _moved = Offset.zero;
+
+  @override
+  bool isPointerAllowed(PointerEvent event) =>
+      over(event.position) && super.isPointerAllowed(event);
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    _downs[event.pointer] = event.position;
+    _moved = Offset.zero;
+    super.addAllowedPointer(event);
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    if (event is PointerMoveEvent && _downs[event.pointer] != null) {
+      _moved = event.position - _downs[event.pointer]!;
+    }
+    super.handleEvent(event);
+  }
+
+  @override
+  bool hasSufficientGlobalDistanceToAccept(
+    PointerDeviceKind pointerDeviceKind,
+    double? deviceTouchSlop,
+  ) =>
+      (_moved.dx.abs() >= (deviceTouchSlop ?? kTouchSlop) / 2 &&
+          _moved.dx.abs() > _moved.dy.abs() * 2) ||
+      super.hasSufficientGlobalDistanceToAccept(
+        pointerDeviceKind,
+        deviceTouchSlop,
+      );
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    _downs.clear();
+    super.didStopTrackingLastPointer(pointer);
+  }
+
+  @override
+  bool isPointerPanZoomAllowed(PointerPanZoomStartEvent event) =>
+      over(event.position) && super.isPointerPanZoomAllowed(event);
 }
