@@ -7719,19 +7719,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       note.isDrawing && (_drawingsOnly || !note.hasTextBesideDrawing);
 
   /// The page with nothing open on it. In Drawings it offers New drawing,
-  /// and the latest drawings to open right there, so the page is no dead end
-  /// with the list hidden. In My notes it is the day's own page: its name,
+  /// and with the list hidden the latest drawings to open right there, so the
+  /// page is no dead end; beside the list they would only repeat its cards. In My notes it is the day's own page: its name,
   /// and New note to write on it.
   Widget _emptyPage() => _drawingsOnly && !_specialMode
       ? EmptyState.drawings(
           onCreate: () => _createNote(drawing: true),
-          recent: [
-            for (final note
-                in widget.notes.notes
-                    .where((note) => note.isDrawing)
-                    .take(EmptyState.recentDrawings))
-              (note: note, date: _drawingDate(note)),
-          ],
+          recent: _listShown
+              ? const []
+              : [
+                  for (final note
+                      in widget.notes.notes
+                          .where((note) => note.isDrawing)
+                          .take(EmptyState.recentDrawings))
+                    (note: note, date: _drawingDate(note)),
+                ],
           onOpen: (id) => _select(id, focusEditor: false),
         )
       : _noteDays

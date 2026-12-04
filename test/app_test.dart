@@ -16301,6 +16301,13 @@ void main() {
       expect(noteField, findsNothing);
       expect(find.byType(DrawingCanvas), findsNothing);
       expect(find.byKey(const ValueKey('empty-new-drawing')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('recent-drawing-sketch')),
+        findsNothing,
+        reason: 'beside the list Recent would only repeat its cards',
+      );
+      prefs.toggleSidebar();
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('recent-drawing-sketch')));
       await tester.pumpAndSettle();
       expect(find.byType(DrawingCanvas), findsOneWidget);
@@ -16344,7 +16351,7 @@ void main() {
         prefs.lastOpenedNoteId = 'words';
         await pumpApp(tester);
         await openSpace(tester, 'drawings');
-        await tester.tap(find.byKey(const ValueKey('recent-drawing-sketch')));
+        await tester.tap(find.widgetWithText(NoteRow, 'Sketch'));
         await tester.pumpAndSettle();
         expect(find.byType(DrawingCanvas), findsOneWidget);
 
@@ -16391,7 +16398,7 @@ void main() {
         expect(openNoteBody(tester), 'Words');
 
         await openSpace(tester, 'drawings');
-        await tester.tap(find.byKey(const ValueKey('recent-drawing-sketch')));
+        await tester.tap(find.widgetWithText(NoteRow, 'Sketch'));
         await tester.pumpAndSettle();
         expect(find.byType(DrawingCanvas), findsOneWidget);
         if (leave == 'hidden') {
