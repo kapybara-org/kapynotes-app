@@ -12,8 +12,9 @@ import io.flutter.plugin.common.MethodChannel
 
 /**
  * Backs the `kapynotes/store_update` channel: whether Google Play has a newer
- * version for this install, that version's code and how many days Play has
- * offered it, and Play's own flexible update, which downloads it while the
+ * version for this install, that version's code, how many days Play has
+ * offered it and whether it is already downloaded, and Play's own flexible
+ * update, which downloads it while the
  * app stays in use and installs it on `restart`.
  *
  * Play answers only for a copy it installed. A sideloaded or debug build, or
@@ -62,6 +63,7 @@ object StoreUpdate {
                                     "available" to true,
                                     "versionCode" to info.availableVersionCode(),
                                     "staleDays" to info.clientVersionStalenessDays(),
+                                    "downloaded" to (info.installStatus() == InstallStatus.DOWNLOADED),
                                 )
                                 UpdateAvailability.UPDATE_NOT_AVAILABLE -> mapOf("available" to false)
                                 else -> null

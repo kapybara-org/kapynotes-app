@@ -480,6 +480,18 @@ void main() {
       expect(updates.isLatest, isFalse);
     });
 
+    test('an update Play finished downloading while the app was away waits '
+        'for Restart', () async {
+      play(() => {'available': true, 'versionCode': 47, 'downloaded': true});
+      final updates = _asking(
+        _Store(),
+        MockClient((_) async => http.Response('', 500)),
+      );
+      await updates.check();
+      expect(updates.downloaded, isTrue);
+      expect(updates.noticeShown, isTrue);
+    });
+
     test('with nothing newer, this is the latest', () async {
       play(() => {'available': false});
       final updates = _asking(
@@ -728,6 +740,7 @@ void main() {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
       for (final reply in <Object? Function(MethodCall)>[
         (_) => 'failed',
+        (_) => 'no-screen',
         (_) => null,
         (_) => throw PlatformException(code: 'StoreKit'),
         (_) => throw MissingPluginException(),

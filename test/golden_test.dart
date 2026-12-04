@@ -42,7 +42,6 @@ import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
 import 'package:kapy_notes/ui/notes_list.dart' show PhoneCardFace;
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
-import 'package:kapy_notes/ui/store_update_notice.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'app_test.dart' show MemoryStore, openNoteBody;
@@ -2385,9 +2384,9 @@ void main() {
         });
       }
 
-      // Home's update notice (KAP-656), as a row at the top of the Notes list
-      // and as a pill above the bar, for one to be picked; and on Android,
-      // once Play has downloaded the update, its Restart and Settings' own.
+      // Home's update notice (KAP-656), a row at the top of the Notes list;
+      // and on Android, once Play has downloaded the update, its Restart and
+      // Settings' own.
       if (phone != 'se') {
         Future<StoreUpdates> offered() async {
           final updates = fakeStoreUpdates(
@@ -2404,21 +2403,15 @@ void main() {
           return updates;
         }
 
-        for (final look in StoreUpdateLook.values) {
-          testWidgets('phone update notice, ${look.name}, $name', (
-            tester,
-          ) async {
-            storeUpdateLook = look;
-            addTearDown(() => storeUpdateLook = StoreUpdateLook.row);
-            await pumpPhone(tester, storeUpdates: await offered());
-            await tapAndSettle(tester, 'note-back');
-            expect(
-              find.byKey(ValueKey('store-update-${look.name}')),
-              findsOneWidget,
-            );
-            await matches('update_${look.name}');
-          });
-        }
+        testWidgets('phone update notice, $name', (tester) async {
+          await pumpPhone(tester, storeUpdates: await offered());
+          await tapAndSettle(tester, 'note-back');
+          expect(
+            find.byKey(const ValueKey('store-update-row')),
+            findsOneWidget,
+          );
+          await matches('update_row');
+        });
 
         if (phone == 'android' && brightness == Brightness.dark) {
           testWidgets('phone update downloaded, $name', (tester) async {

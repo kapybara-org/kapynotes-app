@@ -7,7 +7,8 @@ import UIKit
 /// button, and answers `closed` once the person closes it, back where they
 /// were. When the page can't load (no network, the store erring, or a
 /// simulator, which has no App Store), it goes away again and the answer is
-/// `failed`, so Dart opens the store's page in its own app instead.
+/// `failed`, or `no-screen` when there was nothing to show it over, so Dart
+/// opens the store's page in its own app instead.
 final class StoreUpdate: NSObject, SKStoreProductViewControllerDelegate {
   static let shared = StoreUpdate()
   static let channelName = "kapynotes/store_update"
@@ -35,7 +36,7 @@ final class StoreUpdate: NSObject, SKStoreProductViewControllerDelegate {
       return
     }
     guard let top = StoreUpdate.topViewController() else {
-      result("failed")
+      result("no-screen")
       return
     }
     let page = SKStoreProductViewController()
@@ -45,6 +46,7 @@ final class StoreUpdate: NSObject, SKStoreProductViewControllerDelegate {
     page.loadProduct(withParameters: [SKStoreProductParameterITunesItemIdentifier: id]) {
       [weak self, weak page] loaded, error in
       guard !loaded || error != nil else { return }
+      NSLog("KapyNotes: the App Store page did not load: %@", String(describing: error))
       DispatchQueue.main.async {
         page?.dismiss(animated: true)
         self?.finish("failed")

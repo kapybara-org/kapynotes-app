@@ -301,6 +301,8 @@ class StoreUpdates extends ChangeNotifier {
       // The App Store's page was closed, or Play's sheet was answered.
       case 'closed' || 'downloading' || 'declined':
         return true;
+      case final String other:
+        debugPrint('KapyNotes: the store did not open in the app: $other');
     }
     for (final listing
         in AppPlatform.isIOS
@@ -500,6 +502,10 @@ class StoreUpdates extends ChangeNotifier {
   /// nothing back. Nothing newer comes back as the build this phone runs.
   Future<StoreOffer?> _askPlay(PackageInfo installed) async {
     final answer = await channel.invokeMapMethod<String, Object?>('check');
+    // A download that finished while the app was away waits for Restart.
+    if (answer?['downloaded'] case final bool downloaded) {
+      _setDownloaded(downloaded);
+    }
     final code = answer?['versionCode'];
     final stale = answer?['staleDays'];
     final build = int.tryParse(installed.buildNumber.trim());

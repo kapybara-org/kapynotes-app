@@ -8,14 +8,6 @@ import '../core/toast.dart';
 import '../data/store_updates.dart';
 import 'compact_icon_button.dart';
 
-/// The two ways Home can say an update is waiting, drawn side by side until
-/// one is picked: a row at the top of the Notes list ([StoreUpdateRow]), or
-/// a pill just above the phone's bar ([StoreUpdatePill]).
-enum StoreUpdateLook { row, pill }
-
-/// Which of [StoreUpdateLook] Home draws.
-StoreUpdateLook storeUpdateLook = StoreUpdateLook.row;
-
 /// Opens the update, or installs one Google Play has downloaded, and says so
 /// when neither the store nor its page would open.
 Future<void> actOnStoreUpdate(
@@ -102,59 +94,6 @@ class StoreUpdateRow extends StatelessWidget {
                   ),
                 ),
               ),
-      );
-    },
-  );
-}
-
-/// The pill just above a phone's bar, the other way [StoreUpdateRow] could
-/// go: the same words, its button and its close.
-class StoreUpdatePill extends StatelessWidget {
-  const StoreUpdatePill({super.key, required this.updates});
-
-  final StoreUpdates updates;
-
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: updates,
-    builder: (context, _) {
-      if (!updates.noticeShown) return const SizedBox.shrink();
-      final palette = context.palette;
-      final (words, action) = _words(updates);
-      return DecoratedBox(
-        key: const ValueKey('store-update-pill'),
-        decoration: BoxDecoration(
-          color: palette.cardBackground,
-          borderRadius: BorderRadius.circular(AppRadii.pill),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: Text(
-                  words,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: chromeStyle(
-                    size: 13,
-                    line: 16,
-                    weight: AppWeight.regular,
-                    color: palette.textSecondary,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              _ActionButton(
-                key: const ValueKey('store-update-action'),
-                label: action,
-                onPressed: () => unawaited(actOnStoreUpdate(context, updates)),
-              ),
-              _CloseButton(onPressed: updates.closeNotice),
-            ],
-          ),
-        ),
       );
     },
   );

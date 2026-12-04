@@ -9,7 +9,6 @@ import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/store_updates.dart';
-import 'package:kapy_notes/ui/store_update_notice.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_test.dart' show MemoryStore;
@@ -22,7 +21,6 @@ void main() {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   final row = find.byKey(const ValueKey('store-update-row'));
-  final pill = find.byKey(const ValueKey('store-update-pill'));
   final action = find.byKey(const ValueKey('store-update-action'));
   final close = find.byKey(const ValueKey('store-update-close'));
   final calls = <MethodCall>[];
@@ -35,7 +33,6 @@ void main() {
   });
   tearDown(() {
     AppPlatform.debugTargetPlatformOverride = null;
-    storeUpdateLook = StoreUpdateLook.row;
     messenger.setMockMethodCallHandler(StoreUpdates.channel, null);
   });
 
@@ -102,7 +99,6 @@ void main() {
     final updates = await pumpHome(tester, outAWhile);
     expect(row, findsOneWidget);
     expect(find.text('A new version is ready'), findsOneWidget);
-    expect(pill, findsNothing);
     final search = tester.getRect(
       find.byKey(const ValueKey('sidebar-search-box')).first,
     );
@@ -177,30 +173,5 @@ void main() {
     await tester.tap(find.text('Restart'));
     await tester.pumpAndSettle();
     expect(calls.last.method, 'restart');
-  });
-
-  testWidgets('the pill sits just above the bar, and goes while the keyboard '
-      'is up', (tester) async {
-    storeUpdateLook = StoreUpdateLook.pill;
-    await pumpHome(tester, outAWhile);
-    expect(row, findsNothing);
-    expect(pill, findsOneWidget);
-    expect(find.text('A new version is ready'), findsOneWidget);
-    final bar = tester.getRect(find.byKey(const ValueKey('phone-bar')));
-    final shown = tester.getRect(pill);
-    expect(shown.bottom, lessThanOrEqualTo(bar.top));
-    expect(shown.bottom, greaterThan(bar.top - 24));
-    expect(shown.center.dx, moreOrLessEquals(393 / 2, epsilon: 1));
-
-    tester.view.viewInsets = const FakeViewPadding(bottom: 336);
-    addTearDown(tester.view.resetViewInsets);
-    await tester.pumpAndSettle();
-    expect(pill, findsNothing);
-
-    tester.view.resetViewInsets();
-    await tester.pumpAndSettle();
-    await tester.tap(close);
-    await tester.pumpAndSettle();
-    expect(pill, findsNothing);
   });
 }
