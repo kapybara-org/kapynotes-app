@@ -114,16 +114,6 @@ TextStyle uiStyle(
   tabular: tabular,
 );
 
-/// The heading a phone puts over a day: "Today" over Home's notes and over
-/// Tasks.
-TextStyle dayTitleStyle(Color color) => TextStyle(
-  fontFamily: AppFonts.ui,
-  fontFamilyFallback: AppFonts.uiFallback,
-  fontSize: 19,
-  height: 24 / 19,
-  color: color,
-);
-
 /// A source mark, a date, a count: interface face, regular weight, quiet.
 TextStyle metaStyle(
   double size,

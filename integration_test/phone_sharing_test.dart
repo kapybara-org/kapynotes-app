@@ -294,9 +294,15 @@ void main() {
       expect(listed('Trip budget'), isTrue);
       expect(listed('Packing list'), isTrue);
       expect(listed('Bank details'), isFalse);
-      // 16RO-0 (KAP-313): each group headed in the serif with a › to its
-      // person, and rows with no shared mark.
-      for (final heading in ['With Carol and Priya', 'From Priya']) {
+      // KAP-657: each person heads their notes as Notes heads a day, with a
+      // line saying which way they go, and a › to that person; rows carry
+      // no shared mark.
+      for (final heading in [
+        'Carol and Priya',
+        'You shared 1 note',
+        'Priya Nair',
+        'Shared 1 note with you',
+      ]) {
         expect(
           find.descendant(of: sharedPage, matching: find.text(heading)),
           findsOneWidget,
