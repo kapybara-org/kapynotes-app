@@ -678,6 +678,19 @@ void main() {
       expect(desk.text, _with(table.replaceFirst('3 mm |', '3 mm; |')));
     }, variant: _mac);
 
+    testWidgets('a cell opens over its words, at the top of a row that '
+        'another cell made taller', (tester) async {
+      final (desk, frame) = await open(
+        tester,
+        body: _body.replaceFirst('| Hotel |', '| Hotel<br>Lisbon |'),
+      );
+      await desk.click(cell(frame, 2, 1));
+      final short = tester.getTopLeft(field).dy;
+      await desk.click(cell(frameOf(desk), 2, 0));
+      expect(editing(tester).text, 'Hotel\nLisbon');
+      expect(tester.getTopLeft(field).dy, closeTo(short, 0.5));
+    }, variant: _mac);
+
     testWidgets('Up and Down move between its lines, and leave it from the '
         'first and the last', (tester) async {
       final (desk, frame) = await open(

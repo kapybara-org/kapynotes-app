@@ -741,5 +741,24 @@ void main() {
       expect(cell.computeLineMetrics(), hasLength(2));
       expect(cell.width, lessThanOrEqualTo(TableGeometry.maxCellWidth));
     });
+
+    test('puts every cell of a taller row at its top, and still centres a '
+        'row of one line', () {
+      final geometry = geometryFor(
+        '| a | b |\n| --- | --- |\n| one<br>two<br>three | x |\n| y | z |',
+        minRowHeight: 36,
+      );
+      final [_, tall, short] = geometry.table.rows;
+      double top(MarkdownTableRow row, int column) =>
+          geometry.caretRectInCell(row, column, row.cells[column].start)!.top;
+
+      expect(geometry.rowHeight(tall), greaterThan(geometry.rowHeight(short)));
+      expect(top(tall, 0), closeTo(TableGeometry.verticalPadding, 0.01));
+      expect(top(tall, 1), closeTo(top(tall, 0), 0.01));
+      expect(
+        top(short, 1),
+        closeTo((36 - geometry.cell(short, 1)!.height) / 2, 0.01),
+      );
+    });
   });
 }

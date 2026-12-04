@@ -541,8 +541,18 @@ class TableGeometry {
     };
     return Offset(
       padding + math.max(0, aligned),
-      (rowHeight(row) - painter.height) / 2,
+      wordsTop(row, painter.height),
     );
+  }
+
+  /// How far below [row]'s top a cell's words [height] tall start: centred
+  /// in a row of one line, and at the top of a row that a cell of several
+  /// lines made taller, as in Word and Google Docs.
+  double wordsTop(MarkdownTableRow row, double height) {
+    final rowHeight = this.rowHeight(row);
+    return rowHeight > minRowHeight
+        ? verticalPadding
+        : (rowHeight - height) / 2;
   }
 
   /// The words a cell has room for, inside its padding.

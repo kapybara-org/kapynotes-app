@@ -7673,6 +7673,16 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     );
   }
 
+  /// How far below [rect]'s top, the cell's band, the grid draws the cell's
+  /// words.
+  double _cellWordsTop(MarkdownTable table, int row, int column, Rect rect) {
+    final geometry = _tableGrids[table];
+    final painter = geometry?.cell(table.rows[row], column);
+    if (geometry == null || painter == null) return 0;
+    return (rect.height - geometry.rowHeight(table.rows[row])) / 2 +
+        geometry.wordsTop(table.rows[row], painter.height);
+  }
+
   /// Kapy's peek at the page's bottom-right corner.
   final GlobalKey _peekKey = GlobalKey();
 
@@ -8200,8 +8210,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final cellRect = _cellRect(field, table, where.row, where.column);
     final inCell = geometry.caretRectInCell(row, where.column, offset);
     if (cellRect == null || inCell == null) return null;
-    // Centred in the row's own height by the geometry; the painted band can be
-    // taller — a header's takes in the `|---|` line too — and the words are
+    // Placed in the row's own height by the geometry; the painted band can be
+    // taller — a header's takes in the `|---|` line too — and the row is
     // centred in that.
     return inCell.shift(
       cellRect.topLeft +
@@ -8355,7 +8365,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (active == null || field == null || box == null) return;
     final rect = _cellRect(field, active.table, active.row, active.column);
     if (rect == null) return;
-    _cellEditor.moveTo(rect);
+    _cellEditor.moveTo(
+      rect,
+      top: _cellWordsTop(active.table, active.row, active.column, rect),
+    );
   }
 
   /// Tab: on to the next cell, or into a new row when there is no next one.
@@ -8561,6 +8574,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         MarkdownCellAlign.end => TextAlign.right,
       },
       padding: TableGeometry.padding,
+      top: _cellWordsTop(table, row, column, rect),
       cursorColor: accent,
       background: header ? palette.controlBackground : _ground(palette),
       border: palette.focusRing,
