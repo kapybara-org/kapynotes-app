@@ -623,6 +623,32 @@ void main() {
       expect(_card, findsNothing);
     });
 
+    _desktop('only while the pointer is on an actions button, even one '
+        'that goes from under it', (tester) async {
+      final page = _Page();
+      addTearDown(page.dispose);
+      await _pump(tester, page: page);
+      final mouse = await _mouse(tester);
+      await _rest(tester, mouse, 'a');
+      await mouse.moveTo(
+        tester.getCenter(find.byKey(const ValueKey('note-actions-a'))),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(_card, findsNothing);
+
+      await _pump(
+        tester,
+        page: page,
+        notes: [
+          for (final note in _notes)
+            if (note.id != 'a') note,
+        ],
+      );
+      await tester.pump(const Duration(milliseconds: 400));
+      await _rest(tester, mouse, 'c');
+      expect(_inCard('Reading list'), findsOneWidget);
+    });
+
     _desktop('for touch, which has no hover', (tester) async {
       await _pump(tester);
       final finger = await tester.startGesture(_spot(tester, 'c'));

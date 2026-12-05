@@ -102,19 +102,50 @@ class NotePreviewTarget extends StatefulWidget {
 
 /// Part of a row with a hover of its own, a button or a tooltip, where the
 /// card stays away so the two never show together.
-class NotePreviewQuiet extends StatelessWidget {
+class NotePreviewQuiet extends StatefulWidget {
   const NotePreviewQuiet({super.key, required this.child});
 
   final Widget child;
 
   @override
+  State<NotePreviewQuiet> createState() => _NotePreviewQuietState();
+}
+
+class _NotePreviewQuietState extends State<NotePreviewQuiet> {
+  _NotePreviewState? _scope;
+  var _inside = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _scope = _NotePreviewScope.of(context);
+  }
+
+  /// A region taken away with the pointer on it gets no exit, so it counts
+  /// itself out as it goes.
+  void _out() {
+    if (!_inside) return;
+    _inside = false;
+    _scope?._quietOut();
+  }
+
+  @override
+  void dispose() {
+    _out();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final scope = _NotePreviewScope.of(context);
-    if (scope == null) return child;
+    final scope = _scope;
+    if (scope == null) return widget.child;
     return MouseRegion(
-      onEnter: (_) => scope._quietIn(),
-      onExit: (_) => scope._quietOut(),
-      child: child,
+      onEnter: (_) {
+        _inside = true;
+        scope._quietIn();
+      },
+      onExit: (_) => _out(),
+      child: widget.child,
     );
   }
 }
