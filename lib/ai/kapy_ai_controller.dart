@@ -1937,12 +1937,12 @@ typedef _Suggestion = ({
   bool rewrites,
 });
 
-/// The device's translator couldn't make a translation it said it could.
 /// The person stopped an answer before it said anything.
 class _Stopped implements Exception {
   const _Stopped();
 }
 
+/// The device's translator couldn't make a translation it said it could.
 class _DeviceDeclined implements Exception {
   const _DeviceDeclined();
 }
