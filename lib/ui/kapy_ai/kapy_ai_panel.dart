@@ -961,8 +961,20 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     }
     if (chat == null || chat.messages.isEmpty) {
       final noteId = _noteId;
+      final locked = _ai.lockedUpFront;
       return KapyAiEmpty(
         menu: _picking ? _menu : null,
+        notice: locked == null
+            ? null
+            : KapyAiNotice(
+                kapyAi: _ai,
+                pending: locked,
+                upFront: true,
+                onPickAnother: () => setState(() => _picking = true),
+                onManageAccounts: widget.onManageAccounts,
+                onSignIn: widget.onSignIn,
+                onUpgrade: widget.onUpgrade,
+              ),
         suggestions: noteId == null
             ? kapyAiExamples
             : [

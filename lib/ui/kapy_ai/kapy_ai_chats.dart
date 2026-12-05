@@ -6,6 +6,7 @@ import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../editor/editor_context_menu.dart';
 import 'kapy_ai_parts.dart';
+import '../empty_state.dart';
 
 /// The chats (kapy-ai-3/4): a search, then every chat newest first under
 /// Today, Yesterday, Previous 7 days and each month before that.
@@ -95,32 +96,43 @@ class _KapyAiChatsState extends State<KapyAiChats> {
           child: _SearchField(controller: _search),
         ),
         Expanded(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-            children: [
-              for (final MapEntry(key: label, value: rows) in groups.entries)
-                Padding(
-                  padding: const EdgeInsets.only(top: 10),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
+          child: groups.isEmpty
+              ? EmptyState.list(
+                  key: const ValueKey('kapy-ai-chats-empty'),
+                  title: _search.text.trim().isEmpty
+                      ? 'No chats yet'
+                      : 'No chats match',
+                  detail: _search.text.trim().isEmpty
+                      ? 'Your questions and answers show up here.'
+                      : null,
+                )
+              : ListView(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  children: [
+                    for (final MapEntry(key: label, value: rows)
+                        in groups.entries)
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
-                        child: Text(
-                          label,
-                          style: kapyText(12, 16, palette.textSecondary),
+                        padding: const EdgeInsets.only(top: 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(10, 6, 10, 4),
+                              child: Text(
+                                label,
+                                style: kapyText(12, 16, palette.textSecondary),
+                              ),
+                            ),
+                            for (final chat in rows)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: _row(chat),
+                              ),
+                          ],
                         ),
                       ),
-                      for (final chat in rows)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: _row(chat),
-                        ),
-                    ],
-                  ),
+                  ],
                 ),
-            ],
-          ),
         ),
         Padding(
           padding: const EdgeInsets.only(top: 8, bottom: 14),

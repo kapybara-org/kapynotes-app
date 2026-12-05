@@ -1329,6 +1329,23 @@ void main() {
       );
     });
 
+    testWidgets('desktop $b drawings, none yet, the list hidden', (
+      tester,
+    ) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1100, 720),
+        brightness: brightness,
+        withNote: false,
+        sidebarVisible: false,
+      );
+      await _openDrawings(tester);
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${b}_drawings_none_hidden.png'),
+      );
+    });
+
     testWidgets('desktop $b drawings, none open, the list hidden', (
       tester,
     ) async {
@@ -1346,6 +1363,94 @@ void main() {
       );
     });
   }
+
+  // Every empty page says what belongs there and offers the next step, with
+  // the list beside it or hidden (KAP-673).
+  for (final brightness in Brightness.values) {
+    final b = brightness.name;
+    for (final hidden in [false, true]) {
+      final h = hidden ? '_hidden' : '';
+      testWidgets(
+        'desktop $b Shared, nothing shared yet${hidden ? ', the list hidden' : ''}',
+        (tester) async {
+          await pumpForGolden(
+            tester,
+            size: const Size(1100, 720),
+            brightness: brightness,
+            withNote: false,
+            signedIn: true,
+            sidebarVisible: !hidden,
+          );
+          await tester.tap(find.byKey(const ValueKey('rail-shared')));
+          await tester.pumpAndSettle();
+          await expectLater(
+            find.byType(KapyNotesApp),
+            matchesGoldenFile('goldens/desktop_${b}_shared_empty$h.png'),
+          );
+        },
+      );
+    }
+
+    testWidgets('desktop $b Tasks, none yet, the list hidden', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1100, 720),
+        brightness: brightness,
+        withNote: false,
+        withTasks: true,
+        sidebarVisible: false,
+      );
+      await tester.tap(find.byKey(const ValueKey('rail-tasks')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${b}_tasks_empty_hidden.png'),
+      );
+    });
+
+    testWidgets('phone $b Drawings, none yet', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(393, 852),
+        brightness: brightness,
+        platform: TargetPlatform.iOS,
+        withNote: false,
+      );
+      final back = find.byKey(const ValueKey('note-back'));
+      if (back.evaluate().isNotEmpty) {
+        await tester.tap(back);
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byKey(const ValueKey('bar-folders')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('folders-drawings-tile')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/iphone_${b}_drawings_empty.png'),
+      );
+    });
+  }
+
+  testWidgets('desktop dark Archive, empty, the list hidden', (tester) async {
+    await pumpForGolden(
+      tester,
+      size: const Size(1100, 720),
+      brightness: Brightness.dark,
+    );
+    await tester.tap(find.byKey(const ValueKey('notes-view')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('notes-filter-archive')));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    goldenPrefs.toggleSidebar();
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(KapyNotesApp),
+      matchesGoldenFile('goldens/desktop_dark_archive_empty_hidden.png'),
+    );
+  });
 
   // The Folders tab as KAPY-72's boards draw it: New folder across the list
   // under the search, a folder open two levels down with the open note
