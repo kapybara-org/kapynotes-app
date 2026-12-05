@@ -17,7 +17,6 @@ import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/audio/audio_decode.dart';
 import 'package:kapy_notes/audio/live_text.dart';
@@ -34,6 +33,8 @@ import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:record/record.dart';
 
+import '../test/support/store_updates.dart';
+import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
 
@@ -109,7 +110,7 @@ Duration _adtsLength(Uint8List adts) {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   testWidgets('a recording carries on with the phone locked', (tester) async {
     if (!hostReadsScreens) {
@@ -164,6 +165,7 @@ void main() {
     await tester.pumpWidget(
       KapyNotesApp(
         store: store,
+        storeUpdates: quietStoreUpdates(store),
         notes: notes,
         rates: offlineRates(store),
         prefs: prefs,

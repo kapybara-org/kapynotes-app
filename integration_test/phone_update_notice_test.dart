@@ -11,7 +11,6 @@
 //     --target integration_test/phone_update_notice_test.dart -d <device> \
 //     --dart-define=KAPYNOTES_SYNC=false
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -23,6 +22,7 @@ import 'package:kapy_notes/data/store_updates.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../test/support/store_updates.dart';
+import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
 
@@ -40,7 +40,7 @@ class _MemoryStore extends LocalStore {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   testWidgets("Home's update notice opens the store's own way in", (
     tester,

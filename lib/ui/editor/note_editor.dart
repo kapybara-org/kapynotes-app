@@ -9023,7 +9023,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         child: _ReportsHeight(
           onHeight: widget.phone ? _onPhoneMetaHeight : null,
           child: NoteMetaRow(
-            day: NoteDayScope.maybeOf(context)?.dayOf(widget.noteId),
+            day: NoteDayScope.maybeOf(context)?.shownDayOf(widget.noteId),
             edited: displayTime(
               (widget.phone ? widget.createdAt : null) ??
                   widget.lastUpdatedAt ??

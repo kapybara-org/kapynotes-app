@@ -3893,6 +3893,7 @@ extension on ShortcutAction {
     ShortcutAction.newDrawing ||
     ShortcutAction.deleteNote ||
     ShortcutAction.printNote ||
+    ShortcutAction.exportNote ||
     ShortcutAction.toggleKapyAi ||
     ShortcutAction.importNotes => _ShortcutGroup.notesAndSearch,
     ShortcutAction.goBack ||

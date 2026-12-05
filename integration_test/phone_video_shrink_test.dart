@@ -6,7 +6,6 @@ import 'dart:ui' as ui;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/calc/highlight.dart';
 import 'package:kapy_notes/core/editor_font.dart';
@@ -23,6 +22,7 @@ import 'package:kapy_notes/video/video_shrink.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'keyboard_support.dart';
+import 'offline_binding.dart';
 import 'sample_video.dart';
 import 'sample_video_hard.dart';
 import 'sample_video_hlg.dart';
@@ -90,7 +90,7 @@ const _mb = 1024 * 1024;
 /// judged here. Then each state the note shows, light and dark, for the
 /// review.
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   Future<File> sample([String base64 = sampleVideoBase64]) async {
     final folder = await Directory.systemTemp.createTemp('shrink-sample');

@@ -998,8 +998,8 @@ void main() {
     });
 
     testWidgets("tapping a day in the week shows that day's tabs, its notes "
-        'earliest first with the first open, and each day comes back as it '
-        'was left', (tester) async {
+        'earliest first with the one edited last open, and each day comes '
+        'back as it was left', (tester) async {
       seed();
       await pump(tester);
       expect(openNoteBody(tester), startsWith('Call with Arjun'));
@@ -1008,13 +1008,13 @@ void main() {
       await tester.tap(day(17));
       await tester.pumpAndSettle();
       expect(sheet, findsNothing);
-      expect(openNoteBody(tester), startsWith('Gym plan'));
+      expect(openNoteBody(tester), startsWith('Budget'));
       expect(shown(tester, ['mon-a', 'mon-b']), ['mon-a', 'mon-b']);
       expect(tab('arjun'), findsNothing);
       expect(tester.getSemantics(day(17)), isSemantics(isSelected: true));
-      await tester.tap(tab('mon-b'));
+      await tester.tap(tab('mon-a'));
       await tester.pumpAndSettle();
-      expect(openNoteBody(tester), startsWith('Budget'));
+      expect(openNoteBody(tester), startsWith('Gym plan'));
 
       await tester.tap(day(19));
       await tester.pumpAndSettle();
@@ -1024,10 +1024,10 @@ void main() {
 
       await tester.tap(day(17));
       await tester.pumpAndSettle();
-      expect(openNoteBody(tester), startsWith('Budget'));
+      expect(openNoteBody(tester), startsWith('Gym plan'));
       await tester.tap(day(17));
       await tester.pumpAndSettle();
-      expect(openNoteBody(tester), startsWith('Budget'));
+      expect(openNoteBody(tester), startsWith('Gym plan'));
       expect(tabs, findsNWidgets(2));
     });
 
@@ -1471,6 +1471,7 @@ void main() {
       'pin',
       'share',
       'print',
+      'export',
       'folder',
       'tags',
       'hide',
@@ -1479,8 +1480,10 @@ void main() {
     ];
     Finder item(String value) => find.byKey(ValueKey('page-more-$value'));
 
-    testWidgets("lists M09's nine and Print in their four groups, Move to "
-        'another day first and Share and Print among them', (tester) async {
+    testWidgets("lists M09's nine, Print and Export in their four groups, "
+        'Move to another day first and Share, Print and Export among them', (
+      tester,
+    ) async {
       seed();
       await pump(tester, account: await signedOut(tester));
       await open(tester, 21);
@@ -1492,14 +1495,15 @@ void main() {
       double divider(int index) =>
           tester.getRect(find.byType(PopupMenuDivider).at(index)).center.dy;
       expect(divider(0), inExclusiveRange(tops[1], tops[2]));
-      expect(divider(1), inExclusiveRange(tops[6], tops[7]));
-      expect(divider(2), inExclusiveRange(tops[7], tops[8]));
+      expect(divider(1), inExclusiveRange(tops[7], tops[8]));
+      expect(divider(2), inExclusiveRange(tops[8], tops[9]));
       for (final (value, label) in [
         ('day', 'Move to another day'),
         ('undate', 'Remove day'),
         ('pin', 'Pin note'),
         ('share', 'Share note'),
         ('print', 'Print'),
+        ('export', 'Export…'),
         ('folder', 'Move to folder…'),
         ('tags', 'Tags…'),
         ('hide', 'Move to Hidden Notes'),
@@ -1594,6 +1598,23 @@ void main() {
       await tester.tap(item('print'));
       await tester.pumpAndSettle();
       expect(names, [notes.notes.firstWhere((n) => n.id == 'renewal').title]);
+    });
+
+    testWidgets('Export opens the four formats, to save or to share', (
+      tester,
+    ) async {
+      seed();
+      await pump(tester);
+      await open(tester, 21);
+      await openMore(tester);
+      await tester.tap(item('export'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('note-export-chooser')), findsOneWidget);
+      for (final label in ['PDF', 'Word document', 'Markdown', 'Plain text']) {
+        expect(find.text(label), findsOneWidget);
+      }
+      expect(find.byKey(const ValueKey('note-export-save')), findsOneWidget);
+      expect(find.byKey(const ValueKey('note-export-share')), findsOneWidget);
     });
 
     testWidgets('Move to another day is a sheet under its name, with the '

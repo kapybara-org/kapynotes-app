@@ -12,7 +12,6 @@
 // its bar, and that page's more menu. No sheet or dialog opens under a held
 // press here, so the test's pointer events stay its own.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -26,6 +25,8 @@ import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
 import 'package:material_ui/material_ui.dart';
 
+import '../test/support/store_updates.dart';
+import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
 import 'sharing_support.dart' show pumpUntil, shown;
@@ -54,7 +55,7 @@ Map<String, Object?> _note(String id, String body, DateTime edited) => {
 };
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   testWidgets("Recently deleted on Home: Delete's notice, the menu's count, "
       'the list, its swipe, and a deleted page with Put back', (tester) async {
@@ -101,6 +102,7 @@ void main() {
     await tester.pumpWidget(
       KapyNotesApp(
         store: store,
+        storeUpdates: quietStoreUpdates(store),
         notes: notes,
         rates: offlineRates(store),
         prefs: prefs,
