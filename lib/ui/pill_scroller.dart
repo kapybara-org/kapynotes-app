@@ -24,6 +24,7 @@ class PillScroller extends StatefulWidget {
     required this.children,
     this.scrollKey,
     this.fade = 44,
+    this.spacing = 0,
     this.mouseDrag = true,
   });
 
@@ -34,6 +35,9 @@ class PillScroller extends StatefulWidget {
 
   /// How wide the fade is where pills run past an edge; 0 for none.
   final double fade;
+
+  /// The gap between [children].
+  final double spacing;
 
   /// Whether a mouse drag scrolls the row. A row whose pills drag to somewhere
   /// else leaves it off: its wheel and trackpad still scroll.
@@ -288,7 +292,10 @@ class _PillScrollerState extends State<PillScroller> {
                 child: Listener(
                   behavior: HitTestBehavior.translucent,
                   onPointerSignal: _wheel,
-                  child: Row(children: widget.children),
+                  child: Row(
+                    spacing: widget.spacing,
+                    children: widget.children,
+                  ),
                 ),
               ),
             ),

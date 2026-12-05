@@ -1,6 +1,9 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_markdown.dart';
@@ -187,6 +190,158 @@ void main() {
           .position;
       expect(position.maxScrollExtent, greaterThan(0));
       expect(_shown(tester), isNot(contains('|')));
+    });
+
+    group('a wide table or code block, on a desktop', () {
+      const table = ValueKey('kapy-ai-table');
+      final wide = [
+        '| ${List.generate(8, (i) => 'Column $i').join(' | ')} |',
+        '|${List.filled(8, '---').join('|')}|',
+        '| ${List.generate(8, (i) => 'value $i').join(' | ')} |',
+        '',
+        '```',
+        'a very long line of code ' * 8,
+        '```',
+      ].join('\n');
+
+      Future<ScrollController> showWide(WidgetTester tester) async {
+        AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        final page = ScrollController();
+        addTearDown(page.dispose);
+        await tester.pumpWidget(
+          _app(
+            SingleChildScrollView(
+              controller: page,
+              child: Column(
+                children: [
+                  KapyAiMarkdown(wide, sources: wide),
+                  const SizedBox(height: 2000),
+                ],
+              ),
+            ),
+          ),
+        );
+        return page;
+      }
+
+      ScrollPosition tablePosition(WidgetTester tester) => tester
+          .state<ScrollableState>(
+            find.descendant(
+              of: find.byKey(table),
+              matching: find.byType(Scrollable),
+            ),
+          )
+          .position;
+
+      Future<void> wheel(WidgetTester tester, Offset delta) async {
+        final pointer = TestPointer(7, PointerDeviceKind.mouse, 7);
+        await tester.sendEventToBinding(
+          pointer.hover(tester.getCenter(find.byKey(table))),
+        );
+        await tester.sendEventToBinding(pointer.scroll(delta));
+        await tester.pump();
+      }
+
+      testWidgets('the plain wheel scrolls the answer and a mouse drag moves '
+          'nothing, as before', (tester) async {
+        final page = await showWide(tester);
+        await wheel(tester, const Offset(0, 60));
+        expect(tablePosition(tester).pixels, 0);
+        expect(page.offset, 60);
+
+        final drag = await tester.startGesture(
+          tester.getCenter(find.byKey(table)),
+          kind: PointerDeviceKind.mouse,
+        );
+        await drag.moveBy(const Offset(-80, 0));
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(tablePosition(tester).pixels, 0);
+      }, variant: TargetPlatformVariant.desktop());
+
+      testWidgets('Shift and the wheel, and a trackpad swipe, scroll it '
+          'sideways', (tester) async {
+        await showWide(tester);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await wheel(tester, const Offset(0, 50));
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        expect(tablePosition(tester).pixels, 50);
+
+        final swipe = await tester.createGesture(
+          kind: PointerDeviceKind.trackpad,
+        );
+        final at = tester.getCenter(find.byKey(table));
+        await swipe.panZoomStart(at);
+        for (var i = 1; i <= 4; i++) {
+          await swipe.panZoomUpdate(
+            at,
+            pan: Offset(25.0 * i, 0),
+            timeStamp: Duration(milliseconds: 10 * i),
+          );
+        }
+        await swipe.panZoomEnd(timeStamp: const Duration(milliseconds: 50));
+        await tester.pumpAndSettle();
+        expect(tablePosition(tester).pixels, lessThan(50));
+      }, variant: TargetPlatformVariant.desktop());
+
+      testWidgets('a thin scrollbar shows while the pointer is over it, and a '
+          'mouse drags it', (tester) async {
+        await showWide(tester);
+        final box = find.byKey(table);
+        Scrollbar bar() => tester.widget<Scrollbar>(
+          find.ancestor(of: box, matching: find.byType(Scrollbar)).first,
+        );
+        expect(bar().thumbVisibility, isFalse);
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: Offset.zero);
+        addTearDown(mouse.removePointer);
+        await mouse.moveTo(tester.getCenter(box));
+        await tester.pump();
+        expect(bar().thumbVisibility, isTrue);
+
+        final rect = tester.getRect(box);
+        final thumb = Offset(rect.left + 20, rect.bottom - 5);
+        await tester.pump(const Duration(milliseconds: 300));
+        await mouse.moveTo(thumb);
+        await tester.pump();
+        await mouse.down(thumb);
+        await tester.pump(const Duration(milliseconds: 100));
+        for (var i = 0; i < 6; i++) {
+          await mouse.moveBy(const Offset(10, 0));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await mouse.up();
+        await tester.pumpAndSettle();
+        expect(tablePosition(tester).pixels, greaterThan(60));
+
+        await mouse.moveTo(Offset(rect.left + 20, rect.top - 40));
+        await tester.pump();
+        expect(bar().thumbVisibility, isFalse);
+      }, variant: TargetPlatformVariant.desktop());
+
+      testWidgets('a phone has no scrollbar, and a finger scrolls it', (
+        tester,
+      ) async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        await tester.pumpWidget(
+          _app(
+            SingleChildScrollView(child: KapyAiMarkdown(wide, sources: wide)),
+          ),
+        );
+        expect(
+          find.descendant(
+            of: find.byType(KapyAiMarkdown),
+            matching: find.byType(Scrollbar),
+          ),
+          findsNothing,
+        );
+        await tester.drag(find.byKey(table), const Offset(-80, 0));
+        await tester.pumpAndSettle();
+        expect(tablePosition(tester).pixels, greaterThan(40));
+      }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
     });
 
     testWidgets('tasks are ticks, quotes and rules are drawn', (tester) async {

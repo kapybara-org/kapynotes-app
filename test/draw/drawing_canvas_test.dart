@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note_drawing.dart';
 import 'package:kapy_notes/ui/draw/drawing_canvas.dart';
 import 'package:kapy_notes/ui/draw/drawing_painter.dart';
+import 'package:kapy_notes/ui/pill_scroller.dart';
 import 'package:kapy_notes/ui/editor/editor_formatting.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -53,8 +55,9 @@ Future<_HostState> _pump(
   WidgetTester tester, {
   NoteDrawing? initial,
   WritingFont? writingFont,
+  Size size = const Size(1000, 700),
 }) async {
-  tester.view.physicalSize = const Size(1000, 700);
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
@@ -412,5 +415,93 @@ void main() {
         grid((points, _) => expect(points[1], const Offset(0, 44))),
       );
     });
+  });
+
+  group('in a window too narrow for the dock', () {
+    final tools = find.ancestor(
+      of: find.byKey(const ValueKey('draw-tool-rect')),
+      matching: find.byType(PillScroller),
+    );
+
+    ScrollPosition position(WidgetTester tester) => tester
+        .state<ScrollableState>(
+          find.descendant(of: tools, matching: find.byType(Scrollable)),
+        )
+        .position;
+
+    Future<_HostState> narrow(WidgetTester tester) async {
+      AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final host = await _pump(tester, size: const Size(220, 700));
+      expect(position(tester).maxScrollExtent, greaterThan(0));
+      return host;
+    }
+
+    testWidgets('the tool bar drags by mouse, and a click still picks a '
+        'tool', (tester) async {
+      final host = await narrow(tester);
+      final bar = tester.getCenter(tools);
+      final gesture = await tester.startGesture(
+        bar,
+        kind: PointerDeviceKind.mouse,
+      );
+      await gesture.moveBy(const Offset(-60, 0));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(position(tester).pixels, greaterThan(40));
+      position(tester).jumpTo(0);
+      await tester.pump();
+
+      final rect = find.byKey(const ValueKey('draw-tool-rect'));
+      final click = await tester.startGesture(
+        tester.getCenter(rect),
+        kind: PointerDeviceKind.mouse,
+      );
+      await click.moveBy(const Offset(3, 1));
+      await click.up();
+      await tester.pump();
+      await _drag(tester, const [Offset(30, 150), Offset(200, 300)]);
+      expect(host.drawing.elements.single.kind, DrawKind.rect);
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets('the wheel and a trackpad swipe scroll it', (tester) async {
+      await narrow(tester);
+      final wheel = TestPointer(7, PointerDeviceKind.mouse, 7);
+      await tester.sendEventToBinding(wheel.hover(tester.getCenter(tools)));
+      await tester.sendEventToBinding(wheel.scroll(const Offset(0, 40)));
+      await tester.pump();
+      expect(position(tester).pixels, 40);
+
+      final swipe = await tester.createGesture(
+        kind: PointerDeviceKind.trackpad,
+      );
+      final at = tester.getCenter(tools);
+      await swipe.panZoomStart(at);
+      for (var i = 1; i <= 4; i++) {
+        await swipe.panZoomUpdate(
+          at,
+          pan: Offset(-10.0 * i, 0),
+          timeStamp: Duration(milliseconds: 10 * i),
+        );
+      }
+      await swipe.panZoomEnd(timeStamp: const Duration(milliseconds: 50));
+      await tester.pumpAndSettle();
+      expect(position(tester).pixels, greaterThan(70));
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets('a finger scrolls it as it did, with no fade on a phone', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await _pump(tester, size: const Size(220, 700));
+      expect(
+        find.descendant(of: tools, matching: find.byType(ShaderMask)),
+        findsNothing,
+      );
+      await tester.drag(tools, const Offset(-80, 0));
+      await tester.pumpAndSettle();
+      expect(position(tester).pixels, greaterThan(40));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   });
 }

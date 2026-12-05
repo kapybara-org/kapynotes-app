@@ -14,6 +14,7 @@ import '../compact_icon_button.dart';
 import '../editor/editor_context_menu.dart';
 import '../editor/editor_formatting.dart';
 import '../focus_ring.dart';
+import '../pill_scroller.dart';
 import 'drawing_geometry.dart';
 import 'drawing_painter.dart';
 
@@ -1160,13 +1161,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     ];
 
     Widget bar(List<Widget> children) => _DockSurface(
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 2,
-          children: children,
-        ),
+      child: PillScroller(
+        fade: AppPlatform.hasPointer ? 24 : 0,
+        spacing: 2,
+        children: children,
       ),
     );
 

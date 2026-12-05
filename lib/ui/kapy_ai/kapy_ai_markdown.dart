@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../ai/answer_markdown.dart';
+import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
 import 'kapy_ai_parts.dart';
@@ -298,8 +299,7 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
       ),
       child: Stack(
         children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
+          _SideScroll(
             padding: EdgeInsets.fromLTRB(10, 8, code.open ? 10 : 40, 8),
             child: Text(
               code.code,
@@ -364,9 +364,8 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
     final edge = BorderSide(color: palette.controlBorder);
     return Align(
       alignment: Alignment.centerLeft,
-      child: SingleChildScrollView(
-        key: const ValueKey('kapy-ai-table'),
-        scrollDirection: Axis.horizontal,
+      child: _SideScroll(
+        scrollKey: const ValueKey('kapy-ai-table'),
         child: DecoratedBox(
           position: DecorationPosition.foreground,
           decoration: BoxDecoration(
@@ -504,5 +503,57 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
       spans.add(TextSpan(text: text.substring(at), style: style));
     }
     return spans;
+  }
+}
+
+/// A table or a block of code wider than the answer, scrolled sideways.
+///
+/// Shift and the wheel, and a trackpad's swipe, scroll it. The plain wheel
+/// stays with the answer's own list and a mouse drag with its text, so
+/// neither is taken here. On a desktop a thin scrollbar shows while the
+/// pointer is over it, for a mouse to drag.
+class _SideScroll extends StatefulWidget {
+  const _SideScroll({this.scrollKey, this.padding, required this.child});
+
+  final Key? scrollKey;
+  final EdgeInsets? padding;
+  final Widget child;
+
+  @override
+  State<_SideScroll> createState() => _SideScrollState();
+}
+
+class _SideScrollState extends State<_SideScroll> {
+  final _controller = ScrollController();
+  bool _hovered = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scroll = SingleChildScrollView(
+      key: widget.scrollKey,
+      controller: _controller,
+      scrollDirection: Axis.horizontal,
+      padding: widget.padding,
+      child: widget.child,
+    );
+    if (!AppPlatform.hasPointer) return scroll;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+        child: Scrollbar(
+          controller: _controller,
+          thumbVisibility: _hovered,
+          child: scroll,
+        ),
+      ),
+    );
   }
 }
