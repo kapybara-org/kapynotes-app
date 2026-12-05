@@ -441,7 +441,7 @@ class _KapyAccountRowState extends State<KapyAccountRow> {
             children: [
               Expanded(
                 child: Text(
-                  'Kept in your Keychain on this device, never synced',
+                  'Kept only on this $kapyDeviceWord, never synced',
                   style: kapyText(12, 16, palette.textTertiary),
                 ),
               ),
