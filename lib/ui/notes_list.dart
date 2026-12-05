@@ -22,6 +22,7 @@ import 'context_menu.dart';
 import 'draw/drawing_geometry.dart';
 import 'draw/drawing_painter.dart';
 import 'editor/editor_context_menu.dart';
+import 'note_hover_preview.dart' show NotePreviewQuiet;
 import 'notes_grouping.dart';
 import 'sidebar.dart' show archiveIcon, hiddenIcon, trashIcon;
 import 'tag_colours.dart';
@@ -862,14 +863,16 @@ class NoteListRowFace extends StatelessWidget {
                     ),
                     if (tags.isNotEmpty) TagDots(tags: tags, spacing: 6),
                     if (glance.boxes > 0)
-                      Tooltip(
-                        message: '${glance.done} of ${glance.boxes} done',
-                        child: ChecklistPie(
-                          done: glance.done,
-                          total: glance.boxes,
-                          fill: pie,
-                          check: pie,
-                          size: 12,
+                      NotePreviewQuiet(
+                        child: Tooltip(
+                          message: '${glance.done} of ${glance.boxes} done',
+                          child: ChecklistPie(
+                            done: glance.done,
+                            total: glance.boxes,
+                            fill: pie,
+                            check: pie,
+                            size: 12,
+                          ),
                         ),
                       ),
                     Text(date, maxLines: 1, style: meta(palette.textTertiary)),

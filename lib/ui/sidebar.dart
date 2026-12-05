@@ -31,6 +31,7 @@ import 'folders_ui.dart';
 import 'join/joining_ui.dart' show joinedLine;
 import 'keycap.dart';
 import 'member_avatars.dart';
+import 'note_hover_preview.dart';
 import 'note_picks.dart';
 import 'note_row_swipe.dart';
 import '../recaps/recap_period.dart';
@@ -4363,12 +4364,14 @@ class _NoteRowState extends State<NoteRow> {
         Positioned(
           top: 4,
           right: 4,
-          child: Builder(
-            builder: (buttonContext) => _RowAction(
-              key: ValueKey('note-actions-${note.id}'),
-              icon: KapyIcons.moreVerticalRounded,
-              tooltip: 'Note actions',
-              onPressed: () => _showActionsFromButton(buttonContext),
+          child: NotePreviewQuiet(
+            child: Builder(
+              builder: (buttonContext) => _RowAction(
+                key: ValueKey('note-actions-${note.id}'),
+                icon: KapyIcons.moreVerticalRounded,
+                tooltip: 'Note actions',
+                onPressed: () => _showActionsFromButton(buttonContext),
+              ),
             ),
           ),
         ),
@@ -4515,11 +4518,24 @@ class _NoteRowState extends State<NoteRow> {
         child: row,
       );
     }
+    final previewed = NotePreviewTarget(
+      note: widget.note,
+      enabled:
+          !widget.selected &&
+          !widget.openElsewhere &&
+          widget.style != NoteRowStyle.touch &&
+          widget.style != NoteRowStyle.phoneCard,
+      private: widget.locked || widget.note.isHidden,
+      folder: widget.folders?.tree.pathOfNote(widget.note.id).lastOrNull?.name,
+      now: widget.now,
+      displayTime: widget.displayTime,
+      child: row,
+    );
     // Dragged onto the panes, to open beside a note there or in its place,
     // or onto a folder to file it there.
     return switch (widget.drag) {
-      final drag? => NoteDraggable(data: drag, child: row),
-      null => row,
+      final drag? => NoteDraggable(data: drag, child: previewed),
+      null => previewed,
     };
   }
 }
