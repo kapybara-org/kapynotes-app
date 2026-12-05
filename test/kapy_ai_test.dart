@@ -205,6 +205,37 @@ void main() {
       expect(ai.calls, ['ask:What did I budget?:n1']);
     });
 
+    testWidgets('the latest answer offers its next steps, each asked in one '
+        'tap, and none while it is still answering', (tester) async {
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Packing',
+            messages: [
+              _question('What is left to pack?'),
+              _answer('Still to pack:\n- rain jacket\n- adapter'),
+            ],
+          ),
+        );
+      final controller = KapyAiPanelController()..open(noteId: 'n1');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+
+      final followUps = find.byKey(const ValueKey('kapy-ai-follow-ups'));
+      expect(
+        find.descendant(of: followUps, matching: find.text('Add as tasks')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Add as tasks'));
+      await tester.pump();
+      expect(ai.calls, ['ask:Add these to this note as tasks.:n1']);
+
+      ai.set(answering: true);
+      await tester.pump();
+      expect(followUps, findsNothing);
+    });
+
     testWidgets('the chip’s ✕ asks across every note', (tester) async {
       final ai = FakeKapyAi();
       final controller = KapyAiPanelController()..open(noteId: 'n1');

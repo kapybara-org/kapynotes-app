@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../ai/follow_ups.dart';
 import '../../ai/kapy_ai.dart';
 import '../../ai/kapy_chat_records.dart' show chatLeftOutMax;
 import '../../ai/period_scope.dart';
@@ -319,10 +320,19 @@ class KapyAiConversation extends StatefulWidget {
     this.onAddToNote,
     this.addToNoteTitle,
     this.onEditQuestion,
+    this.onFollowUp,
+    this.aboutNote = false,
     this.compact = false,
   });
 
   final bool compact;
+
+  /// Asks a next step offered under the latest answer; null offers none.
+  final ValueChanged<String>? onFollowUp;
+
+  /// Whether the chat asks about a note, so a list's next step adds its
+  /// items to that note rather than to a new one.
+  final bool aboutNote;
 
   /// Puts a question back in the field, to change and ask again; null where
   /// there is no field to put it in.
@@ -385,6 +395,16 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
       for (final message in messages)
         if (message.role == KapyRole.user) message.id,
     ].lastOrNull;
+    final followUps =
+        widget.onFollowUp == null ||
+            compact ||
+            last == null ||
+            pending != null ||
+            kapyAi.answering ||
+            chat.scope != null ||
+            chat.recording != null
+        ? const <KapyFollowUp>[]
+        : followUpsFor(last, aboutNote: widget.aboutNote);
     Widget answer(KapyMessage message, {List<Widget> actions = const []}) =>
         _Answer(
           kapyAi: kapyAi,
@@ -428,6 +448,8 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
             onTryAgain: () => unawaited(kapyAi.tryAgain()),
             answer: answer,
           ),
+      if (followUps.isNotEmpty)
+        _FollowUps(followUps, onAsk: widget.onFollowUp!),
       if (written != null && written.isNotEmpty && pending == null)
         _Writing(
           written,
@@ -641,6 +663,26 @@ class _QuestionState extends State<_Question> {
       ),
     );
   }
+}
+
+/// The next steps under the latest answer, each a question asked in one
+/// tap.
+class _FollowUps extends StatelessWidget {
+  const _FollowUps(this.followUps, {required this.onAsk});
+
+  final List<KapyFollowUp> followUps;
+  final ValueChanged<String> onAsk;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    key: const ValueKey('kapy-ai-follow-ups'),
+    spacing: 6,
+    runSpacing: 6,
+    children: [
+      for (final followUp in followUps)
+        KapyAiButton(followUp.label, onPressed: () => onAsk(followUp.question)),
+    ],
+  );
 }
 
 class _Answer extends StatelessWidget {

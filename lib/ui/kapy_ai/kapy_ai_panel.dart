@@ -1002,6 +1002,8 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       onAddToNote: widget.onAddToNote,
       addToNoteTitle: widget.addToNoteTitle,
       onEditQuestion: _edit,
+      onFollowUp: _ask,
+      aboutNote: _noteId != null,
       now: widget.now(),
     );
   }
