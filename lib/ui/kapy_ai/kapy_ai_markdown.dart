@@ -8,7 +8,6 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../ai/answer_markdown.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
-import '../tasks/task_marks.dart';
 import 'kapy_ai_parts.dart';
 import 'punycode.dart';
 
@@ -217,7 +216,22 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
           child: Transform.scale(
             scale: 0.875,
             alignment: Alignment.centerLeft,
-            child: TaskTick(done: done),
+            child: Container(
+              key: ValueKey(done ? 'kapy-ai-tick-done' : 'kapy-ai-tick-open'),
+              width: 16,
+              height: 16,
+              decoration: BoxDecoration(
+                border: Border.all(color: palette.textTertiary, width: 1.25),
+                shape: BoxShape.circle,
+              ),
+              child: done
+                  ? KapyIcon(
+                      KapyIcons.checkRounded,
+                      size: 11,
+                      color: palette.textTertiary,
+                    )
+                  : null,
+            ),
           ),
         ),
       ),

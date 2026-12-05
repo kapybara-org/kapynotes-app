@@ -194,8 +194,10 @@ void main() {
 
     testWidgets('tasks are ticks, quotes and rules are drawn', (tester) async {
       await show(tester, '- [x] Done\n- [ ] Not yet\n\n> Said\n\n---\n\nAfter');
-      final ticks = tester.widgetList<TaskTick>(find.byType(TaskTick));
-      expect([for (final tick in ticks) tick.done], [true, false]);
+      // A report of the note's tasks, not a control: muted, never a TaskTick.
+      expect(find.byKey(const ValueKey('kapy-ai-tick-done')), findsOneWidget);
+      expect(find.byKey(const ValueKey('kapy-ai-tick-open')), findsOneWidget);
+      expect(find.byType(TaskTick), findsNothing);
       expect(find.text('Said'), findsOneWidget);
       expect(_shown(tester), isNot(contains('[')));
       expect(_shown(tester), isNot(contains('>')));

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -106,6 +107,24 @@ void main() {
     await ai.ask(question, noteId: noteId);
     if (ai.pending is KapyCloudConsent) await ai.proceed();
   }
+
+  test('a change is read whole, never streamed', () async {
+    final writing = StreamController<String>();
+    device.reply = jsonEncode({
+      'reply': 'Added.',
+      'changes': [
+        {'op': 'append', 'text': 'Passport'},
+      ],
+    });
+    final ai = await build(cloud: false);
+    device.writing = writing;
+    final asking = ask(ai, 'Add passport to the list', noteId: 'kyoto');
+    expect(ai.streamed, isNull);
+    await asking;
+    expect(writing.hasListener, isFalse);
+    expect(device.asked.last.act, isNotNull);
+    expect(notes.byId('kyoto')!.body, '$_kyoto\nPassport');
+  });
 
   test('a question with a change word that only asks to know gets its '
       'answer', () async {
