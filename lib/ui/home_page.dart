@@ -7785,6 +7785,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       );
     }
     final none = _visibleNotes.isEmpty;
+    final listName = _sharedPage ? 'shared notes' : 'notes';
+    final showList = listShown
+        ? null
+        : EmptyAction(
+            key: const ValueKey('empty-show-list'),
+            icon: KapyIcons.menuOpenRounded,
+            label: 'Show $listName',
+            onPressed: () => _setListShown(true),
+          );
     final startSharing = widget.account?.sharing == null ? null : _startSharing;
     if (_sharedPage && none && startSharing != null) {
       return EmptyState(
@@ -7798,9 +7807,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           label: 'Share with someone',
           onPressed: startSharing,
         ),
+        showList: showList,
       );
     }
-    final listName = _sharedPage ? 'shared notes' : 'notes';
     // With the list hidden, the page says what its empty list would; beside
     // the list, the list says it.
     final alone = none && !listShown;
@@ -7837,14 +7846,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   ?.keycapLabel,
               onPressed: _createNote,
             ),
-      showList: listShown
-          ? null
-          : EmptyAction(
-              key: const ValueKey('empty-show-list'),
-              icon: KapyIcons.menuOpenRounded,
-              label: 'Show $listName',
-              onPressed: () => _setListShown(true),
-            ),
+      showList: showList,
     );
   }
 

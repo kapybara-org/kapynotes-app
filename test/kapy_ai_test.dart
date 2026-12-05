@@ -2380,6 +2380,32 @@ void main() {
         );
       });
 
+      testWidgets('a new chat Kapy AI Cloud cannot answer yet, $suffix', (
+        tester,
+      ) async {
+        final controller = KapyAiPanelController()..open(noteId: 'n1');
+        addTearDown(controller.dispose);
+        await shoot(
+          tester,
+          'locked_up_front_$suffix',
+          _panel(
+            _LockedUpFront(
+              const KapyCloudLocked(
+                signIn: true,
+                upgrade: true,
+                fallbacks: [FakeKapyAi.appleIntelligence],
+              ),
+            )..set(model: KapyModel.cloud),
+            controller,
+            titles: const {'n1': 'Trip budget'},
+            onManage: () {},
+            onSignIn: () {},
+            onUpgrade: () {},
+          ),
+          brightness: brightness,
+        );
+      });
+
       testWidgets('the chats, $suffix', (tester) async {
         final ai = FakeKapyAi(
           chatList: [
