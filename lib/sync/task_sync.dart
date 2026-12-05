@@ -61,7 +61,9 @@ class TaskSync {
        _chatsOn = chatsOn ?? (() => true),
        _memories = memories {
     _tags.addListener(_onTags);
-    _memories?.addListener(_onMemories);
+    _memories
+      ?..addListener(_onMemories)
+      ..syncing = true;
     _folders?.addListener(_onFolders);
     _days?.addListener(_onDays);
     _chats
@@ -641,7 +643,9 @@ class TaskSync {
     _tags.removeListener(_onTags);
     _folders?.removeListener(_onFolders);
     _days?.removeListener(_onDays);
-    _memories?.removeListener(_onMemories);
+    _memories
+      ?..removeListener(_onMemories)
+      ..syncing = false;
     _chats
       ?..removeListener(_onChats)
       ..detach();

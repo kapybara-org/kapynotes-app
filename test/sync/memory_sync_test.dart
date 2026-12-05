@@ -127,6 +127,22 @@ void main() {
     },
   );
 
+  test('memories sync without the plan chats need, and say so', () async {
+    final laptop = Device(server, name: 'laptop')..pro = false;
+    final phone = Device(server, name: 'phone')..pro = false;
+    await laptop.boot();
+    await phone.boot();
+    expect(laptop.memories.syncing, isTrue);
+
+    laptop.memories.remember('Keep answers short');
+    await passes([laptop, phone]);
+    expect(remembered(phone), ['Keep answers short']);
+
+    laptop.dispose();
+    phone.dispose();
+    expect(laptop.memories.syncing, isFalse, reason: 'signed out');
+  });
+
   test('a memory made while signed out goes up once signed in', () async {
     final laptop = Device(server, name: 'laptop');
     await laptop.boot();

@@ -247,6 +247,17 @@ class KapyMemories extends ChangeNotifier {
   // ---------------------------------------------------------------------
   // Sync
 
+  /// Whether memories reach the account's other devices, which `TaskSync`
+  /// says for as long as it runs, whatever the plan.
+  bool get syncing => _syncing;
+  set syncing(bool value) {
+    if (value == _syncing) return;
+    _syncing = value;
+    notifyListeners();
+  }
+
+  bool _syncing = false;
+
   bool get owes => _book.owes;
 
   List<OwedRecord> owed() => _book.owed(memoryKind);

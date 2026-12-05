@@ -2764,7 +2764,7 @@ class _SettingsDialogState extends State<SettingsDialog>
   /// What Kapy AI remembers: the switch, the list, and Forget everything.
   _Group _memoryGroup(KapyAi ai, KapyMemories memories) {
     final count = memories.all.length;
-    final where = ai.chatsSync
+    final where = memories.syncing
         ? 'on all your devices'
         : 'on this $kapyDeviceWord';
     return _Group('Memory', [

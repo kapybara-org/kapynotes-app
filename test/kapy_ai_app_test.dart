@@ -2176,6 +2176,7 @@ void main() {
           'Gunjan is my colleague',
           'Keep answers short',
         ]);
+        memories.syncing = true;
         ai = FakeKapyAi(pro: true)..memoryStore = memories;
         await _openSettings(tester, kapyAi: ai, reveal: 'kapy-ai-memories');
         expect(find.text('2 things, kept on all your devices'), findsOneWidget);
@@ -2213,9 +2214,7 @@ void main() {
         tester,
       ) async {
         final memories = await memoriesWith(['Keep answers short']);
-        ai = FakeKapyAi(pro: true)
-          ..syncing = false
-          ..memoryStore = memories;
+        ai = FakeKapyAi(pro: true)..memoryStore = memories;
         await _openSettings(tester, kapyAi: ai, reveal: 'kapy-ai-forget-all');
         expect(
           find.text('Deletes everything Kapy AI remembers, on this Mac'),
