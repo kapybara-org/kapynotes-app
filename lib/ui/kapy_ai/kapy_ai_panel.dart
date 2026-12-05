@@ -1339,6 +1339,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                             child: CompactIconButton(
                               key: const ValueKey('kapy-ai-add'),
                               extent: 28,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                               icon: KapyIcon(
                                 KapyIcons.addRounded,
                                 size: 15,
