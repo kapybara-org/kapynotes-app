@@ -549,6 +549,18 @@ void main() {
         );
       }
     }, variant: _mac);
+
+    testWidgets('a short drag of a column border sizes it and opens no cell', (
+      tester,
+    ) async {
+      final (desk, frame) = await open(tester);
+      await hover(tester, cell(frame, 1, 0));
+      final edge = Offset(frame.columnEdges[1], cell(frame, 2, 0).dy);
+      await hover(tester, edge);
+      await drag(tester, edge, edge.translate(8, 0));
+      expect(desk.text, isNot(_body), reason: 'the column was sized');
+      expect(find.byKey(const ValueKey('table-cell-editor')), findsNothing);
+    }, variant: _mac);
   });
 
   for (final (name, variant, window) in [

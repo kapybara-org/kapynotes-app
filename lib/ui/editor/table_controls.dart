@@ -1253,8 +1253,11 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
           onPointerCancel: (_) => _borderPress = null,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onHorizontalDragStart: (details) =>
-                _startResize(frame, edge - 1, details.globalPosition.dx),
+            onHorizontalDragStart: (details) {
+              // A mouse drags its border sooner than a click is let go of.
+              _borderPress = null;
+              _startResize(frame, edge - 1, details.globalPosition.dx);
+            },
             onHorizontalDragUpdate: (details) =>
                 _updateResize(details.globalPosition.dx),
             onHorizontalDragEnd: (_) => _endResize(),
