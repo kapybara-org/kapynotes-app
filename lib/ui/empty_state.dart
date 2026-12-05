@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
 import '../data/note.dart';
+import 'keycap.dart';
 import 'notes_list.dart' show DrawingCardFace;
 
 /// A drawing the empty Drawings page offers, with when it was last drawn on.
@@ -202,7 +203,7 @@ class EmptyActionChip extends StatelessWidget {
                 Text(action.label, style: style(ink)),
                 if (shortcut != null) ...[
                   const SizedBox(width: 2),
-                  Text(shortcut, style: style(palette.textTertiary)),
+                  Keycap(shortcut, plain: true),
                 ],
               ],
             ),
