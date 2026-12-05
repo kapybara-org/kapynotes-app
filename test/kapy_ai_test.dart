@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
@@ -204,6 +205,64 @@ void main() {
 
       expect(ai.calls, ['ask:What did I budget?:n1']);
     });
+
+    testWidgets('the chat’s words select and copy, questions and answers '
+        'alike, and its buttons and lines stay out', (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Packing',
+            messages: [
+              _question('What is left to pack?'),
+              _answer('The rain jacket and the adapter.'),
+            ],
+          ),
+        );
+      final controller = KapyAiPanelController()..open();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+
+      final question = find.text('What is left to pack?');
+      final answer = find.textContaining('rain jacket', findRichText: true);
+      final mouse = await tester.startGesture(
+        tester.getTopLeft(question) + const Offset(1, 2),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await mouse.moveTo(tester.getBottomRight(answer) + const Offset(40, 0));
+      await tester.pump();
+      await mouse.up();
+      await tester.pumpAndSettle();
+      final modifier = defaultTargetPlatform == TargetPlatform.macOS
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+      await tester.sendKeyDownEvent(modifier);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(modifier);
+      await tester.pumpAndSettle();
+
+      expect(copied, contains('What is left to pack?'));
+      expect(copied, contains('The rain jacket and the adapter.'));
+      expect(copied, isNot(contains('Copy')));
+      expect(copied, isNot(contains('Read')));
+    }, variant: TargetPlatformVariant.desktop());
 
     testWidgets('the chip’s ✕ asks across every note', (tester) async {
       final ai = FakeKapyAi();
