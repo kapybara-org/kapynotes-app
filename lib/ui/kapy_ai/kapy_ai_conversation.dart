@@ -18,6 +18,7 @@ import '../mobile_data_sheet.dart';
 import '../settings_rows.dart' show SettingsPie;
 import 'kapy_ai_change.dart';
 import 'kapy_ai_markdown.dart';
+import 'kapy_ai_memory.dart';
 import 'kapy_ai_mentions.dart';
 import 'kapy_ai_parts.dart';
 
@@ -366,13 +367,32 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
     final children = [
       for (final message in chat.messages)
         message.role == KapyRole.user
-            ? _Question(
-                message.text,
-                compact: compact,
-                mentions: message.mentions,
-                noteOf: widget.noteOf,
-                onOpenNote: widget.onOpenNote,
-              )
+            ? switch (kapyAi.memoryNote(message.id)) {
+                final memory? => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _Question(
+                      message.text,
+                      compact: compact,
+                      mentions: message.mentions,
+                      noteOf: widget.noteOf,
+                      onOpenNote: widget.onOpenNote,
+                    ),
+                    const SizedBox(height: 4),
+                    KapyMemoryLine(
+                      line: memory.line,
+                      onUndo: () => kapyAi.undoMemory(message.id),
+                    ),
+                  ],
+                ),
+                null => _Question(
+                  message.text,
+                  compact: compact,
+                  mentions: message.mentions,
+                  noteOf: widget.noteOf,
+                  onOpenNote: widget.onOpenNote,
+                ),
+              }
             : _Answer(
                 kapyAi: kapyAi,
                 message: message,
@@ -1187,6 +1207,11 @@ class KapyAiNotice extends StatelessWidget {
       'Try again',
       onPressed: () => unawaited(ai.proceed()),
     );
+    final memories = ai.memories;
+    final remembered =
+        memories != null && memories.on && memories.all.isNotEmpty
+        ? 'What you’ve asked Kapy AI to remember goes with it.'
+        : null;
     final deviceName = device?.id == 'apple'
         ? 'Apple Intelligence'
         : 'the on-device model';
@@ -1199,12 +1224,14 @@ class KapyAiNotice extends StatelessWidget {
                 'Kapy AI sends your question and this transcript through Kapy '
                     'cloud, where an AI service answers it. Kapy keeps '
                     'nothing, and it is never used to train AI.',
+                ?remembered,
               ]
             : [
                 'Kapy AI sends your question and only the notes that match '
                     'it, with their pictures, videos and files, through Kapy '
                     'cloud, where an AI service answers it. Kapy keeps '
                     'nothing, and it is never used to train AI.',
+                ?remembered,
                 'Questions with pictures or videos can take more than 1 '
                     'credit.',
                 'Kapy AI can change the note you’re in when you ask it to. '
@@ -1238,6 +1265,7 @@ class KapyAiNotice extends StatelessWidget {
                   'files, leave this $word through your key. Hidden notes '
                   'never do. Turn this off in Settings › Voice & AI.',
           },
+          ?remembered,
           'Kapy AI can change the note you’re in when you ask it to. You can '
               'undo each change.',
         ],

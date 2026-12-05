@@ -1,4 +1,5 @@
 import 'package:kapy_notes/ai/kapy_chat_book.dart';
+import 'package:kapy_notes/ai/kapy_memory.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_days.dart';
@@ -43,6 +44,7 @@ class Device {
     this.withChats = true,
     this.withFolders = true,
     this.withDays = true,
+    this.withMemories = true,
     MemoryStore? resume,
   }) : store = resume ?? MemoryStore() {
     store.data['sync.v1'] = {'deviceId': deviceIdFor(name)};
@@ -56,6 +58,7 @@ class Device {
     folders = FolderStore(store, now: tick);
     days = NoteDayStore(store, now: tick);
     chats = KapyChatBook(store, now: tick);
+    memories = KapyMemories(store, now: tick);
     sync = SyncService(
       notes: notes,
       state: state,
@@ -75,6 +78,7 @@ class Device {
         days: withDays ? days : null,
         chats: withChats ? chats : null,
         chatsOn: () => pro,
+        memories: withMemories ? memories : null,
         docs: docs,
         noteIsLive: (id) => notes.byId(id) != null,
         deletedNotes: () => [
@@ -113,6 +117,11 @@ class Device {
   /// the sync by `withChats: false`, which is a build from before them.
   late final KapyChatBook chats;
   final bool withChats;
+
+  /// What Kapy AI remembers, left out of the sync by `withMemories: false`,
+  /// which is a build from before memories.
+  late final KapyMemories memories;
+  final bool withMemories;
   bool pro = true;
   late final SyncService sync;
 
@@ -127,6 +136,7 @@ class Device {
     await folders.load();
     await days.load();
     await chats.load();
+    if (withMemories) await memories.load();
   }
 
   Future<void> pass() async {

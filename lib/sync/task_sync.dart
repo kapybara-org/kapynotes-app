@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../ai/kapy_chat_book.dart';
 import '../ai/kapy_chat_records.dart';
+import '../ai/kapy_memory.dart';
 import '../data/folders.dart';
 import '../data/note_days.dart';
 import '../data/tags.dart';
@@ -15,7 +16,8 @@ import 'vault.dart';
 
 /// Keeps the account's record stream in step with this device: the task
 /// index, read from changed notes' checklist lines, the tags, the folders
-/// and, for an account with Pro, the Kapy AI chats. One pass sends what they
+/// what Kapy AI remembers and, for an account with Pro, the Kapy AI chats.
+/// One pass sends what they
 /// owe and takes in what the server has, under one cursor. A payload with a
 /// `kind` is a tag's, a note's tags, a folder's, a note's place in one, a
 /// chat or a chat's message, one without is a task. See `tasks.ts`,
@@ -44,6 +46,7 @@ class TaskSync {
     required Iterable<String> Function() deletedNotes,
     KapyChatBook? chats,
     bool Function()? chatsOn,
+    KapyMemories? memories,
     this.delay = const Duration(seconds: 1),
   }) : _api = api,
        _vault = vault,
@@ -55,8 +58,12 @@ class TaskSync {
        _noteIsLive = noteIsLive,
        _deletedNotes = deletedNotes,
        _chats = chats,
-       _chatsOn = chatsOn ?? (() => true) {
+       _chatsOn = chatsOn ?? (() => true),
+       _memories = memories {
     _tags.addListener(_onTags);
+    _memories
+      ?..addListener(_onMemories)
+      ..syncing = true;
     _folders?.addListener(_onFolders);
     _days?.addListener(_onDays);
     _chats
@@ -74,6 +81,7 @@ class TaskSync {
   final bool Function(String noteId) _noteIsLive;
   final KapyChatBook? _chats;
   final bool Function() _chatsOn;
+  final KapyMemories? _memories;
 
   /// The notes deleted on this device that are gone for good.
   final Iterable<String> Function() _deletedNotes;
@@ -122,6 +130,10 @@ class TaskSync {
 
   void _onChats() {
     if (_chats?.owes ?? false) schedule();
+  }
+
+  void _onMemories() {
+    if (_memories?.owes ?? false) schedule();
   }
 
   /// Whether chats go up and come down in this pass.
@@ -316,6 +328,17 @@ class TaskSync {
                 acknowledge: () => days.acknowledge(item),
               ),
       ];
+      final memories = _memories;
+      final owedMemories = [
+        if (memories != null)
+          for (final item in memories.owed())
+            (
+              id: item.key,
+              updatedAt: item.updatedAt,
+              payload: item.payload,
+              acknowledge: () => memories.acknowledge(item),
+            ),
+      ];
       final owedChats = [
         if (_chatsSync)
           for (final item in _chats!.owed())
@@ -329,11 +352,18 @@ class TaskSync {
       if (owed.isEmpty &&
           owedFolders.isEmpty &&
           owedDays.isEmpty &&
+          owedMemories.isEmpty &&
           owedChats.isEmpty) {
         return;
       }
       final chunks = [
-        for (final list in [owed, owedFolders, owedDays, owedChats])
+        for (final list in [
+          owed,
+          owedFolders,
+          owedDays,
+          owedMemories,
+          owedChats,
+        ])
           for (var i = 0; i < list.length; i += tasksPushMax)
             list.sublist(
               i,
@@ -368,6 +398,7 @@ class TaskSync {
         _tags.hold();
         _folders?.hold();
         _days?.hold();
+        _memories?.hold();
         _chats?.hold();
         try {
           for (final item in chunk) {
@@ -378,6 +409,7 @@ class TaskSync {
           _tags.release();
           _folders?.release();
           _days?.release();
+          _memories?.release();
           _chats?.release();
         }
         for (final conflict in result.conflicts) {
@@ -396,6 +428,7 @@ class TaskSync {
       _tags.hold();
       _folders?.hold();
       _days?.hold();
+      _memories?.hold();
       _chats?.hold();
       try {
         for (final record in page.records) {
@@ -407,6 +440,7 @@ class TaskSync {
         _tags.release();
         _folders?.release();
         _days?.release();
+        _memories?.release();
         _chats?.release();
       }
       if (!page.hasMore) break;
@@ -439,6 +473,7 @@ class TaskSync {
       );
       final dayNote = _dayNote(record.id);
       if (dayNote != null) _days?.applyRemoteDelete(dayNote, updatedAt);
+      _memories?.applyRemoteDelete(record.id, updatedAt);
       if (_chatsSync) {
         final key = _chats!.keyOfRecord(record.id);
         if (key != null) _chats.applyRemoteDelete(key, updatedAt);
@@ -530,6 +565,16 @@ class TaskSync {
           return;
         }
         _days.applyRemote(day, updatedAt);
+      case memoryKind when _memories != null:
+        _tags.dropUnknown(record.id);
+        final memory = KapyMemory.fromPayload(record.id, decoded);
+        if (memory == null) {
+          debugPrint(
+            'KapyNotes: memory record ${record.id} is not one of ours',
+          );
+          return;
+        }
+        _memories.applyRemote(memory, updatedAt);
       default:
         _tags.keepUnknown(record.id, updatedAt);
     }
@@ -598,6 +643,9 @@ class TaskSync {
     _tags.removeListener(_onTags);
     _folders?.removeListener(_onFolders);
     _days?.removeListener(_onDays);
+    _memories
+      ?..removeListener(_onMemories)
+      ..syncing = false;
     _chats
       ?..removeListener(_onChats)
       ..detach();

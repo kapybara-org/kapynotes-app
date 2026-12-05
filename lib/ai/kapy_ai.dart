@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../recaps/recap_period.dart';
 import 'answer_engine.dart';
+import 'kapy_memory.dart';
 import 'period_scope.dart';
 
 /// The shared contract between Kapy AI's engine (lib/ai/) and its UI
@@ -810,6 +811,26 @@ class KapyTranslationDraft {
 }
 
 /// Kapy AI: chats, models, accounts and answers.
+/// What Kapy AI remembered or forgot from one of the person's messages, for
+/// the quiet line under it, with Undo.
+@immutable
+class KapyMemoryNote {
+  const KapyMemoryNote({this.remembered = const [], this.forgot = const []});
+
+  final List<String> remembered;
+  final List<String> forgot;
+
+  /// "Remembered: Gunjan is my colleague", "Forgot: I live in Pune", or
+  /// "Forgot 12 things".
+  String get line => [
+    if (remembered.isNotEmpty) 'Remembered: ${remembered.join('; ')}',
+    if (forgot.length == 1)
+      'Forgot: ${forgot.single}'
+    else if (forgot.isNotEmpty)
+      'Forgot ${forgot.length} things',
+  ].join(' · ');
+}
+
 abstract class KapyAi extends ChangeNotifier {
   /// The Settings switch. Off hides the toolbar button, ⌘J does nothing and
   /// ⌘K reads "Search". Chats are kept.
@@ -859,6 +880,18 @@ abstract class KapyAi extends ChangeNotifier {
   /// Whether the chats are syncing to the account's other devices right now:
   /// Pro, and signed in with sync on. False keeps them on this device.
   bool get chatsSync => false;
+
+  /// What Kapy AI remembers, for Settings → Kapy AI → Memory. Null where
+  /// nothing is kept.
+  KapyMemories? get memories => null;
+
+  /// What Kapy AI remembered or forgot from the person's message
+  /// [messageId], while the app is open, for the line under it.
+  KapyMemoryNote? memoryNote(String messageId) => null;
+
+  /// Takes back [memoryNote] of [messageId]: what it remembered is forgotten
+  /// and what it forgot comes back.
+  void undoMemory(String messageId) {}
 
   /// Whether the book holds a recap, which [clearHistory] deletes with the
   /// chats although it shows in the timeline rather than the chat list.

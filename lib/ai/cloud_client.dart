@@ -193,6 +193,12 @@ class KapyCloudClient implements StreamingAnswerEngine {
                 'text': note.text,
                 'edited': note.edited.toUtc().toIso8601String(),
               },
+            if (request.memories.isNotEmpty)
+              {
+                'title': memoriesTitle,
+                'text': memoriesNote(request.memories),
+                'edited': request.today.toUtc().toIso8601String(),
+              },
           ],
           'history': [
             for (final message in request.history)
