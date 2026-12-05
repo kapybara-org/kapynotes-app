@@ -322,7 +322,7 @@ class KapyAiConversation extends StatefulWidget {
 
   /// Adds an answer, its Markdown as written, to the open note; null when
   /// no note is open that can take it.
-  final ValueChanged<String>? onAddToNote;
+  final bool Function(String answer)? onAddToNote;
 
   /// The title of the note [onAddToNote] writes into.
   final String? addToNoteTitle;
@@ -657,7 +657,7 @@ class _Answer extends StatelessWidget {
   final KapyAi kapyAi;
   final KapyMessage message;
   final String sources;
-  final ValueChanged<String>? onAddToNote;
+  final bool Function(String answer)? onAddToNote;
 
   /// The note Add to note writes into.
   final String? addToNoteTitle;
@@ -702,8 +702,15 @@ class _Answer extends StatelessWidget {
     final title = addToNoteTitle;
     final saves = kapyAi.canSaveAsNote(message);
     void added() {
-      add!(message.text);
-      Toast.show(context, 'Added to the note', icon: KapyIcons.noteAddRounded);
+      if (add!(message.text)) {
+        Toast.show(
+          context,
+          'Added to the note',
+          icon: KapyIcons.noteAddRounded,
+        );
+      } else {
+        Toast.show(context, 'Open the note to add this to it', isError: true);
+      }
     }
 
     void saved() {

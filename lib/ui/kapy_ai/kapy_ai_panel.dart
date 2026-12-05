@@ -189,7 +189,7 @@ class KapyAiPanel extends StatefulWidget {
 
   /// Adds an answer to the note that is open, as Markdown; null when none
   /// that can take it is.
-  final ValueChanged<String>? onAddToNote;
+  final bool Function(String answer)? onAddToNote;
 
   /// The title of the note [onAddToNote] writes into.
   final String? addToNoteTitle;

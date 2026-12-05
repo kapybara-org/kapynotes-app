@@ -81,7 +81,7 @@ FakeKapyAi _ai(List<KapyMessage> messages) => FakeKapyAi(
 Widget _panel(
   FakeKapyAi ai, {
   bool inSheet = false,
-  ValueChanged<String>? onAddToNote,
+  bool Function(String answer)? onAddToNote,
   String? addToNoteTitle,
   ValueChanged<String>? onOpenNote,
 }) {
@@ -361,7 +361,7 @@ void main() {
       String? added;
       final ai = _ai([_question('Budget?'), _answer(_rich)]);
       await tester.pumpWidget(
-        _app(_panel(ai, onAddToNote: (md) => added = md)),
+        _app(_panel(ai, onAddToNote: (md) => (added = md).isNotEmpty)),
       );
       await tester.tap(find.byKey(const ValueKey('kapy-ai-copy')));
       await tester.pump();
@@ -390,7 +390,7 @@ void main() {
         _app(
           _panel(
             ai,
-            onAddToNote: (md) => added = md,
+            onAddToNote: (md) => (added = md).isNotEmpty,
             addToNoteTitle: 'Trip budget',
             onOpenNote: (id) => opened = id,
           ),
@@ -420,6 +420,25 @@ void main() {
       expect(opened, 'made');
       await tester.pump(const Duration(seconds: 3));
     });
+
+    testWidgets(
+      'an answer that could not land says so, not that it was added',
+      (tester) async {
+        await tester.pumpWidget(
+          _app(
+            _panel(
+              _ai([_question('Q'), _answer('A')]),
+              onAddToNote: (_) => false,
+            ),
+          ),
+        );
+        await tester.tap(find.byKey(const ValueKey('kapy-ai-add-to-note')));
+        await tester.pump();
+        expect(find.text('Added to the note'), findsNothing);
+        expect(find.text('Open the note to add this to it'), findsOneWidget);
+        await tester.pump(const Duration(seconds: 5));
+      },
+    );
 
     testWidgets('with no note open, the answer is saved as a new note', (
       tester,
@@ -487,7 +506,7 @@ void main() {
                     border: Border.all(color: context.palette.separator),
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: _panel(ai, inSheet: phone, onAddToNote: (_) {}),
+                  child: _panel(ai, inSheet: phone, onAddToNote: (_) => true),
                 ),
               ),
             ),
