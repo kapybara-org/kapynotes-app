@@ -884,6 +884,46 @@ class KapyAiController extends KapyAi {
     await _answer();
   }
 
+  @override
+  bool canSaveAsNote(KapyMessage answer) =>
+      _library != null &&
+      answer.role == KapyRole.assistant &&
+      answer.act == null &&
+      answer.text.trim().isNotEmpty;
+
+  @override
+  ({String? noteId, String? refused}) saveAsNote(
+    KapyChat chat,
+    KapyMessage answer,
+  ) {
+    final library = _library;
+    if (library == null || !canSaveAsNote(answer)) {
+      return (noteId: null, refused: null);
+    }
+    final at = chat.messages.indexWhere((message) => message.id == answer.id);
+    final asked = [
+      for (final message in chat.messages.take(max(0, at)))
+        if (message.role == KapyRole.user) message.text,
+    ].lastOrNull;
+    final made = noteTextOf(
+      keepLinks(answer.text, linksIn(linkSources(chat, answer))),
+      markdownNote: _markdownNote(),
+    );
+    if (made.text.length > McpLibrary.maxNoteText) {
+      return (noteId: null, refused: 'This answer is too long for a note.');
+    }
+    try {
+      final note = library.create(
+        title: noteTitleOf(asked ?? chat.title),
+        body: made.text,
+        formats: made.formats,
+      );
+      return (noteId: note.id, refused: null);
+    } on McpRefusal catch (refusal) {
+      return (noteId: null, refused: refusal.message);
+    }
+  }
+
   /// [linkSources] and [readWhole] by answer id, until a note changes.
   final _linkSources = <String, String>{};
   final _readWhole = <String, bool>{};
@@ -1955,6 +1995,10 @@ class KapyAiController extends KapyAi {
       ),
     };
   }
+
+  @override
+  KapyCloudLocked? get lockedUpFront =>
+      model.kind == KapyModelKind.cloud && !isPro ? _cloudLocked(model) : null;
 
   /// Kapy AI Cloud refused [model]'s question: [signIn] when the server said
   /// the session ended, [upgrade] when it said there's no Pro, and either

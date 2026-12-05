@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ui/editor/slash_commands.dart';
 import 'package:kapy_notes/ui/editor/table_controls.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -526,10 +527,6 @@ void main() {
     testWidgets('a column border stops where the other columns keep their '
         'longest word whole', (tester) async {
       final (desk, frame) = await open(tester);
-      final before = [
-        for (var c = 0; c < frame.columns; c++)
-          frame.columnEdges[c + 1] - frame.columnEdges[c],
-      ];
       await hover(tester, cell(frame, 1, 0));
       final edge = Offset(frame.columnEdges[1], cell(frame, 2, 0).dy);
       await drag(tester, edge, edge.translate(-200, 0));
@@ -547,12 +544,52 @@ void main() {
       for (var c = 1; c < after.columns; c++) {
         expect(
           after.columnEdges[c + 1] - after.columnEdges[c],
-          greaterThanOrEqualTo(before[c] - 0.5),
+          greaterThanOrEqualTo(frame.columnLimits[c].min - 0.5),
           reason: 'column $c keeps room for "${['Who', 'Cost'][c - 1]}"',
         );
       }
     }, variant: _mac);
+
+    testWidgets('a short drag of a column border sizes it and opens no cell', (
+      tester,
+    ) async {
+      final (desk, frame) = await open(tester);
+      await hover(tester, cell(frame, 1, 0));
+      final edge = Offset(frame.columnEdges[1], cell(frame, 2, 0).dy);
+      await hover(tester, edge);
+      await drag(tester, edge, edge.translate(8, 0));
+      expect(desk.text, isNot(_body), reason: 'the column was sized');
+      expect(find.byKey(const ValueKey('table-cell-editor')), findsNothing);
+    }, variant: _mac);
   });
+
+  for (final (name, variant, window) in [
+    ('desktop', _mac, const Size(900, 600)),
+    ('phone', _phone, const Size(390, 640)),
+  ]) {
+    testWidgets('a new table on a $name starts with even columns across the '
+        'page', (tester) async {
+      final (desk, frame) = await open(
+        tester,
+        body: _with(markdownTableTemplate(rows: 3, columns: 3)),
+        window: window,
+      );
+      final widths = [
+        for (var c = 0; c < frame.columns; c++)
+          frame.columnEdges[c + 1] - frame.columnEdges[c],
+      ];
+      for (final width in widths) {
+        expect(width, closeTo(widths.first, 0.5));
+      }
+      final writing = desk.note.toGlobal(Offset.zero).dx;
+      expect(frame.grid.left, closeTo(writing, 0.5));
+      expect(
+        frame.grid.width,
+        greaterThan(window.width / 2),
+        reason: 'across the page, not bunched at its left',
+      );
+    }, variant: variant);
+  }
 
   group('right-click on a cell', () {
     Future<void> rightClick(WidgetTester tester, Offset at) async {
@@ -915,11 +952,105 @@ void main() {
       tester,
     ) async {
       final (desk, frame) = await open(tester, window: const Size(390, 640));
-      final at = inWords(frame, 2, 1, 22);
+      final at = cell(frame, 2, 1);
       await tester.tapAt(at);
       await desk.settle();
       await expectCaretAt(desk, at);
     }, variant: _phone);
+
+    // KAP-654 again: a mouse over a table shows every column border's
+    // resize strip, 4 px into the cells either side, and a click there that
+    // didn't drag did nothing, so the cell open before kept the keyboard.
+    for (final from in ['another cell', 'the note']) {
+      testWidgets('a click by a column border, from $from, opens the cell '
+          'under it', (tester) async {
+        final (desk, frame) = await open(tester, body: body);
+        // As quick as a trackpad's tap, which lifts before the next frame.
+        Future<void> click(Offset at) async {
+          final pointer = await hover(tester, at);
+          await pointer.down(at);
+          await pointer.up();
+          await desk.settle();
+        }
+
+        if (from == 'another cell') {
+          await click(cell(frame, 2, 1));
+          expect(editing(tester).text, '4C × 6 sq mm copper');
+        } else {
+          await click(desk.on('after', 3));
+          expect(field, findsNothing);
+        }
+        final border = frame.columnEdges[1];
+        final start = Offset(border + 2, frame.rowEdges[1] + 18);
+        await click(start);
+        expect(field, findsOneWidget);
+        expect(editing(tester).text, words);
+        expect(editing(tester).selection.isCollapsed, isTrue);
+        expect(editing(tester).selection.baseOffset, 0);
+        await desk.typeInField('#');
+        expect(editing(tester).text, '#$words');
+
+        final end = Offset(border - 2, frame.rowEdges[2] + 18);
+        await click(end);
+        expect(editing(tester).text, 'AC Cable');
+        expect(editing(tester).selection.isCollapsed, isTrue);
+        expect(editing(tester).selection.baseOffset, 'AC Cable'.length);
+        expect(
+          FocusManager.instance.primaryFocus,
+          tester.widget<TextField>(field).focusNode,
+        );
+
+        // The column's grip answers only around its chip, in the middle of
+        // the table's top edge: by the header's corner, the click is the
+        // header's.
+        await click(Offset(border + 20, frame.rowEdges[0] + 3));
+        expect(editing(tester).text, 'Spec');
+        expect(
+          desk.text,
+          body.replaceFirst('| DC Cable | 1C', '| DC Cable | #1C'),
+        );
+      }, variant: TargetPlatformVariant.desktop());
+    }
+
+    // Two taps in a row on a phone count as a double tap in the note under
+    // the table, whose menu, opened by the second, was the table's sheet.
+    for (final from in ['another cell', 'the line below']) {
+      testWidgets('a quick tap after a tap on $from lands the caret, and '
+          'opens no sheet', (tester) async {
+        final (desk, frame) = await open(
+          tester,
+          body: body,
+          window: const Size(390, 640),
+        );
+        Future<void> tap(Offset at) async {
+          final finger = await tester.startGesture(at);
+          await tester.pump(const Duration(milliseconds: 40));
+          await finger.up();
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+
+        // The last line of each cell, so the two taps are near enough to
+        // count as one double tap.
+        Offset lastLine(int row) =>
+            Offset(frame.columnEdges[1] + 32, frame.rowEdges[row + 1] - 12);
+        final at = lastLine(2);
+        final first = from == 'another cell'
+            ? lastLine(1)
+            : Offset(at.dx, desk.on('after').dy);
+        expect((at - first).distance, lessThan(kDoubleTapSlop));
+        await tap(first);
+        await tester.pump(const Duration(milliseconds: 80));
+        await tap(at);
+        await desk.settle();
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(editing(tester).text, '4C × 6 sq mm copper');
+        expect(
+          FocusManager.instance.primaryFocus,
+          tester.widget<TextField>(field).focusNode,
+        );
+        await expectCaretAt(desk, at);
+      }, variant: TargetPlatformVariant.mobile());
+    }
   });
 
   group('shortcuts', () {

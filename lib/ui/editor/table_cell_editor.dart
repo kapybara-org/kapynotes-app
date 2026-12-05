@@ -38,6 +38,8 @@ class TableCellEditor extends ChangeNotifier {
   OverlayEntry? _entry;
   Rect _anchor = Rect.zero;
   TextStyle _style = const TextStyle();
+  String? _hint;
+  Color _hintColor = const Color(0x00000000);
   TextAlign _textAlign = TextAlign.left;
   double _padding = 10;
   double _top = 0;
@@ -65,8 +67,8 @@ class TableCellEditor extends ChangeNotifier {
   VoidCallback? _onDone;
   ValueChanged<Offset>? _onTapOutside;
 
-  /// Presses the field lets through to what is under it: a phone's table
-  /// grips, whose finger-sized targets reach over the cell's edge.
+  /// Presses the field lets through to what is under it: the table's grips,
+  /// its "+" and its column borders, which reach over the cell's edge.
   bool Function(Offset global)? _passThrough;
   ValueChanged<bool>? _onTab;
   ValueChanged<AxisDirection>? _onArrow;
@@ -350,6 +352,8 @@ class TableCellEditor extends ChangeNotifier {
     required bool caretAtStart,
     required bool reset,
     required TextStyle style,
+    String? hint,
+    required Color hintColor,
     required TextAlign textAlign,
     required double padding,
     required double top,
@@ -377,6 +381,8 @@ class TableCellEditor extends ChangeNotifier {
     _passThrough = passThrough;
     _anchor = anchor;
     _style = style;
+    _hint = hint;
+    _hintColor = hintColor;
     _textAlign = textAlign;
     _padding = padding;
     _top = top;
@@ -624,7 +630,10 @@ class _TableCellEditorBody extends StatelessWidget {
     smartQuotesType: SmartQuotesType.disabled,
     selectionHeightStyle: BoxHeightStyle.strut,
     selectionWidthStyle: BoxWidthStyle.tight,
-    decoration: const InputDecoration(
+    decoration: InputDecoration(
+      hintText: editor._hint,
+      hintStyle: editor._style.copyWith(color: editor._hintColor),
+      hintMaxLines: 1,
       isCollapsed: true,
       border: InputBorder.none,
       enabledBorder: InputBorder.none,

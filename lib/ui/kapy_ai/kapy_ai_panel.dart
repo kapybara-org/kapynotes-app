@@ -205,6 +205,7 @@ class KapyAiPanel extends StatefulWidget {
     this.onExpand,
     this.mentionPlace,
     this.onAddToNote,
+    this.addToNoteTitle,
   });
 
   final bool compact;
@@ -227,7 +228,10 @@ class KapyAiPanel extends StatefulWidget {
 
   /// Adds an answer to the note that is open, as Markdown; null when none
   /// that can take it is.
-  final ValueChanged<String>? onAddToNote;
+  final bool Function(String answer)? onAddToNote;
+
+  /// The title of the note [onAddToNote] writes into.
+  final String? addToNoteTitle;
 
   final KapyAi kapyAi;
   final KapyAiPanelController controller;
@@ -759,6 +763,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                   onSignIn: widget.onSignIn,
                   onUpgrade: widget.onUpgrade,
                   onAddToNote: widget.onAddToNote,
+                  addToNoteTitle: widget.addToNoteTitle,
                   now: widget.now(),
                   compact: true,
                 ),
@@ -1149,8 +1154,20 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     }
     if (chat == null || chat.messages.isEmpty) {
       final noteId = _noteId;
+      final locked = _ai.lockedUpFront;
       return KapyAiEmpty(
         menu: _picking ? _menu : null,
+        notice: locked == null
+            ? null
+            : KapyAiNotice(
+                kapyAi: _ai,
+                pending: locked,
+                upFront: true,
+                onPickAnother: () => setState(() => _picking = true),
+                onManageAccounts: widget.onManageAccounts,
+                onSignIn: widget.onSignIn,
+                onUpgrade: widget.onUpgrade,
+              ),
         suggestions: noteId == null
             ? kapyAiExamples
             : [
@@ -1171,6 +1188,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       onSignIn: widget.onSignIn,
       onUpgrade: widget.onUpgrade,
       onAddToNote: widget.onAddToNote,
+      addToNoteTitle: widget.addToNoteTitle,
       onEditQuestion: _edit,
       now: widget.now(),
     );

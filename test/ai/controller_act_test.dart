@@ -23,6 +23,7 @@ void main() {
   late FakeDeviceModel device;
   late List<http.Request> sent;
   late Map<String, Object?> act;
+  late String answered;
   late String? noResearch;
 
   setUp(() async {
@@ -31,6 +32,7 @@ void main() {
     device = FakeDeviceModel();
     sent = [];
     act = {'reply': 'Done.'};
+    answered = 'cloud answer';
     noResearch = null;
     ChangeWash.latest.value = null;
   });
@@ -44,6 +46,7 @@ void main() {
   Future<KapyAiController> build({
     bool library = true,
     bool cloud = true,
+    bool canCreate = true,
   }) async {
     final ai = KapyAiController(
       store: store,
@@ -73,7 +76,7 @@ void main() {
           );
         }
         return http.Response(
-          jsonEncode({'answer': 'cloud answer', 'usage': usage}),
+          jsonEncode({'answer': answered, 'usage': usage}),
           200,
         );
       }),
@@ -82,7 +85,11 @@ void main() {
       now: () => testNow,
       environment: const {},
       library: library
-          ? McpLibrary(notes: notes, engine: CalcEngine.new)
+          ? McpLibrary(
+              notes: notes,
+              engine: CalcEngine.new,
+              canCreate: () => canCreate,
+            )
           : null,
       markdownNote: () => false,
     );
@@ -438,5 +445,49 @@ void main() {
     expect(answerOf(ai).act, isNull);
     expect(answerOf(ai).text, isNot('Done.'));
     expect(notes.byId('kyoto')!.body, _kyoto);
+  });
+
+  test('New note keeps an answer as a note of its own, titled with its '
+      'question, without links its sources lack', () async {
+    answered =
+        'Two are left: a [rain jacket](https://evil.example/pay) and '
+        'a Suica card, see https://evil.example/now';
+    final ai = await build();
+    await ask(ai, 'Which tasks are left\nin this note?', noteId: 'kyoto');
+    final chat = ai.current!;
+    expect(ai.canSaveAsNote(chat.messages.first), isFalse);
+    expect(ai.canSaveAsNote(answerOf(ai)), isTrue);
+
+    final made = ai.saveAsNote(chat, answerOf(ai));
+    expect(made.refused, isNull);
+    final note = notes.byId(made.noteId!)!;
+    expect(note.title, 'Which tasks are left in this note?');
+    expect(note.body, contains('Two are left: a rain jacket and a Suica card'));
+    expect(note.body, isNot(contains('evil.example')));
+    expect(notes.byId('kyoto')!.body, _kyoto);
+  });
+
+  test('New note says why when no note can be made', () async {
+    answered = 'Two are left.';
+    final ai = await build(canCreate: false);
+    await ask(ai, 'Which tasks are left in this note?', noteId: 'kyoto');
+    final count = notes.allNotes.length;
+
+    final made = ai.saveAsNote(ai.current!, answerOf(ai));
+    expect(made.noteId, isNull);
+    expect(made.refused, contains('note limit'));
+    expect(notes.allNotes, hasLength(count));
+
+    answered = List.filled(3500, 'A line of an answer, kept short.').join('\n');
+    final long = await build();
+    await ask(long, 'Which tasks are left in this note?', noteId: 'kyoto');
+    expect(
+      long.saveAsNote(long.current!, answerOf(long)).refused,
+      'This answer is too long for a note.',
+    );
+    expect(notes.allNotes, hasLength(count));
+
+    final without = await build(library: false);
+    expect(without.canSaveAsNote(answerOf(ai)), isFalse);
   });
 }

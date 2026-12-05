@@ -311,18 +311,12 @@ void main() {
           )
           .controller
           .value;
-      expect(typing.text, 'Column 1');
-      expect(
-        typing.selection,
-        const TextSelection(baseOffset: 0, extentOffset: 8),
-      );
+      expect(typing.text, isEmpty);
+      expect(tester.widget<TextField>(cell).decoration!.hintText, 'Column 1');
 
       await tester.enterText(cell, 'cell one');
       await tester.pumpAndSettle();
-      expect(
-        NoteDriver(tester).value.text,
-        contains('| cell one | Column 2 |'),
-      );
+      expect(NoteDriver(tester).value.text, contains('| cell one |  |'));
       expect(
         tester.getRect(cell).bottom,
         lessThanOrEqualTo(_shownBottom(tester)),

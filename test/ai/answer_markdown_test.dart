@@ -128,6 +128,8 @@ void main() {
       ),
       'Plan\n☑ Book it\nA\tB\n1\t2',
     );
-    expect(answerPlainText('Before\n\n---\n\nAfter'), 'Before\n---\nAfter');
+    expect(answerPlainText('Before\n\n---\n\nAfter'), 'Before\n\n---\nAfter');
+    expect(answerPlainText('---\nAfter'), '---\nAfter');
+    expect(answerPlainText('> Quoted\n>\n> ---'), '“ Quoted\n“ \n“ ---');
   });
 }
