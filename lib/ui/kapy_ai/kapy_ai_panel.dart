@@ -11,13 +11,13 @@ import '../../core/phone_keyboard.dart';
 import '../../core/platform.dart';
 import '../../core/popup_keyboard.dart';
 import '../../core/theme.dart';
-import '../../core/toast.dart';
 import '../../recaps/recap_period.dart';
 import '../compact_icon_button.dart';
 import '../context_menu.dart';
 import '../editor/change_wash.dart';
 import '../editor/editor_context_menu.dart';
 import '../regular_width.dart';
+import '../side_panel.dart';
 import 'kapy_ai_chats.dart';
 import 'kapy_ai_conversation.dart';
 import 'kapy_ai_parts.dart';
@@ -1168,75 +1168,12 @@ class KapyAiDock extends StatelessWidget {
     listenable: Listenable.merge([controller, kapyAi]),
     builder: (context, _) {
       if (!controller.isOpen || !kapyAi.enabled) return child;
-      final palette = context.palette;
-      final page = _PanelOpen(child: child);
-      if (MediaQuery.sizeOf(context).width >= kapyAiOverlayBelow) {
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(child: page),
-            ToastClearance.beside(
-              child: Container(
-                width: kapyAiPanelWidth,
-                decoration: BoxDecoration(
-                  border: Border(
-                    left: BorderSide(
-                      color: palette.separator,
-                      width: AppHairline.of(context),
-                    ),
-                  ),
-                ),
-                child: panel,
-              ),
-            ),
-          ],
-        );
-      }
-      // Over a page narrower than the panel and its margins, the panel takes
-      // the page's width less the margins, rather than running off its left.
-      return LayoutBuilder(
-        builder: (context, box) => Stack(
-          fit: StackFit.expand,
-          children: [
-            page,
-            Positioned(
-              top: 12,
-              right: 12,
-              bottom: 12,
-              width: math.min(
-                kapyAiPanelWidth,
-                math.max(0.0, box.maxWidth - 24),
-              ),
-              child: ToastClearance.beside(
-                child: DecoratedBox(
-                  key: const ValueKey('kapy-ai-overlay'),
-                  decoration: BoxDecoration(
-                    color: palette.wellBackground,
-                    border: Border.all(color: palette.separator),
-                    borderRadius: BorderRadius.circular(AppRadii.surface),
-                    boxShadow: [
-                      BoxShadow(
-                        color: palette.shadowAt(0x99),
-                        offset: const Offset(0, 24),
-                        blurRadius: 48,
-                        spreadRadius: -16,
-                      ),
-                      BoxShadow(
-                        color: palette.shadowAt(0x59),
-                        offset: const Offset(0, 2),
-                        blurRadius: 8,
-                      ),
-                    ],
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(AppRadii.surface),
-                    child: panel,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
+      return SidePanelDock(
+        beside: MediaQuery.sizeOf(context).width >= kapyAiOverlayBelow,
+        width: kapyAiPanelWidth,
+        overlayKey: const ValueKey('kapy-ai-overlay'),
+        panel: panel,
+        child: _PanelOpen(child: child),
       );
     },
   );

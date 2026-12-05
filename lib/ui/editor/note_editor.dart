@@ -3536,6 +3536,26 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _focusNode.requestFocus();
   }
 
+  /// Points at [range] of the note, as a list that names a line of it asks:
+  /// brings it into view and washes it for a moment. With [select] it is
+  /// selected too, and the note takes the keyboard to change it.
+  void point(TextRange range, {bool select = false}) {
+    if (!mounted) return;
+    final length = _controller.text.length;
+    final shown = TextRange(
+      start: range.start.clamp(0, length),
+      end: range.end.clamp(0, length),
+    );
+    if (select && !widget.readOnly) {
+      _controller.selection = TextSelection(
+        baseOffset: shown.start,
+        extentOffset: shown.end,
+      );
+      _focusNode.requestFocus();
+    }
+    _startWash([shown]);
+  }
+
   /// Scrolls the note until the line holding the attachment at [offset] is
   /// in view, from its top when it is taller than the note's window.
   void showAttachment(int offset) {

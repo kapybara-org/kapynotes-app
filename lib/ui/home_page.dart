@@ -110,6 +110,7 @@ import 'folders_ui.dart'
         showAddNotesSheet,
         showFolderMenu;
 import 'context_menu.dart';
+import 'note_menu.dart';
 import 'day_strip.dart';
 import 'phone_tab_row.dart';
 import 'hidden_notes_gate.dart';
@@ -129,6 +130,7 @@ import 'phone_home_header.dart';
 import 'phone_note_header.dart';
 import 'note_day_scope.dart' show withNoteDays;
 import 'tasks/task_marks.dart';
+import 'tasks/task_note_panel.dart';
 import 'tasks/tasks_controller.dart';
 import 'tasks/tasks_screen.dart';
 import 'tasks/tasks_sidebar.dart';
@@ -704,6 +706,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _kapyAi?.removeListener(_onKapyAi);
     if (_kapyAi?.periods == _readPeriod) _kapyAi?.periods = null;
     _kapyPanel.dispose();
+    _taskNotePanel.dispose();
     _recapFolds.dispose();
     _pageSteps.dispose();
     _taskSteps.dispose();
@@ -3885,6 +3888,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// Whether Kapy AI's panel is open, and the note it was opened from.
   final _kapyPanel = KapyAiPanelController();
 
+  /// A list's note beside Tasks.
+  late final _taskNotePanel = TaskNotePanelController(widget.prefs);
+
   /// The phone's Kapy AI page, whose header's New chat starts a new chat.
   final _kapyAiPage = GlobalKey<KapyAiPageState>();
 
@@ -5189,6 +5195,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                 ShortcutAction.findNotes,
                               ),
                               searchPlaceholder: _searchPlaceholder,
+                              onNoteMenu: _showTaskNoteMenu,
                               onGotIt: switch (_taskFolds) {
                                 final folds? when !folds.howSeen =>
                                   () => setState(folds.markHowSeen),
@@ -5760,6 +5767,111 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _openTasksDone() =>
       setState(() => _taskFilter = const TaskFilter.done());
 
+  /// What a note in Tasks offers on a right-click or a long press: open it
+  /// beside the list or in Notes, add a task to it, then the note's own
+  /// menu, the one its row in the notes list has.
+  Future<void> _showTaskNoteMenu(
+    BuildContext context,
+    Note note,
+    Offset at,
+  ) async {
+    final actions = _noteMenuActions(note);
+    final touch = AppPlatform.isMobile;
+    final KapyMenu menu = (
+      heading: null,
+      groups: [
+        [
+          if (!touch)
+            const KapyMenuAction(
+              value: 'open-note',
+              label: 'Open note',
+              icon: KapyIcons.sidebarRightOutlined,
+            ),
+          KapyMenuAction(
+            value: 'open-in-notes',
+            label: touch ? 'Open note' : 'Open in Notes',
+            icon: KapyIcons.openExternalRounded,
+          ),
+          if (_canEditNote(note))
+            const KapyMenuAction(
+              value: 'add-task',
+              label: 'Add a task',
+              icon: KapyIcons.addRounded,
+            ),
+        ],
+        ...noteMenuGroups(context, actions),
+      ],
+    );
+    String key(String value) => '$value-note-${note.id}';
+    var spot = spotAt(at);
+    final choice = touch
+        ? await showKapyMenuSheet(
+            context,
+            menu,
+            title: _taskNoteLabel(note),
+            key: key,
+            useRootNavigator: true,
+          )
+        : await showKapyContextMenu<String>(
+            context: context,
+            globalPosition: at,
+            items: kapyMenuItems(menu, key: key),
+            onClosed: (placed) => spot = placed,
+            minWidth: KapyContextMenuSurface.rowMenuWidth,
+          );
+    if (!mounted || choice == null) return;
+    switch (choice) {
+      case 'open-note':
+        setState(() => _taskFilter = TaskFilter.note(note.id));
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _tasksPage.currentState?.showNote(),
+        );
+      case 'open-in-notes':
+        _openTaskNote(note.id);
+      case 'add-task':
+        setState(() => _taskFilter = TaskFilter.note(note.id));
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _taskAddFocus.requestFocus(),
+        );
+      default:
+        if (!context.mounted) return;
+        await runNoteMenuChoice(
+          context,
+          choice,
+          noteId: note.id,
+          actions: actions,
+          at: () => spot,
+        );
+    }
+  }
+
+  /// A note's own menu in Tasks, on the terms its row in the notes list
+  /// offers it.
+  NoteMenuActions _noteMenuActions(Note note) {
+    final mayEdit = _canEditNote(note);
+    final theirs = _sharedBy(note) != null;
+    return NoteMenuActions(
+      onTogglePin: () => _togglePinnedNote(note.id),
+      pinned: widget.notes.isPinned(note.id),
+      folders: _canMoveToFolder(note) ? widget.folders : null,
+      onShare: widget.account == null ? null : () => _shareNote(note.id),
+      shared: note.isShared,
+      onHide: mayEdit && !note.isShared
+          ? () => unawaited(_hideNote(note.id))
+          : null,
+      onArchive: mayEdit ? () => _archiveNote(note.id) : null,
+      archiveShortcut: widget.shortcuts.hintFor(ShortcutAction.deleteNote),
+      onDelete: _canRemoveNote(note)
+          ? () => unawaited(_deleteNote(note.id))
+          : null,
+      deleteLabel: [
+        theirs ? 'Remove note' : 'Delete note',
+        if (widget.prefs.askBeforeDeleting) '…',
+      ].join(),
+      deleteCannotUndo: theirs,
+    );
+  }
+
   /// Tasks on the page: Today and its date, how much is done and Choose
   /// again over Today, or the breadcrumb over the Done view.
   Widget _buildTasksPage(
@@ -5792,6 +5904,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               .hintFor(ShortcutAction.newNote)
               ?.keycapLabel,
           explainPair: _taskFolds?.howSeen == false,
+          notePanel: _taskNotePanel,
+          noteEditor: (note, key) =>
+              _buildEditor(note, key: key, active: false, cramped: true),
+          onNoteShown: _kapyPanel.close,
           toolbar: PageToolbar(
             path: filter.done
                 ? PagePath(
@@ -5806,6 +5922,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     title: note == null || home
                         ? 'Today'
                         : _taskNoteLabel(note),
+                    ofNote: note != null && !home,
                     now: tasks.now(),
                   ),
             listVisible: listVisible,
@@ -5821,6 +5938,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   filter: filter,
                   onChooseAgain: () => _tasksPage.currentState?.chooseAgain(),
                 ),
+              const TaskNoteToggle(),
             ],
           ),
         ),
@@ -6654,6 +6772,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     widget.prefs.rememberCaret(item.note.id, item.line.end);
                     _openTaskNote(item.note.id);
                   },
+                  onNoteMenu: _showTaskNoteMenu,
                   onOpenDone: _openTasksDone,
                   images: widget.notes.blobs,
                   displayTime: widget.prefs.displayTime,

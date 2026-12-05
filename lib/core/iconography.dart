@@ -691,4 +691,11 @@ class KapyIcons {
     0xE0FA,
     HugeIcons.strokeRoundedStickyNote03,
   );
+
+  /// A page with a panel down its right side: a list's note shown beside
+  /// Tasks.
+  static const sidebarRightOutlined = KapyIconData(
+    0xE0FE,
+    HugeIcons.strokeRoundedSidebarRight,
+  );
 }

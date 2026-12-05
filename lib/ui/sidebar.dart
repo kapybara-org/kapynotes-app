@@ -29,6 +29,7 @@ import 'folders_ui.dart';
 import 'join/joining_ui.dart' show joinedLine;
 import 'keycap.dart';
 import 'member_avatars.dart';
+import 'note_menu.dart';
 import 'note_picks.dart';
 import 'note_row_swipe.dart';
 import '../recaps/recap_period.dart';
@@ -45,7 +46,6 @@ import 'tag_colours.dart';
 import 'tag_ui.dart';
 import 'tasks/task_marks.dart' show metaStyle, uiStyle;
 import 'tonal_button.dart';
-import 'touch_sheet.dart';
 import 'window_drag_area.dart';
 
 /// What putting a note away looks like, everywhere it is offered: the filing
@@ -3736,191 +3736,40 @@ class _NoteRowState extends State<NoteRow> {
       return widget.pickedActions?.call(context) ??
           (heading: null, groups: const []);
     }
-    // Named only where there is a keyboard to press it on: this same menu
-    // opens on a long press on a phone, and a chord nobody there can type is
-    // a line of noise beside the thing they came to tap.
-    final archiveShortcut = AppPlatform.hasPointer
-        ? widget.archiveShortcut
-        : null;
-    return (
-      heading: null,
-      groups: [
-        [
-          if (AppPlatform.isMobile && widget.onToggleChecked != null)
-            const KapyMenuAction(
-              value: 'select',
-              label: 'Select',
-              icon: KapyIcons.checklistRounded,
-            ),
-          if (_canOpenInNewTab)
-            KapyMenuAction(
-              value: 'open-tab',
-              label: 'Open in new tab',
-              icon: KapyIcons.openExternalRounded,
-              hint: AppPlatform.isMacOS ? '⌘↵' : 'Ctrl+Enter',
-            ),
-          if (_canOpenToSide)
-            KapyMenuAction(
-              value: 'open-side',
-              label: 'Open to the side',
-              icon: KapyIcons.viewColumnOutlined,
-              hint: AppPlatform.isMacOS ? '⌥ click' : 'Alt+Click',
-            ),
-        ],
-        [
-          if (widget.onTogglePin != null)
-            KapyMenuAction(
-              value: 'pin',
-              label: widget.pinned ? 'Unpin note' : 'Pin note',
-              icon: KapyIcons.pinOutlined,
-            ),
-          if (TagShelf.maybeOf(context) != null)
-            const KapyMenuAction(
-              value: 'tags',
-              label: 'Tags…',
-              icon: KapyIcons.tagRounded,
-            ),
-          if (widget.folders != null)
-            const KapyMenuAction(
-              value: 'folder',
-              label: 'Move to folder…',
-              icon: KapyIcons.folderMoveOutlined,
-            ),
-          if (widget.onShare != null)
-            KapyMenuAction(
-              value: 'share',
-              label: widget.shared
-                  ? AppPlatform.isMobile
-                        ? 'Sharing'
-                        : 'Manage sharing'
-                  : 'Share note',
-              icon: KapyIcons.shareRounded,
-            ),
-          if (widget.onHide != null)
-            const KapyMenuAction(
-              value: 'hide',
-              label: 'Move to Hidden Notes',
-              icon: hiddenIcon,
-            ),
-          if (widget.onRestore != null)
-            const KapyMenuAction(
-              value: 'restore',
-              label: 'Restore note',
-              icon: restoreIcon,
-            ),
-          if (widget.onPutBack != null)
-            const KapyMenuAction(
-              value: 'put-back',
-              label: 'Put back',
-              icon: restoreIcon,
-            ),
-          if (widget.onUnhide != null)
-            const KapyMenuAction(
-              value: 'unhide',
-              label: 'Move to Notes',
-              icon: unhideIcon,
-            ),
-        ],
-        // The ways out of the list end the menu, the one that keeps the note
-        // before the one that does not, and only deleting is in the warning
-        // colour. The shortcut is named on whichever of them it does:
-        // archiving in the list, deleting where the note is already archived
-        // or hidden.
-        [
-          if (widget.onArchive != null)
-            KapyMenuAction(
-              value: 'archive',
-              label: 'Archive note',
-              icon: archiveIcon,
-              hint: archiveShortcut?.keycapLabel,
-            ),
-          if (widget.onDelete != null)
-            KapyMenuAction(
-              value: 'delete',
-              label: widget.deleteLabel,
-              icon: widget.note.isTrashed || widget.theirs
-                  ? deleteIcon
-                  : trashIcon,
-              hint: widget.onArchive == null
-                  ? archiveShortcut?.keycapLabel
-                  : null,
-              destructive: true,
-            ),
-        ],
-      ],
-    );
+    return (heading: null, groups: noteMenuGroups(context, _actions));
   }
+
+  /// What this row's menu offers, by what the list gives it.
+  NoteMenuActions get _actions => NoteMenuActions(
+    onSelect: widget.onToggleChecked,
+    onOpenInNewTab: _canOpenInNewTab ? widget.onOpenInNewTab : null,
+    onOpenToSide: _canOpenToSide ? widget.onOpenToSide : null,
+    onTogglePin: widget.onTogglePin,
+    pinned: widget.pinned,
+    folders: widget.folders,
+    onShare: widget.onShare,
+    shared: widget.shared,
+    onHide: widget.onHide,
+    onRestore: widget.onRestore,
+    onPutBack: widget.onPutBack,
+    onUnhide: widget.onUnhide,
+    onArchive: widget.onArchive,
+    archiveShortcut: widget.archiveShortcut,
+    onDelete: widget.onDelete,
+    deleteLabel: widget.deleteLabel,
+    deleteCannotUndo: widget.note.isTrashed || widget.theirs,
+  );
 
   String _actionKey(String value) => '$value-note-${widget.note.id}';
 
   /// The menu as a sheet on a phone: what it acts on, the note's title
   /// unless the menu names its own, over every line of it.
   Future<String?> _showTouchActions(BuildContext context, KapyMenu menu) =>
-      showTouchSheet<String>(
+      showKapyMenuSheet(
         context,
-        builder: (sheetContext) {
-          final palette = sheetContext.palette;
-          return DecoratedBox(
-            decoration: BoxDecoration(
-              color: palette.surfaceBackground,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(AppRadii.surface),
-              ),
-            ),
-            child: SafeArea(
-              top: false,
-              child: SingleChildScrollView(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 8, bottom: 8),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (!inTouchCard(sheetContext))
-                        Center(
-                          child: Container(
-                            width: 34,
-                            height: 4,
-                            decoration: BoxDecoration(
-                              color: palette.controlBorder,
-                              borderRadius: BorderRadius.circular(2),
-                            ),
-                          ),
-                        ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
-                        child: Text(
-                          menu.heading ?? widget.note.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: AppTypeScale.body,
-                            fontWeight: AppWeight.font(AppWeight.regular),
-                            fontVariations: AppWeight.wght(AppWeight.regular),
-                            color: palette.textPrimary,
-                          ),
-                        ),
-                      ),
-                      for (final action in menu.groups.expand((group) => group))
-                        InkWell(
-                          key: ValueKey(_actionKey(action.value)),
-                          onTap: () =>
-                              Navigator.of(sheetContext).pop(action.value),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 20,
-                              vertical: 14,
-                            ),
-                            child: KapyMenuActionRow(action, touch: true),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
+        menu,
+        title: widget.note.title,
+        key: _actionKey,
       );
 
   /// While picking, a menu is the picked notes', and the note it was opened
@@ -3992,23 +3841,13 @@ class _NoteRowState extends State<NoteRow> {
       }
       return;
     }
-    if (choice == 'select') widget.onToggleChecked?.call();
-    if (choice == 'archive') widget.onArchive?.call();
-    if (choice == 'restore') widget.onRestore?.call();
-    if (choice == 'put-back') widget.onPutBack?.call();
-    if (choice == 'hide') widget.onHide?.call();
-    if (choice == 'unhide') widget.onUnhide?.call();
-    if (choice == 'delete') widget.onDelete?.call();
-    if (choice == 'share') widget.onShare?.call();
-    if (choice == 'pin') widget.onTogglePin?.call();
-    if (choice == 'open-side') widget.onOpenToSide?.call();
-    if (choice == 'open-tab') widget.onOpenInNewTab?.call();
-    if (choice == 'tags' && context.mounted) {
-      await showTagPickerAt(context, anchor(), [widget.note.id]);
-    }
-    if (widget.folders case final folders? when choice == 'folder' && mounted) {
-      await moveNotesToFolder(context, anchor(), folders, [widget.note.id]);
-    }
+    await runNoteMenuChoice(
+      context,
+      choice,
+      noteId: widget.note.id,
+      actions: _actions,
+      at: anchor,
+    );
   }
 
   /// The desktop list's row or card, with its actions button while the
