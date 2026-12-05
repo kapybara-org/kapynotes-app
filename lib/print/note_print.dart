@@ -2,6 +2,8 @@ import '../calc/engine.dart';
 import '../data/note.dart';
 import '../data/note_attachment.dart';
 import '../data/note_format.dart';
+import '../ui/editor/markdown_editing.dart'
+    show markdownTableColumnWidth, markdownTableDashes;
 import '../ui/editor/markdown_syntax.dart';
 import '../ui/sidebar_timestamp.dart';
 
@@ -200,11 +202,63 @@ class PrintLine extends PrintBlock {
 }
 
 class PrintTable extends PrintBlock {
-  const PrintTable(this.rows, this.aligns);
+  const PrintTable(this.rows, this.aligns, {this.widths = const []});
 
   /// The header row first.
   final List<List<List<PrintRun>>> rows;
   final List<MarkdownCellAlign> aligns;
+
+  /// The width a person set on each column, in characters, or null where
+  /// the column fits its words.
+  final List<int?> widths;
+
+  int get columns =>
+      rows.fold(0, (most, row) => row.length > most ? row.length : most);
+
+  int? widthOf(int column) => column < widths.length ? widths[column] : null;
+
+  bool get sized => widths.any((width) => width != null);
+
+  /// How many characters [column] wants: what a person set, or its longest
+  /// cell up to 40.
+  int wantedCharacters(int column) {
+    if (widthOf(column) case final set?) return set;
+    var longest = 1;
+    for (final row in rows) {
+      if (column >= row.length) continue;
+      final length = row[column].fold<int>(
+        0,
+        (sum, run) => sum + run.text.length,
+      );
+      if (length > longest) longest = length;
+    }
+    return longest > 40 ? 40 : longest;
+  }
+
+  /// Each column's width across [room]. A table nobody sized spreads across
+  /// all of it in proportion to its words. A sized one keeps its sizes, at
+  /// [charWidth] a character plus [padding] either side, and is narrowed in
+  /// proportion only when it would be wider than [room].
+  List<double> columnWidths({
+    required double room,
+    required double charWidth,
+    required double padding,
+  }) {
+    final wanted = [
+      for (var column = 0; column < columns; column++)
+        wantedCharacters(column).toDouble(),
+    ];
+    if (!sized) {
+      final total = wanted.fold<double>(0, (sum, width) => sum + width);
+      return [for (final width in wanted) room * width / total];
+    }
+    final natural = [
+      for (final width in wanted) width * charWidth + padding * 2,
+    ];
+    final total = natural.fold<double>(0, (sum, width) => sum + width);
+    if (total <= room) return natural;
+    return [for (final width in natural) width * room / total];
+  }
 }
 
 class PrintCode extends PrintBlock {
@@ -230,15 +284,21 @@ class PrintImage extends PrintBlock {
   final NoteImageRef image;
 }
 
-/// A voice note, a video or a file: what it is, and its length or name.
+/// A voice note, a video or a file: what it is, and its length or name,
+/// then what a voice note says, where it has been written out.
 class PrintAttachment extends PrintBlock {
-  const PrintAttachment(this.label);
+  const PrintAttachment(this.label, {this.words});
 
   final String label;
+  final String? words;
 
   static PrintAttachment? of(NoteAttachmentRef ref) => switch (ref) {
-    NoteVoiceRef(:final durationMs) => PrintAttachment(
+    NoteVoiceRef(:final durationMs, :final transcript) => PrintAttachment(
       'Voice note · ${_length(durationMs)}',
+      words: switch (transcript?.text.trim()) {
+        final String words when words.isNotEmpty => words,
+        _ => null,
+      },
     ),
     NoteVideoRef(:final durationMs) => PrintAttachment(
       'Video · ${_length(durationMs)}',
@@ -437,10 +497,17 @@ class _Reader {
       )
       .firstOrNull;
 
-  PrintTable _table(MarkdownTable table) => PrintTable([
-    for (final row in table.rows)
-      [for (final cell in row.cells) _runs(cell.start, cell.end)],
-  ], table.aligns);
+  PrintTable _table(MarkdownTable table) => PrintTable(
+    [
+      for (final row in table.rows)
+        [for (final cell in row.cells) _runs(cell.start, cell.end)],
+    ],
+    table.aligns,
+    widths: [
+      for (final dashes in markdownTableDashes(text, table))
+        markdownTableColumnWidth(dashes),
+    ],
+  );
 
   /// The words from [start] to [end] as they read: hidden syntax, list
   /// markers and attachment placeholders left out, and each stretch set the
