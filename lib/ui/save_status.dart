@@ -127,7 +127,7 @@ SaveNotice? syncProblem(
     ),
     SyncStatus.unreachable => notSyncing(
       'Can’t reach sync',
-      'It syncs on its own once sync is back.',
+      'It syncs on its own as soon as it can.',
     ),
     SyncStatus.keysChanged => notSyncing(
       'Not syncing',
