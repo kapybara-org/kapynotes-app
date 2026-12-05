@@ -328,7 +328,7 @@ List<ChatMessagePart> chatMessageParts(String chatId, KapyMessage message) {
     leftOut: message.leftOut.take(chatLeftOutMax).toList(),
     credits: message.credits,
     act: act,
-    mentions: message.mentions.take(KapyMention.perQuestion).toList(),
+    mentions: message.mentions.take(KapyMention.perQuestion + 1).toList(),
   );
   int size(ChatMessagePart part) =>
       utf8.encode(jsonEncode(part.toPayload())).length;

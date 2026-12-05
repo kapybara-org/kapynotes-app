@@ -678,7 +678,7 @@ class KapyAiController extends KapyAi {
           : text,
       at: _now(),
       mentions: recording == null && period == null
-          ? mentions.take(KapyMention.perQuestion).toList()
+          ? _sentWith(noteId, mentions)
           : const [],
     );
     final chat = recording != null
@@ -711,6 +711,19 @@ class KapyAiController extends KapyAi {
     _pending = null;
     _notify();
     await _answer();
+  }
+
+  /// What a question carries: "This note" first, so the question shows
+  /// every note it was sent with, then the picks.
+  List<KapyMention> _sentWith(String? noteId, List<KapyMention> mentions) {
+    final chip = noteId == null ? null : _notes.byId(noteId);
+    return [
+      if (chip != null)
+        KapyMention(kind: KapyMentionKind.note, id: chip.id, label: chip.title),
+      ...mentions
+          .where((mention) => mention.id != noteId)
+          .take(KapyMention.perQuestion),
+    ];
   }
 
   /// [linkSources] and [readWhole] by answer id, until a note changes.

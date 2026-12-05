@@ -22,7 +22,6 @@ class KapyMentionPlace {
     required this.notes,
     required this.today,
     required this.notesOnDay,
-    required this.dayOf,
     this.onScreen,
     this.open = const [],
     this.recent = const [],
@@ -34,8 +33,6 @@ class KapyMentionPlace {
   final DateTime today;
   final List<Note> Function(DateTime day) notesOnDay;
 
-  /// The day a note is on, as the list shows it.
-  final DateTime Function(Note note) dayOf;
   final String? onScreen;
   final List<String> open;
   final List<String> recent;
@@ -75,7 +72,7 @@ List<KapyMentionOffer> kapyMentionOffers(
       ? 'Open'
       : place.recent.contains(id)
       ? 'Recent'
-      : _dayName(place.dayOf(byId[id]!), place.today);
+      : kapyDay(byId[id]!.updatedAt, place.today);
   final near = [
     ?place.onScreen,
     ...place.open,
@@ -93,7 +90,7 @@ List<KapyMentionOffer> kapyMentionOffers(
       }
     }
     for (final note in place.notes) {
-      if (!add(noteMention(note), _dayName(place.dayOf(note), place.today))) {
+      if (!add(noteMention(note), kapyDay(note.updatedAt, place.today))) {
         return out;
       }
     }

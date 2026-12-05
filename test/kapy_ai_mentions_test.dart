@@ -44,7 +44,6 @@ KapyMentionPlace _place({
     for (final note in _notes)
       if (note.createdAt == day) note,
   ],
-  dayOf: (note) => note.createdAt,
   onScreen: onScreen,
   open: open,
   recent: recent,
@@ -114,7 +113,7 @@ void main() {
       ]);
       expect(
         [for (final offer in offers) offer.detail],
-        ['On screen', 'Open', 'Recent', '1 note', '1 note', 'Yesterday'],
+        ['On screen', 'Open', 'Recent', '1 note', '1 note', '4 Dec'],
       );
     });
 
@@ -159,7 +158,6 @@ void main() {
         notes: _notes,
         today: _today,
         notesOnDay: (_) => const [],
-        dayOf: (note) => note.createdAt,
         folders: [
           for (final (id, name) in [('f1', 'Work'), ('f2', 'Home')])
             Folder(id: id, name: name, parentId: null, depth: 0, createdAt: 0),

@@ -440,7 +440,14 @@ void main() {
       expect(titles(body), ['Trip budget', 'Estimates']);
       expect(body['leftOut'], ['Read the first part of “Estimates”.']);
       final [question, answer] = ai.current!.messages;
-      expect(question.mentions, [est]);
+      expect(question.mentions, [
+        const KapyMention(
+          kind: KapyMentionKind.note,
+          id: 'trip',
+          label: 'Trip budget',
+        ),
+        est,
+      ]);
       expect(answer.leftOut, ['Read the first part of “Estimates”.']);
     });
 

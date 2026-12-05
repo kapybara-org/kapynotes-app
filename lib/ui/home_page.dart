@@ -4179,7 +4179,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         for (final note in _notesOn(day))
           if (_kapyNoteOf(note.id) != null) note,
       ],
-      dayOf: _dayOfNote,
       onScreen: _kapyNoteOnScreen,
       open: [
         for (final tab in _workspace.tabs)
