@@ -1,9 +1,8 @@
 // About & updates on a real phone, drawn for the build being shot: its version
-// and build come from the pubspec, and what it brought from the site's
-// changelog, the same file the app reads. Only the store's answer is faked,
-// so the shots never depend on what either store sells today: this build,
-// offered to a phone that runs it and to one on the release before it
-// (1E0B-0).
+// and build come from the pubspec. The changelog and the store's answer are
+// faked, so the shots never depend on what the site or either store says
+// today: this build, offered to a phone that runs it and to one on the
+// release before it (1E0B-0).
 //
 //   flutter drive --driver test_driver/integration_test.dart \
 //     --target integration_test/phone_about_test.dart -d <device> \
@@ -11,7 +10,6 @@
 //
 // The store's button is left alone: it leaves the app for the store.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -19,13 +17,13 @@ import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
-import 'package:kapy_notes/data/release_history.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/store_updates.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../test/support/store_updates.dart';
+import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
 
@@ -43,27 +41,22 @@ class _MemoryStore extends LocalStore {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   late PackageInfo build;
-  late List<ReleaseNote> releases;
+  late List<Map<String, Object?>> releases;
 
   setUpAll(() async {
     build = await PackageInfo.fromPlatform();
-    final history = ReleaseHistory(_MemoryStore());
-    for (var attempt = 0; attempt < 3 && history.releases.isEmpty; attempt++) {
-      if (attempt > 0) await Future<void>.delayed(const Duration(seconds: 2));
-      await history.refresh();
-    }
-    releases = history.releases;
-    history.dispose();
-    if (releases.isEmpty) {
-      fail(
-        'phone_about_test could not fetch ${ReleaseHistory.url} in 3 tries. '
-        "That's the network or the site, not the app: the About shots need "
-        "the changelog for this build's notes.",
-      );
-    }
+    final earlier = aboutReleases();
+    releases = [
+      {
+        ...earlier.first,
+        'version': build.version,
+        'build': int.parse(build.buildNumber),
+      },
+      earlier.last,
+    ];
   });
 
   Future<void> tap(WidgetTester tester, String key) async {
@@ -76,18 +69,9 @@ void main() {
     testWidgets('About & updates, $state, dark', (tester) async {
       final version = build.version;
       final number = int.parse(build.buildNumber);
-      final listed = releases.any(
-        (release) => release.version == version && release.build == number,
-      );
-      if (!listed) {
-        debugPrint(
-          '${ReleaseHistory.url} lists no $version ($number) yet, so the '
-          'About shots show no notes for it. Shoot them again once it does.',
-        );
-      }
-      final before = releases.firstWhere(
-        (release) => (compareVersions(release.version, version) ?? 0) < 0,
-      );
+      final before = releases.last;
+      final beforeVersion = before['version']! as String;
+      final beforeBuild = before['build']! as int;
       final store = _MemoryStore();
       store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
       final notes = NotesStore(store);
@@ -100,8 +84,8 @@ void main() {
         PackageInfo.setMockInitialValues(
           appName: build.appName,
           packageName: build.packageName,
-          version: before.version,
-          buildNumber: '${before.build ?? 0}',
+          version: beforeVersion,
+          buildNumber: '$beforeBuild',
           buildSignature: build.buildSignature,
         );
         addTearDown(
@@ -127,9 +111,9 @@ void main() {
           shortcuts: ShortcutPrefs(store)..load(),
           storeUpdates: fakeStoreUpdates(
             _MemoryStore(),
-            installed: waiting ? before.version : version,
-            build: waiting ? before.build ?? 0 : number,
-            releases: [for (final release in releases) release.toJson()],
+            installed: waiting ? beforeVersion : version,
+            build: waiting ? beforeBuild : number,
+            releases: releases,
             answer: () async =>
                 play ? StoreOffer(build: number) : StoreOffer(version: version),
           ),
@@ -151,20 +135,9 @@ void main() {
       await screenshot('phone-about-$state-list');
 
       await tap(tester, 'settings-section-about');
-      if (listed) {
-        final note = releases.firstWhere(
-          (release) => release.version == version && release.build == number,
-        );
-        expect(find.text(note.summary), findsOneWidget);
-      }
+      expect(find.text(releases.first['summary']! as String), findsOneWidget);
       expect(
-        find.text(
-          !waiting
-              ? 'Version $version'
-              : listed || !play
-              ? 'Version $version is out'
-              : 'A new version is out',
-        ),
+        find.text(!waiting ? 'Version $version' : 'Version $version is out'),
         findsOneWidget,
       );
       expect(

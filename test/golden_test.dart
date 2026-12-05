@@ -168,8 +168,8 @@ Future<void> pumpForGolden(
   /// Settings has its account, its sharing and every one of its categories.
   bool signedIn = false,
 
-  /// What a phone's store says, for About & updates. Left out, a phone makes
-  /// its own, which hears nothing back in a test.
+  /// What a phone's store says, for About & updates. Left out, a phone's
+  /// store says nothing.
   StoreUpdates? storeUpdates,
 
   /// Kapy AI, for the images that show it.
@@ -430,7 +430,9 @@ Future<void> pumpForGolden(
       shortcuts: shortcuts,
       account: account,
       updates: updates,
-      storeUpdates: storeUpdates,
+      storeUpdates:
+          storeUpdates ??
+          (AppPlatform.isMobile ? quietStoreUpdates(store) : null),
       tags: goldenTags,
       folders: goldenFolders,
       days: withDays ? goldenDays : days,
