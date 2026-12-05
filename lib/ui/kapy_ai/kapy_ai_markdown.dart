@@ -322,11 +322,11 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
             if (!code.open)
               Positioned(
                 top: 0,
-                bottom: 0,
+                bottom: 8,
                 right: 0,
                 child: ClipRRect(
-                  borderRadius: const BorderRadius.horizontal(
-                    right: Radius.circular(AppRadii.control),
+                  borderRadius: const BorderRadius.only(
+                    topRight: Radius.circular(AppRadii.control),
                   ),
                   child: DecoratedBox(
                     key: const ValueKey('kapy-ai-code-copy-surface'),

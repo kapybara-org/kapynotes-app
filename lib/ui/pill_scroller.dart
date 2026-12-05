@@ -235,15 +235,21 @@ class _PillScrollerState extends State<PillScroller> {
     ).createShader(bounds);
   }
 
-  /// [row] under its fade, or alone when the row has none, which paints no
-  /// mask at all.
-  Widget _masked(Widget row) => widget.fade == 0
-      ? row
-      : ShaderMask(
-          shaderCallback: (bounds) => _fade(bounds),
-          blendMode: BlendMode.dstIn,
-          child: row,
-        );
+  final _rowKey = GlobalKey();
+
+  /// [row] under its fade while pills run past an edge, or alone when none
+  /// does, which paints no mask at all. The key keeps the scroll view and its
+  /// position when the mask comes and goes.
+  Widget _masked(Widget row) {
+    final keyed = KeyedSubtree(key: _rowKey, child: row);
+    return widget.fade == 0 || (_before == 0 && _after == 0)
+        ? keyed
+        : ShaderMask(
+            shaderCallback: (bounds) => _fade(bounds),
+            blendMode: BlendMode.dstIn,
+            child: keyed,
+          );
+  }
 
   @override
   Widget build(BuildContext context) {

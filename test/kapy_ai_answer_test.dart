@@ -372,6 +372,34 @@ void main() {
         expect(tablePosition(tester, code).pixels, greaterThan(60));
       }, variant: TargetPlatformVariant.desktop());
 
+      testWidgets('at the end of a code block the thumb is still there under '
+          'the copy button\'s strip, and a mouse drags it back', (
+        tester,
+      ) async {
+        await showWide(tester);
+        final position = tablePosition(tester, code);
+        position.jumpTo(position.maxScrollExtent);
+        await tester.pump();
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: Offset.zero);
+        addTearDown(mouse.removePointer);
+        final rect = tester.getRect(find.byKey(code));
+        await mouse.moveTo(rect.center);
+        await tester.pumpAndSettle();
+        final thumb = Offset(rect.right - 20, rect.bottom - 5);
+        await mouse.moveTo(thumb);
+        await tester.pump();
+        await mouse.down(thumb);
+        await tester.pump(const Duration(milliseconds: 100));
+        for (var i = 0; i < 6; i++) {
+          await mouse.moveBy(const Offset(-10, 0));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await mouse.up();
+        await tester.pumpAndSettle();
+        expect(position.pixels, lessThan(position.maxScrollExtent - 60));
+      }, variant: TargetPlatformVariant.desktop());
+
       testWidgets('the copy button sits on a fade into the block\'s own '
           'surface, over a long line', (tester) async {
         await showWide(tester);
