@@ -1910,6 +1910,7 @@ class KapyAiController extends KapyAi {
               role: KapyRole.user,
               text: question.text,
               at: _now(),
+              mentions: question.mentions,
             ),
           ],
         ),

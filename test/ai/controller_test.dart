@@ -452,6 +452,25 @@ void main() {
       expect(answer.leftOut, ['Read the first part of “Estimates”.']);
     });
 
+    test('asked again on this device, the question keeps its picks', () async {
+      const est = KapyMention(
+        kind: KapyMentionKind.note,
+        id: 'est',
+        label: 'Estimates',
+      );
+      final (:ai, body: _) = await ask([est]);
+      await ai.answerWith(FakeDeviceModel.apple);
+      final question = ai.current!.messages.lastWhere(
+        (message) => message.role == KapyRole.user,
+      );
+      expect(question.mentions.map((mention) => mention.id), ['trip', 'est']);
+      expect(ai.current!.messages.last.text, 'device answer');
+      expect(
+        ai.current!.messages.last.read.map((note) => note.noteId),
+        containsAll(['trip', 'est']),
+      );
+    });
+
     test('a day or a folder reads the notes it held when picked', () async {
       final (ai: _, :body) = await ask([
         const KapyMention(
