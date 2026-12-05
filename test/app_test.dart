@@ -16099,7 +16099,7 @@ void main() {
         opened.add(id);
       }
 
-      await tester.tap(find.byKey(const ValueKey('sidebar-empty-new-drawing')));
+      await tester.tap(find.byKey(const ValueKey('empty-new-drawing')));
       await tester.pumpAndSettle();
       expectNewDrawing();
 
@@ -16283,16 +16283,16 @@ void main() {
       );
     });
 
-    for (final (drawings, listShown, newDrawing, recent) in [
-      (false, true, false, false),
-      (true, true, true, false),
-      (true, false, true, true),
+    for (final (drawings, listShown) in [
+      (false, true),
+      (false, false),
+      (true, true),
+      (true, false),
     ]) {
       testWidgets(
         "Drawings' own page with ${drawings ? 'drawings' : 'none yet'} and "
-        'the list ${listShown ? 'shown' : 'hidden'} has '
-        '${newDrawing ? 'New drawing' : 'no button'} and '
-        '${recent ? 'Recent' : 'no Recent'}',
+        'the list ${listShown ? 'shown' : 'hidden'} always offers New '
+        'drawing, and Show drawings and Recent only with the list hidden',
         (tester) async {
           store.data['notes.v1'] = [
             {
@@ -16318,23 +16318,65 @@ void main() {
           }
           await openSpace(tester, 'drawings');
 
-          expect(find.text('No drawing open'), findsOneWidget);
           expect(
-            find.byKey(const ValueKey('empty-new-drawing')),
-            newDrawing ? findsOneWidget : findsNothing,
+            find.text(
+              drawings ? 'No drawing open' : 'Start your first drawing',
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.textContaining('Sketches, diagrams and wireframes'),
+            drawings ? findsNothing : findsOneWidget,
+            reason: 'with none yet the page says what drawings are for',
           );
           expect(
             find.byKey(const ValueKey('sidebar-empty-new-drawing')),
-            !drawings && listShown ? findsOneWidget : findsNothing,
-            reason: 'the list offers New drawing over its own No drawings yet',
+            findsNothing,
+            reason: "beside the page, the page's New drawing leads",
           );
+          final show = find.byKey(const ValueKey('empty-show-list'));
+          expect(show, drawings && !listShown ? findsOneWidget : findsNothing);
           expect(
             find.byKey(const ValueKey('recent-drawing-sketch')),
-            recent ? findsOneWidget : findsNothing,
+            drawings && !listShown ? findsOneWidget : findsNothing,
           );
+          if (show.evaluate().isNotEmpty) {
+            await tester.tap(show);
+            await tester.pumpAndSettle();
+            expect(prefs.sidebarVisible, isTrue);
+            expect(find.widgetWithText(NoteRow, 'Sketch'), findsOneWidget);
+            expect(show, findsNothing);
+          }
+
+          await tester.tap(find.byKey(const ValueKey('empty-new-drawing')));
+          await tester.pumpAndSettle();
+          expect(
+            notes.notes.where((note) => note.isDrawing),
+            hasLength(drawings ? 2 : 1),
+          );
+          expect(find.byType(DrawingCanvas), findsOneWidget);
         },
       );
     }
+
+    testWidgets('in a window too narrow for the list beside the page, '
+        "the header's way to the list opens it over the page, and there it "
+        'keeps its own New drawing', (tester) async {
+      await notes.load();
+      notes.create(body: 'Words');
+      await pumpApp(tester, size: const Size(600, 720));
+      await openSpace(tester, 'drawings');
+      expect(find.text('Start your first drawing'), findsOneWidget);
+      expect(find.byType(Sidebar), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('page-show-list')));
+      await tester.pumpAndSettle();
+      expect(find.byType(Sidebar), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('sidebar-empty-new-drawing')));
+      await tester.pumpAndSettle();
+      expect(notes.notes.where((note) => note.isDrawing), hasLength(1));
+      expect(find.byType(DrawingCanvas), findsOneWidget);
+    });
 
     testWidgets("Drawings opens on its own page, with New drawing and the "
         'recent drawings to open there, and Notes gets the note back', (

@@ -1298,6 +1298,23 @@ void main() {
       );
     });
 
+    testWidgets('desktop $b drawings, none yet, the list hidden', (
+      tester,
+    ) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1100, 720),
+        brightness: brightness,
+        withNote: false,
+        sidebarVisible: false,
+      );
+      await _openDrawings(tester);
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${b}_drawings_none_hidden.png'),
+      );
+    });
+
     testWidgets('desktop $b drawings, none open, the list hidden', (
       tester,
     ) async {

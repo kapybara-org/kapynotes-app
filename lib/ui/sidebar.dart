@@ -698,7 +698,10 @@ extension on Sidebar {
       );
     }
     if (drawings && query.trim().isEmpty) {
-      return _DrawingsEmpty(onNewDrawing: onNewDrawing);
+      final onNewDrawing = this.onNewDrawing;
+      return onNewDrawing == null
+          ? const SidebarEmpty(message: 'No drawings yet', hand: true)
+          : _DrawingsEmpty(onNewDrawing: onNewDrawing);
     }
     if (onAddNotes case final onAddNotes?
         when query.trim().isEmpty && !filtersActive) {
@@ -4503,12 +4506,11 @@ class _ShareGroupHeader extends StatelessWidget {
 class _DrawingsEmpty extends StatelessWidget {
   const _DrawingsEmpty({required this.onNewDrawing});
 
-  final VoidCallback? onNewDrawing;
+  final VoidCallback onNewDrawing;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final onNewDrawing = this.onNewDrawing;
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(24, 96, 24, 24),
       child: Column(
@@ -4555,15 +4557,13 @@ class _DrawingsEmpty extends StatelessWidget {
               ),
             ),
           ),
-          if (onNewDrawing != null) ...[
-            const SizedBox(height: 16),
-            TonalButton(
-              key: const ValueKey('sidebar-empty-new-drawing'),
-              icon: KapyIcons.addRounded,
-              label: 'New drawing',
-              onPressed: onNewDrawing,
-            ),
-          ],
+          const SizedBox(height: 16),
+          TonalButton(
+            key: const ValueKey('sidebar-empty-new-drawing'),
+            icon: KapyIcons.addRounded,
+            label: 'New drawing',
+            onPressed: onNewDrawing,
+          ),
         ],
       ),
     );
