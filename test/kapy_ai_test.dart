@@ -271,11 +271,69 @@ void main() {
       semantics.dispose();
     });
 
-    test('a long answer is spoken in part, cut at a word', () {
-      final spoken = kapySpokenAnswer(List.filled(80, 'word').join(' '));
+    test('an answer is spoken as it reads, and a long one in part, cut at '
+        'a word', () {
+      KapyMessage said(String text, {KapyEnd? end}) => KapyMessage(
+        id: 'a',
+        role: KapyRole.assistant,
+        text: text,
+        at: _now,
+        end: end,
+      );
+      final spoken = kapySpokenAnswer(said(List.filled(80, 'word').join(' ')));
       expect(spoken, startsWith('Kapy AI answered. word word'));
       expect(spoken, endsWith('word…'));
       expect(spoken.length, lessThan(330));
+
+      expect(
+        kapySpokenAnswer(
+          said(
+            'Costs, see [the sheet](https://example.com/s):\n\n'
+            '| Item | Cost |\n|:---|---:|\n| Hotel | 285 |\n\n'
+            '- **Food** 250\n1. Tram',
+          ),
+        ),
+        'Kapy AI answered. Costs, see the sheet: Item, Cost. Hotel, 285. '
+        'Food 250. Tram.',
+      );
+      expect(
+        kapySpokenAnswer(said('Still to pack', end: KapyEnd.stopped)),
+        'Kapy AI stopped. Still to pack.',
+      );
+      expect(
+        kapySpokenAnswer(said('Still to pack', end: KapyEnd.cut)),
+        'Kapy AI was cut off. Still to pack.',
+      );
+      expect(
+        kapySpokenAnswer(said('', end: KapyEnd.stopped)),
+        'Kapy AI stopped',
+      );
+    });
+
+    testWidgets('a notice that holds up the question is a live region, so '
+        'it is heard as it comes', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Trip',
+            messages: [_question('What did I budget?')],
+          ),
+          pending: const KapyOffline(),
+        );
+      final controller = KapyAiPanelController()..open();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+      final live = find.byWidgetPredicate(
+        (widget) =>
+            widget is Semantics && (widget.properties.liveRegion ?? false),
+      );
+      expect(
+        find.descendant(of: live, matching: find.byType(KapyAiNotice)),
+        findsOneWidget,
+      );
+      semantics.dispose();
     });
 
     testWidgets('the chip’s ✕ asks across every note', (tester) async {

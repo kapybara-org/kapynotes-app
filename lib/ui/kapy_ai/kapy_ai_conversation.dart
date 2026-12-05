@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../ai/answer_markdown.dart';
 import '../../ai/kapy_ai.dart';
 import '../../ai/kapy_chat_records.dart' show chatLeftOutMax;
 import '../../ai/period_scope.dart';
@@ -372,7 +373,7 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
     unawaited(
       SemanticsService.sendAnnouncement(
         View.of(context),
-        kapySpokenAnswer(answer.text),
+        kapySpokenAnswer(answer),
         Directionality.of(context),
       ),
     );
@@ -468,13 +469,17 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
           style: compact ? kapyText(15, 22, context.palette.textPrimary) : null,
         ),
       if (pending != null)
-        KapyAiNotice(
-          kapyAi: kapyAi,
-          pending: pending,
-          onPickAnother: widget.onPickAnother,
-          onManageAccounts: widget.onManageAccounts,
-          onSignIn: widget.onSignIn,
-          onUpgrade: widget.onUpgrade,
+        Semantics(
+          container: true,
+          liveRegion: true,
+          child: KapyAiNotice(
+            kapyAi: kapyAi,
+            pending: pending,
+            onPickAnother: widget.onPickAnother,
+            onManageAccounts: widget.onManageAccounts,
+            onSignIn: widget.onSignIn,
+            onUpgrade: widget.onUpgrade,
+          ),
         ),
       if (waiting) _Thinking(kapyAi.working),
     ];
@@ -1342,19 +1347,50 @@ class _Thinking extends StatelessWidget {
   );
 }
 
-/// What a screen reader says as [answer] lands: "Kapy AI answered", then its
-/// words without their markdown, cut near 300 characters at a word, since
-/// the whole answer is there to read on.
-String kapySpokenAnswer(String answer) {
-  final words = answer
-      .replaceAll(RegExp(r'[*_`#>|]+|\[[ xX]\]'), '')
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .trim();
-  if (words.isEmpty) return 'Kapy AI answered';
-  if (words.length <= _spokenMax) return 'Kapy AI answered. $words';
+/// What a screen reader says as [answer] lands: how it ended, as the line
+/// under it says ("Kapy AI answered", "Kapy AI stopped", "Kapy AI was cut
+/// off"), then its words as they read on screen: no marks, no list bullets
+/// or numbers, a link as its words, a table's cells row by row without its
+/// rule. Cut near 300 characters at a word, since the whole answer is there
+/// to read on.
+String kapySpokenAnswer(KapyMessage answer) {
+  final opening = switch (answer.end) {
+    KapyEnd.stopped => 'Kapy AI stopped',
+    KapyEnd.cut => 'Kapy AI was cut off',
+    null => 'Kapy AI answered',
+  };
+  final lines = <String>[];
+  void say(List<AnswerBlock> blocks) {
+    for (final block in blocks) {
+      switch (block) {
+        case AnswerParagraph(:final text) ||
+            AnswerHeading(:final text) ||
+            AnswerItem(:final text):
+          lines.add(plainInline(text));
+        case AnswerQuote(:final blocks):
+          say(blocks);
+        case AnswerCode(:final code):
+          lines.add(code);
+        case AnswerTable(:final header, :final rows):
+          for (final row in [header, ...rows]) {
+            lines.add(row.map(plainInline).join(', '));
+          }
+        case AnswerRule():
+          break;
+      }
+    }
+  }
+
+  say(answerBlocks(answer.text));
+  final words = [
+    for (final line in lines)
+      if (line.trim() case final words when words.isNotEmpty)
+        RegExp(r'[.!?:;…]$').hasMatch(words) ? words : '$words.',
+  ].join(' ').replaceAll(RegExp(r'\s+'), ' ');
+  if (words.isEmpty) return opening;
+  if (words.length <= _spokenMax) return '$opening. $words';
   final cut = words.lastIndexOf(' ', _spokenMax);
-  return 'Kapy AI answered. '
-      '${words.substring(0, cut > 0 ? cut : _spokenMax)}…';
+  return '$opening. ${words.substring(0, cut > 0 ? cut : _spokenMax)}…';
 }
 
 const int _spokenMax = 300;

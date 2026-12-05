@@ -158,7 +158,7 @@ extension ShortcutActionCopy on ShortcutAction {
     ShortcutAction.toggleKapyAi =>
       'Ask about your notes in a panel beside the page, or put it away',
     ShortcutAction.newKapyChat =>
-      'Start a new chat in Kapy AI, ready to type, from this note',
+      'Start a new Kapy AI chat about the note you are in, ready to type',
     ShortcutAction.deleteNote =>
       'Move the note you are editing to Archived Notes, or delete it for good '
           'if it is already there',
