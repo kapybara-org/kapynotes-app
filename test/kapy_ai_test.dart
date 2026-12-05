@@ -236,6 +236,36 @@ void main() {
       expect(followUps, findsNothing);
     });
 
+    testWidgets('a next step leaves what is typed in the field', (
+      tester,
+    ) async {
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Packing',
+            messages: [
+              _question('What is left to pack?'),
+              _answer('Still to pack:\n- rain jacket\n- adapter'),
+            ],
+          ),
+        );
+      final controller = KapyAiPanelController()..open(noteId: 'n1');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+
+      await tester.enterText(
+        find.byKey(const ValueKey('kapy-ai-field')),
+        'And the chargers?',
+      );
+      await tester.pump();
+      await tester.tap(find.text('Add as tasks'));
+      await tester.pump();
+
+      expect(ai.calls, ['ask:Add these to this note as tasks.:n1']);
+      expect(controller.composer.text, 'And the chargers?');
+    });
+
     testWidgets('the chip’s ✕ asks across every note', (tester) async {
       final ai = FakeKapyAi();
       final controller = KapyAiPanelController()..open(noteId: 'n1');
