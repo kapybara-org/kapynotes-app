@@ -13,11 +13,15 @@ import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/keycap.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../test/support/no_network.dart';
 import 'offline_binding.dart';
 import 'screenshot.dart';
 
 void main() {
   final binding = offlineBinding();
+  // This runs the app's own main(), whose rates, update check and changelog
+  // have no fake to hand over; the network is off and the app copes.
+  refuseQuietly();
 
   Future<void> tap(WidgetTester tester, String key) async {
     await tester.tap(find.byKey(ValueKey(key)));

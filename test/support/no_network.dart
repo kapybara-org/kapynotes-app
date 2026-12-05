@@ -36,6 +36,14 @@ void allowNetworkTo(Iterable<String> hosts) {
 
 final _allowed = <String>[];
 
+var _quiet = false;
+
+/// For the one test that runs the app's own `main()`, whose launch starts
+/// clients no test can hand a fake: from here on in this process a request to
+/// another machine is refused as a lost connection, as before, but is no
+/// longer reported as a leak.
+void refuseQuietly() => _quiet = true;
+
 /// The requests refused since the last call, which a test of this guard takes
 /// so they don't fail it.
 List<String> takeNetworkLeaks() {
@@ -74,7 +82,7 @@ class _GuardedClient implements HttpClient {
 
   Future<HttpClientRequest> _refuse(String method, String url) {
     final line = '$method $url';
-    _leaks.add(line);
+    if (!_quiet) _leaks.add(line);
     return Future.error(SocketException('A test reached the network: $line'));
   }
 

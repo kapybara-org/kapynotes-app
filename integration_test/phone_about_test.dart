@@ -1,8 +1,8 @@
-// About & updates on a real phone, drawn for the build being shot: its version
-// and build come from the pubspec. The changelog and the store's answer are
-// faked, so the shots never depend on what the site or either store says
-// today: this build, offered to a phone that runs it and to one on the
-// release before it (1E0B-0).
+// About & updates on a real phone, drawn for 1.35.5 (47), whatever the
+// pubspec says. The build, the changelog and the store's answer are all faked,
+// so the shots never depend on the site, either store or the version being
+// shot: this build, offered to a phone that runs it and to one on the release
+// before it (1E0B-0).
 //
 //   flutter drive --driver test_driver/integration_test.dart \
 //     --target integration_test/phone_about_test.dart -d <device> \
@@ -47,16 +47,19 @@ void main() {
   late List<Map<String, Object?>> releases;
 
   setUpAll(() async {
+    final platform = await PackageInfo.fromPlatform();
+    PackageInfo.setMockInitialValues(
+      appName: platform.appName,
+      packageName: platform.packageName,
+      version: '1.35.5',
+      buildNumber: '47',
+      buildSignature: platform.buildSignature,
+      installerStore: platform.installerStore,
+      installTime: platform.installTime,
+      updateTime: platform.updateTime,
+    );
     build = await PackageInfo.fromPlatform();
-    final earlier = aboutReleases();
-    releases = [
-      {
-        ...earlier.first,
-        'version': build.version,
-        'build': int.parse(build.buildNumber),
-      },
-      earlier.last,
-    ];
+    releases = aboutReleases();
   });
 
   Future<void> tap(WidgetTester tester, String key) async {
