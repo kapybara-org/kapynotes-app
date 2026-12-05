@@ -1869,9 +1869,31 @@ class NoteFieldState extends State<NoteField>
   }
 
   void _releaseKeyboardRoom() {
-    if (mounted && _keyboardExpected > 0) {
-      setState(() => _keyboardExpected = 0);
+    if (!mounted || _keyboardExpected <= 0) return;
+    _comeDownWithRoom();
+    setState(() => _keyboardExpected = 0);
+  }
+
+  /// As the room held for a keyboard that never came goes, a note the reveal
+  /// scrolled past its end comes down by that room, as with a keyboard going
+  /// down; but no lower than its last line on the bottom.
+  void _comeDownWithRoom() {
+    final scroll = widget.scrollController;
+    if (_layout == null ||
+        layout.revealOnLayout != null ||
+        !scroll.hasClients ||
+        !scroll.position.hasViewportDimension) {
+      return;
     }
+    final freed = _keyboardAhead(scroll.position.viewportDimension);
+    if (freed <= 0) return;
+    layout.revealOnLayout = (constraints) {
+      final at = constraints.scrollOffset;
+      final end = layout.endOffset(constraints);
+      if (at <= end) return null;
+      if (scroll is FieldScrollController) scroll.tellAfterFrame();
+      return math.max(end, at - freed);
+    };
   }
 
   /// The room still held below the note for a keyboard on its way, in a

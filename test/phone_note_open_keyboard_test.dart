@@ -318,15 +318,14 @@ void main() {
     double gap() =>
         tester.getRect(noteField).bottom - _seen(tester).caret.bottom;
     expect(gap(), greaterThan(room - 40));
-    final held = gap();
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
     expect(_held(tester), moreOrLessEquals(0));
-    expect(gap(), greaterThan(0));
+    expect(gap(), greaterThanOrEqualTo(0));
     expect(
       gap(),
-      lessThanOrEqualTo(held),
-      reason: 'the note settles down into the room after its end, not up',
+      lessThan(40),
+      reason: 'the note comes down by the room it held, not left in the room',
     );
     expect(prefs.keyboardRoom(_phone.width), isNull);
     expect((LayoutPrefs(store)..load()).keyboardRoom(_phone.width), isNull);
