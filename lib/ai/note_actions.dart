@@ -658,7 +658,14 @@ const knowledgeRules =
     'title, and what is general knowledge. Never say a note holds something '
     'it does not, and never present a name, number or date as from the notes '
     'unless it is there. When the notes do not answer a question about them, '
-    'say so first, then offer what is generally known, marked as such.';
+    'say so first, then offer what is generally known, marked as such. When '
+    'the notes do not say something only the person could know, such as '
+    'their own plans, bookings, people or passwords, do not suggest who, '
+    'which or what it might be, not even as a possibility, and never offer a '
+    'value from another note as a possible answer. Give general knowledge '
+    'only when you are sure of it, and never make up a figure from it, such '
+    'as a rate, an amount or a total; working something out from the numbers '
+    'in their notes is fine when you say it is your own working.';
 
 /// Said whenever no search results come with the question: what changes is
 /// said to be unchecked.
