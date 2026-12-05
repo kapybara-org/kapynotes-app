@@ -1140,8 +1140,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _recordKapyPeekActivity();
     _scheduleKeyboardRetry();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) return;
-      _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+      if (!mounted) return;
+      _field?.bringIntoView(TextPosition(offset: _controller.text.length));
     });
   }
 

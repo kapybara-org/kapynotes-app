@@ -340,14 +340,20 @@ class NoteLayout {
 
   /// Scrolls [position] so that the note's last line ends at the bottom of
   /// the viewport, exactly, or [below] above it, measuring the last
-  /// screenful first. It scrolls as a jump does, so what follows the scroll
-  /// offset follows this too.
-  void jumpToEnd(ScrollPosition position, {double below = 0}) {
+  /// screenful first, and says whether it scrolled. It scrolls only when the
+  /// last line ends lower than that: scrolled further, into the room after
+  /// the note, the last line already shows. It scrolls as a jump does, so
+  /// what follows the scroll offset follows this too.
+  bool jumpToEnd(ScrollPosition position, {double below = 0}) {
     final sliver = _sliver;
-    if (_heights == null || sliver == null) return;
-    final end = endOffset(sliver.constraints, below: below);
+    if (_heights == null || sliver == null) return false;
+    final end =
+        sliver.constraints.precedingScrollExtent +
+        endOffset(sliver.constraints, below: below);
+    if (position.pixels >= end - precisionErrorTolerance) return false;
     sliver._anchor = null;
-    position.jumpTo(sliver.constraints.precedingScrollExtent + end);
+    position.jumpTo(end);
+    return true;
   }
 
   /// How far into the note it is scrolled when its last line ends at the

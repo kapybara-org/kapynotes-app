@@ -1851,6 +1851,18 @@ class NoteFieldState extends State<NoteField>
     );
   }
 
+  /// The room held after the note in a field [height] tall: what a keyboard
+  /// on its way and a sheet over the field's bottom will cover, and past
+  /// that room for the last line to be scrolled up to the middle of what
+  /// they leave showing. That last room is half of what shows less a row, so
+  /// a note shorter than half of it still doesn't scroll. It is only room to
+  /// scroll into: nothing is added to the note.
+  double _roomBelow(double height) {
+    final covered = _keyboardAhead(height) + widget.coveredBelow;
+    final shown = math.max(0.0, height - covered);
+    return covered + math.max(0.0, shown / 2 - layout.rowHeight);
+  }
+
   /// Holds the room the keyboard took last time from the first frame, and
   /// lays that frame out with the caret in view above it. The focus that
   /// follows takes over the room; if none comes, it goes after
@@ -1919,11 +1931,7 @@ class NoteFieldState extends State<NoteField>
     final scrollPosition = scroll.position;
     final ahead = _keyboardAhead(scrollPosition.viewportDimension);
     if (position.offset >= _text.length) {
-      if (scrollPosition.pixels >= scrollPosition.maxScrollExtent) {
-        return false;
-      }
-      layout.jumpToEnd(scrollPosition, below: ahead);
-      return true;
+      return layout.jumpToEnd(scrollPosition, below: ahead);
     }
     if (_lines.lineAt(position.offset) == 0) {
       if (scrollPosition.pixels <= scrollPosition.minScrollExtent) return false;
@@ -2432,21 +2440,15 @@ class NoteFieldState extends State<NoteField>
                       ).copyWith(overscroll: false),
                       slivers: [
                         NoteSliver(layout: layout),
-                        if (_keyboardExpected > 0)
-                          SliverLayoutBuilder(
-                            builder: (context, constraints) =>
-                                SliverToBoxAdapter(
-                                  child: SizedBox(
-                                    height: _keyboardAhead(
-                                      constraints.viewportMainAxisExtent,
-                                    ),
-                                  ),
-                                ),
+                        SliverLayoutBuilder(
+                          builder: (context, constraints) => SliverToBoxAdapter(
+                            child: SizedBox(
+                              height: _roomBelow(
+                                constraints.viewportMainAxisExtent,
+                              ),
+                            ),
                           ),
-                        if (widget.coveredBelow > 0)
-                          SliverToBoxAdapter(
-                            child: SizedBox(height: widget.coveredBelow),
-                          ),
+                        ),
                       ],
                     ),
                   ),
