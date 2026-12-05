@@ -1517,6 +1517,45 @@ void main() {
     );
   });
 
+  // Mon 31, a day with notes, its tabs all closed while it stays shown: the
+  // day's page lists its notes, each a click from opening, over New note,
+  // rather than looking like a day with none (KAPY-153).
+  for (final brightness in Brightness.values) {
+    testWidgets('desktop ${brightness.name}, a day with notes and no tab', (
+      tester,
+    ) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1280, 800),
+        brightness: brightness,
+        withWeek: true,
+        withDays: true,
+      );
+      await tester.tap(find.byKey(const ValueKey('day-strip-2026-8-31')));
+      await tester.pumpAndSettle();
+      final listed = find.byWidgetPredicate(
+        (widget) =>
+            widget.key is ValueKey<String> &&
+            (widget.key! as ValueKey<String>).value.startsWith(
+              'day-page-note-',
+            ),
+      );
+      for (var closed = 0; closed < 12 && listed.evaluate().isEmpty; closed++) {
+        final id = tester.widget<NoteTabRow>(find.byType(NoteTabRow)).activeId;
+        await tester.tap(find.byKey(ValueKey('close-tab-$id')));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('Monday, 31 August'), findsOneWidget);
+      expect(listed, findsWidgets);
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile(
+          'goldens/desktop_${brightness.name}_day_page_notes.png',
+        ),
+      );
+    });
+  }
+
   // The pinned cards Paper's 5TS-0 draws: a checklist under a title too
   // long for one line, View all at the heading's end, and amounts in mono.
   // r5's week in row 1, to header r3 and Day cell r2: Mon 31 picked, so its

@@ -622,7 +622,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // does; and with nothing saved yet, the note last opened or edited.
     if (_workspace.startDay(WritingStreak.dayOf(_todayShown)) ||
         _workspace.shownDay == null) {
-      _showRowOf(_todayShown);
+      _showRowOf(_todayShown, picked: true);
     }
     final opening = widget.prefs.resolveOpeningNoteId(ids);
     final launch =
@@ -848,20 +848,37 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return DateTime(at.year, at.month, at.day);
   }
 
-  /// Puts [day]'s tabs on screen: as they were left, or on its first visit
-  /// its notes, earliest started first; with none, its own page. The list
-  /// stops marking a day picked before. Returns whether anything moved.
-  bool _showRowOf(DateTime day) {
+  /// Puts [day]'s tabs on screen as they were left. A day [picked], in the
+  /// week, its month or on launch, opens its notes, earliest started first
+  /// and the one edited last in front, on its first visit or with no tab of
+  /// its own left; with none, its own page. A note's day, shown for the
+  /// note, opens no other note and leaves behind the tabs only a pick
+  /// opened. The list stops marking a day picked before. Returns whether
+  /// anything moved.
+  bool _showRowOf(DateTime day, {bool picked = false}) {
+    List<Note>? onDay;
+    List<Note> notes() => onDay ??= _notesOn(day);
     final moved = _workspace.showDay(
       WritingStreak.dayOf(day),
-      () => [for (final note in _notesOn(day)) note.id],
+      notes: picked ? () => [for (final note in notes()) note.id] : null,
+      front: () => notes()
+          .fold<Note?>(
+            null,
+            (last, note) =>
+                last == null || note.updatedAt.isAfter(last.updatedAt)
+                ? note
+                : last,
+          )
+          ?.id,
     );
     if (moved && _pickedDay != day) _pickedDay = null;
     return moved;
   }
 
-  /// Shows the tabs of the day [id] sits under in the list, unless it is open
-  /// on the day shown already or an empty pane in front waits for it.
+  /// Shows the tabs of the day [id] sits under in the list, for it to open
+  /// there alone: the day's other notes stay shut, and tabs only the day's
+  /// pick opened stay behind. Nothing moves where it is open on the day
+  /// shown already or an empty pane in front waits for it.
   void _showDayOf(String id) {
     final note = widget.notes.byId(id);
     if (note == null || _workspace.tabOf(id) >= 0) return;
@@ -2430,9 +2447,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// A day picked in the page's week or its month: its tabs come on screen
   /// ([_showRowOf]), and the list marks it and its notes and scrolls to them.
-  /// Picking the day shown already changes nothing.
+  /// Picking the day shown already changes nothing while it has tabs of its
+  /// own; with none, its notes open.
   void _pickDay(DateTime day, List<Note> notes) {
-    if (day == _shownDate) return;
+    if (day == _shownDate && _dayHasTabs) return;
     final pinned = widget.notes.pinnedNoteIds;
     setState(() {
       _pickedDay = day;
@@ -2442,8 +2460,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               ?.id;
     });
     _holdEditorAutofocus();
-    _changeTabs(_workspace.openNoteIds, () => _showRowOf(day), focus: false);
+    _changeTabs(
+      _workspace.openNoteIds,
+      () => _showRowOf(day, picked: true),
+      focus: false,
+    );
   }
+
+  /// Whether the day shown has tabs of its own, besides the pinned ones.
+  bool get _dayHasTabs => _workspace.tabs.any((tab) => !tab.pinned);
 
   /// Why a note can't be given a day, once 20,000 notes have one.
   static const _dayCap =
@@ -7399,9 +7424,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// A day tapped in a phone note's week: its tabs come on the page
   /// ([_showRowOf]), or with none in front, its own page with New note.
   void _pickPhoneDay(DateTime day) {
-    if (day == _shownDate) return;
+    if (day == _shownDate && _dayHasTabs) return;
     setState(() => _phoneDayPage = true);
-    _changeTabs(_workspace.openNoteIds, () => _showRowOf(day), focus: false);
+    _changeTabs(
+      _workspace.openNoteIds,
+      () => _showRowOf(day, picked: true),
+      focus: false,
+    );
   }
 
   /// The notes on [day], earliest started first, a note started on the day and
@@ -7798,8 +7827,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// unless the list beside it offers its own over "No drawings yet", and
   /// with the list hidden the latest drawings to open right there, so the
   /// page is no dead end; beside the list they would only repeat its cards.
-  /// In My notes it is the day's own page: its name, and New note to write on
-  /// it.
+  /// In My notes it is the day's own page: its name, its notes to open, and
+  /// New note to write on it.
   Widget _emptyPage() => _drawingsOnly && !_specialMode
       ? EmptyState.drawings(
           onCreate:
@@ -7822,8 +7851,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           key: ValueKey('day-page-${_workspace.shownDay}'),
           day: SidebarTimestamp.fullDay(_shownDate),
           onCreate: () => _createNote(titled: false),
+          notes: [for (final note in _notesOn(_shownDate)) _dayNote(note)],
+          onOpen: _select,
+          touch: _touchLayout,
         )
       : EmptyState(onCreate: _createNote, hint: _visibleNotes.isNotEmpty);
+
+  /// [note] as a day's own page lists it: the time it was last edited, or
+  /// where that was another day than the one shown, that day.
+  DayNote _dayNote(Note note) {
+    final displayTime = widget.prefs.displayTime;
+    final edited = displayTime(note.updatedAt);
+    final day = dayShown(note.updatedAt, displayTime);
+    return (
+      note: note,
+      glance: NoteGlance.of(note, widget.engines.engine),
+      date: day == _shownDate
+          ? SidebarTimestamp.clock(edited)
+          : SidebarTimestamp.briefDay(day, today: _todayShown),
+    );
+  }
 
   /// When [note] was last drawn on, as a card in Drawings' grid says it: the
   /// time today, and the day before that.

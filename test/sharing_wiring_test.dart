@@ -7,6 +7,7 @@ import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/data/editor_workspace.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_days.dart';
 import 'package:kapy_notes/data/notes_store.dart';
@@ -15,6 +16,7 @@ import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/data/writing_streak.dart';
 import 'package:kapy_notes/sync/account.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_store.dart';
@@ -23,7 +25,7 @@ import 'package:kapy_notes/sync/sync_api.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/member_avatars.dart' show AvatarStack;
-import 'package:kapy_notes/ui/note_tabs.dart' show TabRowReveal;
+import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow, TabRowReveal;
 import 'package:kapy_notes/ui/notes_list.dart'
     show NoteCardFace, NoteListRowFace, NotesShow;
 import 'package:kapy_notes/ui/phone_home_header.dart';
@@ -821,6 +823,58 @@ void main() {
     expect(shown?.isShared, isFalse);
     await tester.pump(const Duration(seconds: 2));
   });
+
+  for (final phone in [false, true]) {
+    testWidgets('a shared note opened from Shared opens alone, never with the '
+        "other notes of its day, ${phone ? 'on a phone' : 'beside a window'} "
+        '(KAP-671)', (tester) async {
+      await signIn(tester);
+      await priyaShares(tester);
+      final days = NoteDayStore(store);
+      await tester.runAsync(days.load);
+      final now = notes.now();
+      final yesterday = DateTime(now.year, now.month, now.day - 1);
+      final packing = notes.allNotes.singleWhere(
+        (note) => note.body == 'Packing list',
+      );
+      final groceries = notes.create(body: 'Groceries').id;
+      final ideas = notes.create(body: 'Ideas').id;
+      for (final id in [packing.id, groceries, ideas]) {
+        days.setDay(id, yesterday);
+      }
+      // Today shown with no tab, so launch opens nothing of yesterday's.
+      store.data[EditorWorkspace.storeKey] = {
+        'shown': WritingStreak.dayOf(now),
+        'tabs': const <Object?>[],
+      };
+      await pumpApp(tester, phone: phone, days: days);
+      await showList(tester, phone: phone);
+      await openTab(tester, SidebarTab.shared, phone: phone);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(Sidebar),
+          matching: find.text('Packing list'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      if (!phone) {
+        expect(
+          [
+            for (final tab
+                in tester.widget<NoteTabRow>(find.byType(NoteTabRow)).tabs)
+              tab.title,
+          ],
+          ['Packing list'],
+        );
+      }
+      for (final id in [groceries, ideas]) {
+        expect(find.byKey(ValueKey('phone-tab-$id')), findsNothing);
+      }
+      expect(find.text('Groceries'), findsNothing);
+      expect(find.text('Ideas'), findsNothing);
+    });
+  }
 
   testWidgets('beside a window, the list follows the selection to My notes '
       'when Leave takes away the shared note it was on', (tester) async {
