@@ -681,9 +681,11 @@ class _EmptyPaneState extends State<EmptyPane> {
       focusNode: _focusNode,
       child: EmptyState(
         title: 'Choose a note',
+        // Broken by hand, so a narrow pane shows two even halves rather
+        // than a word left alone on the second line.
         detail: onShowNotes == null
-            ? 'Pick one from the list, or drag one here.'
-            : 'Show the list to pick one, or drag one here.',
+            ? 'Pick one from the list,\nor drag one here.'
+            : 'Show the list to pick one,\nor drag one here.',
         action: EmptyAction(
           key: const ValueKey('empty-pane-new-note'),
           label: 'New note here',
