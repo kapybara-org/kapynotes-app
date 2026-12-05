@@ -245,6 +245,49 @@ void main() {
   });
 
   group('on the page', () {
+    testWidgets('Add to note follows the note on screen, '
+        'right after another is opened', (tester) async {
+      final at = DateTime(2026, 11, 17, 12);
+      ai.set(
+        model: KapyModel.cloud,
+        current: KapyChat(
+          id: 'c1',
+          title: 'Words',
+          createdAt: at,
+          updatedAt: at,
+          model: KapyModel.cloud,
+          messages: [
+            KapyMessage(id: 'q', role: KapyRole.user, text: 'Q?', at: at),
+            KapyMessage(
+              id: 'a',
+              role: KapyRole.assistant,
+              text: 'Answer words',
+              at: at,
+              model: KapyModel.cloud,
+            ),
+          ],
+        ),
+      );
+      notes.create(body: 'Alpha note\none');
+      notes.create(body: 'Bravo note\ntwo');
+      await _pump(tester, sidebar: true);
+      await tester.tap(_button);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Alpha note').last);
+      await tester.pumpAndSettle();
+      final panel = tester.widget<KapyAiPanel>(find.byType(KapyAiPanel));
+      expect(panel.addToNoteTitle, 'Alpha note');
+      expect(panel.onAddToNote, isNotNull);
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-add-to-note')));
+      await tester.pumpAndSettle();
+      expect(
+        notes.notes.firstWhere((note) => note.title == 'Alpha note').body,
+        contains('Answer words'),
+      );
+      await tester.pump(const Duration(seconds: 5));
+    });
+
     testWidgets('the button opens and closes the panel beside the page, '
         'with no line under the composer about its keys', (tester) async {
       notes.create(body: 'Trip budget\n900 flights');

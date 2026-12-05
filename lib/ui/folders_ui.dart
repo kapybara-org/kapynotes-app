@@ -16,10 +16,11 @@ import 'note_tabs.dart' show clickOpensTabBehind;
 import 'notes_grouping.dart' show NoteGroup;
 import 'notes_list.dart' show NotesFilterChip, NotesGroupHeading, PickBox;
 import 'notes_list.dart' show NoteListRowFace;
-import 'sidebar.dart' show PhoneDayHeading, SidebarEmpty;
+import 'sidebar.dart' show PhoneDayHeading;
 import 'tag_ui.dart' show TagPopover, notesCount;
 import 'tonal_button.dart';
 import 'touch_sheet.dart';
+import 'empty_state.dart';
 
 TextStyle _chrome(
   double size,
@@ -483,8 +484,8 @@ class _FoldersTabState extends State<FoldersTab> {
     // A new folder is named at the top, under the button that asked.
     final namingTop = _naming && _namingIn == null;
     if (tree.isEmpty && !namingTop) {
-      const empty = SidebarEmpty(
-        message: 'No folders yet',
+      const empty = EmptyState.list(
+        title: 'No folders yet',
         detail: 'Make a folder, then pick the notes that go in it.',
       );
       if (!widget.phone) return empty;
@@ -2664,8 +2665,8 @@ class _AddNotesPanelState extends State<_AddNotesPanel> {
               if (notes.isEmpty)
                 const SliverFillRemaining(
                   hasScrollBody: false,
-                  child: SidebarEmpty(
-                    message: 'Every note is in a folder',
+                  child: EmptyState.list(
+                    title: 'Every note is in a folder',
                     detail: 'Notes you write outside a folder show up here.',
                   ),
                 )
@@ -2681,8 +2682,8 @@ class _AddNotesPanelState extends State<_AddNotesPanel> {
                 if (shown.isEmpty)
                   SliverFillRemaining(
                     hasScrollBody: false,
-                    child: SidebarEmpty(
-                      message: 'No notes match “$query”',
+                    child: EmptyState.list(
+                      title: 'No notes match “$query”',
                       detail: 'Notes already in a folder aren’t listed here.',
                     ),
                   )

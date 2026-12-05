@@ -33,8 +33,8 @@ List<AnswerBlock> answerBlocks(String text, {bool streaming = false}) {
 }
 
 /// [text] as plain lines, for a note that is not written in Markdown: marks
-/// gone, items with a bullet or their number, a ticked task with a tick, and
-/// a table's cells a tab apart.
+/// gone, items with a bullet or their number, a ticked task with a tick, a
+/// table's cells a tab apart, and a rule as --- after a blank line.
 String answerPlainText(String text) {
   final out = <String>[];
   void write(List<AnswerBlock> blocks, String lead) {
@@ -58,6 +58,9 @@ String answerPlainText(String text) {
             out.add('$lead${row.map(plainInline).join('\t')}');
           }
         case AnswerRule():
+          // A blank line above, so the words before it never read as a
+          // heading should the note turn to Markdown.
+          if (out.isNotEmpty && out.last.trim().isNotEmpty) out.add(lead);
           out.add('$lead---');
       }
     }

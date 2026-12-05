@@ -47,6 +47,7 @@ class TableGeometry {
     double? reach,
     this.fill = false,
     this.minRowHeight = 0,
+    Color? hintColor,
     TableGeometry? reuse,
   }) : reach = fitToWidth == null
            ? null
@@ -96,13 +97,24 @@ class TableGeometry {
             ),
         ];
         final broken = words.any((span) => span.text!.contains('\n'));
+        final hinted =
+            row.header &&
+            hintColor != null &&
+            words.every((span) => span.text!.isEmpty);
         final painter = TextPainter(
-          text: TextSpan(
-            style: base,
-            children: fitting || !broken
-                ? words
-                : _cutShort(words, base, scaler, maxCellWidth),
-          ),
+          text: hinted
+              ? TextSpan(
+                  text: hintFor(c),
+                  style: runStyle(base, const {
+                    MarkdownStyle.tableHeader,
+                  }, '').copyWith(color: hintColor),
+                )
+              : TextSpan(
+                  style: base,
+                  children: fitting || !broken
+                      ? words
+                      : _cutShort(words, base, scaler, maxCellWidth),
+                ),
           textDirection: TextDirection.ltr,
           textScaler: scaler,
           maxLines: fitting || broken ? null : 1,
@@ -112,7 +124,9 @@ class TableGeometry {
         longestWord[c] = math.max(longestWord[c], painter.minIntrinsicWidth);
         if (row.header) heading[c] = math.max(heading[c], painter.width);
         painters.add(painter);
-        sources.add(sourcesOf(analysis, cell, painter.plainText));
+        sources.add(
+          hinted ? const [] : sourcesOf(analysis, cell, painter.plainText),
+        );
         widths.add((
           natural: painter.width,
           longestWord: painter.minIntrinsicWidth,
@@ -157,7 +171,8 @@ class TableGeometry {
           ),
         ),
     ];
-    columns = fitting && set.any((width) => width != null)
+    final sized = set.any((width) => width != null);
+    final measured = fitting && sized
         ? _preferred(wanted, minimums, this.reach!)
         : fitting
         ? _fitted(
@@ -167,10 +182,9 @@ class TableGeometry {
           )
         : [for (final width in natural) width + padding * 2];
     // A table someone has sized keeps those sizes rather than stretching.
-    if (fill && fitting && set.every((width) => width == null)) {
-      final spare = fitToWidth! - width;
-      if (spare > 0) columns[0] += spare;
-    }
+    columns = fill && fitting && !sized
+        ? _evened(measured, fitToWidth!)
+        : measured;
 
     // Measured again inside the column each cell ended up with, so that words
     // too long for it wrap rather than spill over the next one.
@@ -216,6 +230,10 @@ class TableGeometry {
       if (height != null) _rowHeights[table.rows[i]] = height;
     }
   }
+
+  /// The grey words an empty header cell shows in place of its own, which
+  /// are never written into the note: what a new table's headers start as.
+  static String hintFor(int column) => 'Column ${column + 1}';
 
   /// The air between a cell's words and its column's edges, and above and
   /// below them: Paper's 14 across and 36px rows.
@@ -273,6 +291,25 @@ class TableGeometry {
     return width;
   }
 
+  /// [widths] widened to fill [available], the narrowest first, until the
+  /// columns are as wide as each other or as wide as their words want: the
+  /// even columns Word and Docs start a table with, where a column that wants
+  /// more than its share keeps it.
+  static List<double> _evened(List<double> widths, double available) {
+    final total = widths.fold<double>(0, (sum, width) => sum + width);
+    if (total >= available) return widths;
+    final widest = [...widths]..sort((a, b) => b.compareTo(a));
+    var rest = available;
+    var count = widths.length;
+    for (final width in widest) {
+      if (width <= rest / count) break;
+      rest -= width;
+      count--;
+    }
+    final share = rest / count;
+    return [for (final width in widths) math.max(width, share)];
+  }
+
   /// Widths someone set, kept while they fit in [available]. When they do not,
   /// each column gives up its room above its [minimum] in proportion to how
   /// much it has, so a column someone widened takes the loss and the others keep
@@ -327,8 +364,9 @@ class TableGeometry {
   /// width is given.
   final double? reach;
 
-  /// Whether a table narrower than [fitToWidth] is widened to it, its first
-  /// column taking what is spare, as Paper's page sets a table.
+  /// Whether a table narrower than [fitToWidth] is widened to it, its columns
+  /// sharing what is spare so that they start out even, as a new table does in
+  /// Word and Docs.
   final bool fill;
 
   /// The shortest a row may be, whatever its words need. The editor passes the
@@ -800,8 +838,10 @@ class TableGeometryCache {
   Map<_Key, TableGeometry> _previous = {};
   MarkdownAnalysis? _analysis;
 
-  /// [style] names whatever else [runStyle] draws with, such as the theme's
-  /// colours: a grid is measured again when it changes.
+  /// [style] names whatever else [runStyle] and [hintColor] draw with, such
+  /// as the theme's colours: a grid is measured again when it changes.
+  /// [hintColor] draws [TableGeometry.hintFor] in an empty header cell, and
+  /// none is drawn without it.
   TableGeometry of({
     required MarkdownTable table,
     required MarkdownAnalysis analysis,
@@ -812,6 +852,7 @@ class TableGeometryCache {
     double? reach,
     bool fill = false,
     double minRowHeight = 0,
+    Color? hintColor,
     Object? style,
   }) {
     if (!identical(analysis, _analysis)) {
@@ -843,6 +884,7 @@ class TableGeometryCache {
           reach: reach,
           fill: fill,
           minRowHeight: minRowHeight,
+          hintColor: hintColor,
         );
     return identical(measured.table, table)
         ? measured
@@ -864,6 +906,7 @@ class TableGeometryCache {
     required double? reach,
     required bool fill,
     required double minRowHeight,
+    required Color? hintColor,
   }) {
     final before = _previous.entries
         .where(
@@ -889,6 +932,7 @@ class TableGeometryCache {
       reach: reach,
       fill: fill,
       minRowHeight: minRowHeight,
+      hintColor: hintColor,
       reuse: before?.value,
     );
     before?.value.dispose();

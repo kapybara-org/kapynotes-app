@@ -102,6 +102,22 @@ class FakeKapyAi extends KapyAi {
   @override
   bool canApply(KapyMessage answer) => applicable.contains(answer.id);
 
+  /// Answers New note can keep, and what keeping one gives.
+  final Set<String> savable = {};
+  ({String? noteId, String? refused}) saved = (noteId: 'made', refused: null);
+
+  @override
+  bool canSaveAsNote(KapyMessage answer) => savable.contains(answer.id);
+
+  @override
+  ({String? noteId, String? refused}) saveAsNote(
+    KapyChat chat,
+    KapyMessage answer,
+  ) {
+    calls.add('saveAsNote:${answer.id}');
+    return saved;
+  }
+
   /// Answers that offer Try again.
   final Set<String> retryable = {};
 

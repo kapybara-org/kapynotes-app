@@ -978,6 +978,11 @@ abstract class KapyAi extends ChangeNotifier {
   void stopAnswer() {}
   KapyPending? get pending;
 
+  /// What already stands between the chosen way to answer and an answer,
+  /// before anything is asked: Kapy AI Cloud chosen without Pro. A new chat
+  /// says so up front, with the ways on, rather than after a question.
+  KapyCloudLocked? get lockedUpFront => null;
+
   /// The pending state's primary action: Go ahead (remembered), Download,
   /// Try again.
   Future<void> proceed();
@@ -997,6 +1002,17 @@ abstract class KapyAi extends ChangeNotifier {
   /// message is never taken back from the other devices; the chat so far
   /// that later questions send holds only the last.
   Future<void> tryAgain({KapyModel? model}) async {}
+
+  /// Whether [answer] can be kept as a note of its own, by New note.
+  bool canSaveAsNote(KapyMessage answer) => false;
+
+  /// New note: makes a note of [answer], titled with the question that asked
+  /// for it, and keeping only the web addresses its sources hold. The new
+  /// note's id, or what stopped it being made.
+  ({String? noteId, String? refused}) saveAsNote(
+    KapyChat chat,
+    KapyMessage answer,
+  ) => (noteId: null, refused: null);
 
   /// Cancel / Not now: drops the pending state and keeps the question.
   void dismissPending();
