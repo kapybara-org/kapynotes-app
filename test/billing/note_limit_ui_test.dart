@@ -220,9 +220,8 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('a day tapped over the limit gives the open note no day', (
-    tester,
-  ) async {
+  testWidgets("a day tapped over the limit shows its own page, whose New "
+      "note says why it can't and gives no note the day", (tester) async {
     final days = NoteDayStore(_MemoryStore());
     await pumpOverTheLimit(tester, size: const Size(1600, 900), days: days);
     final before = notes.allNotes.length;
@@ -234,6 +233,12 @@ void main() {
         ValueKey('day-strip-${later.year}-${later.month}-${later.day}'),
       ),
     );
+    await tester.pumpAndSettle();
+    final newNote = find.byKey(const ValueKey('empty-new-note'));
+    expect(newNote, findsOneWidget, reason: 'the day shows its own page');
+    expect(find.text('Free keeps up to five notes'), findsNothing);
+
+    await tester.tap(newNote);
     await tester.pumpAndSettle();
 
     expect(notes.allNotes, hasLength(before));
