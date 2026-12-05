@@ -264,6 +264,60 @@ void main() {
       expect(copied, isNot(contains('Read')));
     }, variant: TargetPlatformVariant.desktop());
 
+    testWidgets('a chat copies a line to each question, answer and list '
+        'item, as it reads', (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Packing',
+            messages: [
+              _question('What is left to pack?'),
+              _answer('Two things.\n\n- the rain jacket\n- the adapter'),
+            ],
+          ),
+        );
+      final controller = KapyAiPanelController()..open();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+
+      final click = await tester.startGesture(
+        tester.getCenter(find.textContaining('Two things', findRichText: true)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await click.up();
+      await tester.pumpAndSettle();
+      final modifier = defaultTargetPlatform == TargetPlatform.macOS
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+      await tester.sendKeyDownEvent(modifier);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(modifier);
+      await tester.pumpAndSettle();
+
+      expect(
+        copied,
+        'What is left to pack?\nTwo things.\n• the rain jacket\n• the adapter',
+      );
+    }, variant: TargetPlatformVariant.desktop());
+
     testWidgets('the chip’s ✕ asks across every note', (tester) async {
       final ai = FakeKapyAi();
       final controller = KapyAiPanelController()..open(noteId: 'n1');

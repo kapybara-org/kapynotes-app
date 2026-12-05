@@ -352,10 +352,12 @@ class KapyAiConversation extends StatefulWidget {
 
 class _KapyAiConversationState extends State<KapyAiConversation> {
   final _scroll = _AnchoredScrollController();
+  final _lines = _ChatLines();
 
   @override
   void dispose() {
     _scroll.dispose();
+    _lines.dispose();
     super.dispose();
   }
 
@@ -453,14 +455,17 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
     // box, notices, the line under an answer) stays out of a selection.
     final column = SelectionArea(
       contextMenuBuilder: kapySelectionMenu,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final child in children) ...[
-            if (child != children.first) SizedBox(height: compact ? 16 : 18),
-            child,
+      child: SelectionContainer(
+        delegate: _lines,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final child in children) ...[
+              if (child != children.first) SizedBox(height: compact ? 16 : 18),
+              child,
+            ],
           ],
-        ],
+        ),
       ),
     );
     if (!compact) {
@@ -512,6 +517,31 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
       named,
       credits == 1 ? '1 credit' : '$credits credits',
     ].join(' · ');
+  }
+}
+
+/// Copies a chat's words as they read: a line to each question, paragraph
+/// and list item, and what sits on one line (a bullet and its item, a
+/// table's cells) on one line, a space apart.
+class _ChatLines extends StaticSelectionContainerDelegate {
+  @override
+  SelectedContent? getSelectedContent() {
+    final buffer = StringBuffer();
+    Rect? last;
+    var any = false;
+    for (final selectable in selectables) {
+      final data = selectable.getSelectedContent();
+      if (data == null) continue;
+      final box = MatrixUtils.transformRect(
+        selectable.getTransformTo(null),
+        Offset.zero & selectable.size,
+      );
+      if (last != null) buffer.write(box.top >= last.bottom - 1 ? '\n' : ' ');
+      buffer.write(data.plainText);
+      last = box;
+      any = true;
+    }
+    return any ? SelectedContent(plainText: buffer.toString()) : null;
   }
 }
 
