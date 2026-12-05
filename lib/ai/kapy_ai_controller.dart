@@ -1010,14 +1010,17 @@ class KapyAiController extends KapyAi {
     );
     final earlier = cut < 0 ? before : before.sublist(0, cut);
     var looked = media.read;
+    final unpicked =
+        retrieval.leftOver +
+        question.mentions.fold(0, (sum, mention) => sum + mention.beyond);
     final unread = [
       ?_lookedFor(question.text, retrieval),
       for (final title in retrieval.partly) 'Read the first part of “$title”.',
-      if (retrieval.leftOver == 1)
+      if (unpicked == 1)
         'Left out 1 note you picked. Kapy AI reads up to '
             '${budget.notes} at once.'
-      else if (retrieval.leftOver > 1)
-        'Left out ${retrieval.leftOver} notes you picked. Kapy AI reads up '
+      else if (unpicked > 1)
+        'Left out $unpicked notes you picked. Kapy AI reads up '
             'to ${budget.notes} at once.',
       ...media.leftOut,
     ].take(NoteMediaCaps.leftOut).toList();

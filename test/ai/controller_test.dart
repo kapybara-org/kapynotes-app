@@ -482,6 +482,22 @@ void main() {
         'Left out 2 notes you picked. Kapy AI reads up to 12 at once.',
       ]);
     });
+
+    test('a folder past the most one pick brings counts every note it left '
+        'out', () async {
+      final (ai: _, :body) = await ask([
+        KapyMention(
+          kind: KapyMentionKind.folder,
+          id: 'f1',
+          label: 'Work',
+          noteIds: [for (var i = 0; i < 13; i++) 'n$i'],
+          beyond: 15,
+        ),
+      ]);
+      expect(body['leftOut'], [
+        'Left out 17 notes you picked. Kapy AI reads up to 12 at once.',
+      ]);
+    });
   });
 
   group('when no note holds the question’s words', () {
