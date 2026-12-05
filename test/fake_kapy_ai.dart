@@ -250,6 +250,7 @@ class FakeKapyAi extends KapyAi {
   Future<void> ask(
     String question, {
     String? noteId,
+    String? onScreen,
     KapyRecordingRef? recording,
     RecapPeriod? period,
     List<KapyMention> mentions = const [],

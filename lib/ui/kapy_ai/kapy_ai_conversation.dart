@@ -595,6 +595,18 @@ class _Answer extends StatelessWidget {
             onOpenNote: onOpenNote,
             now: now,
           ),
+        ] else if (message.leftOut.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            message.leftOut.take(chatLeftOutMax).join(' '),
+            key: const ValueKey('kapy-ai-left-out'),
+            style: kapyText(
+              12,
+              16,
+              palette.textTertiary,
+              weight: FontWeight.w400,
+            ),
+          ),
         ],
         if (!compact) ...[
           const SizedBox(height: 10),

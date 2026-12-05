@@ -484,6 +484,51 @@ void main() {
     });
   });
 
+  group('when no note holds the question’s words', () {
+    Future<Map<String, Object?>> ask(
+      String question, {
+      String? onScreen,
+    }) async {
+      store.data['kapyAi.v1'] = {'cloudMediaConsent': true};
+      final ai = await build(
+        billing: await billingOn(pro: true),
+        notes: [
+          noteJson('standup', 'Standup\nShip the beta'),
+          noteJson('groceries', 'Groceries\nMilk'),
+        ],
+      );
+      await ai.ask(question, onScreen: onScreen);
+      final call = sent.lastWhere((r) => r.url.path.endsWith('/ai/answer'));
+      final body = jsonDecode(call.body) as Map<String, Object?>;
+      expect(ai.current!.messages.last.leftOut, body['leftOut'] ?? isEmpty);
+      return body;
+    }
+
+    test('it reads the note on screen and says what it looked for', () async {
+      final body = await ask('What did the Dentist say?', onScreen: 'standup');
+      expect(
+        [
+          for (final note in body['notes']! as List)
+            (note as Map<String, Object?>)['title'],
+        ],
+        ['Standup'],
+      );
+      expect(body['leftOut'], [
+        'No note mentions “Dentist”, so Kapy AI read the note on screen. '
+            'Type @ to pick other notes.',
+      ]);
+    });
+
+    test('with no note on screen it reads nothing and offers @', () async {
+      final body = await ask('How much is the Lisbon trip so far?');
+      expect(body['notes'], isEmpty);
+      expect(body['leftOut'], [
+        'No note mentions “Lisbon” or “trip”. Type @ to pick the notes to ask '
+            'about.',
+      ]);
+    });
+  });
+
   group('what a note holds beyond its words', () {
     final picture = Uint8List.fromList([0xff, 0xd8, 0xff, 9]);
 
