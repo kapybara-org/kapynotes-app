@@ -1207,10 +1207,19 @@ void main() {
     variant: TargetPlatformVariant.desktop(),
   );
 
-  testWidgets(
-    'a note comes back from another tab or day at the place it was scrolled '
-    'to, with the caret where it was (KAP-699)',
-    (tester) async {
+  group('a note\'s place in a long note (KAP-699)', () {
+    Finder tabOf(String title) => find.descendant(
+      of: find.byType(NoteTabRow),
+      matching: find.text(title),
+    );
+
+    ScrollPosition scrollOf(WidgetTester tester) => tester
+        .state<NoteFieldState>(find.byType(NoteField))
+        .widget
+        .scrollController
+        .position;
+
+    Future<void> openAlphaScrolledWithBetaInATab(WidgetTester tester) async {
       asDesktop();
       await pumpApp(tester, size: const Size(1400, 800));
       notes.create(
@@ -1220,29 +1229,66 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(NoteRow, 'Alpha'));
       await tester.pumpAndSettle();
-      NoteFieldState field() =>
-          tester.state<NoteFieldState>(find.byType(NoteField));
-      ScrollPosition position() => field().widget.scrollController.position;
-      position().jumpTo(1200);
+      await tester.tap(
+        find.widgetWithText(NoteRow, 'Beta'),
+        buttons: kMiddleMouseButton,
+        kind: PointerDeviceKind.mouse,
+      );
       await tester.pumpAndSettle();
-      final left = field().layout.heights!.lineAt(position().pixels);
-      double into() => position().pixels - field().layout.heights!.topOf(left);
-      final seen = into();
-      final caret = openNoteField(tester).controller.selection;
+      scrollOf(tester).jumpTo(1200);
+      await tester.pumpAndSettle();
+    }
 
-      await tester.tap(find.widgetWithText(NoteRow, 'Beta'));
-      await tester.pumpAndSettle();
-      expect(openNoteBody(tester), startsWith('Beta'));
-      await tester.tap(find.widgetWithText(NoteRow, 'Alpha'));
-      await tester.pumpAndSettle();
+    testWidgets(
+      'a note comes back from another tab at the place it was scrolled to, '
+      'with the caret where it was',
+      (tester) async {
+        await openAlphaScrolledWithBetaInATab(tester);
+        NoteFieldState field() =>
+            tester.state<NoteFieldState>(find.byType(NoteField));
+        ScrollPosition position() => field().widget.scrollController.position;
+        final left = field().layout.heights!.lineAt(position().pixels);
+        double into() =>
+            position().pixels - field().layout.heights!.topOf(left);
+        final seen = into();
+        final caret = openNoteField(tester).controller.selection;
 
-      expect(openNoteBody(tester), startsWith('Alpha'));
-      expect(field().layout.heights!.lineAt(position().pixels), left);
-      expect(into(), moreOrLessEquals(seen, epsilon: 2));
-      expect(openNoteField(tester).controller.selection, caret);
-    },
-    variant: TargetPlatformVariant.desktop(),
-  );
+        await tester.tap(tabOf('Beta'));
+        await tester.pumpAndSettle();
+        expect(openNoteBody(tester), startsWith('Beta'));
+        await tester.tap(tabOf('Alpha'));
+        await tester.pumpAndSettle();
+
+        expect(openNoteBody(tester), startsWith('Alpha'));
+        expect(field().layout.heights!.lineAt(position().pixels), left);
+        expect(into(), moreOrLessEquals(seen, epsilon: 2));
+        expect(openNoteField(tester).controller.selection, caret);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'a note whose tab was closed and is opened again from the list is at '
+      'its caret, not where it was scrolled to',
+      (tester) async {
+        await openAlphaScrolledWithBetaInATab(tester);
+        final scrolledTo = scrollOf(tester).pixels;
+        expect(scrolledTo, 1200);
+
+        await pressShortcut(
+          tester,
+          shortcuts.bindingFor(ShortcutAction.closeTab)!,
+        );
+        expect(openNoteBody(tester), startsWith('Beta'));
+        await tester.tap(find.widgetWithText(NoteRow, 'Alpha'));
+        await tester.pumpAndSettle();
+
+        expect(openNoteBody(tester), startsWith('Alpha'));
+        expect(scrollOf(tester).pixels, lessThan(300));
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+  });
 
   group('everything new opens in a new tab and leaves the tab in front '
       'alone (KAP-563)', () {

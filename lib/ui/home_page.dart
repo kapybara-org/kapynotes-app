@@ -1825,6 +1825,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _selectedId = next;
     final open = _workspace.openNoteIds;
     _paneEditorKeys.removeWhere((id, _) => !open.contains(id));
+    final held = _workspace.heldNoteIds;
+    _scrolled.removeWhere((id, _) => !held.contains(id) && id != next);
     if (!selectionPreview) _scheduleDiscardAbandonedBlanks();
   }
 
@@ -3592,11 +3594,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   int? _resumeCaretIn(Note note) =>
       _readyToTypeIn(note) ? widget.prefs.caretIn(note.id) : null;
 
-  /// Where each note was scrolled to when it was last open, until the app
-  /// quits: a tab or a day switched back to, or a note picked again from the
-  /// list on a desktop, shows its note there, not at the caret. A phone's
-  /// note page closing lets them go, so a note opened again from the list is
-  /// at its caret, as it was.
+  /// Where each note was scrolled to when it was last open, for as long as
+  /// a note is open: a tab or a day switched back to shows its note there,
+  /// not at the caret. A tab closing or a phone's note page closing lets its
+  /// note's place go, so a note opened again from the list is at its caret,
+  /// as it was.
   final Map<String, ScrollSpot> _scrolled = {};
 
   bool _canEditNote(Note? note) {
