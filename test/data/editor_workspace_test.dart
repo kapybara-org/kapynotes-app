@@ -1151,6 +1151,32 @@ void main() {
       expect(workspace.selectedNoteId, 'bravo');
     });
 
+    test('a day picked puts the note it names in front, the tabs keeping '
+        'their order, or the first where that one did not open', () {
+      final workspace = _opened('alpha')
+        ..showDay(
+          _today + 1,
+          notes: notes(['bravo', 'charlie', 'delta']),
+          front: () => 'charlie',
+        );
+      expect(_tabsOf(workspace), [
+        ['bravo'],
+        ['charlie'],
+        ['delta'],
+      ]);
+      expect(workspace.selectedNoteId, 'charlie');
+
+      workspace
+        ..closeTab(2)
+        ..closeTab(1)
+        ..closeTab(0)
+        ..showDay(_today + 1, notes: notes(['bravo']), front: () => 'echo');
+      expect(_tabsOf(workspace), [
+        ['bravo'],
+      ]);
+      expect(workspace.selectedNoteId, 'bravo');
+    });
+
     test("a note's day opens no other note on its first visit", () {
       final workspace = _opened('alpha');
       expect(workspace.showDay(_today + 1), isTrue);

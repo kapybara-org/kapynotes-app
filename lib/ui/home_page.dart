@@ -846,15 +846,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// Puts [day]'s tabs on screen as they were left. A day [picked], in the
-  /// week, its month or on launch, opens its notes, earliest started first,
-  /// on its first visit or with no tab of its own left; with none, its own
-  /// page. A note's day, shown for the note, opens no other note and leaves
+  /// week, its month or on launch, opens its notes, earliest started first
+  /// and the one edited last in front, on its first visit or with no tab of
+  /// its own left; with none, its own page. A note's day, shown for the note, opens no other note and leaves
   /// behind the tabs only a pick opened. The list stops marking a day picked
   /// before. Returns whether anything moved.
   bool _showRowOf(DateTime day, {bool picked = false}) {
+    List<Note>? onDay;
+    List<Note> notes() => onDay ??= _notesOn(day);
     final moved = _workspace.showDay(
       WritingStreak.dayOf(day),
-      notes: picked ? () => [for (final note in _notesOn(day)) note.id] : null,
+      notes: picked ? () => [for (final note in notes()) note.id] : null,
+      front: () => notes()
+          .fold<Note?>(
+            null,
+            (last, note) =>
+                last == null || note.updatedAt.isAfter(last.updatedAt)
+                ? note
+                : last,
+          )
+          ?.id,
     );
     if (moved && _pickedDay != day) _pickedDay = null;
     return moved;

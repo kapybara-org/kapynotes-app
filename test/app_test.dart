@@ -6622,9 +6622,8 @@ void main() {
     }
 
     testWidgets('a day with several notes opens them all in its tabs, the '
-        'earliest started first and in front, and lights them in the list', (
-      tester,
-    ) async {
+        'earliest started first, the one edited last in front, and lights '
+        'them in the list', (tester) async {
       final days = NoteDayStore(store);
       await days.load();
       await library(tester, days: days);
@@ -6634,7 +6633,7 @@ void main() {
 
       await tap(tester, day(18));
       expect(tabTitles(tester), ['October plan', 'Standup notes']);
-      expect(openNoteBody(tester), 'October plan');
+      expect(openNoteBody(tester), 'Standup notes');
       expect(lit(tester), unorderedEquals(['Standup notes', 'October plan']));
       expect({for (final note in notes.allNotes) note.id}, kept);
     });

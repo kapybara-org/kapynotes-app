@@ -539,10 +539,11 @@ class EditorWorkspace {
   /// in front. Pinned tabs stay first on every day.
   ///
   /// A day picked passes its [notes]: on its first visit, or with its row
-  /// left with no tab of its own, they open as tabs, earliest first, up to
-  /// [dayTabLimit], with the first in front; with none, no tab is in front
-  /// and the day's own page shows. The day shown already, picked again with
-  /// no tab of its own, opens them the same way.
+  /// left with no tab of its own, they open as tabs, in the order given, up
+  /// to [dayTabLimit], with the one [front] names in front, or else the
+  /// first; with none, no tab is in front and the day's own page shows. The
+  /// day shown already, picked again with no tab of its own, opens them the
+  /// same way.
   ///
   /// A note's day, shown for the note to open in it, passes none: its row
   /// comes back without the tabs only the day's pick opened, and a day never
@@ -550,12 +551,16 @@ class EditorWorkspace {
   ///
   /// A row left empty keeps what it closed and Back's walk. Returns whether
   /// anything moved.
-  bool showDay(int day, {Iterable<String> Function()? notes}) {
+  bool showDay(
+    int day, {
+    Iterable<String> Function()? notes,
+    String? Function()? front,
+  }) {
     if (day == _shown) {
       if (notes == null || _tabs.any((tab) => !tab._pinned)) return false;
       _settle();
       _walkTab = null;
-      if (!_openDayNotes(notes)) return false;
+      if (!_openDayNotes(notes, front)) return false;
       _persist();
       return true;
     }
@@ -607,15 +612,19 @@ class EditorWorkspace {
         }
       }
     } else if (notes != null) {
-      _openDayNotes(notes);
+      _openDayNotes(notes, front);
     }
     _persist();
     return true;
   }
 
   /// Opens [notes] after the pinned tabs, as a day's first visit does, the
-  /// first of them in front. Returns whether any opened.
-  bool _openDayNotes(Iterable<String> Function() notes) {
+  /// one [front] names in front where it opened, or else the first. Returns
+  /// whether any opened.
+  bool _openDayNotes(
+    Iterable<String> Function() notes,
+    String? Function()? front,
+  ) {
     final pinned = _tabs.where((tab) => tab._pinned).length;
     for (final id in notes()) {
       if (_tabs.length - pinned == dayTabLimit) break;
@@ -629,7 +638,9 @@ class EditorWorkspace {
       _recent.add(tab);
     }
     if (_tabs.length == pinned) return false;
-    _front = pinned;
+    final named = front?.call();
+    final at = named == null ? -1 : tabOf(named);
+    _front = at >= pinned ? at : pinned;
     _useFront();
     return true;
   }
