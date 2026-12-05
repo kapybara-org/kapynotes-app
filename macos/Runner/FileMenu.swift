@@ -2,7 +2,7 @@ import Cocoa
 import FlutterMacOS
 
 /// The menu bar's File menu: the note commands that have shortcuts, then
-/// Import… and Print…. Flutter owns what each does, whether it can be done
+/// Import…, Print… and Export…. Flutter owns what each does, whether it can be done
 /// now and which keys it answers to, and sends them as "update"; a click
 /// comes back as "choose".
 ///
@@ -23,6 +23,7 @@ final class FileMenu: NSObject, NSMenuItemValidation {
     ("Import…", "importNotes"),
     ("", ""),
     ("Print…", "printNote"),
+    ("Export…", "exportNote"),
   ]
 
   private let channel: FlutterMethodChannel
