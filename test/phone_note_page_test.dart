@@ -1070,6 +1070,11 @@ void main() {
       await pump(tester);
       await tester.tap(day(20));
       await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('empty-show-list')),
+        findsNothing,
+        reason: 'a phone goes back to the list by Back, never Show notes',
+      );
       await tester.tap(find.byKey(const ValueKey('note-back')));
       await tester.pumpAndSettle();
       expect(header, findsNothing);

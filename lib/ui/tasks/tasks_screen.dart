@@ -1092,6 +1092,9 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               child: _NoTasks(
                 done.isNotEmpty ? 'Nothing left to do today.' : 'No tasks yet',
                 phone: phone,
+                detail: done.isNotEmpty || phone
+                    ? null
+                    : 'Type one above, or add a checklist to any note.',
               ),
             ),
             PairStage() => TaskPairCard(
@@ -1354,6 +1357,15 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: _noMatch(TaskInk.of(context)),
+          )
+        else if (board.done.isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 18, 10, 0),
+            child: _NoTasks(
+              'Nothing done yet',
+              phone: widget.phone,
+              detail: 'Tasks you tick off show up here.',
+            ),
           ),
         for (final MapEntry(key: day, value: items) in days.entries) ...[
           Padding(
@@ -1426,10 +1438,18 @@ class _Heading extends StatelessWidget {
 /// What Today says with nothing on it: "No tasks yet" or "Nothing left to do
 /// today.". A phone's blank page centres it with how to add one (2O5P-0).
 class _NoTasks extends StatelessWidget {
-  const _NoTasks(this.text, {this.phone = true, this.blank = false});
+  const _NoTasks(
+    this.text, {
+    this.phone = true,
+    this.blank = false,
+    this.detail,
+  });
 
   final String text;
   final bool phone;
+
+  /// What belongs here, in a quieter line under [text].
+  final String? detail;
 
   /// Centred on a phone's blank page, with "Tap + to add a task." under it.
   final bool blank;
@@ -1452,7 +1472,9 @@ class _NoTasks extends StatelessWidget {
               : taskText(15, 20, ink.text, 600),
         ),
         if (blank)
-          Text('Tap + to add a task.', style: taskText(15, 20, ink.secondary)),
+          Text('Tap + to add a task.', style: taskText(15, 20, ink.secondary))
+        else if (detail case final detail?)
+          Text(detail, style: taskText(15, 20, ink.secondary)),
       ],
     );
   }

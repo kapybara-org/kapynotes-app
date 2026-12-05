@@ -27,6 +27,7 @@ import 'compact_icon_button.dart';
 import 'context_menu.dart';
 import 'editor/note_footer.dart' show typingStatusText;
 import 'editor_panes.dart';
+import 'empty_state.dart';
 import 'folders_ui.dart';
 import 'join/joining_ui.dart' show joinedLine;
 import 'keycap.dart';
@@ -46,7 +47,7 @@ import 'sharing_sheet.dart';
 import 'sidebar_timestamp.dart';
 import 'tag_colours.dart';
 import 'tag_ui.dart';
-import 'tasks/task_marks.dart' show metaStyle, uiStyle;
+import 'tasks/task_marks.dart' show uiStyle;
 import 'tonal_button.dart';
 import 'window_drag_area.dart';
 
@@ -696,23 +697,39 @@ extension on Sidebar {
 
   Widget _buildEmpty(BuildContext context) {
     final onWhenChanged = this.onWhenChanged;
-    if (query.trim().isEmpty && when != NotesWhen.anyTime) {
-      return SidebarEmpty(
-        message: 'No ${drawings ? 'drawings' : 'notes'} ${when.phrase}',
+    final searching = query.trim().isNotEmpty;
+    if (!searching && when != NotesWhen.anyTime) {
+      return EmptyState.list(
+        title: 'No ${drawings ? 'drawings' : 'notes'} ${when.phrase}',
         action: onWhenChanged == null
             ? null
-            : TonalButton(
+            : EmptyAction(
                 key: const ValueKey('sidebar-empty-action'),
+                icon: KapyIcons.calendarOutlined,
                 label: NotesWhen.anyTime.label,
                 onPressed: () => onWhenChanged(NotesWhen.anyTime),
               ),
       );
     }
-    if (drawings && query.trim().isEmpty) {
-      return _DrawingsEmpty(onNewDrawing: onNewDrawing);
+    if (drawings && !searching) {
+      final onNewDrawing = this.onNewDrawing;
+      return EmptyState.list(
+        title: 'No drawings yet',
+        hand: true,
+        detail: onNewDrawing == null
+            ? null
+            : 'Sketches, diagrams and wireframes live here, apart from your '
+                  'notes.',
+        action: onNewDrawing == null
+            ? null
+            : EmptyAction(
+                key: const ValueKey('sidebar-empty-new-drawing'),
+                label: 'New drawing',
+                onPressed: onNewDrawing,
+              ),
+      );
     }
-    if (onAddNotes case final onAddNotes?
-        when query.trim().isEmpty && !filtersActive) {
+    if (onAddNotes case final onAddNotes? when !searching && !filtersActive) {
       // Scrolls where the keyboard or a large text size leaves it too little
       // room, so its Add notes is never cut off.
       return CustomScrollView(
@@ -720,9 +737,9 @@ extension on Sidebar {
         slivers: [
           SliverFillRemaining(
             hasScrollBody: false,
-            child: SidebarEmpty(
-              message: 'Nothing in this folder yet',
-              action: TonalButton(
+            child: EmptyState.list(
+              title: 'Nothing in this folder yet',
+              action: EmptyAction(
                 key: const ValueKey('phone-folder-empty-add'),
                 icon: KapyIcons.noteAddRounded,
                 label: 'Add notes',
@@ -733,11 +750,11 @@ extension on Sidebar {
         ],
       );
     }
-    final nothingShared = query.trim().isEmpty && _onSharedTab;
+    final nothingShared = !searching && _onSharedTab;
     final onStartSharing = this.onStartSharing;
-    return SidebarEmpty(
-      hand: query.trim().isEmpty,
-      message: query.trim().isEmpty
+    return EmptyState.list(
+      hand: !searching,
+      title: !searching
           ? archiveMode
                 ? 'Archived Notes is empty'
                 : trashMode
@@ -750,14 +767,18 @@ extension on Sidebar {
           : drawings
           ? 'No matching drawings'
           : 'No matching notes',
-      detail: nothingShared
+      detail: nothingShared && onStartSharing != null
           ? 'Pick notes and someone to share them with. Only the people you '
                 'add, or anyone with a link you turn on, can see them.'
-          : trashMode && query.trim().isEmpty
+          : trashMode && !searching
           ? 'Deleted notes wait here for 30 days.'
+          : archiveMode && !searching
+          ? 'Notes you archive wait here.'
+          : hiddenMode && !searching
+          ? 'Notes you hide wait here.'
           : null,
       action: nothingShared && onStartSharing != null
-          ? TonalButton(
+          ? EmptyAction(
               key: const ValueKey('sidebar-empty-share'),
               icon: KapyIcons.shareRounded,
               label: 'Share with someone',
@@ -4530,143 +4551,6 @@ class _ShareGroupHeader extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The Drawings space with nothing in it: what will go here, and the way to
-/// start.
-class _DrawingsEmpty extends StatelessWidget {
-  const _DrawingsEmpty({required this.onNewDrawing});
-
-  final VoidCallback? onNewDrawing;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final onNewDrawing = this.onNewDrawing;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 96, 24, 24),
-      child: Column(
-        children: [
-          Transform.rotate(
-            angle: -3 * math.pi / 180,
-            child: Container(
-              width: 72,
-              height: 72,
-              decoration: BoxDecoration(
-                color: palette.cardBackground,
-                borderRadius: BorderRadius.circular(AppRadii.surface),
-              ),
-              alignment: Alignment.center,
-              child: KapyIcon(
-                KapyIcons.penRounded,
-                size: 30,
-                color: palette.textTertiary,
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'No drawings yet',
-            textAlign: TextAlign.center,
-            style: handAccent(palette),
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            width: 220,
-            child: Text(
-              'Sketches, diagrams and wireframes live here, apart from your '
-              'notes.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: AppTypeScale.small,
-                height: 18 / 13,
-                fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(
-                  AppWeight.regular,
-                  size: AppTypeScale.small,
-                ),
-                color: palette.textTertiary,
-              ),
-            ),
-          ),
-          if (onNewDrawing != null) ...[
-            const SizedBox(height: 16),
-            TonalButton(
-              key: const ValueKey('sidebar-empty-new-drawing'),
-              icon: KapyIcons.addRounded,
-              label: 'New drawing',
-              onPressed: onNewDrawing,
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-/// What an empty list says, in the middle of it: what is missing, and in a
-/// quieter line what will fill it.
-class SidebarEmpty extends StatelessWidget {
-  const SidebarEmpty({
-    super.key,
-    required this.message,
-    this.detail,
-    this.action,
-    this.hand = false,
-  });
-
-  final String message;
-
-  /// Sets [message] in the handwritten accent: only for an empty list's own
-  /// line, never a search's miss or a filter's.
-  final bool hand;
-
-  /// A quieter line under [message], saying what will fill the space.
-  final String? detail;
-
-  /// The one way back, where a filter left the list empty, or the one way
-  /// to start filling it.
-  final Widget? action;
-
-  @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: hand
-                ? handAccent(context.palette)
-                : uiStyle(
-                    AppTypeScale.body,
-                    AppTypeScale.body * 1.4,
-                    FontWeight.w400,
-                    context.palette.textSecondary,
-                  ),
-          ),
-          if (detail case final detail?) ...[
-            const SizedBox(height: 4),
-            Text(
-              detail,
-              textAlign: TextAlign.center,
-              style: metaStyle(
-                AppTypeScale.small,
-                AppTypeScale.small * 1.4,
-                context.palette.textTertiary,
-              ),
-            ),
-          ],
-          if (action case final action?) ...[
-            const SizedBox(height: 12),
-            action,
-          ],
-        ],
-      ),
-    ),
-  );
 }
 
 class _IconButton extends StatelessWidget {
