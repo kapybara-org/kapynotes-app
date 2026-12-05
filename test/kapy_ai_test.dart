@@ -205,6 +205,57 @@ void main() {
       expect(ai.calls, ['ask:What did I budget?:n1']);
     });
 
+    testWidgets('an answer stopped part way draws as finished, and copies '
+        'as it shows', (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Packing',
+            messages: [
+              _question('What is left to pack?'),
+              KapyMessage(
+                id: 'a',
+                role: KapyRole.assistant,
+                text: 'Still to pack:\n- the **rain jac',
+                at: _now,
+                model: FakeKapyAi.appleIntelligence,
+                end: KapyEnd.stopped,
+              ),
+            ],
+          ),
+        );
+      final controller = KapyAiPanelController()..open();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+
+      expect(find.textContaining('**'), findsNothing);
+      expect(
+        find.textContaining('rain jac', findRichText: true),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-copy')));
+      await tester.pump();
+      expect(copied, 'Still to pack:\n- the **rain jac**');
+      await tester.pump(const Duration(seconds: 5));
+    });
+
     testWidgets('the chip’s ✕ asks across every note', (tester) async {
       final ai = FakeKapyAi();
       final controller = KapyAiPanelController()..open(noteId: 'n1');

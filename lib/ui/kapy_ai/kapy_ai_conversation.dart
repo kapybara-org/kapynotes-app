@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../ai/answer_markdown.dart' show finishedAnswer;
 import '../../ai/kapy_ai.dart';
 import '../../ai/kapy_chat_records.dart' show chatLeftOutMax;
 import '../../ai/period_scope.dart';
@@ -689,6 +690,10 @@ class _Answer extends StatelessWidget {
   final DateTime now;
   final bool compact;
 
+  /// What the answer says, drawn as finished where it stopped part way.
+  String get _text =>
+      message.end == null ? message.text : finishedAnswer(message.text);
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -702,7 +707,7 @@ class _Answer extends StatelessWidget {
       radius: AppRadii.control,
       color: palette.textTertiary,
       onPressed: () {
-        unawaited(Clipboard.setData(ClipboardData(text: message.text)));
+        unawaited(Clipboard.setData(ClipboardData(text: _text)));
         Toast.show(context, 'Copied', icon: KapyIcons.copyRounded);
       },
     );
@@ -710,7 +715,7 @@ class _Answer extends StatelessWidget {
     final title = addToNoteTitle;
     final saves = kapyAi.canSaveAsNote(message);
     void added() {
-      if (add!(message.text)) {
+      if (add!(_text)) {
         Toast.show(
           context,
           'Added to the note',
@@ -804,7 +809,7 @@ class _Answer extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         KapyAiMarkdown(
-          message.text,
+          _text,
           sources: sources,
           style: compact ? kapyText(15, 22, palette.textPrimary) : null,
         ),
