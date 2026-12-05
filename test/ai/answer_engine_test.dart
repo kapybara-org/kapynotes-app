@@ -134,9 +134,10 @@ void main() {
       );
       expect(text, contains('cannot look anything up live'));
       expect(text, isNot(contains('Use only what the notes say')));
-      // Brief unless asked for more, and only what the panel can draw.
+      // Brief unless asked for more, in what the panel draws.
       expect(text, contains('go longer when the question asks for ideas'));
-      expect(text, contains('no tables'));
+      expect(text, contains('a table to compare several things'));
+      expect(text, contains('Never write HTML or images'));
     },
   );
 
