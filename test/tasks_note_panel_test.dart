@@ -150,6 +150,25 @@ void main() {
       expect(prefs.taskNoteShown, isFalse);
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
+    for (final (how, leave) in [
+      ('hidden', (NotesStore notes, String id) => notes.hide(id)),
+      ('archived', (NotesStore notes, String id) => notes.archive(id)),
+    ]) {
+      testWidgets('a shown note that is $how leaves the panel', (tester) async {
+        await pumpTasks(tester);
+        await pick(tester, trip);
+        await tester.tap(_toggle);
+        await tester.pumpAndSettle();
+        expect(panelNote(tester), trip.id);
+
+        leave(notes, trip.id);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('task-note-panel')), findsNothing);
+        expect(panelNote(tester), isNull);
+        await tester.pump(const Duration(seconds: 5));
+      }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+    }
+
     testWidgets("the note's name over the list opens it, and Close and Escape "
         'close it', (tester) async {
       await pumpTasks(tester);

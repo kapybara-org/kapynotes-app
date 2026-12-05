@@ -268,7 +268,9 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     }
     final id = panel.noteIn(widget.filter, board);
     final note = id == null ? null : _tasks.notes.byId(id);
-    return note == null || note.isTrashed ? null : note;
+    return note == null || note.isTrashed || note.isHidden || note.isArchived
+        ? null
+        : note;
   }
 
   /// Shows the list's note beside it, as Show note in a note's menu asks.
