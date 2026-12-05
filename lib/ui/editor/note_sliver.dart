@@ -340,14 +340,20 @@ class NoteLayout {
 
   /// Scrolls [position] so that the note's last line ends at the bottom of
   /// the viewport, exactly, or [below] above it, measuring the last
-  /// screenful first. It scrolls as a jump does, so what follows the scroll
-  /// offset follows this too.
-  void jumpToEnd(ScrollPosition position, {double below = 0}) {
+  /// screenful first, and says whether it scrolled. It scrolls only when the
+  /// last line ends lower than that: scrolled further, into the room after
+  /// the note, the last line already shows. It scrolls as a jump does, so
+  /// what follows the scroll offset follows this too.
+  bool jumpToEnd(ScrollPosition position, {double below = 0}) {
     final sliver = _sliver;
-    if (_heights == null || sliver == null) return;
-    final end = endOffset(sliver.constraints, below: below);
+    if (_heights == null || sliver == null) return false;
+    final end =
+        sliver.constraints.precedingScrollExtent +
+        endOffset(sliver.constraints, below: below);
+    if (position.pixels >= end - precisionErrorTolerance) return false;
     sliver._anchor = null;
-    position.jumpTo(sliver.constraints.precedingScrollExtent + end);
+    position.jumpTo(end);
+    return true;
   }
 
   /// How far into the note it is scrolled when its last line ends at the
@@ -366,6 +372,16 @@ class NoteLayout {
   /// should be scrolled instead, or null to stay; so the frame it paints is
   /// already there, rather than the one after.
   double? Function(SliverConstraints constraints)? revealOnLayout;
+
+  /// How much of a viewport that tall is covered over its bottom, such as by
+  /// a keyboard on its way: the note's end shows on the bottom of what is
+  /// left above it.
+  double Function(double viewport)? coveredBelow;
+
+  /// Hears that the sliver moved the scroll offset itself while laying out,
+  /// to keep the note's end on the bottom, which a [ScrollPosition] makes
+  /// without telling its listeners.
+  VoidCallback? onEndKept;
 
   void _setWidth(double width) {
     if (width == _width) return;
@@ -704,6 +720,13 @@ class RenderNoteSliver extends RenderSliverMultiBoxAdaptor {
   /// The first line in view at the last layout, and its top then.
   ({int line, double top})? _anchor;
 
+  /// How far into the note it was scrolled at the last layout with its end
+  /// on the bottom. A view no further than that was no view into the room
+  /// after the note, and the note getting shorter or the viewport taller
+  /// doesn't put it there: it keeps the end on the bottom, as before there
+  /// was room past it. Null after a reveal, which places the view itself.
+  double? _lastEnd;
+
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
@@ -761,6 +784,7 @@ class RenderNoteSliver extends RenderSliverMultiBoxAdaptor {
       final moved = target - constraints.scrollOffset;
       if (moved.abs() > precisionErrorTolerance) {
         _anchor = null;
+        _lastEnd = null;
         geometry = SliverGeometry(scrollOffsetCorrection: moved);
         return;
       }
@@ -777,6 +801,22 @@ class RenderNoteSliver extends RenderSliverMultiBoxAdaptor {
     }
 
     final scrollOffset = constraints.scrollOffset;
+    final below =
+        layout.coveredBelow?.call(constraints.viewportMainAxisExtent) ?? 0;
+    final shown = constraints.viewportMainAxisExtent - below;
+    final lastEnd = _lastEnd;
+    if (lastEnd != null &&
+        scrollOffset <= lastEnd + precisionErrorTolerance &&
+        scrollOffset + 2 * shown >= heights.total) {
+      final end = layout.endOffset(constraints, below: below);
+      if (scrollOffset > end + precisionErrorTolerance) {
+        _anchor = null;
+        layout.onEndKept?.call();
+        geometry = SliverGeometry(scrollOffsetCorrection: end - scrollOffset);
+        return;
+      }
+    }
+
     final first = heights.lineAt(scrollOffset);
     final firstTop = heights.topOf(first);
     final cacheStart = scrollOffset + constraints.cacheOrigin;
@@ -873,6 +913,7 @@ class RenderNoteSliver extends RenderSliverMultiBoxAdaptor {
       hasVisualOverflow: true,
     );
     _anchor = (line: first, top: firstTop);
+    _lastEnd = math.max(0, total - shown);
     childManager.didFinishLayout();
   }
 }
