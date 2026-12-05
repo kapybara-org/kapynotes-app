@@ -10,6 +10,7 @@ import '../core/toast.dart';
 import '../data/tags.dart';
 import 'context_menu.dart';
 import 'editor/editor_context_menu.dart';
+import 'pill_scroller.dart';
 import 'settings_rows.dart';
 import 'tag_colours.dart';
 
@@ -591,21 +592,22 @@ class NoteTagChips extends StatelessWidget {
     // the line.
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 360),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            for (final tag in tags) ...[
-              _TagChip(
-                tag: tag,
-                onFilter: () => shelf.onFilter(tag.id),
-                onRemove: () => shelf.store.removeTag(noteId, tag.id),
-                onDropped: (dragged) => move(dragged, tag.id),
-              ),
-              SizedBox(width: AppPlatform.hasPointer ? 6 : 14),
-            ],
+      // A mouse drag on a chip moves it, so the wheel and a trackpad scroll
+      // the row and a drag doesn't.
+      child: PillScroller(
+        fade: 0,
+        mouseDrag: false,
+        children: [
+          for (final tag in tags) ...[
+            _TagChip(
+              tag: tag,
+              onFilter: () => shelf.onFilter(tag.id),
+              onRemove: () => shelf.store.removeTag(noteId, tag.id),
+              onDropped: (dragged) => move(dragged, tag.id),
+            ),
+            SizedBox(width: AppPlatform.hasPointer ? 6 : 14),
           ],
-        ),
+        ],
       ),
     );
   }

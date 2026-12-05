@@ -1,7 +1,10 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/recording_translation.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/speech/languages.dart';
@@ -191,8 +194,8 @@ void main() {
     await loadTestFonts();
   });
 
-  testWidgets('the row of starters fades out over its right edge, and its last '
-      'one clears the fade', (tester) async {
+  testWidgets('the row of starters sits in its fade, and scrolls to its last '
+      'one', (tester) async {
     await _show(
       tester,
       _window(FakeKapyAi(pro: true), onRewrite: (_) async => ''),
@@ -212,9 +215,114 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       tester.getRect(find.text('Your own words…')).right,
-      lessThanOrEqualTo(shown.right - 44),
-      reason: 'at the end of the row no chip is left half faded',
+      lessThanOrEqualTo(shown.right),
+      reason: 'the last one is in view at the end of the row',
     );
+  });
+
+  group('with a mouse', () {
+    final starters = find.byKey(const ValueKey('voice-ask-starters'));
+
+    void onDesktop(WidgetTester tester) {
+      AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    }
+
+    Future<TestGesture> mouse(WidgetTester tester, Finder at) async {
+      final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await gesture.addPointer(location: tester.getCenter(at));
+      addTearDown(gesture.removePointer);
+      return gesture;
+    }
+
+    double left(WidgetTester tester, String label) =>
+        tester.getTopLeft(find.text(label)).dx;
+
+    testWidgets('the starters drag and wheel-scroll sideways', (tester) async {
+      onDesktop(tester);
+      await _show(
+        tester,
+        _window(FakeKapyAi(pro: true), onRewrite: (_) async => ''),
+      );
+      final first = left(tester, 'What did we decide?');
+      final gesture = await mouse(tester, starters);
+      await gesture.down(tester.getCenter(starters));
+      await gesture.moveBy(const Offset(-90, 0));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      final dragged = left(tester, 'What did we decide?');
+      expect(dragged, lessThanOrEqualTo(first - 90));
+
+      final wheel = TestPointer(7, PointerDeviceKind.mouse, 7);
+      await tester.sendEventToBinding(wheel.hover(tester.getCenter(starters)));
+      await tester.sendEventToBinding(wheel.scroll(const Offset(0, 60)));
+      await tester.pumpAndSettle();
+      expect(left(tester, 'What did we decide?'), dragged - 60);
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets('a drag asks nothing, and a click that wanders a few pixels '
+        'asks', (tester) async {
+      onDesktop(tester);
+      final ai = FakeKapyAi(pro: true);
+      await _show(tester, _window(ai));
+      final question = find.text('What did we decide?');
+      final gesture = await mouse(tester, question);
+      await gesture.down(tester.getCenter(question));
+      await gesture.moveBy(const Offset(-8, 0));
+      await gesture.moveBy(const Offset(-30, 0));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(ai.calls, isEmpty, reason: 'a drag is not a click');
+
+      final next = find.text('What are the next steps?');
+      await gesture.down(tester.getCenter(next));
+      await gesture.moveBy(const Offset(3, -2));
+      await gesture.up();
+      await tester.pump();
+      expect(ai.calls, [
+        'newChat',
+        startsWith('askRecording:What are the next steps?'),
+      ]);
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets("Translate's chevron still opens the languages", (
+      tester,
+    ) async {
+      onDesktop(tester);
+      final ai = FakeKapyAi(
+        pro: true,
+        chatList: [_chat('c1', 'What did we decide?', answer: 'Annual.')],
+      );
+      await _show(tester, _window(ai, ref: _recording(lang: 'hi')));
+      final chevron = find.byKey(const ValueKey('voice-ask-translate-more'));
+      final gesture = await mouse(tester, chevron);
+      await gesture.down(tester.getCenter(chevron));
+      await gesture.moveBy(const Offset(2, 1));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('voice-translate-picker')),
+        findsOneWidget,
+      );
+      expect(ai.calls, isNot(contains(startsWith('askRecording'))));
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets('tabbing on reaches the last starter, scrolling it into view', (
+      tester,
+    ) async {
+      onDesktop(tester);
+      await _show(
+        tester,
+        _window(FakeKapyAi(pro: true), onRewrite: (_) async => ''),
+      );
+      final row = tester.getRect(starters);
+      final last = find.text('Your own words…');
+      for (var i = 0; i < 12 && tester.getRect(last).right > row.right; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+      }
+      expect(tester.getRect(last).right, lessThanOrEqualTo(row.right));
+    }, variant: TargetPlatformVariant.desktop());
   });
 
   testWidgets('a starter asks about this recording in a chat of its own', (
