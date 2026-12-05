@@ -4005,6 +4005,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _openKapyAi(fromNote: true);
   }
 
+  /// ⇧⌘J: a new chat from the note on screen, the panel or sheet open and
+  /// its field ready to type in.
+  void _newKapyChat() {
+    final ai = _kapyAi;
+    if (ai == null || !ai.enabled) return;
+    ai.newChat();
+    _openKapyAi(fromNote: true, typing: true);
+    if (_windowLayout == WindowLayout.phone) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _kapyPanel.isOpen) _kapyPanel.composerFocus.requestFocus();
+    });
+  }
+
   /// Whether Kapy AI is there to be asked: in this build, and switched on.
   bool get _kapyAiOn => _kapyAi?.enabled ?? false;
 
@@ -5025,6 +5038,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onPrintNote: _tasksMode ? null : _printOpenNote,
             onExportNote: _tasksMode ? null : _exportOpenNote,
             onToggleKapyAi: _kapyAi == null ? null : _toggleKapyAi,
+            onNewKapyChat: _kapyAi == null ? null : _newKapyChat,
             child: content,
           ),
         );
@@ -8181,6 +8195,7 @@ class _DesktopShortcuts extends StatelessWidget {
     required this.onPrintNote,
     required this.onExportNote,
     required this.onToggleKapyAi,
+    required this.onNewKapyChat,
     required this.shortcuts,
   });
 
@@ -8274,6 +8289,7 @@ class _DesktopShortcuts extends StatelessWidget {
 
   /// Null where Kapy AI is not built in, which leaves its chord unbound.
   final VoidCallback? onToggleKapyAi;
+  final VoidCallback? onNewKapyChat;
   final ShortcutPrefs shortcuts;
 
   @override
@@ -8353,6 +8369,8 @@ class _DesktopShortcuts extends StatelessWidget {
             ?onExportNote,
         ?shortcuts.bindingFor(ShortcutAction.toggleKapyAi)?.activator:
             ?onToggleKapyAi,
+        ?shortcuts.bindingFor(ShortcutAction.newKapyChat)?.activator:
+            ?onNewKapyChat,
         // A Mac's other next and previous tab, as Safari and Xcode have it:
         // Cmd+Shift+] and Cmd+Shift+[, which arrive as the braces they type.
         // Not when the person gave the chord to an action, since every match

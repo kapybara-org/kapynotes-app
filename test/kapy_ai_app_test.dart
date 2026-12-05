@@ -618,6 +618,27 @@ void main() {
       expect(_panel, findsOneWidget, reason: 'Esc ends the composing first');
     });
 
+    testWidgets('Esc stops an answer being written, then closes', (
+      tester,
+    ) async {
+      notes.create(body: 'Trip budget');
+      ai.set(answering: true);
+      await _pump(tester);
+
+      await _toggleWithKeys(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(ai.calls, ['stopAnswer']);
+      expect(_panel, findsOneWidget);
+
+      ai.set(answering: false);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(ai.calls, ['stopAnswer']);
+      expect(_panel, findsNothing);
+    });
+
     testWidgets('on a tablet, a tap in it leaves the keyboard up', (
       tester,
     ) async {
@@ -736,6 +757,39 @@ void main() {
       expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
       expect(find.textContaining('Private plans'), findsNothing);
     });
+
+    testWidgets(
+      '⇧⌘J starts a new chat from the note, panel open or not, ready to type',
+      (tester) async {
+        notes.create(body: 'Trip budget');
+        await _pump(tester);
+
+        await _chord(tester, LogicalKeyboardKey.keyJ, shift: true);
+        expect(_panel, findsOneWidget);
+        expect(ai.calls, ['newChat']);
+        expect(find.text('This note · Trip budget'), findsOneWidget);
+        expect(
+          FocusManager.instance.primaryFocus?.debugLabel,
+          'kapy-ai-composer',
+        );
+
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pump();
+        await _chord(tester, LogicalKeyboardKey.keyJ, shift: true);
+        expect(_panel, findsOneWidget);
+        expect(ai.calls, ['newChat', 'newChat']);
+        expect(
+          FocusManager.instance.primaryFocus?.debugLabel,
+          'kapy-ai-composer',
+        );
+
+        ai.enabled = false;
+        await tester.pumpAndSettle();
+        await _chord(tester, LogicalKeyboardKey.keyJ, shift: true);
+        expect(ai.calls.where((call) => call == 'newChat'), hasLength(2));
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
 
     testWidgets('turned off in Settings, the button and ⌘J do nothing', (
       tester,

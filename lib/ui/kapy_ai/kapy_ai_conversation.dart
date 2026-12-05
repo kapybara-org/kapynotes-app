@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../ai/answer_markdown.dart';
 import '../../ai/follow_ups.dart';
 import '../../ai/kapy_ai.dart';
 import '../../ai/kapy_chat_records.dart' show chatLeftOutMax;
@@ -363,6 +364,32 @@ class KapyAiConversation extends StatefulWidget {
 class _KapyAiConversationState extends State<KapyAiConversation> {
   final _scroll = _AnchoredScrollController();
 
+  /// The newest answer already in the chat, so a screen reader hears each
+  /// answer once, as it lands, and not the ones a chat opens with.
+  late String? _heard = _latestAnswer(widget.chat);
+
+  static String? _latestAnswer(KapyChat chat) => [
+    for (final message in chat.messages)
+      if (message.role == KapyRole.assistant) message.id,
+  ].lastOrNull;
+
+  @override
+  void didUpdateWidget(KapyAiConversation old) {
+    super.didUpdateWidget(old);
+    final latest = _latestAnswer(chat);
+    if (latest == _heard) return;
+    _heard = latest;
+    if (old.chat.id != chat.id || latest == null) return;
+    final answer = chat.messages.lastWhere((message) => message.id == latest);
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        kapySpokenAnswer(answer),
+        Directionality.of(context),
+      ),
+    );
+  }
+
   @override
   void dispose() {
     _scroll.dispose();
@@ -427,27 +454,35 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
     final children = [
       for (final (i, message) in messages.indexed)
         if (message.role == KapyRole.user)
-          _Question(
-            message.text,
-            compact: compact,
-            last: message.id == lastQuestion,
-            onEdit: widget.onEditQuestion,
+          Semantics(
+            container: true,
+            label: 'You asked',
+            child: _Question(
+              message.text,
+              compact: compact,
+              last: message.id == lastQuestion,
+              onEdit: widget.onEditQuestion,
+            ),
           )
         // Answers written again follow the first, and show as one answer
         // with its versions.
         else if (i == 0 || messages[i - 1].role == KapyRole.user)
-          _Versions(
-            key: ValueKey('kapy-ai-versions-${message.id}'),
-            versions: [
-              for (final next
-                  in messages
-                      .skip(i)
-                      .takeWhile((next) => next.role == KapyRole.assistant))
-                next,
-            ],
-            canTryAgain: (latest) => kapyAi.canTryAgain(chat, latest),
-            onTryAgain: () => unawaited(kapyAi.tryAgain()),
-            answer: answer,
+          Semantics(
+            container: true,
+            label: 'Kapy AI answered',
+            child: _Versions(
+              key: ValueKey('kapy-ai-versions-${message.id}'),
+              versions: [
+                for (final next
+                    in messages
+                        .skip(i)
+                        .takeWhile((next) => next.role == KapyRole.assistant))
+                  next,
+              ],
+              canTryAgain: (latest) => kapyAi.canTryAgain(chat, latest),
+              onTryAgain: () => unawaited(kapyAi.tryAgain()),
+              answer: answer,
+            ),
           ),
       if (followUps.isNotEmpty)
         _FollowUps(followUps, onAsk: widget.onFollowUp!),
@@ -457,13 +492,17 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
           style: compact ? kapyText(15, 22, context.palette.textPrimary) : null,
         ),
       if (pending != null)
-        KapyAiNotice(
-          kapyAi: kapyAi,
-          pending: pending,
-          onPickAnother: widget.onPickAnother,
-          onManageAccounts: widget.onManageAccounts,
-          onSignIn: widget.onSignIn,
-          onUpgrade: widget.onUpgrade,
+        Semantics(
+          container: true,
+          liveRegion: true,
+          child: KapyAiNotice(
+            kapyAi: kapyAi,
+            pending: pending,
+            onPickAnother: widget.onPickAnother,
+            onManageAccounts: widget.onManageAccounts,
+            onSignIn: widget.onSignIn,
+            onUpgrade: widget.onUpgrade,
+          ),
         ),
       if (waiting) _Thinking(kapyAi.working),
     ];
@@ -1341,12 +1380,63 @@ class _Thinking extends StatelessWidget {
   final String? working;
 
   @override
-  Widget build(BuildContext context) => Text(
-    working ?? 'Reading your notes…',
-    key: const ValueKey('kapy-ai-thinking'),
-    style: kapyText(12.5, 18, context.palette.textTertiary),
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Text(
+      working ?? 'Reading your notes…',
+      key: const ValueKey('kapy-ai-thinking'),
+      style: kapyText(12.5, 18, context.palette.textTertiary),
+    ),
   );
 }
+
+/// What a screen reader says as [answer] lands: how it ended, as the line
+/// under it says ("Kapy AI answered", "Kapy AI stopped", "Kapy AI was cut
+/// off"), then its words as they read on screen: no marks, no list bullets
+/// or numbers, a link as its words, a table's cells row by row without its
+/// rule. Cut near 300 characters at a word, since the whole answer is there
+/// to read on.
+String kapySpokenAnswer(KapyMessage answer) {
+  final opening = switch (answer.end) {
+    KapyEnd.stopped => 'Kapy AI stopped',
+    KapyEnd.cut => 'Kapy AI was cut off',
+    null => 'Kapy AI answered',
+  };
+  final lines = <String>[];
+  void say(List<AnswerBlock> blocks) {
+    for (final block in blocks) {
+      switch (block) {
+        case AnswerParagraph(:final text) ||
+            AnswerHeading(:final text) ||
+            AnswerItem(:final text):
+          lines.add(plainInline(text));
+        case AnswerQuote(:final blocks):
+          say(blocks);
+        case AnswerCode(:final code):
+          lines.add(code);
+        case AnswerTable(:final header, :final rows):
+          for (final row in [header, ...rows]) {
+            lines.add(row.map(plainInline).join(', '));
+          }
+        case AnswerRule():
+          break;
+      }
+    }
+  }
+
+  say(answerBlocks(answer.text));
+  final words = [
+    for (final line in lines)
+      if (line.trim() case final words when words.isNotEmpty)
+        RegExp(r'[.!?:;…]$').hasMatch(words) ? words : '$words.',
+  ].join(' ').replaceAll(RegExp(r'\s+'), ' ');
+  if (words.isEmpty) return opening;
+  if (words.length <= _spokenMax) return '$opening. $words';
+  final cut = words.lastIndexOf(' ', _spokenMax);
+  return '$opening. ${words.substring(0, cut > 0 ? cut : _spokenMax)}…';
+}
+
+const int _spokenMax = 300;
 
 /// What holds up the last question (kapy-ai-7/8): a title, why, and the one
 /// or two actions that move it on.
