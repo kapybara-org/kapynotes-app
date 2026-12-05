@@ -97,52 +97,49 @@ class EmptyState extends StatelessWidget {
         32,
         32 + MediaQuery.paddingOf(context).bottom,
       ),
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: AppTypeScale.title,
-                height: 20 / 15,
-                fontWeight: AppWeight.font(AppWeight.medium),
-                fontVariations: AppWeight.wght(AppWeight.medium),
-                color: palette.textPrimary,
-              ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: AppTypeScale.title,
+              height: 20 / 15,
+              fontWeight: AppWeight.font(AppWeight.medium),
+              fontVariations: AppWeight.wght(AppWeight.medium),
+              color: palette.textPrimary,
             ),
-            if (detail != null) ...[
-              const SizedBox(height: 6),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 300),
-                child: Text(
-                  detail,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: AppTypeScale.body,
-                    height: 18 / 13,
-                    color: palette.textSecondary,
-                  ),
+          ),
+          if (detail != null) ...[
+            const SizedBox(height: 6),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 300),
+              child: Text(
+                detail,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: AppTypeScale.body,
+                  height: 18 / 13,
+                  color: palette.textSecondary,
                 ),
               ),
-            ],
-            if (action != null || showList != null) ...[
-              const SizedBox(height: 16),
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  if (action != null) EmptyActionChip(action: action),
-                  if (showList != null)
-                    EmptyActionChip(action: showList, quiet: true),
-                ],
-              ),
-            ],
-            ?below,
+            ),
           ],
-        ),
+          if (action != null || showList != null) ...[
+            const SizedBox(height: 16),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (action != null) EmptyActionChip(action: action),
+                if (showList != null)
+                  EmptyActionChip(action: showList, quiet: true),
+              ],
+            ),
+          ],
+          ?below,
+        ],
       ),
     );
     if (!enterActs || action == null) return page;
