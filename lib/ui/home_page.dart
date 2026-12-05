@@ -873,7 +873,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _writeOnShownDay(String id) {
     if (widget.days == null) return;
     final day = _shownDate;
-    if (day != _todayShown) _dayOfFreshNote[id] ??= day;
+    if (day != _todayShown) widget.days?.startOn(id, day);
   }
 
   void _beginOpenSession() {
@@ -1593,14 +1593,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   void _onNotesChanged() {
     if (widget.days case final days?) {
-      for (final id in _dayOfFreshNote.keys.toList()) {
+      for (final id in days.unwrittenIds.toList()) {
         final note = widget.notes.byId(id);
-        if (note == null) {
-          _dayOfFreshNote.remove(id);
-          continue;
-        }
-        if (note.isEmpty && note.attachments.isEmpty) continue;
-        if (days.setDay(id, _dayOfFreshNote.remove(id)!) == false && mounted) {
+        if (note != null && note.isEmpty && note.attachments.isEmpty) continue;
+        if (!days.settle(id, write: note != null) && mounted) {
           Toast.show(
             context,
             'This note stays on today. $_dayCap',
@@ -2390,8 +2386,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// The day a note was given, where it has one: for a note just made on
   /// another day than today, the day it was started from, until its first
   /// words write it.
-  DateTime? _ownDayOf(Note note) =>
-      _dayOfFreshNote[note.id] ?? widget.days?.dayOf(note.id);
+  DateTime? _ownDayOf(Note note) => widget.days?.shownDayOf(note.id);
 
   /// A later day picked in the week and its notes, which wait off the list
   /// until their day and so show over the whole list while the day stays
@@ -2447,10 +2442,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _changeTabs(_workspace.openNoteIds, () => _showRowOf(day), focus: false);
   }
 
-  /// The day a note started from a tapped day will be given once it has its
-  /// first words: a page left untouched writes neither the note nor a day.
-  final Map<String, DateTime> _dayOfFreshNote = {};
-
   /// Why a note can't be given a day, once 20,000 notes have one.
   static const _dayCap =
       '20,000 notes already have a day, the most Kapy Notes keeps.';
@@ -2490,7 +2481,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final picked = await showDayPicker(
       context,
       today: today,
-      filled: days.dayOf(note.id) ?? noteDay(note, displayTime),
+      filled: days.shownDayOf(note.id) ?? noteDay(note, displayTime),
       firstWeekday: firstWeekday(context),
       sheet: _touchLayout,
     );

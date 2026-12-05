@@ -134,6 +134,36 @@ class NoteDayStore extends ChangeNotifier {
     return slot == null || slot.deleted ? null : dayOfKey(slot.value.day.v);
   }
 
+  /// Notes just made on a day other than today, with the day each was started
+  /// from. A page left untouched writes neither the note's day nor a record;
+  /// the first words do, through [settle].
+  final Map<String, DateTime> _unwritten = {};
+
+  /// The day [noteId] sits on: the one it was given, or until its first words
+  /// give it one, the one a note just made was started from.
+  DateTime? shownDayOf(String noteId) => _unwritten[noteId] ?? dayOf(noteId);
+
+  /// The notes started on a day that is not yet written.
+  Iterable<String> get unwrittenIds => _unwritten.keys;
+
+  /// Starts [noteId], a note just made, on [day], for [shownDayOf] to say so.
+  void startOn(String noteId, DateTime day) {
+    if (_unwritten.containsKey(noteId)) return;
+    _unwritten[noteId] = day;
+    _tell();
+  }
+
+  /// Ends [noteId]'s start: with [write], its day is given as [setDay] gives
+  /// one, and false comes back, the note staying on its own day, once the
+  /// account holds [noteDayRecordsMax] of them. Without it the day is dropped.
+  bool settle(String noteId, {required bool write}) {
+    final day = _unwritten.remove(noteId);
+    if (day == null) return true;
+    if (write && setDay(noteId, day)) return true;
+    _tell();
+    return !write;
+  }
+
   /// How many more notes may be given a day.
   int get room {
     final live = _days.slots.values.where((slot) => !slot.deleted).length;
@@ -265,6 +295,10 @@ class NoteDayStore extends ChangeNotifier {
 
   void _changed() {
     _save();
+    _tell();
+  }
+
+  void _tell() {
     if (_held) {
       _untold = true;
     } else {

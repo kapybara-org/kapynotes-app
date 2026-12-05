@@ -6775,6 +6775,15 @@ void main() {
           expect(tabTitles(tester).where((title) => title == made.title), [
             made.title,
           ]);
+          if (entry != "an empty day's New note") {
+            expect(
+              tester
+                  .widget<Text>(find.byKey(const ValueKey('note-edited')))
+                  .data,
+              startsWith(SidebarTimestamp.shortDay(shown, now: notes.now())),
+              reason: "the page's date line names the day too",
+            );
+          }
           expect(tester.getSemantics(day(date)), isSemantics(isSelected: true));
 
           await tester.enterNote('Lunch');
