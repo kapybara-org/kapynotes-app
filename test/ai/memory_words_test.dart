@@ -54,6 +54,34 @@ void main() {
         isTrue,
       );
       expect(parseMemoryAsk('forget everything')!.forgetAll, isTrue);
+      expect(
+        parseMemoryAsk(
+          'Forget that Sam, Priya and Ana are my colleagues',
+        )!.forget,
+        ['Sam, Priya and Ana are my colleagues'],
+      );
+      expect(parseMemoryAsk('Could you forget Dehradun?')!.forget, [
+        'Dehradun',
+      ]);
+    });
+
+    test('a question that only mentions remembering goes to the model', () {
+      expect(parseMemoryAsk("Can you remember my dentist's name?"), isNull);
+      expect(
+        parseMemoryAsk('Could you remember the wifi password from my notes?'),
+        isNull,
+      );
+    });
+
+    test('"forget" that runs on into a question is the question', () {
+      for (final text in [
+        'Forget the train, how do I get there by bus?',
+        'Forget Lisbon, what did I plan for Porto?',
+        'Forget Lisbon, tell me about Porto instead',
+        'Forget about the budget for now and summarise the trip',
+      ]) {
+        expect(parseMemoryAsk(text), isNull, reason: text);
+      }
     });
   });
 

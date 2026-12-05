@@ -34,13 +34,19 @@ MemoryAsk? parseMemoryAsk(String text) {
   for (final sentence in _sentences(text)) {
     final plain = _plain(sentence);
     final asked = _rememberAsk.firstMatch(plain);
-    if (asked != null && (!plain.endsWith('?') || asked[1] != null)) {
-      remember.add(_tidy(asked[2]!));
+    // A question remembers only when it says what to keep: "Can you
+    // remember that I'm vegetarian?", never "Can you remember my dentist?".
+    if (asked != null &&
+        (!plain.endsWith('?') || (asked[1] != null && asked[2] != null))) {
+      remember.add(_tidy(asked[3]!));
       continue;
     }
     final gone = _forgetAsk.firstMatch(plain);
-    final about = gone == null ? null : _tidy(gone[1]!);
-    if (about != null && !_vague.hasMatch(about)) {
+    // "Forget the train, how do I get there by bus?" is a question.
+    final about = gone == null || (plain.endsWith('?') && gone[1] == null)
+        ? null
+        : _tidy(gone[2]!);
+    if (about != null && !_vague.hasMatch(about) && !_clause.hasMatch(about)) {
       if (_everything.hasMatch(about)) {
         forgetAll = true;
       } else {
@@ -168,14 +174,24 @@ final _rememberAsk = RegExp(
   r"((?:can|could|would|will) you\s+(?:please\s+)?)?"
   r"(?:remember|don't forget|do not forget|keep in mind)"
   r"(?!\s+(?:to|when|how|what|where|why|which|if)\b)"
-  r"(?:\s+that)?[:,]?\s+(.+)$",
+  r"(\s+that)?[:,]?\s+(.+)$",
   caseSensitive: false,
 );
 
 final _forgetAsk = RegExp(
   r"^(?:(?:please|ok|okay|also|and)[,!]?\s+)*"
-  r"(?:(?:can|could|would|will) you\s+(?:please\s+)?)?"
+  r"((?:can|could|would|will) you\s+(?:please\s+)?)?"
   r"forget(?:\s+(?:that|about|what i (?:said|told you) about))?\s+(.+)$",
+  caseSensitive: false,
+);
+
+/// A forget that runs on into something else to do, which is for the model.
+final _clause = RegExp(
+  r'; |, (?:how|what|where|when|why|who|which|is|are|do|does|did|can|could|'
+  r"would|will|please|now|instead|then|just|let's|let us|tell|show|give|"
+  r'write|find|explain|summari[sz]e|list|make)\b|'
+  r'\band (?:then )?(?:summari[sz]e|tell|show|list|give|write|find|'
+  r'explain|answer|make)\b',
   caseSensitive: false,
 );
 
