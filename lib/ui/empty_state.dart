@@ -3,68 +3,90 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
 import '../data/note.dart';
+import 'keycap.dart';
 import 'notes_list.dart' show DrawingCardFace;
 
 /// A drawing the empty Drawings page offers, with when it was last drawn on.
 typedef RecentDrawing = ({Note note, String date});
 
-/// Shown in the main pane when there is no note to edit.
+/// One thing an empty place offers to do next: its words, what it does, and
+/// the key that does it too, where one does.
+class EmptyAction {
+  const EmptyAction({
+    required this.id,
+    required this.label,
+    required this.onPressed,
+    this.icon = KapyIcons.addRounded,
+    this.shortcut,
+  });
+
+  /// Names the button for tests: its key is `empty-<id>`.
+  final String id;
+  final String label;
+  final VoidCallback onPressed;
+  final KapyIconData icon;
+
+  /// The key that does the same, as a keycap says it: "⌘N". Null on a phone.
+  final String? shortcut;
+}
+
+/// What a page with nothing on it says, in the calm style of an empty day:
+/// one line naming what's missing, a quieter line saying what belongs here,
+/// and the one or two things to do next. The main [action] comes first, with
+/// its key. While the list beside the page is hidden, [showList] brings it
+/// back, so the page is never a dead end.
 class EmptyState extends StatelessWidget {
   const EmptyState({
     super.key,
-    required VoidCallback this.onCreate,
-    this.hint = true,
-  }) : day = null,
-       drawings = false,
-       recent = const [],
-       onOpen = null;
+    required this.title,
+    this.detail,
+    this.action,
+    this.showList,
+    this.below,
+    this.enterActs = false,
+  });
 
   /// A day's own page, with no tab in front: the day's name, and New note in
   /// the middle to write on it. Enter makes the note too.
-  const EmptyState.day({
+  EmptyState.day({
     super.key,
-    required String this.day,
-    required VoidCallback this.onCreate,
-  }) : hint = false,
-       drawings = false,
-       recent = const [],
-       onOpen = null;
+    required String day,
+    required VoidCallback onCreate,
+  }) : title = day,
+       detail = null,
+       action = EmptyAction(
+         id: 'new-note',
+         label: 'New note',
+         onPressed: onCreate,
+       ),
+       showList = null,
+       below = null,
+       enterActs = true;
 
-  /// The page in Drawings with nothing open: New drawing in the middle, and
-  /// under it the latest [recent] drawings, which [onOpen] opens. With no
-  /// [onCreate] the page leaves New drawing to the list beside it.
-  const EmptyState.drawings({
-    super.key,
-    this.onCreate,
-    required this.recent,
-    required ValueChanged<String> this.onOpen,
-  }) : hint = false,
-       day = null,
-       drawings = true;
+  final String title;
 
-  /// How many drawings the Drawings page offers at most.
-  static const int recentDrawings = 4;
+  /// What belongs here, in one plain line.
+  final String? detail;
 
-  static const double _cardWidth = 140;
-  static const double _cardGap = 12;
+  final EmptyAction? action;
 
-  final VoidCallback? onCreate;
-  final bool drawings;
+  /// Shows the hidden list, as "Show notes" or "Show drawings". Null while
+  /// the list is on screen.
+  final EmptyAction? showList;
 
-  /// Whether to point at the list, which has notes to pick.
-  final bool hint;
+  /// More to start from under the buttons, such as the latest drawings.
+  final Widget? below;
 
-  /// The day's name, "Friday, 4 December", on a day's own page.
-  final String? day;
-
-  final List<RecentDrawing> recent;
-  final ValueChanged<String>? onOpen;
+  /// Whether Return does the main [action].
+  final bool enterActs;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final onOpen = this.onOpen;
-    final onCreate = this.onCreate;
+    final action = this.action;
+    final showList = this.showList;
+    final detail = this.detail;
+    final below = this.below;
     // The paper runs to the window's edges; the words in it stay clear of the
     // home indicator, the same bargain the notes list makes.
     final page = Container(
@@ -80,7 +102,7 @@ class EmptyState extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(
-            day ?? (drawings ? 'No drawing open' : 'No note open'),
+            title,
             style: TextStyle(
               fontSize: AppTypeScale.title,
               height: 20 / 15,
@@ -89,98 +111,39 @@ class EmptyState extends StatelessWidget {
               color: palette.textPrimary,
             ),
           ),
-          if (hint) ...[
+          if (detail != null) ...[
             const SizedBox(height: 6),
-            Text(
-              'Pick a note on the left to open it.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: AppTypeScale.body,
-                height: 18 / 13,
-                color: palette.textSecondary,
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 300),
+              child: Text(
+                detail,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: AppTypeScale.body,
+                  height: 18 / 13,
+                  color: palette.textSecondary,
+                ),
               ),
             ),
           ],
-          if (onCreate != null) ...[
+          if (action != null || showList != null) ...[
             const SizedBox(height: 16),
-            Material(
-              color: palette.controlBackground,
-              borderRadius: BorderRadius.circular(7),
-              child: Semantics(
-                button: true,
-                child: InkWell(
-                  key: ValueKey(
-                    drawings ? 'empty-new-drawing' : 'empty-new-note',
-                  ),
-                  onTap: onCreate,
-                  borderRadius: BorderRadius.circular(7),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 6,
-                      children: [
-                        KapyIcon(
-                          KapyIcons.addRounded,
-                          size: 14,
-                          color: palette.textPrimary,
-                        ),
-                        Text(
-                          drawings ? 'New drawing' : 'New note',
-                          style: TextStyle(
-                            fontSize: AppTypeScale.control,
-                            height: 18 / 13,
-                            fontWeight: AppWeight.font(AppWeight.regular),
-                            fontVariations: AppWeight.wght(AppWeight.regular),
-                            color: palette.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (action != null) EmptyActionChip(action: action),
+                if (showList != null)
+                  EmptyActionChip(action: showList, quiet: true),
+              ],
             ),
           ],
-          if (onOpen != null && recent.isNotEmpty) ...[
-            const SizedBox(height: 40),
-            Text(
-              'Recent',
-              style: TextStyle(
-                fontSize: AppTypeScale.small,
-                height: 16 / 12,
-                fontWeight: AppWeight.font(AppWeight.medium),
-                fontVariations: AppWeight.wght(
-                  AppWeight.medium,
-                  size: AppTypeScale.small,
-                ),
-                color: palette.textTertiary,
-              ),
-            ),
-            const SizedBox(height: 10),
-            LayoutBuilder(
-              builder: (context, box) {
-                final fits =
-                    ((box.maxWidth + _cardGap) ~/ (_cardWidth + _cardGap))
-                        .clamp(1, recentDrawings);
-                return Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: _cardGap,
-                  children: [
-                    for (final drawing in recent.take(fits))
-                      _RecentCard(drawing: drawing, onOpen: onOpen),
-                  ],
-                );
-              },
-            ),
-          ],
+          ?below,
         ],
       ),
     );
-    if (day == null) return page;
+    if (!enterActs || action == null) return page;
     return Focus(
       autofocus: true,
       onKeyEvent: (_, event) {
@@ -189,10 +152,118 @@ class EmptyState extends StatelessWidget {
                 event.logicalKey != LogicalKeyboardKey.numpadEnter)) {
           return KeyEventResult.ignored;
         }
-        onCreate?.call();
+        action.onPressed();
         return KeyEventResult.handled;
       },
       child: page,
+    );
+  }
+}
+
+/// An empty place's button: a quiet chip with its icon, its words and, a
+/// shade lighter, its key. A [quiet] one has no fill until it is hovered,
+/// so the main action leads.
+class EmptyActionChip extends StatelessWidget {
+  const EmptyActionChip({super.key, required this.action, this.quiet = false});
+
+  final EmptyAction action;
+  final bool quiet;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final shortcut = action.shortcut;
+    final ink = quiet ? palette.textSecondary : palette.textPrimary;
+    TextStyle style(Color color) => TextStyle(
+      fontSize: AppTypeScale.control,
+      height: 18 / 13,
+      fontWeight: AppWeight.font(AppWeight.regular),
+      fontVariations: AppWeight.wght(AppWeight.regular),
+      color: color,
+    );
+    return Material(
+      color: quiet ? Colors.transparent : palette.controlBackground,
+      borderRadius: BorderRadius.circular(7),
+      child: Semantics(
+        button: true,
+        label: action.label,
+        excludeSemantics: true,
+        onTap: action.onPressed,
+        child: InkWell(
+          key: ValueKey('empty-${action.id}'),
+          onTap: action.onPressed,
+          borderRadius: BorderRadius.circular(7),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 6,
+              children: [
+                KapyIcon(action.icon, size: 14, color: ink),
+                Text(action.label, style: style(ink)),
+                if (shortcut != null) ...[
+                  const SizedBox(width: 2),
+                  Keycap(shortcut, plain: true),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The latest drawings, under the buttons of Drawings' empty page while the
+/// list is hidden, as the list's grid draws them. A click opens one.
+class RecentDrawings extends StatelessWidget {
+  const RecentDrawings({super.key, required this.recent, required this.onOpen});
+
+  /// How many it shows at most.
+  static const int most = 4;
+
+  static const double _cardWidth = 140;
+  static const double _cardGap = 12;
+
+  final List<RecentDrawing> recent;
+  final ValueChanged<String> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(height: 40),
+        Text(
+          'Recent',
+          style: TextStyle(
+            fontSize: AppTypeScale.small,
+            height: 16 / 12,
+            fontWeight: AppWeight.font(AppWeight.medium),
+            fontVariations: AppWeight.wght(
+              AppWeight.medium,
+              size: AppTypeScale.small,
+            ),
+            color: palette.textTertiary,
+          ),
+        ),
+        const SizedBox(height: 10),
+        LayoutBuilder(
+          builder: (context, box) {
+            final fits = ((box.maxWidth + _cardGap) ~/ (_cardWidth + _cardGap))
+                .clamp(1, most);
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: _cardGap,
+              children: [
+                for (final drawing in recent.take(fits))
+                  _RecentCard(drawing: drawing, onOpen: onOpen),
+              ],
+            );
+          },
+        ),
+      ],
     );
   }
 }
@@ -228,7 +299,7 @@ class _RecentCardState extends State<_RecentCard> {
           key: ValueKey('recent-drawing-${note.id}'),
           onTap: () => widget.onOpen(note.id),
           child: SizedBox(
-            width: EmptyState._cardWidth,
+            width: RecentDrawings._cardWidth,
             height: DrawingCardFace.height,
             child: DrawingCardFace(
               note: note,

@@ -5067,7 +5067,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 ShortcutAction.deleteNote,
               ),
               drawings: space == LibrarySpace.drawings,
-              onNewDrawing: () => _createNote(drawing: true),
+              // Beside the page, the page's own New drawing leads.
+              onNewDrawing: listFits ? null : () => _createNote(drawing: true),
               engine: widget.engines.engine,
               now: widget.notes.now,
               controls: _notesControls(
@@ -7729,36 +7730,71 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _opensAsDrawing(Note note) =>
       note.isDrawing && (_drawingsOnly || !note.hasTextBesideDrawing);
 
-  /// The page with nothing open on it. In Drawings it offers New drawing,
-  /// unless the list beside it offers its own over "No drawings yet", and
-  /// with the list hidden the latest drawings to open right there, so the
-  /// page is no dead end; beside the list they would only repeat its cards.
-  /// In My notes it is the day's own page: its name, and New note to write on
-  /// it.
-  Widget _emptyPage() => _drawingsOnly && !_specialMode
-      ? EmptyState.drawings(
-          onCreate:
-              _listShown && _when == NotesWhen.anyTime && _visibleNotes.isEmpty
-              ? null
-              : () => _createNote(drawing: true),
-          recent: _listShown
-              ? const []
-              : [
-                  for (final note
-                      in widget.notes.notes
-                          .where((note) => note.isDrawing)
-                          .take(EmptyState.recentDrawings))
+  /// The page with nothing open on it, which always offers the next step.
+  /// In Drawings that's New drawing, with what drawings are for while there
+  /// are none; while the list is hidden, Show drawings and the latest
+  /// drawings to open right there, which beside the list would only repeat
+  /// its cards. In My notes it is the day's own page: its name, and New note
+  /// to write on it.
+  Widget _emptyPage() {
+    final listShown = _listShown;
+    if (_drawingsOnly && !_specialMode) {
+      final drawings = widget.notes.notes.where((note) => note.isDrawing);
+      final none = drawings.isEmpty;
+      return EmptyState(
+        title: none ? 'Start your first drawing' : 'No drawing open',
+        detail: none
+            ? 'Sketches, diagrams and wireframes live here, apart from your '
+                  'notes.'
+            : listShown
+            ? 'Pick a drawing on the left to open it.'
+            : null,
+        action: EmptyAction(
+          id: 'new-drawing',
+          label: 'New drawing',
+          shortcut: widget.shortcuts
+              .hintFor(ShortcutAction.newNote)
+              ?.keycapLabel,
+          onPressed: () => _createNote(drawing: true),
+        ),
+        showList: listShown || none
+            ? null
+            : EmptyAction(
+                id: 'show-list',
+                label: 'Show drawings',
+                icon: KapyIcons.menuOpenRounded,
+                onPressed: () => _setListShown(true),
+              ),
+        below: listShown || none
+            ? null
+            : RecentDrawings(
+                recent: [
+                  for (final note in drawings.take(RecentDrawings.most))
                     (note: note, date: _drawingDate(note)),
                 ],
-          onOpen: (id) => _select(id, focusEditor: false),
-        )
-      : _noteDays
-      ? EmptyState.day(
-          key: ValueKey('day-page-${_workspace.shownDay}'),
-          day: SidebarTimestamp.fullDay(_shownDate),
-          onCreate: () => _createNote(titled: false),
-        )
-      : EmptyState(onCreate: _createNote, hint: _visibleNotes.isNotEmpty);
+                onOpen: (id) => _select(id, focusEditor: false),
+              ),
+      );
+    }
+    if (_noteDays) {
+      return EmptyState.day(
+        key: ValueKey('day-page-${_workspace.shownDay}'),
+        day: SidebarTimestamp.fullDay(_shownDate),
+        onCreate: () => _createNote(titled: false),
+      );
+    }
+    return EmptyState(
+      title: 'No note open',
+      detail: _visibleNotes.isNotEmpty
+          ? 'Pick a note on the left to open it.'
+          : null,
+      action: EmptyAction(
+        id: 'new-note',
+        label: 'New note',
+        onPressed: _createNote,
+      ),
+    );
+  }
 
   /// When [note] was last drawn on, as a card in Drawings' grid says it: the
   /// time today, and the day before that.
