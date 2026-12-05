@@ -236,18 +236,116 @@ void main() {
     expect(picks.single.$2, ['pricing', 'agenda', 'standup']);
     expect(tester.getSemantics(day(17)), isSemantics(isSelected: true));
 
-    await tap(tester, day(21));
-    expect(picks.last.$1, DateTime(2026, 11, 21));
-    expect(picks.last.$2, ['renewal']);
-    expect(tester.getSemantics(day(17)), isSemantics(isSelected: false));
-    expect(tester.getSemantics(day(21)), isSemantics(isSelected: true));
-
     // A day with nothing on it is picked with no notes, for a page to
     // write it.
     await tap(tester, day(20));
     expect(picks.last.$1, DateTime(2026, 11, 20));
     expect(picks.last.$2, isEmpty);
+
+    await tap(tester, day(21));
+    expect(picks.last.$1, DateTime(2026, 11, 21));
+    expect(picks.last.$2, ['renewal']);
+    expect(tester.getSemantics(day(20)), isSemantics(isSelected: false));
+    expect(tester.getSemantics(day(21)), isSemantics(isSelected: true));
     semantics.dispose();
+  });
+
+  group('a day picked comes to the middle (KAPY-153)', () {
+    Finder on(int year, int month, int date) =>
+        find.byKey(ValueKey('day-strip-$year-$month-$date'));
+    List<int> shownDates(WidgetTester tester) {
+      final dates = [
+        for (final element
+            in find
+                .byWidgetPredicate(
+                  (widget) =>
+                      widget.key is ValueKey<String> &&
+                      RegExp(
+                        r'^day-strip-\d+-\d+-\d+$',
+                      ).hasMatch((widget.key! as ValueKey<String>).value),
+                )
+                .evaluate())
+          (
+            tester.getCenter(find.byWidget(element.widget)).dx,
+            int.parse(
+              (element.widget.key! as ValueKey<String>).value.split('-').last,
+            ),
+          ),
+      ]..sort((a, b) => a.$1.compareTo(b.$1));
+      return [for (final (_, date) in dates) date];
+    }
+
+    testWidgets('with days either side, so the one before is a click away, '
+        'and today comes back to the middle', (tester) async {
+      await pumpStrip(tester);
+      expect(shownDates(tester), [16, 17, 18, 19, 20, 21, 22]);
+
+      await tap(tester, day(16));
+      expect(shownDates(tester), [13, 14, 15, 16, 17, 18, 19]);
+      await tap(tester, day(15));
+      expect(shownDates(tester), [12, 13, 14, 15, 16, 17, 18]);
+      await tap(tester, day(18));
+      expect(shownDates(tester), [15, 16, 17, 18, 19, 20, 21]);
+      await tap(tester, day(19));
+      expect(shownDates(tester), [16, 17, 18, 19, 20, 21, 22]);
+    });
+
+    testWidgets('across a month and a year, the month following the strip', (
+      tester,
+    ) async {
+      await pumpStrip(tester, today: DateTime(2027, 1, 2));
+      expect(find.text('Dec–Jan'), findsOneWidget);
+      await tap(tester, on(2026, 12, 31));
+      expect(shownDates(tester), [28, 29, 30, 31, 1, 2, 3]);
+      await tap(tester, on(2026, 12, 28));
+      expect(shownDates(tester), [25, 26, 27, 28, 29, 30, 31]);
+      expect(find.text('Dec'), findsOneWidget);
+      await tap(tester, on(2026, 12, 31));
+      await tap(tester, on(2027, 1, 3));
+      expect(shownDates(tester), [31, 1, 2, 3, 4, 5, 6]);
+      expect(find.text('Dec–Jan'), findsOneWidget);
+    });
+
+    testWidgets('across a month', (tester) async {
+      await pumpStrip(tester, today: DateTime(2026, 12, 1));
+      await tap(tester, on(2026, 11, 29));
+      expect(shownDates(tester), [26, 27, 28, 29, 30, 1, 2]);
+      expect(find.text('Nov–Dec'), findsOneWidget);
+    });
+
+    testWidgets('a day picked elsewhere, as in the month, comes to the middle '
+        'too, and the arrows still move a week', (tester) async {
+      await pumpStrip(tester, picked: DateTime(2026, 11, 2));
+      expect(shownDates(tester), [30, 31, 1, 2, 3, 4, 5]);
+      await tap(tester, find.byKey(const ValueKey('day-strip-forward')));
+      expect(shownDates(tester), [6, 7, 8, 9, 10, 11, 12]);
+      await tap(tester, find.byKey(const ValueKey('day-strip-back')));
+      expect(shownDates(tester), [30, 31, 1, 2, 3, 4, 5]);
+    });
+
+    testWidgets('slides there, or with less motion, is there at once', (
+      tester,
+    ) async {
+      await pumpStrip(tester);
+      await tester.tap(day(17));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(day(14), findsOneWidget, reason: 'coming in');
+      expect(day(22), findsOneWidget, reason: 'going out');
+      await tester.pumpAndSettle();
+      expect(shownDates(tester), [14, 15, 16, 17, 18, 19, 20]);
+
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await tester.pump();
+      await tester.tap(day(19));
+      await tester.pump();
+      expect(shownDates(tester), [16, 17, 18, 19, 20, 21, 22]);
+      expect(tester.hasRunningAnimations, isFalse);
+    });
   });
 
   testWidgets('‹ and › move a week at a time', (tester) async {

@@ -168,8 +168,8 @@ Future<void> pumpForGolden(
   /// Settings has its account, its sharing and every one of its categories.
   bool signedIn = false,
 
-  /// What a phone's store says, for About & updates. Left out, a phone makes
-  /// its own, which hears nothing back in a test.
+  /// What a phone's store says, for About & updates. Left out, a phone's
+  /// store says nothing.
   StoreUpdates? storeUpdates,
 
   /// Kapy AI, for the images that show it.
@@ -430,7 +430,9 @@ Future<void> pumpForGolden(
       shortcuts: shortcuts,
       account: account,
       updates: updates,
-      storeUpdates: storeUpdates,
+      storeUpdates:
+          storeUpdates ??
+          (AppPlatform.isMobile ? quietStoreUpdates(store) : null),
       tags: goldenTags,
       folders: goldenFolders,
       days: withDays ? goldenDays : days,
@@ -937,6 +939,32 @@ void main() {
       matchesGoldenFile('goldens/desktop_dark_pinned.png'),
     );
   });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('desktop ${brightness.name} note menu with Export', (
+      tester,
+    ) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(760, 520),
+        brightness: brightness,
+      );
+      await tester.tap(find.byKey(const ValueKey('page-more')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${brightness.name}_note_menu.png'),
+      );
+      await tester.tap(find.byKey(const ValueKey('page-more-export')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile(
+          'goldens/desktop_${brightness.name}_export_chooser.png',
+        ),
+      );
+    });
+  }
 
   /// The archive with something in it, which is the only place a note can be
   /// thrown away for good. Two images: the resting state, and picking.
@@ -1505,6 +1533,45 @@ void main() {
       matchesGoldenFile('goldens/desktop_dark_folder_in_a_tab.png'),
     );
   });
+
+  // Mon 31, a day with notes, its tabs all closed while it stays shown: the
+  // day's page lists its notes, each a click from opening, over New note,
+  // rather than looking like a day with none (KAPY-153).
+  for (final brightness in Brightness.values) {
+    testWidgets('desktop ${brightness.name}, a day with notes and no tab', (
+      tester,
+    ) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1280, 800),
+        brightness: brightness,
+        withWeek: true,
+        withDays: true,
+      );
+      await tester.tap(find.byKey(const ValueKey('day-strip-2026-8-31')));
+      await tester.pumpAndSettle();
+      final listed = find.byWidgetPredicate(
+        (widget) =>
+            widget.key is ValueKey<String> &&
+            (widget.key! as ValueKey<String>).value.startsWith(
+              'day-page-note-',
+            ),
+      );
+      for (var closed = 0; closed < 12 && listed.evaluate().isEmpty; closed++) {
+        final id = tester.widget<NoteTabRow>(find.byType(NoteTabRow)).activeId;
+        await tester.tap(find.byKey(ValueKey('close-tab-$id')));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('Monday, 31 August'), findsOneWidget);
+      expect(listed, findsWidgets);
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile(
+          'goldens/desktop_${brightness.name}_day_page_notes.png',
+        ),
+      );
+    });
+  }
 
   // The pinned cards Paper's 5TS-0 draws: a checklist under a title too
   // long for one line, View all at the heading's end, and amounts in mono.
@@ -2124,6 +2191,15 @@ void main() {
         expect(items, orderedEquals([...items]..sort()));
         await matches('page_menu');
       });
+
+      if (phone != 'se') {
+        testWidgets('phone export chooser, $name', (tester) async {
+          await pumpPhone(tester);
+          await tapAndSettle(tester, 'page-more');
+          await tapAndSettle(tester, 'page-more-export');
+          await matches('export_chooser');
+        });
+      }
 
       testWidgets('phone notes home, $name', (tester) async {
         await pumpPhone(tester);

@@ -12,7 +12,6 @@
 // closes the drawer and opens Kapy AI about that week. Home and the drawer
 // are shots, dark and light.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_chat_book.dart';
 import 'package:kapy_notes/ai/period_scope.dart';
@@ -30,6 +29,8 @@ import 'package:kapy_notes/ui/recaps/recap_rail.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../test/fake_kapy_ai.dart';
+import '../test/support/store_updates.dart';
+import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
 
@@ -55,7 +56,7 @@ Finder _keyed(String prefix) => find.byWidgetPredicate(
 );
 
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = offlineBinding();
 
   for (final appearance in [AppearanceMode.dark, AppearanceMode.light]) {
     testWidgets("an earlier day's recap drawer reaches its week and the one "
@@ -106,6 +107,7 @@ void main() {
       await tester.pumpWidget(
         KapyNotesApp(
           store: store,
+          storeUpdates: quietStoreUpdates(store),
           notes: notes,
           rates: offlineRates(store),
           prefs: prefs,

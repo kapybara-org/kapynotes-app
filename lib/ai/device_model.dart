@@ -15,7 +15,8 @@ import 'kapy_ai.dart';
 ///
 /// Abstract so the controller's download states can be tested without 2.6 GB
 /// or a runner; [PlatformDeviceModel] is the one the app uses.
-abstract class DeviceModel extends ChangeNotifier implements AnswerEngine {
+abstract class DeviceModel extends ChangeNotifier
+    implements StreamingAnswerEngine {
   DeviceModelState get state;
 
   /// How many characters of notes fit beside the question and the answer.
@@ -170,6 +171,23 @@ class PlatformDeviceModel extends DeviceModel {
     } on SummarizerUnavailable catch (error) {
       throw AnswerFailed(error.message);
     }
+  }
+
+  /// The answer as the model writes it. Cancelling stops the model.
+  @override
+  Stream<String> stream(KapyModel model, AnswerRequest request) {
+    final instructions = instructionsFor(request);
+    final prompt = answerPrompt(request);
+    final pieces = state.model == appleIntelligence
+        ? _apple.answerStream(instructions: instructions, prompt: prompt)
+        : _gemma.answerStream(instructions: instructions, prompt: prompt);
+    return pieces.handleError(
+      (Object error) => throw AnswerFailed(
+        error is SummarizerUnavailable
+            ? error.message
+            : "Kapy AI couldn't answer. Try again.",
+      ),
+    );
   }
 
   @override

@@ -9,12 +9,12 @@
 // The viewer is opened from a bare page with the app's theme, over the
 // board's sample day, so its cards are drawn without a recap being made.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/recaps/recap_story_view.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../test/recaps/recap_story_samples.dart';
+import 'offline_binding.dart';
 import 'screenshot.dart';
 
 const _eyebrows = [
@@ -27,7 +27,7 @@ const _eyebrows = [
 ];
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   for (final brightness in Brightness.values) {
     testWidgets('a day recap steps through its cards, ${brightness.name}', (
