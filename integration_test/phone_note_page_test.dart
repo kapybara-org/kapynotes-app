@@ -344,9 +344,9 @@ void main() {
     expect(row, findsOneWidget);
     expect(tab('arjun'), findsOneWidget);
     // A day tapped in the week shows its own tabs: its notes, the earliest
-    // started first and in front, and none of today's.
+    // started first, the one edited last in front, and none of today's.
     await tap(find.byKey(const ValueKey('day-strip-2025-10-17')));
-    expect(field().controller.text, startsWith('Morning run'));
+    expect(field().controller.text, startsWith('Dinner plan'));
     expect(tab('arjun'), findsNothing);
     await shot('tabs-day-row');
 
