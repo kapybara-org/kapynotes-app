@@ -50,6 +50,8 @@ class NoteField extends StatefulWidget {
     this.columnWidth,
     this.trailingOf,
     this.selectionOf,
+    this.selectionClipOf,
+    this.handleAt,
     this.adjustSpan,
     this.found,
     this.wash,
@@ -120,6 +122,13 @@ class NoteField extends StatefulWidget {
   /// Where the selection shows on a line its writing doesn't draw: see
   /// [NoteLayout.selectionOf].
   final List<Rect>? Function(int line, TextRange selected)? selectionOf;
+
+  /// The shape [selectionOf]'s rects are cut to: see
+  /// [NoteLayout.selectionClipOf].
+  final RRect? Function(int line)? selectionClipOf;
+
+  /// Where a selection handle points: see [NoteLayout.handleAt].
+  final Offset? Function(int offset, {required bool start})? handleAt;
 
   /// What a find in the note found, filled under the writing.
   final NoteFound? found;
@@ -1220,14 +1229,14 @@ class NoteFieldState extends State<NoteField>
       context: context,
       debugRequiredFor: widget,
       startHandleType: _handleType(selection, TextSelectionHandleType.left),
-      lineHeightAtStart: _rowHeightAt(selection.start),
+      lineHeightAtStart: _rowHeightAt(selection.start, start: true),
       startHandlesVisible: _startHandleShows,
       onStartHandleDragStart: (details) =>
           _startHandleDrag(details, start: true),
       onStartHandleDragUpdate: (details) => _dragHandle(details, start: true),
       onStartHandleDragEnd: _endHandleDrag,
       endHandleType: _handleType(selection, TextSelectionHandleType.right),
-      lineHeightAtEnd: _rowHeightAt(selection.end),
+      lineHeightAtEnd: _rowHeightAt(selection.end, start: false),
       endHandlesVisible: _endHandleShows,
       onEndHandleDragStart: (details) =>
           _startHandleDrag(details, start: false),
@@ -1269,15 +1278,32 @@ class NoteFieldState extends State<NoteField>
     TextSelectionHandleType type,
   ) => selection.isCollapsed ? TextSelectionHandleType.collapsed : type;
 
-  /// The height of a row of the line holding [offset].
-  double _rowHeightAt(int offset) =>
-      layout.paragraphOf(_lines.lineAt(offset)).preferredLineHeight;
+  /// The height of a row of the line holding [offset], or of a line of
+  /// writing where [widget.handleAt] places the handle at [offset].
+  double _rowHeightAt(int offset, {required bool start}) =>
+      widget.handleAt?.call(offset, start: start) == null
+      ? layout.paragraphOf(_lines.lineAt(offset)).preferredLineHeight
+      : writingLineHeight;
+
+  /// The height of a line of plain writing in [NoteField.style].
+  double get writingLineHeight {
+    final painter = TextPainter(
+      text: TextSpan(text: ' ', style: widget.style),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final height = painter.preferredLineHeight;
+    painter.dispose();
+    return height;
+  }
 
   /// Where the selection handles point, in the field: under the selection's
   /// first and last boxes, or under the caret.
   List<TextSelectionPoint> _endpoints(TextSelection selection) {
     Offset pointAt(int offset, {required bool start}) {
       final line = _lines.lineAt(offset);
+      if (widget.handleAt?.call(offset, start: start) case final at?) {
+        return at + Offset(0, lineTop(line) ?? 0);
+      }
       final lineStart = _lines.startOf(line);
       final range = TextSelection(
         baseOffset: math.max(selection.start, lineStart) - lineStart,
@@ -1322,8 +1348,8 @@ class NoteFieldState extends State<NoteField>
     overlay
       ..startHandleType = _handleType(selection, TextSelectionHandleType.left)
       ..endHandleType = _handleType(selection, TextSelectionHandleType.right)
-      ..lineHeightAtStart = _rowHeightAt(selection.start)
-      ..lineHeightAtEnd = _rowHeightAt(selection.end)
+      ..lineHeightAtStart = _rowHeightAt(selection.start, start: true)
+      ..lineHeightAtEnd = _rowHeightAt(selection.end, start: false)
       ..selectionEndpoints = _endpoints(selection);
     final view = (Offset.zero & box.size).inflate(0.5);
     bool inView(int offset) {
@@ -1357,7 +1383,10 @@ class NoteFieldState extends State<NoteField>
     final point = start
         ? overlay.selectionEndpoints.first.point
         : overlay.selectionEndpoints.last.point;
-    final row = _rowHeightAt(start ? selection.start : selection.end);
+    final row = _rowHeightAt(
+      start ? selection.start : selection.end,
+      start: start,
+    );
     final middle = box.localToGlobal(Offset(0, point.dy - row / 2)).dy;
     _handleDragY = details.globalPosition.dy;
     _handleDragToRow = middle - details.globalPosition.dy;
@@ -1378,7 +1407,10 @@ class NoteFieldState extends State<NoteField>
     final overlay = _overlay;
     if (box == null || !box.attached || overlay == null) return;
     final selection = _value.selection;
-    final row = _rowHeightAt(start ? selection.start : selection.end);
+    final row = _rowHeightAt(
+      start ? selection.start : selection.end,
+      start: start,
+    );
     final handle = box.globalToLocal(Offset(0, _handleDragY)).dy;
     final dragged = box.globalToLocal(details.globalPosition).dy - handle;
     if (row <= 0 || !dragged.isFinite) return;
@@ -1529,8 +1561,8 @@ class NoteFieldState extends State<NoteField>
     final selection = _value.selection;
     return TextSelectionToolbarAnchors.fromSelection(
       renderBox: context.findRenderObject()! as RenderBox,
-      startGlyphHeight: _rowHeightAt(selection.start),
-      endGlyphHeight: _rowHeightAt(selection.end),
+      startGlyphHeight: _rowHeightAt(selection.start, start: true),
+      endGlyphHeight: _rowHeightAt(selection.end, start: false),
       selectionEndpoints: _endpoints(selection),
     );
   }
@@ -2401,6 +2433,8 @@ class NoteFieldState extends State<NoteField>
       ..columnWidth = widget.columnWidth
       ..trailingOf = widget.trailingOf
       ..selectionOf = widget.selectionOf
+      ..selectionClipOf = widget.selectionClipOf
+      ..handleAt = widget.handleAt
       ..restyled();
     final theme = Theme.of(context);
     final selectionStyle = DefaultSelectionStyle.of(context);

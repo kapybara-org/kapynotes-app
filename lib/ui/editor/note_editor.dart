@@ -8513,6 +8513,65 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     ];
   }
 
+  /// The grid's rounded edge, in the coordinates of [line], one of its rows:
+  /// the selection over the grid is cut to it, as the grid itself is.
+  RRect? _tableOutlineOf(int line) {
+    final field = _field;
+    final box = field?.box;
+    if (field == null || box == null) return null;
+    final table = markdownTableAt(
+      _controller.markdownFor(_controller.text),
+      field.lines.startOf(line),
+    );
+    final geometry = table == null ? null : _tableGrids[table];
+    final top = field.lineTop(line);
+    if (table == null || geometry == null || top == null) return null;
+    final first = _tableRowBand(field, table, 0);
+    final last = _tableRowBand(field, table, table.rows.length - 1);
+    if (first == null || last == null) return null;
+    final origin = box.localToGlobal(Offset.zero).dy + top;
+    return RRect.fromLTRBR(
+      geometry.left,
+      first.top - origin,
+      geometry.left + geometry.width,
+      last.bottom - origin,
+      const Radius.circular(10),
+    );
+  }
+
+  /// Where a selection handle points at a table's edge, which has no writing
+  /// to stand under, in the coordinates of the line holding [offset]: the end
+  /// handle hangs from the grid's bottom right, as it hangs under a last line,
+  /// and the start handle stands on its top left, each on a line of writing's
+  /// stem.
+  Offset? _tableHandleAt(int offset, {required bool start}) {
+    final field = _field;
+    final box = field?.box;
+    if (field == null || box == null) return null;
+    final markdown = _controller.markdownFor(_controller.text);
+    final table = markdown.tables
+        .where((table) => start ? table.start == offset : table.end == offset)
+        .firstOrNull;
+    final geometry = table == null ? null : _tableGrids[table];
+    final top = field.lineTop(field.lines.lineAt(offset));
+    if (table == null || geometry == null || top == null) return null;
+    final origin = box.localToGlobal(Offset.zero).dy + top;
+    if (start) {
+      final band = _tableRowBand(field, table, 0);
+      if (band == null) return null;
+      return Offset(
+        math.max(geometry.frameLeft, -box.localToGlobal(Offset.zero).dx),
+        band.top - origin + field.writingLineHeight,
+      );
+    }
+    final band = _tableRowBand(field, table, table.rows.length - 1);
+    if (band == null) return null;
+    return Offset(
+      math.min(geometry.frameLeft + geometry.frameWidth, box.size.width),
+      band.bottom - origin,
+    );
+  }
+
   ({MarkdownTable table, int row, int column})? _activeTableCell() {
     final cell = _editingCell;
     if (cell == null) return null;
@@ -10626,6 +10685,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 columnWidth: columnWidth,
                 trailingOf: trailingOf,
                 selectionOf: _tableSelectionOf,
+                selectionClipOf: _tableOutlineOf,
+                handleAt: _tableHandleAt,
                 adjustSpan: _adjustTaskFold,
                 found: _found(),
                 wash: _wash(),
