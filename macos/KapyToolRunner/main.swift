@@ -5,5 +5,7 @@ import XPC
 signal(SIGPIPE, SIG_IGN)
 
 xpc_main { peer in
-  Listener.accept(peer, requirement: Listener.peerRequirement, handle: ToolRunner.handle)
+  Listener.accept(
+    peer, requirement: Listener.peerRequirement, handle: ToolRunner.handle,
+    stop: ToolRunner.runs.stop)
 }

@@ -1,5 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:kapy_notes/ai/answer_engine.dart';
 import 'package:kapy_notes/ai/local_tools.dart';
 import 'package:kapy_notes/ai/tool_helper.dart';
 
@@ -114,15 +117,57 @@ code_mode                          under development  false
 ''';
 
 /// The macOS helper, standing in for KapyToolRunner.xpc: records every
-/// request and answers it as the real tools would, unless [reply] says
-/// otherwise.
+/// request and every stop, and answers as the real tools would, unless
+/// [reply] says otherwise. A streamed Claude Code answer goes out as
+/// [chunks] of `stream-json`, the words of [streamedAnswer]; with
+/// [holdUntilStopped], the run goes on after its first chunk until it is
+/// stopped, and then ends as a killed run does.
 class FakeToolHelper implements ToolHelper {
-  FakeToolHelper({this.answers = true, this.reply});
+  FakeToolHelper({
+    this.answers = true,
+    this.streams = true,
+    this.reply,
+    this.holdUntilStopped = false,
+  });
 
   bool answers;
+  @override
+  bool streams;
   int pings = 0;
   HelperResult? Function(HelperRequest request)? reply;
+  bool holdUntilStopped;
   final List<HelperRequest> requests = [];
+
+  /// The run ids stopped, in order.
+  final List<String?> stops = [];
+
+  static const String streamedAnswer = 'helper answer';
+
+  /// Claude Code's `stream-json` for [streamedAnswer], a line per event.
+  static List<String> get lines {
+    String line(Map<String, Object?> event) => '${jsonEncode(event)}\n';
+    return [
+      line({'type': 'system', 'subtype': 'init'}),
+      for (final word in ['helper', ' answer'])
+        line({
+          'type': 'stream_event',
+          'event': {
+            'type': 'content_block_delta',
+            'delta': {'type': 'text_delta', 'text': word},
+          },
+        }),
+      line({'type': 'result', 'is_error': false, 'result': streamedAnswer}),
+    ];
+  }
+
+  /// [lines] as the helper reads them: cut anywhere, mid-line included.
+  static List<List<int>> get chunks {
+    final bytes = utf8.encode(lines.join());
+    return [
+      for (var i = 0; i < bytes.length; i += 37)
+        bytes.sublist(i, i + 37 > bytes.length ? bytes.length : i + 37),
+    ];
+  }
 
   @override
   Future<bool> available() async {
@@ -131,11 +176,30 @@ class FakeToolHelper implements ToolHelper {
   }
 
   @override
-  Future<HelperResult> run(HelperRequest request) async {
+  Future<HelperResult> run(
+    HelperRequest request, {
+    void Function(List<int> chunk)? onOutput,
+    AnswerStop? stop,
+  }) async {
     requests.add(request);
+    if (stop != null) {
+      unawaited(stop.future.then((_) => stops.add(request.runId)));
+    }
     if (reply?.call(request) case final result?) return result;
     HelperResult ran(String stdout) =>
         (outcome: HelperOutcome.ran, exitCode: 0, stdout: stdout);
+    if (holdUntilStopped && stop != null) {
+      if (request.stream) onOutput?.call(utf8.encode(lines.take(2).join()));
+      await stop.future;
+      return (outcome: HelperOutcome.failed, exitCode: -1, stdout: '');
+    }
+    if (request.stream && request.arguments.contains('stream-json')) {
+      for (final chunk in chunks) {
+        await Future<void>.delayed(Duration.zero);
+        onOutput?.call(chunk);
+      }
+      return ran('');
+    }
     return switch (request.arguments.first) {
       '--version' => ran(
         request.tool == 'codex'
