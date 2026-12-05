@@ -876,7 +876,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _writeOnShownDay(String id) {
     if (widget.days == null) return;
     final day = _shownDate;
-    if (day != _todayShown) _dayOfFreshNote[id] ??= day;
+    if (day != _todayShown) widget.days?.startOn(id, day);
   }
 
   void _beginOpenSession() {
@@ -1596,14 +1596,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   void _onNotesChanged() {
     if (widget.days case final days?) {
-      for (final id in _dayOfFreshNote.keys.toList()) {
+      for (final id in days.unwrittenIds.toList()) {
         final note = widget.notes.byId(id);
-        if (note == null) {
-          _dayOfFreshNote.remove(id);
-          continue;
-        }
-        if (note.isEmpty && note.attachments.isEmpty) continue;
-        if (days.setDay(id, _dayOfFreshNote.remove(id)!) == false && mounted) {
+        if (note != null && note.isEmpty && note.attachments.isEmpty) continue;
+        if (!days.settle(id, write: note != null) && mounted) {
           Toast.show(
             context,
             'This note stays on today. $_dayCap',
@@ -2390,8 +2386,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _changeTabs({id}, () => _workspace.open(start), focus: false);
   }
 
-  /// The day a note was given, where it has one.
-  DateTime? _ownDayOf(Note note) => widget.days?.dayOf(note.id);
+  /// The day a note was given, where it has one: for a note just made on
+  /// another day than today, the day it was started from, until its first
+  /// words write it.
+  DateTime? _ownDayOf(Note note) => widget.days?.shownDayOf(note.id);
 
   /// A later day picked in the week and its notes, which wait off the list
   /// until their day and so show over the whole list while the day stays
@@ -2421,7 +2419,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// The day [note] sits on: the one it was started from, its own, or the
   /// day it was last edited.
   DateTime _dayOfNote(Note note) =>
-      _dayOfFreshNote[note.id] ??
       noteDay(note, widget.prefs.displayTime, ownDay: _ownDayOf(note));
 
   /// The day picked in the page's week, which the list marks, with its
@@ -2447,10 +2444,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _holdEditorAutofocus();
     _changeTabs(_workspace.openNoteIds, () => _showRowOf(day), focus: false);
   }
-
-  /// The day a note started from a tapped day will be given once it has its
-  /// first words: a page left untouched writes neither the note nor a day.
-  final Map<String, DateTime> _dayOfFreshNote = {};
 
   /// Why a note can't be given a day, once 20,000 notes have one.
   static const _dayCap =
@@ -2491,7 +2484,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final picked = await showDayPicker(
       context,
       today: today,
-      filled: days.dayOf(note.id) ?? noteDay(note, displayTime),
+      filled: days.shownDayOf(note.id) ?? noteDay(note, displayTime),
       firstWeekday: firstWeekday(context),
       sheet: _touchLayout,
     );
@@ -4683,7 +4676,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return [
       for (final note in _narrowed(notes))
         if (listed(note) &&
-            !_dayOfFreshNote.containsKey(note.id) &&
             (span == null ||
                 span.covers(
                   noteDay(note, displayTime, ownDay: _ownDayOf(note)),
@@ -7412,16 +7404,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _changeTabs(_workspace.openNoteIds, () => _showRowOf(day), focus: false);
   }
 
-  /// The notes on [day], earliest started first, and a note started on the
-  /// day still blank, which the week counts from its first words: what the
-  /// day's tabs open with on its first visit.
+  /// The notes on [day], earliest started first, a note started on the day and
+  /// still blank among them: what the day's tabs open with on its first visit.
   List<Note> _notesOn(DateTime day) =>
       [
         for (final note in _filtered(widget.notes.search(''), anyTime: true))
-          if (!_dayOfFreshNote.containsKey(note.id) && _dayOfNote(note) == day)
-            note,
-        for (final MapEntry(key: id, value: started) in _dayOfFreshNote.entries)
-          if (started == day) ?widget.notes.byId(id),
+          if (_dayOfNote(note) == day) note,
       ]..sort((a, b) {
         final started = a.createdAt.compareTo(b.createdAt);
         return started != 0 ? started : a.id.compareTo(b.id);
