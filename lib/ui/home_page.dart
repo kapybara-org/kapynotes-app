@@ -113,6 +113,7 @@ import 'context_menu.dart';
 import 'day_strip.dart';
 import 'phone_tab_row.dart';
 import 'hidden_notes_gate.dart';
+import 'kapy_ai/kapy_ai_mentions.dart' show KapyMentionPlace;
 import 'kapy_ai/kapy_ai_page.dart';
 import 'kapy_ai/kapy_ai_panel.dart';
 import 'kapy_ai/kapy_ai_settings.dart';
@@ -3903,6 +3904,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         : (title: note.title, archived: note.isArchived);
   }
 
+  /// The note on screen, which "This note" follows: none on the Tasks list,
+  /// on Kapy AI's own tab, on a phone's list with no note open, or for a
+  /// note Kapy AI may not read. A note open beside the Tasks list will
+  /// count once that panel arrives.
+  String? get _kapyNoteOnScreen {
+    if (_tasksMode || _phoneTab == PhoneTab.kapyAi) return null;
+    if (_windowLayout == WindowLayout.phone && !_phonePageOpen) return null;
+    final id = _shownNote(_selectedId)?.id;
+    return id != null && _kapyNoteOf(id) != null ? id : null;
+  }
+
   /// Opens a note an answer read where it lives, so its page is never empty:
   /// in Archive, Shared or Drawings when the list on screen doesn't hold it,
   /// as a task's note opens in Shared.
@@ -4064,10 +4076,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }) {
     final ai = _kapyAi;
     if (ai == null || !ai.enabled) return;
-    final shown = aboutNote && period == null
-        ? _shownNote(_selectedId)?.id
-        : null;
-    final noteId = shown != null && _kapyNoteOf(shown) != null ? shown : null;
+    final noteId = aboutNote && period == null ? _kapyNoteOnScreen : null;
     final draft = question != null && ai.answering ? question : null;
     if (question != null && draft == null) {
       ai.newChat();
@@ -4131,21 +4140,57 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     bool inSheet = false,
     bool besideChats = false,
     VoidCallback? onExpand,
-  }) => KapyAiPanel(
-    kapyAi: ai,
-    compact: compact,
-    inSheet: inSheet,
-    besideChats: besideChats,
-    onExpand: onExpand,
-    controller: _kapyPanel,
-    noteOf: _kapyNoteOf,
-    onOpenNote: onOpenNote,
-    onManageAccounts: () => _manageKapyAccounts(ai),
-    onSignIn: _kapySignIn,
-    onUpgrade: _kapyUpgrade,
-    onClose: onClose,
-    now: widget.notes.now,
-  );
+  }) {
+    // Built with the page, so "This note" is the note on screen whenever a
+    // tab, a day or a note opened from anywhere changes it.
+    _kapyPanel.follow(_kapyNoteOnScreen, quietly: true);
+    return KapyAiPanel(
+      kapyAi: ai,
+      compact: compact,
+      inSheet: inSheet,
+      besideChats: besideChats,
+      onExpand: onExpand,
+      controller: _kapyPanel,
+      noteOf: _kapyNoteOf,
+      onOpenNote: onOpenNote,
+      onManageAccounts: () => _manageKapyAccounts(ai),
+      onSignIn: _kapySignIn,
+      onUpgrade: _kapyUpgrade,
+      onClose: onClose,
+      now: widget.notes.now,
+      mentionPlace: _kapyMentionPlace,
+    );
+  }
+
+  /// Where the person is, for what Kapy AI's @ and Add offer: every note it
+  /// may read, theirs and those shared with them, newest first, the note on
+  /// screen, the open tabs, the notes opened lately, the folders and each
+  /// day's notes as the list shows them.
+  KapyMentionPlace _kapyMentionPlace() {
+    final tree = widget.folders?.tree;
+    final notes = [
+      for (final note in widget.notes.allNotes)
+        if (_kapyNoteOf(note.id) != null) note,
+    ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return KapyMentionPlace(
+      notes: notes,
+      today: _todayShown,
+      notesOnDay: (day) => [
+        for (final note in _notesOn(day))
+          if (_kapyNoteOf(note.id) != null) note,
+      ],
+      onScreen: _kapyNoteOnScreen,
+      open: [
+        for (final tab in _workspace.tabs)
+          if (tab.folderId == null) ...tab.noteIds,
+      ],
+      recent: widget.prefs.recentlyOpenedNoteIds,
+      folders: tree == null ? const [] : tree.folders.toList(),
+      notesInFolder: tree == null
+          ? null
+          : (id) => tree.notesIn(notes, id, deep: true),
+    );
+  }
 
   /// Settings › Voice & AI, at the accounts Kapy AI can answer with.
   void _manageKapyAccounts(KapyAi ai) => _showSettings(

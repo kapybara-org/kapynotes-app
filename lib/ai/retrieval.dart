@@ -1,5 +1,6 @@
 import '../data/note.dart';
 import '../data/notes_store.dart';
+import 'note_meaning.dart';
 
 /// A note a question read, as it is sent.
 class ReadNote {
@@ -18,9 +19,26 @@ class ReadNote {
 
 /// What a question read, and how many notes it could have.
 class Retrieval {
-  const Retrieval({required this.notes, required this.matching});
+  const Retrieval({
+    required this.notes,
+    required this.matching,
+    this.partly = const [],
+    this.leftOver = 0,
+    this.lookedFor,
+  });
+
+  /// The words a search looked for when no note held them or anything they
+  /// mean, empty when the question had none; null when one did.
+  final List<String>? lookedFor;
 
   final List<ReadNote> notes;
+
+  /// The titles of the picked notes read only in part, since all of them
+  /// together were more than the model reads.
+  final List<String> partly;
+
+  /// How many picked notes were past the most one answer reads.
+  final int leftOver;
 
   /// The notes with at least one of the question's words: "Read 3 of the 7
   /// matching notes". None when nothing was searched, as for the "This note"
@@ -122,6 +140,8 @@ Retrieval retrieve({
   required String question,
   required RetrievalBudget budget,
   String? noteId,
+  String? onScreen,
+  List<String> mentioned = const [],
   RetrievalScope? scope,
   String Function(Note note)? mediaWords,
 }) {
@@ -131,6 +151,9 @@ Retrieval retrieve({
   if (scope != null) {
     return _withinScope(store, scope, terms, budget, extra);
   }
+  if (mentioned.isNotEmpty) {
+    return _picked(store, [?noteId, ...mentioned], budget);
+  }
   if (noteId != null) {
     final chip = _visible(store, noteId);
     return Retrieval(
@@ -138,21 +161,59 @@ Retrieval retrieve({
       matching: 0,
     );
   }
-  final window = _editedWithin(question, store.now());
+  final now = store.now();
+  final window = _editedWithin(question, now);
+  final meanings = [for (final term in terms) _Meaning(term)];
   final scored = <({ReadNote note, int score})>[];
+  var found = false;
   for (final note in [...store.notes, ...store.archivedNotes]) {
     if (note.isHidden) continue;
-    var score = _score(note.title, note.searchText + extra(note), terms);
+    var score = _score(
+      note.title,
+      note.searchText + extra(note),
+      terms,
+      meanings: meanings,
+    );
     if (window != null &&
         !note.updatedAt.isBefore(window.from) &&
         note.updatedAt.isBefore(window.to)) {
       score += 2;
     }
-    if (score > 0) scored.add((note: _asRead(note), score: score));
+    if (score == 0) continue;
+    found = true;
+    if (now.difference(note.updatedAt) < _recently) score += 1;
+    if (note.id == onScreen) score += _onScreenHint;
+    scored.add((note: _asRead(note), score: score));
   }
   _rank(scored);
   final ranked = [for (final entry in scored) entry.note];
-  return Retrieval(notes: _fit(ranked, budget), matching: ranked.length);
+  return Retrieval(
+    notes: _fit(ranked, budget),
+    matching: ranked.length,
+    lookedFor: found ? null : terms,
+  );
+}
+
+/// The note on screen, when it matches, counts as much as a word in its
+/// title: a question asked beside a note is most likely about it. With its
+/// chip taken off, it is never read only for being on screen.
+const int _onScreenHint = 3;
+
+/// A note that matches and was edited this recently ranks above one as good
+/// that was not.
+const Duration _recently = Duration(days: 3);
+
+/// A question's word, and what else it finds: its other forms, and the
+/// words its topic or place links it to.
+class _Meaning {
+  _Meaning(String term)
+    : stem = wordStem(term),
+      related = relatedWords(term),
+      money = asksAboutMoney(term);
+
+  final String stem;
+  final Set<String> related;
+  final bool money;
 }
 
 Retrieval _withinScope(
@@ -184,6 +245,58 @@ Retrieval _withinScope(
       for (final entry in ranked) entry.note,
     ], budget),
     matching: matched.isEmpty ? scope.total : notes.length,
+  );
+}
+
+/// The notes picked for a question, the chip's first, each read in full
+/// when they all fit and otherwise each given an even share of the room,
+/// the first part of a long one read. None is dropped without a word: past
+/// the most one answer reads, [Retrieval.leftOver] counts them.
+Retrieval _picked(NotesStore store, List<String> ids, RetrievalBudget budget) {
+  final notes = <Note>[];
+  for (final id in {...ids}) {
+    if (_visible(store, id) case final note?) notes.add(note);
+  }
+  final read = notes.take(budget.notes).map(_asRead).toList();
+  final room = [for (final note in read) note.text.length];
+  var left = budget.chars;
+  var open = [for (var i = 0; i < read.length; i++) i];
+  final share = List.filled(read.length, 0);
+  while (open.isNotEmpty) {
+    final even = left ~/ open.length;
+    if (even == 0) break;
+    final still = <int>[];
+    for (final i in open) {
+      final want = room[i] - share[i];
+      final cap = budget.charsPerNote - share[i];
+      final give = [want, even, cap].reduce((a, b) => a < b ? a : b);
+      share[i] += give;
+      left -= give;
+      if (share[i] < room[i] && share[i] < budget.charsPerNote) still.add(i);
+    }
+    open = still;
+  }
+  final partly = <String>[];
+  final fitted = <ReadNote>[];
+  for (final (i, note) in read.indexed) {
+    final cut = share[i] < note.text.length;
+    if (cut) partly.add(note.title);
+    fitted.add(
+      ReadNote(
+        id: note.id,
+        title: note.title.length > _maxTitleChars
+            ? note.title.substring(0, _maxTitleChars)
+            : note.title,
+        text: cut ? note.text.substring(0, share[i]) : note.text,
+        edited: note.edited,
+      ),
+    );
+  }
+  return Retrieval(
+    notes: fitted,
+    matching: 0,
+    partly: partly,
+    leftOver: notes.length - read.length,
   );
 }
 
@@ -281,23 +394,62 @@ List<String> questionTerms(String question) {
 
 const Set<String> _timeWords = {'today', 'yesterday', 'week'};
 
-int _score(String heading, String text, List<String> terms) {
+/// A word in the title counts three, in the text one. With [meanings], a
+/// word's other forms count the same, and a word it is linked to (a topic's,
+/// a place's, an amount for a question of money) two in the title and one in
+/// the text, once for each of the question's words.
+int _score(
+  String heading,
+  String text,
+  List<String> terms, {
+  List<_Meaning> meanings = const [],
+}) {
   if (terms.isEmpty) return 0;
   final title = heading.toLowerCase();
   final lines = [
     for (final line in text.split('\n'))
       line.toLowerCase().replaceAll(_whitespace, ' '),
   ];
+  late final titleWords = _stems(title);
+  late final textWords = _stems(lines.join(' '));
   var score = 0;
-  for (final term in terms) {
-    if (title.contains(term)) {
+  for (final (i, term) in terms.indexed) {
+    final meaning = i < meanings.length ? meanings[i] : null;
+    if (title.contains(term) ||
+        (meaning != null && titleWords.contains(meaning.stem))) {
       score += 3;
-    } else if (lines.any((line) => line.contains(term))) {
+    } else if (lines.any((line) => line.contains(term)) ||
+        (meaning != null && textWords.contains(meaning.stem))) {
+      score += 1;
+    } else if (meaning == null) {
+      continue;
+    } else if (meaning.related.any(titleWords.contains)) {
+      score += 2;
+    } else if (meaning.related.any(textWords.contains) ||
+        (meaning.money &&
+            moneySigns.any((sign) => lines.any((l) => l.contains(sign))))) {
       score += 1;
     }
   }
   return score;
 }
+
+/// The stems of [text]'s words, kept by [text] between questions, since
+/// notes rarely change between two of them.
+Set<String> _stems(String text) {
+  final kept = _stemsOf[text];
+  if (kept != null) return kept;
+  final stems = {
+    for (final match in _word.allMatches(text)) wordStem(match[0]!),
+  };
+  if (_stemsOf.length >= _stemsKept) _stemsOf.remove(_stemsOf.keys.first);
+  return _stemsOf[text] = stems;
+}
+
+final Map<String, Set<String>> _stemsOf = {};
+const int _stemsKept = 20000;
+
+final RegExp _word = RegExp(r"[\p{L}\p{N}]+", unicode: true);
 
 final RegExp _edges = RegExp(r"^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$", unicode: true);
 final RegExp _possessive = RegExp(r"['’]s$");
@@ -317,6 +469,6 @@ final Set<String> _stopWords =
             'there these they thing things this those through to too under '
             'until up us very was we were what when where which while who whom '
             'why will with would wrote write written you your yours anything '
-            'something summarise summarize summary')
+            'something summarise summarize summary still yet already')
         .split(' ')
         .toSet();

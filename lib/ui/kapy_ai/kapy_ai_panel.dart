@@ -17,9 +17,11 @@ import '../compact_icon_button.dart';
 import '../context_menu.dart';
 import '../editor/change_wash.dart';
 import '../editor/editor_context_menu.dart';
+import '../editor_panes.dart' show NoteDragData;
 import '../regular_width.dart';
 import 'kapy_ai_chats.dart';
 import 'kapy_ai_conversation.dart';
+import 'kapy_ai_mentions.dart';
 import 'kapy_ai_parts.dart';
 import 'kapy_ai_picker.dart';
 
@@ -31,14 +33,21 @@ import 'kapy_ai_picker.dart';
 /// changes which note the next question starts from.
 class KapyAiPanelController extends ChangeNotifier {
   bool _open = false;
-  String? _noteId;
+  String? _onScreen;
+  String? _letGo;
   RecapPeriod? _period;
   String? _draft;
 
   bool get isOpen => _open;
 
-  /// The note the next question searches first, or null for all notes.
-  String? get noteId => _noteId;
+  /// The note the next question searches first: the note on screen, unless
+  /// its chip was taken off or the chat is about a period. Null for all
+  /// notes.
+  String? get noteId =>
+      _period != null || _onScreen == _letGo ? null : _onScreen;
+
+  /// The note on screen, chip or no chip.
+  String? get onScreen => _onScreen;
 
   /// The period the next question is about, which it reads instead of every
   /// note, or null for all notes.
@@ -49,10 +58,22 @@ class KapyAiPanelController extends ChangeNotifier {
   /// Kapy AI was still answering.
   void open({String? noteId, RecapPeriod? period, String? draft}) {
     _open = true;
-    _noteId = period == null ? noteId : null;
+    _onScreen = noteId;
+    _letGo = null;
     _period = period;
     _draft = draft ?? _draft;
     notifyListeners();
+  }
+
+  /// Follows the note on screen, null when none is: a tab, a day or a note
+  /// opened from anywhere moves "This note" to it, and a note whose chip was
+  /// taken off gets it back once another is opened. [quietly] while the
+  /// panel is being built.
+  void follow(String? noteId, {bool quietly = false}) {
+    if (noteId == _onScreen) return;
+    _onScreen = noteId;
+    _letGo = null;
+    if (!quietly) notifyListeners();
   }
 
   /// Follows the chat on screen: a chat about a period carries its chip,
@@ -60,7 +81,6 @@ class KapyAiPanelController extends ChangeNotifier {
   void scopeTo(RecapPeriod? period, {bool quietly = false}) {
     if (period == _period) return;
     _period = period;
-    if (period != null) _noteId = null;
     if (!quietly) notifyListeners();
   }
 
@@ -98,15 +118,56 @@ class KapyAiPanelController extends ChangeNotifier {
     super.dispose();
   }
 
+  final List<KapyMention> _mentions = [];
+
+  /// What the next question reads besides "This note": the notes, days and
+  /// folders picked with @, Add or a drag. A chat about a period reads only
+  /// its period, so they wait until it is left.
+  List<KapyMention> get mentions => List.unmodifiable(_mentions);
+
+  /// Adds [mention] to the next question, once, and up to
+  /// [KapyMention.perQuestion].
+  void mention(KapyMention mention) {
+    if (_mentions.contains(mention) ||
+        _mentions.length >= KapyMention.perQuestion) {
+      return;
+    }
+    _mentions.add(mention);
+    notifyListeners();
+  }
+
+  /// A picked item's ✕.
+  void unmention(KapyMention mention) {
+    if (_mentions.remove(mention)) notifyListeners();
+  }
+
+  /// What the question being sent reads, which the next one starts without.
+  List<KapyMention> takeMentions() {
+    final taken = List.of(_mentions);
+    _mentions.clear();
+    return taken;
+  }
+
   /// The chip's ✕: the next question searches all notes.
   void detachNote() {
-    if (_noteId == null) return;
-    _noteId = null;
+    if (noteId == null) return;
+    _letGo = _onScreen;
+    notifyListeners();
+  }
+
+  /// A chat opened from the chats, or a new one: the note on screen gets its
+  /// chip back, as ✕ was about the chat it was taken off in.
+  void restoreNote() {
+    if (_letGo == null) return;
+    _letGo = null;
     notifyListeners();
   }
 
   /// The period chip's ✕: the next question starts a chat about all notes.
-  void detachPeriod() => scopeTo(null);
+  void detachPeriod() {
+    _letGo = _onScreen;
+    scopeTo(null);
+  }
 }
 
 /// The panel's width beside the page.
@@ -140,9 +201,13 @@ class KapyAiPanel extends StatefulWidget {
     this.inSheet = false,
     this.besideChats = false,
     this.onExpand,
+    this.mentionPlace,
   });
 
   final bool compact;
+
+  /// Where the person is, for what @ and Add offer; null offers nothing.
+  final KapyMentionPlace Function()? mentionPlace;
 
   /// In the regular layout's main pane, opened from the rail, with the chats
   /// in the column beside it: the header is the open chat's title alone, as
@@ -201,6 +266,13 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   bool _renaming = false;
   bool _deleting = false;
 
+  /// The @ being typed: where it sits in the field, null when none is, and
+  /// the one Esc closed, which stays closed.
+  int? _at;
+  int? _dismissed;
+  int _highlighted = 0;
+  List<KapyMentionOffer> _offers = const [];
+
   KapyAi get _ai => widget.kapyAi;
 
   /// The chat on screen when last looked, so the chip follows another.
@@ -246,7 +318,107 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     super.dispose();
   }
 
-  void _typed() => setState(() {});
+  void _typed() => setState(_findMention);
+
+  /// Opens what @ offers while an @ that starts a word sits before the
+  /// caret, mid-sentence too, and narrows it to what follows.
+  void _findMention() {
+    final place = widget.mentionPlace;
+    final value = _field.value;
+    final caret = value.selection;
+    int? at;
+    var query = '';
+    if (place != null &&
+        widget.controller.period == null &&
+        caret.isValid &&
+        caret.isCollapsed) {
+      final before = value.text.substring(0, caret.baseOffset);
+      final i = before.lastIndexOf('@');
+      if (i >= 0 && (i == 0 || before[i - 1].trim().isEmpty)) {
+        query = before.substring(i + 1);
+        if (query.length <= 40 &&
+            !query.contains('\n') &&
+            !query.startsWith(' ')) {
+          at = i;
+        }
+      }
+    }
+    if (at == null) _dismissed = null;
+    if (at != null && at == _dismissed) at = null;
+    if (at != _at) _highlighted = 0;
+    _at = at;
+    if (at == null) {
+      _offers = const [];
+      return;
+    }
+    _offers = _offersFor(query, place!());
+    if (_offers.isEmpty && query.endsWith(' ')) _at = null;
+    _highlighted = _offers.isEmpty
+        ? 0
+        : _highlighted.clamp(0, _offers.length - 1);
+  }
+
+  List<KapyMentionOffer> _offersFor(String query, KapyMentionPlace place) {
+    final controller = widget.controller;
+    if (controller.mentions.length >= KapyMention.perQuestion) {
+      return const [];
+    }
+    final noteId = controller.noteId;
+    return kapyMentionOffers(
+      query,
+      place,
+      taken: {
+        ...controller.mentions,
+        if (noteId != null)
+          KapyMention(kind: KapyMentionKind.note, id: noteId, label: ''),
+      },
+    );
+  }
+
+  /// A pick from @ takes the place of what was typed, so the question still
+  /// reads as a sentence, and sits beside "This note".
+  void _pickMention(KapyMention mention) {
+    widget.controller.mention(mention);
+    final at = _at;
+    if (at != null) {
+      final value = _field.value;
+      final end = value.selection.baseOffset;
+      final named = '${mention.label} ';
+      _field.value = TextEditingValue(
+        text: value.text.replaceRange(at, end, named),
+        selection: TextSelection.collapsed(offset: at + named.length),
+      );
+    }
+    _fieldFocus.requestFocus();
+  }
+
+  /// Add: on a phone, a sheet over the same offers; elsewhere, an @ at the
+  /// caret, which opens them above the field.
+  Future<void> _add() async {
+    final place = widget.mentionPlace;
+    if (place == null) return;
+    if (widget.inSheet || widget.compact) {
+      final picked = await showKapyMentionSheet(
+        context,
+        (query) => _offersFor(query, place()),
+      );
+      if (picked != null && mounted) widget.controller.mention(picked);
+      return;
+    }
+    final value = _field.value;
+    final caret = value.selection.isValid
+        ? value.selection.baseOffset
+        : value.text.length;
+    final before = value.text.substring(0, caret);
+    final at = before.isEmpty || before.endsWith(' ') || before.endsWith('\n')
+        ? '@'
+        : ' @';
+    _field.value = TextEditingValue(
+      text: value.text.replaceRange(caret, caret, at),
+      selection: TextSelection.collapsed(offset: caret + at.length),
+    );
+    _fieldFocus.requestFocus();
+  }
 
   /// Another chat on screen, from the chats or a question that started one,
   /// carries its own chip.
@@ -284,7 +456,9 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       _ai.ask(
         question,
         noteId: period == null ? widget.controller.noteId : null,
+        onScreen: period == null ? widget.controller.onScreen : null,
         period: period,
+        mentions: period == null ? widget.controller.takeMentions() : const [],
       ),
     );
   }
@@ -302,6 +476,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
 
   void _newChat() {
     _ai.newChat();
+    widget.controller.restoreNote();
     setState(() {
       _chats = false;
       _picking = false;
@@ -330,6 +505,32 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   /// ↵ asks, ⇧↵ starts a new line. On an empty field with the Cloud notice
   /// up, ↵ is its Go ahead.
   KeyEventResult _onFieldKey(FocusNode node, KeyEvent event) {
+    if (_at != null && event is! KeyUpEvent) {
+      final key = event.logicalKey;
+      final count = _offers.length;
+      if (count > 0 && key == LogicalKeyboardKey.arrowDown) {
+        setState(() => _highlighted = (_highlighted + 1) % count);
+        return KeyEventResult.handled;
+      }
+      if (count > 0 && key == LogicalKeyboardKey.arrowUp) {
+        setState(() => _highlighted = (_highlighted - 1 + count) % count);
+        return KeyEventResult.handled;
+      }
+      if (event is KeyDownEvent &&
+          count > 0 &&
+          (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.tab) &&
+          !HardwareKeyboard.instance.isShiftPressed) {
+        _pickMention(_offers[_highlighted].mention);
+        return KeyEventResult.handled;
+      }
+      if (event is KeyDownEvent && key == LogicalKeyboardKey.escape) {
+        setState(() {
+          _dismissed = _at;
+          _at = null;
+        });
+        return KeyEventResult.handled;
+      }
+    }
     if (event is! KeyDownEvent ||
         event.logicalKey != LogicalKeyboardKey.enter ||
         HardwareKeyboard.instance.isShiftPressed) {
@@ -355,85 +556,89 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       onKeyEvent: _onKey,
       child: BackForwardArea(
         onStep: _stepChats,
-        child: Material(
-          key: const ValueKey('kapy-ai-panel'),
-          type: MaterialType.transparency,
-          child: ListenableBuilder(
-            listenable: Listenable.merge([_ai, widget.controller]),
-            builder: (context, _) {
-              final noteId = _noteId;
-              if (widget.compact && noteId != null) return _compact(noteId);
-              final docked = !widget.inSheet;
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _header(),
-                  Expanded(
-                    child: Padding(
-                      // Docked, everything under the header stops 12 short
-                      // of the panel's right and bottom edges, as D10 does.
-                      padding: EdgeInsets.only(
-                        right: docked ? 12 : 0,
-                        bottom: docked ? 12 : 0,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                BackForwardSlide(
-                                  child: _chats
-                                      ? KapyAiChats(
-                                          kapyAi: _ai,
-                                          now: widget.now(),
-                                          onOpened: () =>
-                                              setState(() => _chats = false),
-                                        )
-                                      : _body(),
-                                ),
-                                if (_picking) ...[
-                                  // Closes the picker and leaves the keyboard up.
-                                  KeepsKeyboard(
-                                    child: GestureDetector(
-                                      behavior: HitTestBehavior.opaque,
-                                      onTap: () =>
-                                          setState(() => _picking = false),
-                                    ),
+        child: _dropsNotes(
+          Material(
+            key: const ValueKey('kapy-ai-panel'),
+            type: MaterialType.transparency,
+            child: ListenableBuilder(
+              listenable: Listenable.merge([_ai, widget.controller]),
+              builder: (context, _) {
+                final noteId = _noteId;
+                if (widget.compact && noteId != null) return _compact(noteId);
+                final docked = !widget.inSheet;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _header(),
+                    Expanded(
+                      child: Padding(
+                        // Docked, everything under the header stops 12 short
+                        // of the panel's right and bottom edges, as D10 does.
+                        padding: EdgeInsets.only(
+                          right: docked ? 12 : 0,
+                          bottom: docked ? 12 : 0,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  BackForwardSlide(
+                                    child: _chats
+                                        ? KapyAiChats(
+                                            kapyAi: _ai,
+                                            now: widget.now(),
+                                            onOpened: () {
+                                              widget.controller.restoreNote();
+                                              setState(() => _chats = false);
+                                            },
+                                          )
+                                        : _body(),
                                   ),
-                                  Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      12,
-                                      8,
-                                      12,
-                                      6,
-                                    ),
-                                    child: Align(
-                                      alignment: Alignment.bottomCenter,
-                                      child: KapyAiPicker(
-                                        key: _menu,
-                                        kapyAi: _ai,
-                                        onPick: _pick,
-                                        onManageAccounts: () {
-                                          setState(() => _picking = false);
-                                          widget.onManageAccounts();
-                                        },
+                                  if (_picking) ...[
+                                    // Closes the picker and leaves the keyboard up.
+                                    KeepsKeyboard(
+                                      child: GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: () =>
+                                            setState(() => _picking = false),
                                       ),
                                     ),
-                                  ),
+                                    Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        12,
+                                        8,
+                                        12,
+                                        6,
+                                      ),
+                                      child: Align(
+                                        alignment: Alignment.bottomCenter,
+                                        child: KapyAiPicker(
+                                          key: _menu,
+                                          kapyAi: _ai,
+                                          onPick: _pick,
+                                          onManageAccounts: () {
+                                            setState(() => _picking = false);
+                                            widget.onManageAccounts();
+                                          },
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ],
-                              ],
+                              ),
                             ),
-                          ),
-                          if (!_chats) _composer(),
-                        ],
+                            if (!_chats) _composer(),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              );
-            },
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -551,67 +756,79 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
     return Padding(
       padding: EdgeInsets.fromLTRB(16, 8, 16, keyboard ? 8 : 36),
-      child: KeepsKeyboard(
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 44),
-          padding: const EdgeInsets.only(left: 14, right: 8),
-          decoration: BoxDecoration(
-            color: palette.cardBackground,
-            borderRadius: BorderRadius.circular(AppRadii.control),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Focus(
-                    onKeyEvent: _onFieldKey,
-                    child: TextField(
-                      key: const ValueKey('kapy-ai-field'),
-                      contextMenuBuilder: kapyTextFieldMenu,
-                      controller: _field,
-                      focusNode: _fieldFocus,
-                      minLines: 1,
-                      maxLines: 4,
-                      keyboardType: TextInputType.multiline,
-                      cursorColor: palette.accent,
-                      style: kapyText(15, 20, palette.textPrimary),
-                      decoration: InputDecoration.collapsed(
-                        hintText: 'Ask, or ask for a change',
-                        hintStyle: kapyText(15, 20, palette.textTertiary),
-                      ),
-                    ),
-                  ),
-                ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ?_mentionOffers(),
+          if (widget.controller.period == null &&
+              widget.controller.mentions.isNotEmpty) ...[
+            Wrap(spacing: 6, runSpacing: 6, children: _pickedChips()),
+            const SizedBox(height: 6),
+          ],
+          KeepsKeyboard(
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 44),
+              padding: const EdgeInsets.only(left: 14, right: 8),
+              decoration: BoxDecoration(
+                color: palette.cardBackground,
+                borderRadius: BorderRadius.circular(AppRadii.control),
               ),
-              const SizedBox(width: 8),
-              Tooltip(
-                message: 'Ask',
-                child: Material(
-                  color: palette.hover,
-                  shape: const CircleBorder(),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    key: const ValueKey('kapy-ai-send'),
-                    onTap: canSend ? () => _ask(_field.text) : null,
-                    child: SizedBox.square(
-                      dimension: 28,
-                      child: Center(
-                        child: KapyIcon(
-                          KapyIcons.sendRounded,
-                          size: 16,
-                          color: canSend
-                              ? palette.textPrimary
-                              : palette.textTertiary,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Focus(
+                        onKeyEvent: _onFieldKey,
+                        child: TextField(
+                          key: const ValueKey('kapy-ai-field'),
+                          contextMenuBuilder: kapyTextFieldMenu,
+                          controller: _field,
+                          focusNode: _fieldFocus,
+                          minLines: 1,
+                          maxLines: 4,
+                          keyboardType: TextInputType.multiline,
+                          cursorColor: palette.accent,
+                          style: kapyText(15, 20, palette.textPrimary),
+                          decoration: InputDecoration.collapsed(
+                            hintText: 'Ask, or ask for a change',
+                            hintStyle: kapyText(15, 20, palette.textTertiary),
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
+                  const SizedBox(width: 8),
+                  Tooltip(
+                    message: 'Ask',
+                    child: Material(
+                      color: palette.hover,
+                      shape: const CircleBorder(),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        key: const ValueKey('kapy-ai-send'),
+                        onTap: canSend ? () => _ask(_field.text) : null,
+                        child: SizedBox.square(
+                          dimension: 28,
+                          child: Center(
+                            child: KapyIcon(
+                              KapyIcons.sendRounded,
+                              size: 16,
+                              color: canSend
+                                  ? palette.textPrimary
+                                  : palette.textTertiary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -911,6 +1128,85 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     return id != null && widget.noteOf(id) != null ? id : null;
   }
 
+  /// The picks beside "This note", each with its ✕.
+  List<Widget> _pickedChips() => [
+    for (final mention in widget.controller.mentions)
+      _ScopeChip(
+        key: ValueKey('kapy-ai-picked-${mention.kind.name}-${mention.id}'),
+        removeKey: ValueKey(
+          'kapy-ai-picked-${mention.kind.name}-${mention.id}-remove',
+        ),
+        icon: kapyMentionIcon(mention.kind),
+        label: _mentionName(mention),
+        removeTip: 'Remove',
+        onRemove: () => widget.controller.unmention(mention),
+      ),
+  ];
+
+  /// Beside or over the page, a note dragged from the list or a tab adds it
+  /// to the next question.
+  Widget _dropsNotes(Widget panel) {
+    if (widget.inSheet || widget.compact || widget.mentionPlace == null) {
+      return panel;
+    }
+    return DragTarget<NoteDragData>(
+      onWillAcceptWithDetails: (details) =>
+          widget.controller.period == null &&
+          widget.noteOf(details.data.noteId) != null,
+      onAcceptWithDetails: (details) {
+        final id = details.data.noteId;
+        if (id == widget.controller.noteId) return;
+        widget.controller.mention(
+          KapyMention(
+            kind: KapyMentionKind.note,
+            id: id,
+            label: widget.noteOf(id)!.title,
+          ),
+        );
+      },
+      builder: (context, candidates, _) => DecoratedBox(
+        key: const ValueKey('kapy-ai-drop'),
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          border: candidates.isEmpty
+              ? null
+              : Border.all(color: context.palette.accent, width: 2),
+        ),
+        child: panel,
+      ),
+    );
+  }
+
+  /// A picked note by its title now, as it may have been renamed; a day or
+  /// folder by its name when picked.
+  String _mentionName(KapyMention mention) =>
+      mention.kind == KapyMentionKind.note
+      ? widget.noteOf(mention.id)?.title ?? mention.label
+      : mention.label;
+
+  /// What @ offers, over the composer and so above a phone's keyboard.
+  Widget? _mentionOffers() {
+    if (_at == null) return null;
+    final full = widget.controller.mentions.length >= KapyMention.perQuestion;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: DecoratedBox(
+        decoration: kapyCard(context.palette),
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: KapyMentionList(
+            offers: _offers,
+            highlighted: _highlighted,
+            empty: full
+                ? 'A question reads up to ${KapyMention.perQuestion} picks'
+                : null,
+            onPick: _pickMention,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _composer() {
     final palette = context.palette;
     final period = widget.controller.period;
@@ -942,11 +1238,15 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
               ? 'From 1 credit'
               : 'From 1 credit · ${usage.remaining} left')
         : null;
+    final mentions = period == null
+        ? widget.controller.mentions
+        : const <KapyMention>[];
     return Padding(
       padding: EdgeInsets.fromLTRB(12, 4, 12, widget.inSheet ? 12 : 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          ?_mentionOffers(),
           KeepsKeyboard(
             child: DecoratedBox(
               decoration: kapyCard(palette),
@@ -964,13 +1264,22 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                         onRemove: widget.controller.detachPeriod,
                       ),
                       const SizedBox(height: 8),
-                    ] else if (noteId != null) ...[
-                      _ScopeChip(
-                        key: const ValueKey('kapy-ai-chip'),
-                        removeKey: const ValueKey('kapy-ai-chip-remove'),
-                        icon: KapyIcons.noteOutlined,
-                        label: 'This note · ${widget.noteOf(noteId)!.title}',
-                        onRemove: widget.controller.detachNote,
+                    ] else if (noteId != null || mentions.isNotEmpty) ...[
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          if (noteId != null)
+                            _ScopeChip(
+                              key: const ValueKey('kapy-ai-chip'),
+                              removeKey: const ValueKey('kapy-ai-chip-remove'),
+                              icon: KapyIcons.noteOutlined,
+                              label:
+                                  'This note · ${widget.noteOf(noteId)!.title}',
+                              onRemove: widget.controller.detachNote,
+                            ),
+                          ..._pickedChips(),
+                        ],
                       ),
                       const SizedBox(height: 8),
                     ],
@@ -1000,6 +1309,21 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                           open: _picking,
                           onPressed: () => setState(() => _picking = !_picking),
                         ),
+                        if (widget.mentionPlace != null && period == null)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 4),
+                            child: CompactIconButton(
+                              key: const ValueKey('kapy-ai-add'),
+                              extent: 28,
+                              icon: KapyIcon(
+                                KapyIcons.addRounded,
+                                size: 15,
+                                color: palette.textSecondary,
+                              ),
+                              tooltip: 'Add a note, day or folder',
+                              onPressed: () => unawaited(_add()),
+                            ),
+                          ),
                         Expanded(
                           child: credits == null
                               ? const SizedBox.shrink()
@@ -1081,8 +1405,10 @@ class _ScopeChip extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onRemove,
+    this.removeTip = 'Search all notes',
   });
 
+  final String removeTip;
   final Key removeKey;
   final KapyIconData icon;
   final String label;
@@ -1119,7 +1445,7 @@ class _ScopeChip extends StatelessWidget {
             ),
             const SizedBox(width: 3),
             Tooltip(
-              message: 'Search all notes',
+              message: removeTip,
               child: InkWell(
                 key: removeKey,
                 borderRadius: BorderRadius.circular(AppRadii.small),

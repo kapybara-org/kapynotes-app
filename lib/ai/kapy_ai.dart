@@ -247,6 +247,74 @@ class KapyNoteRef {
   final KapyMediaRead? media;
 }
 
+/// What an @ mention points at: a note, a day's notes or a folder's.
+enum KapyMentionKind { note, day, folder }
+
+/// Something the person picked for a question to read, with @ or Add: a
+/// note, every note of a day, or every note in a folder. [noteIds] are the
+/// notes it meant when it was asked, read in that order.
+@immutable
+class KapyMention {
+  const KapyMention({
+    required this.kind,
+    required this.id,
+    required this.label,
+    this.noteIds = const [],
+  });
+
+  final KapyMentionKind kind;
+
+  /// The note's or the folder's id, or the day as yyyy-mm-dd.
+  final String id;
+
+  /// What its chip says: the note's title, "Today", "3 Dec", the folder's
+  /// name.
+  final String label;
+  final List<String> noteIds;
+
+  /// The most notes one day or folder brings, so a question stays a question.
+  static const int notesMax = 40;
+
+  /// The most a question picks besides "This note".
+  static const int perQuestion = 12;
+
+  Map<String, Object?> toJson() => {
+    'kind': kind.name,
+    'id': id,
+    'label': label,
+    if (noteIds.isNotEmpty) 'noteIds': noteIds,
+  };
+
+  static KapyMention? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final kind = KapyMentionKind.values.asNameMap()[raw['kind']];
+    final id = raw['id'];
+    final label = raw['label'];
+    if (kind == null || id is! String || label is! String) return null;
+    return KapyMention(
+      kind: kind,
+      id: id,
+      label: label,
+      noteIds: [
+        for (final noteId in (raw['noteIds'] as List?) ?? const [])
+          if (noteId is String) noteId,
+      ].take(notesMax).toList(),
+    );
+  }
+
+  static List<KapyMention> listOf(Object? raw) => [
+    for (final item in raw is List ? raw : const [])
+      ?KapyMention.fromJson(item),
+  ];
+
+  @override
+  bool operator ==(Object other) =>
+      other is KapyMention && other.kind == kind && other.id == id;
+
+  @override
+  int get hashCode => Object.hash(kind, id);
+}
+
 /// What a picture an answer looked at was, as the model is told it.
 enum KapyMediaKind { picture, drawing, video, file }
 
@@ -511,6 +579,7 @@ class KapyMessage {
     this.leftOut = const [],
     this.credits,
     this.act,
+    this.mentions = const [],
   });
 
   final String id;
@@ -539,6 +608,9 @@ class KapyMessage {
   /// For an answer to a question that asked for a change: what it changed.
   final KapyAct? act;
 
+  /// For a question: what was picked for it to read, with @ or Add.
+  final List<KapyMention> mentions;
+
   KapyMessage withAct(KapyAct act) => KapyMessage(
     id: id,
     role: role,
@@ -551,6 +623,7 @@ class KapyMessage {
     leftOut: leftOut,
     credits: credits,
     act: act,
+    mentions: mentions,
   );
 }
 
@@ -833,11 +906,19 @@ abstract class KapyAi extends ChangeNotifier {
   /// current chat when that chat is about the same period, or about none
   /// when [period] is null, and starts one that is otherwise. A chat about a
   /// period reads only what the period holds ([periods]).
+  ///
+  /// [mentions] are what was picked for it with @ or Add: they are read
+  /// first, in full when they fit, beside [noteId]'s note.
+  ///
+  /// [onScreen] is the note on screen, which a question with no chip most
+  /// likely means: a search ranks it high.
   Future<void> ask(
     String question, {
     String? noteId,
+    String? onScreen,
     KapyRecordingRef? recording,
     RecapPeriod? period,
+    List<KapyMention> mentions = const [],
   });
 
   /// Gathers what a period holds, for a chat about it. Home sets it, since

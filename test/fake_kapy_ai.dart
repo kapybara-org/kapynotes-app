@@ -269,13 +269,19 @@ class FakeKapyAi extends KapyAi {
     notifyListeners();
   }
 
+  /// What each question picked besides "This note".
+  final List<List<KapyMention>> askedMentions = [];
+
   @override
   Future<void> ask(
     String question, {
     String? noteId,
+    String? onScreen,
     KapyRecordingRef? recording,
     RecapPeriod? period,
+    List<KapyMention> mentions = const [],
   }) async {
+    askedMentions.add(mentions);
     calls.add(switch ((recording, period)) {
       (final recording?, _) => 'askRecording:$question:${recording.hash}',
       (_, final period?) => 'askPeriod:$question:${period.label}',
