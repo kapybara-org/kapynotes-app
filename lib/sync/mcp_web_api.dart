@@ -20,6 +20,9 @@ class McpWebGrant {
   });
 
   final String id;
+
+  /// The assistant's name, or [unknownClient] when the server doesn't know
+  /// the host it signs in from.
   final String client;
   final String host;
 
@@ -31,7 +34,7 @@ class McpWebGrant {
   static McpWebGrant? fromJson(Object? raw) => switch (raw) {
     {
       'id': final String id,
-      'client': final String client,
+      'client': final String? client,
       'host': final String host,
       'level': final String level,
       'created_at': final String created,
@@ -40,7 +43,7 @@ class McpWebGrant {
             DateTime.tryParse(created) != null =>
       McpWebGrant(
         id: id,
-        client: client,
+        client: client ?? unknownClient(host),
         host: host,
         level: level,
         createdAt: DateTime.parse(created),
@@ -51,6 +54,8 @@ class McpWebGrant {
       ),
     _ => null,
   };
+
+  static String unknownClient(String host) => 'An app at $host';
 }
 
 /// The server's side of assistants on the web: the relay this app keeps

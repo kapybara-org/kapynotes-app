@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import '../sync/mcp_web_api.dart';
 import '../sync/sync_socket.dart';
 import 'mcp_tools.dart';
 
 /// One tool call an assistant on the web made, as the server relays it.
-/// [client] and [host] are what that assistant said of itself when it
-/// signed in, so they name it and nothing more.
+/// [client] names the assistant when the server knows its [host], and
+/// otherwise says it is an app at that host; either way it names it and
+/// nothing more.
 typedef McpRelayCall = ({
   String grant,
   String client,
@@ -129,7 +131,7 @@ class McpRelay {
       switch (message) {
         {
           'grant': final String grant,
-          'client': final String client,
+          'client': final String? client,
           'host': final String host,
           'level': final String level,
           'name': final String name,
@@ -138,7 +140,7 @@ class McpRelay {
             when McpLevel.named(level) != null =>
           (
             grant: grant,
-            client: client,
+            client: client ?? McpWebGrant.unknownClient(host),
             host: host,
             level: McpLevel.named(level)!,
             name: name,
