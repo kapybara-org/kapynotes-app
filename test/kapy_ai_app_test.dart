@@ -378,6 +378,48 @@ void main() {
         await openNote(tester, 'Requirements');
         expect(find.text('This note · Requirements'), findsOneWidget);
       });
+
+      testWidgets('an old chat opened beside a note carries that note’s '
+          'chip, even after ✕', (tester) async {
+        final at = DateTime(2026, 11, 19, 8);
+        ai.chatList = [
+          KapyChat(
+            id: 'old',
+            title: 'Inverter sizing',
+            createdAt: at,
+            updatedAt: at,
+            model: KapyModel.cloud,
+            messages: [
+              KapyMessage(
+                id: 'q',
+                role: KapyRole.user,
+                text: 'Which inverter?',
+                at: at,
+              ),
+            ],
+          ),
+        ];
+        final requirements = notes.create(body: 'Requirements');
+        await _pump(tester, sidebar: true);
+        await openNote(tester, 'Requirements');
+        await tester.tap(_button);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('kapy-ai-chip-remove')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('kapy-ai-chip')), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('kapy-ai-chats')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('kapy-ai-chat-old')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Which inverter?'), findsOneWidget);
+        expect(find.text('This note · Requirements'), findsOneWidget);
+        await tester.enterText(field, 'And the cable?');
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('kapy-ai-send')));
+        await tester.pumpAndSettle();
+        expect(ai.calls.last, 'ask:And the cable?:${requirements.id}');
+      });
     });
 
     testWidgets('with the list hidden the page asks, note or no note', (

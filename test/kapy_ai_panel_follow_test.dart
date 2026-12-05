@@ -38,6 +38,13 @@ void main() {
     expect(panel.noteId, 'requirements');
   });
 
+  test('a chat opened from the chats, or a new one, brings the chip back', () {
+    panel.open(noteId: 'todos');
+    panel.detachNote();
+    panel.restoreNote();
+    expect(panel.noteId, 'todos');
+  });
+
   test('a chat about a period keeps its period chip as notes change', () {
     final week = RecapPeriod.containing(
       DateTime(2026, 11, 17),
