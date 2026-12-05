@@ -549,10 +549,15 @@ class _SideScrollState extends State<_SideScroll> {
       onExit: (_) => setState(() => _hovered = false),
       child: ScrollConfiguration(
         behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-        child: Scrollbar(
-          controller: _controller,
-          thumbVisibility: _hovered,
-          child: scroll,
+        child: ScrollbarTheme(
+          data: ScrollbarTheme.of(
+            context,
+          ).copyWith(mainAxisMargin: 10, crossAxisMargin: 3),
+          child: Scrollbar(
+            controller: _controller,
+            thumbVisibility: _hovered,
+            child: scroll,
+          ),
         ),
       ),
     );
