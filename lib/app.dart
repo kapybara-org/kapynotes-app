@@ -495,6 +495,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         transcriber: () => _deviceTranscriber,
         library: _library,
         markdownNote: () => widget.prefs.markdownEnabled,
+        calculator: () => _engines?.engine,
       );
     }
     final ai = _kapyAi;

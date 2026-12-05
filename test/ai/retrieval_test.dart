@@ -26,6 +26,35 @@ void main() {
     expect(result.matching, 3);
   });
 
+  test('the results beside each line are read, and worked out only for the '
+      'notes that are sent', () async {
+    final store = await notesWith([
+      for (var i = 0; i < 5; i++)
+        noteJson('n$i', 'Lisbon $i\nhotel 100\nfood 50\ntotal'),
+    ]);
+    final worked = <String>[];
+    final result = retrieve(
+      store: store,
+      question: 'Lisbon total?',
+      budget: const RetrievalBudget(
+        notes: 2,
+        chars: 24000,
+        charsPerNote: 12000,
+      ),
+      results: (note) {
+        worked.add(note.id);
+        return {1: '100', 3: '150'};
+      },
+    );
+    expect(result.notes, hasLength(2));
+    expect(result.matching, 5);
+    expect(worked, [for (final note in result.notes) note.id]);
+    expect(
+      result.notes.first.text,
+      endsWith('\nhotel 100 → 100\nfood 50\ntotal → 150'),
+    );
+  });
+
   test('drops stop words and punctuation', () {
     expect(questionTerms('What did I plan for the trip to Lisbon?'), [
       'plan',

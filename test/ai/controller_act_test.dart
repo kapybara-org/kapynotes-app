@@ -47,6 +47,7 @@ void main() {
     bool library = true,
     bool cloud = true,
     bool canCreate = true,
+    CalcEngine? calculator,
   }) async {
     final ai = KapyAiController(
       store: store,
@@ -92,6 +93,7 @@ void main() {
             )
           : null,
       markdownNote: () => false,
+      calculator: calculator == null ? null : () => calculator,
     );
     addTearDown(ai.dispose);
     if (!cloud) ai.defaultModel = FakeDeviceModel.apple;
@@ -109,6 +111,82 @@ void main() {
     await ai.ask(question, noteId: noteId);
     if (ai.pending is KapyCloudConsent) await ai.proceed();
   }
+
+  group('a calculation line is read with the result the note shows', () {
+    String readText(String path) =>
+        ((sentBody(path)['notes']! as List).single as Map)['text']! as String;
+
+    Future<String> asked(
+      String body,
+      String question, {
+      CalcEngine? calculator,
+    }) async {
+      store = MemoryStore();
+      notes = await notesWith([noteJson('budget', body)], store: store);
+      final ai = await build(calculator: calculator ?? CalcEngine());
+      await ask(ai, question, noteId: 'budget');
+      return readText('/ai/answer');
+    }
+
+    test('a plain sum', () async {
+      expect(
+        await asked(
+          'Trip budget\nHotel 100\nFood 250\ntotal',
+          'What is my total?',
+        ),
+        'Trip budget\nHotel 100 → 100\nFood 250 → 250\ntotal → 350',
+      );
+    });
+
+    test('a currency total, as the note formats it', () async {
+      expect(
+        await asked('Trip\nHotel \$100\nFood \$250\ntotal', 'How much?'),
+        'Trip\nHotel \$100 → 100.00 USD\nFood \$250 → 250.00 USD\n'
+        'total → 350.00 USD',
+      );
+    });
+
+    test('a line still waiting on exchange rates says nothing it does not '
+        'show, and the rest still read', () async {
+      const body = 'Trip\nFood 250\ntotal\n100 usd in eur';
+      expect(
+        await asked(body, 'What is my total?'),
+        'Trip\nFood 250 → 250\ntotal → 250\n100 usd in eur',
+      );
+      expect(
+        await asked(
+          body,
+          'What is my total?',
+          calculator: CalcEngine(ratesPerUsd: const {'EUR': 0.9}),
+        ),
+        endsWith('100 usd in eur → 90.00 EUR'),
+      );
+    });
+
+    test('a line that only states its value adds nothing to it', () async {
+      expect(
+        await asked('Packing\nClips: 25mm\nrain jacket', 'What do I pack?'),
+        'Packing\nClips: 25mm\nrain jacket',
+      );
+    });
+
+    test(
+      'a change reads the note as it is written, so its quotes match',
+      () async {
+        act['changes'] = [
+          {'op': 'replace', 'quote': 'Hotel 100', 'text': 'Hotel 120'},
+        ];
+        store = MemoryStore();
+        notes = await notesWith([
+          noteJson('budget', 'Trip budget\nHotel 100\nFood 250\ntotal'),
+        ], store: store);
+        final ai = await build(calculator: CalcEngine());
+        await ask(ai, 'Change the hotel to 120', noteId: 'budget');
+        expect(readText('/ai/act'), 'Trip budget\nHotel 100\nFood 250\ntotal');
+        expect(notes.byId('budget')!.body, contains('Hotel 120'));
+      },
+    );
+  });
 
   test('a change is read whole, never streamed', () async {
     final writing = StreamController<String>();

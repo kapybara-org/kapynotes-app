@@ -365,22 +365,29 @@ class Note {
 
   /// Everything [matches] searches, one line each, as the note shows it: its
   /// own lines, then what its recordings were heard to say.
-  ///
-  /// What Kapy AI reads of a note. The same text the search runs over, so a
-  /// note found for a word always carries that word to the model.
-  String get searchText =>
-      _searchCandidates().map((candidate) => candidate.display).join('\n');
+  String get searchText => readText(const {});
 
-  Iterable<_NoteSearchCandidate> _searchCandidates() sync* {
+  /// What Kapy AI reads of a note: [searchText], so a note found for a word
+  /// always carries that word to the model, with what the calculator shows
+  /// beside a line after it, as `total → 250`. [results] are by line of
+  /// [body], from 0.
+  String readText(Map<int, String> results) => _searchCandidates(
+    results,
+  ).map((candidate) => candidate.display).join('\n');
+
+  Iterable<_NoteSearchCandidate> _searchCandidates([
+    Map<int, String> results = const {},
+  ]) sync* {
     var foundTitle = false;
-    for (final line in body.split('\n')) {
+    for (final (i, line) in body.split('\n').indexed) {
       final text = line.replaceAll(NoteAttachmentRef.placeholder, '').trim();
       if (text.isEmpty) continue;
       final isTitle = !foundTitle;
       foundTitle = true;
+      final result = results[i];
       yield _NoteSearchCandidate(
         text,
-        display: text,
+        display: result == null ? text : '$text → $result',
         // A detail line explains a result the visible title cannot.
         priority: isTitle ? 10 : 60,
       );
