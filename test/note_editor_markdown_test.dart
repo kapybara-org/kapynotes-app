@@ -789,20 +789,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         controllerOf(tester).text,
-        '| Column 1 | Column 2 | Column 3 |\n'
+        '|  |  |  |\n'
         '| --- | --- | --- |\n'
         '|  |  |  |\n'
         '|  |  |  |',
       );
       expect(
         controllerOf(tester).selection,
-        const TextSelection(baseOffset: 2, extentOffset: 10),
+        const TextSelection.collapsed(offset: 2),
       );
       expect(find.byKey(const ValueKey('slash-command-menu')), findsNothing);
     });
 
-    testWidgets('a table from the slash menu opens on its first cell, with '
-        'the placeholder selected to type over', (tester) async {
+    testWidgets('a table from the slash menu opens on its first cell, whose '
+        'grey label typing replaces and the note never keeps', (tester) async {
       AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
       await tester.pumpWidget(harness('', autofocus: true));
@@ -824,15 +824,55 @@ void main() {
           )
           .controller
           .value;
-      expect(typing.text, 'Column 1');
-      expect(
-        typing.selection,
-        const TextSelection(baseOffset: 0, extentOffset: 8),
-      );
+      expect(typing.text, isEmpty);
+      final field = tester.widget<TextField>(cell);
+      expect(field.decoration!.hintText, 'Column 1');
+      expect(controllerOf(tester).text, isNot(contains('Column')));
 
       await tester.enterText(cell, 'Item');
       await tester.pumpAndSettle();
-      expect(controllerOf(tester).text, startsWith('| Item | Column 2 |\n'));
+      expect(controllerOf(tester).text, startsWith('| Item |  |\n'));
+
+      // The next header starts empty too, with its own label, and what is
+      // pasted there is all it holds. A pause first, so that the paste is an
+      // undo of its own.
+      await tester.pump(const Duration(seconds: 1));
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(cell).controller!.text, isEmpty);
+      expect(tester.widget<TextField>(cell).decoration!.hintText, 'Column 2');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async => switch (call.method) {
+          'Clipboard.getData' => {'text': 'Cost'},
+          'Clipboard.hasStrings' => {'value': true},
+          _ => null,
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      final primary = defaultTargetPlatform == TargetPlatform.macOS
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+      await tester.sendKeyDownEvent(primary);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      await tester.sendKeyUpEvent(primary);
+      await tester.pumpAndSettle();
+      expect(controllerOf(tester).text, startsWith('| Item | Cost |\n'));
+
+      // Undo takes the header back to empty, and its label shows again.
+      await tester.sendKeyDownEvent(primary);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(primary);
+      await tester.pumpAndSettle();
+      expect(controllerOf(tester).text, startsWith('| Item |  |\n'));
+      expect(tester.widget<TextField>(cell).controller!.text, isEmpty);
+      expect(tester.widget<TextField>(cell).decoration!.hintText, 'Column 2');
+      expect(controllerOf(tester).text, isNot(contains('Column')));
     }, variant: TargetPlatformVariant.desktop());
 
     testWidgets('inserts every structural text command from search', (
@@ -921,7 +961,7 @@ void main() {
       expect(enabled, isNull, reason: 'nothing had to be switched on');
       expect(
         controllerOf(tester).text,
-        '| Column 1 | Column 2 |\n'
+        '|  |  |\n'
         '| --- | --- |\n'
         '|  |  |',
       );
@@ -1006,7 +1046,7 @@ void main() {
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter, platform: 'windows');
       await tester.pump();
-      expect(controllerOf(tester).text, startsWith('| Column 1'));
+      expect(controllerOf(tester).text, startsWith('|  |  |\n| --- |'));
 
       await tester.sendKeyDownEvent(
         LogicalKeyboardKey.controlLeft,

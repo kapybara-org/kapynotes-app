@@ -13,6 +13,7 @@ import '../../core/phone_keyboard.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
+import '../context_menu.dart';
 import '../kapy_cursor_peek.dart';
 import '../../recaps/recap_period.dart';
 import '../mobile_data_sheet.dart';
@@ -26,17 +27,23 @@ import 'kapy_ai_parts.dart';
 /// and the notice that holds up a question until it is dealt with.
 
 /// A chat with nothing in it yet: Kapy, one line, three questions to start
-/// from, and the promise about Hidden notes.
+/// from, or what stands in the way of an answer, and the promise about
+/// Hidden notes.
 class KapyAiEmpty extends StatelessWidget {
   const KapyAiEmpty({
     super.key,
     required this.suggestions,
     required this.onAsk,
     this.menu,
+    this.notice,
   });
 
   final List<String> suggestions;
   final ValueChanged<String> onAsk;
+
+  /// Why the chosen way can't answer yet, with the ways on, said before
+  /// anything is asked in place of the questions to start from.
+  final Widget? notice;
 
   /// The picker's menu while it is open over this chat.
   final GlobalKey? menu;
@@ -80,14 +87,16 @@ class KapyAiEmpty extends StatelessWidget {
                       style: handAccent(palette),
                     ),
                     const SizedBox(height: 18),
-                    for (final suggestion in suggestions) ...[
-                      if (suggestion != suggestions.first)
-                        const SizedBox(height: 6),
-                      KapySuggestion(
-                        suggestion,
-                        onTap: () => onAsk(suggestion),
-                      ),
-                    ],
+                    ?notice,
+                    if (notice == null)
+                      for (final suggestion in suggestions) ...[
+                        if (suggestion != suggestions.first)
+                          const SizedBox(height: 6),
+                        KapySuggestion(
+                          suggestion,
+                          onTap: () => onAsk(suggestion),
+                        ),
+                      ],
                   ],
                 ),
               ),
@@ -309,6 +318,7 @@ class KapyAiConversation extends StatefulWidget {
     this.onSignIn,
     this.onUpgrade,
     this.onAddToNote,
+    this.addToNoteTitle,
     this.onEditQuestion,
     this.compact = false,
   });
@@ -321,7 +331,10 @@ class KapyAiConversation extends StatefulWidget {
 
   /// Adds an answer, its Markdown as written, to the open note; null when
   /// no note is open that can take it.
-  final ValueChanged<String>? onAddToNote;
+  final bool Function(String answer)? onAddToNote;
+
+  /// The title of the note [onAddToNote] writes into.
+  final String? addToNoteTitle;
 
   final KapyAi kapyAi;
   final KapyChat chat;
@@ -385,6 +398,8 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
           noteOf: widget.noteOf,
           onOpenNote: widget.onOpenNote,
           onAddToNote: widget.onAddToNote,
+          addToNoteTitle: widget.addToNoteTitle,
+          onSaveAsNote: (answer) => kapyAi.saveAsNote(chat, answer),
           now: widget.now,
           compact: compact,
           actions: actions,
@@ -681,6 +696,8 @@ class _Answer extends StatelessWidget {
     required this.noteOf,
     required this.onOpenNote,
     required this.onAddToNote,
+    required this.addToNoteTitle,
+    required this.onSaveAsNote,
     required this.now,
     required this.compact,
     this.actions = const [],
@@ -689,7 +706,12 @@ class _Answer extends StatelessWidget {
   final KapyAi kapyAi;
   final KapyMessage message;
   final String sources;
-  final ValueChanged<String>? onAddToNote;
+  final bool Function(String answer)? onAddToNote;
+
+  /// The note Add to note writes into.
+  final String? addToNoteTitle;
+  final ({String? noteId, String? refused}) Function(KapyMessage answer)
+  onSaveAsNote;
 
   /// Beside Copy: Try again, and the versions' arrows.
   final List<Widget> actions;
@@ -725,25 +747,99 @@ class _Answer extends StatelessWidget {
         Toast.show(context, 'Copied', icon: KapyIcons.copyRounded);
       },
     );
-    final add = onAddToNote;
-    final addToNote = add == null || message.act != null
+    final add = message.act == null ? onAddToNote : null;
+    final title = addToNoteTitle;
+    final saves = kapyAi.canSaveAsNote(message);
+    void added() {
+      if (add!(message.text)) {
+        Toast.show(
+          context,
+          'Added to the note',
+          icon: KapyIcons.noteAddRounded,
+        );
+      } else {
+        Toast.show(
+          context,
+          title == null || title.isEmpty
+              ? 'Open the note to add this to it'
+              : 'Open “$title” to add this to it',
+          icon: KapyIcons.noteAddRounded,
+        );
+      }
+    }
+
+    void saved() {
+      final (:noteId, :refused) = onSaveAsNote(message);
+      if (noteId != null) {
+        Toast.show(
+          context,
+          'Saved as a new note',
+          icon: KapyIcons.noteAddRounded,
+          action: 'Open',
+          onAction: () => onOpenNote(noteId),
+        );
+      } else if (refused != null) {
+        Toast.show(context, refused, isError: true);
+      }
+    }
+
+    final addToNote = add == null && !saves
         ? null
-        : KapyAiIconButton(
-            key: const ValueKey('kapy-ai-add-to-note'),
-            icon: KapyIcons.noteAddRounded,
-            tooltip: 'Add to note',
-            extent: 28,
-            iconSize: 15,
-            radius: AppRadii.control,
-            color: palette.textTertiary,
-            onPressed: () {
-              add(message.text);
-              Toast.show(
-                context,
-                'Added to the note',
-                icon: KapyIcons.noteAddRounded,
-              );
-            },
+        : Builder(
+            builder: (button) => KapyAiIconButton(
+              key: const ValueKey('kapy-ai-add-to-note'),
+              icon: KapyIcons.noteAddRounded,
+              tooltip: add == null
+                  ? 'Save as a new note'
+                  : saves
+                  ? 'Save to a note'
+                  : 'Add to note',
+              extent: 28,
+              iconSize: 15,
+              radius: AppRadii.control,
+              color: palette.textTertiary,
+              onPressed: () async {
+                if (add == null) return saved();
+                if (!saves) return added();
+                final box = button.findRenderObject()! as RenderBox;
+                final choice = await showKapyContextMenu<String>(
+                  context: button,
+                  globalPosition: box.localToGlobal(
+                    box.size.bottomLeft(Offset.zero),
+                  ),
+                  items: kapyMenuItems(
+                    (
+                      heading: null,
+                      groups: [
+                        [
+                          KapyMenuAction(
+                            value: 'add',
+                            label: title == null || title.isEmpty
+                                ? 'Add to this note'
+                                : 'Add to “$title”',
+                            icon: KapyIcons.noteAddRounded,
+                          ),
+                          const KapyMenuAction(
+                            value: 'new',
+                            label: 'Save as a new note',
+                            icon: KapyIcons.noteOutlined,
+                          ),
+                        ],
+                      ],
+                    ),
+                    key: (value) => 'kapy-ai-add-$value',
+                    height: AppPlatform.hasPointer ? 32 : 44,
+                  ),
+                );
+                if (!context.mounted) return;
+                switch (choice) {
+                  case 'add':
+                    added();
+                  case 'new':
+                    saved();
+                }
+              },
+            ),
           );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1323,10 +1419,15 @@ class KapyAiNotice extends StatelessWidget {
     required this.onManageAccounts,
     this.onSignIn,
     this.onUpgrade,
+    this.upFront = false,
   });
 
   final KapyAi kapyAi;
   final KapyPending pending;
+
+  /// Said in a new chat before anything is asked, so another way to answer
+  /// is chosen for the questions to come rather than for one held up.
+  final bool upFront;
   final VoidCallback onPickAnother;
 
   /// Settings › Voice & AI, where a key or an account of the person's own is
@@ -1358,7 +1459,9 @@ class KapyAiNotice extends StatelessWidget {
           ? 'Use this device'
           : 'Use ${model.plainLabel}',
       quiet: quiet,
-      onPressed: () => unawaited(ai.answerWith(model)),
+      onPressed: upFront
+          ? () => ai.pickModel(model)
+          : () => unawaited(ai.answerWith(model)),
     );
     // "On this device" is a description, not a name to put in a sentence.
     String named(KapyModel model, {bool first = false}) =>
