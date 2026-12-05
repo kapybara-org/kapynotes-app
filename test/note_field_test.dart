@@ -613,7 +613,11 @@ void main() {
         controller.selection,
         TextSelection.collapsed(offset: text.length),
       );
-      expect(scroll.position.pixels, scroll.position.maxScrollExtent);
+      expect(
+        field.lineTop(field.lines.length),
+        moreOrLessEquals(scroll.position.viewportDimension),
+        reason: 'the last line ends on the bottom, not in the room after it',
+      );
       final start = _expectInSync(field, ime);
       expect(start + ime.text.length, text.length);
 

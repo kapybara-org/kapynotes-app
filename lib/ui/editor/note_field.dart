@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/type_ahead.dart';
+import 'field_scroll_controller.dart';
 import 'highlighting_controller.dart';
 import 'note_gestures.dart';
 import 'note_lines.dart';
@@ -314,6 +315,7 @@ class NoteFieldState extends State<NoteField>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final opening = _layout == null;
+    if (opening) _inset = View.of(context).viewInsets.bottom;
     _ensureLayout();
     if (opening && widget.revealOnOpen && !widget.readOnly) _openToWrite();
     final tickersEnabled = TickerMode.valuesOf(context).enabled;
@@ -373,14 +375,25 @@ class NoteFieldState extends State<NoteField>
         current.caretRoom == caretRoom) {
       return;
     }
-    _layout = NoteLayout(
-      lines: _lines,
-      spanOf: (line) => _spansIn!(_lines.startOf(line), _lines.endOf(line)),
-      style: widget.style,
-      strut: widget.strut,
-      scaler: scaler,
-      caretRoom: caretRoom,
-    );
+    _layout =
+        NoteLayout(
+            lines: _lines,
+            spanOf: (line) =>
+                _spansIn!(_lines.startOf(line), _lines.endOf(line)),
+            style: widget.style,
+            strut: widget.strut,
+            scaler: scaler,
+            caretRoom: caretRoom,
+          )
+          ..coveredBelow = _coveredIn
+          ..onEndKept = _tellScrolled;
+  }
+
+  /// Tells what follows the scroll offset, once the frame is done, that the
+  /// field moved it while laying out.
+  void _tellScrolled() {
+    final scroll = widget.scrollController;
+    if (scroll is FieldScrollController) scroll.tellAfterFrame();
   }
 
   // The note's text, kept in step with the controller.
@@ -1750,6 +1763,10 @@ class NoteFieldState extends State<NoteField>
   /// How far up the window a soft keyboard reached when it last moved.
   double _keyboard = 0;
 
+  /// How far up the window a soft keyboard reached, from when the field
+  /// opened.
+  double _inset = 0;
+
   /// Shows the caret again as a soft keyboard comes up, as [EditableText]
   /// does. A phone gives the note only the room above the keyboard, so a
   /// caret put near the bottom of the screen would otherwise stay under it
@@ -1765,10 +1782,39 @@ class NoteFieldState extends State<NoteField>
     final keyboard = view.viewInsets.bottom;
     if (keyboard > view.physicalSize.height) return;
     if (keyboard > _keyboard && widget.focusNode.hasFocus) _scheduleReveal();
+    if (keyboard < _inset) _comeDownWithKeyboard();
+    _inset = keyboard;
     _keyboard = keyboard;
     if (_keyboardDown == null) return;
     if (keyboard > 0) _keyboardCame = true;
     _waitForKeyboardToHold();
+  }
+
+  /// As a soft keyboard goes down, a note scrolled past its last line comes
+  /// down by as much as the field grows, in the frame it grows, as it did
+  /// before it had room to scroll into after its end; but no lower than its
+  /// last line on the bottom. So the end typed at above the keyboard stays
+  /// on the bottom of the taller page, rather than leaving the room the
+  /// keyboard gave back empty under it.
+  void _comeDownWithKeyboard() {
+    final scroll = widget.scrollController;
+    if (_layout == null ||
+        layout.revealOnLayout != null ||
+        !scroll.hasClients ||
+        !scroll.position.hasViewportDimension) {
+      return;
+    }
+    final before = scroll.position.viewportDimension;
+    layout.revealOnLayout = (constraints) {
+      final height = constraints.viewportMainAxisExtent;
+      final grown = height - before;
+      final at = constraints.scrollOffset;
+      if (grown <= 0) return null;
+      final end = layout.endOffset(constraints, below: _keyboardAhead(height));
+      if (at <= end) return null;
+      _tellScrolled();
+      return math.max(end, at - grown);
+    };
   }
 
   /// Taking focus with no keyboard up, notes the field's height to measure
@@ -1834,9 +1880,31 @@ class NoteFieldState extends State<NoteField>
   }
 
   void _releaseKeyboardRoom() {
-    if (mounted && _keyboardExpected > 0) {
-      setState(() => _keyboardExpected = 0);
+    if (!mounted || _keyboardExpected <= 0) return;
+    _comeDownWithRoom();
+    setState(() => _keyboardExpected = 0);
+  }
+
+  /// As the room held for a keyboard that never came goes, a note the reveal
+  /// scrolled past its end comes down by that room, as with a keyboard going
+  /// down; but no lower than its last line on the bottom.
+  void _comeDownWithRoom() {
+    final scroll = widget.scrollController;
+    if (_layout == null ||
+        layout.revealOnLayout != null ||
+        !scroll.hasClients ||
+        !scroll.position.hasViewportDimension) {
+      return;
     }
+    final freed = _keyboardAhead(scroll.position.viewportDimension);
+    if (freed <= 0) return;
+    layout.revealOnLayout = (constraints) {
+      final at = constraints.scrollOffset;
+      final end = layout.endOffset(constraints);
+      if (at <= end) return null;
+      _tellScrolled();
+      return math.max(end, at - freed);
+    };
   }
 
   /// The room still held below the note for a keyboard on its way, in a
@@ -1849,6 +1917,23 @@ class NoteFieldState extends State<NoteField>
       0,
       _keyboardExpected - (down == null ? 0 : down.height - height),
     );
+  }
+
+  /// What a keyboard on its way and a sheet over the field's bottom will
+  /// cover of a field [height] tall.
+  double _coveredIn(double height) =>
+      _keyboardAhead(height) + widget.coveredBelow;
+
+  /// The room held after the note in a field [height] tall: what a keyboard
+  /// on its way and a sheet over the field's bottom will cover, and past
+  /// that room for the last line to be scrolled up to the middle of what
+  /// they leave showing. That last room is half of what shows less a row, so
+  /// a note shorter than half of it still doesn't scroll. It is only room to
+  /// scroll into: nothing is added to the note.
+  double _roomBelow(double height) {
+    final covered = _coveredIn(height);
+    final shown = math.max(0.0, height - covered);
+    return covered + math.max(0.0, shown / 2 - layout.rowHeight);
   }
 
   /// Holds the room the keyboard took last time from the first frame, and
@@ -1919,11 +2004,7 @@ class NoteFieldState extends State<NoteField>
     final scrollPosition = scroll.position;
     final ahead = _keyboardAhead(scrollPosition.viewportDimension);
     if (position.offset >= _text.length) {
-      if (scrollPosition.pixels >= scrollPosition.maxScrollExtent) {
-        return false;
-      }
-      layout.jumpToEnd(scrollPosition, below: ahead);
-      return true;
+      return layout.jumpToEnd(scrollPosition, below: ahead);
     }
     if (_lines.lineAt(position.offset) == 0) {
       if (scrollPosition.pixels <= scrollPosition.minScrollExtent) return false;
@@ -2432,21 +2513,15 @@ class NoteFieldState extends State<NoteField>
                       ).copyWith(overscroll: false),
                       slivers: [
                         NoteSliver(layout: layout),
-                        if (_keyboardExpected > 0)
-                          SliverLayoutBuilder(
-                            builder: (context, constraints) =>
-                                SliverToBoxAdapter(
-                                  child: SizedBox(
-                                    height: _keyboardAhead(
-                                      constraints.viewportMainAxisExtent,
-                                    ),
-                                  ),
-                                ),
+                        SliverLayoutBuilder(
+                          builder: (context, constraints) => SliverToBoxAdapter(
+                            child: SizedBox(
+                              height: _roomBelow(
+                                constraints.viewportMainAxisExtent,
+                              ),
+                            ),
                           ),
-                        if (widget.coveredBelow > 0)
-                          SliverToBoxAdapter(
-                            child: SizedBox(height: widget.coveredBelow),
-                          ),
+                        ),
                       ],
                     ),
                   ),

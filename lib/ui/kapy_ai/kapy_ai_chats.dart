@@ -156,6 +156,7 @@ class _KapyAiChatsState extends State<KapyAiChats> {
     final palette = context.palette;
     final open = widget.kapyAi.current?.id == chat.id;
     final active = chat.id == _active;
+    final match = kapyChatMatchLine(chat, _search.text);
     return MouseRegion(
       onEnter: (_) => setState(() => _active = chat.id),
       onExit: (_) {
@@ -176,23 +177,42 @@ class _KapyAiChatsState extends State<KapyAiChats> {
           onLongPress: AppPlatform.hasPointer
               ? null
               : () => setState(() => _active = chat.id),
-          child: SizedBox(
-            height: 32,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 32),
             child: Padding(
-              padding: const EdgeInsets.only(left: 10, right: 4),
+              padding: EdgeInsets.only(
+                left: 10,
+                right: 4,
+                top: match == null ? 0 : 6,
+                bottom: match == null ? 0 : 6,
+              ),
               child: Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      chat.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: kapyText(
-                        13,
-                        16,
-                        open ? palette.textPrimary : palette.textSubheading,
-                        weight: FontWeight.w500,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          chat.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: kapyText(
+                            13,
+                            16,
+                            open ? palette.textPrimary : palette.textSubheading,
+                            weight: FontWeight.w500,
+                          ),
+                        ),
+                        if (match != null)
+                          Text(
+                            match,
+                            key: ValueKey('kapy-ai-chat-match-${chat.id}'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: kapyText(12, 16, palette.textTertiary),
+                          ),
+                      ],
                     ),
                   ),
                   if (active) ...[

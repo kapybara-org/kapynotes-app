@@ -119,7 +119,7 @@ class KapyAiController extends KapyAi {
        _sandboxed = (environment ?? Platform.environment).containsKey(
          appSandboxVariable,
        ),
-       _toolHelper = toolHelper ?? const MacToolHelper() {
+       _toolHelper = toolHelper ?? MacToolHelper() {
     final helper = _sandboxed ? _toolHelper : null;
     _codex = codex ?? CodexCli(helper: helper);
     _claudeCode = claudeCode ?? ClaudeCodeCli(helper: helper);
