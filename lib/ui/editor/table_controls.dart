@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart'
-    show kPrimaryButton, kSecondaryButton, kTouchSlop;
+    show PointerDeviceKind, kPrimaryButton, kSecondaryButton, kTouchSlop;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -1377,6 +1377,15 @@ class _GripState extends State<_Grip> {
         onExit: (_) => setState(() => _hovered = false),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
+          // Two fingers on a trackpad over a grip scroll the note: only a
+          // press drags a row or a column.
+          supportedDevices: const {
+            PointerDeviceKind.mouse,
+            PointerDeviceKind.touch,
+            PointerDeviceKind.stylus,
+            PointerDeviceKind.invertedStylus,
+            PointerDeviceKind.unknown,
+          },
           onTap: widget.onTap,
           onPanStart: widget.touch || start == null
               ? null

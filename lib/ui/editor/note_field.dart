@@ -670,7 +670,7 @@ class NoteFieldState extends State<NoteField>
     if (focused && !widget.readOnly) {
       _expectKeyboard();
       _openConnection();
-      _scheduleReveal();
+      if (!_focusInPlace) _scheduleReveal();
     } else {
       _keyboardStillTimer?.cancel();
       _keyboardDown = null;
@@ -683,6 +683,21 @@ class NoteFieldState extends State<NoteField>
     }
     _startOrStopBlink();
     setState(() {});
+  }
+
+  /// Set while focus comes back by [focusInPlace].
+  bool _focusInPlace = false;
+
+  /// Takes focus without scrolling to the caret, for when focus comes back
+  /// from something drawn over the note, such as a table's cell, and the
+  /// note should stay just where it is on screen.
+  void focusInPlace() {
+    if (widget.focusNode.hasFocus) return;
+    _focusInPlace = true;
+    widget.focusNode.requestFocus();
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _focusInPlace = false;
+    });
   }
 
   void _openConnection() {
@@ -1896,14 +1911,29 @@ class NoteFieldState extends State<NoteField>
 
   /// Shows the caret once the frame is laid out, and again after the next
   /// one if lines measured on the way moved it.
+  ({TextSelection selection, TextPosition position})? _revealInstead;
+
+  /// Brings [position] into view, rather than [selection]'s end, the next
+  /// time the caret is brought into view while [selection] stands: where a
+  /// drag's pointer is while the selection reaches past it, taking in the
+  /// whole of a table.
+  void revealInstead(TextSelection selection, TextPosition position) =>
+      _revealInstead = (selection: selection, position: position);
+
   void _scheduleReveal([int attempts = 3]) {
     if (_revealScheduled || attempts == 0) return;
     _revealScheduled = true;
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _revealScheduled = false;
       final selection = _value.selection;
+      final instead = _revealInstead;
+      _revealInstead = null;
       if (!mounted || !selection.isValid) return;
-      final shown = _revealBase ? selection.base : selection.extent;
+      final shown = instead != null && instead.selection == selection
+          ? instead.position
+          : _revealBase
+          ? selection.base
+          : selection.extent;
       if (bringIntoView(shown)) _scheduleReveal(attempts - 1);
     });
   }
@@ -2425,29 +2455,33 @@ class NoteFieldState extends State<NoteField>
                 child: CompositedTransformTarget(
                   link: _toolbarLink,
                   child: _gestures.build(
-                    child: CustomScrollView(
-                      controller: widget.scrollController,
-                      scrollBehavior: ScrollConfiguration.of(
-                        context,
-                      ).copyWith(overscroll: false),
-                      slivers: [
-                        NoteSliver(layout: layout),
-                        if (_keyboardExpected > 0)
-                          SliverLayoutBuilder(
-                            builder: (context, constraints) =>
-                                SliverToBoxAdapter(
-                                  child: SizedBox(
-                                    height: _keyboardAhead(
-                                      constraints.viewportMainAxisExtent,
+                    child: ClipRect(
+                      clipper: const _RowsClip(),
+                      child: CustomScrollView(
+                        clipBehavior: Clip.none,
+                        controller: widget.scrollController,
+                        scrollBehavior: ScrollConfiguration.of(
+                          context,
+                        ).copyWith(overscroll: false),
+                        slivers: [
+                          NoteSliver(layout: layout),
+                          if (_keyboardExpected > 0)
+                            SliverLayoutBuilder(
+                              builder: (context, constraints) =>
+                                  SliverToBoxAdapter(
+                                    child: SizedBox(
+                                      height: _keyboardAhead(
+                                        constraints.viewportMainAxisExtent,
+                                      ),
                                     ),
                                   ),
-                                ),
-                          ),
-                        if (widget.coveredBelow > 0)
-                          SliverToBoxAdapter(
-                            child: SizedBox(height: widget.coveredBelow),
-                          ),
-                      ],
+                            ),
+                          if (widget.coveredBelow > 0)
+                            SliverToBoxAdapter(
+                              child: SizedBox(height: widget.coveredBelow),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -2458,6 +2492,20 @@ class NoteFieldState extends State<NoteField>
       ),
     );
   }
+}
+
+/// Cuts the lines off where the field ends above and below, and lets them
+/// reach past its sides: a table wider than the column reaches into the
+/// margin, and so does the selection over it.
+class _RowsClip extends CustomClipper<Rect> {
+  const _RowsClip();
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(-size.width, 0, size.width * 2, size.height);
+
+  @override
+  bool shouldReclip(_RowsClip oldClipper) => false;
 }
 
 /// The field's own node in the semantics tree, described afresh with every

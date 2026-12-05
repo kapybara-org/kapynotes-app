@@ -1320,8 +1320,15 @@ class RenderNoteLine extends RenderBox
     final length = layout.lines[_line].length;
     if (from == to) {
       // A blank line shows its line break selected as a selected space,
-      // which is how its paragraph is laid out.
+      // which is how its paragraph is laid out, unless the layout draws it.
       if (length == 0 && _line < layout.length - 1) {
+        final drawn = layout.selectionOf?.call(_line, TextRange.collapsed(0));
+        if (drawn != null) {
+          for (final rect in drawn) {
+            fillRect(rect.shift(offset));
+          }
+          return const [];
+        }
         for (final box in paragraph.getBoxesForSelection(
           const TextSelection(baseOffset: 0, extentOffset: 1),
           boxHeightStyle: BoxHeightStyle.strut,
