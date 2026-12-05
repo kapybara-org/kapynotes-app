@@ -332,7 +332,7 @@ void main() {
       expect(composer.icon, icons.first);
     });
 
-    testWidgets('a new chat about another period still says what is left', (
+    testWidgets('a new chat about another period still shows the ring', (
       tester,
     ) async {
       await _open(
@@ -341,7 +341,8 @@ void main() {
         chat: _chat([_question('q', 'One?'), _answer('a')], scope: _week),
       );
       expect(find.byKey(const ValueKey('kapy-ai-period-empty')), findsOne);
-      expect(find.text('From 1 credit · 412 left'), findsOneWidget);
+      expect(find.text('From 1 credit'), findsOneWidget);
+      expect(find.byKey(const ValueKey('kapy-ai-credits-ring')), findsOne);
     });
 
     testWidgets('this device and own accounts cost nothing', (tester) async {
@@ -364,11 +365,12 @@ void main() {
       expect(find.textContaining('credit'), findsNothing);
     });
 
-    testWidgets('the composer counts only while there are credits', (
+    testWidgets('the composer names the cost only while there are credits', (
       tester,
     ) async {
       final (ai, _) = await _open(tester);
-      expect(find.text('From 1 credit · 412 left'), findsOneWidget);
+      expect(find.text('From 1 credit'), findsOneWidget);
+      expect(find.text('From 1 credit · 412 left'), findsNothing);
       ai.set(
         cloudUsage: CloudUsage(
           remaining: 0,
@@ -378,12 +380,14 @@ void main() {
       );
       await tester.pump();
       expect(find.byKey(const ValueKey('kapy-ai-credits')), findsNothing);
+      expect(find.byKey(const ValueKey('kapy-ai-credits-ring')), findsOne);
       expect(find.text('Kapy AI Cloud · 0 left'), findsOneWidget);
     });
 
     testWidgets('no count before the server has answered', (tester) async {
       await _open(tester, counted: false);
       expect(find.byKey(const ValueKey('kapy-ai-credits')), findsNothing);
+      expect(find.byKey(const ValueKey('kapy-ai-credits-ring')), findsNothing);
     });
   });
 }
