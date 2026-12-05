@@ -1154,11 +1154,14 @@ void main() {
       await tester.tap(find.byTooltip('More'));
       await tester.pumpAndSettle();
       for (final entry in [
+        'Show note',
+        'Open in Notes',
         'Do now',
         'Add to Up next',
         'Move to the end',
+        'Mark done',
+        'Copy text',
         'Details',
-        'Open “Errands”',
         'Remove…',
       ]) {
         expect(find.byKey(ValueKey('task-menu-$entry')), findsOneWidget);
@@ -1213,7 +1216,7 @@ void main() {
             )
             .first,
       );
-      expect(node.getSemanticsData().customSemanticsActionIds, hasLength(6));
+      expect(node.getSemanticsData().customSemanticsActionIds, hasLength(9));
       semantics.dispose();
       await settle(tester);
     });

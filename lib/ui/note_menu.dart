@@ -1,0 +1,232 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../core/platform.dart';
+import '../core/theme.dart';
+import '../data/folders.dart';
+import '../data/shortcut_prefs.dart';
+import 'context_menu.dart';
+import 'folders_ui.dart';
+import 'sidebar.dart'
+    show
+        archiveIcon,
+        deleteIcon,
+        hiddenIcon,
+        restoreIcon,
+        trashIcon,
+        unhideIcon;
+import 'tag_ui.dart';
+
+/// What a note's own menu can do to it. A line is offered only where its
+/// action is given, so each place that lists notes says what it allows and
+/// the menu is drawn the same everywhere: the notes list, and Tasks' notes.
+class NoteMenuActions {
+  const NoteMenuActions({
+    this.onSelect,
+    this.onOpenInNewTab,
+    this.onOpenToSide,
+    this.onTogglePin,
+    this.pinned = false,
+    this.folders,
+    this.onShare,
+    this.shared = false,
+    this.onExport,
+    this.onHide,
+    this.onRestore,
+    this.onPutBack,
+    this.onUnhide,
+    this.onArchive,
+    this.archiveShortcut,
+    this.onDelete,
+    this.deleteLabel = 'Delete note…',
+    this.deleteCannotUndo = false,
+  });
+
+  /// Select, on a phone's list: starts picking with this note.
+  final VoidCallback? onSelect;
+  final VoidCallback? onOpenInNewTab;
+  final VoidCallback? onOpenToSide;
+  final VoidCallback? onTogglePin;
+  final bool pinned;
+
+  /// Where Move to folder… files the note; null leaves it out.
+  final FolderStore? folders;
+  final VoidCallback? onShare;
+  final bool shared;
+
+  /// Opens the export chooser for the note, as the page's Export… does.
+  final VoidCallback? onExport;
+  final VoidCallback? onHide;
+  final VoidCallback? onRestore;
+  final VoidCallback? onPutBack;
+  final VoidCallback? onUnhide;
+  final VoidCallback? onArchive;
+  final ShortcutBinding? archiveShortcut;
+  final VoidCallback? onDelete;
+  final String deleteLabel;
+
+  /// Whether the delete is one there is no coming back from here: the note
+  /// is already in Recently deleted, or it is somebody else's.
+  final bool deleteCannotUndo;
+}
+
+/// A note's own menu, in its groups: the ways to open it, then what files
+/// and shares it, then the ways out of the list.
+List<List<KapyMenuAction>> noteMenuGroups(
+  BuildContext context,
+  NoteMenuActions actions,
+) {
+  // Named only where there is a keyboard to press it on: this same menu
+  // opens on a long press on a phone, and a chord nobody there can type is
+  // a line of noise beside the thing they came to tap.
+  final archiveShortcut = AppPlatform.hasPointer
+      ? actions.archiveShortcut
+      : null;
+  return [
+    [
+      if (AppPlatform.isMobile && actions.onSelect != null)
+        const KapyMenuAction(
+          value: 'select',
+          label: 'Select',
+          icon: KapyIcons.checklistRounded,
+        ),
+      if (actions.onOpenInNewTab != null)
+        KapyMenuAction(
+          value: 'open-tab',
+          label: 'Open in new tab',
+          icon: KapyIcons.openExternalRounded,
+          hint: AppPlatform.isMacOS ? '⌘↵' : 'Ctrl+Enter',
+        ),
+      if (actions.onOpenToSide != null)
+        KapyMenuAction(
+          value: 'open-side',
+          label: 'Open to the side',
+          icon: KapyIcons.viewColumnOutlined,
+          hint: AppPlatform.isMacOS ? '⌥ click' : 'Alt+Click',
+        ),
+    ],
+    [
+      if (actions.onTogglePin != null)
+        KapyMenuAction(
+          value: 'pin',
+          label: actions.pinned ? 'Unpin note' : 'Pin note',
+          icon: KapyIcons.pinOutlined,
+        ),
+      if (TagShelf.maybeOf(context) != null)
+        const KapyMenuAction(
+          value: 'tags',
+          label: 'Tags…',
+          icon: KapyIcons.tagRounded,
+        ),
+      if (actions.folders != null)
+        const KapyMenuAction(
+          value: 'folder',
+          label: 'Move to folder…',
+          icon: KapyIcons.folderMoveOutlined,
+        ),
+      if (actions.onShare != null)
+        KapyMenuAction(
+          value: 'share',
+          label: actions.shared
+              ? AppPlatform.isMobile
+                    ? 'Sharing'
+                    : 'Manage sharing'
+              : 'Share note',
+          icon: KapyIcons.shareRounded,
+        ),
+      if (actions.onExport != null)
+        const KapyMenuAction(
+          value: 'export',
+          label: 'Export…',
+          icon: KapyIcons.exportOutlined,
+        ),
+      if (actions.onHide != null)
+        const KapyMenuAction(
+          value: 'hide',
+          label: 'Move to Hidden Notes',
+          icon: hiddenIcon,
+        ),
+      if (actions.onRestore != null)
+        const KapyMenuAction(
+          value: 'restore',
+          label: 'Restore note',
+          icon: restoreIcon,
+        ),
+      if (actions.onPutBack != null)
+        const KapyMenuAction(
+          value: 'put-back',
+          label: 'Put back',
+          icon: restoreIcon,
+        ),
+      if (actions.onUnhide != null)
+        const KapyMenuAction(
+          value: 'unhide',
+          label: 'Move to Notes',
+          icon: unhideIcon,
+        ),
+    ],
+    // The ways out of the list end the menu, the one that keeps the note
+    // before the one that does not, and only deleting is in the warning
+    // colour. The shortcut is named on whichever of them it does: archiving
+    // in the list, deleting where the note is already archived or hidden.
+    [
+      if (actions.onArchive != null)
+        KapyMenuAction(
+          value: 'archive',
+          label: 'Archive note',
+          icon: archiveIcon,
+          hint: archiveShortcut?.keycapLabel,
+        ),
+      if (actions.onDelete != null)
+        KapyMenuAction(
+          value: 'delete',
+          label: actions.deleteLabel,
+          icon: actions.deleteCannotUndo ? deleteIcon : trashIcon,
+          hint: actions.onArchive == null ? archiveShortcut?.keycapLabel : null,
+          destructive: true,
+        ),
+    ],
+  ];
+}
+
+/// Does what a line of [noteMenuGroups] names to the note [noteId]. [at] is
+/// where a list a line opens, Tags or folders, goes.
+Future<void> runNoteMenuChoice(
+  BuildContext context,
+  String? choice, {
+  required String noteId,
+  required NoteMenuActions actions,
+  required MenuSpot Function() at,
+}) async {
+  switch (choice) {
+    case 'select':
+      actions.onSelect?.call();
+    case 'open-tab':
+      actions.onOpenInNewTab?.call();
+    case 'open-side':
+      actions.onOpenToSide?.call();
+    case 'pin':
+      actions.onTogglePin?.call();
+    case 'share':
+      actions.onShare?.call();
+    case 'export':
+      actions.onExport?.call();
+    case 'hide':
+      actions.onHide?.call();
+    case 'restore':
+      actions.onRestore?.call();
+    case 'put-back':
+      actions.onPutBack?.call();
+    case 'unhide':
+      actions.onUnhide?.call();
+    case 'archive':
+      actions.onArchive?.call();
+    case 'delete':
+      actions.onDelete?.call();
+    case 'tags' when context.mounted:
+      await showTagPickerAt(context, at(), [noteId]);
+    case 'folder' when context.mounted:
+      if (actions.folders case final folders?) {
+        await moveNotesToFolder(context, at(), folders, [noteId]);
+      }
+  }
+}

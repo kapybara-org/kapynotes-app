@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
+import 'touch_sheet.dart';
 
 /// The quiet desktop menu used by note rows and things embedded in a note.
 ///
@@ -495,6 +496,83 @@ List<PopupMenuEntry<String>> kapyMenuItems(
     ],
   ];
 }
+
+/// [menu] as a sheet from the bottom, for a touch screen: [title], what it
+/// acts on unless the menu names its own, over every line of it. [key] names
+/// a line by its action's value, and [useRootNavigator] lays it over the
+/// whole window, a phone's bar too. Returns the value of the line tapped.
+Future<String?> showKapyMenuSheet(
+  BuildContext context,
+  KapyMenu menu, {
+  required String title,
+  required String Function(String value) key,
+  bool useRootNavigator = false,
+}) => showTouchSheet<String>(
+  context,
+  useRootNavigator: useRootNavigator,
+  builder: (sheetContext) {
+    final palette = sheetContext.palette;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: palette.surfaceBackground,
+        borderRadius: const BorderRadius.vertical(
+          top: Radius.circular(AppRadii.surface),
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 8, bottom: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (!inTouchCard(sheetContext))
+                  Center(
+                    child: Container(
+                      width: 34,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: palette.controlBorder,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+                  child: Text(
+                    menu.heading ?? title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: AppTypeScale.body,
+                      fontWeight: AppWeight.font(AppWeight.regular),
+                      fontVariations: AppWeight.wght(AppWeight.regular),
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                ),
+                for (final action in menu.groups.expand((group) => group))
+                  InkWell(
+                    key: ValueKey(key(action.value)),
+                    onTap: () => Navigator.of(sheetContext).pop(action.value),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 14,
+                      ),
+                      child: KapyMenuActionRow(action, touch: true),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  },
+);
 
 /// The line over a menu's choices that names what they act on, such as
 /// "3 notes". It isn't a choice, so it takes no tap and no focus.
