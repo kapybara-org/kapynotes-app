@@ -7,7 +7,6 @@
 //     --target integration_test/recap_rail_test.dart -d macos \
 //     --dart-define=KAPYNOTES_SYNC=false
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_chat_book.dart';
 import 'package:kapy_notes/ai/period_scope.dart';
@@ -26,6 +25,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../test/fake_kapy_ai.dart';
+import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
 
@@ -53,7 +53,7 @@ Finder _keyed(String prefix) => find.byWidgetPredicate(
 );
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   for (final appearance in [AppearanceMode.dark, AppearanceMode.light]) {
     testWidgets("an earlier month lists its days, and a day's recap reaches "

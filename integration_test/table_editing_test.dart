@@ -17,7 +17,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/calc/highlight.dart';
 import 'package:kapy_notes/core/editor_font.dart';
@@ -30,6 +29,7 @@ import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/editor/table_controls.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'offline_binding.dart';
 import 'screenshot.dart';
 
 class _MemoryStore extends LocalStore {
@@ -54,7 +54,7 @@ const _table =
 const _body = 'Lisbon packing\n\n$_table\n\nafter';
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   final phone = AppPlatform.isMobile;
   final kind = phone ? PointerDeviceKind.touch : PointerDeviceKind.mouse;

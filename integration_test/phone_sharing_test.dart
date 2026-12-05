@@ -19,7 +19,6 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -46,7 +45,9 @@ import 'package:material_ui/material_ui.dart';
 import '../test/kapy_icon_finder.dart';
 import '../test/support/sharing_devices.dart'
     show Device, FakeSend, joiningOver, opener;
+import '../test/support/store_updates.dart';
 import '../test/sync/fake_server.dart' show FakeApi, FakeAuth, FakeServer;
+import 'offline_binding.dart';
 import 'sharing_support.dart';
 
 class _Store extends LocalStore {
@@ -62,7 +63,7 @@ class _Store extends LocalStore {
 }
 
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = offlineBinding();
   final phone = AppPlatform.isMobile;
 
   late FakeServer server;
@@ -189,6 +190,7 @@ void main() {
     await tester.pumpWidget(
       KapyNotesApp(
         store: store,
+        storeUpdates: quietStoreUpdates(store),
         notes: notes,
         rates: rates,
         prefs: prefs,

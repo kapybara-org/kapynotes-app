@@ -148,6 +148,9 @@ void main() {
   });
 
   test('a busy editor cannot run a download out of time', () async {
+    // Left to its own isolate only with no stand-in network set up here, and
+    // the server is on this machine.
+    HttpOverrides.global = null;
     final server = await serveElsewhere();
     addTearDown(() => server.isolate.kill(priority: Isolate.immediate));
     final downloader = PastedImageDownloader(

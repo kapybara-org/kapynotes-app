@@ -180,6 +180,7 @@ Map<String, Object?> _messageToJson(KapyMessage message) => {
   'credits': ?message.credits,
   if (message.mentions.isNotEmpty)
     'mentions': [for (final mention in message.mentions) mention.toJson()],
+  'end': ?message.end?.name,
 };
 
 KapyMessage? _messageFromJson(Object? raw) {
@@ -212,6 +213,7 @@ KapyMessage? _messageFromJson(Object? raw) {
     leftOut: leftOutOf(raw['leftOut']),
     credits: raw['credits'] is int ? raw['credits'] as int : null,
     mentions: KapyMention.listOf(raw['mentions']),
+    end: KapyEnd.values.asNameMap()[raw['end']],
   );
 }
 

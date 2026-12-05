@@ -10338,6 +10338,26 @@ void main() {
     expect(colour(delete), error);
   });
 
+  testWidgets("the list's note menu offers Export…, which opens the four "
+      'formats', (tester) async {
+    await pumpApp(tester);
+    final note = notes.create(body: 'Exported from the list');
+    await tester.pumpAndSettle();
+    await openNoteActions(tester, note.id);
+
+    final export = find.byKey(ValueKey('export-note-${note.id}'));
+    expect(
+      find.descendant(of: export, matching: find.text('Export…')),
+      findsOneWidget,
+    );
+    await tester.tap(export);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('note-export-chooser')), findsOneWidget);
+    for (final label in ['PDF', 'Word document', 'Markdown', 'Plain text']) {
+      expect(find.text(label), findsOneWidget);
+    }
+  });
+
   testWidgets('a failed unlock leaves Hidden Notes closed', (tester) async {
     await notes.load();
     final note = notes.create(body: 'Still private');
@@ -10781,6 +10801,36 @@ void main() {
       await tester.tap(item);
       await tester.pumpAndSettle();
       expect(jobs.map((job) => job['name']), ['Lisbon trip']);
+    });
+
+    testWidgets("Export… sits right after Print… in the note's menu and "
+        'opens the four formats', (tester) async {
+      await openNote(tester, TargetPlatform.macOS);
+      await tester.tap(find.byKey(const ValueKey('page-more')));
+      await tester.pumpAndSettle();
+
+      final item = find.byKey(const ValueKey('page-more-export'));
+      expect(
+        find.descendant(of: item, matching: find.text('Export…')),
+        findsOneWidget,
+      );
+      expect(
+        tester.getRect(item).top,
+        greaterThan(
+          tester.getRect(find.byKey(const ValueKey('page-more-print'))).top,
+        ),
+      );
+
+      await tester.tap(item);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('note-export-chooser')), findsOneWidget);
+      for (final label in ['PDF', 'Word document', 'Markdown', 'Plain text']) {
+        expect(find.text(label), findsOneWidget);
+      }
+      expect(find.byKey(const ValueKey('note-export-share')), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('note-export-chooser')), findsNothing);
     });
 
     for (final (region, paper, name) in [
