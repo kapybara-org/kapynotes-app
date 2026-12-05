@@ -135,6 +135,7 @@ List<KapyMentionOffer> kapyMentionOffers(
         id: folder.id,
         label: folder.name,
         noteIds: [for (final note in notes.take(KapyMention.notesMax)) note.id],
+        beyond: notes.length - KapyMention.notesMax,
       );
       if (!add(mention, 'Folder · ${_count(notes)}')) return out;
     }
@@ -152,15 +153,16 @@ String _title(Note note) {
   return title.isEmpty ? 'Untitled' : title;
 }
 
-KapyMention _dayMention(DateTime day, KapyMentionPlace place) => KapyMention(
-  kind: KapyMentionKind.day,
-  id: '${day.year}-${_two(day.month)}-${_two(day.day)}',
-  label: _dayName(day, place.today),
-  noteIds: [
-    for (final note in place.notesOnDay(day).take(KapyMention.notesMax))
-      note.id,
-  ],
-);
+KapyMention _dayMention(DateTime day, KapyMentionPlace place) {
+  final notes = place.notesOnDay(day);
+  return KapyMention(
+    kind: KapyMentionKind.day,
+    id: '${day.year}-${_two(day.month)}-${_two(day.day)}',
+    label: _dayName(day, place.today),
+    noteIds: [for (final note in notes.take(KapyMention.notesMax)) note.id],
+    beyond: notes.length - KapyMention.notesMax,
+  );
+}
 
 String _count(List<Note> notes) =>
     notes.length == 1 ? '1 note' : '${notes.length} notes';
