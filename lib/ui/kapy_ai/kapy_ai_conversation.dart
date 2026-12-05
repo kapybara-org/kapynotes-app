@@ -1537,9 +1537,9 @@ class KapyAiNotice extends StatelessWidget {
       KapyUnreachable(:final model, :final fallbacks) => (
         KapyIcons.cloudOffRounded,
         model.kind == KapyModelKind.openRouter
-            ? 'Can’t answer through your key right now'
+            ? 'Can’t get an answer with your key right now'
             : 'Can’t reach Kapy AI right now',
-        ['It may be busy or down for a moment. Your question is still here.'],
+        ['It may be busy for a moment. Your question is still here.'],
         [...offersIn(fallbacks), tryAgain],
       ),
       KapyAccountError(:final account, :final fallbacks) => (

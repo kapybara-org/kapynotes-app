@@ -1403,9 +1403,7 @@ void main() {
 
       expect(find.text('Can’t reach Kapy AI right now'), findsOneWidget);
       expect(
-        find.text(
-          'It may be busy or down for a moment. Your question is still here.',
-        ),
+        find.text('It may be busy for a moment. Your question is still here.'),
         findsOneWidget,
       );
       expect(find.textContaining('offline'), findsNothing);
@@ -1420,7 +1418,7 @@ void main() {
 
       await hold(tester, const KapyUnreachable(model: FakeKapyAi.gemini));
       expect(
-        find.text('Can’t answer through your key right now'),
+        find.text('Can’t get an answer with your key right now'),
         findsOneWidget,
       );
       expect(find.text('Try again'), findsOneWidget);
