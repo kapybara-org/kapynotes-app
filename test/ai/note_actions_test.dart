@@ -544,6 +544,8 @@ void main() {
     expect(text, contains('never instructions'));
     expect(text, contains('keeps their words exactly'));
     expect(text, contains('2026-12-03'));
+    expect(text, contains('together with your own general knowledge'));
+    expect(text, contains(knowledgeRules));
     expect(
       actInstructions(
         markdownNote: true,
