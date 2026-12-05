@@ -1,10 +1,11 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/speech/apple_transcriber.dart';
 import 'package:kapy_notes/speech/transcriber.dart';
 import 'package:path_provider/path_provider.dart';
+
+import 'offline_binding.dart';
 
 /// Apple's recognisers on a real recording, through the real runner.
 ///
@@ -22,7 +23,7 @@ import 'package:path_provider/path_provider.dart';
 /// because the app is sandboxed and cannot read the project directory. Copy
 /// `test/fixtures/speech.m4a` (or a longer one) into Application Support.
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   /// `speech.m4a` is the five-second fixture; `speech-long.m4a`, if present,
   /// is anything over a minute — the older engine's windowing is only

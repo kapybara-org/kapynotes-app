@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -295,7 +296,7 @@ class KapySuggestion extends StatelessWidget {
 /// show says why. Null for a note deleted or hidden since.
 typedef KapyNoteOf = ({String title, bool archived})? Function(String noteId);
 
-class KapyAiConversation extends StatelessWidget {
+class KapyAiConversation extends StatefulWidget {
   const KapyAiConversation({
     super.key,
     required this.kapyAi,
@@ -307,10 +308,15 @@ class KapyAiConversation extends StatelessWidget {
     required this.now,
     this.onSignIn,
     this.onUpgrade,
+    this.onAddToNote,
     this.compact = false,
   });
 
   final bool compact;
+
+  /// Adds an answer, its Markdown as written, to the open note; null when
+  /// no note is open that can take it.
+  final ValueChanged<String>? onAddToNote;
 
   final KapyAi kapyAi;
   final KapyChat chat;
@@ -323,12 +329,35 @@ class KapyAiConversation extends StatelessWidget {
   final DateTime now;
 
   @override
+  State<KapyAiConversation> createState() => _KapyAiConversationState();
+}
+
+class _KapyAiConversationState extends State<KapyAiConversation> {
+  final _scroll = _AnchoredScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  KapyAi get kapyAi => widget.kapyAi;
+  KapyChat get chat => widget.chat;
+  bool get compact => widget.compact;
+
+  @override
   Widget build(BuildContext context) {
     final pending = kapyAi.pending;
+    final last = chat.messages.lastOrNull;
+    final streamed = kapyAi.streamed;
+    final written = streamed != null && streamed.chatId == chat.id
+        ? streamed.text
+        : null;
     final waiting =
         pending == null &&
         kapyAi.answering &&
-        chat.messages.lastOrNull?.role == KapyRole.user;
+        (last?.role == KapyRole.user || last?.end == KapyEnd.cut) &&
+        (written?.isEmpty ?? true);
     final scope = chat.scope;
     final total = scope == null ? null : kapyAi.readPeriod(scope)?.notes;
     final latestCloud = chat.messages.reversed
@@ -346,8 +375,8 @@ class KapyAiConversation extends StatelessWidget {
                       message.text,
                       compact: compact,
                       mentions: message.mentions,
-                      noteOf: noteOf,
-                      onOpenNote: onOpenNote,
+                      noteOf: widget.noteOf,
+                      onOpenNote: widget.onOpenNote,
                     ),
                     const SizedBox(height: 4),
                     KapyMemoryLine(
@@ -360,8 +389,8 @@ class KapyAiConversation extends StatelessWidget {
                   message.text,
                   compact: compact,
                   mentions: message.mentions,
-                  noteOf: noteOf,
-                  onOpenNote: onOpenNote,
+                  noteOf: widget.noteOf,
+                  onOpenNote: widget.onOpenNote,
                 ),
               }
             : _Answer(
@@ -372,19 +401,25 @@ class KapyAiConversation extends StatelessWidget {
                 source: _source(message, latest: message.id == latestCloud),
                 period: scope,
                 total: total,
-                noteOf: noteOf,
-                onOpenNote: onOpenNote,
-                now: now,
+                noteOf: widget.noteOf,
+                onOpenNote: widget.onOpenNote,
+                onAddToNote: widget.onAddToNote,
+                now: widget.now,
                 compact: compact,
               ),
+      if (written != null && written.isNotEmpty && pending == null)
+        _Writing(
+          written,
+          style: compact ? kapyText(15, 22, context.palette.textPrimary) : null,
+        ),
       if (pending != null)
         KapyAiNotice(
           kapyAi: kapyAi,
           pending: pending,
-          onPickAnother: onPickAnother,
-          onManageAccounts: onManageAccounts,
-          onSignIn: onSignIn,
-          onUpgrade: onUpgrade,
+          onPickAnother: widget.onPickAnother,
+          onManageAccounts: widget.onManageAccounts,
+          onSignIn: widget.onSignIn,
+          onUpgrade: widget.onUpgrade,
         ),
       if (waiting) _Thinking(kapyAi.working),
     ];
@@ -399,6 +434,7 @@ class KapyAiConversation extends StatelessWidget {
     );
     if (!compact) {
       return SingleChildScrollView(
+        controller: _scroll,
         reverse: true,
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
         child: column,
@@ -407,6 +443,7 @@ class KapyAiConversation extends StatelessWidget {
     const padding = EdgeInsets.fromLTRB(20, 20, 20, 12);
     return LayoutBuilder(
       builder: (context, box) => SingleChildScrollView(
+        controller: _scroll,
         reverse: true,
         padding: padding,
         child: ConstrainedBox(
@@ -422,7 +459,8 @@ class KapyAiConversation extends StatelessWidget {
     );
   }
 
-  /// The quiet line under an answer: what wrote it, and for Kapy AI Cloud
+  /// The quiet line under an answer: whether it was stopped or cut off, what
+  /// wrote it, and for Kapy AI Cloud
   /// what it cost, with what is left beside the latest answer alone, since
   /// that is the only one it is true of: "Kapy AI Cloud · 1 credit · 411 of
   /// 500 left". The device's model and the person's own accounts cost
@@ -430,11 +468,19 @@ class KapyAiConversation extends StatelessWidget {
   String? _source(KapyMessage message, {required bool latest}) {
     final model = message.model;
     if (model == null) return null;
+    final ended = switch (message.end) {
+      KapyEnd.stopped => 'Stopped',
+      KapyEnd.cut => 'Cut off',
+      null => null,
+    };
     final named = model.sourceLine(kapyDeviceWord);
-    if (model.kind != KapyModelKind.cloud) return named;
+    if (model.kind != KapyModelKind.cloud) {
+      return [?ended, named].join(' · ');
+    }
     final usage = kapyAi.cloudUsage;
     final credits = message.credits ?? 1;
     return [
+      ?ended,
       named,
       credits == 1 ? '1 credit' : '$credits credits',
       if (latest && usage != null) '${usage.remaining} of ${usage.limit} left',
@@ -549,6 +595,7 @@ class _Answer extends StatelessWidget {
     required this.total,
     required this.noteOf,
     required this.onOpenNote,
+    required this.onAddToNote,
     required this.now,
     required this.compact,
   });
@@ -556,6 +603,7 @@ class _Answer extends StatelessWidget {
   final KapyAi kapyAi;
   final KapyMessage message;
   final String sources;
+  final ValueChanged<String>? onAddToNote;
 
   /// What it looked at beyond each note's words, by note id.
   final Map<String, String> media;
@@ -588,6 +636,26 @@ class _Answer extends StatelessWidget {
         Toast.show(context, 'Copied', icon: KapyIcons.copyRounded);
       },
     );
+    final add = onAddToNote;
+    final addToNote = add == null || message.act != null
+        ? null
+        : KapyAiIconButton(
+            key: const ValueKey('kapy-ai-add-to-note'),
+            icon: KapyIcons.noteAddRounded,
+            tooltip: 'Add to note',
+            extent: 28,
+            iconSize: 15,
+            radius: AppRadii.control,
+            color: palette.textTertiary,
+            onPressed: () {
+              add(message.text);
+              Toast.show(
+                context,
+                'Added to the note',
+                icon: KapyIcons.noteAddRounded,
+              );
+            },
+          );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -634,7 +702,10 @@ class _Answer extends StatelessWidget {
           // leads with the model's icon and its line, Copy at the end.
           Row(
             children: [
-              if (period == null) copy,
+              if (period == null) ...[
+                copy,
+                if (addToNote != null) ...[const SizedBox(width: 2), addToNote],
+              ],
               if (source != null) ...[
                 if (period == null)
                   const SizedBox(width: 6)
@@ -657,7 +728,11 @@ class _Answer extends StatelessWidget {
                 ),
               ] else if (period != null)
                 const Spacer(),
-              if (period != null) ...[const SizedBox(width: 6), copy],
+              if (period != null) ...[
+                const SizedBox(width: 6),
+                ?addToNote,
+                copy,
+              ],
             ],
           ),
         ],
@@ -923,6 +998,126 @@ class _NoteRow extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// The answer while it is being written, let out at an even pace: a model
+/// sends its words in bursts, and each burst is shown over the next few
+/// frames, faster the more is waiting, so the words flow on rather than
+/// jump. Whatever has not closed yet waits ([KapyAiMarkdown.streaming]).
+class _Writing extends StatefulWidget {
+  const _Writing(this.text, {this.style});
+
+  final String text;
+  final TextStyle? style;
+
+  @override
+  State<_Writing> createState() => _WritingState();
+}
+
+class _WritingState extends State<_Writing>
+    with SingleTickerProviderStateMixin {
+  late final Ticker _ticker = createTicker(_tick);
+  var _shown = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _follow();
+  }
+
+  @override
+  void didUpdateWidget(_Writing old) {
+    super.didUpdateWidget(old);
+    if (_shown > widget.text.length) _shown = widget.text.length;
+    _follow();
+  }
+
+  void _follow() {
+    if (_shown < widget.text.length && !_ticker.isActive) {
+      unawaited(_ticker.start());
+    }
+  }
+
+  void _tick(Duration _) {
+    final waiting = widget.text.length - _shown;
+    if (waiting <= 0) {
+      _ticker.stop();
+      return;
+    }
+    setState(() {
+      _shown += (waiting * 0.15).ceil().clamp(1, waiting);
+      // Never leave half of a character that takes two code units.
+      if (_shown < widget.text.length &&
+          _shown > 0 &&
+          widget.text.codeUnitAt(_shown - 1) >= 0xD800 &&
+          widget.text.codeUnitAt(_shown - 1) <= 0xDBFF) {
+        _shown += 1;
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: KapyAiMarkdown(
+      widget.text.substring(0, _shown),
+      key: const ValueKey('kapy-ai-writing'),
+      sources: '',
+      streaming: true,
+      style: widget.style,
+    ),
+  );
+}
+
+/// A conversation's scroll, anchored to its end: while it is at the end it
+/// stays there as the answer grows, and once the person has scrolled up to
+/// read, what they are reading stays where it is.
+class _AnchoredScrollController extends ScrollController {
+  @override
+  ScrollPosition createScrollPosition(
+    ScrollPhysics physics,
+    ScrollContext context,
+    ScrollPosition? oldPosition,
+  ) => _AnchoredPosition(
+    physics: physics,
+    context: context,
+    oldPosition: oldPosition,
+  );
+}
+
+class _AnchoredPosition extends ScrollPositionWithSingleContext {
+  _AnchoredPosition({
+    required super.physics,
+    required super.context,
+    super.oldPosition,
+  });
+
+  /// Closer to the end than this is at the end.
+  static const double _atEnd = 24;
+
+  @override
+  bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
+    // The list is reversed, so the end is 0 and words added at the end move
+    // everything above it up by as much as the content grew.
+    if (hasContentDimensions &&
+        hasPixels &&
+        pixels > _atEnd &&
+        maxScrollExtent != this.maxScrollExtent &&
+        !isScrollingNotifier.value) {
+      correctPixels(
+        (pixels + maxScrollExtent - this.maxScrollExtent).clamp(
+          minScrollExtent,
+          maxScrollExtent,
+        ),
+      );
+    }
+    return super.applyContentDimensions(minScrollExtent, maxScrollExtent);
   }
 }
 

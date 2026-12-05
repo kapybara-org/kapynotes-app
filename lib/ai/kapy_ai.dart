@@ -590,6 +590,7 @@ class KapyMessage {
     this.credits,
     this.act,
     this.mentions = const [],
+    this.end,
   });
 
   final String id;
@@ -621,6 +622,9 @@ class KapyMessage {
   /// For a question: what was picked for it to read, with @ or Add.
   final List<KapyMention> mentions;
 
+  /// For an answer that never finished: why. Null for a whole one.
+  final KapyEnd? end;
+
   KapyMessage withAct(KapyAct act) => KapyMessage(
     id: id,
     role: role,
@@ -634,8 +638,13 @@ class KapyMessage {
     credits: credits,
     act: act,
     mentions: mentions,
+    end: end,
   );
 }
+
+/// Why an answer stopped short: the person stopped it, or the connection or
+/// the model failed partway, which offers Try again.
+enum KapyEnd { stopped, cut }
 
 @immutable
 class KapyChat {
@@ -993,6 +1002,13 @@ abstract class KapyAi extends ChangeNotifier {
   /// While the current chat's answer is a translation being written in
   /// parts, the parts so far; null otherwise.
   KapyTranslationDraft? get draft => null;
+
+  /// While an answer is being written, the chat it is for and what it says
+  /// so far; null otherwise.
+  ({String chatId, String text})? get streamed => null;
+
+  /// Stop: ends the answer being written and keeps what it says so far.
+  void stopAnswer() {}
   KapyPending? get pending;
 
   /// The pending state's primary action: Go ahead (remembered), Download,

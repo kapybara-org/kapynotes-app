@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import '../sync/sync_api.dart' show protocolHeader, protocolVersion;
 import 'answer_engine.dart';
 import 'kapy_ai.dart';
+import 'server_events.dart';
 
 /// Kapy AI Cloud: Kapy's server, which hands the question and the notes it
 /// read to a model it never names, and keeps nothing but a count.
@@ -13,7 +14,7 @@ import 'kapy_ai.dart';
 /// The contract is `GET /ai/usage`, `POST /ai/answer` and `POST /ai/act`
 /// (see the kapynotes repository), behind the same session and protocol
 /// header as every other call, and Pro only.
-class KapyCloudClient implements AnswerEngine {
+class KapyCloudClient implements StreamingAnswerEngine {
   KapyCloudClient({
     required Uri baseUrl,
     required String? Function() token,
@@ -50,21 +51,8 @@ class KapyCloudClient implements AnswerEngine {
 
   @override
   Future<String> answer(KapyModel model, AnswerRequest request) async {
-    credits = null;
-    sawPictures = false;
-    var pictures = request.images.isNotEmpty;
-    Map<String, Object?> body;
-    try {
-      body = await _send(_answerRequest(request, pictures: pictures));
-    } on _TooLarge {
-      if (!pictures) throw const AnswerFailed(_broken);
-      pictures = false;
-      body = await _send(_answerRequest(request, pictures: false));
-    }
-    usage = _usageFrom(body['usage']) ?? usage;
-    final took = body['credits'];
-    credits = took is int && took > 0 ? took : null;
-    sawPictures = pictures && credits != null;
+    final (body, pictures) = await _asked(request, null);
+    _took(body, pictures);
     if (request.act != null) {
       if (body['reply'] is! String) throw const AnswerFailed(_broken);
       return jsonEncode({
@@ -72,6 +60,107 @@ class KapyCloudClient implements AnswerEngine {
           if (body.containsKey(key)) key: body[key],
       });
     }
+    return _answerIn(body);
+  }
+
+  /// The answer as the server writes it (`Accept: text/event-stream`). A
+  /// server from before streaming answers with the whole answer at once,
+  /// which comes as one piece. Cancelling stops the request, and the server
+  /// stops the model.
+  @override
+  Stream<String> stream(KapyModel model, AnswerRequest request) =>
+      answerStream((add, stop) async {
+        final (response, pictures) = await _opened(request, stop.future);
+        final type = response.headers['content-type'] ?? '';
+        if (!type.startsWith('text/event-stream')) {
+          final body = _decode(await _read(response));
+          _took(body, pictures);
+          add(_answerIn(body));
+          return;
+        }
+        var written = 0;
+        try {
+          await for (final event in serverEvents(
+            response.stream.timeout(timeout),
+          )) {
+            switch (event.event) {
+              case 'delta':
+                final text = _decode(event.data)['text'];
+                if (text is! String) continue;
+                written += text.length;
+                if (written > maxAnswerChars) throw const AnswerFailed(_broken);
+                add(text);
+              case 'done':
+                _took(_decode(event.data), pictures);
+                return;
+              case 'error':
+                throw const AnswerFailed(_failed);
+            }
+          }
+        } on AnswerFailure {
+          rethrow;
+        } catch (_) {
+          // The connection: dropped, or closed by Stop.
+        }
+        if (stop.stopped) return;
+        throw const AnswerFailed(dropped);
+      }, fallback: const AnswerFailed(_broken));
+
+  /// Past this an answer is not an answer, and is read no further.
+  static const int maxAnswerChars = 64 * 1024;
+
+  /// What a stream that ended before the answer did says.
+  static const String dropped =
+      'The connection dropped before the answer finished. Try again.';
+
+  /// The question asked, once more with the words alone when the server is
+  /// one from before pictures and refused them.
+  Future<(Map<String, Object?>, bool)> _asked(
+    AnswerRequest request,
+    Future<void>? abort,
+  ) async {
+    final (response, pictures) = await _opened(request, abort, stream: false);
+    return (_decode(await _read(response)), pictures);
+  }
+
+  Future<(http.StreamedResponse, bool)> _opened(
+    AnswerRequest request,
+    Future<void>? abort, {
+    bool stream = true,
+  }) async {
+    credits = null;
+    sawPictures = false;
+    var pictures = request.images.isNotEmpty;
+    try {
+      return (
+        await _open(
+          _answerRequest(request, pictures: pictures, abort: abort),
+          stream: stream,
+        ),
+        pictures,
+      );
+    } on _TooLarge {
+      if (!pictures) throw const AnswerFailed(_broken);
+      pictures = false;
+      return (
+        await _open(
+          _answerRequest(request, pictures: false, abort: abort),
+          stream: stream,
+        ),
+        pictures,
+      );
+    }
+  }
+
+  /// What [body], an answer's last word, says it took.
+  void _took(Map<String, Object?> body, bool pictures) {
+    usage = _usageFrom(body['usage']) ?? usage;
+    final took = body['credits'];
+    credits = took is int && took > 0 ? took : null;
+    sawPictures = pictures && credits != null;
+  }
+
+  static String _answerIn(Map<String, Object?> body) {
     final answer = body['answer'];
     if (answer is! String || answer.trim().isEmpty) {
       throw const AnswerFailed(_broken);
@@ -82,10 +171,12 @@ class KapyCloudClient implements AnswerEngine {
   http.Request _answerRequest(
     AnswerRequest request, {
     required bool pictures,
+    Future<void>? abort,
   }) =>
-      http.Request(
+      http.AbortableRequest(
           'POST',
           _baseUrl.resolve(request.act == null ? 'ai/answer' : 'ai/act'),
+          abortTrigger: abort,
         )
         ..headers['content-type'] = 'application/json'
         ..body = jsonEncode({
@@ -125,27 +216,41 @@ class KapyCloudClient implements AnswerEngine {
           if (request.leftOut.isNotEmpty) 'leftOut': request.leftOut,
         });
 
-  Future<Map<String, Object?>> _send(http.Request request) async {
+  Future<Map<String, Object?>> _send(http.Request request) async =>
+      _decode(await _read(await _open(request, stream: false)));
+
+  static Future<String> _read(http.StreamedResponse response) async {
+    try {
+      return await response.stream.bytesToString();
+    } catch (_) {
+      throw const AnswerOffline();
+    }
+  }
+
+  /// [request] sent, and its response once it is a 200: anything else is
+  /// read here and thrown as what it means. With [stream], the server is
+  /// asked to write the answer as it goes.
+  Future<http.StreamedResponse> _open(
+    http.Request request, {
+    required bool stream,
+  }) async {
     final token = _token();
     if (token == null) throw const AnswerSignInNeeded();
     request.headers
       ..['authorization'] = 'Bearer $token'
-      ..['accept'] = 'application/json'
+      ..['accept'] = stream ? 'text/event-stream' : 'application/json'
       ..[protocolHeader] = '$protocolVersion';
 
-    final http.Response response;
+    final http.StreamedResponse response;
     try {
-      response = await http.Response.fromStream(
-        await _client.send(request).timeout(timeout),
-      );
+      response = await _client.send(request).timeout(timeout);
     } catch (_) {
       throw const AnswerOffline();
     }
+    if (response.statusCode == 200) return response;
 
-    final body = _decode(response.body);
+    final body = _decode(await _read(response));
     switch (response.statusCode) {
-      case 200:
-        return body;
       case 401 when body['error'] == 'unauthorized':
         throw const AnswerSignInNeeded();
       case 402:
@@ -175,13 +280,14 @@ class KapyCloudClient implements AnswerEngine {
         this.usage = usage;
         throw AnswerLimitReached(usage);
       case 502:
-        throw const AnswerFailed("Couldn't answer just now. Try again.");
+        throw const AnswerFailed(_failed);
       default:
         throw const AnswerFailed(_busy);
     }
   }
 
   static const String _broken = "Kapy AI couldn't answer. Try again.";
+  static const String _failed = "Couldn't answer just now. Try again.";
   static const String _busy = "Kapy AI Cloud can't answer right now.";
 
   static CloudUsage? _usageFrom(Object? raw) {

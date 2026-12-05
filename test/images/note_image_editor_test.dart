@@ -2838,10 +2838,12 @@ void main() {
       editorKey.currentState!.focusAtEnd();
       await tester.pump();
 
-      await tester.runAsync(() async {
-        await editorKey.currentState!.handlePaste(SelectionChangedCause.tap);
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-      });
+      await tester.runAsync(
+        () => HttpOverrides.runZoned(() async {
+          await editorKey.currentState!.handlePaste(SelectionChangedCause.tap);
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+        }, createHttpClient: (_) => throw const SocketException('offline')),
+      );
       await tester.pump();
 
       final text = tester

@@ -25,7 +25,14 @@ enum Summaries {
   /// caller that did not.
   private static let maximumTranscript = 12_000
 
+  /// Kapy AI's answers as they are written, held for as long as the app runs.
+  private static var answerEvents: FlutterEventChannel?
+  private static let answerStream = AnswerStream()
+
   static func register(with messenger: FlutterBinaryMessenger) -> FlutterMethodChannel {
+    let events = FlutterEventChannel(name: "\(channelName)/answer", binaryMessenger: messenger)
+    events.setStreamHandler(answerStream)
+    answerEvents = events
     let channel = FlutterMethodChannel(name: channelName, binaryMessenger: messenger)
     channel.setMethodCallHandler { call, result in
       switch call.method {
@@ -285,4 +292,58 @@ enum Summaries {
       return response.content
     }
   #endif
+}
+
+/// Kapy AI's answer as the model writes it: each event is the whole answer
+/// so far, and the app passes on what is new. Cancelling, which the app does
+/// when the person stops the answer, stops the model.
+final class AnswerStream: NSObject, FlutterStreamHandler {
+  private var task: Task<Void, Never>?
+
+  func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink)
+    -> FlutterError?
+  {
+    guard let arguments = arguments as? [String: Any],
+      let instructions = arguments["instructions"] as? String,
+      let prompt = arguments["prompt"] as? String,
+      !prompt.isEmpty
+    else {
+      return FlutterError(code: "arguments", message: "A prompt is required.", details: nil)
+    }
+
+    #if canImport(FoundationModels)
+      if #available(macOS 26.0, *) {
+        task?.cancel()
+        task = Task {
+          do {
+            let session = LanguageModelSession(instructions: instructions)
+            for try await snapshot in session.streamResponse(to: prompt) {
+              if Task.isCancelled { return }
+              let text = snapshot.content
+              await MainActor.run { events(text) }
+            }
+            if Task.isCancelled { return }
+            await MainActor.run { events(FlutterEndOfEventStream) }
+          } catch {
+            if Task.isCancelled { return }
+            await MainActor.run {
+              events(FlutterError(code: "failed", message: nil, details: nil))
+            }
+          }
+        }
+        return nil
+      }
+    #endif
+
+    return FlutterError(
+      code: "unavailable",
+      message: "Apple Intelligence is not available on this device.",
+      details: nil)
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    task?.cancel()
+    task = nil
+    return nil
+  }
 }

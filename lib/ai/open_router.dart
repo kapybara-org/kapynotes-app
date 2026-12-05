@@ -7,12 +7,13 @@ import '../sync/key_store.dart';
 import 'answer_engine.dart';
 import 'kapy_ai.dart';
 import 'note_actions.dart';
+import 'server_events.dart';
 
 /// The person's own OpenRouter key.
 ///
 /// The key lives in the keychain on this device and nowhere else: never in
 /// the JSON store, never synced, never sent anywhere but OpenRouter.
-class OpenRouterAccount implements AnswerEngine {
+class OpenRouterAccount implements StreamingAnswerEngine {
   OpenRouterAccount({required SecureStore secrets, required http.Client client})
     : _secrets = secrets,
       _client = client;
@@ -167,12 +168,32 @@ class OpenRouterAccount implements AnswerEngine {
           })
         : null;
     final sources = found == null ? const <String>{} : _citationsOf(found);
+    final message = await _complete(
+      key,
+      _asking(model, request, found: found, sources: sources),
+    );
+    final text = message['content'];
+    if (text is! String || text.trim().isEmpty) {
+      throw const AnswerFailed(_couldNot);
+    }
+    return act == null ? text.trim() : _withSources(text, sources);
+  }
+
+  /// What [model] is asked for [request]'s answer, with what a search
+  /// [found] when it looked things up first.
+  Map<String, Object?> _asking(
+    KapyModel model,
+    AnswerRequest request, {
+    Map<Object?, Object?>? found,
+    Set<String> sources = const {},
+  }) {
+    final act = request.act;
     final pictures = request.images.isNotEmpty;
     final prompt = answerPrompt(
       request,
       results: found == null ? null : _results(found, sources),
     );
-    final message = await _complete(key, {
+    return {
       'model': model.id,
       'messages': [
         {
@@ -200,40 +221,139 @@ class OpenRouterAccount implements AnswerEngine {
         },
       ],
       if (act != null) 'response_format': _actFormat,
-    });
-    final text = message['content'];
-    if (text is! String || text.trim().isEmpty) {
-      throw const AnswerFailed("Couldn't answer. Try again.");
-    }
-    return act == null ? text.trim() : _withSources(text, sources);
+    };
   }
+
+  /// The answer as [model] writes it. Cancelling closes the request, which
+  /// OpenRouter takes as a stop.
+  @override
+  Stream<String> stream(KapyModel model, AnswerRequest request) =>
+      answerStream((add, stop) async {
+        final key = _key;
+        if (key == null) {
+          throw const AnswerAccountRejected(KapyAccountKind.openRouter);
+        }
+        final response = await _open(key, {
+          ..._asking(model, request),
+          'stream': true,
+        }, abort: stop.future);
+        if (!(response.headers['content-type'] ?? '').startsWith(
+          'text/event-stream',
+        )) {
+          // Answered whole after all: read as one.
+          final text = _messageIn(
+            await response.stream.bytesToString().timeout(_wait),
+          )['content'];
+          if (text is! String || text.trim().isEmpty) {
+            throw const AnswerFailed(_couldNot);
+          }
+          add(text.trim());
+          return;
+        }
+        var written = 0;
+        try {
+          await for (final event in serverEvents(
+            response.stream.timeout(_wait),
+          )) {
+            if (event.data == '[DONE]') return;
+            final Object? decoded;
+            try {
+              decoded = jsonDecode(event.data);
+            } on FormatException {
+              continue;
+            }
+            if (decoded is! Map) continue;
+            if (decoded['error'] != null) throw const AnswerFailed(_couldNot);
+            final choices = decoded['choices'];
+            if (choices is! List || choices.isEmpty) continue;
+            final choice = choices.first;
+            if (choice is! Map) continue;
+            if (choice['delta'] case {'content': final String text}) {
+              written += text.length;
+              if (written > _maxAnswerChars) {
+                throw const AnswerFailed(_couldNot);
+              }
+              add(text);
+            }
+            if (choice['finish_reason'] == 'error') {
+              throw const AnswerFailed(_couldNot);
+            }
+          }
+        } on AnswerFailure {
+          rethrow;
+        } catch (_) {
+          // The connection: dropped, or closed by Stop.
+        }
+        if (stop.stopped) return;
+        throw const AnswerFailed(
+          'The connection dropped before the answer finished. Try again.',
+        );
+      }, fallback: const AnswerFailed(_couldNot));
+
+  static const String _couldNot = "Couldn't answer. Try again.";
+  static const int _maxAnswerChars = 64 * 1024;
+
+  /// How long OpenRouter may say nothing before it is given up on.
+  static const Duration _wait = Duration(seconds: 120);
 
   /// The message OpenRouter answered [body] with.
   Future<Map<Object?, Object?>> _complete(
     String key,
     Map<String, Object?> body,
   ) async {
-    final http.Response response;
+    final String text;
     try {
-      response = await _client
-          .post(
-            _api.resolve('chat/completions'),
-            headers: {
-              'authorization': 'Bearer $key',
-              'content-type': 'application/json',
-              // OpenRouter's app attribution: who sent this, not who asked.
-              'http-referer': 'https://kapynotes.com',
-              'x-title': 'Kapy Notes',
-            },
-            body: jsonEncode(body),
-          )
-          .timeout(const Duration(seconds: 120));
+      text = await (await _open(
+        key,
+        body,
+      )).stream.bytesToString().timeout(_wait);
+    } on AnswerFailure {
+      rethrow;
     } catch (_) {
       throw const AnswerOffline();
     }
+    return _messageIn(text);
+  }
+
+  static Map<Object?, Object?> _messageIn(String text) {
+    try {
+      final decoded = jsonDecode(text) as Map;
+      final choice = (decoded['choices'] as List).first as Map;
+      return choice['message'] as Map;
+    } catch (_) {
+      throw const AnswerFailed(_couldNot);
+    }
+  }
+
+  /// [body] sent to chat/completions, and the response once it is a 200.
+  Future<http.StreamedResponse> _open(
+    String key,
+    Map<String, Object?> body, {
+    Future<void>? abort,
+  }) async {
+    final request =
+        http.AbortableRequest(
+            'POST',
+            _api.resolve('chat/completions'),
+            abortTrigger: abort,
+          )
+          ..headers.addAll({
+            'authorization': 'Bearer $key',
+            'content-type': 'application/json',
+            // OpenRouter's app attribution: who sent this, not who asked.
+            'http-referer': 'https://kapynotes.com',
+            'x-title': 'Kapy Notes',
+          })
+          ..body = jsonEncode(body);
+    final http.StreamedResponse response;
+    try {
+      response = await _client.send(request).timeout(_wait);
+    } catch (_) {
+      throw const AnswerOffline();
+    }
+    if (response.statusCode == 200) return response;
+    unawaited(response.stream.drain<void>().catchError((_) {}));
     switch (response.statusCode) {
-      case 200:
-        break;
       case 401 || 403:
         _rejected = true;
         throw const AnswerAccountRejected(KapyAccountKind.openRouter);
@@ -242,14 +362,7 @@ class OpenRouterAccount implements AnswerEngine {
       case 429:
         throw const AnswerFailed('Busy just now. Try again in a moment.');
       default:
-        throw const AnswerFailed("Couldn't answer. Try again.");
-    }
-    try {
-      final decoded = jsonDecode(response.body) as Map;
-      final choice = (decoded['choices'] as List).first as Map;
-      return choice['message'] as Map;
-    } catch (_) {
-      throw const AnswerFailed("Couldn't answer. Try again.");
+        throw const AnswerFailed(_couldNot);
     }
   }
 }

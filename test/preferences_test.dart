@@ -820,6 +820,42 @@ void main() {
     expect(everything.keycapLabel, 'Ctrl+Alt+Shift+Super+K');
   });
 
+  // Search is Shift+F and K is Link on every platform, the Mac included, so
+  // the keycaps in Settings, the sidebar and the menu bar read the same chord
+  // the site and the README name.
+  test('Search is Cmd or Ctrl+Shift+F everywhere, and K only links', () {
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
+    const searchKeys = {
+      TargetPlatform.macOS: '⇧⌘F',
+      TargetPlatform.windows: 'Ctrl+Shift+F',
+      TargetPlatform.linux: 'Ctrl+Shift+F',
+    };
+    const linkKeys = {
+      TargetPlatform.macOS: '⌘K',
+      TargetPlatform.windows: 'Ctrl+K',
+      TargetPlatform.linux: 'Ctrl+K',
+    };
+    for (final platform in searchKeys.keys) {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      expect(
+        ShortcutPrefs.defaultFor(ShortcutAction.findNotes)!.keycapLabel,
+        searchKeys[platform],
+        reason: platform.name,
+      );
+      expect(
+        ShortcutPrefs.defaultFor(ShortcutAction.formatLink)!.keycapLabel,
+        linkKeys[platform],
+        reason: platform.name,
+      );
+      expect(
+        ShortcutPrefs.defaultFor(ShortcutAction.findInNote)!.keycapLabel,
+        platform == TargetPlatform.macOS ? '⌘F' : 'Ctrl+F',
+        reason: platform.name,
+      );
+    }
+  });
+
   test('Hidden Notes uses Cmd or Ctrl H', () {
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 

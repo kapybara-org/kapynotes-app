@@ -12,19 +12,19 @@ import 'dart:io';
 
 import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/images/camera_capture.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import '../test/images/fake_camera.dart';
+import 'offline_binding.dart';
 import 'screenshot.dart';
 
 const _megabyte = 1024 * 1024;
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   late Directory directory;
   late FakeCameraPlatform camera;

@@ -60,6 +60,15 @@ class FakeKapyAi extends KapyAi {
   KapyPending? _pending;
   KapyTranslationDraft? _draft;
 
+  /// The answer being written, as [streamed] says it.
+  ({String chatId, String text})? writing;
+
+  @override
+  ({String chatId, String text})? get streamed => writing;
+
+  @override
+  void stopAnswer() => calls.add('stopAnswer');
+
   List<KapyChat> chatList;
   DeviceModelState deviceState;
   List<KapyAccountState> accountList;

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:kapy_notes/ai/answer_engine.dart';
 import 'package:kapy_notes/ai/device_model.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
@@ -136,6 +138,22 @@ class FakeDeviceModel extends DeviceModel {
     if (failure != null) throw failure;
     return reply;
   }
+
+  /// Where set, an answer is written as what a test adds to it.
+  StreamController<String>? writing;
+
+  /// Whether the last answer written was stopped.
+  bool stopped = false;
+
+  @override
+  Stream<String> stream(KapyModel model, AnswerRequest request) {
+    final writing = this.writing;
+    if (writing == null) return Stream.fromFuture(answer(model, request));
+    asked.add(request);
+    stopped = false;
+    writing.onCancel = () => stopped = true;
+    return writing.stream;
+  }
 }
 
 /// Codex or Claude Code, scripted.
@@ -171,6 +189,10 @@ class FakeLocalTool implements LocalTool {
     if (failure != null) throw failure;
     return 'tool answer';
   }
+
+  @override
+  Stream<String> stream(KapyModel model, AnswerRequest request) =>
+      Stream.fromFuture(answer(model, request));
 }
 
 /// Lets microtasks and listeners settle.
