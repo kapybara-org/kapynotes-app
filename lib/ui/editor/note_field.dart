@@ -20,6 +20,11 @@ import 'note_gestures.dart';
 import 'note_lines.dart';
 import 'note_sliver.dart';
 
+/// A place in a note: the line at the top of the view and how far down into
+/// it the view starts, which stays where it is as the lines above it are
+/// measured, as a pixel offset into estimated heights would not.
+typedef ScrollSpot = ({int line, double into});
+
 /// The note's text field.
 ///
 /// Its lines are laid out one paragraph each, and only where they show (see
@@ -28,11 +33,6 @@ import 'note_sliver.dart';
 /// cost in the platform from growing with the note: about 4 KB, widened to
 /// whole lines, moved when the selection nears its edge and never while
 /// something is being composed.
-/// A place in a note: the line at the top of the view and how far down into
-/// it the view starts, which stays where it is as the lines above it are
-/// measured, as a pixel offset into estimated heights would not.
-typedef ScrollSpot = ({int line, double into});
-
 class NoteField extends StatefulWidget {
   const NoteField({
     super.key,
