@@ -33,7 +33,6 @@ import 'package:flutter/semantics.dart'
     show CustomSemanticsAction, SemanticsAction, SemanticsNode;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
@@ -71,6 +70,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../test/fake_kapy_ai.dart';
 import '../test/kapy_icon_finder.dart';
+import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
 import 'sharing_support.dart' show pumpUntil, shown;
@@ -89,7 +89,7 @@ class _MemoryStore extends LocalStore {
 }
 
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = offlineBinding();
   kapyAiAvailable = true;
 
   const mouse = PointerDeviceKind.mouse;

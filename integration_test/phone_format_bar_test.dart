@@ -16,7 +16,6 @@ import 'dart:io';
 import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/calc/highlight.dart';
 import 'package:kapy_notes/core/editor_font.dart';
@@ -29,6 +28,7 @@ import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../test/images/fake_camera.dart';
+import 'offline_binding.dart';
 import 'screenshot.dart';
 
 class _MemoryStore extends LocalStore {
@@ -47,7 +47,7 @@ class _MemoryStore extends LocalStore {
 const _bar = ValueKey('phone-format-bar');
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   late CalcEngine engine;
   late ShortcutPrefs shortcuts;

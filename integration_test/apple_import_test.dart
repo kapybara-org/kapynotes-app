@@ -12,19 +12,19 @@
 // Screenshots, for the design check: each app's steps, its preview and its
 // summary.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/import/apple_channel.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'import_support.dart';
+import 'offline_binding.dart';
 import 'screenshot.dart';
 
 const _seeded = bool.fromEnvironment('KAPYNOTES_APPLE_IMPORT_SEEDED');
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   setUp(() async {
     await windowManager.ensureInitialized();
