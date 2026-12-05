@@ -238,8 +238,8 @@ bool _asks(String sentence) {
   return _questionOpeners.contains(first);
 }
 
-const _requestOpeners = {'can', 'could', 'would', 'will'};
-const _addressed = {'you', 'u', 'ya', 'kapy'};
+const _requestOpeners = {'can', 'could', 'would', 'will', 'shall'};
+const _addressed = {'you', 'u', 'ya', 'kapy', 'we'};
 const _questionOpeners = {
   'what',
   "what's",

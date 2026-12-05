@@ -121,6 +121,7 @@ void main() {
         'How do I make the signup page faster?',
         'Is there anything I should fix before Friday?',
         'Can I add pictures to a note?',
+        'Can I add a checklist of these?',
         'what\'s left to finish here',
       ]) {
         expect(asksForChange(question), isFalse, reason: question);
@@ -133,6 +134,9 @@ void main() {
         'Could you please turn these into tasks?',
         'Would you add a summary at the end',
         'How about we add a packing list?',
+        'Can we sort this list by date?',
+        'Could we add a heading for each week?',
+        'Shall we tidy this note up?',
         'Please tidy this note',
         'Reorder the steps',
         'Prioritise the next steps',
