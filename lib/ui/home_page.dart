@@ -4209,6 +4209,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onSignIn: _kapySignIn,
       onUpgrade: _kapyUpgrade,
       onAddToNote: _kapyAddToNote,
+      addToNoteTitle: widget.notes.byId(_selectedId ?? '')?.title,
       onClose: onClose,
       now: widget.notes.now,
     );
@@ -4216,13 +4217,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Adds an answer to the note that is open, at the caret or at its end:
   /// as written in a note in Markdown, tables and all, and as plain lines
-  /// in one that is not. Null while no note that can take it is open.
-  ValueChanged<String>? get _kapyAddToNote {
+  /// in one that is not. Null while no note that can take it is on screen,
+  /// and false when its page went before the answer could land.
+  bool Function(String answer)? get _kapyAddToNote {
     final note = widget.notes.byId(_selectedId ?? '');
-    if (note == null || !_canWriteNote(note)) return null;
-    return (answer) => _selectedEditor?.insertPlainLines(
-      widget.prefs.markdownEnabled ? answer : answerPlainText(answer),
-    );
+    if (note == null || !_canWriteNote(note) || _tasksMode) return null;
+    return (answer) {
+      final editor = _selectedEditor;
+      if (editor == null) return false;
+      editor.insertPlainLines(
+        widget.prefs.markdownEnabled ? answer : answerPlainText(answer),
+      );
+      return true;
+    };
   }
 
   /// Settings › Voice & AI, at the accounts Kapy AI can answer with.
