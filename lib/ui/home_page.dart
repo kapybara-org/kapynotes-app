@@ -4221,7 +4221,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// and false when its page went before the answer could land.
   bool Function(String answer)? get _kapyAddToNote {
     final note = widget.notes.byId(_selectedId ?? '');
-    if (note == null || !_canWriteNote(note) || _selectedEditor == null) {
+    if (note == null ||
+        !_canWriteNote(note) ||
+        _tasksMode ||
+        _selectedEditor == null) {
       return null;
     }
     return (answer) {
