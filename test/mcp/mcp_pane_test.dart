@@ -140,7 +140,10 @@ void main() {
 
   testWidgets('is off until turned on, then shows its address', (tester) async {
     await pumpPane(tester);
-    expect(find.text('Off. No assistant can reach your notes'), findsOneWidget);
+    expect(
+      find.text('Off. Apps on this Mac can’t reach your notes'),
+      findsOneWidget,
+    );
     final copy = find.byKey(const ValueKey('mcp-connect-claudeCode'));
     expect(
       tester
@@ -153,7 +156,7 @@ void main() {
 
     await tester.runAsync(() => service.setEnabled(true));
     await tester.pump();
-    expect(find.text('On this Mac only'), findsOneWidget);
+    expect(find.text('For apps on this Mac'), findsOneWidget);
     await tester.runAsync(() => service.setEnabled(false));
   });
 

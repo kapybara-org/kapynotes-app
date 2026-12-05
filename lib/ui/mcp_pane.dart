@@ -210,12 +210,14 @@ class _McpPaneState extends State<McpPane> {
   }
 
   String _status(McpService service) {
-    if (!service.enabled) return 'Off. No assistant can reach your notes';
+    if (!service.enabled) {
+      return 'Off. Apps on $_computer can’t reach your notes';
+    }
     if (service.problem case final problem?) return problem;
     if (service.moved) {
       return 'Moved, because the old spot was taken. Connect your apps again';
     }
-    return 'On $_computer only';
+    return 'For apps on $_computer';
   }
 
   Widget _clientRow(McpService service, McpClientKind kind) {
@@ -407,7 +409,7 @@ class _McpPaneState extends State<McpPane> {
         const SettingsNote(
           'In ChatGPT, Claude or Grok, add a connector with this address, then '
           'sign in with your Kapy Notes email. Kapy Notes needs to be open '
-          'when you ask, here or on another computer where this is on.',
+          'when you ask, here or on another computer where this switch is on.',
         ),
       if (on && problem != null) SettingsNote(problem),
     ];
