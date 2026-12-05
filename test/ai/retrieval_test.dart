@@ -302,4 +302,68 @@ void main() {
       );
     });
   });
+
+  group('notes picked with @', () {
+    const small = RetrievalBudget(notes: 3, chars: 300, charsPerNote: 200);
+
+    test('read with This note first, in full when they fit, whatever the '
+        'question says', () async {
+      final store = await notesWith([
+        noteJson('trip', 'Trip budget\nFlights 420'),
+        noteJson('est', 'Estimates\nKitchen 1200'),
+        noteJson('menu', 'Dinner menu\nPasta'),
+      ]);
+      final result = retrieve(
+        store: store,
+        question: 'Compare these',
+        budget: small,
+        noteId: 'trip',
+        mentioned: ['est', 'trip'],
+      );
+      expect(result.notes.map((note) => note.id), ['trip', 'est']);
+      expect(result.notes.last.text, 'Estimates\nKitchen 1200');
+      expect(result.partly, isEmpty);
+      expect(result.leftOver, 0);
+    });
+
+    test('a long one gets an even share of the room and is named as read '
+        'in part', () async {
+      final long = 'Estimates\n${'kitchen ' * 60}';
+      final store = await notesWith([
+        noteJson('trip', 'Trip budget\nFlights 420'),
+        noteJson('est', long),
+        noteJson('req', 'Requirements\n${'login ' * 60}'),
+      ]);
+      final result = retrieve(
+        store: store,
+        question: 'Compare',
+        budget: small,
+        mentioned: ['trip', 'est', 'req'],
+      );
+      expect(result.notes.first.text, 'Trip budget\nFlights 420');
+      expect(result.notes[1].text, long.substring(0, 138));
+      expect(result.notes[2].text.length, 138);
+      expect(
+        result.notes.fold<int>(0, (sum, note) => sum + note.text.length),
+        lessThanOrEqualTo(small.chars),
+      );
+      expect(result.partly, ['Estimates', 'Requirements']);
+    });
+
+    test('past the most one answer reads, the rest are counted, and hidden '
+        'or deleted ones are never read', () async {
+      final store = await notesWith([
+        for (var i = 0; i < 5; i++) noteJson('n$i', 'Note $i'),
+        noteJson('secret', 'Secret', hidden: true),
+      ]);
+      final result = retrieve(
+        store: store,
+        question: 'Sum up',
+        budget: small,
+        mentioned: ['secret', 'gone', 'n0', 'n1', 'n2', 'n3', 'n4'],
+      );
+      expect(result.notes.map((note) => note.id), ['n0', 'n1', 'n2']);
+      expect(result.leftOver, 2);
+    });
+  });
 }

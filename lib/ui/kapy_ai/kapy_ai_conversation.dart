@@ -18,6 +18,7 @@ import '../mobile_data_sheet.dart';
 import '../settings_rows.dart' show SettingsPie;
 import 'kapy_ai_change.dart';
 import 'kapy_ai_markdown.dart';
+import 'kapy_ai_mentions.dart';
 import 'kapy_ai_parts.dart';
 
 /// Kapy AI's conversation: what a new chat says, the questions and answers,
@@ -365,7 +366,13 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
     final children = [
       for (final message in chat.messages)
         message.role == KapyRole.user
-            ? _Question(message.text, compact: compact)
+            ? _Question(
+                message.text,
+                compact: compact,
+                mentions: message.mentions,
+                noteOf: widget.noteOf,
+                onOpenNote: widget.onOpenNote,
+              )
             : _Answer(
                 kapyAi: kapyAi,
                 message: message,
@@ -462,13 +469,50 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
 }
 
 class _Question extends StatelessWidget {
-  const _Question(this.text, {required this.compact});
+  const _Question(
+    this.text, {
+    required this.compact,
+    required this.mentions,
+    required this.noteOf,
+    required this.onOpenNote,
+  });
 
   final String text;
   final bool compact;
+  final List<KapyMention> mentions;
+  final KapyNoteOf noteOf;
+  final ValueChanged<String> onOpenNote;
 
   @override
   Widget build(BuildContext context) {
+    final bubble = _bubble(context);
+    if (mentions.isEmpty) return bubble;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        bubble,
+        const SizedBox(height: 6),
+        Padding(
+          padding: const EdgeInsets.only(left: 40),
+          child: Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final mention in mentions)
+                _MentionChip(
+                  mention: mention,
+                  noteOf: noteOf,
+                  onOpenNote: onOpenNote,
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _bubble(BuildContext context) {
     final palette = context.palette;
     if (compact) {
       return Padding(
@@ -700,7 +744,9 @@ class _NotesRead extends StatelessWidget {
     final kind = narrowed ? 'matching note' : 'note';
     final from = period == null ? '' : ' from ${period.label}';
     final heading = period == null && message.matching == 0
-        ? 'Read the note you asked about'
+        ? (read == 1
+              ? 'Read the note you asked about'
+              : 'Read the $read notes you asked about')
         : read == matching
         ? 'Read the ${matching == 1 ? 'one $kind' : '$matching ${kind}s'}$from'
         : 'Read $read of the $matching ${kind}s$from';
@@ -767,6 +813,66 @@ class _NotesRead extends StatelessWidget {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// What a sent question picked: a note opens from it; a note this device
+/// can no longer open says so.
+class _MentionChip extends StatelessWidget {
+  const _MentionChip({
+    required this.mention,
+    required this.noteOf,
+    required this.onOpenNote,
+  });
+
+  final KapyMention mention;
+  final KapyNoteOf noteOf;
+  final ValueChanged<String> onOpenNote;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final note = mention.kind == KapyMentionKind.note;
+    final title = note ? noteOf(mention.id)?.title : mention.label;
+    return Material(
+      color: palette.controlBackground,
+      borderRadius: BorderRadius.circular(AppRadii.control),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: ValueKey('kapy-ai-asked-${mention.kind.name}-${mention.id}'),
+        onTap: note && title != null ? () => onOpenNote(mention.id) : null,
+        child: Container(
+          height: 22,
+          padding: const EdgeInsets.symmetric(horizontal: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              KapyIcon(
+                kapyMentionIcon(mention.kind),
+                size: 12,
+                color: palette.textSecondary,
+              ),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  title ?? 'Note not available',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: kapyText(
+                    12,
+                    16,
+                    title == null
+                        ? palette.textTertiary
+                        : palette.textSubheading,
+                    weight: FontWeight.w400,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

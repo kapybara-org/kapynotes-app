@@ -666,6 +666,7 @@ class KapyAiController extends KapyAi {
     String? noteId,
     KapyRecordingRef? recording,
     RecapPeriod? period,
+    List<KapyMention> mentions = const [],
   }) async {
     final text = question.trim();
     if (text.isEmpty || _answering) return;
@@ -676,6 +677,9 @@ class KapyAiController extends KapyAi {
           ? text.substring(0, AnswerRequest.maxQuestionChars)
           : text,
       at: _now(),
+      mentions: recording == null && period == null
+          ? _sentWith(noteId, mentions)
+          : const [],
     );
     final chat = recording != null
         ? (current?.recording == recording ? current : null)
@@ -707,6 +711,19 @@ class KapyAiController extends KapyAi {
     _pending = null;
     _notify();
     await _answer();
+  }
+
+  /// What a question carries: "This note" first, so the question shows
+  /// every note it was sent with, then the picks.
+  List<KapyMention> _sentWith(String? noteId, List<KapyMention> mentions) {
+    final chip = noteId == null ? null : _notes.byId(noteId);
+    return [
+      if (chip != null)
+        KapyMention(kind: KapyMentionKind.note, id: chip.id, label: chip.title),
+      ...mentions
+          .where((mention) => mention.id != noteId)
+          .take(KapyMention.perQuestion),
+    ];
   }
 
   /// [linkSources] and [readWhole] by answer id, until a note changes.
@@ -939,6 +956,15 @@ class KapyAiController extends KapyAi {
             store: _notes,
             question: question.text,
             noteId: period == null ? _heldNoteId : null,
+            mentioned: period == null
+                ? [
+                    for (final mention in question.mentions)
+                      ...switch (mention.kind) {
+                        KapyMentionKind.note => [mention.id],
+                        _ => mention.noteIds,
+                      },
+                  ]
+                : const [],
             budget: budget,
             mediaWords: _media.wordsFor,
             scope: gathered == null
@@ -990,7 +1016,20 @@ class KapyAiController extends KapyAi {
     );
     final earlier = cut < 0 ? before : before.sublist(0, cut);
     var looked = media.read;
-    var leftOut = media.leftOut;
+    final unpicked =
+        retrieval.leftOver +
+        question.mentions.fold(0, (sum, mention) => sum + mention.beyond);
+    final unread = [
+      for (final title in retrieval.partly) 'Read the first part of “$title”.',
+      if (unpicked == 1)
+        'Left out 1 note you picked. Kapy AI reads up to '
+            '${budget.notes} at once.'
+      else if (unpicked > 1)
+        'Left out $unpicked notes you picked. Kapy AI reads up '
+            'to ${budget.notes} at once.',
+      ...media.leftOut,
+    ].take(NoteMediaCaps.leftOut).toList();
+    var leftOut = unread;
     // A question that asks for a change gets one, to the open note or as a
     // new note. The device's model only adds; only Kapy AI Cloud and the
     // person's own account look things up.
@@ -1034,7 +1073,7 @@ class KapyAiController extends KapyAi {
           : question.text,
       notes: media.notes,
       images: media.images,
-      leftOut: media.leftOut,
+      leftOut: unread,
       history: [
         for (final message in earlier.sublist(
           max(0, earlier.length - AnswerRequest.maxHistory),
@@ -1871,6 +1910,7 @@ class KapyAiController extends KapyAi {
               role: KapyRole.user,
               text: question.text,
               at: _now(),
+              mentions: question.mentions,
             ),
           ],
         ),

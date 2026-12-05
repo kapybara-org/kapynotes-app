@@ -404,6 +404,122 @@ void main() {
     });
   });
 
+  group('what a question picks with @', () {
+    Future<({KapyAiController ai, Map<String, Object?> body})> ask(
+      List<KapyMention> mentions, {
+      String? noteId = 'trip',
+    }) async {
+      store.data['kapyAi.v1'] = {'cloudMediaConsent': true};
+      final ai = await build(
+        billing: await billingOn(pro: true),
+        notes: [
+          noteJson('trip', 'Trip budget\nFlights 420'),
+          noteJson('est', 'Estimates\n${'kitchen ' * 3000}'),
+          noteJson('menu', 'Dinner menu\nPasta'),
+          noteJson('lisbon', 'Lisbon trip\nflights'),
+          for (var i = 0; i < 13; i++) noteJson('n$i', 'Note $i'),
+        ],
+      );
+      await ai.ask('Compare these', noteId: noteId, mentions: mentions);
+      final call = sent.lastWhere((r) => r.url.path.endsWith('/ai/answer'));
+      return (ai: ai, body: jsonDecode(call.body) as Map<String, Object?>);
+    }
+
+    List<Object?> titles(Map<String, Object?> body) => [
+      for (final note in body['notes']! as List)
+        (note as Map<String, Object?>)['title'],
+    ];
+
+    test('reads This note and each pick, says what it read only in part, '
+        'and the question keeps its picks', () async {
+      const est = KapyMention(
+        kind: KapyMentionKind.note,
+        id: 'est',
+        label: 'Estimates',
+      );
+      final (:ai, :body) = await ask([est]);
+      expect(titles(body), ['Trip budget', 'Estimates']);
+      expect(body['leftOut'], ['Read the first part of “Estimates”.']);
+      final [question, answer] = ai.current!.messages;
+      expect(question.mentions, [
+        const KapyMention(
+          kind: KapyMentionKind.note,
+          id: 'trip',
+          label: 'Trip budget',
+        ),
+        est,
+      ]);
+      expect(answer.leftOut, ['Read the first part of “Estimates”.']);
+    });
+
+    test('asked again on this device, the question keeps its picks', () async {
+      const est = KapyMention(
+        kind: KapyMentionKind.note,
+        id: 'est',
+        label: 'Estimates',
+      );
+      final (:ai, body: _) = await ask([est]);
+      await ai.answerWith(FakeDeviceModel.apple);
+      final question = ai.current!.messages.lastWhere(
+        (message) => message.role == KapyRole.user,
+      );
+      expect(question.mentions.map((mention) => mention.id), ['trip', 'est']);
+      expect(ai.current!.messages.last.text, 'device answer');
+      expect(
+        ai.current!.messages.last.read.map((note) => note.noteId),
+        containsAll(['trip', 'est']),
+      );
+    });
+
+    test('a day or a folder reads the notes it held when picked', () async {
+      final (ai: _, :body) = await ask([
+        const KapyMention(
+          kind: KapyMentionKind.day,
+          id: '2026-11-17',
+          label: 'Today',
+          noteIds: ['menu', 'lisbon'],
+        ),
+      ], noteId: null);
+      expect(titles(body), ['Dinner menu', 'Lisbon trip']);
+      expect(body['leftOut'], isNull);
+    });
+
+    test('more than one answer reads: the answer says how many it left '
+        'out', () async {
+      final (ai: _, :body) = await ask([
+        KapyMention(
+          kind: KapyMentionKind.folder,
+          id: 'f1',
+          label: 'Work',
+          noteIds: [for (var i = 0; i < 13; i++) 'n$i'],
+        ),
+      ]);
+      expect(titles(body), [
+        'Trip budget',
+        for (var i = 0; i < 11; i++) 'Note $i',
+      ]);
+      expect(body['leftOut'], [
+        'Left out 2 notes you picked. Kapy AI reads up to 12 at once.',
+      ]);
+    });
+
+    test('a folder past the most one pick brings counts every note it left '
+        'out', () async {
+      final (ai: _, :body) = await ask([
+        KapyMention(
+          kind: KapyMentionKind.folder,
+          id: 'f1',
+          label: 'Work',
+          noteIds: [for (var i = 0; i < 13; i++) 'n$i'],
+          beyond: 15,
+        ),
+      ]);
+      expect(body['leftOut'], [
+        'Left out 17 notes you picked. Kapy AI reads up to 12 at once.',
+      ]);
+    });
+  });
+
   group('what a note holds beyond its words', () {
     final picture = Uint8List.fromList([0xff, 0xd8, 0xff, 9]);
 
