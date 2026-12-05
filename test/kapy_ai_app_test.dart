@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/ai/kapy_memory.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -2021,6 +2022,130 @@ void main() {
       await tester.tap(find.text('Clear').last);
       await tester.pumpAndSettle();
       expect(ai.calls, contains('clearHistory'));
+    });
+
+    group('Memory', () {
+      Future<KapyMemories> memoriesWith(List<String> things) async {
+        final memories = KapyMemories(store);
+        await memories.load();
+        for (final thing in things) {
+          memories.remember(thing);
+        }
+        return memories;
+      }
+
+      testWidgets('is on by default, with nothing remembered yet', (
+        tester,
+      ) async {
+        final memories = await memoriesWith([]);
+        ai = FakeKapyAi(pro: true)..memoryStore = memories;
+        await _openSettings(tester, kapyAi: ai, reveal: 'kapy-ai-forget-all');
+
+        expect(find.text('Memory'), findsWidgets);
+        expect(
+          find.text(
+            'Kapy AI remembers what you tell it, like your name or how you '
+            'like answers, and uses it in later chats',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Nothing yet'), findsOneWidget);
+        final forget = tester.widget<SettingsRowButton>(
+          find.byKey(const ValueKey('kapy-ai-forget-all-button')),
+        );
+        expect(forget.onPressed, isNull, reason: 'nothing to forget');
+
+        await tester.tap(
+          find.byWidgetPredicate(
+            (w) => w is SettingsToggleRow && w.title == 'Memory',
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(memories.on, isFalse);
+      });
+
+      testWidgets('lists everything, with Edit and Delete', (tester) async {
+        final memories = await memoriesWith([
+          'Gunjan is my colleague',
+          'Keep answers short',
+        ]);
+        ai = FakeKapyAi(pro: true)..memoryStore = memories;
+        await _openSettings(tester, kapyAi: ai, reveal: 'kapy-ai-memories');
+        expect(find.text('2 things, kept on all your devices'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('kapy-ai-memories-open')));
+        await tester.pumpAndSettle();
+        expect(find.text('What Kapy AI remembers'), findsWidgets);
+        expect(find.text('Gunjan is my colleague'), findsOneWidget);
+        expect(find.text('Keep answers short'), findsOneWidget);
+
+        await tester.tap(
+          find.byKey(const ValueKey('kapy-ai-memory-edit')).last,
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('kapy-ai-memory-field')),
+          'Gunjan is my manager',
+        );
+        await tester.tap(find.byKey(const ValueKey('kapy-ai-memory-save')));
+        await tester.pumpAndSettle();
+        expect(find.text('Gunjan is my manager'), findsOneWidget);
+
+        await tester.tap(
+          find.byKey(const ValueKey('kapy-ai-memory-delete')).first,
+        );
+        await tester.pumpAndSettle();
+        expect(memories.all.map((m) => m.text.v), ['Gunjan is my manager']);
+
+        await tester.tap(find.byKey(const ValueKey('kapy-ai-memories-done')));
+        await tester.pumpAndSettle();
+        expect(find.text('1 thing, kept on all your devices'), findsOneWidget);
+      });
+
+      testWidgets('Forget everything asks once, and says where', (
+        tester,
+      ) async {
+        final memories = await memoriesWith(['Keep answers short']);
+        ai = FakeKapyAi(pro: true)
+          ..syncing = false
+          ..memoryStore = memories;
+        await _openSettings(tester, kapyAi: ai, reveal: 'kapy-ai-forget-all');
+        expect(
+          find.text('Deletes everything Kapy AI remembers, on this Mac'),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey('kapy-ai-forget-all-button')),
+        );
+        await tester.pumpAndSettle();
+        expect(memories.all, hasLength(1));
+        expect(
+          find.text(
+            'Kapy AI forgets everything it remembers, on this Mac. This '
+            'can’t be undone.',
+          ),
+          findsOneWidget,
+        );
+        expectDestructive(
+          tester,
+          find.byKey(const ValueKey('kapy-ai-forget-all-confirm')),
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('kapy-ai-forget-all-confirm')),
+        );
+        await tester.pumpAndSettle();
+        expect(memories.all, isEmpty);
+        expect(find.text('Nothing yet'), findsOneWidget);
+      });
+
+      testWidgets('search finds it', (tester) async {
+        ai = FakeKapyAi(pro: true)..memoryStore = await memoriesWith([]);
+        await _openSettings(tester, kapyAi: ai);
+        await tester.enterText(find.byType(TextField).first, 'remember');
+        await tester.pumpAndSettle();
+        expect(find.text('What Kapy AI remembers'), findsOneWidget);
+      });
     });
 
     testWidgets('Clear… says it deletes the recaps too', (tester) async {

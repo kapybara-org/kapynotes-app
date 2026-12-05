@@ -51,6 +51,17 @@ class RetrievalBudget {
   /// One model's context, shared by every note.
   factory RetrievalBudget.device(int chars) =>
       RetrievalBudget(notes: 12, chars: chars, charsPerNote: chars);
+
+  /// This budget with room kept for [notes] more notes of [chars] in all,
+  /// such as the memories that go with a question.
+  RetrievalBudget less({required int notes, required int chars}) {
+    final left = this.chars - chars < 0 ? 0 : this.chars - chars;
+    return RetrievalBudget(
+      notes: this.notes - notes < 1 ? 1 : this.notes - notes,
+      chars: left,
+      charsPerNote: charsPerNote < left ? charsPerNote : left,
+    );
+  }
 }
 
 /// What a chat about a period reads instead of every note: the period's

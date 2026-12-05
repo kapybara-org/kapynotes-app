@@ -1,0 +1,176 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../ai/kapy_memory.dart';
+import '../../core/theme.dart';
+import '../editor/editor_context_menu.dart' show kapyTextFieldMenu;
+import 'kapy_ai_parts.dart';
+
+/// The quiet line under a message Kapy AI remembered something from, or
+/// forgot something for: "Remembered: Gunjan is my colleague", with Undo.
+class KapyMemoryLine extends StatelessWidget {
+  const KapyMemoryLine({super.key, required this.line, required this.onUndo});
+
+  final String line;
+  final VoidCallback onUndo;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Padding(
+      padding: const EdgeInsets.only(left: 40),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          KapyIcon(
+            KapyIcons.checkRounded,
+            size: 12,
+            color: palette.textTertiary,
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              line,
+              key: const ValueKey('kapy-ai-memory-line'),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: kapyText(11.5, 16, palette.textTertiary),
+            ),
+          ),
+          const SizedBox(width: 2),
+          KapyAiButton(
+            'Undo',
+            key: const ValueKey('kapy-ai-memory-undo'),
+            quiet: true,
+            onPressed: onUndo,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Settings → Kapy AI → Memory's list: everything Kapy AI remembers, each
+/// with Edit and Delete.
+Future<void> showKapyMemories(BuildContext context, KapyMemories memories) =>
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('What Kapy AI remembers'),
+        content: SizedBox(
+          width: 440,
+          child: ListenableBuilder(
+            listenable: memories,
+            builder: (context, _) => _MemoryList(memories: memories),
+          ),
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey('kapy-ai-memories-done'),
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    );
+
+class _MemoryList extends StatelessWidget {
+  const _MemoryList({required this.memories});
+
+  final KapyMemories memories;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final all = memories.all;
+    if (all.isEmpty) {
+      return Text(
+        'Nothing yet. Tell Kapy AI something to keep, like “Remember that '
+        'Gunjan is my colleague”.',
+        style: kapyText(13, 18, palette.textSecondary),
+      );
+    }
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 360),
+      child: ListView.separated(
+        shrinkWrap: true,
+        itemCount: all.length,
+        separatorBuilder: (_, _) =>
+            Divider(height: 1, thickness: 1, color: palette.separator),
+        itemBuilder: (context, i) {
+          final memory = all[i];
+          return Padding(
+            key: ValueKey('kapy-ai-memory-${memory.id}'),
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    memory.text.v,
+                    style: kapyText(13.5, 19, palette.textPrimary),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                KapyAiIconButton(
+                  key: const ValueKey('kapy-ai-memory-edit'),
+                  icon: KapyIcons.editOutlined,
+                  tooltip: 'Edit',
+                  extent: 28,
+                  iconSize: 15,
+                  color: palette.textTertiary,
+                  onPressed: () => _edit(context, memory),
+                ),
+                KapyAiIconButton(
+                  key: const ValueKey('kapy-ai-memory-delete'),
+                  icon: KapyIcons.deleteOutlined,
+                  tooltip: 'Delete',
+                  extent: 28,
+                  iconSize: 15,
+                  color: palette.textTertiary,
+                  onPressed: () => memories.forget([memory.id]),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _edit(BuildContext context, KapyMemory memory) async {
+    final controller = TextEditingController(text: memory.text.v);
+    final edited = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Edit memory'),
+        content: SizedBox(
+          width: 400,
+          child: TextField(
+            key: const ValueKey('kapy-ai-memory-field'),
+            contextMenuBuilder: kapyTextFieldMenu,
+            controller: controller,
+            autofocus: true,
+            minLines: 1,
+            maxLines: 4,
+            maxLength: memoryTextMax,
+            decoration: const InputDecoration(
+              border: OutlineInputBorder(),
+              counterText: '',
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            key: const ValueKey('kapy-ai-memory-save'),
+            onPressed: () => Navigator.of(context).pop(controller.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (edited != null) memories.edit(memory.id, edited);
+  }
+}

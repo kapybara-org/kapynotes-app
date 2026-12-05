@@ -30,8 +30,10 @@ import 'device_model.dart';
 import 'kapy_ai.dart';
 import 'kapy_ai_store.dart';
 import 'kapy_chat_book.dart';
+import 'kapy_memory.dart';
 import 'local_tools.dart';
 import 'media_native.dart';
+import 'memory_words.dart';
 import 'note_actions.dart';
 import 'note_media.dart';
 import 'open_router.dart';
@@ -82,6 +84,7 @@ class KapyAiController extends KapyAi {
     LiveTranslationEngine? translator,
     Billing? billing,
     KapyChatBook? chats,
+    KapyMemories? memories,
     String? Function()? token,
     http.Client? client,
     SecureStore? secrets,
@@ -110,6 +113,7 @@ class KapyAiController extends KapyAi {
            ),
        _book =
            chats ?? KapyChatBook(store, ready: () => notes.isLoaded, now: now),
+       _memories = memories ?? KapyMemories(store, now: now),
        _notes = notes,
        _device = device,
        _translator = translator,
@@ -139,6 +143,8 @@ class KapyAiController extends KapyAi {
     _notes.addListener(_onNotes);
     _billing?.addListener(_onBilling);
     _book.addListener(_notify);
+    _memories.addListener(_notify);
+    unawaited(_memories.load());
   }
 
   final KapyAiStore _store;
@@ -146,6 +152,7 @@ class KapyAiController extends KapyAi {
   /// Reads the pictures, videos and files of the notes a question reads.
   final NoteMediaReader _media;
   final KapyChatBook _book;
+  final KapyMemories _memories;
   final NotesStore _notes;
   final DeviceModel _device;
 
@@ -669,6 +676,7 @@ class KapyAiController extends KapyAi {
   }) async {
     final text = question.trim();
     if (text.isEmpty || _answering) return;
+    if (!_memories.loaded) await _memories.load();
     final asked = KapyMessage(
       id: NotesStore.newId(),
       role: KapyRole.user,
@@ -705,9 +713,126 @@ class KapyAiController extends KapyAi {
     }
     _heldNoteId = noteId;
     _pending = null;
+    final said =
+        recording != null && parseTranslationRequest(asked.text) != null
+        ? null
+        : _rememberFrom(asked);
+    if (said != null) {
+      _replace(
+        _edit(
+          current!,
+          messages: [
+            ...current!.messages,
+            KapyMessage(
+              id: NotesStore.newId(),
+              role: KapyRole.assistant,
+              text: said,
+              at: _now(),
+            ),
+          ],
+        ),
+      );
+      _notify();
+      return;
+    }
     _notify();
     await _answer();
   }
+
+  // -------------------------------------------------------------------------
+  // Memory
+
+  @override
+  KapyMemories get memories => _memories;
+
+  /// This session's line under each message that remembered or forgot
+  /// something, with what Undo takes back, by message id.
+  final _memoryNotes =
+      <
+        String,
+        ({KapyMemoryNote note, List<KapyMemory> saved, List<KapyMemory> gone})
+      >{};
+
+  @override
+  KapyMemoryNote? memoryNote(String messageId) => _memoryNotes[messageId]?.note;
+
+  @override
+  void undoMemory(String messageId) {
+    final done = _memoryNotes.remove(messageId);
+    if (done == null) return;
+    _memories
+      ..forget([for (final memory in done.saved) memory.id])
+      ..bringBack(done.gone);
+    _notify();
+  }
+
+  /// Remembers and forgets what [asked] says to, and while memory is on,
+  /// what it says that lasts. Returns the reply when that was all it said,
+  /// so no model is asked, or null when the question is still to answer.
+  String? _rememberFrom(KapyMessage asked) {
+    final ask = parseMemoryAsk(asked.text);
+    final saved = <KapyMemory>[];
+    final gone = <KapyMemory>[];
+    var known = false;
+    if (_memories.on) {
+      for (final fact in [
+        ...?ask?.remember,
+        ...noticeMemories(ask?.rest ?? asked.text),
+      ]) {
+        final save = _memories.remember(fact);
+        if (save.saved case final memory?) saved.add(memory);
+        gone.addAll(save.replaced);
+        known = known || save.saved == null;
+      }
+    }
+    if (ask != null) {
+      final forgetting = ask.forgetAll
+          ? _memories.all
+          : {
+              for (final about in ask.forget)
+                ...forgetMatches(_memories.all, about),
+            }.toList();
+      _memories.forget([for (final memory in forgetting) memory.id]);
+      gone.addAll(forgetting);
+    }
+    if (saved.isNotEmpty || gone.isNotEmpty) {
+      final forgot = {
+        for (final memory in gone) memory.text.v,
+      }.difference({for (final memory in saved) memory.text.v});
+      _memoryNotes[asked.id] = (
+        note: KapyMemoryNote(
+          remembered: [for (final memory in saved) memory.text.v],
+          forgot: saved.isEmpty ? forgot.toList() : const [],
+        ),
+        saved: saved,
+        gone: gone,
+      );
+    }
+    if (ask == null || ask.rest.isNotEmpty) return null;
+    if (ask.remember.isNotEmpty && !_memories.on) {
+      return 'Memory is off, so I can’t remember that. You can turn it on '
+          'in Settings, under Kapy AI.';
+    }
+    if (saved.isNotEmpty) return 'Got it. I’ll remember that.';
+    if (ask.forgetAll && gone.isNotEmpty) {
+      return 'Done. I’ve forgotten everything you asked me to remember.';
+    }
+    if (gone.length == 1) return 'Done. I’ve forgotten that.';
+    if (gone.isNotEmpty) {
+      return 'Done. I’ve forgotten those ${gone.length} things.';
+    }
+    if (known) return 'I already remember that.';
+    return 'I don’t have anything like that remembered.';
+  }
+
+  /// What the person asked Kapy AI to remember that goes with [question],
+  /// while memory is on.
+  List<String> _memoriesFor(String question) => !_memories.on
+      ? const []
+      : [
+          for (final memory in pickMemories(_memories.all, question))
+            memory.text.v,
+        ];
 
   /// [linkSources] and [readWhole] by answer id, until a note changes.
   final _linkSources = <String, String>{};
@@ -915,7 +1040,12 @@ class KapyAiController extends KapyAi {
     ({Note note, NoteVoiceRef ref})? voice,
     KapyModel using,
   ) async {
-    final budget = _budgetFor(using);
+    final memories = _memoriesFor(question.text);
+    final budget = memories.isEmpty
+        ? _budgetFor(using)
+        : _budgetFor(
+            using,
+          ).less(notes: 1, chars: memoriesNote(memories).length);
     final heard = voice == null
         ? null
         : readRecording(voice.note, voice.ref, budget);
@@ -1033,6 +1163,7 @@ class KapyAiController extends KapyAi {
       ],
       today: _now(),
       act: act,
+      memories: act?.research ?? false ? const [] : memories,
     );
     String text;
     try {
@@ -1800,6 +1931,7 @@ class KapyAiController extends KapyAi {
     _notes.removeListener(_onNotes);
     _billing?.removeListener(_onBilling);
     _book.removeListener(_notify);
+    _memories.removeListener(_notify);
     super.dispose();
   }
 }

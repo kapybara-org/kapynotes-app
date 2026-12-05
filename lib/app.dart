@@ -8,6 +8,7 @@ import 'ai/device_model.dart';
 import 'ai/kapy_ai.dart';
 import 'ai/kapy_ai_controller.dart';
 import 'ai/kapy_chat_book.dart';
+import 'ai/kapy_memory.dart';
 import 'core/app_zoom.dart';
 import 'core/keyring.dart';
 import 'core/platform.dart';
@@ -107,6 +108,7 @@ class KapyNotesApp extends StatefulWidget {
     this.folders,
     this.days,
     this.chats,
+    this.memories,
     this.recording,
     this.kapyAi,
     this.titleModel,
@@ -152,6 +154,10 @@ class KapyNotesApp extends StatefulWidget {
   /// Kapy AI's chats, which the account syncs; Kapy AI keeps its own where
   /// this is left out.
   final KapyChatBook? chats;
+
+  /// What Kapy AI remembers, which the account syncs; Kapy AI keeps its own
+  /// where this is null.
+  final KapyMemories? memories;
 
   /// Owns the microphone. Injectable so a test can hand over a recorder with
   /// no microphone behind it — the real one starts a one-second ticker that
@@ -464,6 +470,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         translator: _recording.live?.engine,
         billing: widget.account?.billing,
         chats: widget.chats,
+        memories: widget.memories,
         token: () => widget.account?.token,
         transcriber: () => _deviceTranscriber,
         library: _library,

@@ -17,6 +17,7 @@ import '../mobile_data_sheet.dart';
 import '../settings_rows.dart' show SettingsPie;
 import 'kapy_ai_change.dart';
 import 'kapy_ai_markdown.dart';
+import 'kapy_ai_memory.dart';
 import 'kapy_ai_parts.dart';
 
 /// Kapy AI's conversation: what a new chat says, the questions and answers,
@@ -336,7 +337,20 @@ class KapyAiConversation extends StatelessWidget {
     final children = [
       for (final message in chat.messages)
         message.role == KapyRole.user
-            ? _Question(message.text, compact: compact)
+            ? switch (kapyAi.memoryNote(message.id)) {
+                final memory? => Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _Question(message.text, compact: compact),
+                    const SizedBox(height: 4),
+                    KapyMemoryLine(
+                      line: memory.line,
+                      onUndo: () => kapyAi.undoMemory(message.id),
+                    ),
+                  ],
+                ),
+                null => _Question(message.text, compact: compact),
+              }
             : _Answer(
                 kapyAi: kapyAi,
                 message: message,

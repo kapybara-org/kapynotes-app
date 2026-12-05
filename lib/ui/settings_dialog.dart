@@ -9,6 +9,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../ai/kapy_ai.dart';
+import '../ai/kapy_memory.dart';
 import '../audio/noise_removals.dart';
 import '../calc/format.dart';
 import '../core/appearance.dart';
@@ -47,6 +48,7 @@ import 'control_surface.dart';
 import 'editor/editor_context_menu.dart';
 import 'export_import.dart';
 import 'hidden_notes_gate.dart';
+import 'kapy_ai/kapy_ai_memory.dart';
 import 'kapy_ai/kapy_ai_parts.dart';
 import 'kapy_ai/kapy_ai_settings.dart';
 import 'mcp_pane.dart';
@@ -2734,6 +2736,7 @@ class _SettingsDialogState extends State<SettingsDialog>
           ),
         ),
       ]),
+      if (ai.memories case final memories?) _memoryGroup(ai, memories),
       if (accounts.isNotEmpty)
         _Group(
           'Your accounts',
@@ -2756,6 +2759,79 @@ class _SettingsDialogState extends State<SettingsDialog>
               'go to them',
         ),
     ];
+  }
+
+  /// What Kapy AI remembers: the switch, the list, and Forget everything.
+  _Group _memoryGroup(KapyAi ai, KapyMemories memories) {
+    final count = memories.all.length;
+    final where = ai.chatsSync
+        ? 'on all your devices'
+        : 'on this $kapyDeviceWord';
+    return _Group('Memory', [
+      _toggle(
+        'kapy-ai-memory-toggle',
+        'Memory',
+        'Kapy AI remembers what you tell it, like your name or how you like '
+            'answers, and uses it in later chats',
+        value: memories.on,
+        onChanged: (value) => memories.on = value,
+        byDefault: true,
+        keywords: ['remember', 'memory', 'memories', 'forget', 'personal'],
+      ),
+      _Setting(
+        'kapy-ai-memories',
+        'What Kapy AI remembers',
+        subtitle: count == 0
+            ? 'Nothing yet'
+            : '${count == 1 ? '1 thing' : '$count things'}, kept $where',
+        keywords: ['memories', 'remembered', 'edit', 'delete'],
+        control: SettingsRowButton(
+          key: const ValueKey('kapy-ai-memories-open'),
+          label: 'See all',
+          onPressed: () => unawaited(showKapyMemories(context, memories)),
+        ),
+      ),
+      _Setting(
+        'kapy-ai-forget-all',
+        'Forget everything',
+        subtitle: 'Deletes everything Kapy AI remembers, $where',
+        keywords: ['forget', 'delete memories', 'clear memory'],
+        control: SettingsRowButton(
+          key: const ValueKey('kapy-ai-forget-all-button'),
+          label: 'Forget…',
+          destructive: true,
+          onPressed: count == 0
+              ? null
+              : () => unawaited(_forgetEverything(memories, where)),
+        ),
+      ),
+    ]);
+  }
+
+  Future<void> _forgetEverything(KapyMemories memories, String where) async {
+    final forget = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Forget everything?'),
+        content: Text(
+          'Kapy AI forgets everything it remembers, $where. '
+          'This can’t be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('kapy-ai-forget-all-confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            style: KapyTheme.destructiveButton(context),
+            child: const Text('Forget'),
+          ),
+        ],
+      ),
+    );
+    if (forget == true) memories.forgetAll();
   }
 
   /// Asks once: where chats sync this reaches every device.
