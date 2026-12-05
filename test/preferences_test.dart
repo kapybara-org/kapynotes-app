@@ -879,6 +879,32 @@ void main() {
     }
   });
 
+  test('a chord can be found by the modifier words a person types', () {
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    final chord = ShortcutBinding(
+      logicalKey: LogicalKeyboardKey.keyL,
+      physicalKey: PhysicalKeyboardKey.keyL,
+      meta: true,
+      alt: true,
+      shift: true,
+    );
+
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    expect(
+      chord.modifierWords,
+      containsAll(['Cmd', 'Command', 'Option', 'Shift']),
+    );
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+    expect(chord.modifierWords, containsAll(['Alt', 'Shift', 'Win']));
+    expect(chord.modifierWords, isNot(contains('Cmd')));
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+    expect(chord.modifierWords, contains('Super'));
+    expect(
+      ShortcutPrefs.defaultFor(ShortcutAction.findNotes)!.modifierWords,
+      contains('Ctrl'),
+    );
+  });
+
   test('Hidden Notes uses Cmd or Ctrl H', () {
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 

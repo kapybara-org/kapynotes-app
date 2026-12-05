@@ -4642,6 +4642,8 @@ void main() {
     expect(row, findsOneWidget);
     await search(ShortcutPrefs.searchAlias.keycapLabel);
     expect(row, findsOneWidget);
+    await search(AppPlatform.isMacOS ? 'Cmd' : 'Ctrl');
+    expect(row, findsOneWidget);
 
     shortcuts.update(
       ShortcutAction.findNotes,

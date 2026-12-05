@@ -2980,6 +2980,7 @@ class _SettingsDialogState extends State<SettingsDialog>
             action == ShortcutAction.resetZoom)
           'text size',
         ?binding?.keycapLabel,
+        ...?binding?.modifierWords,
         ?alias?.keycapLabel,
       ],
       value: binding?.keycapLabel ?? 'None',

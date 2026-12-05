@@ -271,6 +271,19 @@ class ShortcutBinding {
     ].join('+');
   }
 
+  /// The modifier names someone might type to find this chord, beside the
+  /// glyphs [keycapLabel] prints: Cmd or Command on a Mac where it prints ⌘.
+  List<String> get modifierWords {
+    final mac = AppPlatform.isMacOS;
+    return [
+      if (control) ...['Ctrl', 'Control'],
+      if (alt) ...[mac ? 'Option' : 'Alt', if (mac) 'Alt'],
+      if (shift) 'Shift',
+      if (meta)
+        ...mac ? ['Cmd', 'Command'] : [AppPlatform.isLinux ? 'Super' : 'Win'],
+    ];
+  }
+
   Map<String, Object?> toJson() => {
     'logicalKey': logicalKey.keyId,
     'physicalKey': physicalKey.usbHidUsage,
