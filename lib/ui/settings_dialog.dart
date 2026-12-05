@@ -2771,7 +2771,7 @@ class _SettingsDialogState extends State<SettingsDialog>
       _toggle(
         'kapy-ai-memory-toggle',
         'Memory',
-        'Kapy AI remembers what you tell it, like your name or how you like '
+        'Remembers what you tell Kapy AI, like your name or how you like '
             'answers, and uses it in later chats',
         value: memories.on,
         onChanged: (value) => memories.on = value,

@@ -1,9 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/ai/kapy_memory.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_conversation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'ai/ai_fakes.dart' show MemoryStore;
 import 'fake_kapy_ai.dart';
 
 void main() {
@@ -90,6 +92,44 @@ void main() {
     await pump(tester, FakeKapyAi());
     expect(find.byKey(const ValueKey('kapy-ai-memory-line')), findsNothing);
   });
+
+  for (final remembered in [false, true]) {
+    testWidgets(
+      'the first-use notice says memories go too only when there are some '
+      '(${remembered ? 'some' : 'none'})',
+      (tester) async {
+        final memories = KapyMemories(MemoryStore());
+        await memories.load();
+        if (remembered) memories.remember('Gunjan is my colleague');
+        final ai = FakeKapyAi()..memoryStore = memories;
+        for (final pending in const <KapyPending>[
+          KapyAccountConsent(KapyAccountKind.claudeCode),
+          KapyCloudConsent(),
+        ]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: KapyTheme.light(),
+              home: Scaffold(
+                body: SizedBox(
+                  width: 360,
+                  child: KapyAiNotice(
+                    kapyAi: ai,
+                    pending: pending,
+                    onPickAnother: () {},
+                    onManageAccounts: () {},
+                  ),
+                ),
+              ),
+            ),
+          );
+          expect(
+            find.text('What you’ve asked Kapy AI to remember goes with it.'),
+            remembered ? findsOneWidget : findsNothing,
+          );
+        }
+      },
+    );
+  }
 
   test('the line says what happened in plain words', () {
     expect(

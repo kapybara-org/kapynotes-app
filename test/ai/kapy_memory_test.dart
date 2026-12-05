@@ -8,7 +8,6 @@ import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_ai_controller.dart';
 import 'package:kapy_notes/ai/kapy_memory.dart';
 import 'package:kapy_notes/ai/memory_words.dart';
-import 'package:kapy_notes/ai/tool_helper.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/data/stamped.dart';
 import 'package:kapy_notes/sync/key_store.dart';
@@ -177,7 +176,7 @@ void main() {
         ai.memoryNote(question.id)!.line,
         'Remembered: Gunjan is my colleague',
       );
-      expect(ai.memories!.all.single.text.v, 'Gunjan is my colleague');
+      expect(ai.memories.all.single.text.v, 'Gunjan is my colleague');
     });
 
     test('a new chat answers with what was remembered', () async {
@@ -221,9 +220,9 @@ void main() {
       final ai = await build();
       await ai.ask('Keep answers short');
       final question = ai.current!.messages.first;
-      expect(ai.memories!.all, hasLength(1));
+      expect(ai.memories.all, hasLength(1));
       ai.undoMemory(question.id);
-      expect(ai.memories!.all, isEmpty);
+      expect(ai.memories.all, isEmpty);
       expect(ai.memoryNote(question.id), isNull);
     });
 
@@ -235,14 +234,14 @@ void main() {
       await ai.ask('Forget that Gunjan is my colleague');
       expect(device.asked, isEmpty);
       expect(last(ai), 'Done. I’ve forgotten that.');
-      expect(ai.memories!.all.map((m) => m.text.v), ['I live in Pune']);
+      expect(ai.memories.all.map((m) => m.text.v), ['I live in Pune']);
       final question = ai.current!.messages.first;
       expect(
         ai.memoryNote(question.id)!.line,
         'Forgot: Gunjan is my colleague',
       );
       ai.undoMemory(question.id);
-      expect(ai.memories!.all, hasLength(2));
+      expect(ai.memories.all, hasLength(2));
     });
 
     test('"forget" with nothing like it says so', () async {
@@ -255,13 +254,13 @@ void main() {
     test('with memory off, nothing is saved or sent', () async {
       final ai = await build();
       await ai.ask('Remember that Gunjan is my colleague');
-      ai.memories!.on = false;
+      ai.memories.on = false;
       ai.newChat();
       await ai.ask('Remember that I live in Pune');
       expect(last(ai), startsWith('Memory is off'));
       await ai.ask('Keep answers short. Who is Gunjan?');
       expect(device.asked.single.memories, isEmpty);
-      expect(ai.memories!.all.map((m) => m.text.v), ['Gunjan is my colleague']);
+      expect(ai.memories.all.map((m) => m.text.v), ['Gunjan is my colleague']);
       expect(answerPrompt(device.asked.single), isNot(contains('<memories>')));
     });
 
@@ -305,7 +304,7 @@ void main() {
     test('what goes with each answer stays within its budget', () async {
       final ai = await build();
       for (var i = 0; i < 40; i++) {
-        ai.memories!.remember('I prefer detail number $i ${'y' * 120}');
+        ai.memories.remember('I prefer detail number $i ${'y' * 120}');
       }
       await ai.ask('Who am I?');
       final memories = device.asked.single.memories;

@@ -2044,7 +2044,7 @@ void main() {
         expect(find.text('Memory'), findsWidgets);
         expect(
           find.text(
-            'Kapy AI remembers what you tell it, like your name or how you '
+            'Remembers what you tell Kapy AI, like your name or how you '
             'like answers, and uses it in later chats',
           ),
           findsOneWidget,

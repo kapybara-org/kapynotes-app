@@ -16,35 +16,28 @@ class KapyMemoryLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    return Padding(
-      padding: const EdgeInsets.only(left: 40),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.end,
-        children: [
-          KapyIcon(
-            KapyIcons.checkRounded,
-            size: 12,
-            color: palette.textTertiary,
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        KapyIcon(KapyIcons.checkRounded, size: 12, color: palette.textTertiary),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            line,
+            key: const ValueKey('kapy-ai-memory-line'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: kapyText(11.5, 16, palette.textTertiary),
           ),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              line,
-              key: const ValueKey('kapy-ai-memory-line'),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: kapyText(11.5, 16, palette.textTertiary),
-            ),
-          ),
-          const SizedBox(width: 2),
-          KapyAiButton(
-            'Undo',
-            key: const ValueKey('kapy-ai-memory-undo'),
-            quiet: true,
-            onPressed: onUndo,
-          ),
-        ],
-      ),
+        ),
+        const SizedBox(width: 2),
+        KapyAiButton(
+          'Undo',
+          key: const ValueKey('kapy-ai-memory-undo'),
+          quiet: true,
+          onPressed: onUndo,
+        ),
+      ],
     );
   }
 }
