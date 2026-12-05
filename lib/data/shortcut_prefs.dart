@@ -36,6 +36,7 @@ enum ShortcutAction {
   toggleKapyAi,
   deleteNote,
   printNote,
+  exportNote,
   openSettings,
   zoomIn,
   zoomOut,
@@ -90,6 +91,7 @@ extension ShortcutActionCopy on ShortcutAction {
     ShortcutAction.toggleKapyAi => 'Open or close Kapy AI',
     ShortcutAction.deleteNote => 'Archive current note',
     ShortcutAction.printNote => 'Print',
+    ShortcutAction.exportNote => 'Export',
     ShortcutAction.openSettings => 'Open settings',
     ShortcutAction.zoomIn => 'Zoom in',
     ShortcutAction.zoomOut => 'Zoom out',
@@ -158,6 +160,8 @@ extension ShortcutActionCopy on ShortcutAction {
           'if it is already there',
     ShortcutAction.printNote =>
       'Print the note you are in, or save it as a PDF',
+    ShortcutAction.exportNote =>
+      'Save the note you are in as a PDF, Word document, Markdown or plain text',
     ShortcutAction.openSettings => 'Open Settings',
     ShortcutAction.zoomIn => 'Make everything in the window one step larger',
     ShortcutAction.zoomOut => 'Make everything in the window one step smaller',
@@ -1074,6 +1078,9 @@ class ShortcutPrefs extends ChangeNotifier {
       ),
       // Occasional, so it spends no chord. Settings can give it one.
       ShortcutAction.importNotes => null,
+      // Occasional too, and the free chords near it read as something else:
+      // Cmd+Shift+S is Save As elsewhere and Cmd+Shift+E nothing at all.
+      ShortcutAction.exportNote => null,
     };
   }
 }

@@ -167,76 +167,9 @@ Uint8List buildExportArchive({
     final name = archiveFileName(title, note.id, taken);
     final path = '$exportNotesDirectory/$name';
 
-    // Images are woven in after the markdown is rendered, so nothing here has
-    // to think about how a placeholder interacts with formatting offsets: at
-    // this point the ranges have already been turned into characters.
-    final images = <ExportedAttachment>[];
-    // One entry per placeholder, in order, with a gap where nothing could be
-    // written; [images] is the same list without the gaps.
-    final linked = <ExportedAttachment?>[];
-    for (final ref in note.attachments) {
-      final before = images.length;
-      // Only what this device actually holds the bytes for. A placeholder with
-      // nothing behind it is dropped rather than written out.
-      if (!imageBytes.containsKey(ref.hash)) {
-        linked.add(null);
-        continue;
-      }
-      if (ref is NoteFileRef) {
-        images.add(
-          ExportedAttachment(
-            kind: 'file',
-            hash: ref.hash,
-            path: '$exportAttachmentsDirectory/${archiveAttachedFileName(ref)}',
-            mime: ref.mime,
-            name: ref.name,
-            bytes: ref.bytes,
-          ),
-        );
-      } else if (ref is NoteImageRef) {
-        images.add(
-          ExportedAttachment(
-            hash: ref.hash,
-            path: '$exportImagesDirectory/${archiveImageName(ref)}',
-            mime: ref.mime,
-            width: ref.width,
-            height: ref.height,
-            widthFactor: ref.widthFactor,
-          ),
-        );
-      } else if (ref is NoteVoiceRef) {
-        images.add(
-          ExportedAttachment(
-            kind: 'voice',
-            hash: ref.hash,
-            path: '$exportAttachmentsDirectory/${archiveVoiceName(ref)}',
-            mime: ref.mime,
-            durationMs: ref.durationMs,
-            // The words go in the manifest, so a re-import restores a
-            // transcript that was paid for rather than transcribing it again.
-            transcript: ref.transcript?.toJson(),
-            summary: ref.summary?.toJson(),
-          ),
-        );
-      } else if (ref is NoteVideoRef) {
-        images.add(
-          ExportedAttachment(
-            kind: 'video',
-            hash: ref.hash,
-            path: '$exportAttachmentsDirectory/${archiveVideoName(ref)}',
-            mime: ref.mime,
-            width: ref.width,
-            height: ref.height,
-            widthFactor: ref.widthFactor,
-            durationMs: ref.durationMs,
-          ),
-        );
-      }
-      linked.add(images.length > before ? images.last : null);
-    }
-    final markdown = withImageLinks(
-      renderNoteMarkdown(note.body, note.formats),
-      linked,
+    final (:markdown, attachments: images) = exportNoteMarkdown(
+      note,
+      imageBytes,
     );
 
     files.add(ArchiveFile.string(path, markdown)..lastModTime = modified);
@@ -286,6 +219,117 @@ Uint8List buildExportArchive({
   }
 
   return ZipEncoder().encodeBytes(archive);
+}
+
+/// What [note] writes into an export: its markdown, with each placeholder
+/// turned into a link, and the attachments those links point at, with the
+/// paths they have in the archive. Only what [imageBytes] holds is linked.
+({String markdown, List<ExportedAttachment> attachments}) exportNoteMarkdown(
+  Note note,
+  Map<String, Uint8List> imageBytes,
+) {
+  // Images are woven in after the markdown is rendered, so nothing here has
+  // to think about how a placeholder interacts with formatting offsets: at
+  // this point the ranges have already been turned into characters.
+  final images = <ExportedAttachment>[];
+  // One entry per placeholder, in order, with a gap where nothing could be
+  // written; [images] is the same list without the gaps.
+  final linked = <ExportedAttachment?>[];
+  for (final ref in note.attachments) {
+    final before = images.length;
+    // Only what this device actually holds the bytes for. A placeholder with
+    // nothing behind it is dropped rather than written out.
+    if (!imageBytes.containsKey(ref.hash)) {
+      linked.add(null);
+      continue;
+    }
+    if (ref is NoteFileRef) {
+      images.add(
+        ExportedAttachment(
+          kind: 'file',
+          hash: ref.hash,
+          path: '$exportAttachmentsDirectory/${archiveAttachedFileName(ref)}',
+          mime: ref.mime,
+          name: ref.name,
+          bytes: ref.bytes,
+        ),
+      );
+    } else if (ref is NoteImageRef) {
+      images.add(
+        ExportedAttachment(
+          hash: ref.hash,
+          path: '$exportImagesDirectory/${archiveImageName(ref)}',
+          mime: ref.mime,
+          width: ref.width,
+          height: ref.height,
+          widthFactor: ref.widthFactor,
+        ),
+      );
+    } else if (ref is NoteVoiceRef) {
+      images.add(
+        ExportedAttachment(
+          kind: 'voice',
+          hash: ref.hash,
+          path: '$exportAttachmentsDirectory/${archiveVoiceName(ref)}',
+          mime: ref.mime,
+          durationMs: ref.durationMs,
+          // The words go in the manifest, so a re-import restores a
+          // transcript that was paid for rather than transcribing it again.
+          transcript: ref.transcript?.toJson(),
+          summary: ref.summary?.toJson(),
+        ),
+      );
+    } else if (ref is NoteVideoRef) {
+      images.add(
+        ExportedAttachment(
+          kind: 'video',
+          hash: ref.hash,
+          path: '$exportAttachmentsDirectory/${archiveVideoName(ref)}',
+          mime: ref.mime,
+          width: ref.width,
+          height: ref.height,
+          widthFactor: ref.widthFactor,
+          durationMs: ref.durationMs,
+        ),
+      );
+    }
+    linked.add(images.length > before ? images.last : null);
+  }
+  final markdown = withImageLinks(
+    renderNoteMarkdown(note.body, note.formats),
+    linked,
+  );
+  return (markdown: markdown, attachments: images);
+}
+
+/// [note] on its own, exactly as the archive writes it: a lone `.md`, or,
+/// when it links to pictures or files, a `.zip` of the `.md` under `notes/`
+/// with those files where the archive keeps them, so every link still opens.
+({Uint8List bytes, bool zipped}) buildNoteMarkdownExport(
+  Note note, {
+  required String name,
+  required DateTime exportedAt,
+  Map<String, Uint8List> imageBytes = const {},
+}) {
+  final (:markdown, :attachments) = exportNoteMarkdown(note, imageBytes);
+  if (attachments.isEmpty) {
+    return (bytes: Uint8List.fromList(utf8.encode(markdown)), zipped: false);
+  }
+  final modified = exportedAt.millisecondsSinceEpoch ~/ 1000;
+  final archive = Archive()
+    ..add(
+      ArchiveFile.string('$exportNotesDirectory/$name.md', markdown)
+        ..lastModTime = modified,
+    );
+  final written = <String>{};
+  for (final attachment in attachments) {
+    if (!written.add(attachment.path)) continue;
+    archive.add(
+      ArchiveFile.bytes(attachment.path, imageBytes[attachment.hash]!)
+        ..lastModTime = modified,
+    );
+  }
+  return (bytes: ZipEncoder().encodeBytes(archive), zipped: true);
 }
 
 /// Builds an archive from `Note.toJson()` maps.
