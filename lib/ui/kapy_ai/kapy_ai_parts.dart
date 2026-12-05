@@ -98,16 +98,63 @@ const kapyAiExamples = [
   'Summarise what I wrote yesterday',
 ];
 
-/// [chats] whose title holds [query], newest first.
+/// [chats] that hold every word of [query], in the title or anywhere in a
+/// question or an answer, newest first.
 List<KapyChat> kapyChatsMatching(List<KapyChat> chats, String query) {
-  final words = query.trim().toLowerCase();
-  return chats
-      .where((chat) => chat.title.toLowerCase().contains(words))
-      .toList()
+  final words = _searchWords(query);
+  bool holds(KapyChat chat) {
+    final title = chat.title.toLowerCase();
+    final said = [
+      for (final message in chat.messages) message.text.toLowerCase(),
+    ];
+    return words.every(
+      (word) => title.contains(word) || said.any((text) => text.contains(word)),
+    );
+  }
+
+  return chats.where(holds).toList()
     ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
 }
 
-/// [chats] whose title holds [query], newest first, under Today, Yesterday,
+/// Where [chat] says what was searched for, when its title doesn't: the
+/// first question or answer that holds a word of [query], on one line and cut
+/// to the words around it. Null without a search, or when the title matches.
+String? kapyChatMatchLine(KapyChat chat, String query) {
+  final words = _searchWords(query);
+  if (words.isEmpty) return null;
+  final title = chat.title.toLowerCase();
+  if (words.every(title.contains)) return null;
+  for (final message in chat.messages) {
+    final text = message.text
+        .replaceAllMapped(RegExp(r'\[([^\]]*)\]\([^)]*\)'), (link) => link[1]!)
+        .replaceAll(RegExp(r'^\s*(?:[-+]|\d+[.)])\s+', multiLine: true), '')
+        .replaceAll(RegExp(r'[*_#>`|]+'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final lower = text.toLowerCase();
+    for (final word in words) {
+      final at = lower.indexOf(word);
+      if (at < 0) continue;
+      var start = 0;
+      if (at > _matchLead) {
+        final space = text.indexOf(' ', at - _matchLead);
+        start = space < 0 || space >= at ? at - _matchLead : space + 1;
+      }
+      return [if (start > 0) '…', text.substring(start)].join();
+    }
+  }
+  return null;
+}
+
+/// How much of what comes before a match its line keeps.
+const _matchLead = 24;
+
+List<String> _searchWords(String query) => [
+  for (final word in query.toLowerCase().split(RegExp(r'\s+')))
+    if (word.isNotEmpty) word,
+];
+
+/// [chats] that match [query], newest first, under Today, Yesterday,
 /// Previous 7 days and then each month, with its year when it is not this
 /// one, as the panel lists them.
 Map<String, List<KapyChat>> kapyChatGroups(

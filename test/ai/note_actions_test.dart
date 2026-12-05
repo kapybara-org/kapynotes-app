@@ -113,6 +113,36 @@ void main() {
       }
     });
 
+    test('a question that holds a change word is answered, not made', () {
+      for (final question in [
+        'What should I add to my packing list?',
+        'What are my current tasks?',
+        'Should I move the launch to February?',
+        'How do I make the signup page faster?',
+        'Is there anything I should fix before Friday?',
+        'Can I add pictures to a note?',
+        'what\'s left to finish here',
+      ]) {
+        expect(asksForChange(question), isFalse, reason: question);
+      }
+    });
+
+    test('asking Kapy AI to do it is a change, however it is put', () {
+      for (final question in [
+        'Can you put the risks at the top?',
+        'Could you please turn these into tasks?',
+        'Would you add a summary at the end',
+        'How about we add a packing list?',
+        'Please tidy this note',
+        'Reorder the steps',
+        'Prioritise the next steps',
+        'What is missing? Add it to the note.',
+        'Which of these are done?\nMake the rest a checklist',
+      ]) {
+        expect(asksForChange(question), isTrue, reason: question);
+      }
+    });
+
     test('research and a new note are asked for in so many words', () {
       expect(asksForResearch('Research the best time to visit Kyoto'), isTrue);
       expect(asksForResearch('look up train times and add them'), isTrue);
