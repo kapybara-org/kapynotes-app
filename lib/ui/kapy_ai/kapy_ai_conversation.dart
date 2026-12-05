@@ -488,7 +488,9 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
             ),
           ),
       if (followUps.isNotEmpty)
-        _FollowUps(followUps, onAsk: widget.onFollowUp!),
+        SelectionContainer.disabled(
+          child: _FollowUps(followUps, onAsk: widget.onFollowUp!),
+        ),
       if (written != null && written.isNotEmpty && pending == null)
         _Writing(
           written,
