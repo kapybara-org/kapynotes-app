@@ -1,0 +1,8 @@
+#!/bin/bash
+# Stands in for flutter drive: the first file passes, then the emulator drops
+# before its results come back (as on job 145685307078), which sends
+# phone_screenshots.sh through its adb restart; the rest pass.
+n=$(cat /tmp/hang-proof-count 2>/dev/null || echo 0); echo $((n+1)) > /tmp/hang-proof-count
+echo "00:01 +1: All tests passed!"
+if (( n == 0 )); then echo "Service has disappeared"; echo "adb: device offline"; exit 1; fi
+echo "All tests passed."

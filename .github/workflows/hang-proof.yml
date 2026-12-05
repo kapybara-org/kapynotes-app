@@ -1,0 +1,46 @@
+# Scratch proof for KAP-557, on kapy166/hang-proof only: main's and the fixed
+# phone_screenshots.sh on a real emulator under android-emulator-runner, with
+# a stand-in flutter that forces the emulator-dropped adb restart.
+name: Hang proof
+on:
+  push:
+    branches: [kapy166/hang-proof]
+jobs:
+  proof:
+    strategy:
+      fail-fast: false
+      matrix:
+        script: [main, fixed]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Pick the script
+        run: |
+          if [[ ${{ matrix.script }} == main ]]; then git show origin/main:tool/ci/phone_screenshots.sh > /tmp/script.sh; else cp tool/ci/phone_screenshots.sh /tmp/script.sh; fi
+          echo "$PWD/tool/ci/hang-proof" >> "$GITHUB_PATH"
+          sha256sum /tmp/script.sh
+      - name: Screenshots on an Android 16 emulator
+        timeout-minutes: 12
+        env:
+          PHONE_TESTS: phone_v2 phone_back
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: false
+          script: bash /tmp/script.sh emulator-5554
+      - name: Progress
+        if: ${{ !cancelled() }}
+        run: cat build/screenshots/phone-progress.txt; date -u +%H:%M:%S
