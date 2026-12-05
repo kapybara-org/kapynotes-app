@@ -9,8 +9,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/audio/voice_recording_controller.dart';
-import 'package:record/record.dart';
 
+import 'microphone_support.dart';
 import 'noise_removal_support.dart';
 import 'offline_binding.dart';
 import 'screenshot.dart';
@@ -28,12 +28,11 @@ void main() {
     if (Platform.isAndroid) {
       expect(await deviceAction('grant'), isNull, reason: 'the microphone');
     }
-    // Checked without asking, so that a phone never granted the microphone
-    // fails here rather than waiting on a dialog nobody answers.
-    final probe = AudioRecorder();
-    final granted = await probe.hasPermission(request: false);
-    await probe.dispose();
-    expect(granted, isTrue, reason: 'the microphone was never granted');
+    expect(
+      await microphoneGranted(),
+      isTrue,
+      reason: 'the microphone was never granted',
+    );
 
     final temp = await Directory.systemTemp.createTemp('kapy-remove-noise');
     addTearDown(() => temp.delete(recursive: true));

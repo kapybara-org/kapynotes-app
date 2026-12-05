@@ -31,9 +31,9 @@ import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
-import 'package:record/record.dart';
 
 import '../test/support/store_updates.dart';
+import 'microphone_support.dart';
 import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
@@ -137,10 +137,11 @@ void main() {
     };
     addTearDown(() => debugPrint = print);
 
-    final probe = AudioRecorder();
-    final granted = await probe.hasPermission(request: false);
-    await probe.dispose();
-    expect(granted, isTrue, reason: 'the microphone was never granted');
+    expect(
+      await microphoneGranted(),
+      isTrue,
+      reason: 'the microphone was never granted',
+    );
 
     final temp = await Directory.systemTemp.createTemp('kapy-away');
     addTearDown(() => temp.delete(recursive: true));
