@@ -1154,7 +1154,7 @@ void main() {
       await tester.tap(find.byTooltip('More'));
       await tester.pumpAndSettle();
       for (final entry in [
-        'Open in note',
+        'Show note',
         'Open in Notes',
         'Do now',
         'Add to Up next',

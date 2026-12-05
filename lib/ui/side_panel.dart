@@ -193,16 +193,12 @@ class _SidePanelDockState extends State<SidePanelDock> {
 }
 
 /// A side panel's header: its name in the hand the panels are titled in,
-/// then its buttons, 28 square, over a hairline, as tall as the page's bar
-/// beside it.
+/// where it has one, then its buttons, 28 square, over a hairline, as tall
+/// as the page's bar beside it.
 class SidePanelHeader extends StatelessWidget {
-  const SidePanelHeader({
-    super.key,
-    required this.title,
-    required this.actions,
-  });
+  const SidePanelHeader({super.key, this.title, required this.actions});
 
-  final String title;
+  final String? title;
   final List<Widget> actions;
 
   /// The header's buttons.
@@ -226,19 +222,21 @@ class SidePanelHeader extends StatelessWidget {
         spacing: 2,
         children: [
           Expanded(
-            child: Semantics(
-              header: true,
-              child: Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: handTitle(
-                  size: 17,
-                  line: 22,
-                  color: palette.textPrimary,
-                ),
-              ),
-            ),
+            child: title == null
+                ? const SizedBox.shrink()
+                : Semantics(
+                    header: true,
+                    child: Text(
+                      title!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: handTitle(
+                        size: 17,
+                        line: 22,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                  ),
           ),
           ...actions,
         ],

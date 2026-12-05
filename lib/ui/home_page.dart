@@ -5767,8 +5767,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _openTasksDone() =>
       setState(() => _taskFilter = const TaskFilter.done());
 
-  /// What a note in Tasks offers on a right-click or a long press: open it
-  /// beside the list or in Notes, add a task to it, then the note's own
+  /// What a note in Tasks offers on a right-click or a long press: show it
+  /// beside the list or open it in Notes, add a task to it, then the note's own
   /// menu, the one its row in the notes list has.
   Future<void> _showTaskNoteMenu(
     BuildContext context,
@@ -5784,7 +5784,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           if (!touch)
             const KapyMenuAction(
               value: 'open-note',
-              label: 'Open note',
+              label: 'Show note',
               icon: KapyIcons.sidebarRightOutlined,
             ),
           KapyMenuAction(

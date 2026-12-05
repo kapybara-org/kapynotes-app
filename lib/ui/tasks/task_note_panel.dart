@@ -98,20 +98,18 @@ class TaskNotePanelController extends ChangeNotifier {
   }
 }
 
-/// The note in its panel: its name, Open in Notes and Close over the note
-/// itself, edited here as on its own page.
+/// The note in its panel: Open in Notes and Close over the note itself,
+/// edited here as on its own page, whose own title names it.
 class TaskNotePanel extends StatelessWidget {
   const TaskNotePanel({
     super.key,
     required this.note,
-    required this.title,
     required this.editor,
     required this.onOpenInNotes,
     required this.onClose,
   });
 
   final Note note;
-  final String title;
   final Widget editor;
   final VoidCallback onOpenInNotes;
   final VoidCallback onClose;
@@ -129,7 +127,6 @@ class TaskNotePanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SidePanelHeader(
-            title: title,
             actions: [
               KapyAiIconButton(
                 key: const ValueKey('task-note-open-in-notes'),

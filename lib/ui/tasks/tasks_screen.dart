@@ -271,7 +271,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     return note == null || note.isTrashed ? null : note;
   }
 
-  /// Shows the list's note beside it, as Open note in a note's menu asks.
+  /// Shows the list's note beside it, as Show note in a note's menu asks.
   void showNote() => _showNote();
 
   /// Shows the note beside the list, taking the right edge from a task's
@@ -543,7 +543,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       [
         if (!board.isHome(item))
           TaskMenuChoice(
-            'Open in note',
+            widget.phone ? 'Open note' : 'Show note',
             KapyIcons.noteOutlined,
             () => _openNoteAt(item),
           ),
@@ -804,7 +804,6 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             overlayKey: const ValueKey('task-note-overlay'),
             panel: TaskNotePanel(
               note: note,
-              title: widget.labelOf(note),
               editor: widget.noteEditor!(note, panel.editorKey(note.id)),
               onOpenInNotes: () => widget.onOpenNote(note.id),
               onClose: _hideNote,
@@ -2711,7 +2710,7 @@ class TasksTodayCrumb extends StatelessWidget {
             child: scope == null || !scope.available
                 ? name
                 : Tooltip(
-                    message: 'Open note',
+                    message: 'Show note',
                     child: MouseRegion(
                       cursor: SystemMouseCursors.click,
                       child: GestureDetector(

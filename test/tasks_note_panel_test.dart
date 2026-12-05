@@ -231,13 +231,13 @@ void main() {
       expect(countOf(tester, trip), '1');
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-    testWidgets("a task's menu: Open in note, Edit, Copy text and Open in "
+    testWidgets("a task's menu: Show note, Edit, Copy text and Open in "
         'Notes', (tester) async {
       await pumpTasks(tester);
       final words = inRow(['Pack the adapters', 'Book the train', 'Buy euros']);
       await rowMenu(tester, words);
       for (final entry in [
-        'Open in note',
+        'Show note',
         'Open in Notes',
         'Do now',
         'Add to Up next',
@@ -250,7 +250,7 @@ void main() {
       ]) {
         expect(find.byKey(ValueKey('task-menu-$entry')), findsOneWidget);
       }
-      await tester.tap(find.byKey(const ValueKey('task-menu-Open in note')));
+      await tester.tap(find.byKey(const ValueKey('task-menu-Show note')));
       await tester.pumpAndSettle();
       expect(panelNote(tester), trip.id);
       await tester.tap(find.byKey(const ValueKey('task-note-close')));
@@ -317,7 +317,7 @@ void main() {
       expect(notes.byId(trip.id)!.body, contains('☐ $words'));
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-    testWidgets("a note's right-click menu in From notes: Open note, Open in "
+    testWidgets("a note's right-click menu in From notes: Show note, Open in "
         "Notes, Add a task, then the note's own menu", (tester) async {
       await pumpTasks(tester);
       Future<void> noteMenu() async {
@@ -531,7 +531,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       for (final entry in [
-        'Open in note',
+        'Open note',
         'Do now',
         'Mark done',
         'Copy text',
