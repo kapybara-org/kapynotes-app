@@ -72,23 +72,32 @@ final class ToolRunnerTests: XCTestCase {
   private static let claudeAnswer =
     ["--print", "--model", "sonnet"] + Lockdown.claude
     + ["--output-format", "json", "--system-prompt", "Answer from the notes."]
+  private static let claudeStreamed =
+    ["--print", "--model", "sonnet"] + Lockdown.claude
+    + [
+      "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+      "--system-prompt", "Answer from the notes.",
+    ]
 
   private func request(
     _ tool: ToolRunner.Tool, _ arguments: [String], stdin: String? = nil,
     timeoutMs: Int = 10_000, maxOutput: Int = 64 * 1024, freshHome: Bool = false,
-    expectedVersion: String? = nil
+    expectedVersion: String? = nil, runId: String? = nil, stream: Bool = false
   ) -> ToolRunner.Request {
     ToolRunner.Request(
       tool: tool, arguments: arguments, stdin: stdin, timeoutMs: timeoutMs,
-      maxOutput: maxOutput, freshHome: freshHome, expectedVersion: expectedVersion)
+      maxOutput: maxOutput, freshHome: freshHome, expectedVersion: expectedVersion,
+      runId: runId, stream: stream)
   }
 
   /// With a pin that "tool 1.0.0" meets; the helper's own is nil until the
   /// canary has passed.
   private func run(
-    _ request: ToolRunner.Request, pin: (major: Int, minor: Int)? = (major: 1, minor: 0)
+    _ request: ToolRunner.Request, pin: (major: Int, minor: Int)? = (major: 1, minor: 0),
+    runs: ToolRunner.Runs = .init(), output: ((Data) -> Void)? = nil
   ) -> ToolRunner.Response {
-    ToolRunner.run(request, home: home.path, systemDirectories: [], codexPin: pin)
+    ToolRunner.run(
+      request, home: home.path, systemDirectories: [], codexPin: pin, runs: runs, output: output)
   }
 
   private func write(_ text: String, to name: String) throws {
@@ -123,6 +132,10 @@ final class ToolRunnerTests: XCTestCase {
       request(.claude, ["--version"]),
       request(.claude, ["auth", "status"]),
       request(.claude, Self.claudeAnswer, stdin: "q", expectedVersion: "2.1.326 (Claude Code)"),
+      request(
+        .claude, Self.claudeStreamed, stdin: "q", expectedVersion: "2.1.326 (Claude Code)",
+        runId: UUID().uuidString, stream: true),
+      request(.codex, Self.codexAnswer, expectedVersion: "codex-cli 0.160.0", runId: "a-1"),
     ] {
       XCTAssertTrue(ToolRunner.check(accepted), accepted.arguments.joined(separator: " "))
     }
@@ -139,7 +152,31 @@ final class ToolRunnerTests: XCTestCase {
     var claudeTools = Self.claudeAnswer
     claudeTools[4] = "default"
     let v = "tool 1.0.0"
+    let tail = Self.claudeStreamed.count - 6
+    var noVerbose = Self.claudeStreamed
+    noVerbose.remove(at: tail + 2)
+    var noPartial = Self.claudeStreamed
+    noPartial.remove(at: tail + 3)
+    var reordered = Self.claudeStreamed
+    reordered.swapAt(tail + 2, tail + 3)
+    var extra = Self.claudeStreamed
+    extra.insert("--debug", at: tail + 4)
+    var unprinted = Self.claudeStreamed
+    unprinted[0] = "--bare"
+    var both = Self.claudeStreamed
+    both.insert(contentsOf: ["--output-format", "json"], at: tail)
+    let id = "0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0"
     for refused in [
+      request(.claude, noVerbose, expectedVersion: v, runId: id, stream: true),
+      request(.claude, noPartial, expectedVersion: v, runId: id, stream: true),
+      request(.claude, reordered, expectedVersion: v, runId: id, stream: true),
+      request(.claude, extra, expectedVersion: v, runId: id, stream: true),
+      request(.claude, unprinted, expectedVersion: v, runId: id, stream: true),
+      request(.claude, Array(Self.claudeStreamed.dropFirst()), expectedVersion: v),
+      request(.claude, both, expectedVersion: v, runId: id, stream: true),
+      request(.claude, Self.claudeStreamed, expectedVersion: v, stream: true),
+      request(.claude, Self.claudeStreamed, expectedVersion: v, runId: "a b", stream: true),
+      request(.claude, Self.claudeStreamed, expectedVersion: v, runId: "", stream: true),
       request(.codex, []),
       request(.codex, ["logout"]),
       request(.codex, ["login"]),
@@ -176,7 +213,9 @@ final class ToolRunnerTests: XCTestCase {
         run(refused).outcome.rawValue, "refused", refused.arguments.joined(separator: " "))
     }
     XCTAssertNil(logged("argv"))
-    let garbage = ToolRunner.handle(Data(#"{"tool":"bash","arguments":["-c","id"]}"#.utf8))
+    let garbage = ToolRunner.handle(Data(#"{"tool":"bash","arguments":["-c","id"]}"#.utf8)) {
+      _, _ in XCTFail("a refused request sends nothing")
+    }
     XCTAssertTrue(String(decoding: garbage, as: UTF8.self).contains(#""outcome":"refused""#))
   }
 
@@ -404,6 +443,92 @@ final class ToolRunnerTests: XCTestCase {
     XCTAssertEqual(survivors("sleep 33.171"), "")
   }
 
+  // MARK: Streaming and stopping
+
+  func testAStreamedRunSendsItsOutputAsItIsReadInOrder() throws {
+    try install(
+      .claude,
+      """
+      for word in one two three four five; do
+        echo "$word"
+        /bin/sleep 0.05
+      done
+      """)
+    var chunks: [Data] = []
+    let response = run(
+      request(
+        .claude, Self.claudeStreamed, stdin: "q", expectedVersion: "tool 1.0.0",
+        runId: UUID().uuidString, stream: true),
+      output: { chunks.append($0) })
+    XCTAssertEqual(response.outcome.rawValue, "ran")
+    XCTAssertEqual(response.exitCode, 0)
+    XCTAssertEqual(response.stdout, "")
+    XCTAssertGreaterThan(chunks.count, 1)
+    XCTAssertEqual(
+      String(decoding: chunks.reduce(Data(), +), as: UTF8.self), "one\ntwo\nthree\nfour\nfive\n")
+  }
+
+  func testTheCapStillKillsAStreamedRun() throws {
+    try install(.claude, "/usr/bin/yes x | /usr/bin/head -c 200000\n/bin/sleep 34.171")
+    var streamed = 0
+    let response = run(
+      request(
+        .claude, Self.claudeStreamed, maxOutput: 1000, expectedVersion: "tool 1.0.0",
+        runId: UUID().uuidString, stream: true),
+      output: { streamed += $0.count })
+    XCTAssertEqual(response.outcome.rawValue, "tooLong")
+    XCTAssertEqual(response.stdout, "")
+    XCTAssertLessThanOrEqual(streamed, 1000)
+    XCTAssertEqual(survivors("sleep 34.171"), "")
+    XCTAssertEqual(ToolRunner.largestOutput, 4 * 1024 * 1024)
+  }
+
+  func testAStopKillsTheRunAndEverythingItStarted() throws {
+    try install(.claude, "echo first\n/bin/sleep 35.171 &\n/bin/sleep 35.172")
+    let runs = ToolRunner.Runs()
+    let id = UUID().uuidString
+    let first = expectation(description: "first chunk")
+    first.assertForOverFulfill = false
+    var response: ToolRunner.Response?
+    let done = DispatchSemaphore(value: 0)
+    let started = Date()
+    DispatchQueue.global().async {
+      response = self.run(
+        self.request(
+          .claude, Self.claudeStreamed, timeoutMs: 60_000, expectedVersion: "tool 1.0.0",
+          runId: id, stream: true),
+        runs: runs, output: { _ in first.fulfill() })
+      done.signal()
+    }
+    wait(for: [first], timeout: 10)
+    runs.stop(UUID().uuidString)
+    Thread.sleep(forTimeInterval: 0.3)
+    XCTAssertNotEqual(survivors("sleep 35.172"), "")
+    runs.stop(id)
+    XCTAssertEqual(done.wait(timeout: .now() + 8), .success)
+    XCTAssertLessThan(Date().timeIntervalSince(started), 10)
+    XCTAssertEqual(response?.outcome.rawValue, "failed")
+    XCTAssertEqual(survivors("sleep 35.17"), "")
+    XCTAssertTrue(runs.begin(id), "a finished run leaves nothing behind")
+  }
+
+  func testAStopBetweenTwoProgramsEndsTheNextAsItStarts() throws {
+    let runs = ToolRunner.Runs()
+    let id = UUID().uuidString
+    XCTAssertTrue(runs.begin(id))
+    XCTAssertFalse(runs.begin(id), "one request per id at a time")
+    runs.stop(id)
+    let started = Date()
+    let spawned = try ToolRunner.spawn(
+      "/bin/sleep", ["36.171"], environment: [:], directory: home.path, stdin: nil,
+      timeout: 30, cap: 1024, watch: .init(runs: runs, id: id))
+    XCTAssertEqual(spawned.end, .signaled(SIGKILL))
+    XCTAssertLessThan(Date().timeIntervalSince(started), 8)
+    XCTAssertEqual(survivors("sleep 36.171"), "")
+    runs.finish(id)
+    XCTAssertTrue(runs.begin(id))
+  }
+
   // MARK: Who it talks to
 
   func testOnlyOurAppsIdentifierMakesARequirement() {
@@ -447,16 +572,38 @@ final class ToolRunnerTests: XCTestCase {
 
   /// A ping and a request through a listener set up as the service sets up
   /// its peers; nil when no reply came.
-  private func talk(requirement: String?) -> (pong: Bool, response: String?)? {
+  private func talk(requirement: String?) -> (
+    pong: Bool, streams: Bool, response: String?, chunks: [String], stopped: [String]
+  )? {
     let queue = DispatchQueue(label: "listener")
     let listener = xpc_connection_create(nil, queue)
+    var stopped: [String] = []
     xpc_connection_set_event_handler(listener) { peer in
       guard xpc_get_type(peer) == XPC_TYPE_CONNECTION else { return }
-      Listener.accept(peer, requirement: requirement) { _ in Data("served".utf8) }
+      Listener.accept(
+        peer, requirement: requirement,
+        handle: { _, output in
+          output("run-1", Data("a".utf8))
+          output("run-1", Data("b".utf8))
+          return Data("served".utf8)
+        },
+        stop: { stopped.append($0) })
     }
     xpc_connection_resume(listener)
     let client = xpc_connection_create_from_endpoint(xpc_endpoint_create(listener))
-    xpc_connection_set_event_handler(client) { _ in }
+    var chunks: [String] = []
+    let events = DispatchQueue(label: "client")
+    xpc_connection_set_target_queue(client, events)
+    xpc_connection_set_event_handler(client) { event in
+      var length = 0
+      guard xpc_get_type(event) == XPC_TYPE_DICTIONARY,
+        let id = xpc_dictionary_get_string(event, "runId"),
+        let chunk = xpc_dictionary_get_data(event, "chunk", &length)
+      else { return }
+      chunks.append(
+        String(cString: id) + ":"
+          + String(decoding: Data(bytes: chunk, count: length), as: UTF8.self))
+    }
     xpc_connection_resume(client)
     defer {
       xpc_connection_cancel(client)
@@ -474,16 +621,26 @@ final class ToolRunnerTests: XCTestCase {
     guard xpc_get_type(reply) == XPC_TYPE_DICTIONARY else { return nil }
     var length = 0
     let data = xpc_dictionary_get_data(reply, "response", &length)
+
+    let stop = xpc_dictionary_create(nil, nil, 0)
+    xpc_dictionary_set_string(stop, "stop", "run-1")
+    let stopReply = xpc_connection_send_message_with_reply_sync(client, stop)
+    guard xpc_get_type(stopReply) == XPC_TYPE_DICTIONARY else { return nil }
     return (
       xpc_dictionary_get_bool(pong, "pong"),
-      data.map { String(decoding: Data(bytes: $0, count: length), as: UTF8.self) }
+      xpc_dictionary_get_bool(pong, "streams"),
+      data.map { String(decoding: Data(bytes: $0, count: length), as: UTF8.self) },
+      events.sync { chunks }, queue.sync { stopped }
     )
   }
 
   func testAPeerThatMeetsTheRequirementIsServed() throws {
     let served = try XCTUnwrap(talk(requirement: try ownRequirement()))
     XCTAssertTrue(served.pong)
+    XCTAssertTrue(served.streams)
     XCTAssertEqual(served.response, "served")
+    XCTAssertEqual(served.chunks, ["run-1:a", "run-1:b"])
+    XCTAssertEqual(served.stopped, ["run-1"])
   }
 
   func testAPeerSignedByAnyoneElseIsRefused() {
