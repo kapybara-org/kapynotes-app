@@ -684,7 +684,9 @@ class RenderMarkdownBackdrop extends RenderBox {
             canvas,
             Offset(
               x + TableGeometry.padding + math.max(0, dx),
-              band.top + (band.bottom - band.top - painter.height) / 2,
+              band.top +
+                  (band.bottom - band.top - geometry.rowHeight(band.row)) / 2 +
+                  geometry.wordsTop(band.row, painter.height),
             ),
           );
         }

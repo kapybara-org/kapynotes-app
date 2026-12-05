@@ -40,6 +40,7 @@ class TableCellEditor extends ChangeNotifier {
   TextStyle _style = const TextStyle();
   TextAlign _textAlign = TextAlign.left;
   double _padding = 10;
+  double _top = 0;
   Color _background = const Color(0x00000000);
 
   final TextEditingController field = TextEditingController();
@@ -351,6 +352,7 @@ class TableCellEditor extends ChangeNotifier {
     required TextStyle style,
     required TextAlign textAlign,
     required double padding,
+    required double top,
     required Color cursorColor,
     required Color background,
     required Color border,
@@ -377,6 +379,7 @@ class TableCellEditor extends ChangeNotifier {
     _style = style;
     _textAlign = textAlign;
     _padding = padding;
+    _top = top;
     _background = background;
     _onChanged = onChanged;
     _onDone = onDone;
@@ -424,10 +427,12 @@ class TableCellEditor extends ChangeNotifier {
     focus.requestFocus();
   }
 
-  /// Moves an already open editor, for a scroll or a re-layout.
-  void moveTo(Rect anchor) {
-    if (_entry == null || anchor == _anchor) return;
+  /// Moves an already open editor, for a scroll or a re-layout, with its
+  /// words [top] below the anchor's top.
+  void moveTo(Rect anchor, {required double top}) {
+    if (_entry == null || (anchor == _anchor && top == _top)) return;
     _anchor = anchor;
+    _top = top;
     _entry!.markNeedsBuild();
   }
 
@@ -551,13 +556,13 @@ class _TableCellEditorBody extends StatelessWidget {
                   child: ConstrainedBox(
                     constraints: BoxConstraints(minHeight: anchor.height),
                     child: Align(
-                      // Centred in the row, as the grid centres its words.
-                      alignment: Alignment.centerLeft,
+                      // At the top of the row, where the grid draws its words.
+                      alignment: Alignment.topLeft,
                       heightFactor: 1,
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(
                           editor._padding,
-                          0,
+                          editor._top,
                           math.max(0, editor._padding - _caretMargin),
                           0,
                         ),
