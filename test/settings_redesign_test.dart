@@ -65,6 +65,9 @@ class _Gate implements HiddenNotesGate {
   Future<bool> unlock(BuildContext context) async => true;
 
   @override
+  Future<bool> isConfigured() async => true;
+
+  @override
   Future<bool> usesPin() async => pin;
 
   @override

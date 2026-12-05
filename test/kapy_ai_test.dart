@@ -1511,6 +1511,61 @@ void main() {
       expect(managed, 1);
     });
 
+    group('a new chat that Kapy AI Cloud cannot answer yet', () {
+      testWidgets('says so before anything is asked, with the ways on, in '
+          'place of the questions to start from', (tester) async {
+        final taps = <String>[];
+        final ai = _LockedUpFront(
+          const KapyCloudLocked(
+            signIn: true,
+            upgrade: true,
+            fallbacks: [FakeKapyAi.appleIntelligence],
+          ),
+        );
+        final controller = KapyAiPanelController()..open();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          _harness(
+            _panel(
+              ai,
+              controller,
+              onManage: () => taps.add('own account'),
+              onSignIn: () => taps.add('sign in'),
+              onUpgrade: () => taps.add('upgrade'),
+            ),
+          ),
+        );
+
+        expect(find.text('Ask about anything in your notes'), findsOneWidget);
+        expect(find.text('Kapy AI Cloud is part of Pro'), findsOneWidget);
+        expect(find.text(kapyAiExamples.first), findsNothing);
+
+        await tester.tap(find.text('Sign in'));
+        await tester.tap(find.text('Upgrade'));
+        await tester.tap(find.text('Use your own account'));
+        expect(taps, ['sign in', 'upgrade', 'own account']);
+
+        await tester.tap(find.text('Use Apple Intelligence'));
+        expect(ai.calls, contains('pickModel:apple'));
+        expect(
+          ai.calls.where((call) => call.startsWith('answerWith')),
+          isEmpty,
+          reason: 'nothing was asked, so nothing is answered',
+        );
+      });
+
+      testWidgets('a way that can answer keeps the questions to start from', (
+        tester,
+      ) async {
+        final ai = _LockedUpFront(null);
+        final controller = KapyAiPanelController()..open();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(_harness(_panel(ai, controller)));
+        expect(find.text(kapyAiExamples.first), findsOneWidget);
+        expect(find.byKey(const ValueKey('kapy-ai-notice')), findsNothing);
+      });
+    });
+
     group('Kapy AI Cloud without Pro', () {
       late List<String> taps;
       Future<FakeKapyAi> locked(
@@ -1767,6 +1822,34 @@ void main() {
       expect(find.text('Trip budget'), findsNothing);
       expect(find.text('Yesterday'), findsOneWidget);
       expect(find.text('Today'), findsNothing);
+    });
+
+    testWidgets('a search that matches no chat says so, and no chats at all '
+        'says what will fill the list', (tester) async {
+      await open(tester);
+      await tester.enterText(
+        find.byKey(const ValueKey('kapy-ai-chat-search')),
+        'zebra',
+      );
+      await tester.pump();
+      expect(find.text('No chats match'), findsOneWidget);
+
+      final empty = FakeKapyAi();
+      await tester.pumpWidget(
+        _harness(
+          KapyAiChats(
+            key: const ValueKey('no chats'),
+            kapyAi: empty,
+            now: _now,
+            onOpened: () {},
+          ),
+        ),
+      );
+      expect(find.text('No chats yet'), findsOneWidget);
+      expect(
+        find.text('Your questions and answers show up here.'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('opens a chat', (tester) async {
@@ -2349,6 +2432,32 @@ void main() {
         );
       });
 
+      testWidgets('a new chat Kapy AI Cloud cannot answer yet, $suffix', (
+        tester,
+      ) async {
+        final controller = KapyAiPanelController()..open(noteId: 'n1');
+        addTearDown(controller.dispose);
+        await shoot(
+          tester,
+          'locked_up_front_$suffix',
+          _panel(
+            _LockedUpFront(
+              const KapyCloudLocked(
+                signIn: true,
+                upgrade: true,
+                fallbacks: [FakeKapyAi.appleIntelligence],
+              ),
+            )..set(model: KapyModel.cloud),
+            controller,
+            titles: const {'n1': 'Trip budget'},
+            onManage: () {},
+            onSignIn: () {},
+            onUpgrade: () {},
+          ),
+          brightness: brightness,
+        );
+      });
+
       testWidgets('the chats, $suffix', (tester) async {
         final ai = FakeKapyAi(
           chatList: [
@@ -2746,4 +2855,14 @@ void main() {
       }
     });
   });
+}
+
+/// A Kapy AI whose chosen way can't answer, said before anything is asked.
+class _LockedUpFront extends FakeKapyAi {
+  _LockedUpFront(this.locked);
+
+  final KapyCloudLocked? locked;
+
+  @override
+  KapyCloudLocked? get lockedUpFront => locked;
 }

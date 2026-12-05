@@ -535,7 +535,7 @@ class _RailSettings extends StatelessWidget {
         final palette = context.palette;
         final name = shortcut == null
             ? 'Settings'
-            : 'Settings · ${shortcut.displayLabel}';
+            : 'Settings · ${shortcut.keycapLabel}';
         final detail = [
           if (version.isNotEmpty) 'v$version',
           if (updateWaiting) 'Update available',

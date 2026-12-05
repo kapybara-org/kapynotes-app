@@ -295,6 +295,9 @@ class _HiddenGate implements HiddenNotesGate {
   }
 
   @override
+  Future<bool> isConfigured() async => true;
+
+  @override
   Future<bool> usesPin() async => false;
 
   @override
@@ -334,7 +337,7 @@ Finder settingsAffordance() => find.byWidgetPredicate(
 
 /// The empty state's own New note, rather than the one over the notes list.
 Finder emptyStateNewNote() => find.descendant(
-  of: find.byType(EmptyState),
+  of: emptyPage,
   matching: find.byKey(const ValueKey('empty-new-note')),
 );
 
@@ -520,6 +523,12 @@ Future<void> openSettings(
   await tester.tap(find.byKey(ValueKey('settings-section-${section.name}')));
   await tester.pumpAndSettle();
 }
+
+/// The page with nothing open on it, rather than an empty list.
+final Finder emptyPage = find.byWidgetPredicate(
+  (widget) => widget is EmptyState && !widget.inList,
+  description: 'the empty page',
+);
 
 void main() {
   setUpAll(loadTestFonts);
@@ -2783,14 +2792,14 @@ void main() {
   ) async {
     await pumpApp(tester);
 
-    expect(find.byType(EmptyState), findsOneWidget);
+    expect(emptyPage, findsOneWidget);
     expect(find.byType(PageToolbar), findsOneWidget);
     expect(find.text('No notes yet'), findsOneWidget);
 
     await tester.tap(emptyStateNewNote());
     await tester.pumpAndSettle();
 
-    expect(find.byType(EmptyState), findsNothing);
+    expect(emptyPage, findsNothing);
     expect(find.byType(NoteEditor), findsOneWidget);
     expect(notes.notes, hasLength(1));
   });
@@ -4622,6 +4631,44 @@ void main() {
     expect(notes.notes.last.body, startsWith('petrol 40'));
   });
 
+  testWidgets('Settings finds Search by K and by Shift and F, until Search '
+      'is moved off its default', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(emptyStateNewNote());
+    await tester.pumpAndSettle();
+    await openSettings(tester, section: SettingsSection.shortcuts);
+
+    final field = find.byKey(const ValueKey('settings-search'));
+    final row = find.byKey(
+      const ValueKey('settings-search-result-shortcut-row-findNotes'),
+    );
+    Future<void> search(String keys) async {
+      await tester.enterText(field, keys);
+      await tester.pumpAndSettle();
+    }
+
+    final defaults = ShortcutPrefs.defaultFor(ShortcutAction.findNotes)!;
+    await search(defaults.keycapLabel);
+    expect(row, findsOneWidget);
+    await search(ShortcutPrefs.searchAlias.keycapLabel);
+    expect(row, findsOneWidget);
+    await search(AppPlatform.isMacOS ? 'Cmd' : 'Ctrl');
+    expect(row, findsOneWidget);
+
+    shortcuts.update(
+      ShortcutAction.findNotes,
+      ShortcutBinding(
+        logicalKey: LogicalKeyboardKey.keyU,
+        physicalKey: PhysicalKeyboardKey.keyU,
+        meta: AppPlatform.isMacOS,
+        control: !AppPlatform.isMacOS,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await search(ShortcutPrefs.searchAlias.keycapLabel);
+    expect(row, findsNothing);
+  });
+
   testWidgets('shows and records every editable desktop shortcut', (
     tester,
   ) async {
@@ -4709,7 +4756,7 @@ void main() {
       find.descendant(
         of: find.byType(SpacesRail),
         matching: find.byTooltip(
-          'Settings · ${shortcuts.bindingFor(ShortcutAction.openSettings)!.displayLabel}',
+          'Settings · ${shortcuts.bindingFor(ShortcutAction.openSettings)!.keycapLabel}',
         ),
       ),
       findsOneWidget,
@@ -5034,7 +5081,7 @@ void main() {
     // Reopen brings it back.
     await press(ShortcutAction.closeTab);
     expect(find.byType(EditorPaneFrame), findsNothing);
-    expect(find.byType(EmptyState), findsOneWidget);
+    expect(emptyPage, findsOneWidget);
     await press(ShortcutAction.reopenTab);
     expect(find.byType(EditorPaneFrame), findsOneWidget);
 
@@ -5192,7 +5239,7 @@ void main() {
       // ⌘W closes the last tab too, and the row has nothing left to show.
       await press(tester, ShortcutAction.closeTab);
       expect(tabRow(), findsNothing);
-      expect(find.byType(EmptyState), findsOneWidget);
+      expect(emptyPage, findsOneWidget);
 
       // ⇧⌘T brings back the tab closed last, then the one before it, in front
       // and where it was.
@@ -5271,7 +5318,7 @@ void main() {
 
       await closeFront();
       expect(tabRow(), findsNothing);
-      expect(find.byType(EmptyState), findsOneWidget);
+      expect(emptyPage, findsOneWidget);
       final now = DateTime.now();
       expect(
         find.text(
@@ -5284,7 +5331,7 @@ void main() {
 
       await tester.tap(emptyStateNewNote());
       await tester.pumpAndSettle();
-      expect(find.byType(EmptyState), findsNothing);
+      expect(emptyPage, findsNothing);
       expect(tabTitles(tester), [Note.untitled]);
     });
 
@@ -5327,7 +5374,7 @@ void main() {
       notes.delete(fourth.id);
       await tester.pumpAndSettle();
       expect(tabRow(), findsNothing);
-      expect(find.byType(EmptyState), findsOneWidget);
+      expect(emptyPage, findsOneWidget);
     });
 
     testWidgets(
@@ -6446,6 +6493,11 @@ void main() {
       );
       expect(emptyStateNewNote(), findsOneWidget);
       expect(find.text('Wednesday, 18 November'), findsOneWidget);
+      expect(
+        find.text('Open one of this day’s notes, or start another.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('empty-show-list')), findsNothing);
 
       await tap(tester, day(18));
       expect(tabTitles(tester), ['Standup notes']);
@@ -6467,6 +6519,88 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(tabTitles(tester), ['Standup notes']);
+    });
+
+    testWidgets("a day's own page offers Show notes while the list is "
+        'hidden, and New note with its key (KAP-673)', (tester) async {
+      await library(tester);
+      await tap(tester, day(18));
+      await closeFrontTab(tester);
+      prefs.toggleSidebar();
+      await tester.pumpAndSettle();
+
+      final newNote = emptyStateNewNote();
+      expect(
+        find.descendant(
+          of: newNote,
+          matching: find.text(
+            shortcuts.hintFor(ShortcutAction.newNote)!.keycapLabel,
+          ),
+        ),
+        findsOneWidget,
+      );
+      final show = find.byKey(const ValueKey('empty-show-list'));
+      expect(find.text('Show notes'), findsOneWidget);
+      await tap(tester, show);
+      expect(prefs.sidebarVisible, isTrue);
+      expect(show, findsNothing);
+      expect(dayPageNote('Standup notes'), findsOneWidget);
+    });
+
+    testWidgets("a day's heading in the list picks that day, as the week's "
+        'own day does: its notes come up and the week moves to it (KAPY-153)', (
+      tester,
+    ) async {
+      final days = NoteDayStore(store);
+      await days.load();
+      await library(tester, days: days);
+      Finder heading(String label) => find.ancestor(
+        of: find.byWidgetPredicate(
+          (widget) => widget is RecapDayTitle && widget.label == label,
+        ),
+        matching: find.byType(PickDayHeading),
+      );
+      DateTime? picked() =>
+          tester.widget<DayStrip>(find.byType(DayStrip)).picked;
+      expect(
+        tester.getSemantics(heading('Tue 17')),
+        isSemantics(isButton: true, hasTapAction: true, isHeader: true),
+      );
+
+      // A later day's heading over the list picks it too.
+      days.setDay('October plan', DateTime(2026, 11, 21));
+      await tester.pumpAndSettle();
+      await tap(tester, day(21));
+      final later = find.byKey(const ValueKey('sidebar-group-picked-later'));
+      expect(tester.widget<NotesGroupHeading>(later).onTap, isNotNull);
+
+      await tap(tester, heading('Tue 17'));
+      expect(picked(), DateTime(2026, 11, 17));
+      expect(tabTitles(tester), ['Pricing ideas']);
+      expect(openNoteBody(tester), 'Pricing ideas');
+      expect(lit(tester), ['Pricing ideas']);
+
+      await tap(tester, heading('Yesterday'));
+      expect(picked(), DateTime(2026, 11, 18));
+      expect(tabTitles(tester), ['Standup notes']);
+
+      // The day shown, its tabs on screen, stays as it is.
+      await tap(tester, find.widgetWithText(NoteRow, 'Pricing ideas'));
+      expect(tabTitles(tester), ['Pricing ideas']);
+      await tap(tester, heading('Tue 17'));
+      expect(tabTitles(tester), ['Pricing ideas']);
+
+      // Grouped by tag or A to Z, no heading is a day's.
+      for (final grouping in [NotesGrouping.byTag, NotesGrouping.aToZ]) {
+        prefs.notesGrouping = grouping;
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widgetList<PickDayHeading>(find.byType(PickDayHeading))
+              .where((heading) => heading.onTap != null),
+          isEmpty,
+        );
+      }
     });
 
     testWidgets("a day picked brings its heading, whole, to the list's top, "
@@ -8001,9 +8135,7 @@ void main() {
     );
     expect(
       tooltip.message,
-      contains(
-        shortcuts.bindingFor(ShortcutAction.toggleSidebar)!.displayLabel,
-      ),
+      contains(shortcuts.bindingFor(ShortcutAction.toggleSidebar)!.keycapLabel),
     );
   });
 
@@ -8149,8 +8281,8 @@ void main() {
       await tester.pumpAndSettle();
 
       final binding = shortcuts.bindingFor(ShortcutAction.findNotes)!;
-      expect(binding.logicalKey, LogicalKeyboardKey.keyF);
-      expect(binding.shift, isTrue);
+      expect(binding.logicalKey, LogicalKeyboardKey.keyK);
+      expect(binding.shift, isFalse);
       await pressShortcut(tester, binding);
       expect(find.byKey(const ValueKey('command-menu')), findsOneWidget);
       expect(prefs.sidebarVisible, isFalse);
@@ -8245,36 +8377,127 @@ void main() {
       expect(notes.notes.first.isArchived, isFalse);
     });
 
-    // K opened Search too, wherever no words were selected.
-    testWidgets('K links the words selected in a note, and opens nothing '
-        'else', (tester) async {
-      await pumpApp(tester);
+    Future<Finder> openNoteField(WidgetTester tester) async {
       notes.create(body: 'Read the tram timetable');
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(NoteRow, 'Read the tram timetable'));
       await tester.pumpAndSettle();
-
       final editor = find.descendant(
         of: find.byType(NoteEditor),
         matching: noteField,
       );
       await tester.tap(editor);
       await tester.pumpAndSettle();
-      final link = shortcuts.bindingFor(ShortcutAction.formatLink)!;
-      expect(link.logicalKey, LogicalKeyboardKey.keyK);
+      return editor;
+    }
+
+    testWidgets('K links the words selected in a note, and opens Search where '
+        'none are', (tester) async {
+      await pumpApp(tester);
+      final editor = await openNoteField(tester);
+      final key = shortcuts.bindingFor(ShortcutAction.findNotes)!;
+      expect(key, shortcuts.bindingFor(ShortcutAction.formatLink));
+
       tester.widget<NoteField>(editor).controller.selection =
           const TextSelection(baseOffset: 9, extentOffset: 23);
       await tester.pump();
-      await pressShortcut(tester, link);
+      await pressShortcut(tester, key);
       expect(find.byKey(const ValueKey('command-menu')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('selection-link-field')),
+        findsOneWidget,
+      );
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       tester.widget<NoteField>(editor).controller.selection =
           const TextSelection.collapsed(offset: 4);
       await tester.pump();
+      await pressShortcut(tester, key);
+      expect(find.byKey(const ValueKey('command-menu')), findsOneWidget);
+      expect(find.byKey(const ValueKey('selection-link-field')), findsNothing);
+    });
+
+    testWidgets('K opens Search from the list, a note, Tasks, Drawings and '
+        'Shared', (tester) async {
+      await pumpApp(tester);
+      final key = shortcuts.bindingFor(ShortcutAction.findNotes)!;
+      final menu = find.byKey(const ValueKey('command-menu'));
+
+      Future<void> opens(String reason) async {
+        await pressShortcut(tester, key);
+        expect(menu, findsOneWidget, reason: reason);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(menu, findsNothing, reason: reason);
+      }
+
+      await opens('the list');
+      await openNoteField(tester);
+      await opens('a note');
+      for (final space in ['tasks', 'drawings', 'shared']) {
+        final rail = find.byKey(ValueKey('rail-$space'));
+        if (rail.evaluate().isEmpty) continue;
+        await tester.tap(rail);
+        await tester.pumpAndSettle();
+        await opens(space);
+      }
+    });
+
+    testWidgets('Shift and F still opens Search, with or without words '
+        'selected', (tester) async {
+      await pumpApp(tester);
+      final editor = await openNoteField(tester);
+      final alias = shortcuts.findNotesAlias!;
+      expect(alias, ShortcutPrefs.searchAlias);
+      expect(alias.logicalKey, LogicalKeyboardKey.keyF);
+      expect(alias.shift, isTrue);
+
+      await pressShortcut(tester, alias);
+      expect(find.byKey(const ValueKey('command-menu')), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      tester.widget<NoteField>(editor).controller.selection =
+          const TextSelection(baseOffset: 9, extentOffset: 23);
+      await tester.pump();
+      await pressShortcut(tester, alias);
+      expect(find.byKey(const ValueKey('command-menu')), findsOneWidget);
+    });
+
+    testWidgets("a Search key of someone's own keeps K for Link alone, and "
+        'Shift and F is theirs too', (tester) async {
+      final own = ShortcutBinding(
+        logicalKey: LogicalKeyboardKey.keyU,
+        physicalKey: PhysicalKeyboardKey.keyU,
+        meta: AppPlatform.isMacOS,
+        control: !AppPlatform.isMacOS,
+        shift: true,
+      );
+      shortcuts.update(ShortcutAction.findNotes, own);
+      await pumpApp(tester);
+      final editor = await openNoteField(tester);
+      final menu = find.byKey(const ValueKey('command-menu'));
+      final link = shortcuts.bindingFor(ShortcutAction.formatLink)!;
+
       await pressShortcut(tester, link);
-      expect(find.byKey(const ValueKey('command-menu')), findsNothing);
+      expect(menu, findsNothing);
+      await pressShortcut(tester, ShortcutPrefs.searchAlias);
+      expect(menu, findsNothing);
+
+      await pressShortcut(tester, own);
+      expect(menu, findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      tester.widget<NoteField>(editor).controller.selection =
+          const TextSelection(baseOffset: 9, extentOffset: 23);
+      await tester.pump();
+      await pressShortcut(tester, link);
+      expect(
+        find.byKey(const ValueKey('selection-link-field')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('New drawing and the Go to keys work from anywhere', (
@@ -9608,7 +9831,7 @@ void main() {
         isSemantics(
           label: 'New note',
           tooltip:
-              'New note  ${shortcuts.hintFor(ShortcutAction.newNote)!.displayLabel}',
+              'New note  ${shortcuts.hintFor(ShortcutAction.newNote)!.keycapLabel}',
           isButton: true,
           hasTapAction: true,
           isFocusable: true,
@@ -10119,7 +10342,7 @@ void main() {
       findsNothing,
       reason: 'its tab was the last',
     );
-    expect(find.byType(EmptyState), findsOneWidget);
+    expect(emptyPage, findsOneWidget);
 
     await showInFilter(tester, NotesShow.archive);
     expect(find.widgetWithText(NoteRow, 'Third'), findsOneWidget);
@@ -10155,7 +10378,7 @@ void main() {
       expect(notes.search('Private'), isEmpty);
       expect(
         find.text(
-          'Moved to Hidden Notes. Press ${hiddenShortcut.displayLabel} to '
+          'Moved to Hidden Notes. Press ${hiddenShortcut.keycapLabel} to '
           'find it.',
         ),
         findsOneWidget,
@@ -10908,8 +11131,8 @@ void main() {
         'note', (tester) async {
       await openNote(tester, TargetPlatform.macOS);
       expect(
-        shortcuts.bindingFor(ShortcutAction.deleteNote)!.displayLabel,
-        'Cmd + Delete',
+        shortcuts.bindingFor(ShortcutAction.deleteNote)!.keycapLabel,
+        '⌘⌫',
       );
 
       await press(
@@ -10925,8 +11148,8 @@ void main() {
     testWidgets('is Shift+Delete on Windows', (tester) async {
       await openNote(tester, TargetPlatform.windows);
       expect(
-        shortcuts.bindingFor(ShortcutAction.deleteNote)!.displayLabel,
-        'Shift + Delete',
+        shortcuts.bindingFor(ShortcutAction.deleteNote)!.keycapLabel,
+        'Shift+Delete',
       );
 
       await press(
@@ -16389,7 +16612,7 @@ void main() {
       );
       expect(
         find.byTooltip(
-          'New note  ${shortcuts.bindingFor(ShortcutAction.newNote)!.displayLabel}',
+          'New note  ${shortcuts.bindingFor(ShortcutAction.newNote)!.keycapLabel}',
         ),
         findsOneWidget,
       );
@@ -16419,7 +16642,7 @@ void main() {
       );
       expect(
         find.byTooltip(
-          'New note  ${shortcuts.bindingFor(ShortcutAction.newNote)!.displayLabel}',
+          'New note  ${shortcuts.bindingFor(ShortcutAction.newNote)!.keycapLabel}',
         ),
         findsOneWidget,
       );
@@ -16442,7 +16665,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(SidebarWindowBar),
-          matching: find.byTooltip('Hide notes  ${binding.displayLabel}'),
+          matching: find.byTooltip('Hide notes  ${binding.keycapLabel}'),
         ),
         findsOneWidget,
       );
@@ -16531,7 +16754,7 @@ void main() {
         opened.add(id);
       }
 
-      await tester.tap(find.byKey(const ValueKey('sidebar-empty-new-drawing')));
+      await tester.tap(find.byKey(const ValueKey('empty-new-drawing')));
       await tester.pumpAndSettle();
       expectNewDrawing();
 
@@ -16649,7 +16872,7 @@ void main() {
 
       await openSpace(tester, 'drawings');
       expect(find.text('No drawings yet'), findsOneWidget);
-      expect(find.byType(EmptyState), findsOneWidget);
+      expect(emptyPage, findsOneWidget);
       expect(noteField, findsNothing);
       expect(find.byType(DrawingCanvas), findsNothing);
 
@@ -16715,16 +16938,16 @@ void main() {
       );
     });
 
-    for (final (drawings, listShown, newDrawing, recent) in [
-      (false, true, false, false),
-      (true, true, true, false),
-      (true, false, true, true),
+    for (final (drawings, listShown) in [
+      (false, true),
+      (false, false),
+      (true, true),
+      (true, false),
     ]) {
       testWidgets(
         "Drawings' own page with ${drawings ? 'drawings' : 'none yet'} and "
-        'the list ${listShown ? 'shown' : 'hidden'} has '
-        '${newDrawing ? 'New drawing' : 'no button'} and '
-        '${recent ? 'Recent' : 'no Recent'}',
+        'the list ${listShown ? 'shown' : 'hidden'} always offers New '
+        'drawing, and Show drawings and Recent only with the list hidden',
         (tester) async {
           store.data['notes.v1'] = [
             {
@@ -16750,23 +16973,65 @@ void main() {
           }
           await openSpace(tester, 'drawings');
 
-          expect(find.text('No drawing open'), findsOneWidget);
           expect(
-            find.byKey(const ValueKey('empty-new-drawing')),
-            newDrawing ? findsOneWidget : findsNothing,
+            find.text(
+              drawings ? 'No drawing open' : 'Start your first drawing',
+            ),
+            findsOneWidget,
+          );
+          expect(
+            find.textContaining('Sketches, diagrams and wireframes'),
+            drawings ? findsNothing : findsOneWidget,
+            reason: 'with none yet the page says what drawings are for',
           );
           expect(
             find.byKey(const ValueKey('sidebar-empty-new-drawing')),
-            !drawings && listShown ? findsOneWidget : findsNothing,
-            reason: 'the list offers New drawing over its own No drawings yet',
+            findsNothing,
+            reason: "beside the page, the page's New drawing leads",
           );
+          final show = find.byKey(const ValueKey('empty-show-list'));
+          expect(show, drawings && !listShown ? findsOneWidget : findsNothing);
           expect(
             find.byKey(const ValueKey('recent-drawing-sketch')),
-            recent ? findsOneWidget : findsNothing,
+            drawings && !listShown ? findsOneWidget : findsNothing,
           );
+          if (show.evaluate().isNotEmpty) {
+            await tester.tap(show);
+            await tester.pumpAndSettle();
+            expect(prefs.sidebarVisible, isTrue);
+            expect(find.widgetWithText(NoteRow, 'Sketch'), findsOneWidget);
+            expect(show, findsNothing);
+          }
+
+          await tester.tap(find.byKey(const ValueKey('empty-new-drawing')));
+          await tester.pumpAndSettle();
+          expect(
+            notes.notes.where((note) => note.isDrawing),
+            hasLength(drawings ? 2 : 1),
+          );
+          expect(find.byType(DrawingCanvas), findsOneWidget);
         },
       );
     }
+
+    testWidgets('in a window too narrow for the list beside the page, '
+        "the header's way to the list opens it over the page, and there it "
+        'keeps its own New drawing', (tester) async {
+      await notes.load();
+      notes.create(body: 'Words');
+      await pumpApp(tester, size: const Size(600, 720));
+      await openSpace(tester, 'drawings');
+      expect(find.text('Start your first drawing'), findsOneWidget);
+      expect(find.byType(Sidebar), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('page-show-list')));
+      await tester.pumpAndSettle();
+      expect(find.byType(Sidebar), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('sidebar-empty-new-drawing')));
+      await tester.pumpAndSettle();
+      expect(notes.notes.where((note) => note.isDrawing), hasLength(1));
+      expect(find.byType(DrawingCanvas), findsOneWidget);
+    });
 
     testWidgets("Drawings opens on its own page, with New drawing and the "
         'recent drawings to open there, and Notes gets the note back', (
@@ -16816,6 +17081,44 @@ void main() {
       expect(find.byType(DrawingCanvas), findsOneWidget);
       expect(spaceTitle(tester), 'Drawings');
     });
+
+    for (final (shown, title, detail) in [
+      ('archive', 'Archive is empty', 'Notes you archive wait here.'),
+      (
+        'trash',
+        'Recently deleted is empty',
+        'Deleted notes wait here for 30 days.',
+      ),
+    ]) {
+      testWidgets('an empty $shown with the list hidden says so on the page, '
+          'and Show notes brings the list back', (tester) async {
+        await notes.load();
+        notes.create(body: 'Words');
+        await pumpApp(tester);
+        await tester.tap(find.byKey(const ValueKey('notes-view')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey('notes-filter-$shown')));
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.text('No note open'), findsOneWidget);
+        expect(find.byKey(const ValueKey('empty-new-note')), findsNothing);
+
+        prefs.toggleSidebar();
+        await tester.pumpAndSettle();
+        Finder onPage(String text) => find.descendant(
+          of: find.byType(PagePane),
+          matching: find.text(text),
+        );
+        expect(onPage(title), findsOneWidget);
+        expect(onPage(detail), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('empty-show-list')));
+        await tester.pumpAndSettle();
+        expect(prefs.sidebarVisible, isTrue);
+        expect(find.byKey(const ValueKey('empty-show-list')), findsNothing);
+        expect(find.text('No note open'), findsOneWidget);
+      });
+    }
 
     for (final shown in ['archive', 'trash']) {
       testWidgets('leaving the $shown opened from Drawings comes back to '
@@ -16902,7 +17205,7 @@ void main() {
         expect(find.text('Words'), findsNothing);
         // Nor does the drawing take its place: Notes has nothing to open.
         expect(find.byType(DrawingCanvas), findsNothing);
-        expect(find.byType(EmptyState), findsOneWidget);
+        expect(emptyPage, findsOneWidget);
       });
     }
 
@@ -16974,7 +17277,7 @@ void main() {
       final binding = shortcuts.bindingFor(ShortcutAction.openSettings)!;
       expect(gear, findsOneWidget);
       expect(
-        find.byTooltip('Settings · ${binding.displayLabel}'),
+        find.byTooltip('Settings · ${binding.keycapLabel}'),
         findsOneWidget,
       );
       // One way in: the page's toolbar no longer carries a second gear.
@@ -18230,7 +18533,7 @@ void main() {
       await tester.runAsync(() async {
         await tester.tap(chip(later));
         final newNote = find.descendant(
-          of: find.byType(EmptyState),
+          of: emptyPage,
           matching: find.text('New note'),
         );
         for (var wait = 0; wait < 100 && newNote.evaluate().isEmpty; wait++) {

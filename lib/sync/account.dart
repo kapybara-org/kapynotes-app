@@ -26,6 +26,7 @@ import 'recovery_key.dart';
 import 'sharing.dart';
 import 'space_keyring.dart';
 import '../speech/speech_api.dart';
+import 'mcp_web_api.dart';
 import 'sync_api.dart';
 import 'sync_service.dart';
 import 'sync_state.dart';
@@ -109,6 +110,25 @@ class Account extends ChangeNotifier {
   /// transcription in it — a test, or a server with none configured — in which
   /// case [speech] stays null and the queue never runs.
   SpeechApi Function(String token)? speechApiFor;
+
+  /// Builds the server's side of assistants on the web for a session; set
+  /// where the app is put together, like [speechApiFor].
+  McpWebApi Function(String token)? mcpWebFor;
+  McpWebApi? _mcpWeb;
+  String? _mcpWebToken;
+
+  /// The server's side of assistants on the web while signed in: the same
+  /// one for as long as the session lasts.
+  McpWebApi? get mcpWeb {
+    final token = _token;
+    final make = mcpWebFor;
+    if (token == null || make == null) return null;
+    if (token != _mcpWebToken) {
+      _mcpWebToken = token;
+      _mcpWeb = make(token);
+    }
+    return _mcpWeb;
+  }
 
   /// What this account has bought, and the way to buy more. Set once by
   /// `main` and never torn down with sync: a purchase belongs to the session,

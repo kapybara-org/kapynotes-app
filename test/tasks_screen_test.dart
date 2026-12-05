@@ -1154,11 +1154,14 @@ void main() {
       await tester.tap(find.byTooltip('More'));
       await tester.pumpAndSettle();
       for (final entry in [
+        'Show note',
+        'Open in Notes',
         'Do now',
         'Add to Up next',
         'Move to the end',
+        'Mark done',
+        'Copy text',
         'Details',
-        'Open “Errands”',
         'Remove…',
       ]) {
         expect(find.byKey(ValueKey('task-menu-$entry')), findsOneWidget);
@@ -1213,7 +1216,7 @@ void main() {
             )
             .first,
       );
-      expect(node.getSemanticsData().customSemanticsActionIds, hasLength(6));
+      expect(node.getSemanticsData().customSemanticsActionIds, hasLength(9));
       semantics.dispose();
       await settle(tester);
     });
@@ -2473,5 +2476,32 @@ void main() {
       await golden(tester, 'd5_evening');
       await settle(tester);
     });
+  });
+
+  testWidgets('with no tasks, Today says where tasks come from, and an empty '
+      'Done says what fills it', (tester) async {
+    await setUpTasks(tester, 'Groceries\nMilk and eggs');
+    await pumpScreen(tester);
+    expect(find.text('No tasks yet'), findsOneWidget);
+    expect(
+      find.text('Type one above, or add a checklist to any note.'),
+      findsOneWidget,
+    );
+
+    await pumpScreen(tester, filter: const TaskFilter.done());
+    expect(find.text('Nothing done yet'), findsOneWidget);
+    expect(find.text('Tasks you tick off show up here.'), findsOneWidget);
+  });
+
+  testWidgets('a Done with tasks in it says nothing about an empty Done', (
+    tester,
+  ) async {
+    await setUpTasks(tester, 'Errands\n☐ Pay the rent');
+    await tester.runAsync(
+      () => tasks.setDone(tasks.read().open.first, done: true),
+    );
+    await pumpScreen(tester, filter: const TaskFilter.done());
+    expect(find.text('Nothing done yet'), findsNothing);
+    await settle(tester);
   });
 }

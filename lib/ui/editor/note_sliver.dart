@@ -240,6 +240,17 @@ class NoteLayout {
   /// offsets. Null, or null for a line, to fill the writing's own boxes.
   List<Rect>? Function(int line, TextRange selected)? selectionOf;
 
+  /// The shape the rects [selectionOf] gives for a line are cut to, in the
+  /// line's coordinates, such as a table's rounded edge; null for none.
+  RRect? Function(int line)? selectionClipOf;
+
+  /// Where a selection handle points, in the coordinates of the line holding
+  /// [offset], when its end of the selection is somewhere the writing doesn't
+  /// show, such as a table's edge: the start handle when [start], the end
+  /// handle otherwise. Null, or null for an offset, to point under the
+  /// writing as usual.
+  Offset? Function(int offset, {required bool start})? handleAt;
+
   /// Paragraphs of lines shown before, by what they draw, so that a line
   /// scrolled back into view, or moved by an edit above it, isn't laid out
   /// again. The least recently used go first.
@@ -340,14 +351,20 @@ class NoteLayout {
 
   /// Scrolls [position] so that the note's last line ends at the bottom of
   /// the viewport, exactly, or [below] above it, measuring the last
-  /// screenful first. It scrolls as a jump does, so what follows the scroll
-  /// offset follows this too.
-  void jumpToEnd(ScrollPosition position, {double below = 0}) {
+  /// screenful first, and says whether it scrolled. It scrolls only when the
+  /// last line ends lower than that: scrolled further, into the room after
+  /// the note, the last line already shows. It scrolls as a jump does, so
+  /// what follows the scroll offset follows this too.
+  bool jumpToEnd(ScrollPosition position, {double below = 0}) {
     final sliver = _sliver;
-    if (_heights == null || sliver == null) return;
-    final end = endOffset(sliver.constraints, below: below);
+    if (_heights == null || sliver == null) return false;
+    final end =
+        sliver.constraints.precedingScrollExtent +
+        endOffset(sliver.constraints, below: below);
+    if (position.pixels >= end - precisionErrorTolerance) return false;
     sliver._anchor = null;
-    position.jumpTo(sliver.constraints.precedingScrollExtent + end);
+    position.jumpTo(end);
+    return true;
   }
 
   /// How far into the note it is scrolled when its last line ends at the
@@ -366,6 +383,16 @@ class NoteLayout {
   /// should be scrolled instead, or null to stay; so the frame it paints is
   /// already there, rather than the one after.
   double? Function(SliverConstraints constraints)? revealOnLayout;
+
+  /// How much of a viewport that tall is covered over its bottom, such as by
+  /// a keyboard on its way: the note's end shows on the bottom of what is
+  /// left above it.
+  double Function(double viewport)? coveredBelow;
+
+  /// Hears that the sliver moved the scroll offset itself while laying out,
+  /// to keep the note's end on the bottom, which a [ScrollPosition] makes
+  /// without telling its listeners.
+  VoidCallback? onEndKept;
 
   void _setWidth(double width) {
     if (width == _width) return;
@@ -704,6 +731,13 @@ class RenderNoteSliver extends RenderSliverMultiBoxAdaptor {
   /// The first line in view at the last layout, and its top then.
   ({int line, double top})? _anchor;
 
+  /// How far into the note it was scrolled at the last layout with its end
+  /// on the bottom. A view no further than that was no view into the room
+  /// after the note, and the note getting shorter or the viewport taller
+  /// doesn't put it there: it keeps the end on the bottom, as before there
+  /// was room past it. Null after a reveal, which places the view itself.
+  double? _lastEnd;
+
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
@@ -761,6 +795,7 @@ class RenderNoteSliver extends RenderSliverMultiBoxAdaptor {
       final moved = target - constraints.scrollOffset;
       if (moved.abs() > precisionErrorTolerance) {
         _anchor = null;
+        _lastEnd = null;
         geometry = SliverGeometry(scrollOffsetCorrection: moved);
         return;
       }
@@ -777,6 +812,22 @@ class RenderNoteSliver extends RenderSliverMultiBoxAdaptor {
     }
 
     final scrollOffset = constraints.scrollOffset;
+    final below =
+        layout.coveredBelow?.call(constraints.viewportMainAxisExtent) ?? 0;
+    final shown = constraints.viewportMainAxisExtent - below;
+    final lastEnd = _lastEnd;
+    if (lastEnd != null &&
+        scrollOffset <= lastEnd + precisionErrorTolerance &&
+        scrollOffset + 2 * shown >= heights.total) {
+      final end = layout.endOffset(constraints, below: below);
+      if (scrollOffset > end + precisionErrorTolerance) {
+        _anchor = null;
+        layout.onEndKept?.call();
+        geometry = SliverGeometry(scrollOffsetCorrection: end - scrollOffset);
+        return;
+      }
+    }
+
     final first = heights.lineAt(scrollOffset);
     final firstTop = heights.topOf(first);
     final cacheStart = scrollOffset + constraints.cacheOrigin;
@@ -873,6 +924,7 @@ class RenderNoteSliver extends RenderSliverMultiBoxAdaptor {
       hasVisualOverflow: true,
     );
     _anchor = (line: first, top: firstTop);
+    _lastEnd = math.max(0, total - shown);
     childManager.didFinishLayout();
   }
 }
@@ -1185,17 +1237,22 @@ class RenderNoteLine extends RenderBox
         extentOffset: math.min(selection.end, end) - start,
         affinity: selection.affinity,
       );
+      final at = layout.handleAt?.call(
+        first ? selection.start : selection.end,
+        start: first,
+      );
       context.pushLayer(
         LeaderLayer(
           link: link,
           offset:
               offset +
-              handlePointIn(
-                paragraph,
-                range,
-                start: first,
-                width: layout.width!,
-              ),
+              (at ??
+                  handlePointIn(
+                    paragraph,
+                    range,
+                    start: first,
+                    width: layout.width!,
+                  )),
         ),
         (context, offset) {},
         Offset.zero,
@@ -1320,8 +1377,15 @@ class RenderNoteLine extends RenderBox
     final length = layout.lines[_line].length;
     if (from == to) {
       // A blank line shows its line break selected as a selected space,
-      // which is how its paragraph is laid out.
+      // which is how its paragraph is laid out, unless the layout draws it.
       if (length == 0 && _line < layout.length - 1) {
+        final drawn = layout.selectionOf?.call(_line, TextRange.collapsed(0));
+        if (drawn != null) {
+          for (final rect in drawn) {
+            fillRect(rect.shift(offset));
+          }
+          return const [];
+        }
         for (final box in paragraph.getBoxesForSelection(
           const TextSelection(baseOffset: 0, extentOffset: 1),
           boxHeightStyle: BoxHeightStyle.strut,
@@ -1336,9 +1400,16 @@ class RenderNoteLine extends RenderBox
       TextRange(start: from, end: to),
     );
     if (drawn != null) {
+      final clip = layout.selectionClipOf?.call(_line);
+      if (clip != null) {
+        canvas
+          ..save()
+          ..clipRRect(clip.shift(offset));
+      }
       for (final rect in drawn) {
         fillRect(rect.shift(offset));
       }
+      if (clip != null) canvas.restore();
       return const [];
     }
     final widgets = _widgetOffsets;

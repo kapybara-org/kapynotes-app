@@ -27,10 +27,13 @@ import 'compact_icon_button.dart';
 import 'context_menu.dart';
 import 'editor/note_footer.dart' show typingStatusText;
 import 'editor_panes.dart';
+import 'empty_state.dart';
 import 'folders_ui.dart';
 import 'join/joining_ui.dart' show joinedLine;
 import 'keycap.dart';
 import 'member_avatars.dart';
+import 'note_hover_preview.dart';
+import 'note_menu.dart';
 import 'note_picks.dart';
 import 'note_row_swipe.dart';
 import '../recaps/recap_period.dart';
@@ -45,9 +48,8 @@ import 'sharing_sheet.dart';
 import 'sidebar_timestamp.dart';
 import 'tag_colours.dart';
 import 'tag_ui.dart';
-import 'tasks/task_marks.dart' show metaStyle, uiStyle;
+import 'tasks/task_marks.dart' show uiStyle;
 import 'tonal_button.dart';
-import 'touch_sheet.dart';
 import 'window_drag_area.dart';
 
 /// What putting a note away looks like, everywhere it is offered: the filing
@@ -185,6 +187,7 @@ class Sidebar extends StatelessWidget {
     this.openElsewhereIds = const {},
     this.ofPickedDay,
     this.pickedLater,
+    this.onPickDay,
     this.revealId,
     this.onOpenInNewTab,
     this.onOpenSelectedInNewTab,
@@ -286,6 +289,10 @@ class Sidebar extends StatelessWidget {
   /// until their day: shown under that day's heading over the list while the
   /// day stays picked.
   final ({DateTime day, List<Note> notes})? pickedLater;
+
+  /// Picks a day from its heading in the list, with the notes under it, as
+  /// the page's week does. Null leaves the headings labels.
+  final void Function(DateTime day, List<Note> notes)? onPickDay;
 
   /// The note whose row scrolls into view as it comes to this, as a day
   /// picked in the week names the first of its notes.
@@ -691,23 +698,39 @@ extension on Sidebar {
 
   Widget _buildEmpty(BuildContext context) {
     final onWhenChanged = this.onWhenChanged;
-    if (query.trim().isEmpty && when != NotesWhen.anyTime) {
-      return SidebarEmpty(
-        message: 'No ${drawings ? 'drawings' : 'notes'} ${when.phrase}',
+    final searching = query.trim().isNotEmpty;
+    if (!searching && when != NotesWhen.anyTime) {
+      return EmptyState.list(
+        title: 'No ${drawings ? 'drawings' : 'notes'} ${when.phrase}',
         action: onWhenChanged == null
             ? null
-            : TonalButton(
+            : EmptyAction(
                 key: const ValueKey('sidebar-empty-action'),
+                icon: KapyIcons.calendarOutlined,
                 label: NotesWhen.anyTime.label,
                 onPressed: () => onWhenChanged(NotesWhen.anyTime),
               ),
       );
     }
-    if (drawings && query.trim().isEmpty) {
-      return _DrawingsEmpty(onNewDrawing: onNewDrawing);
+    if (drawings && !searching) {
+      final onNewDrawing = this.onNewDrawing;
+      return EmptyState.list(
+        title: 'No drawings yet',
+        hand: true,
+        detail: onNewDrawing == null
+            ? null
+            : 'Sketches, diagrams and wireframes live here, apart from your '
+                  'notes.',
+        action: onNewDrawing == null
+            ? null
+            : EmptyAction(
+                key: const ValueKey('sidebar-empty-new-drawing'),
+                label: 'New drawing',
+                onPressed: onNewDrawing,
+              ),
+      );
     }
-    if (onAddNotes case final onAddNotes?
-        when query.trim().isEmpty && !filtersActive) {
+    if (onAddNotes case final onAddNotes? when !searching && !filtersActive) {
       // Scrolls where the keyboard or a large text size leaves it too little
       // room, so its Add notes is never cut off.
       return CustomScrollView(
@@ -715,9 +738,9 @@ extension on Sidebar {
         slivers: [
           SliverFillRemaining(
             hasScrollBody: false,
-            child: SidebarEmpty(
-              message: 'Nothing in this folder yet',
-              action: TonalButton(
+            child: EmptyState.list(
+              title: 'Nothing in this folder yet',
+              action: EmptyAction(
                 key: const ValueKey('phone-folder-empty-add'),
                 icon: KapyIcons.noteAddRounded,
                 label: 'Add notes',
@@ -728,11 +751,11 @@ extension on Sidebar {
         ],
       );
     }
-    final nothingShared = query.trim().isEmpty && _onSharedTab;
+    final nothingShared = !searching && _onSharedTab;
     final onStartSharing = this.onStartSharing;
-    return SidebarEmpty(
-      hand: query.trim().isEmpty,
-      message: query.trim().isEmpty
+    return EmptyState.list(
+      hand: !searching,
+      title: !searching
           ? archiveMode
                 ? 'Archived Notes is empty'
                 : trashMode
@@ -745,14 +768,18 @@ extension on Sidebar {
           : drawings
           ? 'No matching drawings'
           : 'No matching notes',
-      detail: nothingShared
+      detail: nothingShared && onStartSharing != null
           ? 'Pick notes and someone to share them with. Only the people you '
                 'add, or anyone with a link you turn on, can see them.'
-          : trashMode && query.trim().isEmpty
+          : trashMode && !searching
           ? 'Deleted notes wait here for 30 days.'
+          : archiveMode && !searching
+          ? 'Notes you archive wait here.'
+          : hiddenMode && !searching
+          ? 'Notes you hide wait here.'
           : null,
       action: nothingShared && onStartSharing != null
-          ? TonalButton(
+          ? EmptyAction(
               key: const ValueKey('sidebar-empty-share'),
               icon: KapyIcons.shareRounded,
               label: 'Share with someone',
@@ -1811,9 +1838,12 @@ extension on Sidebar {
                   key: ValueKey('recap-heading-${keyOf(period)}'),
                   phone: phone,
                   axis: axis,
-                  title: dayTitle(
-                    period.first,
-                    thisWeek: !period.first.isBefore(rail.week.first),
+                  title: PickDayHeading(
+                    onTap: _pickDayOf(period.first, notes),
+                    child: dayTitle(
+                      period.first,
+                      thisWeek: !period.first.isBefore(rail.week.first),
+                    ),
                   ),
                   icon: icon(period, state, ground),
                 ),
@@ -2054,6 +2084,7 @@ extension on Sidebar {
                 day,
                 today: dayShown(now(), displayTime),
               ).$1,
+              onTap: _pickDayOf(day, notes),
             ),
             notes,
           ),
@@ -2088,6 +2119,10 @@ extension on Sidebar {
               key: ValueKey('sidebar-group-${group.label}'),
               label: group.label,
               detail: group.detail,
+              onTap: switch (group.day) {
+                final day? => _pickDayOf(day, group.notes),
+                null => null,
+              },
             ),
             group.notes,
           ),
@@ -2098,6 +2133,13 @@ extension on Sidebar {
 
     return _fading(context, _list(rows, revealAt: revealAt));
   }
+
+  /// What clicking [day]'s heading does: picks it, with [notes] under it.
+  VoidCallback? _pickDayOf(DateTime day, List<Note> notes) =>
+      switch (onPickDay) {
+        final pick? => () => pick(day, notes),
+        null => null,
+      };
 
   /// How far under the list's top its first heading sits: past the list's
   /// own room, and on a phone the 12 a first heading has over it.
@@ -2647,7 +2689,7 @@ class SidebarWindowBar extends StatelessWidget {
   /// New's name and chord on hover, as the page's + names it while this bar
   /// is hidden.
   static String newTooltip(String noun, ShortcutBinding? shortcut) =>
-      ['New $noun', ?shortcut?.displayLabel].join('  ');
+      ['New $noun', ?shortcut?.keycapLabel].join('  ');
 
   @override
   Widget build(BuildContext context) {
@@ -2754,7 +2796,7 @@ class SidebarWindowBar extends StatelessWidget {
                       key: const ValueKey('sidebar-ask-kapy'),
                       tooltip: askKapyShortcut == null
                           ? 'Ask Kapy'
-                          : 'Ask Kapy  ${askKapyShortcut.displayLabel}',
+                          : 'Ask Kapy  ${askKapyShortcut.keycapLabel}',
                       extent: extent,
                       radius: AppRadii.control,
                       onPressed: onAskKapy,
@@ -2782,7 +2824,7 @@ class SidebarWindowBar extends StatelessWidget {
                     key: const ValueKey('sidebar-hide'),
                     tooltip: hideShortcut == null
                         ? 'Hide notes'
-                        : 'Hide notes  ${hideShortcut.displayLabel}',
+                        : 'Hide notes  ${hideShortcut.keycapLabel}',
                     extent: extent,
                     radius: AppRadii.control,
                     onPressed: onHide,
@@ -3307,9 +3349,9 @@ class _SidebarSearchFieldState extends State<SidebarSearchField> {
       return null;
     }
     return Tooltip(
-      message: '$placeholder · ${shortcut.displayLabel}',
+      message: '$placeholder · ${shortcut.keycapLabel}',
       child: Semantics(
-        label: 'Search shortcut ${shortcut.displayLabel}',
+        label: 'Search shortcut ${shortcut.keycapLabel}',
         excludeSemantics: true,
         child: Text(
           shortcut.keycapLabel,
@@ -3909,197 +3951,41 @@ class _NoteRowState extends State<NoteRow> {
       return widget.pickedActions?.call(context) ??
           (heading: null, groups: const []);
     }
-    // Named only where there is a keyboard to press it on: this same menu
-    // opens on a long press on a phone, and a chord nobody there can type is
-    // a line of noise beside the thing they came to tap.
-    final archiveShortcut = AppPlatform.hasPointer
-        ? widget.archiveShortcut
-        : null;
-    return (
-      heading: null,
-      groups: [
-        [
-          if (AppPlatform.isMobile && widget.onToggleChecked != null)
-            const KapyMenuAction(
-              value: 'select',
-              label: 'Select',
-              icon: KapyIcons.checklistRounded,
-            ),
-          if (_canOpenInNewTab)
-            KapyMenuAction(
-              value: 'open-tab',
-              label: 'Open in new tab',
-              icon: KapyIcons.openExternalRounded,
-              hint: AppPlatform.isMacOS ? '⌘↵' : 'Ctrl+Enter',
-            ),
-          if (_canOpenToSide)
-            KapyMenuAction(
-              value: 'open-side',
-              label: 'Open to the side',
-              icon: KapyIcons.viewColumnOutlined,
-              hint: AppPlatform.isMacOS ? '⌥ click' : 'Alt+Click',
-            ),
-        ],
-        [
-          if (widget.onTogglePin != null)
-            KapyMenuAction(
-              value: 'pin',
-              label: widget.pinned ? 'Unpin note' : 'Pin note',
-              icon: KapyIcons.pinOutlined,
-            ),
-          if (TagShelf.maybeOf(context) != null)
-            const KapyMenuAction(
-              value: 'tags',
-              label: 'Tags…',
-              icon: KapyIcons.tagRounded,
-            ),
-          if (widget.folders != null)
-            const KapyMenuAction(
-              value: 'folder',
-              label: 'Move to folder…',
-              icon: KapyIcons.folderMoveOutlined,
-            ),
-          if (widget.onShare != null)
-            KapyMenuAction(
-              value: 'share',
-              label: widget.shared
-                  ? AppPlatform.isMobile
-                        ? 'Sharing'
-                        : 'Manage sharing'
-                  : 'Share note',
-              icon: KapyIcons.shareRounded,
-            ),
-          if (widget.onExport != null)
-            const KapyMenuAction(
-              value: 'export',
-              label: 'Export…',
-              icon: KapyIcons.exportOutlined,
-            ),
-          if (widget.onHide != null)
-            const KapyMenuAction(
-              value: 'hide',
-              label: 'Move to Hidden Notes',
-              icon: hiddenIcon,
-            ),
-          if (widget.onRestore != null)
-            const KapyMenuAction(
-              value: 'restore',
-              label: 'Restore note',
-              icon: restoreIcon,
-            ),
-          if (widget.onPutBack != null)
-            const KapyMenuAction(
-              value: 'put-back',
-              label: 'Put back',
-              icon: restoreIcon,
-            ),
-          if (widget.onUnhide != null)
-            const KapyMenuAction(
-              value: 'unhide',
-              label: 'Move to Notes',
-              icon: unhideIcon,
-            ),
-        ],
-        // The ways out of the list end the menu, the one that keeps the note
-        // before the one that does not, and only deleting is in the warning
-        // colour. The shortcut is named on whichever of them it does:
-        // archiving in the list, deleting where the note is already archived
-        // or hidden.
-        [
-          if (widget.onArchive != null)
-            KapyMenuAction(
-              value: 'archive',
-              label: 'Archive note',
-              icon: archiveIcon,
-              hint: archiveShortcut?.keycapLabel,
-            ),
-          if (widget.onDelete != null)
-            KapyMenuAction(
-              value: 'delete',
-              label: widget.deleteLabel,
-              icon: widget.note.isTrashed || widget.theirs
-                  ? deleteIcon
-                  : trashIcon,
-              hint: widget.onArchive == null
-                  ? archiveShortcut?.keycapLabel
-                  : null,
-              destructive: true,
-            ),
-        ],
-      ],
-    );
+    return (heading: null, groups: noteMenuGroups(context, _actions));
   }
+
+  /// What this row's menu offers, by what the list gives it.
+  NoteMenuActions get _actions => NoteMenuActions(
+    onSelect: widget.onToggleChecked,
+    onOpenInNewTab: _canOpenInNewTab ? widget.onOpenInNewTab : null,
+    onOpenToSide: _canOpenToSide ? widget.onOpenToSide : null,
+    onTogglePin: widget.onTogglePin,
+    pinned: widget.pinned,
+    folders: widget.folders,
+    onShare: widget.onShare,
+    shared: widget.shared,
+    onExport: widget.onExport,
+    onHide: widget.onHide,
+    onRestore: widget.onRestore,
+    onPutBack: widget.onPutBack,
+    onUnhide: widget.onUnhide,
+    onArchive: widget.onArchive,
+    archiveShortcut: widget.archiveShortcut,
+    onDelete: widget.onDelete,
+    deleteLabel: widget.deleteLabel,
+    deleteCannotUndo: widget.note.isTrashed || widget.theirs,
+  );
 
   String _actionKey(String value) => '$value-note-${widget.note.id}';
 
   /// The menu as a sheet on a phone: what it acts on, the note's title
   /// unless the menu names its own, over every line of it.
   Future<String?> _showTouchActions(BuildContext context, KapyMenu menu) =>
-      showTouchSheet<String>(
+      showKapyMenuSheet(
         context,
-        builder: (sheetContext) {
-          final palette = sheetContext.palette;
-          return DecoratedBox(
-            decoration: BoxDecoration(
-              color: palette.surfaceBackground,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(AppRadii.surface),
-              ),
-            ),
-            child: SafeArea(
-              top: false,
-              child: SingleChildScrollView(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 8, bottom: 8),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (!inTouchCard(sheetContext))
-                        Center(
-                          child: Container(
-                            width: 34,
-                            height: 4,
-                            decoration: BoxDecoration(
-                              color: palette.controlBorder,
-                              borderRadius: BorderRadius.circular(2),
-                            ),
-                          ),
-                        ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
-                        child: Text(
-                          menu.heading ?? widget.note.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: AppTypeScale.body,
-                            fontWeight: AppWeight.font(AppWeight.regular),
-                            fontVariations: AppWeight.wght(AppWeight.regular),
-                            color: palette.textPrimary,
-                          ),
-                        ),
-                      ),
-                      for (final action in menu.groups.expand((group) => group))
-                        InkWell(
-                          key: ValueKey(_actionKey(action.value)),
-                          onTap: () =>
-                              Navigator.of(sheetContext).pop(action.value),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 20,
-                              vertical: 14,
-                            ),
-                            child: KapyMenuActionRow(action, touch: true),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
+        menu,
+        title: widget.note.title,
+        key: _actionKey,
       );
 
   /// While picking, a menu is the picked notes', and the note it was opened
@@ -4171,24 +4057,13 @@ class _NoteRowState extends State<NoteRow> {
       }
       return;
     }
-    if (choice == 'select') widget.onToggleChecked?.call();
-    if (choice == 'archive') widget.onArchive?.call();
-    if (choice == 'restore') widget.onRestore?.call();
-    if (choice == 'put-back') widget.onPutBack?.call();
-    if (choice == 'hide') widget.onHide?.call();
-    if (choice == 'unhide') widget.onUnhide?.call();
-    if (choice == 'delete') widget.onDelete?.call();
-    if (choice == 'share') widget.onShare?.call();
-    if (choice == 'export') widget.onExport?.call();
-    if (choice == 'pin') widget.onTogglePin?.call();
-    if (choice == 'open-side') widget.onOpenToSide?.call();
-    if (choice == 'open-tab') widget.onOpenInNewTab?.call();
-    if (choice == 'tags' && context.mounted) {
-      await showTagPickerAt(context, anchor(), [widget.note.id]);
-    }
-    if (widget.folders case final folders? when choice == 'folder' && mounted) {
-      await moveNotesToFolder(context, anchor(), folders, [widget.note.id]);
-    }
+    await runNoteMenuChoice(
+      context,
+      choice,
+      noteId: widget.note.id,
+      actions: _actions,
+      at: anchor,
+    );
   }
 
   /// The desktop list's row or card, with its actions button while the
@@ -4363,12 +4238,14 @@ class _NoteRowState extends State<NoteRow> {
         Positioned(
           top: 4,
           right: 4,
-          child: Builder(
-            builder: (buttonContext) => _RowAction(
-              key: ValueKey('note-actions-${note.id}'),
-              icon: KapyIcons.moreVerticalRounded,
-              tooltip: 'Note actions',
-              onPressed: () => _showActionsFromButton(buttonContext),
+          child: NotePreviewQuiet(
+            child: Builder(
+              builder: (buttonContext) => _RowAction(
+                key: ValueKey('note-actions-${note.id}'),
+                icon: KapyIcons.moreVerticalRounded,
+                tooltip: 'Note actions',
+                onPressed: () => _showActionsFromButton(buttonContext),
+              ),
             ),
           ),
         ),
@@ -4515,11 +4392,24 @@ class _NoteRowState extends State<NoteRow> {
         child: row,
       );
     }
+    final previewed = NotePreviewTarget(
+      note: widget.note,
+      enabled:
+          !widget.selected &&
+          !widget.openElsewhere &&
+          widget.style != NoteRowStyle.touch &&
+          widget.style != NoteRowStyle.phoneCard,
+      private: widget.locked || widget.note.isHidden,
+      folder: widget.folders?.tree.pathOfNote(widget.note.id).lastOrNull?.name,
+      now: widget.now,
+      displayTime: widget.displayTime,
+      child: row,
+    );
     // Dragged onto the panes, to open beside a note there or in its place,
     // or onto a folder to file it there.
     return switch (widget.drag) {
-      final drag? => NoteDraggable(data: drag, child: row),
-      null => row,
+      final drag? => NoteDraggable(data: drag, child: previewed),
+      null => previewed,
     };
   }
 }
@@ -4677,143 +4567,6 @@ class _ShareGroupHeader extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The Drawings space with nothing in it: what will go here, and the way to
-/// start.
-class _DrawingsEmpty extends StatelessWidget {
-  const _DrawingsEmpty({required this.onNewDrawing});
-
-  final VoidCallback? onNewDrawing;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final onNewDrawing = this.onNewDrawing;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 96, 24, 24),
-      child: Column(
-        children: [
-          Transform.rotate(
-            angle: -3 * math.pi / 180,
-            child: Container(
-              width: 72,
-              height: 72,
-              decoration: BoxDecoration(
-                color: palette.cardBackground,
-                borderRadius: BorderRadius.circular(AppRadii.surface),
-              ),
-              alignment: Alignment.center,
-              child: KapyIcon(
-                KapyIcons.penRounded,
-                size: 30,
-                color: palette.textTertiary,
-              ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'No drawings yet',
-            textAlign: TextAlign.center,
-            style: handAccent(palette),
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            width: 220,
-            child: Text(
-              'Sketches, diagrams and wireframes live here, apart from your '
-              'notes.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: AppTypeScale.small,
-                height: 18 / 13,
-                fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(
-                  AppWeight.regular,
-                  size: AppTypeScale.small,
-                ),
-                color: palette.textTertiary,
-              ),
-            ),
-          ),
-          if (onNewDrawing != null) ...[
-            const SizedBox(height: 16),
-            TonalButton(
-              key: const ValueKey('sidebar-empty-new-drawing'),
-              icon: KapyIcons.addRounded,
-              label: 'New drawing',
-              onPressed: onNewDrawing,
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-/// What an empty list says, in the middle of it: what is missing, and in a
-/// quieter line what will fill it.
-class SidebarEmpty extends StatelessWidget {
-  const SidebarEmpty({
-    super.key,
-    required this.message,
-    this.detail,
-    this.action,
-    this.hand = false,
-  });
-
-  final String message;
-
-  /// Sets [message] in the handwritten accent: only for an empty list's own
-  /// line, never a search's miss or a filter's.
-  final bool hand;
-
-  /// A quieter line under [message], saying what will fill the space.
-  final String? detail;
-
-  /// The one way back, where a filter left the list empty, or the one way
-  /// to start filling it.
-  final Widget? action;
-
-  @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: hand
-                ? handAccent(context.palette)
-                : uiStyle(
-                    AppTypeScale.body,
-                    AppTypeScale.body * 1.4,
-                    FontWeight.w400,
-                    context.palette.textSecondary,
-                  ),
-          ),
-          if (detail case final detail?) ...[
-            const SizedBox(height: 4),
-            Text(
-              detail,
-              textAlign: TextAlign.center,
-              style: metaStyle(
-                AppTypeScale.small,
-                AppTypeScale.small * 1.4,
-                context.palette.textTertiary,
-              ),
-            ),
-          ],
-          if (action case final action?) ...[
-            const SizedBox(height: 12),
-            action,
-          ],
-        ],
-      ),
-    ),
-  );
 }
 
 class _IconButton extends StatelessWidget {

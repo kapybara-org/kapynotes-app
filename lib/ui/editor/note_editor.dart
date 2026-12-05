@@ -7,19 +7,24 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart'
     show
+        Drag,
         GestureBinding,
+        HitTestResult,
         HorizontalDragGestureRecognizer,
         PointerDeviceKind,
         PointerPanZoomStartEvent,
         PointerScrollEvent,
         PointerSignalEvent,
+        VerticalDragGestureRecognizer,
         computeHitSlop,
+        kDoubleTapSlop,
         kDoubleTapTimeout,
         kLongPressTimeout,
         kPrimaryButton,
         kSecondaryButton,
         kTouchSlop;
-import 'package:flutter/rendering.dart' show RenderProxyBox;
+import 'package:flutter/rendering.dart'
+    show RenderAbstractViewport, RenderProxyBox;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -668,6 +673,16 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// as it would on the blank line that room stands for. See [_roomUnder].
   int? _pressUnder;
 
+  /// Where the last finger's tap went down and when it lifted, which a quick
+  /// tap close by makes a double tap of.
+  ({Offset at, Duration up})? _lastTouchTap;
+
+  /// Whether the finger that is down, or was last, came straight after a tap
+  /// nearby and landed on a table. The note under the table counts the two
+  /// as a double tap, though they only went from one cell to another or into
+  /// the table, and the menu that brings is not the table's.
+  bool _doubleTapOnTable = false;
+
   Set<NoteFormat>? _nextInsertedFormats;
   bool _imageActionBusy = false;
   bool _videoActionBusy = false;
@@ -1140,8 +1155,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _recordKapyPeekActivity();
     _scheduleKeyboardRetry();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) return;
-      _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+      if (!mounted) return;
+      _field?.bringIntoView(TextPosition(offset: _controller.text.length));
     });
   }
 
@@ -1586,6 +1601,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       // Tables draw as a grid with the setting off too, so this is not
       // inside the markdown branch below.
       if (_keepCaretOutOfTable(previous.selection, value.selection)) return;
+      if (_selectWholeTables(previous.selection, value.selection)) return;
       if (widget.markdownEnabled) {
         if (_keepCaretOutOfMarkdown(previous.selection, value.selection)) {
           return;
@@ -3536,6 +3552,26 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _focusNode.requestFocus();
   }
 
+  /// Points at [range] of the note, as a list that names a line of it asks:
+  /// brings it into view and washes it for a moment. With [select] it is
+  /// selected too, and the note takes the keyboard to change it.
+  void point(TextRange range, {bool select = false}) {
+    if (!mounted) return;
+    final length = _controller.text.length;
+    final shown = TextRange(
+      start: range.start.clamp(0, length),
+      end: range.end.clamp(0, length),
+    );
+    if (select && !widget.readOnly) {
+      _controller.selection = TextSelection(
+        baseOffset: shown.start,
+        extentOffset: shown.end,
+      );
+      _focusNode.requestFocus();
+    }
+    _startWash([shown]);
+  }
+
   /// Scrolls the note until the line holding the attachment at [offset] is
   /// in view, from its top when it is taller than the note's window.
   void showAttachment(int offset) {
@@ -4352,7 +4388,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           (SlashCommandType.file, ShortcutAction.insertFile),
         ])
           if (widget.shortcuts.hintFor(action) case final binding?)
-            command: binding.displayLabel,
+            command: binding.keycapLabel,
       },
       lastCommand: widget.lastSlashCommand,
       search: search,
@@ -4588,15 +4624,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           rows: choice.tableRows ?? 2,
           columns: choice.tableColumns ?? 2,
         );
-        final firstHeader = table.indexOf('Column 1');
         final inserted = replaceWithSlashCommandBlock(
           _controller.value,
           range,
           table,
-          selectionInBlock: TextSelection(
-            baseOffset: firstHeader,
-            extentOffset: firstHeader + 'Column 1'.length,
-          ),
+          selectionInBlock: const TextSelection.collapsed(offset: 2),
         );
         _replaceCommandValue(inserted);
         _openNewTable(inserted.selection.baseOffset);
@@ -5305,6 +5337,14 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       selection: _controller.selection,
       text: _controller.text,
     );
+    final lastTap = _lastTouchTap;
+    _doubleTapOnTable =
+        touch &&
+        lastTap != null &&
+        event.timeStamp - lastTap.up <= kDoubleTapTimeout &&
+        (event.position - lastTap.at).distance <= kDoubleTapSlop &&
+        !_tableControls.claims(event.position) &&
+        _tableFrames().any((frame) => frame.grid.contains(event.position));
     _stillPress = event.pointer;
     _cellPress = null;
     _pressUnder = _field == null
@@ -5530,6 +5570,21 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _keepCellFocus();
   }
 
+  /// A click on a column's border that didn't drag it opens the cell under
+  /// it with the caret there, as a click anywhere else in the cell does.
+  void _clickCellUnderBorder(Offset global, Duration time) {
+    final field = _field;
+    if (field == null || field.box == null) return;
+    if (_openTableCellAt(
+      field,
+      global,
+      field.positionAt(global).offset,
+      time,
+    )) {
+      _cellEditor.endPress();
+    }
+  }
+
   /// What the editor claims about itself under the pointer. An I-beam over
   /// text, a hand over a checkbox or a link.
   static const MouseCursor _textCursor = SystemMouseCursors.text;
@@ -5540,6 +5595,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     scheduleMicrotask(() => _pressUnder = null);
     final down = _pointerDownDetails.remove(event.pointer);
     _releaseStillPress(event.pointer);
+    _lastTouchTap = down != null && down.wasTouch
+        ? (at: down.position, up: event.timeStamp)
+        : null;
     if (_cellPress == event.pointer) {
       _endCellPress();
       return;
@@ -6119,8 +6177,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         final column = frame.columnAt(anchor.dx);
         if (row == null || column == null) continue;
         if (touch) {
+          final tapped = _doubleTapOnTable;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             ContextMenuController.removeAny();
+            if (tapped) return;
             _showTableMenu(
               frame,
               row: row,
@@ -6795,6 +6855,87 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     return true;
   }
 
+  /// Takes in the whole of a table that a selection reaches into from outside
+  /// it, the way a selection takes in a picture: half a table is no table to
+  /// copy, cut or delete, and the grid has no hidden text to highlight a run
+  /// of. A selection with both ends in the same table is left alone.
+  ///
+  /// A drag or a Shift-click into a table takes all of it. The keyboard walks
+  /// over it as one line: Shift with an arrow into a table takes it in, and
+  /// the opposite arrow from its far edge lets go of it again, so each key
+  /// undoes the step before.
+  ///
+  /// Not while a cell is open: its field keeps its own selection.
+  bool _selectWholeTables(TextSelection previous, TextSelection now) {
+    if (_editingCell != null) return false;
+    if (!now.isValid || now.isCollapsed) return false;
+    final markdown = _controller.markdownFor(_controller.text);
+    if (markdown.tables.isEmpty) return false;
+    MarkdownTable? within(int offset) {
+      final table = markdownTableAt(markdown, offset);
+      return table != null && offset > table.start && offset < table.end
+          ? table
+          : null;
+    }
+
+    var base = now.baseOffset;
+    var extent = now.extentOffset;
+    final forward = extent > base;
+    final keyed = HardwareKeyboard.instance.logicalKeysPressed.any(
+      _selectionKeys.contains,
+    );
+    final moved = previous.isValid ? extent - previous.extentOffset : 0;
+    // A key that lands exactly on a table's first character from above, or
+    // its last from below, has walked into it rather than up to it.
+    MarkdownTable? walkedOnto() {
+      if (!keyed || moved == 0) return null;
+      final table = markdownTableAt(markdown, extent);
+      if (table == null) return null;
+      return (moved > 0 && extent == table.start) ||
+              (moved < 0 && extent == table.end)
+          ? table
+          : null;
+    }
+
+    final baseTable = within(base);
+    final extentTable = within(extent) ?? walkedOnto();
+    if (baseTable == null && extentTable == null) return false;
+    if (baseTable != null && identical(baseTable, extentTable)) return false;
+    if (baseTable != null) base = forward ? baseTable.start : baseTable.end;
+    if (extentTable != null) {
+      // Stepping back from the table's far edge lets go of it; stepping back
+      // from past it only reaches that edge.
+      final from = previous.extentOffset;
+      extent = forward
+          ? (keyed && moved < 0 && from <= extentTable.end
+                ? extentTable.start
+                : extentTable.end)
+          : (keyed && moved > 0 && from >= extentTable.start
+                ? extentTable.end
+                : extentTable.start);
+    }
+    final whole = TextSelection(baseOffset: base, extentOffset: extent);
+    if (whole == now) return false;
+    // A drag keeps following its pointer, not the table's far edge.
+    if (!keyed) {
+      _field?.revealInstead(whole, TextPosition(offset: now.extentOffset));
+    }
+    // Re-enters this listener, where neither end is inside a table any more.
+    _controller.selection = whole;
+    return true;
+  }
+
+  static final _selectionKeys = {
+    LogicalKeyboardKey.arrowUp,
+    LogicalKeyboardKey.arrowDown,
+    LogicalKeyboardKey.arrowLeft,
+    LogicalKeyboardKey.arrowRight,
+    LogicalKeyboardKey.pageUp,
+    LogicalKeyboardKey.pageDown,
+    LogicalKeyboardKey.home,
+    LogicalKeyboardKey.end,
+  };
+
   /// Formatting appears once a selection settles, so a drag across a
   /// paragraph never flickers it: the bubble where there is a pointer, the
   /// platform's toolbar on a phone.
@@ -6857,7 +6998,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       return;
     }
     String? key(ShortcutAction action) =>
-        widget.shortcuts.hintFor(action)?.displayLabel;
+        widget.shortcuts.hintFor(action)?.keycapLabel;
     final markdown = widget.markdownEnabled
         ? _controller.markdownFor(_controller.text)
         : null;
@@ -7620,6 +7761,90 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// The table a finger or a trackpad is dragging sideways.
   int? _draggedTable;
 
+  /// The note scrolls under a wheel, a trackpad or a finger anywhere over
+  /// it, not only over its field: in the margins, over a table grown into
+  /// them, and over a table's grips and buttons, which sit above the field.
+  /// Wherever a scroll view is under the pointer, the field's own or one
+  /// inside the note, that one scrolls instead.
+  Widget _scrollsThePage(Widget note) {
+    final view = View.of(context).viewId;
+    // Flung as the field's own scroll flings.
+    final behavior = ScrollConfiguration.of(context);
+    final physics = behavior.getScrollPhysics(context);
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerSignal: _scrollPageBy,
+      child: RawGestureDetector(
+        behavior: HitTestBehavior.translucent,
+        gestures: {
+          _PageDragRecognizer:
+              GestureRecognizerFactoryWithHandlers<_PageDragRecognizer>(
+                () => _PageDragRecognizer(
+                  allowed: (position) => !_scrollViewAt(position, view),
+                ),
+                (recognizer) => recognizer
+                  ..velocityTrackerBuilder = behavior.velocityTrackerBuilder(
+                    context,
+                  )
+                  ..minFlingDistance = physics.minFlingDistance
+                  ..minFlingVelocity = physics.minFlingVelocity
+                  ..maxFlingVelocity = physics.maxFlingVelocity
+                  ..gestureSettings = MediaQuery.maybeGestureSettingsOf(context)
+                  ..onStart = (details) {
+                    if (!_scrollController.hasClients) return;
+                    _pageDrag = _scrollController.position.drag(
+                      details,
+                      () => _pageDrag = null,
+                    );
+                  }
+                  ..onUpdate = (details) {
+                    _pageDrag?.update(details);
+                  }
+                  ..onEnd = (details) {
+                    _pageDrag?.end(details);
+                  }
+                  ..onCancel = () {
+                    _pageDrag?.cancel();
+                  },
+              ),
+        },
+        child: note,
+      ),
+    );
+  }
+
+  /// The note's scroll, while a finger or a trackpad drags it from outside
+  /// the field.
+  Drag? _pageDrag;
+
+  /// An upright wheel turn no scroll view under the pointer has taken. Like
+  /// the field's own scroll view, it asks for the turn only when the note can
+  /// move that way, so a sideways swipe at either end still steps back or
+  /// forward.
+  void _scrollPageBy(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent || event.scrollDelta.dy == 0) return;
+    if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    final target = (position.pixels + event.scrollDelta.dy).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    if (target == position.pixels) return;
+    GestureBinding.instance.pointerSignalResolver.register(event, (event) {
+      if (!_scrollController.hasClients) return;
+      _scrollController.position.pointerScroll(
+        (event as PointerScrollEvent).scrollDelta.dy,
+      );
+    });
+  }
+
+  /// Whether a scroll view is what [position] is over.
+  static bool _scrollViewAt(Offset position, int view) {
+    final result = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(result, position, view);
+    return result.path.any((entry) => entry.target is RenderAbstractViewport);
+  }
+
   /// Presses that went down on a table where it has grown into the margin
   /// left of the field, which the field's own listener never hears.
   final Set<int> _marginPointers = {};
@@ -8244,14 +8469,25 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// in place of its hidden text: across a row while all of it is selected,
   /// over each cell selected whole, and over the words selected in a cell.
   /// Null on a line outside a table.
+  ///
+  /// A blank line between a table and the rest of the selection shows nothing:
+  /// the grid's own highlight stands for the gap, where a sliver of selected
+  /// line break beside it would only look like a stray line.
   List<Rect>? _tableSelectionOf(int line, TextRange selected) {
     final field = _field;
     if (field == null) return null;
     final lineStart = field.lines.startOf(line);
-    final table = markdownTableAt(
-      _controller.markdownFor(_controller.text),
-      lineStart,
-    );
+    final markdown = _controller.markdownFor(_controller.text);
+    if (selected.isCollapsed) {
+      final selection = _controller.selection;
+      final borders = markdown.tables.any(
+        (table) =>
+            (table.start == lineStart + 1 && selection.end > table.start) ||
+            (table.end == lineStart - 1 && selection.start < table.end),
+      );
+      return borders && field.lines[line].isEmpty ? const [] : null;
+    }
+    final table = markdownTableAt(markdown, lineStart);
     final geometry = table == null ? null : _tableGrids[table];
     if (table == null || geometry == null) return null;
     final row = table.rows.where((row) => row.start == lineStart).firstOrNull;
@@ -8304,6 +8540,65 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       for (final rect in shown)
         if (rect.intersect(frame) case final part when part.width > 0) part,
     ];
+  }
+
+  /// The grid's rounded edge, in the coordinates of [line], one of its rows:
+  /// the selection over the grid is cut to it, as the grid itself is.
+  RRect? _tableOutlineOf(int line) {
+    final field = _field;
+    final box = field?.box;
+    if (field == null || box == null) return null;
+    final table = markdownTableAt(
+      _controller.markdownFor(_controller.text),
+      field.lines.startOf(line),
+    );
+    final geometry = table == null ? null : _tableGrids[table];
+    final top = field.lineTop(line);
+    if (table == null || geometry == null || top == null) return null;
+    final first = _tableRowBand(field, table, 0);
+    final last = _tableRowBand(field, table, table.rows.length - 1);
+    if (first == null || last == null) return null;
+    final origin = box.localToGlobal(Offset.zero).dy + top;
+    return RRect.fromLTRBR(
+      geometry.left,
+      first.top - origin,
+      geometry.left + geometry.width,
+      last.bottom - origin,
+      const Radius.circular(10),
+    );
+  }
+
+  /// Where a selection handle points at a table's edge, which has no writing
+  /// to stand under, in the coordinates of the line holding [offset]: the end
+  /// handle hangs from the grid's bottom right, as it hangs under a last line,
+  /// and the start handle stands on its top left, each on a line of writing's
+  /// stem.
+  Offset? _tableHandleAt(int offset, {required bool start}) {
+    final field = _field;
+    final box = field?.box;
+    if (field == null || box == null) return null;
+    final markdown = _controller.markdownFor(_controller.text);
+    final table = markdown.tables
+        .where((table) => start ? table.start == offset : table.end == offset)
+        .firstOrNull;
+    final geometry = table == null ? null : _tableGrids[table];
+    final top = field.lineTop(field.lines.lineAt(offset));
+    if (table == null || geometry == null || top == null) return null;
+    final origin = box.localToGlobal(Offset.zero).dy + top;
+    if (start) {
+      final band = _tableRowBand(field, table, 0);
+      if (band == null) return null;
+      return Offset(
+        math.max(geometry.frameLeft, -box.localToGlobal(Offset.zero).dx),
+        band.top - origin + field.writingLineHeight,
+      );
+    }
+    final band = _tableRowBand(field, table, table.rows.length - 1);
+    if (band == null) return null;
+    return Offset(
+      math.min(geometry.frameLeft + geometry.frameWidth, box.size.width),
+      band.bottom - origin,
+    );
   }
 
   ({MarkdownTable table, int row, int column})? _activeTableCell() {
@@ -8568,6 +8863,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               MarkdownStyle.tableHeader,
             }, accent)
           : base,
+      hint: header && !widget.readOnly ? TableGeometry.hintFor(column) : null,
+      hintColor: palette.textTertiary,
       textAlign: switch (alignment) {
         MarkdownCellAlign.start => TextAlign.left,
         MarkdownCellAlign.center => TextAlign.center,
@@ -8579,9 +8876,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       background: header ? palette.controlBackground : _ground(palette),
       border: palette.focusRing,
       onChanged: _commitCellText,
-      onDone: _closeCellEditor,
+      onDone: () => _closeCellEditor(inPlace: true),
       onTapOutside: _cellTappedOutside,
-      passThrough: AppPlatform.isMobile ? _tableControls.claims : null,
+      passThrough: _tableControls.claims,
       onTab: (backwards) => _moveToCell(backwards: backwards),
       onArrow: _moveByArrow,
       onCommand: (command) => unawaited(
@@ -8612,8 +8909,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (moved) _ensureCellVisible();
   }
 
-  /// Opens the table the slash menu has just written on its first cell, with
-  /// the placeholder selected to type over, as a tapped cell is opened.
+  /// Opens the table the slash menu has just written on its first cell, as a
+  /// tapped cell is opened. Its header cells are empty, and show what they are
+  /// for in grey until something is typed in them.
   void _openNewTable(int offset) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final field = _field;
@@ -8625,11 +8923,6 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       final rect = table == null ? null : _cellRect(field, table, 0, 0);
       if (table == null || rect == null) return;
       _showCellEditor(table, 0, 0, rect);
-      final cell = _cellEditor.field;
-      cell.selection = TextSelection(
-        baseOffset: 0,
-        extentOffset: cell.text.length,
-      );
     });
   }
 
@@ -8719,7 +9012,25 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         if (grid.contains(position)) return;
       }
     }
-    _closeCellEditor();
+    _closeCellEditor(inPlace: true, caret: _caretBeside(position));
+  }
+
+  /// Where a press beside the note's writing, in its margin, puts the caret:
+  /// on the line it is level with, at its near end. Null for a press above
+  /// or below the field, or level with a table, where the caret cannot go.
+  int? _caretBeside(Offset position) {
+    final field = _field;
+    final box = field?.box;
+    if (field == null || box == null || !box.attached) return null;
+    final rect = box.localToGlobal(Offset.zero) & box.size;
+    if (position.dy < rect.top || position.dy >= rect.bottom) return null;
+    final offset = field
+        .positionAt(
+          Offset(position.dx.clamp(rect.left, rect.right - 1), position.dy),
+        )
+        .offset;
+    final markdown = _controller.markdownFor(_controller.text);
+    return markdownTableAt(markdown, offset) == null ? offset : null;
   }
 
   /// Finishes editing a cell and gives the note its caret back.
@@ -8727,8 +9038,17 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// The caret has been parked on the row, among the table's hidden text, and
   /// cannot stay there: whatever was typed next would land between pipes. It
   /// goes to the line after the table, or to the one before it when [before],
-  /// which is where Up out of the header or Left out of the first cell lead.
-  void _closeCellEditor({bool before = false}) {
+  /// which is where Up out of the header or Left out of the first cell lead,
+  /// or to [caret] when the cell was left by a press beside the writing.
+  ///
+  /// [inPlace] when the cell is left by Escape or a press elsewhere: the note
+  /// stays just where it is on screen. The arrows and Tab bring the caret into
+  /// view, as far as it takes and no further.
+  void _closeCellEditor({
+    bool before = false,
+    bool inPlace = false,
+    int? caret,
+  }) {
     if (_editingCell == null && !_cellEditor.isVisible) return;
     final active = _activeTableCell();
     _cellEditor.hide();
@@ -8736,12 +9056,19 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (active != null) {
       final text = _controller.text;
       final table = active.table;
-      final offset = before
-          ? math.max(0, table.start - 1)
-          : math.min(text.length, table.end + 1);
+      final offset =
+          caret ??
+          (before
+              ? math.max(0, table.start - 1)
+              : math.min(text.length, table.end + 1));
       _controller.selection = TextSelection.collapsed(offset: offset);
     }
-    _focusNode.requestFocus();
+    final field = _field;
+    if (inPlace && field != null) {
+      field.focusInPlace();
+    } else {
+      _focusNode.requestFocus();
+    }
   }
 
   /// One undoable change that also carries the note's own formats and
@@ -9629,7 +9956,12 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                       minRowHeight: textScaler.scale(
                         EditorMetrics.tableRow * widget.editorTextScale,
                       ),
-                      style: (palette, Theme.of(context).colorScheme.primary),
+                      hintColor: widget.readOnly ? null : palette.textTertiary,
+                      style: (
+                        palette,
+                        Theme.of(context).colorScheme.primary,
+                        widget.readOnly,
+                      ),
                       runStyle: (base, styles, words) {
                         var drawn = _controller.markdownRunStyle(
                           base,
@@ -9938,6 +10270,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                             onInsert: _insertTableLine,
                             onMove: _moveTableLine,
                             onResize: _resizeTableColumn,
+                            onBorderClick: _clickCellUnderBorder,
                             onMenu: _showTableMenu,
                           ),
                         ),
@@ -10059,7 +10392,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                         onPrevious: () => _stepFind(back: true),
                         onClose: _closeFind,
                       ),
-                    Expanded(child: note),
+                    Expanded(child: _scrollsThePage(note)),
                   ],
                 );
               },
@@ -10381,6 +10714,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 columnWidth: columnWidth,
                 trailingOf: trailingOf,
                 selectionOf: _tableSelectionOf,
+                selectionClipOf: _tableOutlineOf,
+                handleAt: _tableHandleAt,
                 adjustSpan: _adjustTaskFold,
                 found: _found(),
                 wash: _wash(),
@@ -11319,6 +11654,30 @@ class _RenderReportsHeight extends RenderProxyBox {
     _reported = height;
     WidgetsBinding.instance.addPostFrameCallback((_) => onHeight(height));
   }
+}
+
+/// An upright drag by a finger or on a trackpad that starts where no scroll
+/// view is under it, which scrolls the note. See [NoteEditorState._scrollsThePage].
+class _PageDragRecognizer extends VerticalDragGestureRecognizer {
+  _PageDragRecognizer({required this.allowed})
+    : super(
+        supportedDevices: const {
+          PointerDeviceKind.touch,
+          PointerDeviceKind.stylus,
+          PointerDeviceKind.invertedStylus,
+          PointerDeviceKind.trackpad,
+        },
+      );
+
+  final bool Function(Offset position) allowed;
+
+  @override
+  bool isPointerAllowed(PointerEvent event) =>
+      super.isPointerAllowed(event) && allowed(event.position);
+
+  @override
+  bool isPointerPanZoomAllowed(PointerPanZoomStartEvent event) =>
+      super.isPointerPanZoomAllowed(event) && allowed(event.position);
 }
 
 /// A sideways drag by a finger or on a trackpad that starts on a table wider

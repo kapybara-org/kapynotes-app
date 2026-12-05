@@ -1142,6 +1142,9 @@ void main() {
       'Flat move\ndeposit = 2000 eur\nrent 1200\nfood 300\nboxes = 4 kg\ntotal',
     );
     await tester.pumpAndSettle();
+    // The view snaps back up as the note shortens rather than springing back
+    // over half a second, so the caret's blink is given that half second.
+    await tester.pump(const Duration(milliseconds: 500));
     await expectLater(
       find.byType(KapyNotesApp),
       matchesGoldenFile('goldens/desktop_dark_money_total.png'),
@@ -1326,6 +1329,23 @@ void main() {
       );
     });
 
+    testWidgets('desktop $b drawings, none yet, the list hidden', (
+      tester,
+    ) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1100, 720),
+        brightness: brightness,
+        withNote: false,
+        sidebarVisible: false,
+      );
+      await _openDrawings(tester);
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${b}_drawings_none_hidden.png'),
+      );
+    });
+
     testWidgets('desktop $b drawings, none open, the list hidden', (
       tester,
     ) async {
@@ -1343,6 +1363,94 @@ void main() {
       );
     });
   }
+
+  // Every empty page says what belongs there and offers the next step, with
+  // the list beside it or hidden (KAP-673).
+  for (final brightness in Brightness.values) {
+    final b = brightness.name;
+    for (final hidden in [false, true]) {
+      final h = hidden ? '_hidden' : '';
+      testWidgets(
+        'desktop $b Shared, nothing shared yet${hidden ? ', the list hidden' : ''}',
+        (tester) async {
+          await pumpForGolden(
+            tester,
+            size: const Size(1100, 720),
+            brightness: brightness,
+            withNote: false,
+            signedIn: true,
+            sidebarVisible: !hidden,
+          );
+          await tester.tap(find.byKey(const ValueKey('rail-shared')));
+          await tester.pumpAndSettle();
+          await expectLater(
+            find.byType(KapyNotesApp),
+            matchesGoldenFile('goldens/desktop_${b}_shared_empty$h.png'),
+          );
+        },
+      );
+    }
+
+    testWidgets('desktop $b Tasks, none yet, the list hidden', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1100, 720),
+        brightness: brightness,
+        withNote: false,
+        withTasks: true,
+        sidebarVisible: false,
+      );
+      await tester.tap(find.byKey(const ValueKey('rail-tasks')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${b}_tasks_empty_hidden.png'),
+      );
+    });
+
+    testWidgets('phone $b Drawings, none yet', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(393, 852),
+        brightness: brightness,
+        platform: TargetPlatform.iOS,
+        withNote: false,
+      );
+      final back = find.byKey(const ValueKey('note-back'));
+      if (back.evaluate().isNotEmpty) {
+        await tester.tap(back);
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byKey(const ValueKey('bar-folders')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('folders-drawings-tile')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/iphone_${b}_drawings_empty.png'),
+      );
+    });
+  }
+
+  testWidgets('desktop dark Archive, empty, the list hidden', (tester) async {
+    await pumpForGolden(
+      tester,
+      size: const Size(1100, 720),
+      brightness: Brightness.dark,
+    );
+    await tester.tap(find.byKey(const ValueKey('notes-view')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('notes-filter-archive')));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    goldenPrefs.toggleSidebar();
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(KapyNotesApp),
+      matchesGoldenFile('goldens/desktop_dark_archive_empty_hidden.png'),
+    );
+  });
 
   // The Folders tab as KAPY-72's boards draw it: New folder across the list
   // under the search, a folder open two levels down with the open note
@@ -2339,6 +2447,39 @@ void main() {
           await matches('tasks_up_next');
         });
 
+        // Tasks narrowed to a note: its name over the list opens it.
+        Future<void> narrowToTrip(WidgetTester tester) async {
+          await openBoardTasks(tester);
+          final trip = goldenNotes.notes.firstWhere(
+            (note) => note.title == 'Lisbon trip',
+          );
+          await tapAndSettle(tester, 'tasks-filters');
+          await tapAndSettle(tester, 'tasks-filter-menu-${trip.id}');
+        }
+
+        testWidgets('phone tasks, narrowed to a note, $name', (tester) async {
+          await narrowToTrip(tester);
+          await matches('tasks_note');
+        });
+
+        testWidgets("phone tasks, a task's menu, $name", (tester) async {
+          await narrowToTrip(tester);
+          await tester.longPress(
+            find.text('Book the Sintra train tickets').last,
+          );
+          await tester.pumpAndSettle();
+          await matches('tasks_task_menu');
+        });
+
+        testWidgets("phone tasks, a note's menu, $name", (tester) async {
+          await narrowToTrip(tester);
+          await tester.longPress(
+            find.byKey(const ValueKey('tasks-phone-note-title')),
+          );
+          await tester.pumpAndSettle();
+          await matches('tasks_note_menu');
+        });
+
         // M14: a task opened, pushed under the bar, its chart between the
         // lines of its details.
         testWidgets('phone tasks, a task opened, $name', (tester) async {
@@ -2824,6 +2965,83 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
   });
+
+  // A list's note beside Tasks, and the menus on a task and on a note.
+  for (final brightness in Brightness.values) {
+    final shade = brightness.name;
+    group('desktop Tasks with its note, $shade', () {
+      Future<void> openNote(WidgetTester tester, {Size? size}) async {
+        final days = await boardDays();
+        await pumpForGolden(
+          tester,
+          size: size ?? const Size(1440, 900),
+          brightness: brightness,
+          withTasks: true,
+          withNote: false,
+          platform: TargetPlatform.macOS,
+          days: days,
+        );
+        await seedBoardTasks(tester, days);
+        await tester.tap(find.byKey(const ValueKey('rail-tasks')));
+        await tester.pumpAndSettle();
+        final gotIt = find.byKey(const ValueKey('tasks-got-it'));
+        if (gotIt.evaluate().isNotEmpty) {
+          await tester.tap(gotIt);
+          await tester.pumpAndSettle();
+        }
+        final trip = goldenNotes.notes.firstWhere(
+          (note) => note.title == 'Lisbon trip',
+        );
+        await tester.tap(find.byKey(ValueKey('tasks-filter-${trip.id}')));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> matches(String screen) => expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${shade}_tasks_$screen.png'),
+      );
+
+      testWidgets('the note beside the list', (tester) async {
+        await openNote(tester);
+        await tester.tap(find.byKey(const ValueKey('task-note-toggle')));
+        await tester.pumpAndSettle();
+        await matches('note');
+        await tester.pump(const Duration(seconds: 3));
+      });
+
+      testWidgets('the note over the list in a narrow window', (tester) async {
+        await openNote(tester, size: const Size(1100, 760));
+        await tester.tap(find.byKey(const ValueKey('task-note-toggle')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('task-note-overlay')), findsOneWidget);
+        await matches('note_narrow');
+        await tester.pump(const Duration(seconds: 3));
+      });
+
+      testWidgets("a task's menu", (tester) async {
+        await openNote(tester);
+        await tester.tap(
+          find.text('Book the Sintra train tickets').last,
+          buttons: kSecondaryButton,
+        );
+        await tester.pumpAndSettle();
+        await matches('task_menu');
+      });
+
+      testWidgets("a note's menu in From notes", (tester) async {
+        await openNote(tester);
+        final trip = goldenNotes.notes.firstWhere(
+          (note) => note.title == 'Lisbon trip',
+        );
+        await tester.tap(
+          find.byKey(ValueKey('tasks-filter-${trip.id}')),
+          buttons: kSecondaryButton,
+        );
+        await tester.pumpAndSettle();
+        await matches('note_menu');
+      });
+    });
+  }
 
   group('⌘K menu', () {
     /// The trip notes p-7-0 searches: two notes, two tasks in one of them, a

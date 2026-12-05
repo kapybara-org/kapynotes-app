@@ -15,8 +15,8 @@ void main() {
   tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 
   for (final (platform, keycap, chord) in [
-    (TargetPlatform.windows, 'Ctrl+N', 'Ctrl + N'),
-    (TargetPlatform.macOS, '⌘N', 'Cmd + N'),
+    (TargetPlatform.windows, 'Ctrl+N', 'Ctrl+N'),
+    (TargetPlatform.macOS, '⌘N', '⌘N'),
   ]) {
     testWidgets('${platform.name}: the bar is the title, then the sparkle, a '
         '+ and the toggle as icons, with New note, its chord and the count '
