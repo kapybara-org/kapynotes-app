@@ -54,9 +54,25 @@ class FileExport {
     required String path,
     required String suggestedName,
     String mimeType = 'application/octet-stream',
-  }) async {
+  }) => _offer('save', path, suggestedName, mimeType);
+
+  /// Offers the file at [path] to the system's share sheet, to send to
+  /// another app; on iPhone the sheet's Save to Files saves it too. Saved
+  /// means it was handed over, as far as the system says. Never throws.
+  static Future<FileExportResult> share({
+    required String path,
+    required String suggestedName,
+    String mimeType = 'application/octet-stream',
+  }) => _offer('share', path, suggestedName, mimeType);
+
+  static Future<FileExportResult> _offer(
+    String method,
+    String path,
+    String suggestedName,
+    String mimeType,
+  ) async {
     try {
-      final name = await channel.invokeMethod<String>('save', {
+      final name = await channel.invokeMethod<String>(method, {
         'path': path,
         'suggestedName': suggestedName,
         'mimeType': mimeType,

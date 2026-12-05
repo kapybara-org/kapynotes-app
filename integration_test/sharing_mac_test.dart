@@ -19,7 +19,6 @@ import 'dart:async';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/sync/spaces.dart';
@@ -29,10 +28,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../test/support/sharing_devices.dart' show Device;
 import '../test/sync/fake_server.dart' show FakeServer;
+import 'offline_binding.dart';
 import 'sharing_support.dart';
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
   final mac = AppPlatform.isMacOS;
 
   late FakeServer server;

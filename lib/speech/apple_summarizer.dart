@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 
 import '../core/platform.dart';
@@ -17,8 +19,11 @@ import 'summarizer.dart';
 /// platform pays for a method call that would answer
 /// `MissingPluginException`.
 class AppleSummarizer implements Summarizer {
-  AppleSummarizer({MethodChannel channel = const MethodChannel(channelName)})
-    : _channel = channel;
+  AppleSummarizer({
+    MethodChannel channel = const MethodChannel(channelName),
+    EventChannel answers = const EventChannel('$channelName/answer'),
+  }) : _channel = channel,
+       _answers = answers;
 
   static const String channelName = 'kapynotes/summaries';
 
@@ -27,6 +32,9 @@ class AppleSummarizer implements Summarizer {
   static const String engineId = 'apple/foundation-models';
 
   final MethodChannel _channel;
+
+  /// [answerStream]'s channel: the answer so far, each time it grows.
+  final EventChannel _answers;
 
   /// The runner's answer per language. Apple Intelligence's languages are
   /// fixed for the life of the OS, so asking once is enough.
@@ -155,6 +163,63 @@ class AppleSummarizer implements Summarizer {
       );
     }
     return written;
+  }
+
+  /// [answer], as the model writes it: each piece as it comes. The runner
+  /// sends the whole answer so far each time it grows; what is new is
+  /// passed on. Cancelling stops the model.
+  Stream<String> answerStream({
+    required String instructions,
+    required String prompt,
+  }) {
+    StreamSubscription<Object?>? listening;
+    var cancelled = false;
+    var said = '';
+    late final StreamController<String> out;
+    void fail(String why) {
+      out.addError(SummarizerUnavailable(SummarizerReadiness.unsupported, why));
+      unawaited(out.close());
+    }
+
+    out = StreamController<String>(
+      onListen: () async {
+        final state = await readiness();
+        if (cancelled) return;
+        if (state != SummarizerReadiness.ready) {
+          out.addError(SummarizerUnavailable(state, _reasonFor(state)));
+          unawaited(out.close());
+          return;
+        }
+        listening = _answers
+            .receiveBroadcastStream({
+              'instructions': instructions,
+              'prompt': prompt,
+            })
+            .listen(
+              (snapshot) {
+                final text = '$snapshot';
+                if (text.length <= said.length || !text.startsWith(said)) {
+                  return;
+                }
+                out.add(text.substring(said.length));
+                said = text;
+              },
+              onError: (Object error) => fail(
+                error is PlatformException && error.code == 'unavailable'
+                    ? 'Apple Intelligence is not available.'
+                    : 'The model stopped before it finished.',
+              ),
+              onDone: () => said.trim().isEmpty
+                  ? fail('The model came back with nothing.')
+                  : unawaited(out.close()),
+            );
+      },
+      onCancel: () {
+        cancelled = true;
+        return listening?.cancel();
+      },
+    );
+    return out.stream;
   }
 
   /// One call to the runner, with the readiness check and the one platform

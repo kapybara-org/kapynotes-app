@@ -216,6 +216,8 @@ class _Layout {
               yield (cell, _cellLook(header: index == 0));
             }
           }
+        case PrintAttachment(:final words?):
+          yield ([PrintRun(words)], body);
         default:
       }
     }
@@ -541,11 +543,14 @@ class _Layout {
 
   List<pw.Widget> _block(PrintBlock block) => switch (block) {
     PrintLine() => _line(block),
+    PrintAttachment() => _attachment(block),
     _ => [_part(block)],
   };
 
   pw.Widget _part(PrintBlock block) => switch (block) {
-    PrintLine() => throw StateError('lines are laid out by _line'),
+    PrintLine() || PrintAttachment() => throw StateError(
+      'lines and attachments are laid out by _block',
+    ),
     PrintTable() => _table(block),
     PrintCode() => _code(block),
     PrintRule() => pw.Padding(
@@ -557,7 +562,6 @@ class _Layout {
       child: pw.Center(child: _rasterImage(_rasterKey('${r'$$'}$tex', body))),
     ),
     PrintImage() => _image(block),
-    PrintAttachment(:final label) => _attachment(label),
     PrintDrawing() => _drawing(block),
   };
 
@@ -813,20 +817,14 @@ class _Layout {
   }
 
   pw.Widget _table(PrintTable table) {
-    final columns = table.rows.fold<int>(
-      0,
-      (most, row) => math.max(most, row.length),
-    );
-    final widths = List<double>.filled(columns, 1);
-    for (final row in table.rows) {
-      for (final (index, cell) in row.indexed) {
-        final length = cell.fold<int>(0, (sum, run) => sum + run.text.length);
-        widths[index] = math.max(
-          widths[index],
-          math.min(40, length).toDouble(),
-        );
-      }
-    }
+    final columns = table.columns;
+    final sized = table.sized
+        ? table.columnWidths(
+            room: _contentWidth,
+            charWidth: _cellLook(header: false).size * 0.62,
+            padding: 7,
+          )
+        : null;
     pw.Alignment align(int column) => switch (column < table.aligns.length
         ? table.aligns[column]
         : MarkdownCellAlign.start) {
@@ -834,61 +832,70 @@ class _Layout {
       MarkdownCellAlign.center => pw.Alignment.center,
       _ => pw.Alignment.centerLeft,
     };
-    return pw.Padding(
-      padding: pw.EdgeInsets.symmetric(vertical: size * 0.5),
-      child: pw.DecoratedBox(
-        decoration: const pw.BoxDecoration(
-          border: pw.Border.fromBorderSide(
-            pw.BorderSide(color: _hairline, width: 0.5),
-          ),
-          borderRadius: pw.BorderRadius.all(_corner),
+    final box = pw.DecoratedBox(
+      decoration: const pw.BoxDecoration(
+        border: pw.Border.fromBorderSide(
+          pw.BorderSide(color: _hairline, width: 0.5),
         ),
-        child: pw.Table(
-          border: const pw.TableBorder(
-            horizontalInside: pw.BorderSide(color: _hairline, width: 0.5),
-          ),
-          columnWidths: {
-            for (var i = 0; i < columns; i++) i: pw.FlexColumnWidth(widths[i]),
-          },
-          children: [
-            for (final (index, row) in table.rows.indexed)
-              pw.TableRow(
-                repeat: index == 0,
-                decoration: index == 0
-                    ? const pw.BoxDecoration(
-                        color: _headerWash,
-                        borderRadius: pw.BorderRadius.vertical(top: _corner),
-                      )
-                    : null,
-                children: [
-                  for (var column = 0; column < columns; column++)
-                    pw.Container(
-                      padding: const pw.EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 4.5,
-                      ),
-                      alignment: align(column),
-                      child: pw.RichText(
-                        textAlign: switch (align(column)) {
-                          pw.Alignment.centerRight => pw.TextAlign.right,
-                          pw.Alignment.center => pw.TextAlign.center,
-                          _ => pw.TextAlign.left,
-                        },
-                        text: pw.TextSpan(
-                          children: column < row.length
-                              ? _spans(
-                                  row[column],
-                                  _cellLook(header: index == 0),
-                                )
-                              : const [],
-                        ),
+        borderRadius: pw.BorderRadius.all(_corner),
+      ),
+      child: pw.Table(
+        border: const pw.TableBorder(
+          horizontalInside: pw.BorderSide(color: _hairline, width: 0.5),
+        ),
+        columnWidths: {
+          for (var i = 0; i < columns; i++)
+            i: sized == null
+                ? pw.FlexColumnWidth(table.wantedCharacters(i).toDouble())
+                : pw.FixedColumnWidth(sized[i]),
+        },
+        children: [
+          for (final (index, row) in table.rows.indexed)
+            pw.TableRow(
+              repeat: index == 0,
+              decoration: index == 0
+                  ? const pw.BoxDecoration(
+                      color: _headerWash,
+                      borderRadius: pw.BorderRadius.vertical(top: _corner),
+                    )
+                  : null,
+              children: [
+                for (var column = 0; column < columns; column++)
+                  pw.Container(
+                    padding: const pw.EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 4.5,
+                    ),
+                    alignment: align(column),
+                    child: pw.RichText(
+                      textAlign: switch (align(column)) {
+                        pw.Alignment.centerRight => pw.TextAlign.right,
+                        pw.Alignment.center => pw.TextAlign.center,
+                        _ => pw.TextAlign.left,
+                      },
+                      text: pw.TextSpan(
+                        children: column < row.length
+                            ? _spans(row[column], _cellLook(header: index == 0))
+                            : const [],
                       ),
                     ),
-                ],
-              ),
-          ],
-        ),
+                  ),
+              ],
+            ),
+        ],
       ),
+    );
+    return pw.Padding(
+      padding: pw.EdgeInsets.symmetric(vertical: size * 0.5),
+      child: sized == null
+          ? box
+          : pw.Align(
+              alignment: pw.Alignment.centerLeft,
+              child: pw.SizedBox(
+                width: sized.fold<double>(0, (sum, width) => sum + width),
+                child: box,
+              ),
+            ),
     );
   }
 
@@ -928,7 +935,7 @@ class _Layout {
     final aspect = ref.width > 0 && ref.height > 0
         ? ref.height / ref.width
         : 0.75;
-    var width = _contentWidth;
+    var width = _contentWidth * ref.widthFactor;
     var height = width * aspect;
     final tallest = _contentHeight * 0.9;
     if (height > tallest) {
@@ -963,22 +970,33 @@ class _Layout {
     );
   }
 
-  pw.Widget _attachment(String label) => pw.Padding(
-    padding: pw.EdgeInsets.symmetric(vertical: size * 0.3),
-    child: pw.Container(
-      padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: pw.BoxDecoration(
-        border: pw.Border.all(color: _hairline, width: 0.5),
-        borderRadius: const pw.BorderRadius.all(pw.Radius.circular(5)),
-      ),
-      child: pw.Text(
-        label,
-        style: _textStyle(
-          body.copyWith(family: AppFonts.ui, size: size * 0.86, color: _soft),
+  /// The label in its outline, then what a voice note says as a paragraph
+  /// of its own, so a long one can run onto the next page.
+  List<pw.Widget> _attachment(PrintAttachment block) => [
+    pw.Padding(
+      padding: pw.EdgeInsets.symmetric(vertical: size * 0.3),
+      child: pw.Container(
+        padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: pw.BoxDecoration(
+          border: pw.Border.all(color: _hairline, width: 0.5),
+          borderRadius: const pw.BorderRadius.all(pw.Radius.circular(5)),
+        ),
+        child: pw.Text(
+          block.label,
+          style: _textStyle(
+            body.copyWith(family: AppFonts.ui, size: size * 0.86, color: _soft),
+          ),
         ),
       ),
     ),
-  );
+    if (block.words case final words?) ...[
+      pw.RichText(
+        text: pw.TextSpan(children: _spans([PrintRun(words)], body)),
+        overflow: pw.TextOverflow.span,
+      ),
+      pw.SizedBox(height: size * 0.3),
+    ],
+  ];
 
   pw.Widget _drawing(PrintDrawing block) {
     final drawing = block.note.drawing!;

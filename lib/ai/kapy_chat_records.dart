@@ -180,6 +180,7 @@ class ChatMessagePart {
     this.leftOut = const [],
     this.credits,
     this.act,
+    this.end,
   });
 
   final String chatId;
@@ -196,6 +197,7 @@ class ChatMessagePart {
   final List<String> leftOut;
   final int? credits;
   final KapyAct? act;
+  final KapyEnd? end;
 
   String get key => messageKey(chatId, messageId, part);
 
@@ -224,6 +226,7 @@ class ChatMessagePart {
     if (leftOut.isNotEmpty) 'leftOut': leftOut,
     if (credits != null) 'credits': credits,
     if (act != null) 'act': act!.toJson(),
+    if (end != null) 'end': end!.name,
   };
 
   /// Null for a payload that is not a whole part this build can read.
@@ -277,6 +280,7 @@ class ChatMessagePart {
       leftOut: leftOutOf(raw['leftOut']),
       credits: raw['credits'] is int ? raw['credits'] as int : null,
       act: KapyAct.fromJson(raw['act']),
+      end: KapyEnd.values.asNameMap()[raw['end']],
     );
   }
 }
@@ -313,6 +317,7 @@ List<ChatMessagePart> chatMessageParts(String chatId, KapyMessage message) {
     leftOut: message.leftOut.take(chatLeftOutMax).toList(),
     credits: message.credits,
     act: act,
+    end: message.end,
   );
   int size(ChatMessagePart part) =>
       utf8.encode(jsonEncode(part.toPayload())).length;
@@ -404,5 +409,6 @@ KapyMessage? chatMessageOf(List<ChatMessagePart> parts) {
     leftOut: head.leftOut,
     credits: head.credits,
     act: head.act,
+    end: head.end,
   );
 }

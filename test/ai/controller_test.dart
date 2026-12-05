@@ -328,7 +328,8 @@ void main() {
       );
       expect(ai.defaultModel, FakeDeviceModel.gemma);
       await ai.ask('Lisbon?');
-      expect(sent, isEmpty);
+      // Pro's usage is read at start, the answer never leaves the device.
+      expect(sent.where((r) => r.url.path != '/ai/usage'), isEmpty);
       expect(ai.current!.messages.last.text, 'device answer');
     });
 
