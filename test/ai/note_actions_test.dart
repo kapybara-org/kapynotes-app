@@ -546,6 +546,8 @@ void main() {
     expect(text, contains('2026-12-03'));
     expect(text, contains('together with your own general knowledge'));
     expect(text, contains(knowledgeRules));
+    // Search results came, so it is not told it cannot look anything up.
+    expect(text, isNot(contains(noLiveRule)));
     expect(
       actInstructions(
         markdownNote: true,
@@ -553,7 +555,11 @@ void main() {
         research: false,
         today: DateTime(2026, 12, 3),
       ),
-      allOf(contains('There is no open note'), isNot(contains('<results>'))),
+      allOf(
+        contains('There is no open note'),
+        isNot(contains('<results>')),
+        contains(noLiveRule),
+      ),
     );
   });
 }
