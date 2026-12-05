@@ -1000,6 +1000,7 @@ class McpTools {
     try {
       if (name == 'read_attachment') return await _readAttachment(args);
       if (name == 'hide_note') return await _hideNote(args);
+      if (name == 'duplicate_note') return await _duplicateNote(args);
       return switch (name) {
         'list_notes' => _listNotes(args),
         'read_note' => _readNote(args),
@@ -1022,7 +1023,6 @@ class McpTools {
         'delete_note' => _deleteNote(args),
         'restore_note' => _restoreNote(args),
         'set_note_day' => _setNoteDay(args),
-        'duplicate_note' => _duplicateNote(args),
         _ => throw McpRefusal('There’s no tool called $name.'),
       };
     } on McpRefusal catch (refusal) {
@@ -1844,8 +1844,8 @@ class McpTools {
     );
   }
 
-  McpToolResult _duplicateNote(Map<String, Object?> args) {
-    final (:note, :undo) = library.duplicate(
+  Future<McpToolResult> _duplicateNote(Map<String, Object?> args) async {
+    final (:note, :undo) = await library.duplicate(
       _required(args, 'id'),
       title: _string(args, 'title', max: McpLibrary.maxTitle),
     );

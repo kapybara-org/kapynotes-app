@@ -173,6 +173,7 @@ void main() {
       ((over['content']! as List).single as Map)['text'],
       McpServer.slowDown,
     );
+    web.grants_ = [webGrant('g1'), webGrant('g2')];
     final other = await call(
       'update_note',
       {'id': f.plain, 'pinned': false},
@@ -214,6 +215,18 @@ void main() {
   });
   test('an assistant the server doesn’t know is named by its host', () async {
     await turnOn();
+    final grant = McpWebGrant.fromJson({
+      'id': 'g9',
+      'client': null,
+      'host': 'notes.example.com',
+      'level': 'change',
+      'created_at': '2026-12-05T07:00:00.000Z',
+      'last_used_at': null,
+    })!;
+    expect(grant.client, 'An app at notes.example.com');
+    expect(grant.lastUsedAt, isNull);
+    web.grants_ = [webGrant('g1'), grant];
+
     web.socket.receive({
       't': 'call',
       'id': 'c9',
@@ -230,16 +243,17 @@ void main() {
     );
     expect((answer['result']! as Map)['isError'], isNull);
     expect(service.activity.single.app, 'An app at notes.example.com');
+  });
 
-    final grant = McpWebGrant.fromJson({
-      'id': 'g9',
-      'client': null,
-      'host': 'notes.example.com',
-      'level': 'read',
-      'created_at': '2026-12-05T07:00:00.000Z',
-      'last_used_at': null,
-    });
-    expect(grant?.client, 'An app at notes.example.com');
-    expect(grant?.lastUsedAt, isNull);
+  test('a connection this app can’t find only reads', () async {
+    await turnOn();
+    final result = await call('update_note', {
+      'id': f.plain,
+      'archived': true,
+    }, grant: 'g7');
+    expect(result['isError'], isTrue);
+    expect(f.notes.byId(f.plain)!.isArchived, isFalse);
+    final read = await call('list_notes', {}, id: 'c2', grant: 'g7');
+    expect(read['isError'], isNull);
   });
 }

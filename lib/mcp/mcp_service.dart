@@ -283,11 +283,20 @@ class McpService extends ChangeNotifier {
 
   /// One call from an assistant on the web: at the level the server sent,
   /// or lower when this app last heard the person lowered it, within the
-  /// same limits as an assistant on this computer.
+  /// same limits as an assistant on this computer. A connection this app
+  /// hasn't listed yet is looked up once, and only reads until it is.
   Future<Map<String, Object?>> _runWeb(McpRelayCall call) async {
     final client = webClient(call.grant);
-    final known = _grants.where((grant) => grant.id == call.grant).firstOrNull;
-    final level = known?.level == 'read' ? McpLevel.read : call.level;
+    McpWebGrant? grantOf() =>
+        _grants.where((grant) => grant.id == call.grant).firstOrNull;
+    var known = grantOf();
+    if (known == null) {
+      await refreshWebGrants();
+      known = grantOf();
+    }
+    final level = known == null || known.level == 'read'
+        ? McpLevel.read
+        : call.level;
     _webNames[client] = known?.client ?? call.client;
     if (!_server.takeCall(client)) return _slowDown;
     return await _server.runTool(client, call.name, call.args, level) ??

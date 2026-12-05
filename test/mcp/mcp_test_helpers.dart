@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:kapy_notes/calc/engine.dart';
+import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/notes_store.dart';
@@ -38,7 +39,7 @@ class MemorySecrets implements SecureStore {
 /// A notes store with one note of each kind an assistant must treat
 /// differently, and the library over it.
 class McpFixture {
-  McpFixture({bool canCreate = true}) {
+  McpFixture({bool canCreate = true, BlobStore? blobs}) : _blobs = blobs {
     library = McpLibrary(
       notes: notes,
       engine: () => engine,
@@ -76,8 +77,9 @@ class McpFixture {
         .id;
   }
 
+  final BlobStore? _blobs;
   final store = McpTestStore();
-  late final NotesStore notes = NotesStore(store);
+  late final NotesStore notes = NotesStore(store, blobs: _blobs);
   late final TagStore tags = TagStore(store);
   late final FolderStore folders = FolderStore(store);
   final engine = CalcEngine();

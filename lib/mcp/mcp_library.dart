@@ -668,9 +668,25 @@ class McpLibrary {
 
   /// A new note of the person's own with [id]'s words, styles, attachments
   /// or drawing, its tags and its folder, called [title] when given.
-  ({Note note, McpUndo undo}) duplicate(String id, {String? title}) {
+  Future<({Note note, McpUndo undo})> duplicate(
+    String id, {
+    String? title,
+  }) async {
     final source = read(id);
     _checkCreate();
+    for (final ref in source.attachments) {
+      for (final hash in [
+        ref.hash,
+        if (ref case NoteImageRef(:final thumbHash?)) thumbHash,
+      ]) {
+        if (!await notes.blobs.has(hash)) {
+          throw const McpRefusal(
+            'That note’s files aren’t all on this computer yet. The person '
+            'opens it in Kapy Notes first.',
+          );
+        }
+      }
+    }
     final heading = title == null
         ? null
         : _clean(title, maxTitle, 'title').trim();

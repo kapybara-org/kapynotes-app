@@ -1542,7 +1542,17 @@ class NotesStore extends ChangeNotifier {
       id: newId(),
       body: source.body,
       formats: source.formats,
-      attachments: source.attachments,
+      // Without the source's server ids, so the copy uploads its own: the
+      // server keeps an attachment only as long as the note it went up
+      // under, and hands a space's out only to its members.
+      attachments: [
+        for (final ref in source.attachments)
+          NoteAttachmentRef.fromJson(
+            {...ref.toJson()}
+              ..remove('attachmentId')
+              ..remove('thumbId'),
+          )!,
+      ],
       drawing: source.drawing,
       createdAt: now,
       updatedAt: now,

@@ -1,8 +1,10 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/crdt/text_diff.dart';
+import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/note_days.dart';
@@ -36,7 +38,9 @@ void main() {
   late McpTools tools;
 
   setUp(() async {
-    f = McpFixture();
+    final blobs = await Directory.systemTemp.createTemp('mcp-blobs');
+    addTearDown(() => blobs.delete(recursive: true));
+    f = McpFixture(blobs: BlobStore(directory: blobs));
     await f.tags.load();
     await f.folders.load();
     days = NoteDayStore(McpTestStore());
@@ -325,6 +329,62 @@ void main() {
       result.undo!.run();
       expect(f.notes.byId(id)!.isTrashed, isTrue);
       expect(f.notes.byId(f.plain)!.isTrashed, isFalse);
+    });
+
+    test('a copy uploads its files again under itself', () async {
+      final hash = await f.notes.blobs.put(
+        Uint8List.fromList(utf8.encode('lease')),
+        extension: 'pdf',
+      );
+      final id = f.notes.create(body: 'Docs', authored: false).id;
+      const body = 'Docs\n\uFFFC';
+      f.notes.updateForAssistant(
+        id,
+        body,
+        diffTexts('Docs', body),
+        attachments: [
+          NoteFileRef(
+            offset: 5,
+            hash: hash,
+            key: Uint8List(32),
+            mime: 'application/pdf',
+            bytes: 5,
+            name: 'Lease.pdf',
+            attachmentId: 'srv-1',
+          ),
+        ],
+      );
+      final copy = (await ok('duplicate_note', {'id': id}))['note']! as Map;
+      final ref = f.notes.byId(copy['id']! as String)!.attachments.single;
+      expect(ref.hash, hash);
+      expect(ref.attachmentId, isNull);
+      expect(f.notes.byId(id)!.attachments.single.attachmentId, 'srv-1');
+    });
+
+    test('a note whose files aren’t here yet isn’t copied', () async {
+      final id = f.notes.create(body: 'Docs', authored: false).id;
+      const body = 'Docs\n\uFFFC';
+      f.notes.updateForAssistant(
+        id,
+        body,
+        diffTexts('Docs', body),
+        attachments: [
+          NoteImageRef(
+            offset: 5,
+            hash: 'notheremissing',
+            key: Uint8List(32),
+            mime: 'image/png',
+            width: 10,
+            height: 10,
+            bytes: 100,
+            attachmentId: 'srv-2',
+          ),
+        ],
+      );
+      final before = f.notes.notes.length;
+      final result = await call('duplicate_note', {'id': id});
+      expect(result.error, contains('aren’t all on this computer'));
+      expect(f.notes.notes.length, before);
     });
 
     test('a shared note is copied as the person’s own', () async {
