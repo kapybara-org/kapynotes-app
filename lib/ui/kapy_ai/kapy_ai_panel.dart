@@ -362,10 +362,22 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   }
 
   /// ↵ asks, ⇧↵ starts a new line. On an empty field with the Cloud notice
-  /// up, ↵ is its Go ahead.
+  /// up, ↵ is its Go ahead, and ↑ takes the last question back.
   KeyEventResult _onFieldKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent ||
-        event.logicalKey != LogicalKeyboardKey.enter ||
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    // ↑ in an empty field takes the last question back, to change it.
+    if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
+        _field.text.isEmpty &&
+        !_ai.answering) {
+      final asked = [
+        for (final message in _ai.current?.messages ?? const <KapyMessage>[])
+          if (message.role == KapyRole.user) message.text,
+      ].lastOrNull;
+      if (asked == null) return KeyEventResult.ignored;
+      _edit(asked);
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey != LogicalKeyboardKey.enter ||
         HardwareKeyboard.instance.isShiftPressed) {
       return KeyEventResult.ignored;
     }
@@ -971,8 +983,19 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       onSignIn: widget.onSignIn,
       onUpgrade: widget.onUpgrade,
       onAddToNote: widget.onAddToNote,
+      onEditQuestion: _edit,
       now: widget.now(),
     );
+  }
+
+  /// Puts [question] in the field, in place of anything typed, to change
+  /// and ask again.
+  void _edit(String question) {
+    _field.value = TextEditingValue(
+      text: question,
+      selection: TextSelection.collapsed(offset: question.length),
+    );
+    _fieldFocus.requestFocus();
   }
 
   /// The chip's note, while this device can still open it.
