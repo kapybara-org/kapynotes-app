@@ -168,6 +168,19 @@ void main() {
       expect(work.mention.kind, KapyMentionKind.folder);
       expect(work.mention.noteIds, ['trip', 'est']);
       expect(work.detail, 'Folder · 2 notes');
+      expect(work.mention.beyond, 0);
+
+      final big = KapyMentionPlace(
+        notes: _notes,
+        today: _today,
+        notesOnDay: (_) => const [],
+        folders: place.folders,
+        notesInFolder: (_) => [for (var i = 0; i < 55; i++) _notes[i % 5]],
+      );
+      final full = kapyMentionOffers('wor', big).single.mention;
+      expect(full.noteIds, hasLength(KapyMention.notesMax));
+      expect(full.beyond, 15);
+      expect(KapyMention.fromJson(full.toJson())!.beyond, 15);
     });
 
     test('leaves out what is already picked, and stops at six rows', () {

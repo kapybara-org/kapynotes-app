@@ -260,7 +260,8 @@ class KapyMention {
     required this.id,
     required this.label,
     this.noteIds = const [],
-  });
+    int? beyond,
+  }) : beyond = (beyond ?? 0) < 0 ? 0 : beyond ?? 0;
 
   final KapyMentionKind kind;
 
@@ -271,6 +272,10 @@ class KapyMention {
   /// name.
   final String label;
   final List<String> noteIds;
+
+  /// How many more notes the day or folder held than [notesMax], which the
+  /// answer counts among those it left out.
+  final int beyond;
 
   /// The most notes one day or folder brings, so a question stays a question.
   static const int notesMax = 40;
@@ -283,6 +288,7 @@ class KapyMention {
     'id': id,
     'label': label,
     if (noteIds.isNotEmpty) 'noteIds': noteIds,
+    if (beyond > 0) 'beyond': beyond,
   };
 
   static KapyMention? fromJson(Object? raw) {
@@ -299,6 +305,10 @@ class KapyMention {
         for (final noteId in (raw['noteIds'] as List?) ?? const [])
           if (noteId is String) noteId,
       ].take(notesMax).toList(),
+      beyond: switch (raw['beyond']) {
+        final int beyond when beyond > 0 => beyond,
+        _ => 0,
+      },
     );
   }
 
