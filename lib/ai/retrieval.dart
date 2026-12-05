@@ -1,5 +1,6 @@
 import '../data/note.dart';
 import '../data/notes_store.dart';
+import 'note_meaning.dart';
 
 /// A note a question read, as it is sent.
 class ReadNote {
@@ -23,7 +24,12 @@ class Retrieval {
     required this.matching,
     this.partly = const [],
     this.leftOver = 0,
+    this.lookedFor,
   });
+
+  /// The words a search looked for when no note held them or anything they
+  /// mean, empty when the question had none; null when one did.
+  final List<String>? lookedFor;
 
   final List<ReadNote> notes;
 
@@ -123,6 +129,7 @@ Retrieval retrieve({
   required String question,
   required RetrievalBudget budget,
   String? noteId,
+  String? onScreen,
   List<String> mentioned = const [],
   RetrievalScope? scope,
   String Function(Note note)? mediaWords,
@@ -143,21 +150,65 @@ Retrieval retrieve({
       matching: 0,
     );
   }
-  final window = _editedWithin(question, store.now());
+  final now = store.now();
+  final window = _editedWithin(question, now);
+  final meanings = [for (final term in terms) _Meaning(term)];
   final scored = <({ReadNote note, int score})>[];
-  for (final note in [...store.notes, ...store.archivedNotes]) {
+  var found = false;
+  final notes = [...store.notes, ...store.archivedNotes];
+  for (final note in notes) {
     if (note.isHidden) continue;
-    var score = _score(note.title, note.searchText + extra(note), terms);
+    var score = _score(
+      note.title,
+      note.searchText + extra(note),
+      terms,
+      meanings: meanings,
+      id: note.id,
+    );
     if (window != null &&
         !note.updatedAt.isBefore(window.from) &&
         note.updatedAt.isBefore(window.to)) {
       score += 2;
     }
-    if (score > 0) scored.add((note: _asRead(note), score: score));
+    if (score == 0) continue;
+    found = true;
+    if (now.difference(note.updatedAt) < _recently) score += 1;
+    if (note.id == onScreen) score += _onScreenHint;
+    scored.add((note: _asRead(note), score: score));
+  }
+  if (_stemsOf.length > 2 * notes.length) {
+    final ids = {for (final note in notes) note.id};
+    _stemsOf.removeWhere((key, _) => !ids.contains(key.split('\t').first));
   }
   _rank(scored);
   final ranked = [for (final entry in scored) entry.note];
-  return Retrieval(notes: _fit(ranked, budget), matching: ranked.length);
+  return Retrieval(
+    notes: _fit(ranked, budget),
+    matching: ranked.length,
+    lookedFor: found ? null : terms,
+  );
+}
+
+/// The note on screen, when it matches, counts as much as a word in its
+/// title: a question asked beside a note is most likely about it. With its
+/// chip taken off, it is never read only for being on screen.
+const int _onScreenHint = 3;
+
+/// A note that matches and was edited this recently ranks above one as good
+/// that was not.
+const Duration _recently = Duration(days: 3);
+
+/// A question's word, and what else it finds: its other forms, and the
+/// words its topic or place links it to.
+class _Meaning {
+  _Meaning(String term)
+    : stem = wordStem(term),
+      related = relatedWords(term),
+      money = asksAboutMoney(term);
+
+  final String stem;
+  final Set<String> related;
+  final bool money;
 }
 
 Retrieval _withinScope(
@@ -338,23 +389,62 @@ List<String> questionTerms(String question) {
 
 const Set<String> _timeWords = {'today', 'yesterday', 'week'};
 
-int _score(String heading, String text, List<String> terms) {
+/// A word in the title counts three, in the text one. With [meanings], a
+/// word's other forms count the same, and a word it is linked to (a topic's,
+/// a place's, an amount for a question of money) two in the title and one in
+/// the text, once for each of the question's words.
+int _score(
+  String heading,
+  String text,
+  List<String> terms, {
+  List<_Meaning> meanings = const [],
+  String id = '',
+}) {
   if (terms.isEmpty) return 0;
   final title = heading.toLowerCase();
   final lines = [
     for (final line in text.split('\n'))
       line.toLowerCase().replaceAll(_whitespace, ' '),
   ];
+  late final titleWords = _stems('$id\ttitle', title);
+  late final textWords = _stems('$id\ttext', lines.join(' '));
   var score = 0;
-  for (final term in terms) {
-    if (title.contains(term)) {
+  for (final (i, term) in terms.indexed) {
+    final meaning = i < meanings.length ? meanings[i] : null;
+    if (title.contains(term) ||
+        (meaning != null && titleWords.contains(meaning.stem))) {
       score += 3;
-    } else if (lines.any((line) => line.contains(term))) {
+    } else if (lines.any((line) => line.contains(term)) ||
+        (meaning != null && textWords.contains(meaning.stem))) {
+      score += 1;
+    } else if (meaning == null) {
+      continue;
+    } else if (meaning.related.any(titleWords.contains)) {
+      score += 2;
+    } else if (meaning.related.any(textWords.contains) ||
+        (meaning.money &&
+            moneySigns.any((sign) => lines.any((l) => l.contains(sign))))) {
       score += 1;
     }
   }
   return score;
 }
+
+/// The stems of [text]'s words, kept for each note's title and text
+/// between questions, since notes rarely change between two of them.
+Set<String> _stems(String key, String text) {
+  final kept = _stemsOf[key];
+  if (kept != null && kept.text == text) return kept.stems;
+  final stems = {
+    for (final match in _word.allMatches(text)) wordStem(match[0]!),
+  };
+  _stemsOf[key] = (text: text, stems: stems);
+  return stems;
+}
+
+final Map<String, ({String text, Set<String> stems})> _stemsOf = {};
+
+final RegExp _word = RegExp(r"[\p{L}\p{N}]+", unicode: true);
 
 final RegExp _edges = RegExp(r"^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$", unicode: true);
 final RegExp _possessive = RegExp(r"['’]s$");
@@ -374,6 +464,6 @@ final Set<String> _stopWords =
             'there these they thing things this those through to too under '
             'until up us very was we were what when where which while who whom '
             'why will with would wrote write written you your yours anything '
-            'something summarise summarize summary')
+            'something summarise summarize summary still yet already')
         .split(' ')
         .toSet();

@@ -48,6 +48,9 @@ class KapyAiPanelController extends ChangeNotifier {
   String? get noteId =>
       _period != null || _onScreen == _letGo ? null : _onScreen;
 
+  /// The note on screen, chip or no chip.
+  String? get onScreen => _onScreen;
+
   /// The period the next question is about, which it reads instead of every
   /// note, or null for all notes.
   RecapPeriod? get period => _period;
@@ -460,6 +463,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       _ai.ask(
         question,
         noteId: period == null ? widget.controller.noteId : null,
+        onScreen: period == null ? widget.controller.onScreen : null,
         period: period,
         mentions: period == null ? widget.controller.takeMentions() : const [],
       ),

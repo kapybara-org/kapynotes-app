@@ -895,9 +895,13 @@ abstract class KapyAi extends ChangeNotifier {
   ///
   /// [mentions] are what was picked for it with @ or Add: they are read
   /// first, in full when they fit, beside [noteId]'s note.
+  ///
+  /// [onScreen] is the note on screen, which a question with no chip most
+  /// likely means: a search ranks it high.
   Future<void> ask(
     String question, {
     String? noteId,
+    String? onScreen,
     KapyRecordingRef? recording,
     RecapPeriod? period,
     List<KapyMention> mentions = const [],
