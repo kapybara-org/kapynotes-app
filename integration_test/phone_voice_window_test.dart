@@ -8,7 +8,6 @@
 // Nothing is signed in and no request leaves the phone: Kapy AI runs on Pro
 // with nothing agreed to, so the question stops at that card.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
@@ -17,6 +16,8 @@ import 'package:kapy_notes/ui/editor/voice_chip.dart';
 import 'package:kapy_notes/ui/voice_note_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../test/support/store_updates.dart';
+import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
 import 'voice_window_support.dart';
@@ -32,7 +33,7 @@ final _translate = find.descendant(
 final _picker = find.byKey(const ValueKey('voice-translate-picker'));
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
   kapyAiAvailable = true;
 
   Future<VoiceWindowSeed> open(
@@ -44,6 +45,7 @@ void main() {
     await tester.pumpWidget(
       KapyNotesApp(
         store: seed.store,
+        storeUpdates: fakeStoreUpdates(seed.store),
         notes: seed.notes,
         rates: offlineRates(seed.store),
         prefs: seed.prefs,

@@ -62,6 +62,13 @@
             android:authorities="${applicationId}.clipboard"
             android:exported="false"
             android:grantUriPermissions="true" />
+        <!-- A note export, read once by the app picked in the share sheet,
+             through the read grant the share intent carries. -->
+        <provider
+            android:name=".ExportFileProvider"
+            android:authorities="${applicationId}.export"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

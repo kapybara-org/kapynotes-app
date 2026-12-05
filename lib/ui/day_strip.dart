@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/physics.dart';
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:material_ui/material_ui.dart';
 
@@ -162,12 +163,23 @@ class DayStrip extends StatefulWidget {
   State<DayStrip> createState() => _DayStripState();
 }
 
-class _DayStripState extends State<DayStrip> {
+class _DayStripState extends State<DayStrip>
+    with SingleTickerProviderStateMixin {
   /// How many days the strip last had the room for.
   int days = 0;
 
-  /// How many days the week is paged away from today's, in days.
+  /// How many days the week is paged away from today's, in days: the day in
+  /// its middle, which is the day picked once it is picked.
   int _shift = 0;
+
+  /// The slide from [_slideFrom], the week's [_shift] before, to the one it
+  /// has now, as a day picked comes to the middle.
+  late final AnimationController _slide = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 250),
+    value: 1,
+  );
+  int _slideFrom = 0;
 
   /// The day a regular strip is turned to, in the middle, while that is not
   /// the day picked or today: a day tapped, or the arrows' turn.
@@ -227,10 +239,23 @@ class _DayStripState extends State<DayStrip> {
     ];
   }
 
+  /// How many days [day] is from today.
+  int _fromToday(DateTime day) {
+    final today = widget.today;
+    return DateTime.utc(
+      day.year,
+      day.month,
+      day.day,
+    ).difference(DateTime.utc(today.year, today.month, today.day)).inDays;
+  }
+
   @override
   void initState() {
     super.initState();
-    if (!widget.phone) return;
+    if (!widget.phone) {
+      _shift = _fromToday(widget.picked ?? widget.today);
+      return;
+    }
     days = 7;
     _weeks = PageController(
       initialPage: _pageOf(widget.picked ?? widget.today),
@@ -240,11 +265,13 @@ class _DayStripState extends State<DayStrip> {
 
   @override
   void dispose() {
+    _slide.dispose();
     _weeks?.dispose();
     super.dispose();
   }
 
-  /// A day picked in the calendar brings its week into view.
+  /// A day picked brings its week into view, or on a desktop's week, to its
+  /// middle.
   @override
   void didUpdateWidget(DayStrip oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -252,13 +279,21 @@ class _DayStripState extends State<DayStrip> {
       if (widget.picked != oldWidget.picked) _centre = null;
       return;
     }
+    // A new day keeps the day picked, or today, in the middle.
+    if (widget.today != oldWidget.today) {
+      _shift = _fromToday(widget.picked ?? widget.today);
+      _slideFrom = _shift;
+    }
     if (widget.picked case final picked? when picked != oldWidget.picked) {
       _bringIntoView(picked);
     }
   }
 
-  /// Pages the week to the one that holds [day], sliding there from the
-  /// week beside it, as a page turned to the next day does.
+  /// Pages a phone's weeks to the one that holds [day], sliding there from
+  /// the week beside it, as a page turned to the next day does. A desktop's
+  /// week slides [day] to its middle, with days either side of it, unless
+  /// animations are off or it is further than the week shows, when it is
+  /// there at once.
   void _bringIntoView(DateTime day) {
     if (_weeks case final weeks?) {
       final page = _pageOf(day);
@@ -268,15 +303,96 @@ class _DayStripState extends State<DayStrip> {
       }
       return;
     }
-    if (_shown.contains(day)) return;
-    final today = widget.today;
-    final apart = DateTime.utc(
-      day.year,
-      day.month,
-      day.day,
-    ).difference(DateTime.utc(today.year, today.month, today.day)).inDays;
-    _shift = (apart ~/ 7) * 7;
+    final to = _fromToday(day);
+    if (to == _shift) return;
+    _slideFrom = _shift;
+    _shift = to;
+    if (days == 0 ||
+        (to - _slideFrom).abs() >= days ||
+        MediaQuery.disableAnimationsOf(context)) {
+      _slide.value = 1;
+    } else {
+      unawaited(_slide.forward(from: 0));
+    }
   }
+
+  /// The week's [days], drawn by [dayOf]: while it slides, every day from
+  /// where it was to where it goes on one line, moved and clipped to show
+  /// the days in view at each moment. The days keep their place in one row
+  /// throughout, so a day with the keyboard on it keeps it.
+  Widget _slidingWeek(BuildContext context, Widget Function(DateTime) dayOf) =>
+      AnimatedBuilder(
+        animation: _slide,
+        builder: (context, _) {
+          final from = _slide.isAnimating ? _slideFrom : _shift;
+          final today = widget.today;
+          final centre = (days - 1) ~/ 2;
+          final first = math.min(from, _shift) - centre;
+          final all = [
+            for (
+              var at = first;
+              at < math.max(from, _shift) - centre + days;
+              at++
+            )
+              DateTime(today.year, today.month, today.day + at),
+          ];
+          double? width;
+          var left = 0.0;
+          if (from != _shift) {
+            final widths = [
+              for (final day in all)
+                _labelWidth(
+                      context,
+                      SidebarTimestamp.weekdayAndDay(day),
+                      figures: true,
+                    ) +
+                    20,
+            ];
+            final starts = <double>[];
+            var x = 0.0;
+            for (final width in widths) {
+              starts.add(x);
+              x += width + DayStrip._dayGap;
+            }
+            double start(int shift) => starts[shift - centre - first];
+            double span(int shift) {
+              final last = shift - centre - first + days - 1;
+              return starts[last] + widths[last] - start(shift);
+            }
+
+            final t = Curves.easeOutCubic.transform(_slide.value);
+            double between(double a, double b) => a + (b - a) * t;
+            width = between(span(from), span(_shift));
+            left = between(start(from), start(_shift));
+          }
+          return ClipRect(
+            child: SizedBox(
+              width: width,
+              child: OverflowBox(
+                alignment: Alignment.centerLeft,
+                maxWidth: double.infinity,
+                fit: OverflowBoxFit.deferToChild,
+                child: Transform.translate(
+                  offset: Offset(-left, 0),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final (index, day) in all.indexed) ...[
+                        if (index > 0)
+                          SizedBox(
+                            key: ValueKey('day-strip-gap-${_date(day)}'),
+                            width: DayStrip._dayGap,
+                          ),
+                        dayOf(day),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      );
 
   /// How many of the notes fall on each day that has any.
   Map<DateTime, int> _countsByDay() {
@@ -473,8 +589,7 @@ class _DayStripState extends State<DayStrip> {
                 }
                 if (days == 0) return const SizedBox.shrink();
                 final today = widget.today;
-                final shown = _shown;
-                final counts = _counts(shown);
+                final counts = _countsByDay();
                 final filled = picked ?? today;
                 return BackForwardArea(
                   onStep: (step) {
@@ -499,23 +614,17 @@ class _DayStripState extends State<DayStrip> {
                         ),
                       ),
                       BackForwardSlide(
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            for (final (index, day) in shown.indexed) ...[
-                              if (index > 0)
-                                const SizedBox(width: DayStrip._dayGap),
-                              _Day(
-                                key: ValueKey('day-strip-${_date(day)}'),
-                                day: day,
-                                today: day == today,
-                                picked: day == picked,
-                                filled: day == filled,
-                                count: counts[day]!,
-                                onTap: () => _choose(day),
-                              ),
-                            ],
-                          ],
+                        child: _slidingWeek(
+                          context,
+                          (day) => _Day(
+                            key: ValueKey('day-strip-${_date(day)}'),
+                            day: day,
+                            today: day == today,
+                            picked: day == picked,
+                            filled: day == filled,
+                            count: counts[day] ?? 0,
+                            onTap: () => _choose(day),
+                          ),
                         ),
                       ),
                       CompactIconButton(

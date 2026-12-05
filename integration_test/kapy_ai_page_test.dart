@@ -10,7 +10,6 @@
 // and a question asked in the field above the bar each reach Kapy AI. Each
 // state is a screenshot in build/screenshots, for a person to look at.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -18,10 +17,11 @@ import 'package:kapy_notes/ui/kapy_ai/kapy_ai_page.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../test/fake_kapy_ai.dart';
+import 'offline_binding.dart';
 import 'screenshot.dart';
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   final now = DateTime(2026, 11, 19, 9);
   KapyMessage said(KapyRole role, String text) =>
