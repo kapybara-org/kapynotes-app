@@ -1077,6 +1077,7 @@ class _VersionsState extends State<_Versions> {
           ),
         if (versions.length > 1)
           Semantics(
+            container: true,
             label: 'Answer ${at + 1} of ${versions.length}',
             excludeSemantics: true,
             child: Row(
