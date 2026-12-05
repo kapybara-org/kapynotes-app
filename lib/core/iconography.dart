@@ -282,6 +282,10 @@ class KapyIcons {
     0xE0F8,
     HugeIcons.strokeRoundedPrinter,
   );
+  static const exportOutlined = KapyIconData(
+    0xE0FB,
+    HugeIcons.strokeRoundedFileExport,
+  );
   static const shareRounded = KapyIconData(
     0xE033,
     HugeIcons.strokeRoundedShare08,

@@ -16,6 +16,7 @@ import '../audio/voice_recording_controller.dart';
 import '../billing/note_limit.dart';
 import '../crdt/text_diff.dart';
 import '../data/voice_prefs.dart';
+import '../export/note_export.dart';
 import '../speech/cloud_access.dart';
 import '../speech/local_model_store.dart';
 import '../speech/summarizer.dart';
@@ -50,6 +51,7 @@ import '../data/notes_store.dart';
 import '../data/onboarding.dart';
 import 'editor/voice_chip.dart';
 import 'editor/voice_insertion.dart';
+import 'note_export_sheet.dart';
 import 'voice_note_ask.dart';
 import 'voice_note_dialog.dart';
 import '../speech/speech_api.dart';
@@ -2721,6 +2723,38 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
+  /// Exports the open note, or null when no note is open.
+  VoidCallback? get _exportOpenNote {
+    final note = _shownNote(_selectedId);
+    return note == null ? null : () => unawaited(_exportNote(note));
+  }
+
+  void _exportNoteById(String id) {
+    if (widget.notes.byId(id) case final note?) unawaited(_exportNote(note));
+  }
+
+  /// Asks which format, then exports [note] in it. Only what this device
+  /// holds goes in: a picture that isn't here says so instead.
+  Future<void> _exportNote(Note note) async {
+    final choice = await showNoteExportChooser(context);
+    if (choice == null || !mounted) return;
+    final blobs = widget.notes.blobs;
+    await runNoteExport(
+      context,
+      choice,
+      NoteExportRequest(
+        note: note,
+        markdown: widget.prefs.markdownEnabled,
+        showResults: widget.prefs.resultsVisible,
+        calculationsHidden: widget.notes.calculationsHidden(note.id),
+        engine: widget.engines.engine,
+        writingFont: widget.prefs.writingFont,
+        day: _ownDayOf(note),
+        bytesOf: blobs.read,
+      ),
+    );
+  }
+
   /// What the archive shortcut does to the note that is open.
   ///
   /// The rule the notes list follows too: the key does what that note's own
@@ -3909,6 +3943,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         : (title: note.title, archived: note.isArchived);
   }
 
+  /// The note on screen, which "This note" follows: none on the Tasks list,
+  /// on Kapy AI's own tab, on a phone's list with no note open, or for a
+  /// note Kapy AI may not read. A note open beside the Tasks list will
+  /// count once that panel arrives.
+  String? get _kapyNoteOnScreen {
+    if (_tasksMode || _phoneTab == PhoneTab.kapyAi) return null;
+    if (_windowLayout == WindowLayout.phone && !_phonePageOpen) return null;
+    final id = _shownNote(_selectedId)?.id;
+    return id != null && _kapyNoteOf(id) != null ? id : null;
+  }
+
   /// Opens a note an answer read where it lives, so its page is never empty:
   /// in Archive, Shared or Drawings when the list on screen doesn't hold it,
   /// as a task's note opens in Shared.
@@ -4070,10 +4115,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }) {
     final ai = _kapyAi;
     if (ai == null || !ai.enabled) return;
-    final shown = aboutNote && period == null
-        ? _shownNote(_selectedId)?.id
-        : null;
-    final noteId = shown != null && _kapyNoteOf(shown) != null ? shown : null;
+    final noteId = aboutNote && period == null ? _kapyNoteOnScreen : null;
     final draft = question != null && ai.answering ? question : null;
     if (question != null && draft == null) {
       ai.newChat();
@@ -4137,21 +4179,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     bool inSheet = false,
     bool besideChats = false,
     VoidCallback? onExpand,
-  }) => KapyAiPanel(
-    kapyAi: ai,
-    compact: compact,
-    inSheet: inSheet,
-    besideChats: besideChats,
-    onExpand: onExpand,
-    controller: _kapyPanel,
-    noteOf: _kapyNoteOf,
-    onOpenNote: onOpenNote,
-    onManageAccounts: () => _manageKapyAccounts(ai),
-    onSignIn: _kapySignIn,
-    onUpgrade: _kapyUpgrade,
-    onClose: onClose,
-    now: widget.notes.now,
-  );
+  }) {
+    // Built with the page, so "This note" is the note on screen whenever a
+    // tab, a day or a note opened from anywhere changes it.
+    _kapyPanel.follow(_kapyNoteOnScreen, quietly: true);
+    return KapyAiPanel(
+      kapyAi: ai,
+      compact: compact,
+      inSheet: inSheet,
+      besideChats: besideChats,
+      onExpand: onExpand,
+      controller: _kapyPanel,
+      noteOf: _kapyNoteOf,
+      onOpenNote: onOpenNote,
+      onManageAccounts: () => _manageKapyAccounts(ai),
+      onSignIn: _kapySignIn,
+      onUpgrade: _kapyUpgrade,
+      onClose: onClose,
+      now: widget.notes.now,
+    );
+  }
 
   /// Settings › Voice & AI, at the accounts Kapy AI can answer with.
   void _manageKapyAccounts(KapyAi ai) => _showSettings(
@@ -4938,6 +4985,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 : null,
             onDeleteNote: _removeOpenNote,
             onPrintNote: _tasksMode ? null : _printOpenNote,
+            onExportNote: _tasksMode ? null : _exportOpenNote,
             onToggleKapyAi: _kapyAi == null ? null : _toggleKapyAi,
             child: content,
           ),
@@ -5055,6 +5103,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               picks: _picks,
               onPicked: _actOnPicked,
               onShare: widget.account == null ? null : _shareNote,
+              onExport: _exportNoteById,
               sharing: widget.account?.sharing,
               collaborators:
                   widget.account?.sync?.collaboratorsByNote ?? const {},
@@ -5454,6 +5503,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         enabled: note != null,
       ),
       KapyMenuAction(
+        value: 'export',
+        label: 'Export…',
+        icon: KapyIcons.exportOutlined,
+        hint: widget.shortcuts.hintFor(ShortcutAction.exportNote)?.keycapLabel,
+        enabled: note != null,
+      ),
+      KapyMenuAction(
         value: 'split',
         label: canSplit ? 'Split view' : splitBlocker ?? 'Split view',
         icon: KapyIcons.viewColumnOutlined,
@@ -5589,6 +5645,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             value: 'print',
             label: 'Print',
             icon: KapyIcons.printerOutlined,
+          ),
+          const KapyMenuAction(
+            value: 'export',
+            label: 'Export…',
+            icon: KapyIcons.exportOutlined,
           ),
           if (widget.folders != null &&
               !_specialMode &&
@@ -5743,6 +5804,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _shareNote(note.id);
       case 'print':
         unawaited(_printNote(note));
+      case 'export':
+        unawaited(_exportNote(note));
       case 'folder':
         unawaited(moveNotesToFolder(context, at, widget.folders!, [note.id]));
       case 'tags':
@@ -5856,6 +5919,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       folders: _canMoveToFolder(note) ? widget.folders : null,
       onShare: widget.account == null ? null : () => _shareNote(note.id),
       shared: note.isShared,
+      onExport: () => unawaited(_exportNote(note)),
       onHide: mayEdit && !note.isShared
           ? () => unawaited(_hideNote(note.id))
           : null,
@@ -6989,6 +7053,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       picks: _picks,
       onPicked: _actOnPicked,
       onShare: widget.account == null ? null : _shareNote,
+      onExport: _exportNoteById,
       sharing: widget.account?.sharing,
       onOpenPerson: widget.account?.sharing == null ? null : _openPerson,
       onStartSharing: widget.account?.sharing == null ? null : _startSharing,
@@ -7959,6 +8024,7 @@ class _DesktopShortcuts extends StatelessWidget {
     required this.onToggleAlwaysOnTop,
     required this.onDeleteNote,
     required this.onPrintNote,
+    required this.onExportNote,
     required this.onToggleKapyAi,
     required this.shortcuts,
   });
@@ -8049,6 +8115,7 @@ class _DesktopShortcuts extends StatelessWidget {
   final VoidCallback? onToggleAlwaysOnTop;
   final VoidCallback? onDeleteNote;
   final VoidCallback? onPrintNote;
+  final VoidCallback? onExportNote;
 
   /// Null where Kapy AI is not built in, which leaves its chord unbound.
   final VoidCallback? onToggleKapyAi;
@@ -8126,6 +8193,8 @@ class _DesktopShortcuts extends StatelessWidget {
             ?onDeleteNote,
         ?shortcuts.bindingFor(ShortcutAction.printNote)?.activator:
             ?onPrintNote,
+        ?shortcuts.bindingFor(ShortcutAction.exportNote)?.activator:
+            ?onExportNote,
         ?shortcuts.bindingFor(ShortcutAction.toggleKapyAi)?.activator:
             ?onToggleKapyAi,
         // A Mac's other next and previous tab, as Safari and Xcode have it:
@@ -8162,6 +8231,7 @@ class _DesktopShortcuts extends StatelessWidget {
                   ShortcutAction.reopenTab: onReopenTab,
                   ShortcutAction.importNotes: onImportNotes,
                   ShortcutAction.printNote: onPrintNote,
+                  ShortcutAction.exportNote: onExportNote,
                 },
                 child: child,
               )

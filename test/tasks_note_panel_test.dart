@@ -356,6 +356,7 @@ void main() {
         'open-in-notes',
         'add-task',
         'pin',
+        'export',
         'archive',
         'delete',
       ]) {
@@ -370,6 +371,14 @@ void main() {
       await tester.tap(line('pin'));
       await tester.pumpAndSettle();
       expect(notes.isPinned(deck.id), isTrue);
+
+      await noteMenu();
+      await tester.tap(line('export'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('note-export-chooser')), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('note-export-chooser')), findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('tasks-filter-all')));
       await tester.pumpAndSettle();
