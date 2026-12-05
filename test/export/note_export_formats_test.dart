@@ -439,7 +439,7 @@ void main() {
     test('read from the title as the page sets it, without its marks', () {
       final note = Note(
         id: 'n',
-        body: '# **Big** plan\n' + 'more words\n' * 50,
+        body: '# **Big** plan\n${'more words\n' * 50}',
         createdAt: exportFixtureWritten,
         updatedAt: exportFixtureWritten,
       );
