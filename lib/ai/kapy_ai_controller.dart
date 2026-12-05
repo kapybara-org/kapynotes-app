@@ -827,6 +827,9 @@ class KapyAiController extends KapyAi {
       }();
 
   @override
+  String noteText(String noteId) => _notes.byId(noteId)?.body ?? '';
+
+  @override
   String linkSources(KapyChat chat, KapyMessage answer) =>
       _linkSources[answer.id] ??= () {
         final at = chat.messages.indexWhere(

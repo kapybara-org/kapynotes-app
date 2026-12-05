@@ -12,26 +12,33 @@ KapyMessage _answer(String text, {KapyEnd? end, KapyAct? act}) => KapyMessage(
   act: act,
 );
 
-List<String> _labels(String text, {bool aboutNote = false}) => [
-  for (final followUp in followUpsFor(_answer(text), aboutNote: aboutNote))
+List<String> _labels(String text, {String? note}) => [
+  for (final followUp in followUpsFor(_answer(text), note: note))
     followUp.label,
 ];
 
 void main() {
   final long = List.filled(20, 'A sentence about the trip budget.').join(' ');
 
-  test('a short answer offers more', () {
-    expect(_labels('You budgeted 250 for food.'), ['Tell me more']);
+  test('a short answer offers nothing: a number, a not-found or a date', () {
+    for (final short in [
+      '350',
+      "I couldn't find that in your notes.",
+      'It was on 3 December.',
+    ]) {
+      expect(_labels(short), isEmpty, reason: short);
+      expect(_labels(short, note: 'Trip'), isEmpty, reason: short);
+    }
   });
 
-  test('a long answer offers a shorter one, and no more', () {
+  test('a long answer offers a shorter one', () {
     expect(_labels(long), ['Shorter']);
   });
 
   test('a list offers its items as tasks: in the note asked about, or in a '
       'new note', () {
     const list = 'Still to pack:\n- rain jacket\n- adapter\n- sunscreen';
-    expect(_labels(list, aboutNote: true), ['Add as tasks']);
+    expect(_labels(list, note: 'Trip\n\nBook the train'), ['Add as tasks']);
     expect(_labels(list), ['Save as tasks']);
     expect(_labels('$long\n\n1. Book the tram\n2. Ask Maria'), [
       'Shorter',
@@ -42,56 +49,62 @@ void main() {
   test(
     'a list that is already tasks, or one line, is not offered as tasks',
     () {
-      expect(_labels('- [ ] rain jacket\n- [x] adapter\n☐ sunscreen'), [
-        'Tell me more',
-      ]);
-      expect(_labels('Only one:\n- rain jacket'), ['Tell me more']);
+      expect(_labels('- [ ] rain jacket\n- [x] adapter\n☐ sunscreen'), isEmpty);
+      expect(_labels('Only one:\n- rain jacket'), isEmpty);
     },
   );
 
+  test("the note's own lines are not offered to that note again", () {
+    const note = 'Packing\n- [ ] Rain jacket\n☐ adapter\n1. sunscreen';
+    const left = 'Still to pack:\n- rain jacket\n- adapter\n- sunscreen';
+    expect(_labels(left, note: note), isEmpty);
+    expect(_labels('$left\n- hat', note: note), isEmpty);
+    expect(_labels('$left\n- hat\n- boots', note: note), ['Add as tasks']);
+    expect(_labels(left), ['Save as tasks']);
+  });
+
   test('nothing after a change, or an answer stopped or cut', () {
+    final list = '$long\n- a\n- b';
     for (final end in KapyEnd.values) {
-      expect(followUpsFor(_answer('Partly', end: end), aboutNote: true), []);
+      expect(followUpsFor(_answer(list, end: end), note: ''), isEmpty);
     }
     expect(
       followUpsFor(
         _answer(
-          'Added.',
+          list,
           act: const KapyAct(status: KapyActStatus.applied, noteId: 'n1'),
         ),
-        aboutNote: true,
+        note: '',
       ),
-      [],
+      isEmpty,
     );
     expect(
       followUpsFor(
         KapyMessage(
           id: 'q',
           role: KapyRole.user,
-          text: 'A question',
+          text: list,
           at: DateTime(2026, 12, 5),
         ),
-        aboutNote: true,
+        note: '',
       ),
-      [],
+      isEmpty,
     );
   });
 
-  test('Shorter and Tell me more ask about the answer and change no note; '
-      'only the tasks ask for a change, to this note or a new one', () {
+  test('Shorter asks about the answer and changes no note; only the tasks '
+      'ask for a change, to this note or a new one', () {
     final all = {
-      for (final aboutNote in [true, false])
+      for (final note in ['', null])
         for (final text in [
           long,
-          'Short.',
           '- rain jacket\n- adapter',
           '$long\n- a\n- b',
         ])
-          ...followUpsFor(_answer(text), aboutNote: aboutNote),
+          ...followUpsFor(_answer(text), note: note),
     };
     expect(all.map((followUp) => followUp.label).toSet(), {
       'Shorter',
-      'Tell me more',
       'Add as tasks',
       'Save as tasks',
     });

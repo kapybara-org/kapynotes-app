@@ -321,7 +321,7 @@ class KapyAiConversation extends StatefulWidget {
     this.addToNoteTitle,
     this.onEditQuestion,
     this.onFollowUp,
-    this.aboutNote = false,
+    this.note,
     this.compact = false,
   });
 
@@ -330,9 +330,10 @@ class KapyAiConversation extends StatefulWidget {
   /// Asks a next step offered under the latest answer; null offers none.
   final ValueChanged<String>? onFollowUp;
 
-  /// Whether the chat asks about a note, so a list's next step adds its
-  /// items to that note rather than to a new one.
-  final bool aboutNote;
+  /// The text of the note the chat asks about, so a list's next step adds
+  /// its items to that note rather than to a new one, and leaves out the
+  /// lines the note already holds. Null when it asks about no note.
+  final String? note;
 
   /// Puts a question back in the field, to change and ask again; null where
   /// there is no field to put it in.
@@ -404,7 +405,7 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
             chat.scope != null ||
             chat.recording != null
         ? const <KapyFollowUp>[]
-        : followUpsFor(last, aboutNote: widget.aboutNote);
+        : followUpsFor(last, note: widget.note);
     Widget answer(KapyMessage message, {List<Widget> actions = const []}) =>
         _Answer(
           kapyAi: kapyAi,

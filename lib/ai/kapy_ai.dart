@@ -833,6 +833,10 @@ abstract class KapyAi extends ChangeNotifier {
   /// that fit any note.
   String? suggestionFor(String noteId) => null;
 
+  /// [noteId]'s text as written, so a next step can tell an answer's list
+  /// from the note's own lines. Empty when the note is gone.
+  String noteText(String noteId) => '';
+
   /// What a link in [answer] may come from: the question it answered and the
   /// notes it read that are still here and not hidden. Empty makes no link
   /// live.
