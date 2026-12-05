@@ -295,51 +295,82 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
       decoration: BoxDecoration(
         color: palette.codePanel,
         borderRadius: BorderRadius.circular(AppRadii.control),
-        border: Border.all(color: palette.controlBorder),
       ),
-      child: Stack(
-        children: [
-          _SideScroll(
-            scrollKey: const ValueKey('kapy-ai-code'),
-            padding: EdgeInsets.fromLTRB(10, 8, code.open ? 10 : 40, 8),
-            child: Text(
-              code.code,
-              style: TextStyle(
-                fontFamily: AppFonts.mono,
-                fontFamilyFallback: AppFonts.monoFallback,
-                fontSize: 12.5,
-                height: 19 / 12.5,
-                color: palette.textPrimary,
-              ),
-            ),
-          ),
-          if (!code.open)
-            Positioned(
-              top: 3,
-              right: 3,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: palette.codePanel,
-                  borderRadius: BorderRadius.circular(AppRadii.control),
-                ),
-                child: KapyAiIconButton(
-                  key: const ValueKey('kapy-ai-code-copy'),
-                  icon: KapyIcons.copyRounded,
-                  tooltip: 'Copy code',
-                  extent: 26,
-                  iconSize: 14,
-                  radius: AppRadii.control,
-                  color: palette.textTertiary,
-                  onPressed: () {
-                    unawaited(
-                      Clipboard.setData(ClipboardData(text: code.code)),
-                    );
-                    Toast.show(context, 'Copied', icon: KapyIcons.copyRounded);
-                  },
+      position: DecorationPosition.background,
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(AppRadii.control),
+          border: Border.all(color: palette.controlBorder),
+        ),
+        child: Stack(
+          children: [
+            _SideScroll(
+              scrollKey: const ValueKey('kapy-ai-code'),
+              padding: EdgeInsets.fromLTRB(10, 8, code.open ? 10 : 48, 8),
+              child: Text(
+                code.code,
+                style: TextStyle(
+                  fontFamily: AppFonts.mono,
+                  fontFamilyFallback: AppFonts.monoFallback,
+                  fontSize: 12.5,
+                  height: 19 / 12.5,
+                  color: palette.textPrimary,
                 ),
               ),
             ),
-        ],
+            if (!code.open)
+              Positioned(
+                top: 0,
+                bottom: 0,
+                right: 0,
+                child: ClipRRect(
+                  borderRadius: const BorderRadius.horizontal(
+                    right: Radius.circular(AppRadii.control),
+                  ),
+                  child: DecoratedBox(
+                    key: const ValueKey('kapy-ai-code-copy-surface'),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        stops: const [0, 16 / 48, 1],
+                        colors: [
+                          palette.codePanel.withValues(alpha: 0),
+                          palette.codePanel,
+                          palette.codePanel,
+                        ],
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(19, 3, 3, 3),
+                      child: Align(
+                        alignment: Alignment.topRight,
+                        widthFactor: 1,
+                        child: KapyAiIconButton(
+                          key: const ValueKey('kapy-ai-code-copy'),
+                          icon: KapyIcons.copyRounded,
+                          tooltip: 'Copy code',
+                          extent: 26,
+                          iconSize: 14,
+                          radius: AppRadii.control,
+                          color: palette.textTertiary,
+                          onPressed: () {
+                            unawaited(
+                              Clipboard.setData(ClipboardData(text: code.code)),
+                            );
+                            Toast.show(
+                              context,
+                              'Copied',
+                              icon: KapyIcons.copyRounded,
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

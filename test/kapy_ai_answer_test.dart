@@ -372,19 +372,25 @@ void main() {
         expect(tablePosition(tester, code).pixels, greaterThan(60));
       }, variant: TargetPlatformVariant.desktop());
 
-      testWidgets('the copy button sits on the block\'s own surface, over a '
-          'long line', (tester) async {
+      testWidgets('the copy button sits on a fade into the block\'s own '
+          'surface, over a long line', (tester) async {
         await showWide(tester);
-        final tile = tester.widget<DecoratedBox>(
-          find
-              .ancestor(
-                of: find.byKey(const ValueKey('kapy-ai-code-copy')),
-                matching: find.byType(DecoratedBox),
-              )
-              .first,
+        final surface = tester.widget<DecoratedBox>(
+          find.byKey(const ValueKey('kapy-ai-code-copy-surface')),
         );
         final panel = tester.element(find.byKey(code)).palette.codePanel;
-        expect((tile.decoration as BoxDecoration).color, panel);
+        final fade = (surface.decoration as BoxDecoration).gradient!.colors;
+        expect(fade.first.a, 0);
+        expect(fade.last, panel);
+        expect(
+          tester.getRect(find.byKey(const ValueKey('kapy-ai-code-copy'))).right,
+          tester
+                  .getRect(
+                    find.byKey(const ValueKey('kapy-ai-code-copy-surface')),
+                  )
+                  .right -
+              3,
+        );
       }, variant: TargetPlatformVariant.desktop());
 
       testWidgets('a phone has no scrollbar, and a finger scrolls it', (
