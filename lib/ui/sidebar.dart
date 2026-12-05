@@ -3,6 +3,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show kMiddleMouseButton;
+import 'package:flutter/rendering.dart'
+    show RenderAbstractViewport, RenderSliverMultiBoxAdaptor;
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -29,6 +31,8 @@ import 'folders_ui.dart';
 import 'join/joining_ui.dart' show joinedLine;
 import 'keycap.dart';
 import 'member_avatars.dart';
+import 'note_hover_preview.dart';
+import 'note_menu.dart';
 import 'note_picks.dart';
 import 'note_row_swipe.dart';
 import '../recaps/recap_period.dart';
@@ -45,7 +49,6 @@ import 'tag_colours.dart';
 import 'tag_ui.dart';
 import 'tasks/task_marks.dart' show metaStyle, uiStyle;
 import 'tonal_button.dart';
-import 'touch_sheet.dart';
 import 'window_drag_area.dart';
 
 /// What putting a note away looks like, everywhere it is offered: the filing
@@ -183,6 +186,7 @@ class Sidebar extends StatelessWidget {
     this.openElsewhereIds = const {},
     this.ofPickedDay,
     this.pickedLater,
+    this.onPickDay,
     this.revealId,
     this.onOpenInNewTab,
     this.onOpenSelectedInNewTab,
@@ -284,6 +288,10 @@ class Sidebar extends StatelessWidget {
   /// until their day: shown under that day's heading over the list while the
   /// day stays picked.
   final ({DateTime day, List<Note> notes})? pickedLater;
+
+  /// Picks a day from its heading in the list, with the notes under it, as
+  /// the page's week does. Null leaves the headings labels.
+  final void Function(DateTime day, List<Note> notes)? onPickDay;
 
   /// The note whose row scrolls into view as it comes to this, as a day
   /// picked in the week names the first of its notes.
@@ -1250,6 +1258,7 @@ extension on Sidebar {
     double inset = 0,
     bool clockOnly = false,
     String? placeUnder,
+    bool reveals = true,
   }) => MetaData(
     metaData: NotePickTarget(note.id),
     child: _noteRow(
@@ -1259,6 +1268,7 @@ extension on Sidebar {
       inset: inset,
       clockOnly: clockOnly,
       placeUnder: placeUnder,
+      reveals: reveals,
     ),
   );
 
@@ -1269,6 +1279,7 @@ extension on Sidebar {
     required double inset,
     bool clockOnly = false,
     String? placeUnder,
+    bool reveals = true,
   }) => NoteRow(
     key: ValueKey(note.id),
     note: note,
@@ -1299,7 +1310,7 @@ extension on Sidebar {
     onOpenToSide: onOpenToSide == null ? null : () => onOpenToSide!(note.id),
     drag: _dragOf(note),
     openElsewhere: openElsewhereIds.contains(note.id),
-    revealed: note.id == revealId,
+    revealed: reveals && note.id == revealId,
     onOpenInNewTab: onOpenInNewTab == null
         ? null
         : () => onOpenInNewTab!(note.id),
@@ -1521,6 +1532,10 @@ extension on Sidebar {
     // on a grid's edge. A phone's heading insets itself inside the margin.
     final axis = phone || gridded ? margin : margin + NoteListRowFace.textStart;
 
+    // Where the heading over the day picked sits among the rows, for the list
+    // to scroll to while it is too far off to be built.
+    int? revealAt;
+
     void heading(
       Widget heading, {
       bool onAxis = true,
@@ -1539,7 +1554,17 @@ extension on Sidebar {
           child: heading,
         ),
       );
+      if (heading is RevealAtTop) revealAt = rows.length - 1;
       gap(phone ? 12 : below);
+    }
+
+    // The heading over the day picked in the week, which comes to the top of
+    // the list with the room its first heading has, rather than the note
+    // under it (headed in [section]).
+    Widget revealing(Widget heading, Iterable<Note> notes) {
+      final id = revealId;
+      if (id == null || !notes.any((note) => note.id == id)) return heading;
+      return RevealAtTop(id: id, child: heading);
     }
 
     // A desktop's pinned cards are the list's own, with its hover and its
@@ -1557,6 +1582,7 @@ extension on Sidebar {
       Iterable<Note> notes, {
       bool clockOnly = false,
       double lead = 0,
+      bool headed = false,
     }) {
       final list = notes.toList();
       if (gridded) {
@@ -1571,6 +1597,7 @@ extension on Sidebar {
           shared: sharing != null && note.isShared,
           style: face,
           clockOnly: clockOnly,
+          reveals: !headed,
         );
         for (var index = 0; index < list.length; index += 2) {
           if (index > 0) gap(8);
@@ -1603,6 +1630,7 @@ extension on Sidebar {
         shared: sharing != null && note.isShared,
         style: style,
         clockOnly: clockOnly,
+        reveals: !headed,
       );
       // A hairline between two rows, from the text to the card's edge, left
       // out beside the open row, whose fill is edge enough. A phone's is a
@@ -1744,12 +1772,16 @@ extension on Sidebar {
               phone: phone,
               ground: on,
             );
-      void onTheRail(Widget? node, Widget child) => rows.add(
-        (_) => Padding(
-          padding: EdgeInsets.only(left: margin, right: end),
-          child: RecapRailRow(phone: phone, node: node, child: child),
-        ),
-      );
+      void onTheRail(Widget? node, Widget child) {
+        rows.add(
+          (_) => Padding(
+            padding: EdgeInsets.only(left: margin, right: end),
+            child: RecapRailRow(phone: phone, node: node, child: child),
+          ),
+        );
+        if (child is RevealAtTop) revealAt = rows.length - 1;
+      }
+
       Widget dayTitle(DateTime day, {required bool thisWeek}) {
         final short = SidebarTimestamp.weekdayAndDay(day);
         if (!phone) {
@@ -1780,19 +1812,25 @@ extension on Sidebar {
                 ground: ground,
                 today: period.first == rail.today,
               ),
-              RecapHeading(
-                key: ValueKey('recap-heading-${keyOf(period)}'),
-                phone: phone,
-                axis: axis,
-                title: dayTitle(
-                  period.first,
-                  thisWeek: !period.first.isBefore(rail.week.first),
+              revealing(
+                RecapHeading(
+                  key: ValueKey('recap-heading-${keyOf(period)}'),
+                  phone: phone,
+                  axis: axis,
+                  title: PickDayHeading(
+                    onTap: _pickDayOf(period.first, notes),
+                    child: dayTitle(
+                      period.first,
+                      thisWeek: !period.first.isBefore(rail.week.first),
+                    ),
+                  ),
+                  icon: icon(period, state, ground),
                 ),
-                icon: icon(period, state, ground),
+                notes,
               ),
             );
             gap(4);
-            section(notes, clockOnly: true, lead: column);
+            section(notes, clockOnly: true, lead: column, headed: true);
           case RecapGroupRow(
             :final period,
             :final counts,
@@ -1962,8 +2000,13 @@ extension on Sidebar {
           displayTime: displayTime,
           ownDay: ownDay,
         )) {
-          heading(PhoneDayHeading(lead: day.lead, date: day.date));
-          section(day.notes, clockOnly: true);
+          heading(
+            revealing(
+              PhoneDayHeading(lead: day.lead, date: day.date),
+              day.notes,
+            ),
+          );
+          section(day.notes, clockOnly: true, headed: true);
         }
       }
     } else {
@@ -2013,15 +2056,19 @@ extension on Sidebar {
       }
       if (pickedLater case (:final day, :final notes) when notes.isNotEmpty) {
         heading(
-          NotesGroupHeading(
-            key: const ValueKey('sidebar-group-picked-later'),
-            label: SidebarTimestamp.dayHeading(
-              day,
-              today: dayShown(now(), displayTime),
-            ).$1,
+          revealing(
+            NotesGroupHeading(
+              key: const ValueKey('sidebar-group-picked-later'),
+              label: SidebarTimestamp.dayHeading(
+                day,
+                today: dayShown(now(), displayTime),
+              ).$1,
+              onTap: _pickDayOf(day, notes),
+            ),
+            notes,
           ),
         );
-        section(notes, clockOnly: true);
+        section(notes, clockOnly: true, headed: true);
       }
       for (final key in groups.groupOrder) {
         // A grid's people heading carries its own room over and under it.
@@ -2034,7 +2081,7 @@ extension on Sidebar {
       }
       if (_timeline case final timeline?) {
         onRail(timeline);
-        return _fading(context, _list(rows));
+        return _fading(context, _list(rows, revealAt: revealAt));
       }
       final grouped = groupNotes(
         groups.mine,
@@ -2046,25 +2093,50 @@ extension on Sidebar {
       );
       for (final group in grouped) {
         heading(
-          NotesGroupHeading(
-            key: ValueKey('sidebar-group-${group.label}'),
-            label: group.label,
-            detail: group.detail,
+          revealing(
+            NotesGroupHeading(
+              key: ValueKey('sidebar-group-${group.label}'),
+              label: group.label,
+              detail: group.detail,
+              onTap: switch (group.day) {
+                final day? => _pickDayOf(day, group.notes),
+                null => null,
+              },
+            ),
+            group.notes,
           ),
         );
-        section(group.notes, clockOnly: group.day != null);
+        section(group.notes, clockOnly: group.day != null, headed: true);
       }
     }
 
-    return _fading(context, _list(rows));
+    return _fading(context, _list(rows, revealAt: revealAt));
   }
 
-  Widget _list(List<WidgetBuilder> rows) => ListView.builder(
-    physics: phone ? const AlwaysScrollableScrollPhysics() : null,
-    // A phone's list clears the floating bar and its +.
-    padding: EdgeInsets.only(top: phone ? 4 : 3, bottom: phone ? 120 : 40),
-    itemCount: rows.length,
-    itemBuilder: (context, index) => rows[index](context),
+  /// What clicking [day]'s heading does: picks it, with [notes] under it.
+  VoidCallback? _pickDayOf(DateTime day, List<Note> notes) =>
+      switch (onPickDay) {
+        final pick? => () => pick(day, notes),
+        null => null,
+      };
+
+  /// How far under the list's top its first heading sits: past the list's
+  /// own room, and on a phone the 12 a first heading has over it.
+  double get _headingTop => phone ? _listTop + 12 : _listTop;
+
+  double get _listTop => phone ? 4 : 3;
+
+  Widget _list(List<WidgetBuilder> rows, {int? revealAt}) => _SeekRow(
+    index: revealAt,
+    id: revealId,
+    inset: _headingTop,
+    child: ListView.builder(
+      physics: phone ? const AlwaysScrollableScrollPhysics() : null,
+      // A phone's list clears the floating bar and its +.
+      padding: EdgeInsets.only(top: _listTop, bottom: phone ? 120 : 40),
+      itemCount: rows.length,
+      itemBuilder: (context, index) => rows[index](context),
+    ),
   );
 
   /// The day [note] was given, when that is a later one, for its row to name.
@@ -2596,7 +2668,7 @@ class SidebarWindowBar extends StatelessWidget {
   /// New's name and chord on hover, as the page's + names it while this bar
   /// is hidden.
   static String newTooltip(String noun, ShortcutBinding? shortcut) =>
-      ['New $noun', ?shortcut?.displayLabel].join('  ');
+      ['New $noun', ?shortcut?.keycapLabel].join('  ');
 
   @override
   Widget build(BuildContext context) {
@@ -2703,7 +2775,7 @@ class SidebarWindowBar extends StatelessWidget {
                       key: const ValueKey('sidebar-ask-kapy'),
                       tooltip: askKapyShortcut == null
                           ? 'Ask Kapy'
-                          : 'Ask Kapy  ${askKapyShortcut.displayLabel}',
+                          : 'Ask Kapy  ${askKapyShortcut.keycapLabel}',
                       extent: extent,
                       radius: AppRadii.control,
                       onPressed: onAskKapy,
@@ -2731,7 +2803,7 @@ class SidebarWindowBar extends StatelessWidget {
                     key: const ValueKey('sidebar-hide'),
                     tooltip: hideShortcut == null
                         ? 'Hide notes'
-                        : 'Hide notes  ${hideShortcut.displayLabel}',
+                        : 'Hide notes  ${hideShortcut.keycapLabel}',
                     extent: extent,
                     radius: AppRadii.control,
                     onPressed: onHide,
@@ -3256,9 +3328,9 @@ class _SidebarSearchFieldState extends State<SidebarSearchField> {
       return null;
     }
     return Tooltip(
-      message: '$placeholder · ${shortcut.displayLabel}',
+      message: '$placeholder · ${shortcut.keycapLabel}',
       child: Semantics(
-        label: 'Search shortcut ${shortcut.displayLabel}',
+        label: 'Search shortcut ${shortcut.keycapLabel}',
         excludeSemantics: true,
         child: Text(
           shortcut.keycapLabel,
@@ -3496,6 +3568,121 @@ class PhoneFiltersButton extends StatelessWidget {
 enum NoteRowStyle { row, card, gridCard, drawingCard, phoneCard, touch, filed }
 
 /// One row in the note list.
+/// A list, [child], scrolled so the [RevealAtTop] in its row at [index]
+/// sits [inset] under its top, as its first heading does, or as near as the
+/// list's ends allow. While the row is too far off to be built, the list
+/// moves near it a frame at a time, judged from the rows that are. Only a
+/// new [id] scrolls it again, never the row coming back into view.
+class _SeekRow extends StatefulWidget {
+  const _SeekRow({
+    required this.index,
+    required this.id,
+    required this.inset,
+    required this.child,
+  });
+
+  final int? index;
+  final String? id;
+  final double inset;
+  final Widget child;
+
+  @override
+  State<_SeekRow> createState() => _SeekRowState();
+}
+
+class _SeekRowState extends State<_SeekRow> {
+  @override
+  void initState() {
+    super.initState();
+    _seek();
+  }
+
+  @override
+  void didUpdateWidget(_SeekRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.id != oldWidget.id) _seek();
+  }
+
+  void _seek([int tries = 8]) {
+    if (widget.index == null || tries == 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final index = widget.index;
+      if (!mounted || index == null) return;
+      RenderSliverMultiBoxAdaptor? rows;
+      ScrollPosition? position;
+      void find(Element element) {
+        if (element case StatefulElement(:final ScrollableState state)) {
+          position ??= state.position;
+        }
+        if (element.renderObject case final RenderSliverMultiBoxAdaptor list
+            when rows == null) {
+          rows = list;
+          return;
+        }
+        element.visitChildren(find);
+      }
+
+      context.visitChildElements(find);
+      final list = rows;
+      final at = position;
+      final first = list?.firstChild;
+      final last = list?.lastChild;
+      if (list == null || at == null || first == null || last == null) return;
+      final from = list.indexOf(first);
+      final to = list.indexOf(last);
+      if (index >= from && index <= to) {
+        RenderObject? heading;
+        void mark(Element element) {
+          if (element.widget is RevealAtTop) {
+            heading = element.renderObject;
+            return;
+          }
+          if (heading == null) element.visitChildren(mark);
+        }
+
+        context.visitChildElements(mark);
+        final box = heading;
+        final viewport = box == null
+            ? null
+            : RenderAbstractViewport.maybeOf(box);
+        if (box == null || viewport == null) return;
+        at.jumpTo(
+          (viewport.getOffsetToReveal(box, 0).offset - widget.inset).clamp(
+            at.minScrollExtent,
+            at.maxScrollExtent,
+          ),
+        );
+        return;
+      }
+      final top = list.childScrollOffset(first)!;
+      final bottom = list.childScrollOffset(last)! + last.size.height;
+      final each = (bottom - top) / (to - from + 1);
+      at.jumpTo(
+        (index < from
+                ? top - (from - index) * each
+                : bottom + (index - to - 1) * each)
+            .clamp(at.minScrollExtent, at.maxScrollExtent),
+      );
+      _seek(tries - 1);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// [child], the heading of the day picked in the week, which the list puts
+/// at its top ([_SeekRow]) for the note [id] it names.
+class RevealAtTop extends StatelessWidget {
+  const RevealAtTop({super.key, required this.id, required this.child});
+
+  final String id;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
 class NoteRow extends StatefulWidget {
   const NoteRow({
     super.key,
@@ -3743,197 +3930,41 @@ class _NoteRowState extends State<NoteRow> {
       return widget.pickedActions?.call(context) ??
           (heading: null, groups: const []);
     }
-    // Named only where there is a keyboard to press it on: this same menu
-    // opens on a long press on a phone, and a chord nobody there can type is
-    // a line of noise beside the thing they came to tap.
-    final archiveShortcut = AppPlatform.hasPointer
-        ? widget.archiveShortcut
-        : null;
-    return (
-      heading: null,
-      groups: [
-        [
-          if (AppPlatform.isMobile && widget.onToggleChecked != null)
-            const KapyMenuAction(
-              value: 'select',
-              label: 'Select',
-              icon: KapyIcons.checklistRounded,
-            ),
-          if (_canOpenInNewTab)
-            KapyMenuAction(
-              value: 'open-tab',
-              label: 'Open in new tab',
-              icon: KapyIcons.openExternalRounded,
-              hint: AppPlatform.isMacOS ? '⌘↵' : 'Ctrl+Enter',
-            ),
-          if (_canOpenToSide)
-            KapyMenuAction(
-              value: 'open-side',
-              label: 'Open to the side',
-              icon: KapyIcons.viewColumnOutlined,
-              hint: AppPlatform.isMacOS ? '⌥ click' : 'Alt+Click',
-            ),
-        ],
-        [
-          if (widget.onTogglePin != null)
-            KapyMenuAction(
-              value: 'pin',
-              label: widget.pinned ? 'Unpin note' : 'Pin note',
-              icon: KapyIcons.pinOutlined,
-            ),
-          if (TagShelf.maybeOf(context) != null)
-            const KapyMenuAction(
-              value: 'tags',
-              label: 'Tags…',
-              icon: KapyIcons.tagRounded,
-            ),
-          if (widget.folders != null)
-            const KapyMenuAction(
-              value: 'folder',
-              label: 'Move to folder…',
-              icon: KapyIcons.folderMoveOutlined,
-            ),
-          if (widget.onShare != null)
-            KapyMenuAction(
-              value: 'share',
-              label: widget.shared
-                  ? AppPlatform.isMobile
-                        ? 'Sharing'
-                        : 'Manage sharing'
-                  : 'Share note',
-              icon: KapyIcons.shareRounded,
-            ),
-          if (widget.onExport != null)
-            const KapyMenuAction(
-              value: 'export',
-              label: 'Export…',
-              icon: KapyIcons.exportOutlined,
-            ),
-          if (widget.onHide != null)
-            const KapyMenuAction(
-              value: 'hide',
-              label: 'Move to Hidden Notes',
-              icon: hiddenIcon,
-            ),
-          if (widget.onRestore != null)
-            const KapyMenuAction(
-              value: 'restore',
-              label: 'Restore note',
-              icon: restoreIcon,
-            ),
-          if (widget.onPutBack != null)
-            const KapyMenuAction(
-              value: 'put-back',
-              label: 'Put back',
-              icon: restoreIcon,
-            ),
-          if (widget.onUnhide != null)
-            const KapyMenuAction(
-              value: 'unhide',
-              label: 'Move to Notes',
-              icon: unhideIcon,
-            ),
-        ],
-        // The ways out of the list end the menu, the one that keeps the note
-        // before the one that does not, and only deleting is in the warning
-        // colour. The shortcut is named on whichever of them it does:
-        // archiving in the list, deleting where the note is already archived
-        // or hidden.
-        [
-          if (widget.onArchive != null)
-            KapyMenuAction(
-              value: 'archive',
-              label: 'Archive note',
-              icon: archiveIcon,
-              hint: archiveShortcut?.keycapLabel,
-            ),
-          if (widget.onDelete != null)
-            KapyMenuAction(
-              value: 'delete',
-              label: widget.deleteLabel,
-              icon: widget.note.isTrashed || widget.theirs
-                  ? deleteIcon
-                  : trashIcon,
-              hint: widget.onArchive == null
-                  ? archiveShortcut?.keycapLabel
-                  : null,
-              destructive: true,
-            ),
-        ],
-      ],
-    );
+    return (heading: null, groups: noteMenuGroups(context, _actions));
   }
+
+  /// What this row's menu offers, by what the list gives it.
+  NoteMenuActions get _actions => NoteMenuActions(
+    onSelect: widget.onToggleChecked,
+    onOpenInNewTab: _canOpenInNewTab ? widget.onOpenInNewTab : null,
+    onOpenToSide: _canOpenToSide ? widget.onOpenToSide : null,
+    onTogglePin: widget.onTogglePin,
+    pinned: widget.pinned,
+    folders: widget.folders,
+    onShare: widget.onShare,
+    shared: widget.shared,
+    onExport: widget.onExport,
+    onHide: widget.onHide,
+    onRestore: widget.onRestore,
+    onPutBack: widget.onPutBack,
+    onUnhide: widget.onUnhide,
+    onArchive: widget.onArchive,
+    archiveShortcut: widget.archiveShortcut,
+    onDelete: widget.onDelete,
+    deleteLabel: widget.deleteLabel,
+    deleteCannotUndo: widget.note.isTrashed || widget.theirs,
+  );
 
   String _actionKey(String value) => '$value-note-${widget.note.id}';
 
   /// The menu as a sheet on a phone: what it acts on, the note's title
   /// unless the menu names its own, over every line of it.
   Future<String?> _showTouchActions(BuildContext context, KapyMenu menu) =>
-      showTouchSheet<String>(
+      showKapyMenuSheet(
         context,
-        builder: (sheetContext) {
-          final palette = sheetContext.palette;
-          return DecoratedBox(
-            decoration: BoxDecoration(
-              color: palette.surfaceBackground,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(AppRadii.surface),
-              ),
-            ),
-            child: SafeArea(
-              top: false,
-              child: SingleChildScrollView(
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 8, bottom: 8),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (!inTouchCard(sheetContext))
-                        Center(
-                          child: Container(
-                            width: 34,
-                            height: 4,
-                            decoration: BoxDecoration(
-                              color: palette.controlBorder,
-                              borderRadius: BorderRadius.circular(2),
-                            ),
-                          ),
-                        ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
-                        child: Text(
-                          menu.heading ?? widget.note.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: AppTypeScale.body,
-                            fontWeight: AppWeight.font(AppWeight.regular),
-                            fontVariations: AppWeight.wght(AppWeight.regular),
-                            color: palette.textPrimary,
-                          ),
-                        ),
-                      ),
-                      for (final action in menu.groups.expand((group) => group))
-                        InkWell(
-                          key: ValueKey(_actionKey(action.value)),
-                          onTap: () =>
-                              Navigator.of(sheetContext).pop(action.value),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 20,
-                              vertical: 14,
-                            ),
-                            child: KapyMenuActionRow(action, touch: true),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
+        menu,
+        title: widget.note.title,
+        key: _actionKey,
       );
 
   /// While picking, a menu is the picked notes', and the note it was opened
@@ -4005,24 +4036,13 @@ class _NoteRowState extends State<NoteRow> {
       }
       return;
     }
-    if (choice == 'select') widget.onToggleChecked?.call();
-    if (choice == 'archive') widget.onArchive?.call();
-    if (choice == 'restore') widget.onRestore?.call();
-    if (choice == 'put-back') widget.onPutBack?.call();
-    if (choice == 'hide') widget.onHide?.call();
-    if (choice == 'unhide') widget.onUnhide?.call();
-    if (choice == 'delete') widget.onDelete?.call();
-    if (choice == 'share') widget.onShare?.call();
-    if (choice == 'export') widget.onExport?.call();
-    if (choice == 'pin') widget.onTogglePin?.call();
-    if (choice == 'open-side') widget.onOpenToSide?.call();
-    if (choice == 'open-tab') widget.onOpenInNewTab?.call();
-    if (choice == 'tags' && context.mounted) {
-      await showTagPickerAt(context, anchor(), [widget.note.id]);
-    }
-    if (widget.folders case final folders? when choice == 'folder' && mounted) {
-      await moveNotesToFolder(context, anchor(), folders, [widget.note.id]);
-    }
+    await runNoteMenuChoice(
+      context,
+      choice,
+      noteId: widget.note.id,
+      actions: _actions,
+      at: anchor,
+    );
   }
 
   /// The desktop list's row or card, with its actions button while the
@@ -4197,12 +4217,14 @@ class _NoteRowState extends State<NoteRow> {
         Positioned(
           top: 4,
           right: 4,
-          child: Builder(
-            builder: (buttonContext) => _RowAction(
-              key: ValueKey('note-actions-${note.id}'),
-              icon: KapyIcons.moreVerticalRounded,
-              tooltip: 'Note actions',
-              onPressed: () => _showActionsFromButton(buttonContext),
+          child: NotePreviewQuiet(
+            child: Builder(
+              builder: (buttonContext) => _RowAction(
+                key: ValueKey('note-actions-${note.id}'),
+                icon: KapyIcons.moreVerticalRounded,
+                tooltip: 'Note actions',
+                onPressed: () => _showActionsFromButton(buttonContext),
+              ),
             ),
           ),
         ),
@@ -4349,11 +4371,24 @@ class _NoteRowState extends State<NoteRow> {
         child: row,
       );
     }
+    final previewed = NotePreviewTarget(
+      note: widget.note,
+      enabled:
+          !widget.selected &&
+          !widget.openElsewhere &&
+          widget.style != NoteRowStyle.touch &&
+          widget.style != NoteRowStyle.phoneCard,
+      private: widget.locked || widget.note.isHidden,
+      folder: widget.folders?.tree.pathOfNote(widget.note.id).lastOrNull?.name,
+      now: widget.now,
+      displayTime: widget.displayTime,
+      child: row,
+    );
     // Dragged onto the panes, to open beside a note there or in its place,
     // or onto a folder to file it there.
     return switch (widget.drag) {
-      final drag? => NoteDraggable(data: drag, child: row),
-      null => row,
+      final drag? => NoteDraggable(data: drag, child: previewed),
+      null => previewed,
     };
   }
 }

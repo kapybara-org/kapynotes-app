@@ -687,12 +687,12 @@ void main() {
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
     final mac = ShortcutPrefs.defaultFor(ShortcutAction.openApp)!;
-    expect(mac.displayLabel, 'Cmd + Option + Shift + L');
+    expect(mac.keycapLabel, '⌥⇧⌘L');
     expect(mac.control, isFalse, reason: 'Control+Option is VoiceOver');
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
     final windows = ShortcutPrefs.defaultFor(ShortcutAction.openApp)!;
-    expect(windows.displayLabel, 'Alt + Shift + L');
+    expect(windows.keycapLabel, 'Alt+Shift+L');
     expect(
       windows.control,
       isFalse,
@@ -710,13 +710,13 @@ void main() {
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
     final mac = ShortcutPrefs.defaultFor(ShortcutAction.newNoteAnywhere)!;
-    expect(mac.displayLabel, 'Cmd + Option + Shift + N');
+    expect(mac.keycapLabel, '⌥⇧⌘N');
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
     final windows = ShortcutPrefs.defaultFor(ShortcutAction.newNoteAnywhere)!;
     expect(
-      windows.displayLabel,
-      'Alt + Shift + N',
+      windows.keycapLabel,
+      'Alt+Shift+N',
       reason: "Ctrl+Shift+N is Explorer's New folder",
     );
 
@@ -745,7 +745,7 @@ void main() {
       [mac.meta, mac.control, mac.alt, mac.shift],
       [true, false, false, false],
     );
-    expect(mac.displayLabel, 'Cmd + Delete');
+    expect(mac.keycapLabel, '⌘⌫');
     expect(mac.keycapLabel, '⌘⌫');
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
@@ -755,7 +755,7 @@ void main() {
       [windows.meta, windows.control, windows.alt, windows.shift],
       [false, false, false, true],
     );
-    expect(windows.displayLabel, 'Shift + Delete');
+    expect(windows.keycapLabel, 'Shift+Delete');
     expect(windows.keycapLabel, 'Shift+Delete');
   });
 
@@ -776,14 +776,13 @@ void main() {
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
     expect(forward.keycapLabel, '⌥⌘⌦');
-    expect(forward.displayLabel, 'Cmd + Option + Forward Delete');
     expect(back.keycapLabel, '⌃⌫');
-    expect(back.displayLabel, 'Ctrl + Delete');
+    expect(forward.keyLabel, 'Forward Delete');
+    expect(back.keyLabel, 'Delete');
 
     for (final platform in [TargetPlatform.windows, TargetPlatform.linux]) {
       AppPlatform.debugTargetPlatformOverride = platform;
       expect(back.keycapLabel, 'Ctrl+Backspace', reason: platform.name);
-      expect(back.displayLabel, 'Ctrl + Backspace', reason: platform.name);
     }
   });
 
@@ -801,7 +800,7 @@ void main() {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
     expect(
       ShortcutPrefs.defaultFor(ShortcutAction.findNotes)!.keycapLabel,
-      '⇧⌘F',
+      '⌘K',
     );
     // The order a Mac's own menus print modifiers in.
     expect(everything.keycapLabel, '⌃⌥⇧⌘K');
@@ -809,51 +808,101 @@ void main() {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
     expect(
       ShortcutPrefs.defaultFor(ShortcutAction.findNotes)!.keycapLabel,
-      'Ctrl+Shift+F',
+      'Ctrl+K',
     );
     expect(everything.keycapLabel, 'Ctrl+Alt+Shift+Win+K');
 
     // The same key is Super on a Linux desktop, which is what its own
     // keyboard settings, and this app's recorder, call it.
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
-    expect(everything.displayLabel, 'Ctrl + Alt + Shift + Super + K');
     expect(everything.keycapLabel, 'Ctrl+Alt+Shift+Super+K');
   });
 
-  // Search is Shift+F and K is Link on every platform, the Mac included, so
-  // the keycaps in Settings, the sidebar and the menu bar read the same chord
-  // the site and the README name.
-  test('Search is Cmd or Ctrl+Shift+F everywhere, and K only links', () {
+  // Search and Link share K, Link only while words are selected, and Shift+F
+  // is Search's second key, on every platform, so the keycaps in Settings, the
+  // sidebar and the menu bar read the same chord the site and the README name.
+  test('Search is Cmd or Ctrl+K and Shift+F too, Link keeps K, and Find in '
+      'note is F', () {
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 
-    const searchKeys = {
-      TargetPlatform.macOS: '⇧⌘F',
-      TargetPlatform.windows: 'Ctrl+Shift+F',
-      TargetPlatform.linux: 'Ctrl+Shift+F',
+    const expected = {
+      TargetPlatform.macOS: (
+        search: '⌘K',
+        alias: '⇧⌘F',
+        link: '⌘K',
+        find: '⌘F',
+      ),
+      TargetPlatform.windows: (
+        search: 'Ctrl+K',
+        alias: 'Ctrl+Shift+F',
+        link: 'Ctrl+K',
+        find: 'Ctrl+F',
+      ),
+      TargetPlatform.linux: (
+        search: 'Ctrl+K',
+        alias: 'Ctrl+Shift+F',
+        link: 'Ctrl+K',
+        find: 'Ctrl+F',
+      ),
     };
-    const linkKeys = {
-      TargetPlatform.macOS: '⌘K',
-      TargetPlatform.windows: 'Ctrl+K',
-      TargetPlatform.linux: 'Ctrl+K',
-    };
-    for (final platform in searchKeys.keys) {
+    for (final MapEntry(key: platform, value: keys) in expected.entries) {
       AppPlatform.debugTargetPlatformOverride = platform;
+      final prefs = ShortcutPrefs(_MemoryStore())..load();
       expect(
         ShortcutPrefs.defaultFor(ShortcutAction.findNotes)!.keycapLabel,
-        searchKeys[platform],
+        keys.search,
+        reason: platform.name,
+      );
+      expect(
+        prefs.findNotesAlias!.keycapLabel,
+        keys.alias,
         reason: platform.name,
       );
       expect(
         ShortcutPrefs.defaultFor(ShortcutAction.formatLink)!.keycapLabel,
-        linkKeys[platform],
+        keys.link,
         reason: platform.name,
       );
       expect(
         ShortcutPrefs.defaultFor(ShortcutAction.findInNote)!.keycapLabel,
-        platform == TargetPlatform.macOS ? '⌘F' : 'Ctrl+F',
+        keys.find,
+        reason: platform.name,
+      );
+      expect(
+        prefs.conflictFor(
+          ShortcutAction.findNotes,
+          prefs.bindingFor(ShortcutAction.formatLink)!,
+        ),
+        isNull,
         reason: platform.name,
       );
     }
+  });
+
+  test('a chord can be found by the modifier words a person types', () {
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    final chord = ShortcutBinding(
+      logicalKey: LogicalKeyboardKey.keyL,
+      physicalKey: PhysicalKeyboardKey.keyL,
+      meta: true,
+      alt: true,
+      shift: true,
+    );
+
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    expect(
+      chord.modifierWords,
+      containsAll(['Cmd', 'Command', 'Option', 'Shift']),
+    );
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+    expect(chord.modifierWords, containsAll(['Alt', 'Shift', 'Win']));
+    expect(chord.modifierWords, isNot(contains('Cmd')));
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+    expect(chord.modifierWords, contains('Super'));
+    expect(
+      ShortcutPrefs.defaultFor(ShortcutAction.findNotes)!.modifierWords,
+      contains('Ctrl'),
+    );
   });
 
   test('Hidden Notes uses Cmd or Ctrl H', () {
@@ -861,14 +910,14 @@ void main() {
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
     expect(
-      ShortcutPrefs.defaultFor(ShortcutAction.toggleHiddenFolder)!.displayLabel,
-      'Cmd + H',
+      ShortcutPrefs.defaultFor(ShortcutAction.toggleHiddenFolder)!.keycapLabel,
+      '⌘H',
     );
 
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
     expect(
-      ShortcutPrefs.defaultFor(ShortcutAction.toggleHiddenFolder)!.displayLabel,
-      'Ctrl + H',
+      ShortcutPrefs.defaultFor(ShortcutAction.toggleHiddenFolder)!.keycapLabel,
+      'Ctrl+H',
     );
   });
 
@@ -934,12 +983,12 @@ void main() {
       final claimed = <ShortcutBinding, ShortcutAction>{};
       for (final action in ShortcutAction.values) {
         final binding = ShortcutPrefs.defaultFor(action);
-        if (binding == null) continue;
+        if (binding == null || action == ShortcutAction.formatLink) continue;
         expect(
           claimed[binding],
           isNull,
           reason:
-              '${action.name} ships on ${binding.displayLabel}, which '
+              '${action.name} ships on ${binding.keycapLabel}, which '
               '${claimed[binding]?.name} already has on $platform',
         );
         claimed[binding] = action;
@@ -990,8 +1039,8 @@ void main() {
           apart > 1 && !swapped,
           isTrue,
           reason:
-              '${action.name} is ${binding.displayLabel} beside summon\'s '
-              '${summon.displayLabel} on ${platform.name}',
+              '${action.name} is ${binding.keycapLabel} beside summon\'s '
+              '${summon.keycapLabel} on ${platform.name}',
         );
       }
     }
@@ -1026,8 +1075,8 @@ void main() {
 
       final reloaded = ShortcutPrefs(store)..load();
       expect(
-        reloaded.bindingFor(ShortcutAction.openApp)!.displayLabel,
-        useMeta ? 'Cmd + Option + Shift + L' : 'Alt + Shift + L',
+        reloaded.bindingFor(ShortcutAction.openApp)!.keycapLabel,
+        useMeta ? '⌥⇧⌘L' : 'Alt+Shift+L',
         reason: platform.name,
       );
     }
@@ -1091,8 +1140,8 @@ void main() {
 
     final reloaded = ShortcutPrefs(store)..load();
     expect(
-      reloaded.bindingFor(ShortcutAction.openApp)!.displayLabel,
-      'Alt + Shift + X',
+      reloaded.bindingFor(ShortcutAction.openApp)!.keycapLabel,
+      'Alt+Shift+X',
     );
 
     reloaded.update(
@@ -1120,17 +1169,11 @@ void main() {
       };
 
       final prefs = ShortcutPrefs(store)..load();
-      expect(
-        prefs.bindingFor(ShortcutAction.openApp)!.displayLabel,
-        'Cmd + Option + Shift + L',
-      );
+      expect(prefs.bindingFor(ShortcutAction.openApp)!.keycapLabel, '⌥⇧⌘L');
 
       // Written back, so the move survives a restart.
       final reloaded = ShortcutPrefs(store)..load();
-      expect(
-        reloaded.bindingFor(ShortcutAction.openApp)!.displayLabel,
-        'Cmd + Option + Shift + L',
-      );
+      expect(reloaded.bindingFor(ShortcutAction.openApp)!.keycapLabel, '⌥⇧⌘L');
     },
   );
 
@@ -1302,7 +1345,8 @@ void main() {
   test('formatting shortcuts have distinct OS-specific defaults', () {
     final prefs = ShortcutPrefs(_MemoryStore())..load();
     final defaults = [
-      for (final action in ShortcutAction.values) ?prefs.bindingFor(action),
+      for (final action in ShortcutAction.values)
+        if (action != ShortcutAction.formatLink) ?prefs.bindingFor(action),
     ];
 
     expect(defaults.toSet(), hasLength(defaults.length));
@@ -1340,7 +1384,7 @@ void main() {
     final bold = prefs.bindingFor(ShortcutAction.formatBold)!;
     expect(bold.meta, AppPlatform.isMacOS);
     expect(bold.control, !AppPlatform.isMacOS);
-    expect(bold.displayLabel, contains(AppPlatform.isMacOS ? 'Cmd' : 'Ctrl'));
+    expect(bold.keycapLabel, contains(AppPlatform.isMacOS ? '⌘' : 'Ctrl'));
   });
 
   // Cmd+Tab is the macOS application switcher and never reaches an app, so
@@ -1358,13 +1402,19 @@ void main() {
       expect(next.control, isTrue);
       expect(next.meta, isFalse);
       expect(next.shift, isFalse);
-      expect(next.displayLabel, 'Ctrl + Tab');
+      expect(
+        next.keycapLabel,
+        platform == TargetPlatform.macOS ? '⌃Tab' : 'Ctrl+Tab',
+      );
 
       final previous = prefs.bindingFor(ShortcutAction.previousTab)!;
       expect(previous.logicalKey, LogicalKeyboardKey.tab);
       expect(previous.control, isTrue);
       expect(previous.shift, isTrue);
-      expect(previous.displayLabel, 'Ctrl + Shift + Tab');
+      expect(
+        previous.keycapLabel,
+        platform == TargetPlatform.macOS ? '⌃⇧Tab' : 'Ctrl+Shift+Tab',
+      );
     }
   });
 
@@ -1448,24 +1498,25 @@ void main() {
     }
   });
 
-  // Search shared K with Link, which took it only while words were selected,
-  // and F opened Search as well. Now K is Link's alone, F finds in the open
-  // note, and Search answers to F with Shift.
-  test("Search moves off Link's K, and off F, onto F with Shift", () {
+  // Search was on K beside Link, then moved to F with Shift when K became
+  // Link's alone. Anyone still on a default it has had is moved to K, and
+  // Shift+F stays its second key.
+  test('Search goes back to K for anyone still on an old default', () {
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 
     for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
       AppPlatform.debugTargetPlatformOverride = platform;
       final useMeta = platform == TargetPlatform.macOS;
-      for (final (logical, physical) in [
-        (LogicalKeyboardKey.keyK, PhysicalKeyboardKey.keyK),
-        (LogicalKeyboardKey.keyF, PhysicalKeyboardKey.keyF),
+      for (final (logical, physical, shift) in [
+        (LogicalKeyboardKey.keyF, PhysicalKeyboardKey.keyF, true),
+        (LogicalKeyboardKey.keyF, PhysicalKeyboardKey.keyF, false),
       ]) {
         final shipped = ShortcutBinding(
           logicalKey: logical,
           physicalKey: physical,
           meta: useMeta,
           control: !useMeta,
+          shift: shift,
         );
         final store = _MemoryStore();
         store.data['shortcuts.v1'] = {
@@ -1479,10 +1530,10 @@ void main() {
 
         // Checked after a second load, so the move is known to be on disk.
         final reloaded = ShortcutPrefs(store)..load();
-        final reason = '${logical.keyLabel} on $platform';
+        final reason = '${shipped.keycapLabel} on $platform';
         expect(
           reloaded.bindingFor(ShortcutAction.findNotes)!.keycapLabel,
-          useMeta ? '⇧⌘F' : 'Ctrl+Shift+F',
+          useMeta ? '⌘K' : 'Ctrl+K',
           reason: reason,
         );
         expect(
@@ -1495,8 +1546,115 @@ void main() {
           useMeta ? '⌘F' : 'Ctrl+F',
           reason: reason,
         );
+        expect(
+          reloaded.findNotesAlias!.keycapLabel,
+          useMeta ? '⇧⌘F' : 'Ctrl+Shift+F',
+          reason: reason,
+        );
       }
     }
+  });
+
+  group('Search on K keeps what people chose', () {
+    tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
+    ShortcutBinding chord(
+      LogicalKeyboardKey key,
+      PhysicalKeyboardKey physical, {
+      bool shift = false,
+    }) => ShortcutBinding(
+      logicalKey: key,
+      physicalKey: physical,
+      meta: true,
+      shift: shift,
+    );
+
+    test('a Search of their own stays, and has no second key', () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      final own = chord(LogicalKeyboardKey.keyP, PhysicalKeyboardKey.keyP);
+      final store = _MemoryStore();
+      store.data['shortcuts.v1'] = {'findNotes': own.toJson()};
+
+      final prefs = ShortcutPrefs(store)..load();
+      expect(prefs.bindingFor(ShortcutAction.findNotes), own);
+      expect(prefs.findNotesAlias, isNull);
+      expect(
+        (ShortcutPrefs(store)..load()).bindingFor(ShortcutAction.findNotes),
+        own,
+      );
+    });
+
+    test('a Search cleared in Settings stays cleared', () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      final prefs = ShortcutPrefs(_MemoryStore())
+        ..load()
+        ..clear(ShortcutAction.findNotes);
+      expect(prefs.findNotesAlias, isNull);
+      expect(prefs.bindingFor(ShortcutAction.findNotes), isNull);
+    });
+
+    test('Search picked again on Shift+F stays there, as a choice', () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      final store = _MemoryStore();
+      final prefs = ShortcutPrefs(store)..load();
+      final shiftF = ShortcutPrefs.searchAlias;
+      prefs.update(ShortcutAction.findNotes, shiftF);
+
+      final reloaded = ShortcutPrefs(store)..load();
+      expect(reloaded.bindingFor(ShortcutAction.findNotes), shiftF);
+      expect(reloaded.findNotesAlias, isNull);
+    });
+
+    test('Link moved elsewhere leaves K to Search alone', () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      final own = chord(LogicalKeyboardKey.keyL, PhysicalKeyboardKey.keyL);
+      final store = _MemoryStore();
+      store.data['shortcuts.v1'] = {'formatLink': own.toJson()};
+
+      final prefs = ShortcutPrefs(store)..load();
+      expect(prefs.bindingFor(ShortcutAction.formatLink), own);
+      expect(
+        prefs.bindingFor(ShortcutAction.findNotes),
+        ShortcutPrefs.defaultFor(ShortcutAction.findNotes),
+      );
+    });
+
+    test(
+      'another action already on K keeps it, and Search stays on Shift+F',
+      () {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+        final k = ShortcutPrefs.defaultFor(ShortcutAction.findNotes)!;
+        final store = _MemoryStore();
+        store.data['shortcuts.v1'] = {
+          'newDrawing': k.toJson(),
+          'findNotes': ShortcutPrefs.searchAlias.toJson(),
+        };
+
+        final prefs = ShortcutPrefs(store)..load();
+        expect(prefs.bindingFor(ShortcutAction.newDrawing), k);
+        expect(
+          prefs.bindingFor(ShortcutAction.findNotes),
+          ShortcutPrefs.searchAlias,
+        );
+      },
+    );
+
+    test(
+      'Shift+F given to another action is that action\'s, not Search\'s',
+      () {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+        final store = _MemoryStore();
+        final prefs = ShortcutPrefs(store)..load();
+        expect(prefs.findNotesAlias, ShortcutPrefs.searchAlias);
+
+        prefs.update(ShortcutAction.newDrawing, ShortcutPrefs.searchAlias);
+        expect(prefs.findNotesAlias, isNull);
+        expect(
+          prefs.bindingFor(ShortcutAction.findNotes),
+          ShortcutPrefs.defaultFor(ShortcutAction.findNotes),
+        );
+      },
+    );
   });
 
   // An action added since the shortcuts were saved would otherwise take a
@@ -1788,8 +1946,8 @@ void main() {
       final prefs = ShortcutPrefs(_MemoryStore())..load();
       final seen = <String, ShortcutAction>{};
       for (final action in ShortcutAction.values) {
-        final label = prefs.bindingFor(action)?.displayLabel;
-        if (label == null) continue;
+        final label = prefs.bindingFor(action)?.keycapLabel;
+        if (label == null || action == ShortcutAction.formatLink) continue;
         expect(
           seen[label],
           isNull,

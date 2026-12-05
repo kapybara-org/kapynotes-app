@@ -3,10 +3,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
 import '../data/note.dart';
-import 'notes_list.dart' show DrawingCardFace;
+import 'notes_list.dart'
+    show DrawingCardFace, NoteGlance, NoteListRowFace, listCardEdge;
 
 /// A drawing the empty Drawings page offers, with when it was last drawn on.
 typedef RecentDrawing = ({Note note, String date});
+
+/// A note a day's own page lists, as the notes list's row draws it.
+typedef DayNote = ({Note note, NoteGlance glance, String date});
 
 /// Shown in the main pane when there is no note to edit.
 class EmptyState extends StatelessWidget {
@@ -17,18 +21,23 @@ class EmptyState extends StatelessWidget {
   }) : day = null,
        drawings = false,
        recent = const [],
-       onOpen = null;
+       notes = const [],
+       onOpen = null,
+       touch = false;
 
-  /// A day's own page, with no tab in front: the day's name, and New note in
-  /// the middle to write on it. Enter makes the note too.
+  /// A day's own page, with no tab in front: the day's name, the day's
+  /// [notes], which [onOpen] opens, and New note under them to write on it.
+  /// Enter makes the note too.
   const EmptyState.day({
     super.key,
     required String this.day,
     required VoidCallback this.onCreate,
+    this.notes = const [],
+    this.onOpen,
+    this.touch = false,
   }) : hint = false,
        drawings = false,
-       recent = const [],
-       onOpen = null;
+       recent = const [];
 
   /// The page in Drawings with nothing open: New drawing in the middle, and
   /// under it the latest [recent] drawings, which [onOpen] opens. With no
@@ -40,6 +49,8 @@ class EmptyState extends StatelessWidget {
     required ValueChanged<String> this.onOpen,
   }) : hint = false,
        day = null,
+       notes = const [],
+       touch = false,
        drawings = true;
 
   /// How many drawings the Drawings page offers at most.
@@ -47,6 +58,9 @@ class EmptyState extends StatelessWidget {
 
   static const double _cardWidth = 140;
   static const double _cardGap = 12;
+
+  /// How wide a day's list of notes is at most.
+  static const double _dayNotesWidth = 360;
 
   final VoidCallback? onCreate;
   final bool drawings;
@@ -58,7 +72,13 @@ class EmptyState extends StatelessWidget {
   final String? day;
 
   final List<RecentDrawing> recent;
+
+  /// The notes on a day's own page, which never looks empty while it has any.
+  final List<DayNote> notes;
   final ValueChanged<String>? onOpen;
+
+  /// Whether [notes] are a phone's rows, as its list draws them.
+  final bool touch;
 
   @override
   Widget build(BuildContext context) {
@@ -89,6 +109,43 @@ class EmptyState extends StatelessWidget {
               color: palette.textPrimary,
             ),
           ),
+          if (onOpen != null && notes.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _dayNotesWidth),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: palette.cardBackground,
+                  borderRadius: BorderRadius.circular(AppRadii.card),
+                  boxShadow: listCardEdge(palette),
+                ),
+                child: Material(
+                  type: MaterialType.transparency,
+                  borderRadius: BorderRadius.circular(AppRadii.card),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final (index, entry) in notes.indexed) ...[
+                        if (index > 0)
+                          Padding(
+                            padding: const EdgeInsets.only(
+                              left: NoteListRowFace.textStart,
+                            ),
+                            child: Divider(
+                              height: 0.5,
+                              thickness: 0.5,
+                              color: palette.pageBorder,
+                            ),
+                          ),
+                        _DayNoteRow(entry: entry, onOpen: onOpen, touch: touch),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
           if (hint) ...[
             const SizedBox(height: 6),
             Text(
@@ -183,8 +240,9 @@ class EmptyState extends StatelessWidget {
     if (day == null) return page;
     return Focus(
       autofocus: true,
-      onKeyEvent: (_, event) {
-        if (event is! KeyDownEvent ||
+      onKeyEvent: (node, event) {
+        if (!node.hasPrimaryFocus ||
+            event is! KeyDownEvent ||
             (event.logicalKey != LogicalKeyboardKey.enter &&
                 event.logicalKey != LogicalKeyboardKey.numpadEnter)) {
           return KeyEventResult.ignored;
@@ -192,7 +250,60 @@ class EmptyState extends StatelessWidget {
         onCreate?.call();
         return KeyEventResult.handled;
       },
-      child: page,
+      child: notes.isEmpty
+          ? page
+          : LayoutBuilder(
+              builder: (context, box) => SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: box.maxHeight),
+                  child: page,
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+/// One of a day's notes on its own page, as the notes list's row draws it,
+/// which opens on a click.
+class _DayNoteRow extends StatefulWidget {
+  const _DayNoteRow({
+    required this.entry,
+    required this.onOpen,
+    required this.touch,
+  });
+
+  final DayNote entry;
+  final ValueChanged<String> onOpen;
+  final bool touch;
+
+  @override
+  State<_DayNoteRow> createState() => _DayNoteRowState();
+}
+
+class _DayNoteRowState extends State<_DayNoteRow> {
+  bool _hovering = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final (:note, :glance, :date) = widget.entry;
+    return InkWell(
+      key: ValueKey('day-page-note-${note.id}'),
+      onTap: () => widget.onOpen(note.id),
+      onHover: (hovering) => setState(() => _hovering = hovering),
+      onFocusChange: (focused) => setState(() => _hovering = focused),
+      splashFactory: NoSplash.splashFactory,
+      highlightColor: Colors.transparent,
+      hoverColor: Colors.transparent,
+      focusColor: Colors.transparent,
+      child: NoteListRowFace(
+        note: note,
+        glance: glance,
+        date: date,
+        selected: false,
+        hovering: _hovering,
+        touch: widget.touch,
+      ),
     );
   }
 }

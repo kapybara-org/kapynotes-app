@@ -193,7 +193,7 @@ void main() {
       // Beside the rail, the notes in no folder are in the notes list and in
       // a folder's Add notes, not under the tree.
       expect(find.text('Not in a folder'), findsNothing);
-      expect(find.text('Dentist'), findsNothing);
+      expect(inTab(find.text('Dentist')), findsNothing);
 
       await tapKey(tester, 'notes-switch-notes');
       expect(goldenPrefs.foldersShown, isFalse);
@@ -459,9 +459,9 @@ void main() {
       await pumpWindow(tester);
       final work = goldenFolders.create('Work')!;
       final personal = goldenFolders.create('Personal')!;
-      goldenNotes.create(body: 'Dentist');
+      final dentist = goldenNotes.create(body: 'Dentist');
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Dentist'));
+      await tester.tap(rowOf(dentist.id));
       await tester.pumpAndSettle();
       await tapKey(tester, 'notes-switch-folders');
 

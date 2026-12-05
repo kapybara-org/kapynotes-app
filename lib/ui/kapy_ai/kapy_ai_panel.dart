@@ -12,7 +12,6 @@ import '../../core/phone_keyboard.dart';
 import '../../core/platform.dart';
 import '../../core/popup_keyboard.dart';
 import '../../core/theme.dart';
-import '../../core/toast.dart';
 import '../../recaps/recap_period.dart';
 import '../compact_icon_button.dart';
 import '../context_menu.dart';
@@ -20,6 +19,7 @@ import '../editor/change_wash.dart';
 import '../editor/editor_context_menu.dart';
 import '../editor_panes.dart' show NoteDragData;
 import '../regular_width.dart';
+import '../side_panel.dart';
 import 'kapy_ai_chats.dart';
 import 'kapy_ai_conversation.dart';
 import 'kapy_ai_credits.dart';
@@ -506,7 +506,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   }
 
   /// ↵ asks, ⇧↵ starts a new line. On an empty field with the Cloud notice
-  /// up, ↵ is its Go ahead.
+  /// up, ↵ is its Go ahead, and ↑ takes the last question back.
   KeyEventResult _onFieldKey(FocusNode node, KeyEvent event) {
     if (_at != null && event is! KeyUpEvent) {
       final key = event.logicalKey;
@@ -534,8 +534,20 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
         return KeyEventResult.handled;
       }
     }
-    if (event is! KeyDownEvent ||
-        event.logicalKey != LogicalKeyboardKey.enter ||
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    // ↑ in an empty field takes the last question back, to change it.
+    if (event.logicalKey == LogicalKeyboardKey.arrowUp &&
+        _field.text.isEmpty &&
+        !_ai.answering) {
+      final asked = [
+        for (final message in _ai.current?.messages ?? const <KapyMessage>[])
+          if (message.role == KapyRole.user) message,
+      ].lastOrNull;
+      if (asked == null) return KeyEventResult.ignored;
+      _edit(asked.text, asked.mentions);
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey != LogicalKeyboardKey.enter ||
         HardwareKeyboard.instance.isShiftPressed) {
       return KeyEventResult.ignored;
     }
@@ -1155,8 +1167,27 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       onSignIn: widget.onSignIn,
       onUpgrade: widget.onUpgrade,
       onAddToNote: widget.onAddToNote,
+      onEditQuestion: _edit,
       now: widget.now(),
     );
+  }
+
+  /// Puts [question] in the field, in place of anything typed, to change
+  /// and ask again.
+  /// Puts [question] back in the field to change and ask again, with what
+  /// it picked: the note it was asked beside, unless that is still This
+  /// note, and its @ picks.
+  void _edit(String question, List<KapyMention> mentions) {
+    final controller = widget.controller;
+    controller.takeMentions();
+    for (final mention in mentions) {
+      if (mention.id != _noteId) controller.mention(mention);
+    }
+    _field.value = TextEditingValue(
+      text: question,
+      selection: TextSelection.collapsed(offset: question.length),
+    );
+    _fieldFocus.requestFocus();
   }
 
   /// The chip's note, while this device can still open it.
@@ -1540,75 +1571,12 @@ class KapyAiDock extends StatelessWidget {
     listenable: Listenable.merge([controller, kapyAi]),
     builder: (context, _) {
       if (!controller.isOpen || !kapyAi.enabled) return child;
-      final palette = context.palette;
-      final page = _PanelOpen(child: child);
-      if (MediaQuery.sizeOf(context).width >= kapyAiOverlayBelow) {
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(child: page),
-            ToastClearance.beside(
-              child: Container(
-                width: kapyAiPanelWidth,
-                decoration: BoxDecoration(
-                  border: Border(
-                    left: BorderSide(
-                      color: palette.separator,
-                      width: AppHairline.of(context),
-                    ),
-                  ),
-                ),
-                child: panel,
-              ),
-            ),
-          ],
-        );
-      }
-      // Over a page narrower than the panel and its margins, the panel takes
-      // the page's width less the margins, rather than running off its left.
-      return LayoutBuilder(
-        builder: (context, box) => Stack(
-          fit: StackFit.expand,
-          children: [
-            page,
-            Positioned(
-              top: 12,
-              right: 12,
-              bottom: 12,
-              width: math.min(
-                kapyAiPanelWidth,
-                math.max(0.0, box.maxWidth - 24),
-              ),
-              child: ToastClearance.beside(
-                child: DecoratedBox(
-                  key: const ValueKey('kapy-ai-overlay'),
-                  decoration: BoxDecoration(
-                    color: palette.wellBackground,
-                    border: Border.all(color: palette.separator),
-                    borderRadius: BorderRadius.circular(AppRadii.surface),
-                    boxShadow: [
-                      BoxShadow(
-                        color: palette.shadowAt(0x99),
-                        offset: const Offset(0, 24),
-                        blurRadius: 48,
-                        spreadRadius: -16,
-                      ),
-                      BoxShadow(
-                        color: palette.shadowAt(0x59),
-                        offset: const Offset(0, 2),
-                        blurRadius: 8,
-                      ),
-                    ],
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(AppRadii.surface),
-                    child: panel,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
+      return SidePanelDock(
+        beside: MediaQuery.sizeOf(context).width >= kapyAiOverlayBelow,
+        width: kapyAiPanelWidth,
+        overlayKey: const ValueKey('kapy-ai-overlay'),
+        panel: panel,
+        child: _PanelOpen(child: child),
       );
     },
   );

@@ -1140,8 +1140,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _recordKapyPeekActivity();
     _scheduleKeyboardRetry();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) return;
-      _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+      if (!mounted) return;
+      _field?.bringIntoView(TextPosition(offset: _controller.text.length));
     });
   }
 
@@ -3536,6 +3536,26 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _focusNode.requestFocus();
   }
 
+  /// Points at [range] of the note, as a list that names a line of it asks:
+  /// brings it into view and washes it for a moment. With [select] it is
+  /// selected too, and the note takes the keyboard to change it.
+  void point(TextRange range, {bool select = false}) {
+    if (!mounted) return;
+    final length = _controller.text.length;
+    final shown = TextRange(
+      start: range.start.clamp(0, length),
+      end: range.end.clamp(0, length),
+    );
+    if (select && !widget.readOnly) {
+      _controller.selection = TextSelection(
+        baseOffset: shown.start,
+        extentOffset: shown.end,
+      );
+      _focusNode.requestFocus();
+    }
+    _startWash([shown]);
+  }
+
   /// Scrolls the note until the line holding the attachment at [offset] is
   /// in view, from its top when it is taller than the note's window.
   void showAttachment(int offset) {
@@ -4352,7 +4372,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           (SlashCommandType.file, ShortcutAction.insertFile),
         ])
           if (widget.shortcuts.hintFor(action) case final binding?)
-            command: binding.displayLabel,
+            command: binding.keycapLabel,
       },
       lastCommand: widget.lastSlashCommand,
       search: search,
@@ -6857,7 +6877,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       return;
     }
     String? key(ShortcutAction action) =>
-        widget.shortcuts.hintFor(action)?.displayLabel;
+        widget.shortcuts.hintFor(action)?.keycapLabel;
     final markdown = widget.markdownEnabled
         ? _controller.markdownFor(_controller.text)
         : null;
@@ -9023,7 +9043,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         child: _ReportsHeight(
           onHeight: widget.phone ? _onPhoneMetaHeight : null,
           child: NoteMetaRow(
-            day: NoteDayScope.maybeOf(context)?.dayOf(widget.noteId),
+            day: NoteDayScope.maybeOf(context)?.shownDayOf(widget.noteId),
             edited: displayTime(
               (widget.phone ? widget.createdAt : null) ??
                   widget.lastUpdatedAt ??

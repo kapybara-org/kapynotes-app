@@ -13,6 +13,7 @@ import '../data/note.dart';
 import '../data/note_attachment.dart';
 import '../data/note_drawing.dart';
 import '../data/notes_store.dart';
+import '../mcp/mcp_library.dart';
 import '../speech/transcriber.dart';
 import '../ui/draw/drawing_geometry.dart';
 import '../ui/draw/drawing_painter.dart';
@@ -615,3 +616,75 @@ Future<Uint8List?> drawingPicture(List<DrawElement> elements) async {
     image.dispose();
   }
 }
+
+/// What an assistant reads of a note's files, pictures and drawings: more
+/// of a file than Kapy AI takes for one question, made fresh each time and
+/// never kept.
+class AssistantMedia implements McpMedia {
+  AssistantMedia({
+    required BlobStore blobs,
+    MediaNative native = const PlatformMediaNative(),
+  }) : _blobs = blobs,
+       _native = native;
+
+  final BlobStore _blobs;
+  final MediaNative _native;
+
+  /// The most of a file's words one answer holds.
+  static const int fileChars = 200000;
+
+  @override
+  Future<String?> fileText(NoteFileRef file) async {
+    final path = await _blobs.fileFor(file.hash);
+    if (path == null) return null;
+    final extension = file.extension;
+    try {
+      final String? text;
+      if (extension == 'pdf') {
+        text = await _native.pdfText(path.path, fileChars);
+      } else if (fileWordsReads(extension)) {
+        final zipped = fileWordsZipped(extension);
+        if (zipped && await path.length() > NoteMediaCaps.readBytes) {
+          return null;
+        }
+        final bytes = zipped ? await path.readAsBytes() : await _headOf(path);
+        text = await compute(_longFileWords, (bytes, extension));
+      } else {
+        return null;
+      }
+      final words = text?.trim() ?? '';
+      return words.isEmpty ? null : words;
+    } catch (error) {
+      debugPrint(
+        'KapyNotes: an assistant could not read a file: ${error.runtimeType}',
+      );
+      return null;
+    }
+  }
+
+  @override
+  Future<Uint8List?> picture(NoteImageRef image) async {
+    final bytes = await _blobs.read(image.hash);
+    return bytes == null
+        ? null
+        : shrinkPicture(bytes, NoteMediaCaps.pictureSide);
+  }
+
+  @override
+  Future<Uint8List?> drawing(Note note) async {
+    final drawing = note.drawing;
+    return drawing == null ? null : drawingPicture(drawing.elements);
+  }
+
+  static Future<Uint8List> _headOf(File file) async {
+    final open = await file.open();
+    try {
+      return await open.read(fileHeadBytes);
+    } finally {
+      await open.close();
+    }
+  }
+}
+
+String? _longFileWords((Uint8List, String) args) =>
+    fileWords(args.$1, args.$2, AssistantMedia.fileChars);
