@@ -709,7 +709,13 @@ class _Answer extends StatelessWidget {
           icon: KapyIcons.noteAddRounded,
         );
       } else {
-        Toast.show(context, 'Open the note to add this to it', isError: true);
+        Toast.show(
+          context,
+          title == null || title.isEmpty
+              ? 'Open the note to add this to it'
+              : 'Open “$title” to add this to it',
+          icon: KapyIcons.noteAddRounded,
+        );
       }
     }
 

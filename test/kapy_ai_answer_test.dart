@@ -429,13 +429,17 @@ void main() {
             _panel(
               _ai([_question('Q'), _answer('A')]),
               onAddToNote: (_) => false,
+              addToNoteTitle: 'Trip budget',
             ),
           ),
         );
         await tester.tap(find.byKey(const ValueKey('kapy-ai-add-to-note')));
         await tester.pump();
         expect(find.text('Added to the note'), findsNothing);
-        expect(find.text('Open the note to add this to it'), findsOneWidget);
+        expect(
+          find.text('Open “Trip budget” to add this to it'),
+          findsOneWidget,
+        );
         await tester.pump(const Duration(seconds: 5));
       },
     );
