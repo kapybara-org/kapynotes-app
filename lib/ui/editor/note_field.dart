@@ -14,6 +14,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/type_ahead.dart';
+import 'field_scroll_controller.dart';
 import 'highlighting_controller.dart';
 import 'note_gestures.dart';
 import 'note_lines.dart';
@@ -314,6 +315,7 @@ class NoteFieldState extends State<NoteField>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final opening = _layout == null;
+    if (opening) _inset = View.of(context).viewInsets.bottom;
     _ensureLayout();
     if (opening && widget.revealOnOpen && !widget.readOnly) _openToWrite();
     final tickersEnabled = TickerMode.valuesOf(context).enabled;
@@ -1750,6 +1752,10 @@ class NoteFieldState extends State<NoteField>
   /// How far up the window a soft keyboard reached when it last moved.
   double _keyboard = 0;
 
+  /// How far up the window a soft keyboard reached, from when the field
+  /// opened.
+  double _inset = 0;
+
   /// Shows the caret again as a soft keyboard comes up, as [EditableText]
   /// does. A phone gives the note only the room above the keyboard, so a
   /// caret put near the bottom of the screen would otherwise stay under it
@@ -1765,10 +1771,39 @@ class NoteFieldState extends State<NoteField>
     final keyboard = view.viewInsets.bottom;
     if (keyboard > view.physicalSize.height) return;
     if (keyboard > _keyboard && widget.focusNode.hasFocus) _scheduleReveal();
+    if (keyboard < _inset) _comeDownWithKeyboard();
+    _inset = keyboard;
     _keyboard = keyboard;
     if (_keyboardDown == null) return;
     if (keyboard > 0) _keyboardCame = true;
     _waitForKeyboardToHold();
+  }
+
+  /// As a soft keyboard goes down, a note scrolled past its last line comes
+  /// down by as much as the field grows, in the frame it grows, as it did
+  /// before it had room to scroll into after its end; but no lower than its
+  /// last line on the bottom. So the end typed at above the keyboard stays
+  /// on the bottom of the taller page, rather than leaving the room the
+  /// keyboard gave back empty under it.
+  void _comeDownWithKeyboard() {
+    final scroll = widget.scrollController;
+    if (_layout == null ||
+        layout.revealOnLayout != null ||
+        !scroll.hasClients ||
+        !scroll.position.hasViewportDimension) {
+      return;
+    }
+    final before = scroll.position.viewportDimension;
+    layout.revealOnLayout = (constraints) {
+      final height = constraints.viewportMainAxisExtent;
+      final grown = height - before;
+      final at = constraints.scrollOffset;
+      if (grown <= 0) return null;
+      final end = layout.endOffset(constraints, below: _keyboardAhead(height));
+      if (at <= end) return null;
+      if (scroll is FieldScrollController) scroll.tellAfterFrame();
+      return math.max(end, at - grown);
+    };
   }
 
   /// Taking focus with no keyboard up, notes the field's height to measure

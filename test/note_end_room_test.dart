@@ -532,6 +532,52 @@ void main() {
       }
     }, variant: phones);
 
+    testWidgets('the keyboard going down brings the end typed at above it '
+        'down to the bottom, in the frame the page grows', (tester) async {
+      await open(tester, _long);
+      await _scrollToBottom(tester);
+      await tester.tapAt(_inTheRoom(tester));
+      await tester.pump();
+      await keyboardTo(tester, _keyboard);
+      await _scrollTo(tester, 0);
+      NoteDriver(
+        tester,
+      ).state.bringIntoView(TextPosition(offset: _long.length));
+      await tester.pumpAndSettle();
+      final shown = _position(tester).viewportDimension;
+      expect(_end(tester), moreOrLessEquals(shown));
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pump();
+      final grown = _position(tester).viewportDimension;
+      expect(grown, greaterThan(shown));
+      expect(_end(tester), moreOrLessEquals(grown), reason: 'the same frame');
+      await tester.pumpAndSettle();
+      expect(_end(tester), moreOrLessEquals(grown));
+      expect(NoteDriver(tester).value.text, _long);
+    }, variant: phones);
+
+    testWidgets('the keyboard going down with the note scrolled into the room '
+        'brings it down by as much as the page grows', (tester) async {
+      await open(tester, _long);
+      await tester.tapAt(_inTheRoom(tester));
+      await tester.pump();
+      await keyboardTo(tester, _keyboard);
+      await _scrollToBottom(tester);
+      final shown = _position(tester).viewportDimension;
+      _expectEndAtMiddle(tester, shown);
+      final end = _end(tester);
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pump();
+      final grown = _position(tester).viewportDimension - shown;
+      expect(_end(tester), moreOrLessEquals(end + grown));
+      await tester.pumpAndSettle();
+      expect(_end(tester), moreOrLessEquals(end + grown));
+      expect(
+        _position(tester).pixels,
+        lessThanOrEqualTo(_position(tester).maxScrollExtent),
+      );
+    }, variant: phones);
+
     testWidgets('turning the phone works the room out again without moving '
         'the note', (tester) async {
       await open(tester, _long);
