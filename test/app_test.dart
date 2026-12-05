@@ -1201,6 +1201,43 @@ void main() {
     variant: TargetPlatformVariant.desktop(),
   );
 
+  testWidgets(
+    'a note comes back from another tab or day at the place it was scrolled '
+    'to, with the caret where it was (KAP-699)',
+    (tester) async {
+      asDesktop();
+      await pumpApp(tester, size: const Size(1400, 800));
+      notes.create(
+        body: 'Alpha\n${[for (var i = 1; i <= 200; i++) 'Line $i'].join('\n')}',
+      );
+      notes.create(body: 'Beta\nShort');
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(NoteRow, 'Alpha'));
+      await tester.pumpAndSettle();
+      NoteFieldState field() =>
+          tester.state<NoteFieldState>(find.byType(NoteField));
+      ScrollPosition position() => field().widget.scrollController.position;
+      position().jumpTo(1200);
+      await tester.pumpAndSettle();
+      final left = field().layout.heights!.lineAt(position().pixels);
+      double into() => position().pixels - field().layout.heights!.topOf(left);
+      final seen = into();
+      final caret = openNoteField(tester).controller.selection;
+
+      await tester.tap(find.widgetWithText(NoteRow, 'Beta'));
+      await tester.pumpAndSettle();
+      expect(openNoteBody(tester), startsWith('Beta'));
+      await tester.tap(find.widgetWithText(NoteRow, 'Alpha'));
+      await tester.pumpAndSettle();
+
+      expect(openNoteBody(tester), startsWith('Alpha'));
+      expect(field().layout.heights!.lineAt(position().pixels), left);
+      expect(into(), moreOrLessEquals(seen, epsilon: 2));
+      expect(openNoteField(tester).controller.selection, caret);
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
   group('everything new opens in a new tab and leaves the tab in front '
       'alone (KAP-563)', () {
     Future<void> press(WidgetTester tester, ShortcutAction action) =>
@@ -11292,6 +11329,20 @@ void main() {
       return jobs;
     }
 
+    /// Waits for the note to be read away from the app, which takes real time,
+    /// and handed to the print window.
+    Future<void> printed(
+      WidgetTester tester,
+      List<Map<Object?, Object?>> jobs,
+    ) async {
+      await tester.runAsync(() async {
+        for (var wait = 0; wait < 500 && jobs.isEmpty; wait++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      await tester.pumpAndSettle();
+    }
+
     Future<void> openNote(WidgetTester tester, TargetPlatform platform) async {
       AppPlatform.debugTargetPlatformOverride = platform;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -11322,7 +11373,7 @@ void main() {
         expect(binding.control, platform != TargetPlatform.macOS);
 
         await pressShortcut(tester, binding);
-        await tester.pumpAndSettle();
+        await printed(tester, jobs);
         expect(jobs.map((job) => job['name']), ['Lisbon trip']);
       });
     }
@@ -11351,7 +11402,7 @@ void main() {
       );
 
       await tester.tap(item);
-      await tester.pumpAndSettle();
+      await printed(tester, jobs);
       expect(jobs.map((job) => job['name']), ['Lisbon trip']);
     });
 
@@ -11398,7 +11449,7 @@ void main() {
           tester,
           shortcuts.bindingFor(ShortcutAction.printNote)!,
         );
-        await tester.pumpAndSettle();
+        await printed(tester, jobs);
         expect(jobs.single['width'], paper.width);
         expect(jobs.single['height'], paper.height);
       });

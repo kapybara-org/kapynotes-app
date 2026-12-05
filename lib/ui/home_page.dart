@@ -91,6 +91,7 @@ import '../video/video_picker.dart';
 import '../video/video_shrink.dart';
 import 'desktop_camera_window.dart';
 import 'editor/note_editor.dart';
+import 'editor/note_field.dart' show ScrollSpot;
 import 'editor/note_header.dart' show DateLineSaved, NoteFolders;
 import 'editor/image_insertion.dart';
 import 'editor/slash_commands.dart';
@@ -3591,6 +3592,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   int? _resumeCaretIn(Note note) =>
       _readyToTypeIn(note) ? widget.prefs.caretIn(note.id) : null;
 
+  /// Where each note was scrolled to when it was last open, for as long as
+  /// a note is open: a tab or a day switched back to shows its note there,
+  /// not at the caret. A phone's note page closing lets them go, so a note
+  /// opened again from the list is at its caret, as it was.
+  final Map<String, ScrollSpot> _scrolled = {};
+
   bool _canEditNote(Note? note) {
     if (note == null) return false;
     if (!note.isShared) return true;
@@ -6535,6 +6542,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _closePhonePage() {
     if (!_phonePageOpen) return;
     FocusManager.instance.primaryFocus?.unfocus();
+    _scrolled.clear();
     setState(() => _phonePageOpen = false);
     _scheduleDiscardAbandonedBlanks();
     final find = _findOnBack;
@@ -7775,6 +7783,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           initialCaret: _resumeCaretIn(note),
           onCaretChanged: (offset) =>
               widget.prefs.rememberCaret(note.id, offset),
+          initialScroll: _scrolled[note.id],
+          onScrolled: (spot) {
+            if (_phonePageOpen || _windowLayout == WindowLayout.regular) {
+              _scrolled[note.id] = spot;
+            }
+          },
           keyboardRoom: widget.prefs.keyboardRoom,
           onKeyboardRoom: widget.prefs.rememberKeyboardRoom,
           ensureKeyboardVisible:
@@ -7884,6 +7898,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           initialCaret: _resumeCaretIn(note),
           onCaretChanged: (offset) =>
               widget.prefs.rememberCaret(note.id, offset),
+          initialScroll: _scrolled[note.id],
+          onScrolled: (spot) => _scrolled[note.id] = spot,
           keyboardRoom: widget.prefs.keyboardRoom,
           onKeyboardRoom: widget.prefs.rememberKeyboardRoom,
           ensureKeyboardVisible:

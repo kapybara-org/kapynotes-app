@@ -28,6 +28,11 @@ import 'note_sliver.dart';
 /// cost in the platform from growing with the note: about 4 KB, widened to
 /// whole lines, moved when the selection nears its edge and never while
 /// something is being composed.
+/// A place in a note: the line at the top of the view and how far down into
+/// it the view starts, which stays where it is as the lines above it are
+/// measured, as a pixel offset into estimated heights would not.
+typedef ScrollSpot = ({int line, double into});
+
 class NoteField extends StatefulWidget {
   const NoteField({
     super.key,
@@ -39,6 +44,8 @@ class NoteField extends StatefulWidget {
     this.readOnly = false,
     this.autofocus = false,
     this.revealOnOpen = false,
+    this.initialScroll,
+    this.onScrolled,
     this.inputFormatters = const [],
     this.undoController,
     this.cursorColor,
@@ -75,6 +82,15 @@ class NoteField extends StatefulWidget {
   /// keyboard on its way will take, rather than at the top of the note for
   /// the focus that follows to move it a frame later.
   final bool revealOnOpen;
+
+  /// Where the note was scrolled to when it was last open: the field opens
+  /// there, and leaves the caret off screen if it is, until the person
+  /// types or moves it. Null opens it at the caret.
+  final ScrollSpot? initialScroll;
+
+  /// Reports where the note is scrolled to, as it moves, to be offered back
+  /// as [initialScroll].
+  final ValueChanged<ScrollSpot>? onScrolled;
 
   /// Run over every change the user makes, in order, before it lands.
   final List<TextInputFormatter> inputFormatters;
@@ -306,6 +322,7 @@ class NoteFieldState extends State<NoteField>
     super.initState();
     _controller.addListener(_didChangeValue);
     widget.focusNode.addListener(_didChangeFocus);
+    widget.scrollController.addListener(_reportScroll);
     clipboardStatus.addListener(_rebuildOverlay);
     _window = _placeWindow();
     WidgetsBinding.instance.addObserver(this);
@@ -318,6 +335,7 @@ class NoteFieldState extends State<NoteField>
     if (opening) _inset = View.of(context).viewInsets.bottom;
     _ensureLayout();
     if (opening && widget.revealOnOpen && !widget.readOnly) _openToWrite();
+    if (opening && widget.initialScroll != null) _openAtScroll();
     final tickersEnabled = TickerMode.valuesOf(context).enabled;
     if (tickersEnabled != _tickersEnabled) {
       _tickersEnabled = tickersEnabled;
@@ -349,6 +367,7 @@ class NoteFieldState extends State<NoteField>
     _keyboardStillTimer?.cancel();
     _controller.removeListener(_didChangeValue);
     widget.focusNode.removeListener(_didChangeFocus);
+    widget.scrollController.removeListener(_reportScroll);
     _closeConnection();
     _blinkTimer?.cancel();
     _blink.dispose();
@@ -840,6 +859,7 @@ class NoteFieldState extends State<NoteField>
         cause == SelectionChangedCause.keyboard ||
         cause == SelectionChangedCause.longPress) {
       if (_verticalRun?.selection != value.selection) _verticalRun = null;
+      _holdScroll = false;
       _revealBase =
           cause == SelectionChangedCause.drag &&
           !_apple &&
@@ -1952,6 +1972,64 @@ class NoteFieldState extends State<NoteField>
     layout.revealOnLayout = _revealOnOpen;
   }
 
+  /// Whether the field is held where [NoteField.initialScroll] put it: no
+  /// focus or keyboard brings the caret into view until the person moves it.
+  bool _holdScroll = false;
+
+  /// Whether the scroll is reported: not before the field has gone to
+  /// [NoteField.initialScroll], which would report the top of the note.
+  bool _reporting = true;
+
+  /// Lays the first frame out at [NoteField.initialScroll], clamped to a note
+  /// that may be shorter now.
+  void _openAtScroll() {
+    final spot = widget.initialScroll!;
+    _holdScroll = true;
+    _reporting = false;
+    layout.revealOnLayout = (constraints) {
+      final heights = layout.heights!;
+      if (heights.length == 0) return 0;
+      // The title is the one line above the spot that is never the size
+      // lines are estimated at.
+      layout.measure(0);
+      final line = math.min(spot.line, heights.length - 1);
+      final into = math.min(spot.into, heights.heightOf(line));
+      layout.revealAnchor = (line: line, top: heights.topOf(line));
+      return heights.topOf(line) + into;
+    };
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _reporting = true;
+      _settleAtScroll();
+    });
+  }
+
+  /// Lays the field out again in the frames after the first, so that the
+  /// lines above the spot that were measured outside layout (the title's)
+  /// move the scroll offset with them rather than leave the spot behind.
+  void _settleAtScroll([int attempts = 3]) {
+    if (attempts == 0 || !mounted || !_holdScroll) return;
+    layout.relayout();
+    SchedulerBinding.instance
+      ..addPostFrameCallback((_) => _settleAtScroll(attempts - 1))
+      ..ensureVisualUpdate();
+  }
+
+  void _reportScroll() {
+    final report = widget.onScrolled;
+    final scroll = widget.scrollController;
+    final heights = _layout?.heights;
+    if (report == null ||
+        !_reporting ||
+        !scroll.hasClients ||
+        heights == null) {
+      return;
+    }
+    if (heights.length == 0) return;
+    final pixels = math.max(0.0, scroll.position.pixels);
+    final line = math.min(heights.lineAt(pixels), heights.length - 1);
+    report((line: line, into: pixels - heights.topOf(line)));
+  }
+
   /// How far into the note it should be scrolled for its first frame to show
   /// the caret as [bringIntoView] would, measuring a screenful up to it.
   double? _revealOnOpen(SliverConstraints constraints) {
@@ -1982,7 +2060,7 @@ class NoteFieldState extends State<NoteField>
   /// Shows the caret once the frame is laid out, and again after the next
   /// one if lines measured on the way moved it.
   void _scheduleReveal([int attempts = 3]) {
-    if (_revealScheduled || attempts == 0) return;
+    if (_revealScheduled || attempts == 0 || _holdScroll) return;
     _revealScheduled = true;
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _revealScheduled = false;

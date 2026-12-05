@@ -331,6 +331,9 @@ class NoteLayout {
     _sliver?._edited(edit);
   }
 
+  /// Lays the lines out again, as they stand.
+  void relayout() => _sliver?.markNeedsLayout();
+
   void restyled() {
     _spans.clear();
     _paragraphs.clear();
@@ -372,6 +375,11 @@ class NoteLayout {
   /// should be scrolled instead, or null to stay; so the frame it paints is
   /// already there, rather than the one after.
   double? Function(SliverConstraints constraints)? revealOnLayout;
+
+  /// A line [revealOnLayout] placed by its estimated top, and that top: the
+  /// lines above it are still to be measured, and the scroll offset follows
+  /// them so the line stays where it was placed.
+  ({int line, double top})? revealAnchor;
 
   /// How much of a viewport that tall is covered over its bottom, such as by
   /// a keyboard on its way: the note's end shows on the bottom of what is
@@ -783,12 +791,14 @@ class RenderNoteSliver extends RenderSliverMultiBoxAdaptor {
     if (target != null) {
       final moved = target - constraints.scrollOffset;
       if (moved.abs() > precisionErrorTolerance) {
-        _anchor = null;
+        _anchor = layout.revealAnchor;
         _lastEnd = null;
         geometry = SliverGeometry(scrollOffsetCorrection: moved);
+        layout.revealAnchor = null;
         return;
       }
     }
+    layout.revealAnchor = null;
 
     final anchor = _anchor;
     if (anchor != null && anchor.line < count) {
