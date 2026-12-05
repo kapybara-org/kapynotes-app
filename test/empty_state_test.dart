@@ -122,6 +122,41 @@ void main() {
     expect(created, 3);
   });
 
+  testWidgets("an empty day's page says what goes there, with New note's "
+      'key and, when asked, Show notes', (tester) async {
+    var shown = 0;
+    Future<void> pump({VoidCallback? onShowList}) => tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.dark(),
+        home: Scaffold(
+          body: EmptyState.day(
+            day: 'Friday, 4 December',
+            onCreate: () {},
+            shortcut: '⌘N',
+            onShowList: onShowList,
+          ),
+        ),
+      ),
+    );
+    await pump();
+    expect(
+      find.text('Notes you write on this day show up here.'),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('empty-new-note')),
+        matching: find.text('⌘N'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('empty-show-list')), findsNothing);
+
+    await pump(onShowList: () => shown++);
+    await tester.tap(find.text('Show notes'));
+    expect(shown, 1);
+  });
+
   testWidgets('the recent drawings show as many as fit, four at most, each '
       'opening on a tap', (tester) async {
     final opened = <String>[];

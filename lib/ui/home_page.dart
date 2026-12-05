@@ -7829,8 +7829,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// In Drawings that's New drawing, with what drawings are for while there
   /// are none; while the list is hidden, Show drawings and the latest
   /// drawings to open right there, which beside the list would only repeat
-  /// its cards. In My notes it is the day's own page: its name, its notes to
-  /// open, and New note to write on it.
+  /// its cards. In My notes it is the day's own page: its name, a line on
+  /// what it holds, its notes to open, New note to write on it, and Show
+  /// notes on a desktop while the list is hidden.
   Widget _emptyPage() {
     final listShown = _listShown;
     if (_drawingsOnly && !_specialMode) {
@@ -7879,6 +7880,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         notes: [for (final note in _notesOn(_shownDate)) _dayNote(note)],
         onOpen: _select,
         touch: _touchLayout,
+        shortcut: widget.shortcuts.hintFor(ShortcutAction.newNote)?.keycapLabel,
+        onShowList: listShown || _touchLayout
+            ? null
+            : () => _setListShown(true),
       );
     }
     final none = _visibleNotes.isEmpty;

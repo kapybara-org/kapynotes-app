@@ -6452,6 +6452,11 @@ void main() {
       );
       expect(emptyStateNewNote(), findsOneWidget);
       expect(find.text('Wednesday, 18 November'), findsOneWidget);
+      expect(
+        find.text('Open one of this day’s notes, or start another.'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('empty-show-list')), findsNothing);
 
       await tap(tester, day(18));
       expect(tabTitles(tester), ['Standup notes']);
@@ -6473,6 +6478,32 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(tabTitles(tester), ['Standup notes']);
+    });
+
+    testWidgets("a day's own page offers Show notes while the list is "
+        'hidden, and New note with its key (KAP-673)', (tester) async {
+      await library(tester);
+      await tap(tester, day(18));
+      await closeFrontTab(tester);
+      prefs.toggleSidebar();
+      await tester.pumpAndSettle();
+
+      final newNote = emptyStateNewNote();
+      expect(
+        find.descendant(
+          of: newNote,
+          matching: find.text(
+            shortcuts.hintFor(ShortcutAction.newNote)!.keycapLabel,
+          ),
+        ),
+        findsOneWidget,
+      );
+      final show = find.byKey(const ValueKey('empty-show-list'));
+      expect(find.text('Show notes'), findsOneWidget);
+      await tap(tester, show);
+      expect(prefs.sidebarVisible, isTrue);
+      expect(show, findsNothing);
+      expect(dayPageNote('Standup notes'), findsOneWidget);
     });
 
     testWidgets("a day picked brings its heading, whole, to the list's top, "
