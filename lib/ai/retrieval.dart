@@ -173,6 +173,7 @@ Retrieval retrieve({
       note.searchText + extra(note),
       terms,
       meanings: meanings,
+      id: note.id,
     );
     if (window != null &&
         !note.updatedAt.isBefore(window.from) &&
@@ -403,6 +404,7 @@ int _score(
   String text,
   List<String> terms, {
   List<_Meaning> meanings = const [],
+  String id = '',
 }) {
   if (terms.isEmpty) return 0;
   final title = heading.toLowerCase();
@@ -410,8 +412,8 @@ int _score(
     for (final line in text.split('\n'))
       line.toLowerCase().replaceAll(_whitespace, ' '),
   ];
-  late final titleWords = _stems(title);
-  late final textWords = _stems(lines.join(' '));
+  late final titleWords = _stems('$id\ttitle', title);
+  late final textWords = _stems('$id\ttext', lines.join(' '));
   var score = 0;
   for (final (i, term) in terms.indexed) {
     final meaning = i < meanings.length ? meanings[i] : null;
@@ -434,20 +436,19 @@ int _score(
   return score;
 }
 
-/// The stems of [text]'s words, kept by [text] between questions, since
-/// notes rarely change between two of them.
-Set<String> _stems(String text) {
-  final kept = _stemsOf[text];
-  if (kept != null) return kept;
+/// The stems of [text]'s words, kept for each note's title and text
+/// between questions, since notes rarely change between two of them.
+Set<String> _stems(String key, String text) {
+  final kept = _stemsOf[key];
+  if (kept != null && kept.text == text) return kept.stems;
   final stems = {
     for (final match in _word.allMatches(text)) wordStem(match[0]!),
   };
-  if (_stemsOf.length >= _stemsKept) _stemsOf.remove(_stemsOf.keys.first);
-  return _stemsOf[text] = stems;
+  _stemsOf[key] = (text: text, stems: stems);
+  return stems;
 }
 
-final Map<String, Set<String>> _stemsOf = {};
-const int _stemsKept = 20000;
+final Map<String, ({String text, Set<String> stems})> _stemsOf = {};
 
 final RegExp _word = RegExp(r"[\p{L}\p{N}]+", unicode: true);
 
