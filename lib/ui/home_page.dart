@@ -2942,7 +2942,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _picks.clear();
     final shortcut = widget.shortcuts
         .hintFor(ShortcutAction.toggleHiddenFolder)
-        ?.displayLabel;
+        ?.keycapLabel;
     final them = going.length == 1 ? 'it' : 'them';
     final discovery = AppPlatform.hasPointer && shortcut != null
         ? 'Press $shortcut to find $them.'
@@ -3838,7 +3838,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// The editable chord shown on the notes-list button in both layouts.
   String? get _sidebarShortcut =>
-      widget.shortcuts.hintFor(ShortcutAction.toggleSidebar)?.displayLabel;
+      widget.shortcuts.hintFor(ShortcutAction.toggleSidebar)?.keycapLabel;
 
   /// Shares whatever note is open, for Share in the page's More and the
   /// avatars of the people it is shared with. Null with nothing selected,
@@ -4274,7 +4274,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onPressed: _toggleKapyAi,
       shortcut: widget.shortcuts
           .hintFor(ShortcutAction.toggleKapyAi)
-          ?.displayLabel,
+          ?.keycapLabel,
       extent: extent,
       radius: pageBar ? PageToolbar.buttonRadius : 10,
       iconSize: pageBar ? 16 : 17,
@@ -4408,7 +4408,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     hiddenListed: _hiddenReachable,
     hiddenShortcut: widget.shortcuts
         .hintFor(ShortcutAction.toggleHiddenFolder)
-        ?.displayLabel,
+        ?.keycapLabel,
     archivedCount: _narrowed(widget.notes.archivedNotes).length,
     trashedCount: _narrowed(widget.notes.trashedNotes).length,
     media: space == LibrarySpace.drawings ? null : _mediaFilter,
@@ -6128,7 +6128,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onClose: split ? () => _closePane(index) : null,
       closeShortcut: widget.shortcuts
           .hintFor(ShortcutAction.closeTab)
-          ?.displayLabel,
+          ?.keycapLabel,
       planDrop: (data, zone) => _planDrop(data, index, zone),
       onDrop: (data, zone) => _dropNote(data, index, zone),
       child: body,
@@ -8063,6 +8063,7 @@ class _DesktopShortcuts extends StatelessWidget {
           control: !AppPlatform.isMacOS,
         ): ?onCompleteTask,
         ?shortcuts.bindingFor(ShortcutAction.findNotes)?.activator: onSearch,
+        ?shortcuts.findNotesAlias?.activator: onSearch,
         ?shortcuts.bindingFor(ShortcutAction.findInNote)?.activator:
             ?onFindInNote,
         ?shortcuts.bindingFor(ShortcutAction.newTask)?.activator: ?onNewTask,

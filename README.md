@@ -692,14 +692,14 @@ The spec described an Electron build. These changed for Flutter:
   append position without saving empty lines. It can be disabled in Settings
   › General.
 - Shortcuts: `⌘/Ctrl N` new note, `⌘/Ctrl F` find in the open note,
-  `⇧⌘F` / `Ctrl+Shift+F` search every note, `⌘/Ctrl K` link the selected
-  words, `⌘/Ctrl S` toggle sidebar, `⇧⌘⌫` / `Ctrl+Shift+Delete` archive the
-  note, `⇧⌘T` / `Ctrl+Shift+T` reopen closed tabs, the last first. Two more are
-  registered with the OS and answer from inside any other app — which also
-  means every other app loses them while this one runs, so they sit on chords
-  little else uses: `⇧⌥⌘L` / `Alt+Shift+L` summons the window, `⇧⌥⌘N` /
-  `Alt+Shift+N` summons it onto a blank note. All of them are rebindable in
-  Settings › Shortcuts.
+  `⌘/Ctrl K` search every note (`⇧⌘F` / `Ctrl+Shift+F` does too), and link
+  the selected words while some are selected, `⌘/Ctrl S` toggle sidebar,
+  `⇧⌘⌫` / `Ctrl+Shift+Delete` archive the note, `⇧⌘T` / `Ctrl+Shift+T`
+  reopen closed tabs, the last first. Two more are registered with the OS
+  and answer from inside any other app — which also means every other app
+  loses them while this one runs, so they sit on chords little else uses:
+  `⇧⌥⌘L` / `Alt+Shift+L` summons the window, `⇧⌥⌘N` / `Alt+Shift+N` summons
+  it onto a blank note. All of them are rebindable in Settings › Shortcuts.
 - Closing the window quits on Windows and Linux and leaves the process
   running on macOS, each platform's own convention. *Keep running in the tray*
   (Settings › General, off by default) makes all three hide to a tray icon
