@@ -181,6 +181,7 @@ class ChatMessagePart {
     this.credits,
     this.act,
     this.mentions = const [],
+    this.end,
   });
 
   final String chatId;
@@ -197,6 +198,7 @@ class ChatMessagePart {
   final List<String> leftOut;
   final int? credits;
   final KapyAct? act;
+  final KapyEnd? end;
 
   /// A question's @ mentions, by kind and id. A note's goes without its
   /// title, as [read] does, and each device names it from its own notes.
@@ -238,6 +240,7 @@ class ChatMessagePart {
             'label': mention.kind == KapyMentionKind.note ? '' : mention.label,
           },
       ],
+    if (end != null) 'end': end!.name,
   };
 
   /// Null for a payload that is not a whole part this build can read.
@@ -292,6 +295,7 @@ class ChatMessagePart {
       credits: raw['credits'] is int ? raw['credits'] as int : null,
       act: KapyAct.fromJson(raw['act']),
       mentions: KapyMention.listOf(raw['mentions']),
+      end: KapyEnd.values.asNameMap()[raw['end']],
     );
   }
 }
@@ -329,6 +333,7 @@ List<ChatMessagePart> chatMessageParts(String chatId, KapyMessage message) {
     credits: message.credits,
     act: act,
     mentions: message.mentions.take(KapyMention.perQuestion + 1).toList(),
+    end: message.end,
   );
   int size(ChatMessagePart part) =>
       utf8.encode(jsonEncode(part.toPayload())).length;
@@ -421,5 +426,6 @@ KapyMessage? chatMessageOf(List<ChatMessagePart> parts) {
     credits: head.credits,
     act: head.act,
     mentions: head.mentions,
+    end: head.end,
   );
 }

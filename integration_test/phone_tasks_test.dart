@@ -19,7 +19,6 @@
 // its own page under the bar.
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -33,7 +32,9 @@ import 'package:kapy_notes/data/task_library.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../test/support/store_updates.dart';
 import 'keyboard_support.dart';
+import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
 
@@ -51,7 +52,7 @@ class _MemoryStore extends LocalStore {
 }
 
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = offlineBinding();
 
   testWidgets('a phone walks the Tasks states, dark and light', (tester) async {
     final semantics = tester.ensureSemantics();
@@ -112,6 +113,7 @@ void main() {
     await tester.pumpWidget(
       KapyNotesApp(
         store: store,
+        storeUpdates: quietStoreUpdates(store),
         notes: notes,
         rates: offlineRates(store),
         prefs: prefs,
@@ -314,6 +316,7 @@ void main() {
     await tester.pumpWidget(
       KapyNotesApp(
         store: store,
+        storeUpdates: quietStoreUpdates(store),
         notes: notes,
         rates: offlineRates(store),
         prefs: prefs,

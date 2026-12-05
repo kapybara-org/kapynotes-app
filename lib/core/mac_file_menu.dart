@@ -30,6 +30,7 @@ class MacFileMenu extends StatefulWidget {
     ShortcutAction.reopenTab: 'reopenTab',
     ShortcutAction.importNotes: 'importNotes',
     ShortcutAction.printNote: 'printNote',
+    ShortcutAction.exportNote: 'exportNote',
   };
 
   @override

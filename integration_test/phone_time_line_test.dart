@@ -11,7 +11,6 @@
 // with the text. Each text size is a device shot once the keyboard is down, where
 // tool/ci/phone_screenshots.sh names the device.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -22,7 +21,9 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../test/support/store_updates.dart';
 import 'keyboard_support.dart';
+import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
 
@@ -54,7 +55,7 @@ const _lines = [
 ];
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   for (final scale in [1.0, 1.3]) {
     final name = 'time-line-${scale == 1.0 ? '1x' : 'large-text'}';
@@ -73,6 +74,7 @@ void main() {
       await tester.pumpWidget(
         KapyNotesApp(
           store: store,
+          storeUpdates: quietStoreUpdates(store),
           notes: notes,
           rates: offlineRates(store),
           prefs: prefs,
