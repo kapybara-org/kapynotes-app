@@ -58,7 +58,7 @@ String answerPlainText(String text) {
             out.add('$lead${row.map(plainInline).join('\t')}');
           }
         case AnswerRule():
-          out.add('$lead———');
+          out.add('$lead---');
       }
     }
   }
