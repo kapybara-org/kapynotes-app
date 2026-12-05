@@ -1173,10 +1173,8 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
   }
 
   /// Puts [question] in the field, in place of anything typed, to change
-  /// and ask again.
-  /// Puts [question] back in the field to change and ask again, with what
-  /// it picked: the note it was asked beside, unless that is still This
-  /// note, and its @ picks.
+  /// and ask again, with what it picked: the note it was asked beside,
+  /// unless that is still This note, and its @ picks.
   void _edit(String question, List<KapyMention> mentions) {
     final controller = widget.controller;
     controller.takeMentions();
