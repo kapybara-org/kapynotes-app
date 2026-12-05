@@ -669,7 +669,9 @@ class _NotesRead extends StatelessWidget {
     final kind = narrowed ? 'matching note' : 'note';
     final from = period == null ? '' : ' from ${period.label}';
     final heading = period == null && message.matching == 0
-        ? 'Read the note you asked about'
+        ? (read == 1
+              ? 'Read the note you asked about'
+              : 'Read the $read notes you asked about')
         : read == matching
         ? 'Read the ${matching == 1 ? 'one $kind' : '$matching ${kind}s'}$from'
         : 'Read $read of the $matching ${kind}s$from';

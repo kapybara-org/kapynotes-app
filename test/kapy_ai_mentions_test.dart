@@ -432,6 +432,17 @@ void main() {
             KapyMention(kind: KapyMentionKind.note, id: 'gone', label: ''),
           ],
         ),
+        KapyMessage(
+          id: 'a',
+          role: KapyRole.assistant,
+          text: 'Estimates is higher.',
+          at: at,
+          model: FakeKapyAi.appleIntelligence,
+          read: [
+            KapyNoteRef(noteId: 'trip', title: 'Trip budget', edited: at),
+            KapyNoteRef(noteId: 'est', title: 'Estimates', edited: at),
+          ],
+        ),
       ],
     );
     final ai = FakeKapyAi(chatList: [chat])..openChat('c1');
@@ -447,6 +458,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Note not available'), findsOneWidget);
+    expect(find.text('Read the 2 notes you asked about'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('kapy-ai-asked-note-est')));
     expect(opened, ['est']);
   });
