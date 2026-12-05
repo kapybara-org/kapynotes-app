@@ -4621,6 +4621,42 @@ void main() {
     expect(notes.notes.last.body, startsWith('petrol 40'));
   });
 
+  testWidgets('Settings finds Search by K and by Shift and F, until Search '
+      'is moved off its default', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(emptyStateNewNote());
+    await tester.pumpAndSettle();
+    await openSettings(tester, section: SettingsSection.shortcuts);
+
+    final field = find.byKey(const ValueKey('settings-search'));
+    final row = find.byKey(
+      const ValueKey('settings-search-result-shortcut-row-findNotes'),
+    );
+    Future<void> search(String keys) async {
+      await tester.enterText(field, keys);
+      await tester.pumpAndSettle();
+    }
+
+    final defaults = ShortcutPrefs.defaultFor(ShortcutAction.findNotes)!;
+    await search(defaults.keycapLabel);
+    expect(row, findsOneWidget);
+    await search(ShortcutPrefs.searchAlias.keycapLabel);
+    expect(row, findsOneWidget);
+
+    shortcuts.update(
+      ShortcutAction.findNotes,
+      ShortcutBinding(
+        logicalKey: LogicalKeyboardKey.keyU,
+        physicalKey: PhysicalKeyboardKey.keyU,
+        meta: AppPlatform.isMacOS,
+        control: !AppPlatform.isMacOS,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await search(ShortcutPrefs.searchAlias.keycapLabel);
+    expect(row, findsNothing);
+  });
+
   testWidgets('shows and records every editable desktop shortcut', (
     tester,
   ) async {
@@ -4708,7 +4744,7 @@ void main() {
       find.descendant(
         of: find.byType(SpacesRail),
         matching: find.byTooltip(
-          'Settings · ${shortcuts.bindingFor(ShortcutAction.openSettings)!.displayLabel}',
+          'Settings · ${shortcuts.bindingFor(ShortcutAction.openSettings)!.keycapLabel}',
         ),
       ),
       findsOneWidget,
@@ -7672,9 +7708,7 @@ void main() {
     );
     expect(
       tooltip.message,
-      contains(
-        shortcuts.bindingFor(ShortcutAction.toggleSidebar)!.displayLabel,
-      ),
+      contains(shortcuts.bindingFor(ShortcutAction.toggleSidebar)!.keycapLabel),
     );
   });
 
@@ -7820,8 +7854,8 @@ void main() {
       await tester.pumpAndSettle();
 
       final binding = shortcuts.bindingFor(ShortcutAction.findNotes)!;
-      expect(binding.logicalKey, LogicalKeyboardKey.keyF);
-      expect(binding.shift, isTrue);
+      expect(binding.logicalKey, LogicalKeyboardKey.keyK);
+      expect(binding.shift, isFalse);
       await pressShortcut(tester, binding);
       expect(find.byKey(const ValueKey('command-menu')), findsOneWidget);
       expect(prefs.sidebarVisible, isFalse);
@@ -7916,36 +7950,127 @@ void main() {
       expect(notes.notes.first.isArchived, isFalse);
     });
 
-    // K opened Search too, wherever no words were selected.
-    testWidgets('K links the words selected in a note, and opens nothing '
-        'else', (tester) async {
-      await pumpApp(tester);
+    Future<Finder> openNoteField(WidgetTester tester) async {
       notes.create(body: 'Read the tram timetable');
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(NoteRow, 'Read the tram timetable'));
       await tester.pumpAndSettle();
-
       final editor = find.descendant(
         of: find.byType(NoteEditor),
         matching: noteField,
       );
       await tester.tap(editor);
       await tester.pumpAndSettle();
-      final link = shortcuts.bindingFor(ShortcutAction.formatLink)!;
-      expect(link.logicalKey, LogicalKeyboardKey.keyK);
+      return editor;
+    }
+
+    testWidgets('K links the words selected in a note, and opens Search where '
+        'none are', (tester) async {
+      await pumpApp(tester);
+      final editor = await openNoteField(tester);
+      final key = shortcuts.bindingFor(ShortcutAction.findNotes)!;
+      expect(key, shortcuts.bindingFor(ShortcutAction.formatLink));
+
       tester.widget<NoteField>(editor).controller.selection =
           const TextSelection(baseOffset: 9, extentOffset: 23);
       await tester.pump();
-      await pressShortcut(tester, link);
+      await pressShortcut(tester, key);
       expect(find.byKey(const ValueKey('command-menu')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('selection-link-field')),
+        findsOneWidget,
+      );
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       tester.widget<NoteField>(editor).controller.selection =
           const TextSelection.collapsed(offset: 4);
       await tester.pump();
+      await pressShortcut(tester, key);
+      expect(find.byKey(const ValueKey('command-menu')), findsOneWidget);
+      expect(find.byKey(const ValueKey('selection-link-field')), findsNothing);
+    });
+
+    testWidgets('K opens Search from the list, a note, Tasks, Drawings and '
+        'Shared', (tester) async {
+      await pumpApp(tester);
+      final key = shortcuts.bindingFor(ShortcutAction.findNotes)!;
+      final menu = find.byKey(const ValueKey('command-menu'));
+
+      Future<void> opens(String reason) async {
+        await pressShortcut(tester, key);
+        expect(menu, findsOneWidget, reason: reason);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(menu, findsNothing, reason: reason);
+      }
+
+      await opens('the list');
+      await openNoteField(tester);
+      await opens('a note');
+      for (final space in ['tasks', 'drawings', 'shared']) {
+        final rail = find.byKey(ValueKey('rail-$space'));
+        if (rail.evaluate().isEmpty) continue;
+        await tester.tap(rail);
+        await tester.pumpAndSettle();
+        await opens(space);
+      }
+    });
+
+    testWidgets('Shift and F still opens Search, with or without words '
+        'selected', (tester) async {
+      await pumpApp(tester);
+      final editor = await openNoteField(tester);
+      final alias = shortcuts.findNotesAlias!;
+      expect(alias, ShortcutPrefs.searchAlias);
+      expect(alias.logicalKey, LogicalKeyboardKey.keyF);
+      expect(alias.shift, isTrue);
+
+      await pressShortcut(tester, alias);
+      expect(find.byKey(const ValueKey('command-menu')), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      tester.widget<NoteField>(editor).controller.selection =
+          const TextSelection(baseOffset: 9, extentOffset: 23);
+      await tester.pump();
+      await pressShortcut(tester, alias);
+      expect(find.byKey(const ValueKey('command-menu')), findsOneWidget);
+    });
+
+    testWidgets("a Search key of someone's own keeps K for Link alone, and "
+        'Shift and F is theirs too', (tester) async {
+      final own = ShortcutBinding(
+        logicalKey: LogicalKeyboardKey.keyU,
+        physicalKey: PhysicalKeyboardKey.keyU,
+        meta: AppPlatform.isMacOS,
+        control: !AppPlatform.isMacOS,
+        shift: true,
+      );
+      shortcuts.update(ShortcutAction.findNotes, own);
+      await pumpApp(tester);
+      final editor = await openNoteField(tester);
+      final menu = find.byKey(const ValueKey('command-menu'));
+      final link = shortcuts.bindingFor(ShortcutAction.formatLink)!;
+
       await pressShortcut(tester, link);
-      expect(find.byKey(const ValueKey('command-menu')), findsNothing);
+      expect(menu, findsNothing);
+      await pressShortcut(tester, ShortcutPrefs.searchAlias);
+      expect(menu, findsNothing);
+
+      await pressShortcut(tester, own);
+      expect(menu, findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      tester.widget<NoteField>(editor).controller.selection =
+          const TextSelection(baseOffset: 9, extentOffset: 23);
+      await tester.pump();
+      await pressShortcut(tester, link);
+      expect(
+        find.byKey(const ValueKey('selection-link-field')),
+        findsOneWidget,
+      );
     });
 
     testWidgets('New drawing and the Go to keys work from anywhere', (
@@ -9279,7 +9404,7 @@ void main() {
         isSemantics(
           label: 'New note',
           tooltip:
-              'New note  ${shortcuts.hintFor(ShortcutAction.newNote)!.displayLabel}',
+              'New note  ${shortcuts.hintFor(ShortcutAction.newNote)!.keycapLabel}',
           isButton: true,
           hasTapAction: true,
           isFocusable: true,
@@ -9826,7 +9951,7 @@ void main() {
       expect(notes.search('Private'), isEmpty);
       expect(
         find.text(
-          'Moved to Hidden Notes. Press ${hiddenShortcut.displayLabel} to '
+          'Moved to Hidden Notes. Press ${hiddenShortcut.keycapLabel} to '
           'find it.',
         ),
         findsOneWidget,
@@ -10559,8 +10684,8 @@ void main() {
         'note', (tester) async {
       await openNote(tester, TargetPlatform.macOS);
       expect(
-        shortcuts.bindingFor(ShortcutAction.deleteNote)!.displayLabel,
-        'Cmd + Delete',
+        shortcuts.bindingFor(ShortcutAction.deleteNote)!.keycapLabel,
+        '⌘⌫',
       );
 
       await press(
@@ -10576,8 +10701,8 @@ void main() {
     testWidgets('is Shift+Delete on Windows', (tester) async {
       await openNote(tester, TargetPlatform.windows);
       expect(
-        shortcuts.bindingFor(ShortcutAction.deleteNote)!.displayLabel,
-        'Shift + Delete',
+        shortcuts.bindingFor(ShortcutAction.deleteNote)!.keycapLabel,
+        'Shift+Delete',
       );
 
       await press(
@@ -15957,7 +16082,7 @@ void main() {
       );
       expect(
         find.byTooltip(
-          'New note  ${shortcuts.bindingFor(ShortcutAction.newNote)!.displayLabel}',
+          'New note  ${shortcuts.bindingFor(ShortcutAction.newNote)!.keycapLabel}',
         ),
         findsOneWidget,
       );
@@ -15987,7 +16112,7 @@ void main() {
       );
       expect(
         find.byTooltip(
-          'New note  ${shortcuts.bindingFor(ShortcutAction.newNote)!.displayLabel}',
+          'New note  ${shortcuts.bindingFor(ShortcutAction.newNote)!.keycapLabel}',
         ),
         findsOneWidget,
       );
@@ -16010,7 +16135,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(SidebarWindowBar),
-          matching: find.byTooltip('Hide notes  ${binding.displayLabel}'),
+          matching: find.byTooltip('Hide notes  ${binding.keycapLabel}'),
         ),
         findsOneWidget,
       );
@@ -16542,7 +16667,7 @@ void main() {
       final binding = shortcuts.bindingFor(ShortcutAction.openSettings)!;
       expect(gear, findsOneWidget);
       expect(
-        find.byTooltip('Settings · ${binding.displayLabel}'),
+        find.byTooltip('Settings · ${binding.keycapLabel}'),
         findsOneWidget,
       );
       // One way in: the page's toolbar no longer carries a second gear.

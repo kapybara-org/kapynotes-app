@@ -2964,6 +2964,9 @@ class _SettingsDialogState extends State<SettingsDialog>
     final panelOff =
         action == ShortcutAction.openMenuBarPanel &&
         !widget.layoutPrefs.keepRunningInBackground;
+    final alias = action == ShortcutAction.findNotes
+        ? widget.shortcuts.findNotesAlias
+        : null;
     return _Setting(
       'shortcut-row-${action.name}',
       _shortcutLabel(action),
@@ -2976,8 +2979,8 @@ class _SettingsDialogState extends State<SettingsDialog>
             action == ShortcutAction.zoomOut ||
             action == ShortcutAction.resetZoom)
           'text size',
-        ?binding?.displayLabel,
         ?binding?.keycapLabel,
+        ?alias?.keycapLabel,
       ],
       value: binding?.keycapLabel ?? 'None',
       changed: changed,

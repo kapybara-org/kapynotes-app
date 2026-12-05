@@ -2591,7 +2591,7 @@ class SidebarWindowBar extends StatelessWidget {
   /// New's name and chord on hover, as the page's + names it while this bar
   /// is hidden.
   static String newTooltip(String noun, ShortcutBinding? shortcut) =>
-      ['New $noun', ?shortcut?.displayLabel].join('  ');
+      ['New $noun', ?shortcut?.keycapLabel].join('  ');
 
   @override
   Widget build(BuildContext context) {
@@ -2698,7 +2698,7 @@ class SidebarWindowBar extends StatelessWidget {
                       key: const ValueKey('sidebar-ask-kapy'),
                       tooltip: askKapyShortcut == null
                           ? 'Ask Kapy'
-                          : 'Ask Kapy  ${askKapyShortcut.displayLabel}',
+                          : 'Ask Kapy  ${askKapyShortcut.keycapLabel}',
                       extent: extent,
                       radius: AppRadii.control,
                       onPressed: onAskKapy,
@@ -2726,7 +2726,7 @@ class SidebarWindowBar extends StatelessWidget {
                     key: const ValueKey('sidebar-hide'),
                     tooltip: hideShortcut == null
                         ? 'Hide notes'
-                        : 'Hide notes  ${hideShortcut.displayLabel}',
+                        : 'Hide notes  ${hideShortcut.keycapLabel}',
                     extent: extent,
                     radius: AppRadii.control,
                     onPressed: onHide,
@@ -3251,9 +3251,9 @@ class _SidebarSearchFieldState extends State<SidebarSearchField> {
       return null;
     }
     return Tooltip(
-      message: '$placeholder · ${shortcut.displayLabel}',
+      message: '$placeholder · ${shortcut.keycapLabel}',
       child: Semantics(
-        label: 'Search shortcut ${shortcut.displayLabel}',
+        label: 'Search shortcut ${shortcut.keycapLabel}',
         excludeSemantics: true,
         child: Text(
           shortcut.keycapLabel,

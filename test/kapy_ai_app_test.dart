@@ -124,9 +124,9 @@ Future<void> _chord(
 Future<void> _toggleWithKeys(WidgetTester tester) =>
     _chord(tester, LogicalKeyboardKey.keyJ);
 
-/// Search's own chord, ⇧⌘F or Ctrl+Shift+F.
+/// Search's chord, ⌘K or Ctrl+K.
 Future<void> _search(WidgetTester tester) =>
-    _chord(tester, LogicalKeyboardKey.keyF, shift: true);
+    _chord(tester, LogicalKeyboardKey.keyK);
 
 Future<void> _openSettings(
   WidgetTester tester, {
@@ -290,7 +290,11 @@ void main() {
       final tip = tester.widget<Tooltip>(
         find.descendant(of: _ask, matching: find.byType(Tooltip)),
       );
-      expect(tip.message, startsWith('Ask Kapy  '));
+      expect(
+        tip.message,
+        'Ask Kapy  ${AppPlatform.isMacOS ? '⌘J' : 'Ctrl+J'}',
+        reason: 'KAP-547: a Mac reads ⌘J, not Cmd + J',
+      );
 
       await tester.tap(_ask);
       await tester.pumpAndSettle();
@@ -1288,6 +1292,30 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('rail-notes')));
       await tester.pumpAndSettle();
       expect(sidebarField('Search'), findsOneWidget);
+    });
+
+    testWidgets('K opens Search from inside the Kapy AI composer, and leaves '
+        'what is typed there', (tester) async {
+      notes.create(body: 'Trip budget');
+      await _pump(tester, sidebar: true);
+      await _toggleWithKeys(tester);
+      final composer = find.byKey(const ValueKey('kapy-ai-field'));
+      await tester.tap(composer);
+      await tester.enterText(composer, 'my own words');
+      await tester.pumpAndSettle();
+
+      await _search(tester);
+      expect(menu, findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(menu, findsNothing);
+      expect(
+        tester.widget<TextField>(composer).controller!.text,
+        'my own words',
+      );
+
+      await _chord(tester, LogicalKeyboardKey.keyF, shift: true);
+      expect(menu, findsOneWidget);
     });
 
     final noteRow = find.byKey(const ValueKey('command-menu-row-Sintra trip'));

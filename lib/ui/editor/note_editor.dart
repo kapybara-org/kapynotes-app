@@ -4352,7 +4352,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           (SlashCommandType.file, ShortcutAction.insertFile),
         ])
           if (widget.shortcuts.hintFor(action) case final binding?)
-            command: binding.displayLabel,
+            command: binding.keycapLabel,
       },
       lastCommand: widget.lastSlashCommand,
       search: search,
@@ -6857,7 +6857,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       return;
     }
     String? key(ShortcutAction action) =>
-        widget.shortcuts.hintFor(action)?.displayLabel;
+        widget.shortcuts.hintFor(action)?.keycapLabel;
     final markdown = widget.markdownEnabled
         ? _controller.markdownFor(_controller.text)
         : null;
