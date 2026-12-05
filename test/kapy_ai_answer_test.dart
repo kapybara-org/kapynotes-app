@@ -397,11 +397,12 @@ void main() {
         ),
       );
       final add = find.byKey(const ValueKey('kapy-ai-add-to-note'));
-      expect(find.byTooltip('Add to a note'), findsOneWidget);
+      expect(find.byTooltip('Save to a note'), findsOneWidget);
 
       await tester.tap(add);
       await tester.pumpAndSettle();
       expect(find.text('Add to “Trip budget”'), findsOneWidget);
+      expect(find.text('Save as a new note'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('kapy-ai-add-add')));
       await tester.pumpAndSettle();
       expect(added, _rich);

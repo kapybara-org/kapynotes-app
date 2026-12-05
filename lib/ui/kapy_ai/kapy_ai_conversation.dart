@@ -730,7 +730,7 @@ class _Answer extends StatelessWidget {
               tooltip: add == null
                   ? 'Save as a new note'
                   : saves
-                  ? 'Add to a note'
+                  ? 'Save to a note'
                   : 'Add to note',
               extent: 28,
               iconSize: 15,
@@ -759,7 +759,7 @@ class _Answer extends StatelessWidget {
                           ),
                           const KapyMenuAction(
                             value: 'new',
-                            label: 'New note',
+                            label: 'Save as a new note',
                             icon: KapyIcons.noteOutlined,
                           ),
                         ],
