@@ -104,6 +104,11 @@ void main() {
     ),
   );
 
+  /// The first of [words] the list shows as a row: the pair takes two tasks
+  /// off the rows, and which two is up to the order they were stamped in.
+  String inRow(List<String> words) =>
+      words.firstWhere((each) => rowOf(each).evaluate().isNotEmpty);
+
   Future<void> rowMenu(WidgetTester tester, String words) async {
     await tester.tap(
       find.descendant(of: rowOf(words), matching: find.text(words)),
@@ -184,13 +189,18 @@ void main() {
       tester,
     ) async {
       await pumpTasks(tester);
-      final mark = find.descendant(
-        of: rowOf('Send the quote'),
-        matching: find.text('Quote for the deck'),
+      final words = inRow([
+        'Send the quote',
+        'Book the room',
+        'Buy euros',
+        'Pack the adapters',
+      ]);
+      final note = _deck.contains(words) ? deck : trip;
+      await tester.tap(
+        find.descendant(of: rowOf(words), matching: find.text(note.title)),
       );
-      await tester.tap(mark);
       await tester.pumpAndSettle();
-      expect(panelNote(tester), deck.id);
+      expect(panelNote(tester), note.id);
       await tester.pump(const Duration(seconds: 5));
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
@@ -202,26 +212,30 @@ void main() {
       await tester.pumpAndSettle();
       expect(countOf(tester, trip), '3');
 
-      await rowMenu(tester, 'Buy euros');
+      const words = ['Book the train', 'Pack the adapters', 'Buy euros'];
+      final ticked = inRow(words);
+      await rowMenu(tester, ticked);
       await tester.tap(find.byKey(const ValueKey('task-menu-Mark done')));
       await tester.pumpAndSettle();
-      expect(panelField(tester).controller.text, contains('☑ Buy euros'));
+      expect(panelField(tester).controller.text, contains('☑ $ticked'));
       expect(countOf(tester, trip), '2');
 
+      final other = words.firstWhere((each) => each != ticked);
       final text = panelField(tester).controller.text;
       await tester.enterNote(
-        text.replaceFirst('☐ Pack the adapters', '☑ Pack the adapters'),
+        text.replaceFirst('☐ $other', '☑ $other'),
         find.descendant(of: _panel, matching: find.byType(NoteField)),
       );
       await tester.pumpAndSettle();
-      expect(notes.byId(trip.id)!.body, contains('☑ Pack the adapters'));
+      expect(notes.byId(trip.id)!.body, contains('☑ $other'));
       expect(countOf(tester, trip), '1');
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets("a task's menu: Open in note, Edit, Copy text and Open in "
         'Notes', (tester) async {
       await pumpTasks(tester);
-      await rowMenu(tester, 'Pack the adapters');
+      final words = inRow(['Pack the adapters', 'Book the train', 'Buy euros']);
+      await rowMenu(tester, words);
       for (final entry in [
         'Open in note',
         'Open in Notes',
@@ -242,17 +256,14 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('task-note-close')));
       await tester.pumpAndSettle();
 
-      await rowMenu(tester, 'Pack the adapters');
+      await rowMenu(tester, words);
       await tester.tap(find.byKey(const ValueKey('task-menu-Edit')));
       await tester.pumpAndSettle();
       final field = panelField(tester);
-      final start = _trip.indexOf('Pack the adapters');
+      final start = _trip.indexOf(words);
       expect(
         field.controller.selection,
-        TextSelection(
-          baseOffset: start,
-          extentOffset: start + 'Pack the adapters'.length,
-        ),
+        TextSelection(baseOffset: start, extentOffset: start + words.length),
       );
       expect(field.focusNode.hasFocus, isTrue);
       await tester.pump(const Duration(seconds: 5));
@@ -273,14 +284,20 @@ void main() {
           null,
         ),
       );
-      await rowMenu(tester, 'Buy euros');
+      final copy = inRow([
+        'Book the room',
+        'Send the quote',
+        'Buy euros',
+        'Book the train',
+      ]);
+      await rowMenu(tester, copy);
       await tester.tap(find.byKey(const ValueKey('task-menu-Copy text')));
       await tester.pumpAndSettle();
-      expect(copied, 'Buy euros');
+      expect(copied, copy);
       expect(find.text('Copied'), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
 
-      await rowMenu(tester, 'Buy euros');
+      await rowMenu(tester, copy);
       await tester.tap(find.byKey(const ValueKey('task-menu-Open in Notes')));
       await tester.pumpAndSettle();
       expect(find.byType(TasksScreen), findsNothing);
@@ -288,14 +305,16 @@ void main() {
 
     testWidgets("a done task's menu offers Not done", (tester) async {
       await pumpTasks(tester);
-      await rowMenu(tester, 'Buy euros');
+      final words = inRow(['Buy euros', 'Pack the adapters', 'Book the train']);
+      await rowMenu(tester, words);
       await tester.tap(find.byKey(const ValueKey('task-menu-Mark done')));
       await tester.pumpAndSettle();
-      await rowMenu(tester, 'Buy euros');
+      expect(notes.byId(trip.id)!.body, contains('☑ $words'));
+      await rowMenu(tester, words);
       expect(find.byKey(const ValueKey('task-menu-Do now')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('task-menu-Not done')));
       await tester.pumpAndSettle();
-      expect(notes.byId(trip.id)!.body, contains('☐ Buy euros'));
+      expect(notes.byId(trip.id)!.body, contains('☐ $words'));
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets("a note's right-click menu in From notes: Open note, Open in "
@@ -402,7 +421,10 @@ void main() {
       await pick(tester, trip);
       await tester.tap(_toggle);
       await tester.pumpAndSettle();
-      await rowMenu(tester, 'Buy euros');
+      await rowMenu(
+        tester,
+        inRow(['Buy euros', 'Pack the adapters', 'Book the train']),
+      );
       await tester.tap(find.byKey(const ValueKey('task-menu-Details')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('tasks-details')), findsOneWidget);
@@ -441,6 +463,16 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    Finder phoneRowOf(String words) => find.ancestor(
+      of: find.text(words),
+      matching: find.byWidgetPredicate(
+        (widget) => widget.runtimeType.toString() == '_PhoneTaskRow',
+      ),
+    );
+
+    String phoneRow(List<String> words) =>
+        words.firstWhere((each) => phoneRowOf(each).evaluate().isNotEmpty);
+
     String? shownNote(WidgetTester tester) {
       final editor = find.byType(NoteEditor).hitTestable();
       if (editor.evaluate().isEmpty) return null;
@@ -470,20 +502,33 @@ void main() {
       tester,
     ) async {
       await pumpPhone(tester);
-      // The deck's tasks come last, Send the quote after Book the room.
-      await tester.tap(find.text('Quote for the deck').last);
-      await tester.pumpAndSettle();
-      expect(shownNote(tester), deck.id);
-      expect(
-        prefs.caretIn(deck.id),
-        _deck.indexOf('Send the quote') + 'Send the quote'.length,
+      final words = phoneRow([
+        'Send the quote',
+        'Book the room',
+        'Buy euros',
+        'Pack the adapters',
+      ]);
+      final note = _deck.contains(words) ? deck : trip;
+      final body = note == deck ? _deck : _trip;
+      await tester.tap(
+        find.descendant(of: phoneRowOf(words), matching: find.text(note.title)),
       );
+      await tester.pumpAndSettle();
+      expect(shownNote(tester), note.id);
+      expect(prefs.caretIn(note.id), body.indexOf(words) + words.length);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets("a long press on a task or on the note's name gives its menu "
         'as a sheet', (tester) async {
       await pumpPhone(tester);
-      await tester.longPress(find.text('Buy euros'));
+      final words = phoneRow([
+        'Buy euros',
+        'Pack the adapters',
+        'Book the train',
+      ]);
+      await tester.longPress(
+        find.descendant(of: phoneRowOf(words), matching: find.text(words)),
+      );
       await tester.pumpAndSettle();
       for (final entry in [
         'Open in note',
@@ -501,7 +546,7 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('task-menu-Mark done')));
       await tester.pumpAndSettle();
-      expect(notes.byId(trip.id)!.body, contains('☑ Buy euros'));
+      expect(notes.byId(trip.id)!.body, contains('☑ $words'));
 
       await narrowTo(tester, deck);
       await tester.longPress(

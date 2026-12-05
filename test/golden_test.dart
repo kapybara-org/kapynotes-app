@@ -2280,7 +2280,9 @@ void main() {
 
         testWidgets("phone tasks, a task's menu, $name", (tester) async {
           await narrowToTrip(tester);
-          await tester.longPress(find.text('Book the Sintra train tickets').last);
+          await tester.longPress(
+            find.text('Book the Sintra train tickets').last,
+          );
           await tester.pumpAndSettle();
           await matches('tasks_task_menu');
         });
