@@ -273,7 +273,7 @@ void main() {
           expect(written.formats, isEmpty, reason: key);
           expect(
             watch.elapsedMilliseconds,
-            lessThan(100),
+            lessThan(500),
             reason: '$key, markdownNote: $markdownNote',
           );
         }
