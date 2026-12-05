@@ -1011,7 +1011,7 @@ class KapyAiController extends KapyAi {
     final earlier = cut < 0 ? before : before.sublist(0, cut);
     var looked = media.read;
     final unread = [
-      ?_lookedFor(question.text, retrieval, read),
+      ?_lookedFor(question.text, retrieval),
       for (final title in retrieval.partly) 'Read the first part of “$title”.',
       if (retrieval.leftOver == 1)
         'Left out 1 note you picked. Kapy AI reads up to '
@@ -1750,11 +1750,7 @@ class KapyAiController extends KapyAi {
   /// When no note held the question's words or anything they mean: what
   /// the search looked for, as the question wrote it, and @ to pick notes
   /// instead.
-  String? _lookedFor(
-    String question,
-    Retrieval retrieval,
-    List<ReadNote> read,
-  ) {
+  String? _lookedFor(String question, Retrieval retrieval) {
     final words = retrieval.lookedFor;
     if (words == null) return null;
     final named = [
@@ -1768,10 +1764,7 @@ class KapyAiController extends KapyAi {
       [...final rest, final last] =>
         'No note mentions ${rest.join(', ')} or $last',
     };
-    return read.any((note) => note.id == _heldOnScreen)
-        ? '$looked, so Kapy AI read the note on screen. Type @ to pick other '
-              'notes.'
-        : '$looked. Type @ to pick the notes to ask about.';
+    return '$looked. Type @ to pick the notes to ask about.';
   }
 
   /// Words a question asks with that no note is about.

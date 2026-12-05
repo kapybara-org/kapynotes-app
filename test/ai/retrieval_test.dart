@@ -415,15 +415,15 @@ void main() {
       }
     });
 
-    test('the note on screen is read for a question that names nothing in '
-        'it', () async {
+    test('the note on screen is not read only for being on screen: its chip '
+        'was taken off to ask across all notes', () async {
       final result = retrieve(
         store: await trip(),
         question: 'Is anything still missing?',
         budget: budget,
         onScreen: 'standup',
       );
-      expect(result.notes.map((note) => note.id), ['standup']);
+      expect(result.notes, isEmpty);
       expect(result.lookedFor, ['missing']);
     });
 

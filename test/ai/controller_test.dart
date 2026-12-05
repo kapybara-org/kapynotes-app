@@ -504,8 +504,17 @@ void main() {
       return body;
     }
 
-    test('it reads the note on screen and says what it looked for', () async {
+    test('it reads nothing, not even the note on screen, and says what it '
+        'looked for', () async {
       final body = await ask('What did the Dentist say?', onScreen: 'standup');
+      expect(body['notes'], isEmpty);
+      expect(body['leftOut'], [
+        'No note mentions “Dentist”. Type @ to pick the notes to ask about.',
+      ]);
+    });
+
+    test('the note on screen ranks first when it matches', () async {
+      final body = await ask('What about the beta?', onScreen: 'standup');
       expect(
         [
           for (final note in body['notes']! as List)
@@ -513,13 +522,10 @@ void main() {
         ],
         ['Standup'],
       );
-      expect(body['leftOut'], [
-        'No note mentions “Dentist”, so Kapy AI read the note on screen. '
-            'Type @ to pick other notes.',
-      ]);
+      expect(body['leftOut'], isNull);
     });
 
-    test('with no note on screen it reads nothing and offers @', () async {
+    test('a question of a place and a topic names its own words', () async {
       final body = await ask('How much is the Lisbon trip so far?');
       expect(body['notes'], isEmpty);
       expect(body['leftOut'], [

@@ -168,12 +168,11 @@ Retrieval retrieve({
         note.updatedAt.isBefore(window.to)) {
       score += 2;
     }
-    if (score > 0) {
-      found = true;
-      if (now.difference(note.updatedAt) < _recently) score += 1;
-    }
+    if (score == 0) continue;
+    found = true;
+    if (now.difference(note.updatedAt) < _recently) score += 1;
     if (note.id == onScreen) score += _onScreenHint;
-    if (score > 0) scored.add((note: _asRead(note), score: score));
+    scored.add((note: _asRead(note), score: score));
   }
   _rank(scored);
   final ranked = [for (final entry in scored) entry.note];
@@ -184,8 +183,9 @@ Retrieval retrieve({
   );
 }
 
-/// The note on screen counts as much as a word in a title: a question asked
-/// beside a note is most likely about it, even with its chip taken off.
+/// The note on screen, when it matches, counts as much as a word in its
+/// title: a question asked beside a note is most likely about it. With its
+/// chip taken off, it is never read only for being on screen.
 const int _onScreenHint = 3;
 
 /// A note that matches and was edited this recently ranks above one as good
@@ -399,10 +399,8 @@ int _score(
     for (final line in text.split('\n'))
       line.toLowerCase().replaceAll(_whitespace, ' '),
   ];
-  final titleWords = meanings.isEmpty ? const <String>{} : _stems(title);
-  final textWords = meanings.isEmpty
-      ? const <String>{}
-      : _stems(lines.join(' '));
+  late final titleWords = _stems(title);
+  late final textWords = _stems(lines.join(' '));
   var score = 0;
   for (final (i, term) in terms.indexed) {
     final meaning = i < meanings.length ? meanings[i] : null;
@@ -425,9 +423,20 @@ int _score(
   return score;
 }
 
-Set<String> _stems(String text) => {
-  for (final match in _word.allMatches(text)) wordStem(match[0]!),
-};
+/// The stems of [text]'s words, kept by [text] between questions, since
+/// notes rarely change between two of them.
+Set<String> _stems(String text) {
+  final kept = _stemsOf[text];
+  if (kept != null) return kept;
+  final stems = {
+    for (final match in _word.allMatches(text)) wordStem(match[0]!),
+  };
+  if (_stemsOf.length >= _stemsKept) _stemsOf.remove(_stemsOf.keys.first);
+  return _stemsOf[text] = stems;
+}
+
+final Map<String, Set<String>> _stemsOf = {};
+const int _stemsKept = 20000;
 
 final RegExp _word = RegExp(r"[\p{L}\p{N}]+", unicode: true);
 
