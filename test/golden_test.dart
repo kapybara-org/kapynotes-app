@@ -1114,6 +1114,9 @@ void main() {
       'Flat move\ndeposit = 2000 eur\nrent 1200\nfood 300\nboxes = 4 kg\ntotal',
     );
     await tester.pumpAndSettle();
+    // The view snaps back up as the note shortens rather than springing back
+    // over half a second, so the caret's blink is given that half second.
+    await tester.pump(const Duration(milliseconds: 500));
     await expectLater(
       find.byType(KapyNotesApp),
       matchesGoldenFile('goldens/desktop_dark_money_total.png'),
