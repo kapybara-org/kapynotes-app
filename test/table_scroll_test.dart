@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ui/back_forward.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -140,6 +141,61 @@ void main() {
       await swipe(tester, at, const Offset(0, -120));
       expect(scrollOf(tester).offset, greaterThan(before + 180));
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+  });
+
+  group('a sideways swipe that drifts upright still steps back', () {
+    Future<List<BackForwardStep>> swipeBack(
+      WidgetTester tester,
+      String body, {
+      required double drift,
+      required bool margin,
+    }) async {
+      final steps = <BackForwardStep>[];
+      final desk = Desk(tester);
+      await desk.open(
+        body,
+        window: const Size(1400, 700),
+        around: (editor) => BackForwardArea(
+          onStep: (step) {
+            steps.add(step);
+            return true;
+          },
+          child: editor,
+        ),
+      );
+      scrollOf(tester).jumpTo(0);
+      await desk.settle();
+      final line = desk.on('line before 1');
+      final at = margin ? Offset(line.dx - 80, line.dy) : line;
+      for (var i = 0; i < 4; i++) {
+        await wheel(tester, at, Offset(-31.5, drift));
+      }
+      return steps;
+    }
+
+    for (final margin in [false, true]) {
+      final where = margin ? 'beside the writing' : 'over the writing';
+      testWidgets('on a note too short to scroll, $where', (tester) async {
+        final steps = await swipeBack(
+          tester,
+          'Lisbon packing\nline before 1\nline before 2',
+          drift: 3,
+          margin: margin,
+        );
+        expect(steps, [BackForwardStep.back]);
+      }, variant: desktopPlatforms);
+
+      testWidgets('at the top of a long note, $where', (tester) async {
+        final steps = await swipeBack(
+          tester,
+          _note(_table),
+          drift: -3,
+          margin: margin,
+        );
+        expect(steps, [BackForwardStep.back]);
+        expect(scrollOf(tester).offset, 0);
+      }, variant: desktopPlatforms);
+    }
   });
 
   group('a table wider than its frame', () {

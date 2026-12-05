@@ -1941,8 +1941,6 @@ class NoteFieldState extends State<NoteField>
     return clampDouble(at + by, 0, math.max(0, heights.total + ahead - extent));
   }
 
-  /// Shows the caret once the frame is laid out, and again after the next
-  /// one if lines measured on the way moved it.
   ({TextSelection selection, TextPosition position})? _revealInstead;
 
   /// Brings [position] into view, rather than [selection]'s end, the next
@@ -1952,6 +1950,8 @@ class NoteFieldState extends State<NoteField>
   void revealInstead(TextSelection selection, TextPosition position) =>
       _revealInstead = (selection: selection, position: position);
 
+  /// Shows the caret once the frame is laid out, and again after the next
+  /// one if lines measured on the way moved it.
   void _scheduleReveal([int attempts = 3]) {
     if (_revealScheduled || attempts == 0) return;
     _revealScheduled = true;

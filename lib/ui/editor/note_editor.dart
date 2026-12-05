@@ -7797,10 +7797,19 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// the field.
   Drag? _pageDrag;
 
-  /// An upright wheel turn no scroll view under the pointer has taken.
+  /// An upright wheel turn no scroll view under the pointer has taken. Like
+  /// the field's own scroll view, it asks for the turn only when the note can
+  /// move that way, so a sideways swipe at either end still steps back or
+  /// forward.
   void _scrollPageBy(PointerSignalEvent event) {
     if (event is! PointerScrollEvent || event.scrollDelta.dy == 0) return;
     if (!_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    final target = (position.pixels + event.scrollDelta.dy).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
+    );
+    if (target == position.pixels) return;
     GestureBinding.instance.pointerSignalResolver.register(event, (event) {
       if (!_scrollController.hasClients) return;
       _scrollController.position.pointerScroll(
