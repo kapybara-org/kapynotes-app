@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 
+import '../core/network.dart';
 import 'kapy_ai.dart';
 import 'note_actions.dart';
 import 'retrieval.dart';
@@ -158,18 +158,7 @@ class AnswerUnreachable extends AnswerFailure {
 /// no name could be looked up or no route led anywhere, and unreachable for
 /// anything else, a timeout included.
 AnswerFailure notReached(Object error) =>
-    error is SocketException &&
-        (error.message.startsWith('Failed host lookup') ||
-            _noRoute.contains(error.osError?.errorCode))
-    ? const AnswerOffline()
-    : const AnswerUnreachable();
-
-/// ENETDOWN, ENETUNREACH and EHOSTUNREACH, as each system numbers them.
-final Set<int> _noRoute = Platform.isWindows
-    ? const {10050, 10051, 10065}
-    : Platform.isMacOS || Platform.isIOS
-    ? const {50, 51, 65}
-    : const {100, 101, 113};
+    noNetwork(error) ? const AnswerOffline() : const AnswerUnreachable();
 
 /// Kapy AI Cloud's month is used up.
 class AnswerLimitReached extends AnswerFailure {

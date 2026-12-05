@@ -125,6 +125,10 @@ SaveNotice? syncProblem(
       'Offline',
       'It syncs once you are back online.',
     ),
+    SyncStatus.unreachable => notSyncing(
+      'Can’t reach sync',
+      'It syncs on its own once sync is back.',
+    ),
     SyncStatus.keysChanged => notSyncing(
       'Not syncing',
       'It syncs once you enter your new passphrase.',

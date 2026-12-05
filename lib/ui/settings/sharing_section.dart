@@ -724,10 +724,13 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_sharing.isOffline) ...[
-          const _Quiet(
-            "You're offline. What's here stays as it is, and changes wait "
-            "until you're back.",
-            key: ValueKey('sharing-offline'),
+          _Quiet(
+            _sharing.noNetwork
+                ? "You're offline. What's here stays as it is, and changes "
+                      "wait until you're back."
+                : "Can't reach sharing right now. What's here stays as it "
+                      "is, and changes wait until it's back.",
+            key: const ValueKey('sharing-offline'),
           ),
           const SizedBox(height: 12),
         ],

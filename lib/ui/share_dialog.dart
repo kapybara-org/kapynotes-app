@@ -706,12 +706,16 @@ class _NoteShareSheetState extends State<_NoteShareSheet> {
         const SizedBox(height: 16),
       ],
       if (_sharing.isOffline) ...[
-        const _Banner(
-          key: ValueKey('share-offline'),
-          icon: KapyIcons.wifiOffRounded,
-          text:
-              'You’re offline. Sharing changes need a connection. Your note '
-              'is safe.',
+        _Banner(
+          key: const ValueKey('share-offline'),
+          icon: _sharing.noNetwork
+              ? KapyIcons.wifiOffRounded
+              : KapyIcons.cloudOffRounded,
+          text: _sharing.noNetwork
+              ? 'You’re offline. Sharing changes need a connection. Your '
+                    'note is safe.'
+              : 'Can’t reach sharing right now. Changes wait until it’s '
+                    'back. Your note is safe.',
         ),
         const SizedBox(height: 12),
       ],

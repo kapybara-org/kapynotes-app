@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import '../core/network.dart';
 import 'identity.dart';
 import 'key_bundle.dart';
 import 'key_wrap.dart';
@@ -577,7 +578,12 @@ class SyncTransientException extends SyncException {
     super.message, {
     this.answered = false,
     this.status,
+    this.offline = false,
   });
+
+  /// Whether this device has no network, rather than a server that did not
+  /// answer: "Offline" is said only then.
+  final bool offline;
 
   /// The status the server answered with, when it answered: 429 is somebody
   /// asking too often, which is worth saying differently from an outage.
@@ -1500,7 +1506,7 @@ class HttpSyncApi implements SyncApi {
     } on http.RequestAbortedException {
       throw const SyncTransientException('upload stalled');
     } catch (error) {
-      throw SyncTransientException('$error');
+      throw SyncTransientException('$error', offline: noNetwork(error));
     } finally {
       watchdog.cancel();
     }
@@ -1538,7 +1544,7 @@ class HttpSyncApi implements SyncApi {
     } on http.RequestAbortedException {
       throw const SyncTransientException('download stalled');
     } catch (error) {
-      throw SyncTransientException('$error');
+      throw SyncTransientException('$error', offline: noNetwork(error));
     } finally {
       watchdog.cancel();
     }
@@ -1617,8 +1623,8 @@ class HttpSyncApi implements SyncApi {
     } on TimeoutException {
       throw const SyncTransientException('timed out');
     } catch (error) {
-      // Offline, DNS failure, TLS problem: all worth retrying later.
-      throw SyncTransientException('$error');
+      // Offline, a refusal, a TLS problem: all worth retrying later.
+      throw SyncTransientException('$error', offline: noNetwork(error));
     }
 
     final status = response.statusCode;

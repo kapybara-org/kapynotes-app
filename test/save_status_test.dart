@@ -247,6 +247,11 @@ void main() {
         'Offline',
         'Saved on this device. It syncs once you are back online.',
       ),
+      'a server that does not answer, with the network up': (
+        syncProblem(SyncStatus.unreachable),
+        'Can’t reach sync',
+        'Saved on this device. It syncs on its own once sync is back.',
+      ),
       'paused for want of Pro': (
         syncProblem(SyncStatus.idle, paused: true),
         'Sync paused',

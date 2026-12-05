@@ -28,8 +28,12 @@ enum SyncStatus {
   idle,
   syncing,
 
-  /// The network or the server is unavailable. A retry is already scheduled.
+  /// This device has no network. A retry is already scheduled.
   offline,
+
+  /// The device is online, but the server did not answer, or asked for
+  /// patience. A retry is already scheduled.
+  unreachable,
 
   /// No session, or the server rejected the one we have.
   signedOut,
@@ -726,7 +730,7 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
       _keysChanged(error);
     } on SyncTransientException catch (error) {
       _lastError = error.message;
-      _setStatus(SyncStatus.offline);
+      _setStatus(_waitingOn(error));
       _scheduleRetry();
     } on SyncException catch (error) {
       // Every path that can meet one handles it per space, so this is only
@@ -1488,7 +1492,7 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
           entry.inFlight = false;
           _lastError = error.message;
           if (error is SyncTransientException) {
-            _setStatus(SyncStatus.offline);
+            _setStatus(_waitingOn(error));
             _scheduleRetry();
           } else if (error is SyncAuthException) {
             _setStatus(SyncStatus.signedOut);
@@ -1669,7 +1673,9 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
     _docs.markDirty(record.noteId);
     _state.recordSync(_now());
     _stuck.remove(record.noteId);
-    if (_status == SyncStatus.offline || _status == SyncStatus.failed) {
+    if (_status == SyncStatus.offline ||
+        _status == SyncStatus.unreachable ||
+        _status == SyncStatus.failed) {
       _settle();
     }
     _scheduleSend();
@@ -3211,6 +3217,11 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
     _lastError = problem;
     _setStatus(problem == null ? SyncStatus.idle : SyncStatus.failed);
   }
+
+  /// What a failure that is worth retrying says: offline only when this
+  /// device has no network, the server not answering otherwise.
+  static SyncStatus _waitingOn(SyncTransientException error) =>
+      error.offline ? SyncStatus.offline : SyncStatus.unreachable;
 
   void _setStatus(SyncStatus status) {
     if (_status == status) return;

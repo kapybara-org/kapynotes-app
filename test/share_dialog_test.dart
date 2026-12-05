@@ -2667,7 +2667,10 @@ void main() {
         await alice.boot();
         note = alice.notes.create(body: 'Holiday budget');
         await alice.sync.syncNow();
-        server.failNext = const SyncTransientException('no network');
+        server.failNext = const SyncTransientException(
+          'no network',
+          offline: true,
+        );
         await alice.sync.syncNow();
       });
       expect(alice.sync.status, SyncStatus.offline);
