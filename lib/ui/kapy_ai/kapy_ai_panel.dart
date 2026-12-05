@@ -140,6 +140,7 @@ class KapyAiPanel extends StatefulWidget {
     this.inSheet = false,
     this.besideChats = false,
     this.onExpand,
+    this.onAddToNote,
   });
 
   final bool compact;
@@ -156,6 +157,10 @@ class KapyAiPanel extends StatefulWidget {
   /// Pulls the compact sheet up to full height, for what only it shows: the
   /// model picker a notice offers.
   final VoidCallback? onExpand;
+
+  /// Adds an answer to the note that is open, as Markdown; null when none
+  /// that can take it is.
+  final ValueChanged<String>? onAddToNote;
 
   final KapyAi kapyAi;
   final KapyAiPanelController controller;
@@ -534,6 +539,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                   onManageAccounts: widget.onManageAccounts,
                   onSignIn: widget.onSignIn,
                   onUpgrade: widget.onUpgrade,
+                  onAddToNote: widget.onAddToNote,
                   now: widget.now(),
                   compact: true,
                 ),
@@ -545,6 +551,31 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
 
   /// One field that asks about the note, 36 above the screen's edge, or just
   /// above the keyboard while it is up.
+  /// Stop, where Ask is while an answer is being written: it ends the
+  /// answer and keeps what it says so far.
+  Widget _stopButton({
+    required Color fill,
+    required Color ink,
+    required ShapeBorder shape,
+  }) => Tooltip(
+    message: 'Stop',
+    child: Material(
+      color: fill,
+      shape: shape,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: const ValueKey('kapy-ai-stop'),
+        onTap: _ai.stopAnswer,
+        child: SizedBox.square(
+          dimension: 28,
+          child: Center(
+            child: KapyIcon(KapyIcons.stopRounded, size: 14, color: ink),
+          ),
+        ),
+      ),
+    ),
+  );
+
   Widget _compactComposer() {
     final palette = context.palette;
     final canSend = _field.text.trim().isNotEmpty && !_ai.answering;
@@ -585,30 +616,37 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                 ),
               ),
               const SizedBox(width: 8),
-              Tooltip(
-                message: 'Ask',
-                child: Material(
-                  color: palette.hover,
+              if (_ai.streamed != null)
+                _stopButton(
+                  fill: palette.hover,
+                  ink: palette.textPrimary,
                   shape: const CircleBorder(),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    key: const ValueKey('kapy-ai-send'),
-                    onTap: canSend ? () => _ask(_field.text) : null,
-                    child: SizedBox.square(
-                      dimension: 28,
-                      child: Center(
-                        child: KapyIcon(
-                          KapyIcons.sendRounded,
-                          size: 16,
-                          color: canSend
-                              ? palette.textPrimary
-                              : palette.textTertiary,
+                )
+              else
+                Tooltip(
+                  message: 'Ask',
+                  child: Material(
+                    color: palette.hover,
+                    shape: const CircleBorder(),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      key: const ValueKey('kapy-ai-send'),
+                      onTap: canSend ? () => _ask(_field.text) : null,
+                      child: SizedBox.square(
+                        dimension: 28,
+                        child: Center(
+                          child: KapyIcon(
+                            KapyIcons.sendRounded,
+                            size: 16,
+                            color: canSend
+                                ? palette.textPrimary
+                                : palette.textTertiary,
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
             ],
           ),
         ),
@@ -901,6 +939,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       onManageAccounts: widget.onManageAccounts,
       onSignIn: widget.onSignIn,
       onUpgrade: widget.onUpgrade,
+      onAddToNote: widget.onAddToNote,
       now: widget.now(),
     );
   }
@@ -1022,34 +1061,45 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                                   ),
                                 ),
                         ),
-                        Tooltip(
-                          message: 'Ask',
-                          child: Material(
-                            color: canSend
-                                ? palette.totalPillBackground
-                                : palette.controlBackground,
-                            borderRadius: BorderRadius.circular(
-                              AppRadii.control,
+                        if (_ai.streamed != null)
+                          _stopButton(
+                            fill: palette.totalPillBackground,
+                            ink: palette.totalPillText,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(
+                                AppRadii.control,
+                              ),
                             ),
-                            clipBehavior: Clip.antiAlias,
-                            child: InkWell(
-                              key: const ValueKey('kapy-ai-send'),
-                              onTap: canSend ? () => _ask(_field.text) : null,
-                              child: SizedBox.square(
-                                dimension: 28,
-                                child: Center(
-                                  child: KapyIcon(
-                                    KapyIcons.sendRounded,
-                                    size: 16,
-                                    color: canSend
-                                        ? palette.totalPillText
-                                        : palette.textTertiary,
+                          )
+                        else
+                          Tooltip(
+                            message: 'Ask',
+                            child: Material(
+                              color: canSend
+                                  ? palette.totalPillBackground
+                                  : palette.controlBackground,
+                              borderRadius: BorderRadius.circular(
+                                AppRadii.control,
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                key: const ValueKey('kapy-ai-send'),
+                                onTap: canSend ? () => _ask(_field.text) : null,
+                                child: SizedBox.square(
+                                  dimension: 28,
+                                  child: Center(
+                                    child: KapyIcon(
+                                      KapyIcons.sendRounded,
+                                      size: 16,
+                                      color: canSend
+                                          ? palette.totalPillText
+                                          : palette.textTertiary,
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
                       ],
                     ),
                   ],

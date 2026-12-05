@@ -789,7 +789,15 @@ class KapyAiController extends KapyAi {
     await _ready();
     final chat = current;
     if (_answering || chat == null || chat.messages.isEmpty) return;
-    final question = chat.messages.last;
+    // An answer cut off partway is answered again after it, since a message
+    // is never taken back from the other devices.
+    final last = chat.messages.last;
+    final question = last.end == KapyEnd.cut
+        ? chat.messages.lastWhere(
+            (message) => message.role == KapyRole.user,
+            orElse: () => last,
+          )
+        : last;
     if (question.role != KapyRole.user) return;
 
     final recording = chat.recording;
@@ -854,6 +862,8 @@ class KapyAiController extends KapyAi {
       }
     } on _DeviceDeclined {
       _declinedOnDevice = question.id;
+    } on _Stopped {
+      // Stopped before a word was written: nothing to keep, nothing wrong.
     } on AnswerOffline {
       failed = KapyOffline(
         fallback: cloudOnly ? null : _otherDeviceModel(using),
@@ -974,7 +984,7 @@ class KapyAiController extends KapyAi {
       for (final note in _notes.allNotes)
         if (note.isHidden || note.isTrashed) note.id,
     };
-    final before = chat.messages.sublist(0, chat.messages.length - 1);
+    final before = chat.messages.sublist(0, chat.messages.indexOf(question));
     final cut = before.indexWhere(
       (message) => message.read.any((ref) => hidden.contains(ref.noteId)),
     );
@@ -1035,8 +1045,18 @@ class KapyAiController extends KapyAi {
       act: act,
     );
     String text;
+    KapyEnd? end;
+    Object? failure;
+    final engine = _engineFor(using);
     try {
-      text = await _engineFor(using).answer(using, request());
+      if (act == null && engine is StreamingAnswerEngine) {
+        (text, end, failure) = await _written(
+          chat.id,
+          engine.stream(using, request()),
+        );
+      } else {
+        text = await engine.answer(using, request());
+      }
     } on AnswerResearchUnavailable {
       // Kapy AI Cloud won't look things up: the same change, from what the
       // model already knows.
@@ -1116,12 +1136,86 @@ class KapyAiController extends KapyAi {
               leftOut: leftOut,
               credits: cloud ? _cloud.credits : null,
               act: changed,
+              end: end,
             ),
           ],
         ),
       );
     }
+    if (cloud && end != null) unawaited(_refreshUsage());
+    if (failure != null) throw failure;
   }
+
+  /// Reads [pieces], the answer for [chatId] as it is written, into
+  /// [streamed] for the panel to show, until it ends, the person stops it,
+  /// or it fails. An answer that failed with nothing written yet fails as a
+  /// whole; one that failed partway is kept, cut off, with why, for the panel
+  /// to offer Try again.
+  Future<(String, KapyEnd?, Object?)> _written(
+    String chatId,
+    Stream<String> pieces,
+  ) {
+    final said = StringBuffer();
+    final done = Completer<(String, KapyEnd?, Object?)>();
+    _streamed = (chatId: chatId, text: '');
+    late final StreamSubscription<String> listening;
+    void finish(KapyEnd? end, [Object? error, StackTrace? stack]) {
+      if (done.isCompleted) return;
+      _stop = null;
+      _streamed = null;
+      _soon?.cancel();
+      _soon = null;
+      final text = said.toString().trim();
+      if (text.isEmpty) {
+        done.completeError(
+          error ?? const AnswerFailed("Kapy AI couldn't answer. Try again."),
+          stack,
+        );
+      } else {
+        done.complete((text, end, error));
+      }
+    }
+
+    listening = pieces.listen(
+      (piece) {
+        said.write(piece);
+        _streamed = (chatId: chatId, text: said.toString().trimLeft());
+        _soon ??= Timer(_frame, () {
+          _soon = null;
+          _notify();
+        });
+      },
+      onError: (Object error, StackTrace stack) {
+        unawaited(listening.cancel());
+        finish(KapyEnd.cut, error, stack);
+      },
+      onDone: () => finish(null),
+      cancelOnError: true,
+    );
+    _stop = () {
+      unawaited(listening.cancel());
+      if (said.toString().trim().isEmpty) {
+        finish(KapyEnd.stopped, const _Stopped());
+      } else {
+        finish(KapyEnd.stopped);
+      }
+    };
+    return done.future;
+  }
+
+  /// How often the panel is told the answer grew: no more than a screen can
+  /// show, so a fast model doesn't rebuild it for every word.
+  static const Duration _frame = Duration(milliseconds: 32);
+
+  ({String chatId, String text})? _streamed;
+  VoidCallback? _stop;
+  Timer? _soon;
+
+  @override
+  ({String chatId, String text})? get streamed => _streamed;
+
+  @override
+  void stopAnswer() => _stop?.call();
 
   /// Makes [suggestion], the change answer [id] asks for, unless it is held
   /// for the person's Apply, which sets [confirmed]. Returns what to record
@@ -1795,6 +1889,7 @@ class KapyAiController extends KapyAi {
 
   @override
   void dispose() {
+    _stop?.call();
     _disposed = true;
     _device.removeListener(_onDevice);
     _notes.removeListener(_onNotes);
@@ -1814,6 +1909,11 @@ typedef _Suggestion = ({
 });
 
 /// The device's translator couldn't make a translation it said it could.
+/// The person stopped an answer before it said anything.
+class _Stopped implements Exception {
+  const _Stopped();
+}
+
 class _DeviceDeclined implements Exception {
   const _DeviceDeclined();
 }

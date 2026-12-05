@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'kapy_ai.dart';
@@ -77,6 +78,62 @@ typedef ActRequest = ({int? target, bool markdownNote, bool research});
 /// [AnswerFailure] for anything the panel has a state for.
 abstract interface class AnswerEngine {
   Future<String> answer(KapyModel model, AnswerRequest request);
+}
+
+/// An engine that hands over its answer as it is written.
+///
+/// Each event is the next piece of the answer, in order. Cancelling the
+/// subscription stops the model, and an error after some pieces leaves them
+/// standing for the panel to keep. Only for an answer: a question that asks
+/// for a change ([AnswerRequest.act]) goes through [answer], whose JSON is
+/// read whole.
+abstract interface class StreamingAnswerEngine implements AnswerEngine {
+  Stream<String> stream(KapyModel model, AnswerRequest request);
+}
+
+/// Whether the person stopped an answer: set when its stream's listener
+/// cancels, for the engine to stop its model.
+class AnswerStop {
+  final _stopped = Completer<void>();
+
+  bool get stopped => _stopped.isCompleted;
+
+  /// Completes when the answer is stopped.
+  Future<void> get future => _stopped.future;
+
+  void _stop() {
+    if (!stopped) _stopped.complete();
+  }
+}
+
+/// An answer's pieces as [write] finds them: it adds each with `add`, and
+/// is told through its [AnswerStop] when the listener cancels. Whatever
+/// [write] throws ends the stream as an error: an [AnswerFailure] as it is,
+/// anything else as [fallback]. Nothing is added once it is stopped.
+Stream<String> answerStream(
+  Future<void> Function(void Function(String piece) add, AnswerStop stop)
+  write, {
+  required AnswerFailure fallback,
+}) {
+  final stop = AnswerStop();
+  late final StreamController<String> out;
+  out = StreamController<String>(
+    onListen: () async {
+      try {
+        await write((piece) {
+          if (piece.isNotEmpty && !stop.stopped) out.add(piece);
+        }, stop);
+      } on AnswerFailure catch (failure, stack) {
+        if (!stop.stopped) out.addError(failure, stack);
+      } catch (_, stack) {
+        if (!stop.stopped) out.addError(fallback, stack);
+      } finally {
+        unawaited(out.close());
+      }
+    },
+    onCancel: stop._stop,
+  );
+  return out.stream;
 }
 
 /// Why an answer did not come, in the terms the panel draws (kapy-ai-7/8).
