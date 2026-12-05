@@ -197,6 +197,14 @@ void main() {
       );
     });
 
+    test('an answer from a memory doesn’t say no note mentions it', () async {
+      final ai = await build();
+      await ai.ask('Remember that Gunjan is my colleague');
+      await ai.ask('Who is Gunjan?');
+      expect(device.asked.single.leftOut, isEmpty);
+      expect(ai.current!.messages.last.leftOut, isEmpty);
+    });
+
     test(
       'a lasting fact in a question is noticed, and the question answered',
       () async {

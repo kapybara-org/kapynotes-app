@@ -1144,7 +1144,7 @@ class KapyAiController extends KapyAi {
         retrieval.leftOver +
         question.mentions.fold(0, (sum, mention) => sum + mention.beyond);
     final unread = [
-      ?_lookedFor(question.text, retrieval),
+      if (memories.isEmpty) ?_lookedFor(question.text, retrieval),
       for (final title in retrieval.partly) 'Read the first part of “$title”.',
       if (unpicked == 1)
         'Left out 1 note you picked. Kapy AI reads up to '
