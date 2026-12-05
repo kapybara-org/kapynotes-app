@@ -37,7 +37,7 @@ enum OnboardingStep { welcome, account, appearance, import, kapyAi, pro, done }
 Future<void> showOnboarding(
   BuildContext context, {
   required LayoutPrefs prefs,
-  required Future<void> Function(BuildContext context) onImport,
+  required Future<bool> Function(BuildContext context) onImport,
   Account? account,
   KapyAi? kapyAi,
 }) => showGeneralDialog<void>(
@@ -142,7 +142,7 @@ class OnboardingFlow extends StatefulWidget {
   final LayoutPrefs prefs;
   final Account? account;
   final KapyAi? kapyAi;
-  final Future<void> Function(BuildContext context) onImport;
+  final Future<bool> Function(BuildContext context) onImport;
 
   /// Done, Skip, Esc and the system's back from the first step all end here.
   final VoidCallback onFinish;
@@ -275,8 +275,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     if (at > 0) _go(steps[at - 1], forward: false);
   }
 
-  bool get _hasBack =>
-      _steps.indexOf(_step) > 0 && _step != OnboardingStep.done;
+  bool get _hasBack => _steps.indexOf(_step) > 0;
 
   @override
   Widget build(BuildContext context) {
@@ -1170,8 +1169,8 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       case OnboardingStep.import:
         return stack(
           primary('Choose an app…', () async {
-            await widget.onImport(context);
-            if (mounted) _next();
+            final finished = await widget.onImport(context);
+            if (finished && mounted) _next();
           }),
           quiet('Not now', _next, key: const ValueKey('onboarding-not-now')),
         );
