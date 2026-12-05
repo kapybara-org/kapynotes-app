@@ -5,7 +5,9 @@ import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/task_board.dart';
 import 'package:kapy_notes/recaps/recap_period.dart';
-import 'package:kapy_notes/ui/notes_list.dart' show NoteCardFace;
+import 'package:kapy_notes/ui/day_strip.dart';
+import 'package:kapy_notes/ui/notes_list.dart'
+    show NoteCardFace, PickDayHeading;
 import 'package:kapy_notes/ui/recaps/recap_rail.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:material_ui/material_ui.dart';
@@ -491,6 +493,42 @@ void main() {
           ),
         ),
         isFalse,
+      );
+    });
+
+    testWidgets("a day's words pick that day on a desktop, and its icon "
+        'still opens its recap without picking it (KAPY-153)', (tester) async {
+      final app = TimelineApp()..sample();
+      await app.pump(tester, phone: false);
+      DateTime? picked() =>
+          tester.widget<DayStrip>(find.byType(DayStrip)).picked;
+      Finder words(String day) => find.descendant(
+        of: _key('recap-heading-day-$day'),
+        matching: find.byType(PickDayHeading),
+      );
+      final shown = picked();
+
+      await tester.tap(_key('recap-icon-day-2026-11-18'));
+      await tester.pumpAndSettle();
+      expect(_key('recap-drawer'), findsOneWidget);
+      expect(picked(), shown);
+      await tester.tap(_key('recap-drawer-close'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(words('2026-11-18'));
+      await tester.pumpAndSettle();
+      expect(picked(), DateTime(2026, 11, 18));
+      expect(_key('recap-drawer'), findsNothing);
+    });
+
+    testWidgets("a day's words on a phone stay words", (tester) async {
+      final app = TimelineApp()..sample();
+      await app.pump(tester, phone: true);
+      expect(
+        tester
+            .widgetList<PickDayHeading>(find.byType(PickDayHeading))
+            .where((heading) => heading.onTap != null),
+        isEmpty,
       );
     });
 
