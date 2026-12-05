@@ -11,6 +11,7 @@ import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/mcp/mcp_clients.dart';
 import 'package:kapy_notes/mcp/mcp_service.dart';
+import 'package:kapy_notes/mcp/mcp_tools.dart';
 import 'package:kapy_notes/ui/mcp_pane.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:material_ui/material_ui.dart';
@@ -161,19 +162,38 @@ void main() {
     },
   );
 
-  testWidgets('a connected app can be revoked', (tester) async {
+  testWidgets('a connected app reads and changes until it is set to read '
+      'only, and can be revoked', (tester) async {
     await tester.runAsync(() => service.setEnabled(true));
     await tester.runAsync(() => service.connect(McpClientKind.cursor));
     await pumpPane(tester);
     expect(find.text('Waiting for the app to connect'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('mcp-revoke-cursor')));
+    final level = find.byKey(const ValueKey('mcp-level-cursor'));
+    expect(
+      find.descendant(of: level, matching: find.text('Read and change')),
+      findsOneWidget,
+    );
+    await tester.tap(level);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mcp-cursor-read')));
+    await tester.pumpAndSettle();
+    expect(service.connections[McpClientKind.cursor]!.level, McpLevel.read);
+    expect(
+      find.descendant(of: level, matching: find.text('Read only')),
+      findsOneWidget,
+    );
+    await tester.tap(level);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mcp-cursor-revoke')));
     await tester.pumpAndSettle();
     expect(service.connections, isEmpty);
     expect(find.text('Add to Cursor'), findsOneWidget);
     await tester.runAsync(() => service.setEnabled(false));
   });
 
-  testWidgets('shows what each app did, by title, and clears', (tester) async {
+  testWidgets('shows what each app changed, by title, and clears', (
+    tester,
+  ) async {
     await tester.runAsync(() async {
       await service.setEnabled(true);
       final token = await service.connect(McpClientKind.codex);
@@ -190,8 +210,8 @@ void main() {
               'id': 1,
               'method': 'tools/call',
               'params': {
-                'name': 'read_note',
-                'arguments': {'id': f.plain},
+                'name': 'update_note',
+                'arguments': {'id': f.plain, 'pinned': true},
               },
             }),
           ),
@@ -201,15 +221,15 @@ void main() {
       }, _RealHttp());
     });
     await pumpPane(tester);
-    expect(find.text('Recent activity'), findsOneWidget);
-    expect(find.text('Read “Trip budget”'), findsOneWidget);
+    expect(find.text('Recent changes'), findsOneWidget);
+    expect(find.text('Pinned “Trip budget”'), findsOneWidget);
     expect(find.textContaining('Connected · used'), findsOneWidget);
     final clear = find.byKey(const ValueKey('mcp-clear-activity'));
     await tester.ensureVisible(clear);
     await tester.pumpAndSettle();
     await tester.tap(clear);
     await tester.pump();
-    expect(find.text('Recent activity'), findsNothing);
+    expect(find.text('Recent changes'), findsNothing);
     await tester.runAsync(() => service.setEnabled(false));
   });
 
@@ -218,7 +238,6 @@ void main() {
   ) async {
     await tester.runAsync(() async {
       await service.setEnabled(true);
-      service.setAllowWrites(true);
       final token = await service.connect(McpClientKind.codex);
       await HttpOverrides.runWithHttpOverrides(() async {
         final client = HttpClient();

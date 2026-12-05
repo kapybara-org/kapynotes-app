@@ -9,6 +9,8 @@ import '../core/platform.dart';
 import '../core/theme.dart';
 import '../mcp/mcp_clients.dart';
 import '../mcp/mcp_service.dart';
+import '../mcp/mcp_tools.dart';
+import 'context_menu.dart';
 import 'settings_dialog.dart';
 import 'settings_rows.dart';
 import 'settings_search.dart';
@@ -83,22 +85,6 @@ List<SettingsSearchEntry<SettingsSection>> mcpSearchEntries(
       value: service.enabled ? 'On' : 'Off',
     ),
     entry(
-      'Allow changes',
-      target: 'mcp-allow-changes',
-      value: service.allowWrites ? 'On' : 'Off',
-      keywords: const [
-        'assistants',
-        'AI',
-        'MCP',
-        'write',
-        'edit',
-        'create',
-        'tag',
-        'archive',
-        'draw',
-      ],
-    ),
-    entry(
       'Connect an app',
       target: 'mcp-connect',
       keywords: const [
@@ -108,6 +94,10 @@ List<SettingsSearchEntry<SettingsSection>> mcpSearchEntries(
         'connect',
         'token',
         'revoke',
+        'read only',
+        'allow changes',
+        'permission',
+        'undo',
         ...apps,
       ],
     ),
@@ -158,24 +148,19 @@ class _McpPaneState extends State<McpPane> {
               value: service.enabled,
               onChanged: (on) => unawaited(service.setEnabled(on)),
             ),
-            SettingsToggleRow(
-              key: const ValueKey('mcp-allow-changes'),
-              title: 'Allow changes',
-              subtitle:
-                  'Write and edit notes, tag, pin, archive, change tasks and '
-                  'draw. Never deletes notes or touches Hidden Notes',
-              value: service.allowWrites,
-              onChanged: service.enabled ? service.setAllowWrites : null,
-            ),
           ],
         ),
         SettingsNote(
-          'Hidden notes never reach an assistant. Archived notes can be read, '
-          'not changed, and drawings show by name only. Kapy Notes needs to '
+          'Hidden notes never reach an assistant. Nothing is deleted for good: '
+          'a deleted note waits in Recently deleted. Kapy Notes needs to '
           '${AppPlatform.isLinux ? 'be running' : 'be open; it can stay in the menu bar'}.',
         ),
         const SizedBox(height: SettingsMetrics.groupGap),
-        const SettingsLabel('Connect an app', key: ValueKey('mcp-connect')),
+        const SettingsLabel(
+          'Connect an app',
+          key: ValueKey('mcp-connect'),
+          caption: 'Each app can read your notes, or read and change them',
+        ),
         if (!KeyringStatus.instance.available)
           const SettingsNote(KeyringNotice.connect),
         SettingsGroup(
@@ -191,9 +176,10 @@ class _McpPaneState extends State<McpPane> {
         if (activity.isNotEmpty) ...[
           const SizedBox(height: SettingsMetrics.groupGap),
           Row(
+            key: const ValueKey('mcp-changes'),
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Expanded(child: SettingsLabel('Recent activity')),
+              const Expanded(child: SettingsLabel('Recent changes')),
               TextButton(
                 key: const ValueKey('mcp-clear-activity'),
                 onPressed: service.clearActivity,
@@ -253,10 +239,12 @@ class _McpPaneState extends State<McpPane> {
             unawaited(Clipboard.setData(ClipboardData(text: snippet))),
       );
     } else if (connection != null && !open) {
-      trailing = SettingsRowButton(
-        key: ValueKey('mcp-revoke-${kind.name}'),
-        label: 'Revoke',
-        onPressed: () => unawaited(service.revoke(kind)),
+      trailing = Builder(
+        builder: (context) => SettingsMenuButton(
+          key: ValueKey('mcp-level-${kind.name}'),
+          label: connection.level.label,
+          onPressed: () => unawaited(_levelMenu(context, service, kind)),
+        ),
       );
     } else {
       trailing = SettingsRowButton(
@@ -275,6 +263,52 @@ class _McpPaneState extends State<McpPane> {
           ? null
           : _Well(text: McpClientSetup.masked(snippet, _token!)),
     );
+  }
+
+  /// What [kind] may do, and Revoke, under its button.
+  Future<void> _levelMenu(
+    BuildContext context,
+    McpService service,
+    McpClientKind kind,
+  ) async {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null) return;
+    final current = service.connections[kind]?.level;
+    PopupMenuItem<String> item(KapyMenuAction action) => PopupMenuItem(
+      key: ValueKey('mcp-${kind.name}-${action.value}'),
+      value: action.value,
+      height: 36,
+      child: KapyMenuActionRow(action, touch: false),
+    );
+    final choice = await showKapyContextMenu<String>(
+      context: context,
+      globalPosition: box.localToGlobal(Offset(0, box.size.height + 4)),
+      minWidth: 176,
+      items: [
+        for (final level in McpLevel.values)
+          item(
+            KapyMenuAction(
+              value: level.name,
+              label: level.label,
+              icon: level == McpLevel.read
+                  ? KapyIcons.visibilityOutlined
+                  : KapyIcons.editOutlined,
+              checked: level == current,
+            ),
+          ),
+        const PopupMenuDivider(height: 9),
+        item(
+          const KapyMenuAction(
+            value: 'revoke',
+            label: 'Revoke',
+            icon: KapyIcons.deleteOutlined,
+            destructive: true,
+          ),
+        ),
+      ],
+    );
+    if (choice == 'revoke') return service.revoke(kind);
+    if (McpLevel.named(choice) case final level?) service.setLevel(kind, level);
   }
 
   static String _idle(McpClientKind kind) => switch (kind) {
@@ -415,7 +449,7 @@ class _ActivityRow extends StatelessWidget {
           SizedBox(
             width: 104,
             child: Text(
-              entry.client.label,
+              entry.app,
               style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: AppWeight.font(AppWeight.regular),

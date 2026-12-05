@@ -14,17 +14,20 @@ import 'mcp_library.dart';
 import 'mcp_server.dart';
 import 'mcp_tools.dart';
 
-/// One app that has been given a token.
+/// One app that has been given a token, and what it may do.
 typedef McpConnection = ({
   String tokenHash,
   DateTime createdAt,
   DateTime? lastUsedAt,
+  McpLevel level,
 });
 
-/// One line of Recent activity: which app, what it did, and when. Holds a
-/// note's title at most, never its text.
+/// One line of Recent changes: which app, what it changed or tried to,
+/// and when. Holds a note's title at most, never its text. [client] is the
+/// app's key and [app] its name as the person knows it.
 typedef McpActivity = ({
-  McpClientKind client,
+  String client,
+  String app,
   String text,
   DateTime at,
   bool refused,
@@ -53,7 +56,7 @@ class McpService extends ChangeNotifier {
     _server = McpServer(
       tools: McpTools(library),
       authenticate: _authenticate,
-      writes: () => _allowWrites,
+      level: _levelOf,
       onCall: _onCall,
     );
   }
@@ -79,7 +82,6 @@ class McpService extends ChangeNotifier {
   static const int _portSpan = 9000;
 
   bool _enabled = false;
-  bool _allowWrites = false;
   int? _port;
   bool _moved = false;
   String? _problem;
@@ -95,7 +97,6 @@ class McpService extends ChangeNotifier {
   Future<void> _stopped = Future<void>.value();
 
   bool get enabled => _enabled;
-  bool get allowWrites => _allowWrites;
 
   /// Whether the server is answering right now.
   bool get running => _server.port != null;
@@ -123,9 +124,13 @@ class McpService extends ChangeNotifier {
     await _clearScratch();
     final prefs = _store.read<Map<String, Object?>>(_prefsKey) ?? const {};
     _enabled = prefs['enabled'] == true;
-    _allowWrites = prefs['writes'] == true;
     _port = prefs['port'] as int?;
     final used = prefs['used'] as Map<String, Object?>? ?? const {};
+    final levels = prefs['levels'] as Map<String, Object?>? ?? const {};
+    // Before levels, one switch let every app change notes or none.
+    final before = prefs.containsKey('writes')
+        ? (prefs['writes'] == true ? McpLevel.change : McpLevel.read)
+        : McpLevel.change;
     _activity = [
       for (final raw in _store.read<List<Object?>>(_activityKey) ?? const [])
         ?_activityFrom(raw),
@@ -146,6 +151,7 @@ class McpService extends ChangeNotifier {
                 final int at => DateTime.fromMillisecondsSinceEpoch(at),
                 _ => null,
               },
+              level: McpLevel.named(levels[kind]) ?? before,
             ),
       };
     } catch (_) {
@@ -170,20 +176,36 @@ class McpService extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setAllowWrites(bool on) {
-    if (on == _allowWrites) return;
-    _allowWrites = on;
+  /// Lets [kind] read only, or read and change, from its next request.
+  void setLevel(McpClientKind kind, McpLevel level) {
+    final connection = _connections[kind];
+    if (connection == null || connection.level == level) return;
+    _connections = {
+      ..._connections,
+      kind: (
+        tokenHash: connection.tokenHash,
+        createdAt: connection.createdAt,
+        lastUsedAt: connection.lastUsedAt,
+        level: level,
+      ),
+    };
     _savePrefs();
     notifyListeners();
   }
 
-  /// Gives [kind] a new token, retiring any it had, and returns it once.
+  /// Gives [kind] a new token, retiring any it had, and returns it once. It
+  /// keeps the level it had, and may read and change when it's new.
   Future<String> connect(McpClientKind kind) async {
     final bytes = List<int>.generate(32, (_) => _random.nextInt(256));
     final token = 'kapy_${base64Url.encode(bytes).replaceAll('=', '')}';
     _connections = {
       ..._connections,
-      kind: (tokenHash: _digest(token), createdAt: _now(), lastUsedAt: null),
+      kind: (
+        tokenHash: _digest(token),
+        createdAt: _now(),
+        lastUsedAt: null,
+        level: _connections[kind]?.level ?? McpLevel.change,
+      ),
     };
     await _saveConnections();
     _savePrefs();
@@ -243,7 +265,13 @@ class McpService extends ChangeNotifier {
   /// Takes [entry]'s change back, once.
   void undo(McpActivity entry) {
     final undo = _undos.remove(entry);
-    if (undo != null && undo.possible()) undo.run();
+    if (undo != null && undo.possible()) {
+      try {
+        undo.run();
+      } on McpRefusal {
+        // Something changed it in between; the line stays as it was.
+      }
+    }
     notifyListeners();
   }
 
@@ -284,9 +312,13 @@ class McpService extends ChangeNotifier {
     return found;
   }
 
+  McpLevel _levelOf(String client) =>
+      _connections[McpClientKind.named(client)]?.level ?? McpLevel.read;
+
   void _onCall(
     String client, {
     String? activity,
+    bool change = false,
     bool refused = false,
     McpUndo? undo,
   }) {
@@ -301,36 +333,67 @@ class McpService extends ChangeNotifier {
         tokenHash: connection.tokenHash,
         createdAt: connection.createdAt,
         lastUsedAt: at,
+        level: connection.level,
       ),
     };
-    if (activity != null) {
-      final entry = (client: kind, text: activity, at: at, refused: refused);
-      _activity = [entry, ..._activity.take(activityLimit - 1)];
-      _undos.removeWhere((each, _) => !_activity.contains(each));
-      if (undo != null) _undos[entry] = undo;
-      _store.put(_activityKey, [
-        for (final entry in _activity)
-          {
-            'client': entry.client.name,
-            'text': entry.text,
-            'at': entry.at.millisecondsSinceEpoch,
-            if (entry.refused) 'refused': true,
-          },
-      ]);
+    if (activity != null && change) {
+      record(
+        client: kind.name,
+        app: kind.label,
+        text: activity,
+        at: at,
+        refused: refused,
+        undo: undo,
+      );
     }
     _savePrefs(now: false);
     notifyListeners();
   }
 
+  /// Adds a line to Recent changes, with the way to take it back.
+  void record({
+    required String client,
+    required String app,
+    required String text,
+    required DateTime at,
+    required bool refused,
+    McpUndo? undo,
+  }) {
+    final entry = (
+      client: client,
+      app: app,
+      text: text,
+      at: at,
+      refused: refused,
+    );
+    _activity = [entry, ..._activity.take(activityLimit - 1)];
+    _undos.removeWhere((each, _) => !_activity.contains(each));
+    if (undo != null) _undos[entry] = undo;
+    _store.put(_activityKey, [
+      for (final entry in _activity)
+        {
+          'client': entry.client,
+          'app': entry.app,
+          'text': entry.text,
+          'at': entry.at.millisecondsSinceEpoch,
+          if (entry.refused) 'refused': true,
+        },
+    ]);
+    notifyListeners();
+  }
+
+  /// A saved line, or null for one from before Recent activity became
+  /// Recent changes, which kept reads too and no app name.
   static McpActivity? _activityFrom(Object? raw) => switch (raw) {
     {
       'client': final String client,
+      'app': final String app,
       'text': final String text,
       'at': final int at,
-    }
-        when McpClientKind.named(client) != null =>
+    } =>
       (
-        client: McpClientKind.named(client)!,
+        client: client,
+        app: app,
         text: text,
         at: DateTime.fromMillisecondsSinceEpoch(at),
         refused: raw['refused'] == true,
@@ -341,8 +404,11 @@ class McpService extends ChangeNotifier {
   void _savePrefs({bool now = true}) {
     final value = {
       'enabled': _enabled,
-      'writes': _allowWrites,
       'port': ?_port,
+      'levels': {
+        for (final MapEntry(:key, :value) in _connections.entries)
+          key.name: value.level.name,
+      },
       'used': {
         for (final MapEntry(:key, :value) in _connections.entries)
           if (value.lastUsedAt case final at?)

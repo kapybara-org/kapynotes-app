@@ -8,6 +8,7 @@ import 'ai/device_model.dart';
 import 'ai/kapy_ai.dart';
 import 'ai/kapy_ai_controller.dart';
 import 'ai/kapy_chat_book.dart';
+import 'ai/note_media.dart';
 import 'core/app_zoom.dart';
 import 'core/keyring.dart';
 import 'core/platform.dart';
@@ -337,15 +338,41 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     engine: () => _engines!.engine,
     tags: widget.tags,
     folders: widget.folders,
-    sharedWithMe: (note) {
-      if (!note.isShared) return false;
-      final sharing = widget.account?.sharing;
-      if (sharing == null) return true;
-      final space = sharing.spaceOf(note);
-      return space == null || space.ownerId != sharing.userId;
+    sharedWithMe: _sharedWithMe,
+    canCreate: () => widget.account?.noteLimit?.canCreate ?? true,
+    isLocked: (note) => widget.account?.noteLimit?.isLocked(note) ?? false,
+  );
+
+  /// Whether [note] is someone else's, shared with the person.
+  bool _sharedWithMe(Note note) {
+    if (!note.isShared) return false;
+    final sharing = widget.account?.sharing;
+    if (sharing == null) return true;
+    final space = sharing.spaceOf(note);
+    return space == null || space.ownerId != sharing.userId;
+  }
+
+  /// The same library for assistants connected to Kapy Notes, which also
+  /// change shared notes the person may change, read files and pictures,
+  /// and hide notes once Hidden Notes is set up here.
+  late final McpLibrary _mcpLibrary = McpLibrary(
+    notes: widget.notes,
+    engine: () => _engines!.engine,
+    tags: widget.tags,
+    folders: widget.folders,
+    days: widget.days,
+    media: AssistantMedia(blobs: widget.notes.blobs),
+    sharedWithMe: _sharedWithMe,
+    canEditShared: (note) => widget.account?.sharing?.canEdit(note) ?? false,
+    sharedBy: (note) {
+      final space = widget.account?.sharing?.spaceOf(note);
+      if (space == null) return null;
+      return space.shortNameOf(space.ownerId);
     },
     canCreate: () => widget.account?.noteLimit?.canCreate ?? true,
     isLocked: (note) => widget.account?.noteLimit?.isLocked(note) ?? false,
+    hiddenReady: () => _hiddenNotesGate.isConfigured(),
+    displayTime: widget.prefs.displayTime,
   );
   Future<void>? _hydration;
   Timer? _rateRefreshTimer;
@@ -615,7 +642,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       _mcp = McpService(
         store: widget.store,
         secrets: defaultSecureStore(),
-        library: _library,
+        library: _mcpLibrary,
       );
     }
     _ready = true;

@@ -1534,6 +1534,29 @@ class NotesStore extends ChangeNotifier {
     return copy;
   }
 
+  /// A new note of the person's own, made now, with [source]'s words,
+  /// styles, attachments and drawing, just above it in the list.
+  Note copyOf(Note source) {
+    final now = _now();
+    final copy = Note(
+      id: newId(),
+      body: source.body,
+      formats: source.formats,
+      attachments: source.attachments,
+      drawing: source.drawing,
+      createdAt: now,
+      updatedAt: now,
+    );
+    final at = indexOf(source.id);
+    _notes = List.unmodifiable([
+      ..._notes.take(max(at, 0)),
+      copy,
+      ..._notes.skip(max(at, 0)),
+    ]);
+    _persist();
+    return copy;
+  }
+
   /// A shared note this device can no longer write to: replaced here by a
   /// personal note with the same words, as [forgetSpace] keeps unsynced
   /// edits. The shared one stays on the server for whoever can still open

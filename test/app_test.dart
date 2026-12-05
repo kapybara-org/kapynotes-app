@@ -294,6 +294,9 @@ class _HiddenGate implements HiddenNotesGate {
   }
 
   @override
+  Future<bool> isConfigured() async => true;
+
+  @override
   Future<bool> usesPin() async => false;
 
   @override
