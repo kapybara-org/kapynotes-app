@@ -615,7 +615,7 @@ ActOutcome applyActReply(
           );
     final undos = [
       ?written?.undo,
-      if (created != null) _createdUndo(library, created),
+      if (created != null) library.createdUndo(created),
     ];
     return ActApplied(
       written: written,
@@ -639,19 +639,6 @@ ActOutcome applyActReply(
     return ActRefused(refusal.message);
   }
 }
-
-/// Puts a note Kapy AI made in Recently deleted, while it is as it was made.
-McpUndo _createdUndo(McpLibrary library, Note created) => (
-  possible: () {
-    final now = library.notes.byId(created.id);
-    return now != null &&
-        !now.isTrashed &&
-        !now.isHidden &&
-        now.body == created.body &&
-        library.readOnlyReason(now) == null;
-  },
-  run: () => library.notes.trashAll([created.id]),
-);
 
 int _wordCount(String text) => RegExp(r'\S+').allMatches(text).length;
 
