@@ -136,7 +136,9 @@ void main() {
       expect(text, contains('cannot look anything up live'));
       expect(text, contains(noLiveRule));
       // No guesses at what only the person knows, no made-up figures.
-      expect(text, contains('not even as a possibility'));
+      expect(text, contains("person's own things is never general"));
+      expect(text, contains('add nothing from general knowledge'));
+      expect(text, contains('say where they could check'));
       expect(text, contains('never make up a figure'));
       expect(text, contains('the question did not ask about'));
       expect(text, isNot(contains('Use only what the notes say')));
