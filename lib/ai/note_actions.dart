@@ -315,13 +315,18 @@ Set<String> linksIn(String text) => {
     match[0]!.replaceFirst(_closing, ''),
 };
 
-/// A note's title made of [question]: its words on one line, cut at a word
-/// past 80 characters.
+/// A note's title made of [question]: its words on one line, without
+/// control characters, cut at a word past 80 characters and never inside
+/// one.
 String noteTitleOf(String question) {
-  final line = question.replaceAll(RegExp(r'\s+'), ' ').trim();
+  final line = question
+      .replaceAll(RegExp('[\\s\\x00-\\x1F\\x7F\\uFFFC]+'), ' ')
+      .trim();
   if (line.length <= 80) return line;
   final cut = line.lastIndexOf(' ', 80);
-  return '${line.substring(0, cut < 40 ? 80 : cut).trimRight()}…';
+  var end = cut < 40 ? 80 : cut;
+  if (line.codeUnitAt(end - 1) & 0xFC00 == 0xD800) end--;
+  return '${line.substring(0, end).trimRight()}…';
 }
 
 /// [text] with every web address [allowed] doesn't hold taken out: a link

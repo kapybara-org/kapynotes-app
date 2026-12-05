@@ -478,6 +478,15 @@ void main() {
     expect(made.refused, contains('note limit'));
     expect(notes.allNotes, hasLength(count));
 
+    answered = List.filled(3500, 'A line of an answer, kept short.').join('\n');
+    final long = await build();
+    await ask(long, 'Which tasks are left in this note?', noteId: 'kyoto');
+    expect(
+      long.saveAsNote(long.current!, answerOf(long)).refused,
+      'This answer is too long for a note.',
+    );
+    expect(notes.allNotes, hasLength(count));
+
     final without = await build(library: false);
     expect(without.canSaveAsNote(answerOf(ai)), isFalse);
   });

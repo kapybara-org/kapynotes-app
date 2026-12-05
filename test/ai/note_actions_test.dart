@@ -608,5 +608,9 @@ void main() {
       'What should we pack for a week in Lisbon in May when it might rain most…',
     );
     expect(long.length, lessThanOrEqualTo(81));
+    expect(noteTitleOf('${'a' * 79}😀😀'), '${'a' * 79}…');
+    expect(noteTitleOf('${'a' * 78}😀😀'), '${'a' * 78}😀…');
+    expect(noteTitleOf('请' * 100), '${'请' * 80}…');
+    expect(noteTitleOf('Plan\u0001the\uFFFCtrip'), 'Plan the trip');
   });
 }

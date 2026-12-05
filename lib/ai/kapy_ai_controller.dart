@@ -763,6 +763,9 @@ class KapyAiController extends KapyAi {
       keepLinks(answer.text, linksIn(linkSources(chat, answer))),
       markdownNote: _markdownNote(),
     );
+    if (made.text.length > McpLibrary.maxNoteText) {
+      return (noteId: null, refused: 'This answer is too long for a note.');
+    }
     try {
       final note = library.create(
         title: noteTitleOf(asked ?? chat.title),
