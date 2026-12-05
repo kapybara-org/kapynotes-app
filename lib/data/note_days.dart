@@ -186,6 +186,7 @@ class NoteDayStore extends ChangeNotifier {
     final held = slot == null || slot.deleted ? null : slot.value.day.v;
     if (held == wanted) return true;
     if (held == null && room < 1) return false;
+    _unwritten.remove(noteId);
     final now = _stamp();
     final stamped = switch (slot) {
       null => Stamped(wanted, now),

@@ -88,6 +88,17 @@ void main() {
     expect(days.owed.single.key, noteA);
   });
 
+  test('a day picked for a note started on another day replaces its start, '
+      'and its first words keep the pick', () {
+    days.startOn(noteA, DateTime(2026, 11, 17));
+    expect(days.setDay(noteA, DateTime(2026, 11, 20)), isTrue);
+    expect(days.shownDayOf(noteA), DateTime(2026, 11, 20));
+    expect(days.unwrittenIds, isEmpty);
+
+    expect(days.settle(noteA, write: true), isTrue);
+    expect(days.shownDayOf(noteA), DateTime(2026, 11, 20));
+  });
+
   test('a note started on a day and dropped leaves nothing behind', () {
     days.startOn(noteA, DateTime(2026, 11, 17));
     expect(days.settle(noteA, write: false), isTrue);
