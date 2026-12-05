@@ -4,7 +4,7 @@ import '../../ai/kapy_ai.dart';
 import '../../core/theme.dart';
 import '../../data/folders.dart';
 import '../../data/note.dart';
-import '../editor/editor_context_menu.dart' show kapyTextFieldMenu;
+import 'kapy_ai_chats.dart' show KapyAiSearchField;
 import 'kapy_ai_parts.dart';
 
 /// One row @ and Add offer: what it picks, and the quiet line beside it.
@@ -371,15 +371,10 @@ class _MentionSheetState extends State<_MentionSheet> {
             ),
           ),
           const SizedBox(height: 10),
-          TextField(
-            key: const ValueKey('kapy-ai-mention-search'),
-            contextMenuBuilder: kapyTextFieldMenu,
+          KapyAiSearchField(
+            fieldKey: const ValueKey('kapy-ai-mention-search'),
+            hint: 'A note, a day or a folder',
             autofocus: true,
-            decoration: const InputDecoration(
-              hintText: 'A note, a day or a folder',
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
             onChanged: (value) => setState(() => _query = value),
           ),
           const SizedBox(height: 8),
