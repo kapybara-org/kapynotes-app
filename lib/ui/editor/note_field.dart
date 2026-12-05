@@ -375,14 +375,25 @@ class NoteFieldState extends State<NoteField>
         current.caretRoom == caretRoom) {
       return;
     }
-    _layout = NoteLayout(
-      lines: _lines,
-      spanOf: (line) => _spansIn!(_lines.startOf(line), _lines.endOf(line)),
-      style: widget.style,
-      strut: widget.strut,
-      scaler: scaler,
-      caretRoom: caretRoom,
-    );
+    _layout =
+        NoteLayout(
+            lines: _lines,
+            spanOf: (line) =>
+                _spansIn!(_lines.startOf(line), _lines.endOf(line)),
+            style: widget.style,
+            strut: widget.strut,
+            scaler: scaler,
+            caretRoom: caretRoom,
+          )
+          ..coveredBelow = _coveredIn
+          ..onEndKept = _tellScrolled;
+  }
+
+  /// Tells what follows the scroll offset, once the frame is done, that the
+  /// field moved it while laying out.
+  void _tellScrolled() {
+    final scroll = widget.scrollController;
+    if (scroll is FieldScrollController) scroll.tellAfterFrame();
   }
 
   // The note's text, kept in step with the controller.
@@ -1801,7 +1812,7 @@ class NoteFieldState extends State<NoteField>
       if (grown <= 0) return null;
       final end = layout.endOffset(constraints, below: _keyboardAhead(height));
       if (at <= end) return null;
-      if (scroll is FieldScrollController) scroll.tellAfterFrame();
+      _tellScrolled();
       return math.max(end, at - grown);
     };
   }
@@ -1891,7 +1902,7 @@ class NoteFieldState extends State<NoteField>
       final at = constraints.scrollOffset;
       final end = layout.endOffset(constraints);
       if (at <= end) return null;
-      if (scroll is FieldScrollController) scroll.tellAfterFrame();
+      _tellScrolled();
       return math.max(end, at - freed);
     };
   }
@@ -1908,6 +1919,11 @@ class NoteFieldState extends State<NoteField>
     );
   }
 
+  /// What a keyboard on its way and a sheet over the field's bottom will
+  /// cover of a field [height] tall.
+  double _coveredIn(double height) =>
+      _keyboardAhead(height) + widget.coveredBelow;
+
   /// The room held after the note in a field [height] tall: what a keyboard
   /// on its way and a sheet over the field's bottom will cover, and past
   /// that room for the last line to be scrolled up to the middle of what
@@ -1915,7 +1931,7 @@ class NoteFieldState extends State<NoteField>
   /// a note shorter than half of it still doesn't scroll. It is only room to
   /// scroll into: nothing is added to the note.
   double _roomBelow(double height) {
-    final covered = _keyboardAhead(height) + widget.coveredBelow;
+    final covered = _coveredIn(height);
     final shown = math.max(0.0, height - covered);
     return covered + math.max(0.0, shown / 2 - layout.rowHeight);
   }

@@ -384,6 +384,74 @@ void main() {
       _expectEndAtMiddle(tester);
     }, variant: desktopPlatforms);
 
+    testWidgets('a note at its end that gets shorter keeps its end on the '
+        'bottom, and never shows the room for it', (tester) async {
+      final desk = Desk(tester);
+      await desk.open(_long);
+      await (desk.mac
+          ? desk.key(LogicalKeyboardKey.arrowDown, primary: true)
+          : desk.key(LogicalKeyboardKey.end, primary: true));
+      await desk.settle();
+      final view = _position(tester).viewportDimension;
+      expect(_end(tester), moreOrLessEquals(view));
+      final shorter = 'Long note\n${_lines(120)}';
+      desk.note.controller.value = TextEditingValue(
+        text: shorter,
+        selection: TextSelection.collapsed(offset: shorter.length),
+      );
+      await tester.pump();
+      expect(_end(tester), moreOrLessEquals(view), reason: 'the same frame');
+      await desk.settle();
+      expect(_end(tester), moreOrLessEquals(view));
+      const fits = 'Flat move\ndeposit 2000\nrent 1200\ntotal';
+      desk.note.controller.value = const TextEditingValue(
+        text: fits,
+        selection: TextSelection.collapsed(offset: fits.length),
+      );
+      await desk.settle();
+      expect(_position(tester).pixels, 0, reason: 'it fits, from the top');
+    }, variant: desktopPlatforms);
+
+    testWidgets('a note in the room that gets shorter stays where it is', (
+      tester,
+    ) async {
+      final desk = Desk(tester);
+      await desk.open(_long);
+      await _scrollTo(tester, _position(tester).maxScrollExtent - 100);
+      final scrolled = _position(tester).pixels;
+      final shorter = _long.substring(0, _long.lastIndexOf('\n'));
+      desk.note.controller.value = TextEditingValue(
+        text: shorter,
+        selection: TextSelection.collapsed(offset: shorter.length),
+      );
+      await desk.settle();
+      expect(_position(tester).pixels, scrolled);
+    }, variant: desktopPlatforms);
+
+    testWidgets(
+      'a taller window keeps the end of a note on the bottom when it was '
+      'there',
+      (tester) async {
+        final desk = Desk(tester);
+        await desk.open(_long, window: const Size(720, 500));
+        await (desk.mac
+            ? desk.key(LogicalKeyboardKey.arrowDown, primary: true)
+            : desk.key(LogicalKeyboardKey.end, primary: true));
+        await desk.settle();
+        expect(
+          _end(tester),
+          moreOrLessEquals(_position(tester).viewportDimension),
+        );
+        tester.view.physicalSize = const Size(720, 760);
+        await tester.pump();
+        expect(
+          _end(tester),
+          moreOrLessEquals(_position(tester).viewportDimension),
+        );
+      },
+      variant: desktopPlatforms,
+    );
+
     testWidgets('a place in the room stays exactly while a sheet comes up '
         'over the note and goes again', (tester) async {
       final desk = Desk(tester);
