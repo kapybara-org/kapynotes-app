@@ -4145,6 +4145,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     onSignIn: _kapySignIn,
     onUpgrade: _kapyUpgrade,
     onAddToNote: _kapyAddToNote,
+    addToNoteTitle: widget.notes.byId(_selectedId ?? '')?.title,
     onClose: onClose,
     now: widget.notes.now,
   );

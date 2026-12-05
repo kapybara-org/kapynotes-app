@@ -907,6 +907,17 @@ abstract class KapyAi extends ChangeNotifier {
   /// that later questions send holds only the last.
   Future<void> tryAgain({KapyModel? model}) async {}
 
+  /// Whether [answer] can be kept as a note of its own, by New note.
+  bool canSaveAsNote(KapyMessage answer) => false;
+
+  /// New note: makes a note of [answer], titled with the question that asked
+  /// for it, and keeping only the web addresses its sources hold. The new
+  /// note's id, or what stopped it being made.
+  ({String? noteId, String? refused}) saveAsNote(
+    KapyChat chat,
+    KapyMessage answer,
+  ) => (noteId: null, refused: null);
+
   /// Cancel / Not now: drops the pending state and keeps the question.
   void dismissPending();
 

@@ -562,4 +562,17 @@ void main() {
       ),
     );
   });
+
+  test('a question titles a note on one line, cut at a word', () {
+    expect(noteTitleOf('  When do\nwe fly?  '), 'When do we fly?');
+    final long = noteTitleOf(
+      'What should we pack for a week in Lisbon in May when it might rain '
+      'most afternoons?',
+    );
+    expect(
+      long,
+      'What should we pack for a week in Lisbon in May when it might rain most…',
+    );
+    expect(long.length, lessThanOrEqualTo(81));
+  });
 }

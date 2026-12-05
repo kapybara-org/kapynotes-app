@@ -82,6 +82,8 @@ Widget _panel(
   FakeKapyAi ai, {
   bool inSheet = false,
   ValueChanged<String>? onAddToNote,
+  String? addToNoteTitle,
+  ValueChanged<String>? onOpenNote,
 }) {
   final controller = KapyAiPanelController()..open(noteId: 'n1');
   addTearDown(controller.dispose);
@@ -94,10 +96,11 @@ Widget _panel(
       'n2' => (title: 'Lisbon flights', archived: false),
       _ => null,
     },
-    onOpenNote: (_) {},
+    onOpenNote: onOpenNote ?? (_) {},
     onManageAccounts: () {},
     onClose: controller.close,
     onAddToNote: onAddToNote,
+    addToNoteTitle: addToNoteTitle,
     now: () => _now,
   );
 }
@@ -373,6 +376,65 @@ void main() {
         _app(_panel(_ai([_question('Q'), _answer('A')]))),
       );
       expect(find.byKey(const ValueKey('kapy-ai-add-to-note')), findsNothing);
+    });
+
+    testWidgets('an answer goes into the open note or a new one', (
+      tester,
+    ) async {
+      String? added;
+      String? opened;
+      final ai = _ai([_question('Budget?'), _answer(_rich)])..savable.add('a');
+      await tester.pumpWidget(
+        _app(
+          _panel(
+            ai,
+            onAddToNote: (md) => added = md,
+            addToNoteTitle: 'Trip budget',
+            onOpenNote: (id) => opened = id,
+          ),
+        ),
+      );
+      final add = find.byKey(const ValueKey('kapy-ai-add-to-note'));
+      expect(find.byTooltip('Add to a note'), findsOneWidget);
+
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      expect(find.text('Add to “Trip budget”'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-add-add')));
+      await tester.pumpAndSettle();
+      expect(added, _rich);
+      expect(ai.calls, isNot(contains('saveAsNote:a')));
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-add-new')));
+      await tester.pumpAndSettle();
+      expect(ai.calls, contains('saveAsNote:a'));
+      expect(find.text('Saved as a new note'), findsOneWidget);
+      await tester.tap(find.text('Open'));
+      expect(opened, 'made');
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('with no note open, the answer is saved as a new note', (
+      tester,
+    ) async {
+      final ai = _ai([_question('Q'), _answer('A')])..savable.add('a');
+      await tester.pumpWidget(_app(_panel(ai)));
+      expect(find.byTooltip('Save as a new note'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-add-to-note')));
+      await tester.pump();
+      expect(ai.calls, contains('saveAsNote:a'));
+      expect(find.text('Saved as a new note'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+
+      ai.saved = (noteId: null, refused: 'This account is at its note limit.');
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-add-to-note')));
+      await tester.pump();
+      expect(find.text('This account is at its note limit.'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
     });
 
     testWidgets('a stopped or cut-off answer says so', (tester) async {

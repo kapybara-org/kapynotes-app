@@ -242,6 +242,15 @@ Set<String> linksIn(String text) => {
     match[0]!.replaceFirst(_closing, ''),
 };
 
+/// A note's title made of [question]: its words on one line, cut at a word
+/// past 80 characters.
+String noteTitleOf(String question) {
+  final line = question.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (line.length <= 80) return line;
+  final cut = line.lastIndexOf(' ', 80);
+  return '${line.substring(0, cut < 40 ? 80 : cut).trimRight()}…';
+}
+
 /// [text] with every web address [allowed] doesn't hold taken out: a link
 /// keeps its words, and an address on its own goes.
 String keepLinks(String text, Set<String> allowed) {
