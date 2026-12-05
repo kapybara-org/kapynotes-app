@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'kapy_ai.dart';
@@ -141,10 +142,34 @@ sealed class AnswerFailure implements Exception {
   const AnswerFailure();
 }
 
-/// Nobody was reached.
+/// Nobody was reached, because this device has no way out: no network, or
+/// no route to anything.
 class AnswerOffline extends AnswerFailure {
   const AnswerOffline();
 }
+
+/// The device is online, but the service didn't answer: it refused the
+/// connection, dropped it, or took too long.
+class AnswerUnreachable extends AnswerFailure {
+  const AnswerUnreachable();
+}
+
+/// What [error], from trying to reach a service, says: offline only when
+/// no name could be looked up or no route led anywhere, and unreachable for
+/// anything else, a timeout included.
+AnswerFailure notReached(Object error) =>
+    error is SocketException &&
+        (error.message.startsWith('Failed host lookup') ||
+            _noRoute.contains(error.osError?.errorCode))
+    ? const AnswerOffline()
+    : const AnswerUnreachable();
+
+/// ENETDOWN, ENETUNREACH and EHOSTUNREACH, as each system numbers them.
+final Set<int> _noRoute = Platform.isWindows
+    ? const {10050, 10051, 10065}
+    : Platform.isMacOS || Platform.isIOS
+    ? const {50, 51, 65}
+    : const {100, 101, 113};
 
 /// Kapy AI Cloud's month is used up.
 class AnswerLimitReached extends AnswerFailure {

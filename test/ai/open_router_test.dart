@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -222,10 +223,16 @@ void main() {
           throwsA(isA<AnswerFailed>()),
         );
       }
-      server = (_) => throw http.ClientException('down');
+      server = (_) =>
+          throw const SocketException("Failed host lookup: 'openrouter.ai'");
       await expectLater(
         openRouter.answer(gemini, request),
         throwsA(isA<AnswerOffline>()),
+      );
+      server = (_) => throw http.ClientException('Connection reset by peer');
+      await expectLater(
+        openRouter.answer(gemini, request),
+        throwsA(isA<AnswerUnreachable>()),
       );
     },
   );

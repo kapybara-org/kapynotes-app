@@ -671,6 +671,14 @@ class KapyOffline extends KapyPending {
   final KapyModel? fallback;
 }
 
+/// "Can't reach Kapy AI right now": online, but the service refused, dropped
+/// or was too slow. What else could answer · Try again.
+class KapyUnreachable extends KapyPending {
+  const KapyUnreachable({required this.model, this.fallbacks = const []});
+  final KapyModel model;
+  final List<KapyModel> fallbacks;
+}
+
 /// A signed-out Codex or Claude Code, or a rejected OpenRouter key.
 class KapyAccountError extends KapyPending {
   const KapyAccountError({

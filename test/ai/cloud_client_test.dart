@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -39,6 +41,12 @@ void main() {
     ],
     today: DateTime(2026, 11, 17),
   );
+
+  // ENETUNREACH and ECONNREFUSED as the test's own system numbers them.
+  final windows = Platform.isWindows;
+  final apple = Platform.isMacOS;
+  final noRoute = windows ? 10051 : (apple ? 51 : 101);
+  final refused = windows ? 10061 : (apple ? 61 : 111);
 
   KapyCloudClient client(
     http.Response Function(http.Request) answer, {
@@ -193,11 +201,41 @@ void main() {
     }
   });
 
-  test('no connection is offline', () async {
-    final cloud = client((_) => throw http.ClientException('down'));
+  test('no network is offline', () async {
+    for (final error in [
+      const SocketException("Failed host lookup: 'api.test'"),
+      SocketException('No route', osError: OSError('No route', noRoute)),
+    ]) {
+      final cloud = client((_) => throw error);
+      await expectLater(
+        cloud.answer(KapyModel.cloud, request),
+        throwsA(isA<AnswerOffline>()),
+      );
+    }
+  });
+
+  test('a server that refuses, drops or is too slow is unreachable, '
+      'not offline', () async {
+    for (final error in [
+      SocketException('Refused', osError: OSError('Refused', refused)),
+      http.ClientException('Connection closed before full header was received'),
+      const HandshakeException('bad certificate'),
+    ]) {
+      final cloud = client((_) => throw error);
+      await expectLater(
+        cloud.answer(KapyModel.cloud, request),
+        throwsA(isA<AnswerUnreachable>()),
+      );
+    }
+    final slow = KapyCloudClient(
+      baseUrl: Uri.parse('https://api.test/'),
+      token: () => 'tok',
+      client: MockClient((_) => Completer<http.Response>().future),
+      timeout: const Duration(milliseconds: 10),
+    );
     await expectLater(
-      cloud.answer(KapyModel.cloud, request),
-      throwsA(isA<AnswerOffline>()),
+      slow.answer(KapyModel.cloud, request),
+      throwsA(isA<AnswerUnreachable>()),
     );
   });
 

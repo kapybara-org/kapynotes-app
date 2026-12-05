@@ -1390,6 +1390,42 @@ void main() {
       expect(ai.calls, ['proceed', 'answerWith:apple']);
     });
 
+    testWidgets('a server that does not answer says so, never "offline"', (
+      tester,
+    ) async {
+      final ai = await hold(
+        tester,
+        const KapyUnreachable(
+          model: KapyModel.cloud,
+          fallbacks: [FakeKapyAi.appleIntelligence, FakeKapyAi.sonnet],
+        ),
+      );
+
+      expect(find.text('Can’t reach Kapy AI right now'), findsOneWidget);
+      expect(
+        find.text(
+          'It may be busy or down for a moment. Your question is still here.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('offline'), findsNothing);
+      await tester.tap(find.text('Try again'));
+      await tester.tap(find.text('Use Apple Intelligence'));
+      await tester.tap(find.text('Use ${FakeKapyAi.sonnet.plainLabel}'));
+      expect(ai.calls, [
+        'proceed',
+        'answerWith:apple',
+        'answerWith:${FakeKapyAi.sonnet.id}',
+      ]);
+
+      await hold(tester, const KapyUnreachable(model: FakeKapyAi.gemini));
+      expect(
+        find.text('Can’t answer through your key right now'),
+        findsOneWidget,
+      );
+      expect(find.text('Try again'), findsOneWidget);
+    });
+
     for (final (platform, word) in [
       (TargetPlatform.android, 'phone'),
       (TargetPlatform.windows, 'computer'),

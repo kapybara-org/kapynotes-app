@@ -941,6 +941,11 @@ class KapyAiController extends KapyAi {
       failed = KapyOffline(
         fallback: cloudOnly ? null : _otherDeviceModel(using),
       );
+    } on AnswerUnreachable {
+      failed = KapyUnreachable(
+        model: using,
+        fallbacks: _alternativesTo(using, device: !cloudOnly),
+      );
     } on AnswerLimitReached catch (limit) {
       failed = KapyLimitReached(
         resetsAt: limit.usage.resetsAt,
@@ -1927,7 +1932,10 @@ class KapyAiController extends KapyAi {
         if (_checks[account]?.status == KapyAccountStatus.connected) {
           await _answer();
         }
-      case KapyAccountError() || KapyOffline() || KapyFailed():
+      case KapyAccountError() ||
+          KapyOffline() ||
+          KapyUnreachable() ||
+          KapyFailed():
         await _answer();
       case KapyDownloading() || KapyLimitReached() || KapyCloudLocked() || null:
         return;

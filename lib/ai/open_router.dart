@@ -309,8 +309,8 @@ class OpenRouterAccount implements StreamingAnswerEngine {
       )).stream.bytesToString().timeout(_wait);
     } on AnswerFailure {
       rethrow;
-    } catch (_) {
-      throw const AnswerOffline();
+    } catch (error) {
+      throw notReached(error);
     }
     return _messageIn(text);
   }
@@ -348,8 +348,8 @@ class OpenRouterAccount implements StreamingAnswerEngine {
     final http.StreamedResponse response;
     try {
       response = await _client.send(request).timeout(_wait);
-    } catch (_) {
-      throw const AnswerOffline();
+    } catch (error) {
+      throw notReached(error);
     }
     if (response.statusCode == 200) return response;
     unawaited(response.stream.drain<void>().catchError((_) {}));

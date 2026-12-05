@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -732,7 +733,7 @@ void main() {
     test('offline keeps the question for Try again', () async {
       var offline = true;
       server = (request) {
-        if (offline) throw http.ClientException('no route');
+        if (offline) throw const SocketException("Failed host lookup: 'x'");
         return http.Response(
           jsonEncode({'answer': 'back', 'usage': _usage}),
           200,
@@ -743,6 +744,29 @@ void main() {
       await ai.proceed();
       expect((ai.pending! as KapyOffline).fallback, FakeDeviceModel.apple);
       offline = false;
+      await ai.proceed();
+      expect(ai.pending, isNull);
+      expect(ai.current!.messages.map((m) => m.text), ['Lisbon?', 'back']);
+    });
+
+    test('a server that does not answer is not "offline": it offers what '
+        'else can answer, and keeps the question for Try again', () async {
+      var down = true;
+      server = (request) {
+        if (down) throw http.ClientException('Connection refused');
+        return http.Response(
+          jsonEncode({'answer': 'back', 'usage': _usage}),
+          200,
+        );
+      };
+      final ai = await build(billing: await billingOn(pro: true));
+      await ai.ask('Lisbon?');
+      await ai.proceed();
+      final unreachable = ai.pending! as KapyUnreachable;
+      expect(unreachable.model, KapyModel.cloud);
+      expect(unreachable.fallbacks, contains(FakeDeviceModel.apple));
+      expect(ai.current!.messages.map((m) => m.text), ['Lisbon?']);
+      down = false;
       await ai.proceed();
       expect(ai.pending, isNull);
       expect(ai.current!.messages.map((m) => m.text), ['Lisbon?', 'back']);
@@ -1756,7 +1780,7 @@ void main() {
 
       test('offline or out of answers, it offers no device model', () async {
         final ai = await pro(_voice(minutes: 2));
-        server = (_) => throw http.ClientException('no route');
+        server = (_) => throw const SocketException("Failed host lookup: 'x'");
         await ai.ask('Translate the transcript to Spanish', recording: _link);
         await ai.proceed();
         expect((ai.pending! as KapyOffline).fallback, isNull);

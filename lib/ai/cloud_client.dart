@@ -216,8 +216,8 @@ class KapyCloudClient implements StreamingAnswerEngine {
   static Future<String> _read(http.StreamedResponse response) async {
     try {
       return await response.stream.bytesToString();
-    } catch (_) {
-      throw const AnswerOffline();
+    } catch (error) {
+      throw notReached(error);
     }
   }
 
@@ -238,8 +238,8 @@ class KapyCloudClient implements StreamingAnswerEngine {
     final http.StreamedResponse response;
     try {
       response = await _client.send(request).timeout(timeout);
-    } catch (_) {
-      throw const AnswerOffline();
+    } catch (error) {
+      throw notReached(error);
     }
     if (response.statusCode == 200) return response;
 
