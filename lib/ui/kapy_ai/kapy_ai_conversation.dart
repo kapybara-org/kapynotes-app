@@ -25,17 +25,23 @@ import 'kapy_ai_parts.dart';
 /// and the notice that holds up a question until it is dealt with.
 
 /// A chat with nothing in it yet: Kapy, one line, three questions to start
-/// from, and the promise about Hidden notes.
+/// from, or what stands in the way of an answer, and the promise about
+/// Hidden notes.
 class KapyAiEmpty extends StatelessWidget {
   const KapyAiEmpty({
     super.key,
     required this.suggestions,
     required this.onAsk,
     this.menu,
+    this.notice,
   });
 
   final List<String> suggestions;
   final ValueChanged<String> onAsk;
+
+  /// Why the chosen way can't answer yet, with the ways on, said before
+  /// anything is asked in place of the questions to start from.
+  final Widget? notice;
 
   /// The picker's menu while it is open over this chat.
   final GlobalKey? menu;
@@ -79,14 +85,16 @@ class KapyAiEmpty extends StatelessWidget {
                       style: handAccent(palette),
                     ),
                     const SizedBox(height: 18),
-                    for (final suggestion in suggestions) ...[
-                      if (suggestion != suggestions.first)
-                        const SizedBox(height: 6),
-                      KapySuggestion(
-                        suggestion,
-                        onTap: () => onAsk(suggestion),
-                      ),
-                    ],
+                    ?notice,
+                    if (notice == null)
+                      for (final suggestion in suggestions) ...[
+                        if (suggestion != suggestions.first)
+                          const SizedBox(height: 6),
+                        KapySuggestion(
+                          suggestion,
+                          onTap: () => onAsk(suggestion),
+                        ),
+                      ],
                   ],
                 ),
               ),
@@ -1220,10 +1228,15 @@ class KapyAiNotice extends StatelessWidget {
     required this.onManageAccounts,
     this.onSignIn,
     this.onUpgrade,
+    this.upFront = false,
   });
 
   final KapyAi kapyAi;
   final KapyPending pending;
+
+  /// Said in a new chat before anything is asked, so another way to answer
+  /// is chosen for the questions to come rather than for one held up.
+  final bool upFront;
   final VoidCallback onPickAnother;
 
   /// Settings › Voice & AI, where a key or an account of the person's own is
@@ -1255,7 +1268,9 @@ class KapyAiNotice extends StatelessWidget {
           ? 'Use this device'
           : 'Use ${model.plainLabel}',
       quiet: quiet,
-      onPressed: () => unawaited(ai.answerWith(model)),
+      onPressed: upFront
+          ? () => ai.pickModel(model)
+          : () => unawaited(ai.answerWith(model)),
     );
     // "On this device" is a description, not a name to put in a sentence.
     String named(KapyModel model, {bool first = false}) =>

@@ -26,6 +26,7 @@ import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
+import 'package:kapy_notes/ui/editor/slash_commands.dart';
 import 'package:kapy_notes/ui/editor/table_controls.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -231,6 +232,78 @@ void main() {
     expect(text(tester), '$header| --- | --- |\n| Tea | 2 |\n');
     expect(frameOf(tester).rowEdges, hasLength(3));
     await screenshot('table-typed-by-hand');
+  });
+
+  final cellField = find.byKey(const ValueKey('table-cell-editor'));
+  TextEditingController editing(WidgetTester tester) =>
+      tester.widget<TextField>(cellField).controller!;
+  bool cellHasFocus(WidgetTester tester) =>
+      FocusManager.instance.primaryFocus ==
+      tester.widget<TextField>(cellField).focusNode;
+
+  testWidgets('a click by a column border opens the cell under it', (
+    tester,
+  ) async {
+    await open(tester);
+    final frame = frameOf(tester);
+    final other = cell(frame, 3, 2);
+    await mouse!.moveTo(other);
+    await settle(tester);
+    await tester.tapAt(other, kind: kind);
+    await settle(tester);
+    expect(editing(tester).text, '38');
+
+    final border = Offset(frame.columnEdges[1] + 2, cell(frame, 2, 0).dy);
+    await mouse!.moveTo(border);
+    await settle(tester);
+    await tester.tapAt(border, kind: kind);
+    await settle(tester);
+    expect(editing(tester).text, 'Sanjay');
+    expect(cellHasFocus(tester), isTrue);
+    expect(text(tester), _body);
+  }, skip: phone);
+
+  testWidgets('a quick tap after a tap lands in the cell, with no sheet', (
+    tester,
+  ) async {
+    await open(tester);
+    final frame = frameOf(tester);
+    Offset lastLine(int row) =>
+        Offset(cell(frame, row, 1).dx, frame.rowEdges[row + 1] - 10);
+    await tester.tapAt(lastLine(1), kind: kind);
+    await Future<void>.delayed(const Duration(milliseconds: 90));
+    await tester.pump();
+    await tester.tapAt(lastLine(2), kind: kind);
+    await settle(tester);
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(editing(tester).text, 'Sanjay');
+    expect(cellHasFocus(tester), isTrue);
+  }, skip: !phone);
+
+  testWidgets('a new table starts with even columns and grey headers', (
+    tester,
+  ) async {
+    await open(
+      tester,
+      body: 'Packing\n\n${markdownTableTemplate(rows: 3, columns: 3)}\n\nafter',
+    );
+    final frame = frameOf(tester);
+    final widths = [
+      for (var c = 0; c < frame.columns; c++)
+        frame.columnEdges[c + 1] - frame.columnEdges[c],
+    ];
+    for (final width in widths) {
+      expect(width, closeTo(widths.first, 0.5));
+    }
+    await screenshot('table-new-even');
+    await tester.tapAt(cell(frame, 0, 1), kind: kind);
+    await settle(tester);
+    expect(editing(tester).text, isEmpty);
+    expect(
+      tester.widget<TextField>(cellField).decoration!.hintText,
+      'Column 2',
+    );
+    await screenshot('table-new-header-open');
   });
 
   testWidgets('a column border drags a width into the dashes', (tester) async {

@@ -5148,7 +5148,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               onOpenPerson: widget.account?.sharing == null
                   ? null
                   : _openPerson,
-              onStartSharing: widget.account?.sharing == null
+              // Beside the page, the page's own Share with someone leads.
+              onStartSharing: widget.account?.sharing == null || listFits
                   ? null
                   : _startSharing,
               tab: _sidebarTab,
@@ -5160,7 +5161,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 ShortcutAction.deleteNote,
               ),
               drawings: space == LibrarySpace.drawings,
-              onNewDrawing: () => _createNote(drawing: true),
+              // Beside the page, the page's own New drawing leads.
+              onNewDrawing: listFits ? null : () => _createNote(drawing: true),
               engine: widget.engines.engine,
               now: widget.notes.now,
               controls: _notesControls(
@@ -7964,39 +7966,132 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _opensAsDrawing(Note note) =>
       note.isDrawing && (_drawingsOnly || !note.hasTextBesideDrawing);
 
-  /// The page with nothing open on it. In Drawings it offers New drawing,
-  /// unless the list beside it offers its own over "No drawings yet", and
-  /// with the list hidden the latest drawings to open right there, so the
-  /// page is no dead end; beside the list they would only repeat its cards.
-  /// In My notes it is the day's own page: its name, its notes to open, and
-  /// New note to write on it.
-  Widget _emptyPage() => _drawingsOnly && !_specialMode
-      ? EmptyState.drawings(
-          onCreate:
-              _listShown && _when == NotesWhen.anyTime && _visibleNotes.isEmpty
-              ? null
-              : () => _createNote(drawing: true),
-          recent: _listShown
-              ? const []
-              : [
-                  for (final note
-                      in widget.notes.notes
-                          .where((note) => note.isDrawing)
-                          .take(EmptyState.recentDrawings))
+  /// The page with nothing open on it, which always offers the next step.
+  /// In Drawings that's New drawing, with what drawings are for while there
+  /// are none; while the list is hidden, Show drawings and the latest
+  /// drawings to open right there, which beside the list would only repeat
+  /// its cards. In My notes it is the day's own page: its name, a line on
+  /// what it holds, its notes to open, New note to write on it, and Show
+  /// notes on a desktop while the list is hidden.
+  Widget _emptyPage() {
+    final listShown = _listShown;
+    if (_drawingsOnly && !_specialMode) {
+      final drawings = widget.notes.notes.where((note) => note.isDrawing);
+      final none = drawings.isEmpty;
+      return EmptyState(
+        title: none ? 'Start your first drawing' : 'No drawing open',
+        detail: none
+            ? 'Sketches, diagrams and wireframes live here, apart from your '
+                  'notes.'
+            : listShown
+            ? 'Pick a drawing on the left to open it.'
+            : null,
+        action: EmptyAction(
+          key: const ValueKey('empty-new-drawing'),
+          label: 'New drawing',
+          shortcut: widget.shortcuts
+              .hintFor(ShortcutAction.newNote)
+              ?.keycapLabel,
+          onPressed: () => _createNote(drawing: true),
+        ),
+        showList: listShown || none
+            ? null
+            : EmptyAction(
+                key: const ValueKey('empty-show-list'),
+                label: 'Show drawings',
+                icon: KapyIcons.menuOpenRounded,
+                onPressed: () => _setListShown(true),
+              ),
+        below: listShown || none
+            ? null
+            : RecentDrawings(
+                recent: [
+                  for (final note in drawings.take(RecentDrawings.most))
                     (note: note, date: _drawingDate(note)),
                 ],
-          onOpen: (id) => _select(id, focusEditor: false),
-        )
-      : _noteDays
-      ? EmptyState.day(
-          key: ValueKey('day-page-${_workspace.shownDay}'),
-          day: SidebarTimestamp.fullDay(_shownDate),
-          onCreate: () => _createNote(titled: false),
-          notes: [for (final note in _notesOn(_shownDate)) _dayNote(note)],
-          onOpen: _select,
-          touch: _touchLayout,
-        )
-      : EmptyState(onCreate: _createNote, hint: _visibleNotes.isNotEmpty);
+                onOpen: (id) => _select(id, focusEditor: false),
+              ),
+      );
+    }
+    if (_noteDays) {
+      return EmptyState.day(
+        key: ValueKey('day-page-${_workspace.shownDay}'),
+        day: SidebarTimestamp.fullDay(_shownDate),
+        onCreate: () => _createNote(titled: false),
+        notes: [for (final note in _notesOn(_shownDate)) _dayNote(note)],
+        onOpen: _select,
+        touch: _touchLayout,
+        shortcut: widget.shortcuts.hintFor(ShortcutAction.newNote)?.keycapLabel,
+        onShowList: listShown || _touchLayout
+            ? null
+            : () => _setListShown(true),
+      );
+    }
+    final none = _visibleNotes.isEmpty;
+    final listName = _sharedPage ? 'shared notes' : 'notes';
+    final showList = listShown
+        ? null
+        : EmptyAction(
+            key: const ValueKey('empty-show-list'),
+            icon: KapyIcons.menuOpenRounded,
+            label: 'Show $listName',
+            onPressed: () => _setListShown(true),
+          );
+    final startSharing = widget.account?.sharing == null ? null : _startSharing;
+    if (_sharedPage && none && startSharing != null) {
+      return EmptyState(
+        title: 'Share notes with people',
+        detail:
+            'Pick notes and someone to share them with. Only the people you '
+            'add, or anyone with a link you turn on, can see them.',
+        action: EmptyAction(
+          key: const ValueKey('empty-share'),
+          icon: KapyIcons.shareRounded,
+          label: 'Share with someone',
+          onPressed: startSharing,
+        ),
+        showList: showList,
+      );
+    }
+    // With the list hidden, the page says what its empty list would; beside
+    // the list, the list says it.
+    final alone = none && !listShown;
+    return EmptyState(
+      title: !alone
+          ? 'No note open'
+          : _archiveMode
+          ? 'Archive is empty'
+          : _trashMode
+          ? 'Recently deleted is empty'
+          : _hiddenMode
+          ? 'Hidden is empty'
+          : 'No note open',
+      detail: none
+          ? !alone
+                ? null
+                : _archiveMode
+                ? 'Notes you archive wait here.'
+                : _trashMode
+                ? 'Deleted notes wait here for 30 days.'
+                : _hiddenMode
+                ? 'Notes you hide wait here.'
+                : null
+          : listShown
+          ? 'Pick a note on the left to open it.'
+          : null,
+      action: _specialMode || _sharedPage
+          ? null
+          : EmptyAction(
+              key: const ValueKey('empty-new-note'),
+              label: 'New note',
+              shortcut: widget.shortcuts
+                  .hintFor(ShortcutAction.newNote)
+                  ?.keycapLabel,
+              onPressed: _createNote,
+            ),
+      showList: showList,
+    );
+  }
 
   /// [note] as a day's own page lists it: the time it was last edited, or
   /// where that was another day than the one shown, that day.

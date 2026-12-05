@@ -58,6 +58,8 @@ class NoteField extends StatefulWidget {
     this.columnWidth,
     this.trailingOf,
     this.selectionOf,
+    this.selectionClipOf,
+    this.handleAt,
     this.adjustSpan,
     this.found,
     this.wash,
@@ -137,6 +139,13 @@ class NoteField extends StatefulWidget {
   /// Where the selection shows on a line its writing doesn't draw: see
   /// [NoteLayout.selectionOf].
   final List<Rect>? Function(int line, TextRange selected)? selectionOf;
+
+  /// The shape [selectionOf]'s rects are cut to: see
+  /// [NoteLayout.selectionClipOf].
+  final RRect? Function(int line)? selectionClipOf;
+
+  /// Where a selection handle points: see [NoteLayout.handleAt].
+  final Offset? Function(int offset, {required bool start})? handleAt;
 
   /// What a find in the note found, filled under the writing.
   final NoteFound? found;
@@ -702,7 +711,7 @@ class NoteFieldState extends State<NoteField>
     if (focused && !widget.readOnly) {
       _expectKeyboard();
       _openConnection();
-      _scheduleReveal();
+      if (!_focusInPlace) _scheduleReveal();
     } else {
       _keyboardStillTimer?.cancel();
       _keyboardDown = null;
@@ -715,6 +724,21 @@ class NoteFieldState extends State<NoteField>
     }
     _startOrStopBlink();
     setState(() {});
+  }
+
+  /// Set while focus comes back by [focusInPlace].
+  bool _focusInPlace = false;
+
+  /// Takes focus without scrolling to the caret, for when focus comes back
+  /// from something drawn over the note, such as a table's cell, and the
+  /// note should stay just where it is on screen.
+  void focusInPlace() {
+    if (widget.focusNode.hasFocus) return;
+    _focusInPlace = true;
+    widget.focusNode.requestFocus();
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _focusInPlace = false;
+    });
   }
 
   void _openConnection() {
@@ -1238,14 +1262,14 @@ class NoteFieldState extends State<NoteField>
       context: context,
       debugRequiredFor: widget,
       startHandleType: _handleType(selection, TextSelectionHandleType.left),
-      lineHeightAtStart: _rowHeightAt(selection.start),
+      lineHeightAtStart: _rowHeightAt(selection.start, start: true),
       startHandlesVisible: _startHandleShows,
       onStartHandleDragStart: (details) =>
           _startHandleDrag(details, start: true),
       onStartHandleDragUpdate: (details) => _dragHandle(details, start: true),
       onStartHandleDragEnd: _endHandleDrag,
       endHandleType: _handleType(selection, TextSelectionHandleType.right),
-      lineHeightAtEnd: _rowHeightAt(selection.end),
+      lineHeightAtEnd: _rowHeightAt(selection.end, start: false),
       endHandlesVisible: _endHandleShows,
       onEndHandleDragStart: (details) =>
           _startHandleDrag(details, start: false),
@@ -1287,15 +1311,32 @@ class NoteFieldState extends State<NoteField>
     TextSelectionHandleType type,
   ) => selection.isCollapsed ? TextSelectionHandleType.collapsed : type;
 
-  /// The height of a row of the line holding [offset].
-  double _rowHeightAt(int offset) =>
-      layout.paragraphOf(_lines.lineAt(offset)).preferredLineHeight;
+  /// The height of a row of the line holding [offset], or of a line of
+  /// writing where [widget.handleAt] places the handle at [offset].
+  double _rowHeightAt(int offset, {required bool start}) =>
+      widget.handleAt?.call(offset, start: start) == null
+      ? layout.paragraphOf(_lines.lineAt(offset)).preferredLineHeight
+      : writingLineHeight;
+
+  /// The height of a line of plain writing in [NoteField.style].
+  double get writingLineHeight {
+    final painter = TextPainter(
+      text: TextSpan(text: ' ', style: widget.style),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final height = painter.preferredLineHeight;
+    painter.dispose();
+    return height;
+  }
 
   /// Where the selection handles point, in the field: under the selection's
   /// first and last boxes, or under the caret.
   List<TextSelectionPoint> _endpoints(TextSelection selection) {
     Offset pointAt(int offset, {required bool start}) {
       final line = _lines.lineAt(offset);
+      if (widget.handleAt?.call(offset, start: start) case final at?) {
+        return at + Offset(0, lineTop(line) ?? 0);
+      }
       final lineStart = _lines.startOf(line);
       final range = TextSelection(
         baseOffset: math.max(selection.start, lineStart) - lineStart,
@@ -1340,8 +1381,8 @@ class NoteFieldState extends State<NoteField>
     overlay
       ..startHandleType = _handleType(selection, TextSelectionHandleType.left)
       ..endHandleType = _handleType(selection, TextSelectionHandleType.right)
-      ..lineHeightAtStart = _rowHeightAt(selection.start)
-      ..lineHeightAtEnd = _rowHeightAt(selection.end)
+      ..lineHeightAtStart = _rowHeightAt(selection.start, start: true)
+      ..lineHeightAtEnd = _rowHeightAt(selection.end, start: false)
       ..selectionEndpoints = _endpoints(selection);
     final view = (Offset.zero & box.size).inflate(0.5);
     bool inView(int offset) {
@@ -1375,7 +1416,10 @@ class NoteFieldState extends State<NoteField>
     final point = start
         ? overlay.selectionEndpoints.first.point
         : overlay.selectionEndpoints.last.point;
-    final row = _rowHeightAt(start ? selection.start : selection.end);
+    final row = _rowHeightAt(
+      start ? selection.start : selection.end,
+      start: start,
+    );
     final middle = box.localToGlobal(Offset(0, point.dy - row / 2)).dy;
     _handleDragY = details.globalPosition.dy;
     _handleDragToRow = middle - details.globalPosition.dy;
@@ -1396,7 +1440,10 @@ class NoteFieldState extends State<NoteField>
     final overlay = _overlay;
     if (box == null || !box.attached || overlay == null) return;
     final selection = _value.selection;
-    final row = _rowHeightAt(start ? selection.start : selection.end);
+    final row = _rowHeightAt(
+      start ? selection.start : selection.end,
+      start: start,
+    );
     final handle = box.globalToLocal(Offset(0, _handleDragY)).dy;
     final dragged = box.globalToLocal(details.globalPosition).dy - handle;
     if (row <= 0 || !dragged.isFinite) return;
@@ -1547,8 +1594,8 @@ class NoteFieldState extends State<NoteField>
     final selection = _value.selection;
     return TextSelectionToolbarAnchors.fromSelection(
       renderBox: context.findRenderObject()! as RenderBox,
-      startGlyphHeight: _rowHeightAt(selection.start),
-      endGlyphHeight: _rowHeightAt(selection.end),
+      startGlyphHeight: _rowHeightAt(selection.start, start: true),
+      endGlyphHeight: _rowHeightAt(selection.end, start: false),
       selectionEndpoints: _endpoints(selection),
     );
   }
@@ -2057,6 +2104,15 @@ class NoteFieldState extends State<NoteField>
     return clampDouble(at + by, 0, math.max(0, heights.total + ahead - extent));
   }
 
+  ({TextSelection selection, TextPosition position})? _revealInstead;
+
+  /// Brings [position] into view, rather than [selection]'s end, the next
+  /// time the caret is brought into view while [selection] stands: where a
+  /// drag's pointer is while the selection reaches past it, taking in the
+  /// whole of a table.
+  void revealInstead(TextSelection selection, TextPosition position) =>
+      _revealInstead = (selection: selection, position: position);
+
   /// Shows the caret once the frame is laid out, and again after the next
   /// one if lines measured on the way moved it.
   void _scheduleReveal([int attempts = 3]) {
@@ -2065,8 +2121,14 @@ class NoteFieldState extends State<NoteField>
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _revealScheduled = false;
       final selection = _value.selection;
+      final instead = _revealInstead;
+      _revealInstead = null;
       if (!mounted || !selection.isValid) return;
-      final shown = _revealBase ? selection.base : selection.extent;
+      final shown = instead != null && instead.selection == selection
+          ? instead.position
+          : _revealBase
+          ? selection.base
+          : selection.extent;
       if (bringIntoView(shown)) _scheduleReveal(attempts - 1);
     });
   }
@@ -2530,6 +2592,8 @@ class NoteFieldState extends State<NoteField>
       ..columnWidth = widget.columnWidth
       ..trailingOf = widget.trailingOf
       ..selectionOf = widget.selectionOf
+      ..selectionClipOf = widget.selectionClipOf
+      ..handleAt = widget.handleAt
       ..restyled();
     final theme = Theme.of(context);
     final selectionStyle = DefaultSelectionStyle.of(context);
@@ -2584,23 +2648,28 @@ class NoteFieldState extends State<NoteField>
                 child: CompositedTransformTarget(
                   link: _toolbarLink,
                   child: _gestures.build(
-                    child: CustomScrollView(
-                      controller: widget.scrollController,
-                      scrollBehavior: ScrollConfiguration.of(
-                        context,
-                      ).copyWith(overscroll: false),
-                      slivers: [
-                        NoteSliver(layout: layout),
-                        SliverLayoutBuilder(
-                          builder: (context, constraints) => SliverToBoxAdapter(
-                            child: SizedBox(
-                              height: _roomBelow(
-                                constraints.viewportMainAxisExtent,
-                              ),
-                            ),
+                    child: ClipRect(
+                      clipper: const _RowsClip(),
+                      child: CustomScrollView(
+                        clipBehavior: Clip.none,
+                        controller: widget.scrollController,
+                        scrollBehavior: ScrollConfiguration.of(
+                          context,
+                        ).copyWith(overscroll: false),
+                        slivers: [
+                          NoteSliver(layout: layout),
+                          SliverLayoutBuilder(
+                            builder: (context, constraints) =>
+                                SliverToBoxAdapter(
+                                  child: SizedBox(
+                                    height: _roomBelow(
+                                      constraints.viewportMainAxisExtent,
+                                    ),
+                                  ),
+                                ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -2611,6 +2680,20 @@ class NoteFieldState extends State<NoteField>
       ),
     );
   }
+}
+
+/// Cuts the lines off where the field ends above and below, and lets them
+/// reach past its sides: a table wider than the column reaches into the
+/// margin, and so does the selection over it.
+class _RowsClip extends CustomClipper<Rect> {
+  const _RowsClip();
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(-size.width, 0, size.width * 2, size.height);
+
+  @override
+  bool shouldReclip(_RowsClip oldClipper) => false;
 }
 
 /// The field's own node in the semantics tree, described afresh with every

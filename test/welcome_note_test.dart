@@ -73,6 +73,12 @@ NoteField _field(WidgetTester tester) => tester.widget<NoteField>(
   find.descendant(of: find.byType(NoteEditor), matching: noteField),
 );
 
+/// The page with nothing open on it, rather than an empty list.
+final Finder emptyPage = find.byWidgetPredicate(
+  (widget) => widget is EmptyState && !widget.inList,
+  description: 'the empty page',
+);
+
 void main() {
   setUpAll(loadTestFonts);
 
@@ -194,7 +200,7 @@ void main() {
     ) async {
       await pumpLaunch(tester, MemoryStore());
 
-      expect(find.byType(EmptyState), findsNothing);
+      expect(emptyPage, findsNothing);
       expect(_field(tester).controller.text, welcomeNoteBody);
     });
 
@@ -286,7 +292,7 @@ void main() {
       }
       await pumpLaunch(tester, store);
 
-      expect(find.byType(EmptyState), findsOneWidget);
+      expect(emptyPage, findsOneWidget);
       expect(find.byType(NoteEditor), findsNothing);
     });
   });

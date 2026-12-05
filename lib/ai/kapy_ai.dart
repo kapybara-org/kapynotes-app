@@ -887,6 +887,11 @@ abstract class KapyAi extends ChangeNotifier {
   void stopAnswer() {}
   KapyPending? get pending;
 
+  /// What already stands between the chosen way to answer and an answer,
+  /// before anything is asked: Kapy AI Cloud chosen without Pro. A new chat
+  /// says so up front, with the ways on, rather than after a question.
+  KapyCloudLocked? get lockedUpFront => null;
+
   /// The pending state's primary action: Go ahead (remembered), Download,
   /// Try again.
   Future<void> proceed();

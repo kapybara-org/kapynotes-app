@@ -1780,6 +1780,10 @@ class KapyAiController extends KapyAi {
     };
   }
 
+  @override
+  KapyCloudLocked? get lockedUpFront =>
+      model.kind == KapyModelKind.cloud && !isPro ? _cloudLocked(model) : null;
+
   /// Kapy AI Cloud refused [model]'s question: [signIn] when the server said
   /// the session ended, [upgrade] when it said there's no Pro, and either
   /// whenever this device already knows it. [device] offers the device's

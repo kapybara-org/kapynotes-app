@@ -14,7 +14,9 @@ TableGeometry geometryFor(
   String note, {
   double? fitToWidth,
   double? reach,
+  bool fill = false,
   double minRowHeight = 0,
+  Color? hintColor,
 }) {
   final analysis = MarkdownAnalyzer.analyzeWhole(note);
   final geometry = TableGeometry(
@@ -25,7 +27,9 @@ TableGeometry geometryFor(
     runStyle: (base, styles, words) => base,
     fitToWidth: fitToWidth,
     reach: reach,
+    fill: fill,
     minRowHeight: minRowHeight,
+    hintColor: hintColor,
   );
   addTearDown(geometry.dispose);
   return geometry;
@@ -254,6 +258,94 @@ void main() {
         reached.maximumWidth(0),
         closeTo(700 - reached.minimums[1], 0.001),
       );
+    });
+  });
+
+  group('filling the page', () {
+    const fresh =
+        '| Column 1 | Column 2 | Column 3 |\n'
+        '| --- | --- | --- |\n'
+        '|  |  |  |';
+
+    test('a new table\'s columns share the page evenly', () {
+      final geometry = geometryFor(fresh, fitToWidth: 600, fill: true);
+      for (final width in geometry.columns) {
+        expect(width, closeTo(200, 0.001));
+      }
+    });
+
+    test('so does a table with nothing in it', () {
+      final geometry = geometryFor(
+        '|  |  |\n| --- | --- |\n|  |  |',
+        fitToWidth: 500,
+        fill: true,
+      );
+      expect(geometry.columns, [250, 250]);
+    });
+
+    test('a column that wants more than its share keeps it, and the rest '
+        'share what is left evenly', () {
+      final natural = geometryFor(lopsided);
+      final width = natural.width + 100;
+      expect(natural.columns[0], greaterThan(width / 2));
+      final geometry = geometryFor(lopsided, fitToWidth: width, fill: true);
+      expect(geometry.columns[0], closeTo(natural.columns[0], 0.001));
+      expect(geometry.columns[1], closeTo(natural.columns[1] + 100, 0.001));
+      expect(geometry.width, closeTo(width, 0.001));
+    });
+
+    test('columns that grow past their share wrap and fit as before', () {
+      final natural = geometryFor(lopsided);
+      final fitted = geometryFor(lopsided, fitToWidth: natural.width - 60);
+      final filled = geometryFor(
+        lopsided,
+        fitToWidth: natural.width - 60,
+        fill: true,
+      );
+      for (var c = 0; c < fitted.columns.length; c++) {
+        expect(filled.columns[c], closeTo(fitted.columns[c], 0.001));
+      }
+    });
+
+    test('a table someone sized keeps its widths', () {
+      const sized =
+          '| Item | Cost |\n'
+          '| ---------- | --- |\n'
+          '| Tea | 4 |';
+      final kept = geometryFor(sized, fitToWidth: 600);
+      final filled = geometryFor(sized, fitToWidth: 600, fill: true);
+      expect(filled.columns, kept.columns);
+      expect(filled.width, lessThan(600));
+    });
+  });
+
+  group('an empty header cell', () {
+    const grey = Color(0xFF888888);
+    const note = '| Item |  |\n| --- | --- |\n|  | 4 |';
+
+    test('shows what it is for in grey, and only a header does', () {
+      final geometry = geometryFor(note, hintColor: grey);
+      final header = geometry.table.rows[0];
+      final body = geometry.table.rows[1];
+      final hint = geometry.cell(header, 1)!;
+      expect(hint.plainText, 'Column 2');
+      expect((hint.text! as TextSpan).style!.color, grey);
+      expect(geometry.cell(header, 0)!.plainText, 'Item');
+      expect(geometry.cell(body, 0)!.plainText, isEmpty);
+      expect(geometry.columns[1], greaterThanOrEqualTo(hint.width));
+    });
+
+    test('shows nothing where no grey is given, as in a note only read', () {
+      final geometry = geometryFor(note);
+      expect(geometry.cell(geometry.table.rows[0], 1)!.plainText, isEmpty);
+    });
+
+    test('puts a collaborator\'s caret at its start', () {
+      final geometry = geometryFor(note, hintColor: grey);
+      final header = geometry.table.rows[0];
+      final caret = geometry.caretRectInCell(header, 1, header.cells[1].start);
+      expect(caret, isNotNull);
+      expect(caret!.left, closeTo(TableGeometry.padding, 0.5));
     });
   });
 
