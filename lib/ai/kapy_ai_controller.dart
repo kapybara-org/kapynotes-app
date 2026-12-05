@@ -743,7 +743,7 @@ class KapyAiController extends KapyAi {
       _library != null &&
       answer.role == KapyRole.assistant &&
       answer.act == null &&
-      answer.text.trim().isNotEmpty;
+      answer.shown.trim().isNotEmpty;
 
   @override
   ({String? noteId, String? refused}) saveAsNote(
@@ -760,7 +760,7 @@ class KapyAiController extends KapyAi {
         if (message.role == KapyRole.user) message.text,
     ].lastOrNull;
     final made = noteTextOf(
-      keepLinks(answer.text, linksIn(linkSources(chat, answer))),
+      keepLinks(answer.shown, linksIn(linkSources(chat, answer))),
       markdownNote: _markdownNote(),
     );
     if (made.text.length > McpLibrary.maxNoteText) {

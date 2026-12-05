@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/answer_markdown.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
 
 /// What a block shows once its inline marks are drawn.
 List<String> shown(List<AnswerBlock> blocks) => [
@@ -131,5 +132,89 @@ void main() {
     expect(answerPlainText('Before\n\n---\n\nAfter'), 'Before\n\n---\nAfter');
     expect(answerPlainText('---\nAfter'), '---\nAfter');
     expect(answerPlainText('> Quoted\n>\n> ---'), '“ Quoted\n“ \n“ ---');
+  });
+
+  group('an answer stopped part way draws as finished', () {
+    test('in the middle of bold, its mark closes', () {
+      expect(finishedAnswer('Pay **Ma'), 'Pay **Ma**');
+      expect(answerBlocks(finishedAnswer('Pay **Ma')), [
+        const AnswerParagraph('Pay **Ma**'),
+      ]);
+      expect(finishedAnswer('Pay *the* **'), 'Pay *the*');
+      expect(finishedAnswer('Run `npm i'), 'Run `npm i`');
+      expect(finishedAnswer('A ~~gone and _quiet'), 'A ~~gone and _quiet_~~');
+      expect(finishedAnswer('use file_name'), 'use file_name');
+    });
+
+    test('a link cut in its address keeps its words', () {
+      expect(finishedAnswer('See [the sheet](https://exa'), 'See the sheet');
+      expect(finishedAnswer('See [the **sheet'), 'See [the **sheet**');
+    });
+
+    test('in a list, a bare mark goes and the last item closes', () {
+      expect(
+        finishedAnswer('Pack:\n- rain jacket\n- '),
+        'Pack:\n- rain jacket',
+      );
+      expect(
+        finishedAnswer('Pack:\n- rain jacket\n2.'),
+        'Pack:\n- rain jacket',
+      );
+      expect(answerBlocks(finishedAnswer('Pack:\n- rain jacket\n- **adap')), [
+        const AnswerParagraph('Pack:'),
+        const AnswerItem('rain jacket'),
+        const AnswerItem('**adap**'),
+      ]);
+      expect(finishedAnswer('Words\n## '), 'Words');
+    });
+
+    test('in a code block, the code stays and the block closes', () {
+      expect(answerBlocks(finishedAnswer('Run:\n```sh\nnpm i\nnpm t')), [
+        const AnswerParagraph('Run:'),
+        const AnswerCode('npm i\nnpm t', language: 'sh'),
+      ]);
+      expect(answerBlocks(finishedAnswer('Run:\n```sh\nnpm i\n``')), [
+        const AnswerParagraph('Run:'),
+        const AnswerCode('npm i', language: 'sh'),
+      ]);
+      expect(finishedAnswer('Run:\n```sh'), 'Run:');
+      expect(finishedAnswer('Run:\n~~~\nls\n'), 'Run:\n~~~\nls\n~~~');
+    });
+
+    test('in a table, a half row goes, and a table with no rule goes', () {
+      const table = '| A | B |\n|---|---|\n| 1 | 2 |';
+      expect(finishedAnswer('$table\n| 3 | 4'), table);
+      expect(
+        answerBlocks(finishedAnswer('$table\n| 3 | 4')),
+        answerBlocks(table),
+      );
+      expect(finishedAnswer('Costs:\n| A | B |\n| -'), 'Costs:');
+      expect(finishedAnswer('Costs:\n| A | B |'), 'Costs:');
+      expect(
+        finishedAnswer('Costs:\n| A | B |\n|---|---|'),
+        'Costs:\n| A | B |\n|---|---|',
+      );
+      expect(finishedAnswer('| A | **B'), '');
+    });
+
+    test('an answer shows, copies and saves as finished only when it never '
+        'finished', () {
+      KapyMessage answer(KapyEnd? end) => KapyMessage(
+        id: 'a',
+        role: KapyRole.assistant,
+        text: 'Pay **Ma',
+        at: DateTime(2026, 12, 5),
+        end: end,
+      );
+      expect(answer(null).shown, 'Pay **Ma');
+      expect(answer(KapyEnd.stopped).shown, 'Pay **Ma**');
+      expect(answer(KapyEnd.cut).shown, 'Pay **Ma**');
+    });
+
+    test('what came before is kept as it came', () {
+      const before = '# Plan\n\n- **one**\n\n```\ncode\n```\n\n> said';
+      expect(finishedAnswer(before), before);
+      expect(finishedAnswer('$before\n\nAnd **mo'), '$before\n\nAnd **mo**');
+    });
   });
 }

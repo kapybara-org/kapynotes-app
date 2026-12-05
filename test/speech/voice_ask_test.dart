@@ -157,7 +157,7 @@ String _hint(WidgetTester tester) => tester
     .hintText!;
 
 /// Hands the question just asked its answer.
-void _answer(FakeKapyAi ai, String text, {Duration? readTo}) {
+void _answer(FakeKapyAi ai, String text, {Duration? readTo, KapyEnd? end}) {
   final asked = ai.current!;
   final answered = KapyChat(
     id: asked.id,
@@ -175,6 +175,7 @@ void _answer(FakeKapyAi ai, String text, {Duration? readTo}) {
         at: asked.updatedAt,
         model: KapyModel.cloud,
         readTo: readTo,
+        end: end,
       ),
     ],
   );
@@ -441,6 +442,37 @@ void main() {
       expect(inserted, _cited);
     },
   );
+
+  testWidgets('an answer stopped part way shows and copies as finished', (
+    tester,
+  ) async {
+    final ai = FakeKapyAi(pro: true);
+    final copied = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    await _show(tester, _window(ai));
+    await tester.tap(find.text('What did Arjun ask for?'));
+    _answer(ai, 'Arjun asked for the **annual pl', end: KapyEnd.stopped);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('**'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('voice-ask-copy')));
+    await tester.pump();
+    expect(copied, ['Arjun asked for the **annual pl**']);
+  });
 
   testWidgets('an answer that read part of a long recording says how much', (
     tester,

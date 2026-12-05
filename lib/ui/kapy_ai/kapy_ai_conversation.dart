@@ -775,6 +775,8 @@ class _Answer extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final source = this.source;
+    // Stopped before any words came: only its "Stopped" line.
+    final said = message.shown.trim().isNotEmpty;
     final copy = KapyAiIconButton(
       key: const ValueKey('kapy-ai-copy'),
       icon: KapyIcons.copyRounded,
@@ -784,7 +786,7 @@ class _Answer extends StatelessWidget {
       radius: AppRadii.control,
       color: palette.textTertiary,
       onPressed: () {
-        unawaited(Clipboard.setData(ClipboardData(text: message.text)));
+        unawaited(Clipboard.setData(ClipboardData(text: message.shown)));
         Toast.show(context, 'Copied', icon: KapyIcons.copyRounded);
       },
     );
@@ -792,7 +794,7 @@ class _Answer extends StatelessWidget {
     final title = addToNoteTitle;
     final saves = kapyAi.canSaveAsNote(message);
     void added() {
-      if (add!(message.text)) {
+      if (add!(message.shown)) {
         Toast.show(
           context,
           'Added to the note',
@@ -824,7 +826,7 @@ class _Answer extends StatelessWidget {
       }
     }
 
-    final addToNote = add == null && !saves
+    final addToNote = !said || (add == null && !saves)
         ? null
         : Builder(
             builder: (button) => KapyAiIconButton(
@@ -885,11 +887,12 @@ class _Answer extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        KapyAiMarkdown(
-          message.text,
-          sources: sources,
-          style: compact ? kapyText(15, 22, palette.textPrimary) : null,
-        ),
+        if (said)
+          KapyAiMarkdown(
+            message.shown,
+            sources: sources,
+            style: compact ? kapyText(15, 22, palette.textPrimary) : null,
+          ),
         if (message.act != null) ...[
           const SizedBox(height: 10),
           KapyAiChange(
@@ -917,7 +920,7 @@ class _Answer extends StatelessWidget {
           Row(
             children: [
               if (period == null) ...[
-                copy,
+                if (said) copy,
                 if (addToNote != null) ...[const SizedBox(width: 2), addToNote],
                 for (final action in actions) ...[
                   const SizedBox(width: 2),
@@ -950,7 +953,7 @@ class _Answer extends StatelessWidget {
                 const SizedBox(width: 6),
                 ...actions,
                 ?addToNote,
-                copy,
+                if (said) copy,
               ],
             ],
           ),
@@ -1424,7 +1427,7 @@ String kapySpokenAnswer(KapyMessage answer) {
     }
   }
 
-  say(answerBlocks(answer.text));
+  say(answerBlocks(answer.shown));
   final words = [
     for (final line in lines)
       if (line.trim() case final words when words.isNotEmpty)

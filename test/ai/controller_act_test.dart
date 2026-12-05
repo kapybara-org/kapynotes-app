@@ -467,6 +467,25 @@ void main() {
     expect(notes.byId('kyoto')!.body, _kyoto);
   });
 
+  test('New note keeps a stopped answer as it shows, its open marks '
+      'closed', () async {
+    answered = 'Two are left.';
+    final ai = await build();
+    await ask(ai, 'Which tasks are left in this note?', noteId: 'kyoto');
+    final stopped = KapyMessage(
+      id: 'stopped',
+      role: KapyRole.assistant,
+      text: 'Still to pack: the **rain ja',
+      at: DateTime(2026, 12, 5),
+      end: KapyEnd.stopped,
+    );
+
+    final made = ai.saveAsNote(ai.current!, stopped);
+    final body = notes.byId(made.noteId!)!.body;
+    expect(body, contains('Still to pack: the rain ja'));
+    expect(body, isNot(contains('**')));
+  });
+
   test('New note says why when no note can be made', () async {
     answered = 'Two are left.';
     final ai = await build(canCreate: false);

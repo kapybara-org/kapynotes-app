@@ -397,6 +397,87 @@ void main() {
       expect(controller.composer.text, 'And the chargers?');
     });
 
+    testWidgets('an answer stopped part way draws as finished, and copies '
+        'as it shows', (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Packing',
+            messages: [
+              _question('What is left to pack?'),
+              KapyMessage(
+                id: 'a',
+                role: KapyRole.assistant,
+                text: 'Still to pack:\n- the **rain jac',
+                at: _now,
+                model: FakeKapyAi.appleIntelligence,
+                end: KapyEnd.stopped,
+              ),
+            ],
+          ),
+        );
+      final controller = KapyAiPanelController()..open();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+
+      expect(find.textContaining('**'), findsNothing);
+      expect(
+        find.textContaining('rain jac', findRichText: true),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-copy')));
+      await tester.pump();
+      expect(copied, 'Still to pack:\n- the **rain jac**');
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('an answer stopped before any words shows only its Stopped '
+        'line', (tester) async {
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Costs',
+            messages: [
+              _question('What did it cost?'),
+              KapyMessage(
+                id: 'a',
+                role: KapyRole.assistant,
+                text: '| Item | Cost |\n| -',
+                at: _now,
+                model: FakeKapyAi.appleIntelligence,
+                end: KapyEnd.stopped,
+              ),
+            ],
+          ),
+        );
+      final controller = KapyAiPanelController()..open(noteId: 'n1');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+
+      expect(find.textContaining('Stopped'), findsOneWidget);
+      expect(find.textContaining('Item'), findsNothing);
+      expect(find.byKey(const ValueKey('kapy-ai-copy')), findsNothing);
+      expect(find.byKey(const ValueKey('kapy-ai-add-to-note')), findsNothing);
+    });
+
     testWidgets('the chip’s ✕ asks across every note', (tester) async {
       final ai = FakeKapyAi();
       final controller = KapyAiPanelController()..open(noteId: 'n1');

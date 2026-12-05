@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../recaps/recap_period.dart';
 import 'answer_engine.dart';
+import 'answer_markdown.dart';
 import 'period_scope.dart';
 
 /// The shared contract between Kapy AI's engine (lib/ai/) and its UI
@@ -541,6 +542,11 @@ class KapyMessage {
 
   /// For an answer that never finished: why. Null for a whole one.
   final KapyEnd? end;
+
+  /// What it says as shown, copied and saved: an answer that never finished
+  /// as Markdown that draws as finished ([finishedAnswer]). Empty when
+  /// nothing of it could show.
+  String get shown => end == null ? text : finishedAnswer(text);
 
   KapyMessage withAct(KapyAct act) => KapyMessage(
     id: id,
