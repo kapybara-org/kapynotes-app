@@ -16,6 +16,7 @@ import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
 import '../context_menu.dart';
+import '../editor/editor_context_menu.dart' show kapySelectionMenu;
 import '../kapy_cursor_peek.dart';
 import '../../recaps/recap_period.dart';
 import '../mobile_data_sheet.dart';
@@ -363,6 +364,7 @@ class KapyAiConversation extends StatefulWidget {
 
 class _KapyAiConversationState extends State<KapyAiConversation> {
   final _scroll = _AnchoredScrollController();
+  final _lines = _ChatLines();
 
   /// The newest answer already in the chat, so a screen reader hears each
   /// answer once, as it lands, and not the ones a chat opens with.
@@ -393,6 +395,7 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
   @override
   void dispose() {
     _scroll.dispose();
+    _lines.dispose();
     super.dispose();
   }
 
@@ -492,28 +495,40 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
           style: compact ? kapyText(15, 22, context.palette.textPrimary) : null,
         ),
       if (pending != null)
-        Semantics(
-          container: true,
-          liveRegion: true,
-          child: KapyAiNotice(
-            kapyAi: kapyAi,
-            pending: pending,
-            onPickAnother: widget.onPickAnother,
-            onManageAccounts: widget.onManageAccounts,
-            onSignIn: widget.onSignIn,
-            onUpgrade: widget.onUpgrade,
+        SelectionContainer.disabled(
+          child: Semantics(
+            container: true,
+            liveRegion: true,
+            child: KapyAiNotice(
+              kapyAi: kapyAi,
+              pending: pending,
+              onPickAnother: widget.onPickAnother,
+              onManageAccounts: widget.onManageAccounts,
+              onSignIn: widget.onSignIn,
+              onUpgrade: widget.onUpgrade,
+            ),
           ),
         ),
-      if (waiting) _Thinking(kapyAi.working),
+      if (waiting)
+        SelectionContainer.disabled(child: _Thinking(kapyAi.working)),
     ];
-    final column = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final child in children) ...[
-          if (child != children.first) SizedBox(height: compact ? 16 : 18),
-          child,
-        ],
-      ],
+    // Every word of the chat selects, and copies, as on a page: questions
+    // and answers alike. What is not the chat's words (buttons, the sources
+    // box, notices, the line under an answer) stays out of a selection.
+    final column = SelectionArea(
+      contextMenuBuilder: kapySelectionMenu,
+      child: SelectionContainer(
+        delegate: _lines,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final child in children) ...[
+              if (child != children.first) SizedBox(height: compact ? 16 : 18),
+              child,
+            ],
+          ],
+        ),
+      ),
     );
     if (!compact) {
       return SingleChildScrollView(
@@ -564,6 +579,31 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
       named,
       credits == 1 ? '1 credit' : '$credits credits',
     ].join(' · ');
+  }
+}
+
+/// Copies a chat's words as they read: a line to each question, paragraph
+/// and list item, and what sits on one line (a bullet and its item, a
+/// table's cells) on one line, a space apart.
+class _ChatLines extends StaticSelectionContainerDelegate {
+  @override
+  SelectedContent? getSelectedContent() {
+    final buffer = StringBuffer();
+    Rect? last;
+    var any = false;
+    for (final selectable in selectables) {
+      final data = selectable.getSelectedContent();
+      if (data == null) continue;
+      final box = MatrixUtils.transformRect(
+        selectable.getTransformTo(null),
+        Offset.zero & selectable.size,
+      );
+      if (last != null) buffer.write(box.top >= last.bottom - 1 ? '\n' : ' ');
+      buffer.write(data.plainText);
+      last = box;
+      any = true;
+    }
+    return any ? SelectedContent(plainText: buffer.toString()) : null;
   }
 }
 
@@ -895,67 +935,76 @@ class _Answer extends StatelessWidget {
           ),
         if (message.act != null) ...[
           const SizedBox(height: 10),
-          KapyAiChange(
-            kapyAi: kapyAi,
-            message: message,
-            noteOf: noteOf,
-            onOpenNote: onOpenNote,
+          SelectionContainer.disabled(
+            child: KapyAiChange(
+              kapyAi: kapyAi,
+              message: message,
+              noteOf: noteOf,
+              onOpenNote: onOpenNote,
+            ),
           ),
         ] else if (message.read.isNotEmpty) ...[
           const SizedBox(height: 10),
-          _NotesRead(
-            message: message,
-            media: media,
-            period: period,
-            total: total,
-            noteOf: noteOf,
-            onOpenNote: onOpenNote,
-            now: now,
+          SelectionContainer.disabled(
+            child: _NotesRead(
+              message: message,
+              media: media,
+              period: period,
+              total: total,
+              noteOf: noteOf,
+              onOpenNote: onOpenNote,
+              now: now,
+            ),
           ),
         ],
         if (!compact) ...[
           const SizedBox(height: 10),
           // A note's panel (2KXQ-0) leads with Copy; a period chat (Q5N-0)
           // leads with the model's icon and its line, Copy at the end.
-          Row(
-            children: [
-              if (period == null) ...[
-                if (said) copy,
-                if (addToNote != null) ...[const SizedBox(width: 2), addToNote],
-                for (final action in actions) ...[
-                  const SizedBox(width: 2),
-                  action,
+          SelectionContainer.disabled(
+            child: Row(
+              children: [
+                if (period == null) ...[
+                  if (said) copy,
+                  if (addToNote != null) ...[
+                    const SizedBox(width: 2),
+                    addToNote,
+                  ],
+                  for (final action in actions) ...[
+                    const SizedBox(width: 2),
+                    action,
+                  ],
                 ],
-              ],
-              if (source != null) ...[
-                if (period == null)
-                  const SizedBox(width: 6)
-                else ...[
-                  KapyIcon(
-                    kapyModelIcon(message.model!.kind),
-                    size: 12,
-                    color: palette.textTertiary,
+                if (source != null) ...[
+                  if (period == null)
+                    const SizedBox(width: 6)
+                  else ...[
+                    KapyIcon(
+                      kapyModelIcon(message.model!.kind),
+                      size: 12,
+                      color: palette.textTertiary,
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  Expanded(
+                    child: Text(
+                      source,
+                      key: const ValueKey('kapy-ai-source'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: kapyText(11.5, 16, palette.textTertiary),
+                    ),
                   ),
+                ] else if (period != null)
+                  const Spacer(),
+                if (period != null) ...[
                   const SizedBox(width: 6),
+                  ...actions,
+                  ?addToNote,
+                  if (said) copy,
                 ],
-                Expanded(
-                  child: Text(
-                    source,
-                    key: const ValueKey('kapy-ai-source'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: kapyText(11.5, 16, palette.textTertiary),
-                  ),
-                ),
-              ] else if (period != null)
-                const Spacer(),
-              if (period != null) ...[
-                const SizedBox(width: 6),
-                ...actions,
-                ?addToNote,
-                if (said) copy,
               ],
-            ],
+            ),
           ),
         ],
       ],

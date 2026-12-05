@@ -7,6 +7,14 @@ import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../context_menu.dart';
 
+/// The menu of words selected on a page that can't be edited, such as a
+/// Kapy AI chat: Copy and Select all, in the same quiet menu as a field's.
+Widget kapySelectionMenu(BuildContext context, SelectableRegionState state) =>
+    NoteEditorContextMenu(
+      anchors: state.contextMenuAnchors,
+      buttonItems: state.contextMenuButtonItems,
+    );
+
 /// The right-click menu of a plain text field (search, rename, settings and
 /// the rest): hand it to the field as its `contextMenuBuilder`, so the stock
 /// menu never slides over the pointer near the window's edge. A phone keeps
