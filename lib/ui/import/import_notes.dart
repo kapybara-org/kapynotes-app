@@ -59,8 +59,10 @@ class _SystemPicker extends ImportFilePicker {
 
 /// Opens Import: a dialog on a desktop, a sheet on a phone. [dropped] are
 /// files dropped on the window, read straight away as whichever app made
-/// them. [onShowFolder] opens the folder an import went into.
-Future<void> showImportNotes(
+/// them. [onShowFolder] opens the folder an import went into. Resolves true
+/// when the person finished with Done or Show notes, and false when they
+/// closed it any other way, Esc and the system's back included.
+Future<bool> showImportNotes(
   BuildContext context, {
   required NotesStore notes,
   FolderStore? folders,
@@ -71,7 +73,7 @@ Future<void> showImportNotes(
   ValueChanged<String>? onShowFolder,
   NoteArchiveService? archives,
   ImportFilePicker? picker,
-}) => showSharingSheet<void>(
+}) => showSharingSheet<bool>(
   context,
   (asSheet) => ImportNotes(
     asSheet: asSheet,
@@ -85,7 +87,7 @@ Future<void> showImportNotes(
     archives: archives,
     picker: picker,
   ),
-);
+).then((finished) => finished ?? false);
 
 /// The apps the list offers here: Notes and Reminders only where they are.
 List<ImportApp> get importAppsHere => [
@@ -264,11 +266,14 @@ class _ImportNotesState extends State<ImportNotes> {
     unawaited(_session.reset());
   }
 
-  void _close() => unawaited(Navigator.of(context).maybePop());
+  void _close({bool finished = false}) =>
+      unawaited(Navigator.of(context).maybePop(finished));
+
+  void _finish() => _close(finished: true);
 
   void _showNotes() {
     final folder = _session.result?.rootFolderId;
-    _close();
+    _finish();
     if (folder != null) widget.onShowFolder?.call(folder);
   }
 
@@ -477,7 +482,7 @@ class _ImportNotesState extends State<ImportNotes> {
           ImportAction(
             key: const ValueKey('import-done'),
             label: 'Done',
-            onPressed: _close,
+            onPressed: _finish,
           ),
         ],
       );
@@ -628,7 +633,7 @@ class _ImportNotesState extends State<ImportNotes> {
           ImportAction(
             key: const ValueKey('import-done'),
             label: 'Done',
-            onPressed: _close,
+            onPressed: _finish,
             primary: true,
           ),
       ],
@@ -681,7 +686,7 @@ class _ImportNotesState extends State<ImportNotes> {
       ImportAction(
         key: const ValueKey('import-done'),
         label: 'Done',
-        onPressed: _close,
+        onPressed: _finish,
         primary: true,
       ),
     ],
