@@ -147,6 +147,20 @@ Widget _swatches(int count) => MaterialApp(
 );
 
 void main() {
+  _onDesktops('a wheel that turns mostly up and down, with a little '
+      'sideways in it, scrolls the row by its up and down', (tester) async {
+    await _show(tester);
+    await _wheel(tester, const Offset(3, 60));
+    expect(_offset(tester), 60);
+    expect(_page(tester), 0);
+
+    _scroll(tester).jumpTo(_scroll(tester).maxScrollExtent);
+    await tester.pump();
+    await _wheel(tester, const Offset(3, 60));
+    expect(_offset(tester), _scroll(tester).maxScrollExtent);
+    expect(_page(tester), 60, reason: 'at its end the page takes it');
+  });
+
   _onDesktops('a mouse drag scrolls the row, and the row stops at its '
       'ends', (tester) async {
     await _show(tester);

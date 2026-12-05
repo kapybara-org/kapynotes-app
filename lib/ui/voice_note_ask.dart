@@ -574,9 +574,9 @@ class _VoiceAskState extends State<VoiceAsk> {
                 color: palette.separator,
               ),
           ],
-          for (final starter in starters)
+          for (final (index, starter) in starters.indexed)
             Padding(
-              padding: const EdgeInsets.only(right: 8),
+              padding: EdgeInsets.only(left: index == 0 ? 0 : 8),
               child: Center(child: starter),
             ),
         ],

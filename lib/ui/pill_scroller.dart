@@ -239,45 +239,47 @@ class _PillScrollerState extends State<PillScroller> {
       PointerDeviceKind.invertedStylus,
       PointerDeviceKind.unknown,
     };
-    return Listener(
+    return RawGestureDetector(
       behavior: HitTestBehavior.translucent,
-      onPointerSignal: _wheel,
-      child: RawGestureDetector(
-        behavior: HitTestBehavior.translucent,
-        gestures: {
-          _SidewaysDrag: GestureRecognizerFactoryWithHandlers<_SidewaysDrag>(
-            () => _SidewaysDrag(canScroll: _canScroll),
-            (drag) => drag
-              ..supportedDevices = {
-                if (widget.mouseDrag) PointerDeviceKind.mouse,
-                PointerDeviceKind.trackpad,
-              }
-              ..dragStartBehavior = DragStartBehavior.down
-              ..onStart = _dragStart
-              ..onUpdate = _dragUpdate
-              ..onEnd = _dragEnd
-              ..onCancel = _dragCancel,
-          ),
-        },
-        child: NotificationListener<ScrollMetricsNotification>(
-          onNotification: _onMetrics,
-          child: NotificationListener<ScrollNotification>(
-            onNotification: _onScroll,
-            child: ShaderMask(
-              shaderCallback: (bounds) => _fade(bounds),
-              blendMode: BlendMode.dstIn,
-              child: ScrollConfiguration(
-                behavior: ScrollConfiguration.of(context).copyWith(
-                  dragDevices: devices,
-                  scrollbars: false,
-                  physics: AppPlatform.isDesktop
-                      ? const ClampingScrollPhysics()
-                      : null,
-                ),
-                child: SingleChildScrollView(
-                  key: widget.scrollKey,
-                  controller: _controller,
-                  scrollDirection: Axis.horizontal,
+      gestures: {
+        _SidewaysDrag: GestureRecognizerFactoryWithHandlers<_SidewaysDrag>(
+          () => _SidewaysDrag(canScroll: _canScroll),
+          (drag) => drag
+            ..supportedDevices = {
+              if (widget.mouseDrag) PointerDeviceKind.mouse,
+              PointerDeviceKind.trackpad,
+            }
+            ..dragStartBehavior = DragStartBehavior.down
+            ..onStart = _dragStart
+            ..onUpdate = _dragUpdate
+            ..onEnd = _dragEnd
+            ..onCancel = _dragCancel,
+        ),
+      },
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: _onMetrics,
+        child: NotificationListener<ScrollNotification>(
+          onNotification: _onScroll,
+          child: ShaderMask(
+            shaderCallback: (bounds) => _fade(bounds),
+            blendMode: BlendMode.dstIn,
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context).copyWith(
+                dragDevices: devices,
+                scrollbars: false,
+                physics: AppPlatform.isDesktop
+                    ? const ClampingScrollPhysics()
+                    : null,
+              ),
+              child: SingleChildScrollView(
+                key: widget.scrollKey,
+                controller: _controller,
+                scrollDirection: Axis.horizontal,
+                // Inside the scroll view, so the wheel reaches this
+                // before the scroll view's own sideways handling claims it.
+                child: Listener(
+                  behavior: HitTestBehavior.translucent,
+                  onPointerSignal: _wheel,
                   child: Row(children: widget.children),
                 ),
               ),
