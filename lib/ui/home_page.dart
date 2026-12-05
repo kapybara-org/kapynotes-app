@@ -57,6 +57,7 @@ import 'voice_note_dialog.dart';
 import '../speech/speech_api.dart';
 import '../speech/speech_errors.dart';
 import 'voice_consent_sheet.dart';
+import '../ai/answer_markdown.dart' show answerPlainText;
 import '../ai/kapy_ai.dart';
 import '../ai/period_scope.dart';
 import '../ai/recording_translation.dart' show RecentLanguages;
@@ -4189,8 +4190,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onManageAccounts: () => _manageKapyAccounts(ai),
       onSignIn: _kapySignIn,
       onUpgrade: _kapyUpgrade,
+      onAddToNote: _kapyAddToNote,
       onClose: onClose,
       now: widget.notes.now,
+    );
+  }
+
+  /// Adds an answer to the note that is open, at the caret or at its end:
+  /// as written in a note in Markdown, tables and all, and as plain lines
+  /// in one that is not. Null while no note that can take it is open.
+  ValueChanged<String>? get _kapyAddToNote {
+    final note = widget.notes.byId(_selectedId ?? '');
+    if (note == null || !_canWriteNote(note)) return null;
+    return (answer) => _selectedEditor?.insertPlainLines(
+      widget.prefs.markdownEnabled ? answer : answerPlainText(answer),
     );
   }
 

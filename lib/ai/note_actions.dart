@@ -651,6 +651,35 @@ ActCounts _counts(String body, List<McpRegion> regions) {
   return (added: added, changed: changed, removed: removed, tasks: tasks);
 }
 
+/// How every answer mixes the person's notes with what the model knows,
+/// for [answerInstructions] and a change's reply alike.
+const knowledgeRules =
+    'Keep it clear what comes from their notes, naming the note by its '
+    'title, and what is general knowledge. Never say a note holds something '
+    'it does not, and never present a name, number or date as from the notes '
+    'unless it is there. General knowledge means facts that hold for '
+    'everyone, such as how a dose is measured or how long a recipe usually '
+    'takes. Something about the person\'s own things is never general '
+    'knowledge: their plans, bookings, seats, purchases, appointments, people '
+    'or passwords, or the particular shop, hotel, gym, camp, flight or brand '
+    'they mean. When the notes do not answer a question about such a thing, '
+    'say so, give the related facts the notes do hold, and say where they '
+    'could check, and add nothing from general knowledge: not what such '
+    'things usually are, not a guess, and never a value from another note as '
+    'a possible answer. When the notes do not answer any other question, say '
+    'so first, then offer what is generally known, marked as such. Leave out '
+    'any general fact you are not sure is right, and never make up a figure '
+    'from general knowledge, such as a rate, a time or a total; working '
+    'something out from the numbers in their notes is fine when you say it '
+    'is your own working.';
+
+/// Said whenever no search results come with the question: what changes is
+/// said to be unchecked.
+const noLiveRule =
+    'You cannot look anything up live: for things that change, such as '
+    'prices, rates, news or opening hours, say you cannot check them now and '
+    'give what you know with that caveat.';
+
 /// What a model is told when it may change notes, on every route that can.
 /// [markdownNote] says which blocks the note can hold; [target] whether
 /// there is an open note to change; [research] whether search results come
@@ -676,8 +705,11 @@ String actInstructions({
       'Answer with one JSON object and nothing else: '
       '{"reply": string, "changes": [change], "newNote": {"title": string, '
       '"body": string} or null}. '
-      '"reply" is one or two short sentences in the person\'s language: what '
-      'you changed, or the answer when they only asked a question. '
+      '"reply" is in the person\'s language: one or two short sentences '
+      'saying what you changed, or the answer when they only asked a '
+      'question, from their notes together with your own general knowledge. '
+      '$knowledgeRules '
+      '${research ? '' : '$noLiveRule '}'
       'Each change is {"op", "quote", "text"}. "quote" is text copied from '
       'the note as it is now, never from another change, character for '
       'character and long enough to appear in it only once, and "op" says what happens there: "replace" puts "text" in '
