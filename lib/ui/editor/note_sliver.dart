@@ -240,6 +240,17 @@ class NoteLayout {
   /// offsets. Null, or null for a line, to fill the writing's own boxes.
   List<Rect>? Function(int line, TextRange selected)? selectionOf;
 
+  /// The shape the rects [selectionOf] gives for a line are cut to, in the
+  /// line's coordinates, such as a table's rounded edge; null for none.
+  RRect? Function(int line)? selectionClipOf;
+
+  /// Where a selection handle points, in the coordinates of the line holding
+  /// [offset], when its end of the selection is somewhere the writing doesn't
+  /// show, such as a table's edge: the start handle when [start], the end
+  /// handle otherwise. Null, or null for an offset, to point under the
+  /// writing as usual.
+  Offset? Function(int offset, {required bool start})? handleAt;
+
   /// Paragraphs of lines shown before, by what they draw, so that a line
   /// scrolled back into view, or moved by an edit above it, isn't laid out
   /// again. The least recently used go first.
@@ -1226,17 +1237,22 @@ class RenderNoteLine extends RenderBox
         extentOffset: math.min(selection.end, end) - start,
         affinity: selection.affinity,
       );
+      final at = layout.handleAt?.call(
+        first ? selection.start : selection.end,
+        start: first,
+      );
       context.pushLayer(
         LeaderLayer(
           link: link,
           offset:
               offset +
-              handlePointIn(
-                paragraph,
-                range,
-                start: first,
-                width: layout.width!,
-              ),
+              (at ??
+                  handlePointIn(
+                    paragraph,
+                    range,
+                    start: first,
+                    width: layout.width!,
+                  )),
         ),
         (context, offset) {},
         Offset.zero,
@@ -1361,8 +1377,15 @@ class RenderNoteLine extends RenderBox
     final length = layout.lines[_line].length;
     if (from == to) {
       // A blank line shows its line break selected as a selected space,
-      // which is how its paragraph is laid out.
+      // which is how its paragraph is laid out, unless the layout draws it.
       if (length == 0 && _line < layout.length - 1) {
+        final drawn = layout.selectionOf?.call(_line, TextRange.collapsed(0));
+        if (drawn != null) {
+          for (final rect in drawn) {
+            fillRect(rect.shift(offset));
+          }
+          return const [];
+        }
         for (final box in paragraph.getBoxesForSelection(
           const TextSelection(baseOffset: 0, extentOffset: 1),
           boxHeightStyle: BoxHeightStyle.strut,
@@ -1377,9 +1400,16 @@ class RenderNoteLine extends RenderBox
       TextRange(start: from, end: to),
     );
     if (drawn != null) {
+      final clip = layout.selectionClipOf?.call(_line);
+      if (clip != null) {
+        canvas
+          ..save()
+          ..clipRRect(clip.shift(offset));
+      }
       for (final rect in drawn) {
         fillRect(rect.shift(offset));
       }
+      if (clip != null) canvas.restore();
       return const [];
     }
     final widgets = _widgetOffsets;

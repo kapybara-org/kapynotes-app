@@ -92,6 +92,7 @@ class Desk {
     VideoBatchIngestor? videoIngestor,
     int Function()? videoAttachmentMaxBytes,
     VideoShrinkQueue? videoShrinks,
+    Widget Function(Widget editor)? around,
   }) async {
     attachments = initialAttachments;
     stored = body;
@@ -103,7 +104,7 @@ class Desk {
     _mockClipboard();
     shortcuts = ShortcutPrefs(_MemoryStore())..load();
     final engine = CalcEngine();
-    final editor = NoteEditor(
+    final Widget editor = NoteEditor(
       noteId: 'ux',
       initialBody: body,
       initialAttachments: initialAttachments,
@@ -132,6 +133,7 @@ class Desk {
       writingFont: WritingFont.handwritten,
       shortcuts: shortcuts,
     );
+    final placed = around?.call(editor) ?? editor;
     await tester.pumpWidget(
       MaterialApp(
         debugShowCheckedModeBanner: showDebugBanner,
@@ -143,7 +145,7 @@ class Desk {
           body: Padding(
             padding: const EdgeInsets.only(top: 80),
             child: tags == null
-                ? editor
+                ? placed
                 : TagShelf(
                     store: tags,
                     listed: () => [
@@ -152,7 +154,7 @@ class Desk {
                     untagged: () => 0,
                     isShared: (_) => false,
                     onFilter: (_) {},
-                    child: editor,
+                    child: placed,
                   ),
           ),
         ),
