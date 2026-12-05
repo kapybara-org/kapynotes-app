@@ -36,7 +36,7 @@ final class FileExport: NSObject, UIDocumentPickerDelegate {
   }
 
   private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
-    guard call.method == "save" else {
+    guard call.method == "save" || call.method == "share" else {
       result(FlutterMethodNotImplemented)
       return
     }
@@ -59,15 +59,44 @@ final class FileExport: NSObject, UIDocumentPickerDelegate {
     }
 
     // An export that was already waiting cannot be answered any more; the
-    // picker on screen is the only one the user can see.
+    // sheet on screen is the only one the user can see.
     finish(nil)
     pending = result
+
+    if call.method == "share" {
+      share(url, from: presenter)
+      return
+    }
 
     let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
     picker.delegate = self
     // The Dart side named the file; the picker shows that name and lets it be
     // changed, which is the whole point of asking.
     presenter.present(picker, animated: true)
+  }
+
+  /// The share sheet, to send the file to another app or keep it with Save
+  /// to Files. Answers with the file's name once something took it, or nil
+  /// when the sheet was closed.
+  private func share(_ url: URL, from presenter: UIViewController) {
+    let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    sheet.completionWithItemsHandler = { [weak self] _, completed, _, error in
+      guard let self else { return }
+      if let error {
+        guard let result = self.pending else { return }
+        self.pending = nil
+        result(FlutterError(code: "share-failed", message: error.localizedDescription, details: nil))
+        return
+      }
+      self.finish(completed ? url.lastPathComponent : nil)
+    }
+    // An iPad shows the sheet as a popover, which needs somewhere to point.
+    if let popover = sheet.popoverPresentationController {
+      popover.sourceView = presenter.view
+      popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 0, height: 0)
+      popover.permittedArrowDirections = []
+    }
+    presenter.present(sheet, animated: true)
   }
 
   /// The name it ended up with, or nil for a dismissal. Answers the call once

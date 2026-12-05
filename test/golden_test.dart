@@ -938,6 +938,32 @@ void main() {
     );
   });
 
+  for (final brightness in Brightness.values) {
+    testWidgets('desktop ${brightness.name} note menu with Export', (
+      tester,
+    ) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(760, 520),
+        brightness: brightness,
+      );
+      await tester.tap(find.byKey(const ValueKey('page-more')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${brightness.name}_note_menu.png'),
+      );
+      await tester.tap(find.byKey(const ValueKey('page-more-export')));
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile(
+          'goldens/desktop_${brightness.name}_export_chooser.png',
+        ),
+      );
+    });
+  }
+
   /// The archive with something in it, which is the only place a note can be
   /// thrown away for good. Two images: the resting state, and picking.
   Future<void> fillAndOpenArchive(WidgetTester tester) async {
@@ -2107,6 +2133,15 @@ void main() {
         expect(items, orderedEquals([...items]..sort()));
         await matches('page_menu');
       });
+
+      if (phone != 'se') {
+        testWidgets('phone export chooser, $name', (tester) async {
+          await pumpPhone(tester);
+          await tapAndSettle(tester, 'page-more');
+          await tapAndSettle(tester, 'page-more-export');
+          await matches('export_chooser');
+        });
+      }
 
       testWidgets('phone notes home, $name', (tester) async {
         await pumpPhone(tester);
