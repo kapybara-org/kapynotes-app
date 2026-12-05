@@ -7530,6 +7530,43 @@ void main() {
         expect(pageDate('Pricing ideas'), 'Tue');
       });
 
+      testWidgets('on $device, a note given another day reads as the rows '
+          'of that day do: its weekday under an earlier day, its time under '
+          'Today', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        final days = NoteDayStore(store);
+        await days.load();
+        await library(tester, days: days);
+        Finder row(String title) => find.byWidgetPredicate(
+          (widget) => widget is NoteListRowFace && widget.note.title == title,
+        );
+        String rowDate(String title) =>
+            tester.widget<NoteListRowFace>(row(title)).date;
+        expect(rowDate('Call with Arjun'), '11:00');
+        expect(rowDate('Standup notes'), 'Wed');
+        final standup = SidebarTimestamp.clock(
+          prefs.displayTime(
+            notes.allNotes.firstWhere((n) => n.id == 'Standup notes').updatedAt,
+          ),
+        );
+
+        days
+          ..setDay('Call with Arjun', DateTime(2026, 11, 18))
+          ..setDay('Standup notes', DateTime(2026, 11, 19));
+        await tester.pumpAndSettle();
+        expect(
+          rowDate('Call with Arjun'),
+          'Wed',
+          reason: 'edited today, given Wednesday, it sits under Yesterday',
+        );
+        expect(
+          rowDate('Standup notes'),
+          standup,
+          reason: 'edited Wednesday, given today, it sits under Today',
+        );
+      });
+
       testWidgets('on $device, someone in a shared note under a day heading '
           'shows where its time would be', (tester) async {
         AppPlatform.debugTargetPlatformOverride = platform;
@@ -16131,6 +16168,47 @@ void main() {
           find.descendant(of: row(title), matching: find.text(stamp)),
           findsOneWidget,
           reason: "today's rows give the time and earlier days' the weekday",
+        );
+      }
+    });
+
+    testWidgets('a note given another day reads as that day\'s rows do: its '
+        'weekday under an earlier day, its time under Today', (tester) async {
+      int at(int day, int hour) =>
+          DateTime(2026, 11, day, hour).millisecondsSinceEpoch;
+      store.data['notes.v1'] = [
+        for (final (id, body, day, hour) in [
+          ('moved', 'Call with Arjun', 19, 9),
+          ('kept', 'Quote for the deck', 18, 17),
+          ('later', 'Renewal notes', 18, 11),
+        ])
+          {
+            'id': id,
+            'body': body,
+            'createdAt': at(day, hour),
+            'updatedAt': at(day, hour),
+          },
+      ];
+      notes = NotesStore(store, now: () => DateTime(2026, 11, 19, 12));
+      final days = NoteDayStore(store);
+      await notes.load();
+      await days.load();
+      days
+        ..setDay('moved', DateTime(2026, 11, 18))
+        ..setDay('later', DateTime(2026, 11, 19));
+      await pumpApp(tester, size: const Size(393, 852), days: days);
+      await showNotesList(tester);
+
+      Finder row(String title) => find.widgetWithText(NoteRow, title);
+      for (final (title, stamp) in [
+        ('Call with Arjun', 'Wed'),
+        ('Quote for the deck', 'Wed'),
+        ('Renewal notes', '11:00'),
+      ]) {
+        expect(
+          find.descendant(of: row(title), matching: find.text(stamp)),
+          findsOneWidget,
+          reason: title,
         );
       }
     });
