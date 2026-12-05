@@ -5170,6 +5170,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 final day => (note) => _dayOfNote(note) == day,
               },
               pickedLater: _pickedLater,
+              onPickDay: pageDays == null ? null : _pickDay,
               revealId: _pickedDayReveal,
               when: _when,
               onWhenChanged: _setWhen,

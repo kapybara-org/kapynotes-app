@@ -6469,6 +6469,62 @@ void main() {
       expect(tabTitles(tester), ['Standup notes']);
     });
 
+    testWidgets("a day's heading in the list picks that day, as the week's "
+        'own day does: its notes come up and the week moves to it (KAPY-153)', (
+      tester,
+    ) async {
+      final days = NoteDayStore(store);
+      await days.load();
+      await library(tester, days: days);
+      Finder heading(String label) => find.ancestor(
+        of: find.byWidgetPredicate(
+          (widget) => widget is RecapDayTitle && widget.label == label,
+        ),
+        matching: find.byType(PickDayHeading),
+      );
+      DateTime? picked() =>
+          tester.widget<DayStrip>(find.byType(DayStrip)).picked;
+      expect(
+        tester.getSemantics(heading('Tue 17')),
+        isSemantics(isButton: true, hasTapAction: true, isHeader: true),
+      );
+
+      // A later day's heading over the list picks it too.
+      days.setDay('October plan', DateTime(2026, 11, 21));
+      await tester.pumpAndSettle();
+      await tap(tester, day(21));
+      final later = find.byKey(const ValueKey('sidebar-group-picked-later'));
+      expect(tester.widget<NotesGroupHeading>(later).onTap, isNotNull);
+
+      await tap(tester, heading('Tue 17'));
+      expect(picked(), DateTime(2026, 11, 17));
+      expect(tabTitles(tester), ['Pricing ideas']);
+      expect(openNoteBody(tester), 'Pricing ideas');
+      expect(lit(tester), ['Pricing ideas']);
+
+      await tap(tester, heading('Yesterday'));
+      expect(picked(), DateTime(2026, 11, 18));
+      expect(tabTitles(tester), ['Standup notes']);
+
+      // The day shown, its tabs on screen, stays as it is.
+      await tap(tester, find.widgetWithText(NoteRow, 'Pricing ideas'));
+      expect(tabTitles(tester), ['Pricing ideas']);
+      await tap(tester, heading('Tue 17'));
+      expect(tabTitles(tester), ['Pricing ideas']);
+
+      // Grouped by tag or A to Z, no heading is a day's.
+      for (final grouping in [NotesGrouping.byTag, NotesGrouping.aToZ]) {
+        prefs.notesGrouping = grouping;
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widgetList<PickDayHeading>(find.byType(PickDayHeading))
+              .where((heading) => heading.onTap != null),
+          isEmpty,
+        );
+      }
+    });
+
     testWidgets("a day picked brings its heading, whole, to the list's top, "
         'or as near as the list ends allow (KAPY-153)', (tester) async {
       store.data['notes.v1'] = [
