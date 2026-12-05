@@ -1,0 +1,9 @@
+Kapy AI answers as it writes. Export any note.
+
+- Kapy AI's answers appear as they're written.
+- Try again for a new answer, or edit a question to ask again.
+- Export any note as a PDF, Word document, Markdown or plain text.
+- Picking a day brings up its notes, and new notes stay on that day.
+- Save a Kapy AI answer as a new note.
+- Empty pages say what to do next.
+- The first tap in a table cell lands in it.

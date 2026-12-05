@@ -1,0 +1,13 @@
+Kapy Notes 1.35.21
+
+- Kapy AI's answers appear as they're written, with lists and tables laid out.
+- Try again for a new answer and flip between versions, or edit a question to ask again.
+- A question gets an answer from Kapy AI and never changes your note.
+- "This note" in Kapy AI follows the note on screen.
+- Tap the credits ring to see how much Kapy AI you have left this month.
+- Export any note as a PDF, Word document, Markdown or plain text, then save or share it.
+- Picking a day brings up its notes, and a new note stays on the day you made it for.
+- A note scrolls past its end, so its last line can sit mid-screen.
+- Save a Kapy AI answer as a new note.
+- Every empty page says what goes there and what to do next.
+- The first tap in a table cell always lands in it, and new tables start with even columns.
