@@ -22,7 +22,12 @@ void main() {
     }
     await openImport(tester);
     await readHere(tester, 'reminders');
-    await waitFor(tester, readDone, limit: const Duration(seconds: 30));
+    await waitFor(
+      tester,
+      readDone,
+      limit: const Duration(seconds: 30),
+      meanwhile: answerReminders('Allow'),
+    );
 
     expect(find.byKey(const ValueKey('import-problem')), findsNothing);
     await screenshot('reminders-read-iphone', device: true);

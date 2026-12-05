@@ -209,6 +209,14 @@ Future<String?> _act(String device, String action) async {
     return error;
   }
 
+  Future<String?> answer(String label) async {
+    try {
+      return await run('axe', ['tap', '--label', label, '--udid', device]);
+    } on ProcessException catch (missing) {
+      return 'answering needs AXe: ${missing.message}';
+    }
+  }
+
   // What SpringBoard tells whoever asks about the simulator's screen:
   // `hasBlankedScreen` once it has gone dark, `lockstate` while it is locked.
   Future<bool> springBoard(String state) async {
@@ -265,6 +273,9 @@ Future<String?> _act(String device, String action) async {
       ),
       // Held, the Dynamic Island opens to all it shows.
       'hold-island' => touch(201, 32, hold: 1),
+      // A button of the system's own question over the app, such as Allow on
+      // its question about Reminders, pressed by its label.
+      _ when action.startsWith('answer:') => answer(action.substring(7)),
       // A first Home lights a dark Lock Screen, and with no passcode either
       // press opens the phone; one more on the Home Screen does nothing.
       'unlock' => press(
