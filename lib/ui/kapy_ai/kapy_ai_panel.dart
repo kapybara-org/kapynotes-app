@@ -347,8 +347,9 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     _fieldFocus.requestFocus();
   }
 
-  /// Esc closes what is on top first: the picker, then the panel. While an
-  /// input method is composing in the field, Esc is the input method's.
+  /// Esc closes what is on top first: the picker, then an answer being
+  /// written, which it stops as Stop does, then the panel. While an input
+  /// method is composing in the field, Esc is the input method's.
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent ||
         event.logicalKey != LogicalKeyboardKey.escape) {
@@ -359,6 +360,8 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     }
     if (_picking) {
       setState(() => _picking = false);
+    } else if (_ai.answering) {
+      _ai.stopAnswer();
     } else {
       widget.onClose();
     }

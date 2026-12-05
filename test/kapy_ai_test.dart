@@ -205,6 +205,79 @@ void main() {
       expect(ai.calls, ['ask:What did I budget?:n1']);
     });
 
+    testWidgets('a screen reader hears each answer once as it lands, and '
+        'tells questions from answers', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Packing',
+            messages: [
+              _question('What is left to pack?'),
+              _answer('The **rain jacket** and the adapter.'),
+            ],
+          ),
+        );
+      final controller = KapyAiPanelController()..open();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+      expect(tester.takeAnnouncements(), isEmpty);
+      expect(
+        find.bySemanticsLabel(RegExp(r'^You asked\nWhat is left to pack\?')),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel(RegExp(r'^Kapy AI answered\n')),
+        findsOneWidget,
+      );
+
+      ai.set(answering: true);
+      await tester.pump();
+      expect(
+        tester.getSemantics(find.byKey(const ValueKey('kapy-ai-thinking'))),
+        matchesSemantics(label: 'Reading your notes…', isLiveRegion: true),
+      );
+
+      ai.set(
+        answering: false,
+        current: _chat(
+          'c1',
+          'Packing',
+          messages: [
+            _question('What is left to pack?'),
+            _answer('The **rain jacket** and the adapter.'),
+            _question('And the chargers?'),
+            KapyMessage(
+              id: 'a2',
+              role: KapyRole.assistant,
+              text: 'Both chargers are in the `Tech` note.',
+              at: _now,
+            ),
+          ],
+        ),
+      );
+      await tester.pump();
+      expect(
+        tester.takeAnnouncements(),
+        contains(
+          isAccessibilityAnnouncement(
+            'Kapy AI answered. Both chargers are in the Tech note.',
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeAnnouncements(), isEmpty);
+      semantics.dispose();
+    });
+
+    test('a long answer is spoken in part, cut at a word', () {
+      final spoken = kapySpokenAnswer(List.filled(80, 'word').join(' '));
+      expect(spoken, startsWith('Kapy AI answered. word word'));
+      expect(spoken, endsWith('word…'));
+      expect(spoken.length, lessThan(330));
+    });
+
     testWidgets('the chip’s ✕ asks across every note', (tester) async {
       final ai = FakeKapyAi();
       final controller = KapyAiPanelController()..open(noteId: 'n1');
@@ -1896,6 +1969,40 @@ void main() {
 
       expect(ai.calls, ['deleteChat:today']);
       expect(find.text('Trip budget'), findsNothing);
+    });
+
+    testWidgets('a right-click on a chat offers Rename and Delete', (
+      tester,
+    ) async {
+      final ai = await open(tester);
+      Future<void> rightClick(String id) async {
+        await tester.tap(
+          find.byKey(ValueKey('kapy-ai-chat-$id')),
+          buttons: kSecondaryButton,
+          kind: PointerDeviceKind.mouse,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await rightClick('today');
+      expect(ai.calls, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-chat-menu-rename')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('kapy-ai-rename-field')),
+        'Flights',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(ai.calls, ['renameChat:today:Flights']);
+
+      await rightClick('week');
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-chat-menu-delete')));
+      await tester.pumpAndSettle();
+      expect(ai.calls, ['renameChat:today:Flights']);
+      await tester.tap(find.text('Delete'));
+      await tester.pump();
+      expect(ai.calls, ['renameChat:today:Flights', 'deleteChat:week']);
     });
   });
 
