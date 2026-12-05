@@ -18,9 +18,21 @@ class ReadNote {
 
 /// What a question read, and how many notes it could have.
 class Retrieval {
-  const Retrieval({required this.notes, required this.matching});
+  const Retrieval({
+    required this.notes,
+    required this.matching,
+    this.partly = const [],
+    this.leftOver = 0,
+  });
 
   final List<ReadNote> notes;
+
+  /// The titles of the picked notes read only in part, since all of them
+  /// together were more than the model reads.
+  final List<String> partly;
+
+  /// How many picked notes were past the most one answer reads.
+  final int leftOver;
 
   /// The notes with at least one of the question's words: "Read 3 of the 7
   /// matching notes". None when nothing was searched, as for the "This note"
@@ -111,6 +123,7 @@ Retrieval retrieve({
   required String question,
   required RetrievalBudget budget,
   String? noteId,
+  List<String> mentioned = const [],
   RetrievalScope? scope,
   String Function(Note note)? mediaWords,
 }) {
@@ -119,6 +132,9 @@ Retrieval retrieve({
       note == null || mediaWords == null ? '' : '\n${mediaWords(note)}';
   if (scope != null) {
     return _withinScope(store, scope, terms, budget, extra);
+  }
+  if (mentioned.isNotEmpty) {
+    return _picked(store, [?noteId, ...mentioned], budget);
   }
   if (noteId != null) {
     final chip = _visible(store, noteId);
@@ -173,6 +189,58 @@ Retrieval _withinScope(
       for (final entry in ranked) entry.note,
     ], budget),
     matching: matched.isEmpty ? scope.total : notes.length,
+  );
+}
+
+/// The notes picked for a question, the chip's first, each read in full
+/// when they all fit and otherwise each given an even share of the room,
+/// the first part of a long one read. None is dropped without a word: past
+/// the most one answer reads, [Retrieval.leftOver] counts them.
+Retrieval _picked(NotesStore store, List<String> ids, RetrievalBudget budget) {
+  final notes = <Note>[];
+  for (final id in {...ids}) {
+    if (_visible(store, id) case final note?) notes.add(note);
+  }
+  final read = notes.take(budget.notes).map(_asRead).toList();
+  final room = [for (final note in read) note.text.length];
+  var left = budget.chars;
+  var open = [for (var i = 0; i < read.length; i++) i];
+  final share = List.filled(read.length, 0);
+  while (open.isNotEmpty) {
+    final even = left ~/ open.length;
+    if (even == 0) break;
+    final still = <int>[];
+    for (final i in open) {
+      final want = room[i] - share[i];
+      final cap = budget.charsPerNote - share[i];
+      final give = [want, even, cap].reduce((a, b) => a < b ? a : b);
+      share[i] += give;
+      left -= give;
+      if (share[i] < room[i] && share[i] < budget.charsPerNote) still.add(i);
+    }
+    open = still;
+  }
+  final partly = <String>[];
+  final fitted = <ReadNote>[];
+  for (final (i, note) in read.indexed) {
+    final cut = share[i] < note.text.length;
+    if (cut) partly.add(note.title);
+    fitted.add(
+      ReadNote(
+        id: note.id,
+        title: note.title.length > _maxTitleChars
+            ? note.title.substring(0, _maxTitleChars)
+            : note.title,
+        text: cut ? note.text.substring(0, share[i]) : note.text,
+        edited: note.edited,
+      ),
+    );
+  }
+  return Retrieval(
+    notes: fitted,
+    matching: 0,
+    partly: partly,
+    leftOver: notes.length - read.length,
   );
 }
 

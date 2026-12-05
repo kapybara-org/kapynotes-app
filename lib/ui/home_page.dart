@@ -113,6 +113,7 @@ import 'context_menu.dart';
 import 'day_strip.dart';
 import 'phone_tab_row.dart';
 import 'hidden_notes_gate.dart';
+import 'kapy_ai/kapy_ai_mentions.dart' show KapyMentionPlace;
 import 'kapy_ai/kapy_ai_page.dart';
 import 'kapy_ai/kapy_ai_panel.dart';
 import 'kapy_ai/kapy_ai_settings.dart';
@@ -4157,6 +4158,38 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onUpgrade: _kapyUpgrade,
       onClose: onClose,
       now: widget.notes.now,
+      mentionPlace: _kapyMentionPlace,
+    );
+  }
+
+  /// Where the person is, for what Kapy AI's @ and Add offer: every note it
+  /// may read, theirs and those shared with them, newest first, the note on
+  /// screen, the open tabs, the notes opened lately, the folders and each
+  /// day's notes as the list shows them.
+  KapyMentionPlace _kapyMentionPlace() {
+    final tree = widget.folders?.tree;
+    final notes = [
+      for (final note in widget.notes.allNotes)
+        if (_kapyNoteOf(note.id) != null) note,
+    ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return KapyMentionPlace(
+      notes: notes,
+      today: _todayShown,
+      notesOnDay: (day) => [
+        for (final note in _notesOn(day))
+          if (_kapyNoteOf(note.id) != null) note,
+      ],
+      dayOf: _dayOfNote,
+      onScreen: _kapyNoteOnScreen,
+      open: [
+        for (final tab in _workspace.tabs)
+          if (tab.folderId == null) ...tab.noteIds,
+      ],
+      recent: widget.prefs.recentlyOpenedNoteIds,
+      folders: tree == null ? const [] : tree.folders.toList(),
+      notesInFolder: tree == null
+          ? null
+          : (id) => tree.notesIn(notes, id, deep: true),
     );
   }
 
