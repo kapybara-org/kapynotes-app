@@ -167,7 +167,20 @@ void main() {
         null,
       ),
     );
-    await tester.tap(find.byKey(const ValueKey('kapy-ai-question-copy')));
+    // Beside the question, on its own row, so they take no height.
+    final copy = find.byKey(const ValueKey('kapy-ai-question-copy'));
+    expect(
+      tester.getCenter(copy).dy,
+      moreOrLessEquals(
+        tester.getCenter(find.text('When do we fly?')).dy,
+        epsilon: 1,
+      ),
+    );
+    expect(
+      tester.getCenter(copy).dx,
+      lessThan(tester.getTopLeft(find.text('When do we fly?')).dx),
+    );
+    await tester.tap(copy);
     expect(copied, 'When do we fly?');
 
     await tester.tap(find.byKey(const ValueKey('kapy-ai-question-edit')));

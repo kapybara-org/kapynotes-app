@@ -267,7 +267,7 @@ void main() {
   });
 
   group('what an answer costs', () {
-    testWidgets('Kapy AI Cloud: 1 credit, and what is left beside the latest', (
+    testWidgets('Kapy AI Cloud: 1 credit, and what is left in the composer', (
       tester,
     ) async {
       await _open(
@@ -283,14 +283,11 @@ void main() {
           .widgetList<Text>(find.byKey(const ValueKey('kapy-ai-source')))
           .map((text) => text.data)
           .toList();
-      expect(lines, [
-        'Kapy AI Cloud · 1 credit',
-        'Kapy AI Cloud · 1 credit · 412 of 500 left',
-      ]);
+      expect(lines, ['Kapy AI Cloud · 1 credit', 'Kapy AI Cloud · 1 credit']);
       expect(
         tester.widget<Text>(find.byKey(const ValueKey('kapy-ai-credits'))).data,
-        'From 1 credit',
-        reason: 'what is left is said once, under the latest answer',
+        'From 1 credit · 412 left',
+        reason: 'what is left is said once, in the composer',
       );
     });
 

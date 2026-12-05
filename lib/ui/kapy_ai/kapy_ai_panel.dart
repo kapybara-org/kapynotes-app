@@ -987,22 +987,11 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       _ => 'Ask about ${kapyPeriodName(period, widget.now())}…',
     };
     final usage = _ai.cloudUsage;
-    // Once the chat on screen has a Kapy AI Cloud answer, the line under it
-    // says what is left, so the composer says only what the next one costs.
-    final chat = _ai.current;
-    final counted =
-        (period == null || chat?.scope == period) &&
-        (chat?.messages.any(
-              (message) => message.model?.kind == KapyModelKind.cloud,
-            ) ??
-            false);
     final credits =
         _ai.model.kind == KapyModelKind.cloud &&
             usage != null &&
             usage.remaining > 0
-        ? (counted
-              ? 'From 1 credit'
-              : 'From 1 credit · ${usage.remaining} left')
+        ? 'From 1 credit · ${usage.remaining} left'
         : null;
     return Padding(
       padding: EdgeInsets.fromLTRB(12, 4, 12, widget.inSheet ? 12 : 4),

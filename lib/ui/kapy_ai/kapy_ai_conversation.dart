@@ -367,10 +367,6 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
         (written?.isEmpty ?? true);
     final scope = chat.scope;
     final total = scope == null ? null : kapyAi.readPeriod(scope)?.notes;
-    final latestCloud = chat.messages.reversed
-        .where((message) => message.model?.kind == KapyModelKind.cloud)
-        .firstOrNull
-        ?.id;
     final messages = chat.messages;
     final lastQuestion = [
       for (final message in messages)
@@ -382,7 +378,7 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
           message: message,
           sources: kapyAi.linkSources(chat, message),
           media: kapyAi.mediaLines(message),
-          source: _source(message, latest: message.id == latestCloud),
+          source: _source(message),
           period: scope,
           total: total,
           noteOf: widget.noteOf,
@@ -470,12 +466,10 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
   }
 
   /// The quiet line under an answer: whether it was stopped or cut off, what
-  /// wrote it, and for Kapy AI Cloud
-  /// what it cost, with what is left beside the latest answer alone, since
-  /// that is the only one it is true of: "Kapy AI Cloud · 1 credit · 411 of
-  /// 500 left". The device's model and the person's own accounts cost
-  /// nothing, so their line names them alone.
-  String? _source(KapyMessage message, {required bool latest}) {
+  /// wrote it, and for Kapy AI Cloud what it cost: "Kapy AI Cloud · 1
+  /// credit". What is left is the composer's to say. The device's model and
+  /// the person's own accounts cost nothing, so their line names them alone.
+  String? _source(KapyMessage message) {
     final model = message.model;
     if (model == null) return null;
     final ended = switch (message.end) {
@@ -487,13 +481,11 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
     if (model.kind != KapyModelKind.cloud) {
       return [?ended, named].join(' · ');
     }
-    final usage = kapyAi.cloudUsage;
     final credits = message.credits ?? 1;
     return [
       ?ended,
       named,
       credits == 1 ? '1 credit' : '$credits credits',
-      if (latest && usage != null) '${usage.remaining} of ${usage.limit} left',
     ].join(' · ');
   }
 }
@@ -518,71 +510,15 @@ class _Question extends StatefulWidget {
   State<_Question> createState() => _QuestionState();
 }
 
-/// A question, and under it, while the pointer is over it, Copy and Edit.
+/// A question, and to its left, while the pointer is over it or a key has
+/// reached them, Copy and Edit. They take no height, so each question keeps
+/// its place above its answer.
 class _QuestionState extends State<_Question> {
   bool _hovered = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
-    final bubble = _bubble(context);
-    if (widget.compact) return bubble;
-    final palette = context.palette;
-    final shown = AppPlatform.hasPointer ? _hovered : widget.last;
-    final edit = widget.onEdit;
-    KapyAiIconButton action(
-      String name,
-      KapyIconData icon,
-      String tooltip,
-      VoidCallback onPressed,
-    ) => KapyAiIconButton(
-      key: ValueKey('kapy-ai-question-$name'),
-      icon: icon,
-      tooltip: tooltip,
-      extent: 24,
-      iconSize: 14,
-      radius: AppRadii.control,
-      color: palette.textTertiary,
-      onPressed: onPressed,
-    );
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          bubble,
-          // Kept in the layout while hidden, so the chat doesn't jump as the
-          // pointer crosses it.
-          Visibility.maintain(
-            visible: shown,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  action('copy', KapyIcons.copyRounded, 'Copy', () {
-                    unawaited(
-                      Clipboard.setData(ClipboardData(text: widget.text)),
-                    );
-                    Toast.show(context, 'Copied', icon: KapyIcons.copyRounded);
-                  }),
-                  if (edit != null)
-                    action(
-                      'edit',
-                      KapyIcons.editOutlined,
-                      'Edit and ask again',
-                      () => edit(widget.text),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _bubble(BuildContext context) {
     final palette = context.palette;
     final text = widget.text;
     if (widget.compact) {
@@ -603,33 +539,90 @@ class _QuestionState extends State<_Question> {
         ),
       );
     }
-    return Padding(
-      padding: const EdgeInsets.only(left: 40),
-      child: Align(
-        alignment: Alignment.centerRight,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: palette.controlBackground,
-            borderRadius: const BorderRadius.only(
-              topLeft: Radius.circular(AppRadii.card),
-              topRight: Radius.circular(AppRadii.card),
-              bottomLeft: Radius.circular(AppRadii.card),
-              bottomRight: Radius.circular(4),
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Text(
-              text,
-              style: kapyText(
-                13.5,
-                20,
-                palette.textPrimary,
-                weight: FontWeight.w400,
+    final shown = _focused || (AppPlatform.hasPointer ? _hovered : widget.last);
+    final edit = widget.onEdit;
+    KapyAiIconButton action(
+      String name,
+      KapyIconData icon,
+      String tooltip,
+      VoidCallback onPressed,
+    ) => KapyAiIconButton(
+      key: ValueKey('kapy-ai-question-$name'),
+      icon: icon,
+      tooltip: tooltip,
+      extent: 24,
+      iconSize: 14,
+      radius: AppRadii.control,
+      color: palette.textTertiary,
+      onPressed: onPressed,
+    );
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Focus(
+            canRequestFocus: false,
+            skipTraversal: true,
+            onFocusChange: (focused) => setState(() => _focused = focused),
+            child: IgnorePointer(
+              ignoring: !shown,
+              child: Opacity(
+                opacity: shown ? 1 : 0,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    action('copy', KapyIcons.copyRounded, 'Copy', () {
+                      unawaited(Clipboard.setData(ClipboardData(text: text)));
+                      Toast.show(
+                        context,
+                        'Copied',
+                        icon: KapyIcons.copyRounded,
+                      );
+                    }),
+                    if (edit != null)
+                      action(
+                        'edit',
+                        KapyIcons.editOutlined,
+                        'Edit and ask again',
+                        () => edit(text),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
+          const SizedBox(width: 4),
+          Flexible(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: palette.controlBackground,
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(AppRadii.card),
+                  topRight: Radius.circular(AppRadii.card),
+                  bottomLeft: Radius.circular(AppRadii.card),
+                  bottomRight: Radius.circular(4),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                child: Text(
+                  text,
+                  style: kapyText(
+                    13.5,
+                    20,
+                    palette.textPrimary,
+                    weight: FontWeight.w400,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
