@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show kSecondaryButton;
+import 'package:flutter/gestures.dart'
+    show kPrimaryButton, kSecondaryButton, kTouchSlop;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -509,6 +510,7 @@ class TableControlsLayer extends StatefulWidget {
     required this.onInsert,
     required this.onMove,
     required this.onResize,
+    required this.onBorderClick,
     required this.onMenu,
   });
 
@@ -539,6 +541,10 @@ class TableControlsLayer extends StatefulWidget {
 
   /// Sets [column] to [width] pixels, or back to fitting its words when null.
   final void Function(TableFrame frame, int column, double? width) onResize;
+
+  /// A click on a column's border that didn't drag it, at [global], which
+  /// belongs to the cell it landed in. [time] is when it went down.
+  final void Function(Offset global, Duration time) onBorderClick;
 
   /// Opens the table's menu for a row, a column, or a cell when both are
   /// given.
@@ -580,6 +586,9 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
   _Drag? _drag;
   _Resize? _resize;
   double _resizeDelta = 0;
+
+  /// A primary press on a column's border, until it moves as far as a drag.
+  PointerDownEvent? _borderPress;
   Timer? _autoScroll;
 
   @override
@@ -1170,18 +1179,24 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
           : Offset(math.max(0.0, _left - target.left), 0);
       return target.shift(inset);
     }
+    // Only around its chip: the rest of the edge is the cells', and a click
+    // there goes into the cell under it.
     return axis == TableAxis.row
         ? Rect.fromCenter(
             center: Offset(grid.left, band.center.dy),
             width: 18,
-            height: band.height,
+            height: math.min(band.height, _gripReach),
           )
         : Rect.fromCenter(
             center: Offset(band.center.dx, grid.top),
-            width: band.width,
+            width: math.min(band.width, _gripReach),
             height: 18,
           );
   }
+
+  /// How long a pointer's grip answers along the edge, a little past its
+  /// 20 px chip.
+  static const double _gripReach = 28;
 
   static const double _touchOutset = 11;
 
@@ -1218,15 +1233,34 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
       ),
       child: MouseRegion(
         cursor: SystemMouseCursors.resizeColumn,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onHorizontalDragStart: (details) =>
-              _startResize(frame, edge - 1, details.globalPosition.dx),
-          onHorizontalDragUpdate: (details) =>
-              _updateResize(details.globalPosition.dx),
-          onHorizontalDragEnd: (_) => _endResize(),
-          onHorizontalDragCancel: _endGesture,
-          onDoubleTap: () => widget.onResize(frame, edge - 1, null),
+        child: Listener(
+          onPointerDown: (event) =>
+              _borderPress = event.buttons == kPrimaryButton ? event : null,
+          onPointerMove: (event) {
+            final press = _borderPress;
+            if (press != null &&
+                (event.position - press.position).distance > kTouchSlop) {
+              _borderPress = null;
+            }
+          },
+          onPointerUp: (event) {
+            final press = _borderPress;
+            _borderPress = null;
+            if (press?.pointer == event.pointer) {
+              widget.onBorderClick(event.position, press!.timeStamp);
+            }
+          },
+          onPointerCancel: (_) => _borderPress = null,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onHorizontalDragStart: (details) =>
+                _startResize(frame, edge - 1, details.globalPosition.dx),
+            onHorizontalDragUpdate: (details) =>
+                _updateResize(details.globalPosition.dx),
+            onHorizontalDragEnd: (_) => _endResize(),
+            onHorizontalDragCancel: _endGesture,
+            onDoubleTap: () => widget.onResize(frame, edge - 1, null),
+          ),
         ),
       ),
     );

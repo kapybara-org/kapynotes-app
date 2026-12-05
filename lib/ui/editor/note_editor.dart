@@ -14,6 +14,7 @@ import 'package:flutter/gestures.dart'
         PointerScrollEvent,
         PointerSignalEvent,
         computeHitSlop,
+        kDoubleTapSlop,
         kDoubleTapTimeout,
         kLongPressTimeout,
         kPrimaryButton,
@@ -667,6 +668,16 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// went down in: the caret it puts there goes to the line of words below,
   /// as it would on the blank line that room stands for. See [_roomUnder].
   int? _pressUnder;
+
+  /// Where the last finger's tap went down and when it lifted, which a quick
+  /// tap close by makes a double tap of.
+  ({Offset at, Duration up})? _lastTouchTap;
+
+  /// Whether the finger that is down, or was last, came straight after a tap
+  /// nearby and landed on a table. The note under the table counts the two
+  /// as a double tap, though they only went from one cell to another or into
+  /// the table, and the menu that brings is not the table's.
+  bool _doubleTapOnTable = false;
 
   Set<NoteFormat>? _nextInsertedFormats;
   bool _imageActionBusy = false;
@@ -4588,15 +4599,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           rows: choice.tableRows ?? 2,
           columns: choice.tableColumns ?? 2,
         );
-        final firstHeader = table.indexOf('Column 1');
         final inserted = replaceWithSlashCommandBlock(
           _controller.value,
           range,
           table,
-          selectionInBlock: TextSelection(
-            baseOffset: firstHeader,
-            extentOffset: firstHeader + 'Column 1'.length,
-          ),
+          selectionInBlock: const TextSelection.collapsed(offset: 2),
         );
         _replaceCommandValue(inserted);
         _openNewTable(inserted.selection.baseOffset);
@@ -5305,6 +5312,14 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       selection: _controller.selection,
       text: _controller.text,
     );
+    final lastTap = _lastTouchTap;
+    _doubleTapOnTable =
+        touch &&
+        lastTap != null &&
+        event.timeStamp - lastTap.up <= kDoubleTapTimeout &&
+        (event.position - lastTap.at).distance <= kDoubleTapSlop &&
+        !_tableControls.claims(event.position) &&
+        _tableFrames().any((frame) => frame.grid.contains(event.position));
     _stillPress = event.pointer;
     _cellPress = null;
     _pressUnder = _field == null
@@ -5530,6 +5545,21 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _keepCellFocus();
   }
 
+  /// A click on a column's border that didn't drag it opens the cell under
+  /// it with the caret there, as a click anywhere else in the cell does.
+  void _clickCellUnderBorder(Offset global, Duration time) {
+    final field = _field;
+    if (field == null || field.box == null) return;
+    if (_openTableCellAt(
+      field,
+      global,
+      field.positionAt(global).offset,
+      time,
+    )) {
+      _cellEditor.endPress();
+    }
+  }
+
   /// What the editor claims about itself under the pointer. An I-beam over
   /// text, a hand over a checkbox or a link.
   static const MouseCursor _textCursor = SystemMouseCursors.text;
@@ -5540,6 +5570,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     scheduleMicrotask(() => _pressUnder = null);
     final down = _pointerDownDetails.remove(event.pointer);
     _releaseStillPress(event.pointer);
+    _lastTouchTap = down != null && down.wasTouch
+        ? (at: down.position, up: event.timeStamp)
+        : null;
     if (_cellPress == event.pointer) {
       _endCellPress();
       return;
@@ -6119,8 +6152,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         final column = frame.columnAt(anchor.dx);
         if (row == null || column == null) continue;
         if (touch) {
+          final tapped = _doubleTapOnTable;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             ContextMenuController.removeAny();
+            if (tapped) return;
             _showTableMenu(
               frame,
               row: row,
@@ -8568,6 +8603,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               MarkdownStyle.tableHeader,
             }, accent)
           : base,
+      hint: header && !widget.readOnly ? TableGeometry.hintFor(column) : null,
+      hintColor: palette.textTertiary,
       textAlign: switch (alignment) {
         MarkdownCellAlign.start => TextAlign.left,
         MarkdownCellAlign.center => TextAlign.center,
@@ -8581,7 +8618,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       onChanged: _commitCellText,
       onDone: _closeCellEditor,
       onTapOutside: _cellTappedOutside,
-      passThrough: AppPlatform.isMobile ? _tableControls.claims : null,
+      passThrough: _tableControls.claims,
       onTab: (backwards) => _moveToCell(backwards: backwards),
       onArrow: _moveByArrow,
       onCommand: (command) => unawaited(
@@ -8612,8 +8649,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (moved) _ensureCellVisible();
   }
 
-  /// Opens the table the slash menu has just written on its first cell, with
-  /// the placeholder selected to type over, as a tapped cell is opened.
+  /// Opens the table the slash menu has just written on its first cell, as a
+  /// tapped cell is opened. Its header cells are empty, and show what they are
+  /// for in grey until something is typed in them.
   void _openNewTable(int offset) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final field = _field;
@@ -8625,11 +8663,6 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       final rect = table == null ? null : _cellRect(field, table, 0, 0);
       if (table == null || rect == null) return;
       _showCellEditor(table, 0, 0, rect);
-      final cell = _cellEditor.field;
-      cell.selection = TextSelection(
-        baseOffset: 0,
-        extentOffset: cell.text.length,
-      );
     });
   }
 
@@ -9629,7 +9662,12 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                       minRowHeight: textScaler.scale(
                         EditorMetrics.tableRow * widget.editorTextScale,
                       ),
-                      style: (palette, Theme.of(context).colorScheme.primary),
+                      hintColor: widget.readOnly ? null : palette.textTertiary,
+                      style: (
+                        palette,
+                        Theme.of(context).colorScheme.primary,
+                        widget.readOnly,
+                      ),
                       runStyle: (base, styles, words) {
                         var drawn = _controller.markdownRunStyle(
                           base,
@@ -9938,6 +9976,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                             onInsert: _insertTableLine,
                             onMove: _moveTableLine,
                             onResize: _resizeTableColumn,
+                            onBorderClick: _clickCellUnderBorder,
                             onMenu: _showTableMenu,
                           ),
                         ),

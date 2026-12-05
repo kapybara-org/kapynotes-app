@@ -79,15 +79,16 @@ SlashCommandInvocation? slashCommandInvocation(TextEditingValue value) {
 /// Plain GFM source for a simple table.
 ///
 /// [rows] counts visible content rows. Markdown's delimiter row is structural
-/// and is added in addition to them. The friendly header labels are selected
-/// after insertion so typing replaces the first one immediately.
+/// and is added in addition to them. The header cells are written empty: the
+/// editor shows what each is for in grey, which is never saved, so typing
+/// fills a header rather than adding to a label.
 String markdownTableTemplate({required int rows, required int columns}) {
   final rowCount = rows.clamp(1, 6);
   final columnCount = columns.clamp(1, 6);
   String row(Iterable<String> cells) => '| ${cells.join(' | ')} |';
 
   return [
-    row(List.generate(columnCount, (index) => 'Column ${index + 1}')),
+    row(List.filled(columnCount, '')),
     row(List.filled(columnCount, '---')),
     for (var index = 1; index < rowCount; index++)
       row(List.filled(columnCount, '')),
