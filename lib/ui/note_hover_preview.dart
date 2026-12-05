@@ -142,7 +142,7 @@ typedef _Shown = ({
 
 class _NotePreviewState extends State<NotePreview>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  final _portal = OverlayPortalController();
+  OverlayEntry? _entry;
   final _shown = ValueNotifier<_Shown?>(null);
   late final _fade = AnimationController(
     vsync: this,
@@ -185,6 +185,7 @@ class _NotePreviewState extends State<NotePreview>
     FocusManager.instance.removeListener(_onFocus);
     _rest?.cancel();
     _cooling?.cancel();
+    _close();
     _opacity.dispose();
     _fade.dispose();
     _shown.dispose();
@@ -342,7 +343,7 @@ class _NotePreviewState extends State<NotePreview>
       row: row,
       edge: list.right,
     );
-    if (!_portal.isShowing) _portal.show();
+    _open();
     if (animate) {
       _fade.forward(from: 0);
     } else {
@@ -383,7 +384,7 @@ class _NotePreviewState extends State<NotePreview>
       if (_target != null) return;
       _fade.value = 0;
       _shown.value = null;
-      if (_portal.isShowing) _portal.hide();
+      _close();
     });
     if (!warm) return _cool();
     _warm = true;
@@ -396,14 +397,14 @@ class _NotePreviewState extends State<NotePreview>
     _warm = false;
   }
 
-  @override
-  Widget build(BuildContext context) => _NotePreviewScope(
-    state: this,
-    child: NotificationListener<ScrollNotification>(
-      onNotification: _onScroll,
-      child: OverlayPortal(
-        controller: _portal,
-        overlayChildBuilder: (_) => IgnorePointer(
+  /// The card's place in the window's overlay, above the list and the page.
+  void _open() {
+    if (_entry != null) return;
+    final overlay = Overlay.maybeOf(context);
+    if (overlay == null) return;
+    overlay.insert(
+      _entry = OverlayEntry(
+        builder: (_) => IgnorePointer(
           child: ExcludeSemantics(
             child: ValueListenableBuilder(
               valueListenable: _shown,
@@ -425,8 +426,24 @@ class _NotePreviewState extends State<NotePreview>
             ),
           ),
         ),
-        child: widget.child,
       ),
+    );
+  }
+
+  void _close() {
+    final entry = _entry;
+    _entry = null;
+    entry
+      ?..remove()
+      ..dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _NotePreviewScope(
+    state: this,
+    child: NotificationListener<ScrollNotification>(
+      onNotification: _onScroll,
+      child: widget.child,
     ),
   );
 }
@@ -1238,11 +1255,8 @@ class NotePreviewCard extends StatelessWidget {
     var style = base;
     if (run.strong) {
       style = style.copyWith(
-        fontWeight: AppWeight.font(AppWeight.axisOf(FontWeight.w600)),
-        fontVariations: AppWeight.wght(
-          AppWeight.axisOf(FontWeight.w600),
-          size: base.fontSize,
-        ),
+        fontWeight: AppWeight.font(AppWeight.semibold),
+        fontVariations: AppWeight.wght(AppWeight.semibold, size: base.fontSize),
       );
     }
     if (run.slanted) style = style.copyWith(fontStyle: FontStyle.italic);
