@@ -60,6 +60,7 @@ void main() {
         ShortcutAction.reopenTab: null,
         ShortcutAction.importNotes: () {},
         ShortcutAction.printNote: () {},
+        ShortcutAction.exportNote: () {},
       }),
     );
 
@@ -71,6 +72,7 @@ void main() {
       'reopenTab',
       'importNotes',
       'printNote',
+      'exportNote',
     ]);
     expect(items.map((item) => item['enabled']), [
       true,
@@ -79,9 +81,11 @@ void main() {
       false,
       true,
       true,
+      true,
     ]);
     expect(items[4], {'id': 'importNotes', 'enabled': true});
-    expect(items.last, {
+    expect(items.last, {'id': 'exportNote', 'enabled': true});
+    expect(items[5], {
       'id': 'printNote',
       'enabled': true,
       'key': 'p',
@@ -100,7 +104,10 @@ void main() {
     final shortcuts = ShortcutPrefs(MemoryStore())
       ..clear(ShortcutAction.printNote);
     await tester.pumpWidget(menu(shortcuts, {ShortcutAction.printNote: () {}}));
-    expect(updates.single.last, {'id': 'printNote', 'enabled': true});
+    expect(updates.single.firstWhere((item) => item['id'] == 'printNote'), {
+      'id': 'printNote',
+      'enabled': true,
+    });
   });
 
   testWidgets('choosing an item runs its command, and a greyed one nothing', (
