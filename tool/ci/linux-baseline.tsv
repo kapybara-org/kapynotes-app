@@ -6,10 +6,6 @@ test/app_test.dart	results have a shortcut like the notes list
 test/app_test.dart	shows and records every editable desktop shortcut
 test/app_test.dart	transparency off is the slider at its Off end
 test/app_test.dart	transparency thins the whole window, and persists
-test/billing/note_limit_ui_test.dart	a day tapped over the limit shows its own page, whose New note says why it can't and gives no note the day
-test/billing/note_limit_ui_test.dart	a note past the limit opens read-only, and says why
-test/billing/note_limit_ui_test.dart	no new note starts over the limit, and it says what to do
-test/billing/note_limit_ui_test.dart	pinning a note past the limit makes it the editable one
 test/golden_test.dart	desktop dark folder in a tab
 test/kapy_ai_test.dart	chats Pro with sync off says they are kept here, not that they sync
 test/kapy_ai_test.dart	chats groups by day, then month, with the year when it differs
