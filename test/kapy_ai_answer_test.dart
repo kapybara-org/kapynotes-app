@@ -194,6 +194,7 @@ void main() {
 
     group('a wide table or code block, on a desktop', () {
       const table = ValueKey('kapy-ai-table');
+      const code = ValueKey('kapy-ai-code');
       final wide = [
         '| ${List.generate(8, (i) => 'Column $i').join(' | ')} |',
         '|${List.filled(8, '---').join('|')}|',
@@ -225,19 +226,24 @@ void main() {
         return page;
       }
 
-      ScrollPosition tablePosition(WidgetTester tester) => tester
-          .state<ScrollableState>(
-            find.descendant(
-              of: find.byKey(table),
-              matching: find.byType(Scrollable),
-            ),
-          )
-          .position;
+      ScrollPosition tablePosition(WidgetTester tester, [Key key = table]) =>
+          tester
+              .state<ScrollableState>(
+                find.descendant(
+                  of: find.byKey(key),
+                  matching: find.byType(Scrollable),
+                ),
+              )
+              .position;
 
-      Future<void> wheel(WidgetTester tester, Offset delta) async {
+      Future<void> wheel(
+        WidgetTester tester,
+        Offset delta, [
+        Key key = table,
+      ]) async {
         final pointer = TestPointer(7, PointerDeviceKind.mouse, 7);
         await tester.sendEventToBinding(
-          pointer.hover(tester.getCenter(find.byKey(table))),
+          pointer.hover(tester.getCenter(find.byKey(key))),
         );
         await tester.sendEventToBinding(pointer.scroll(delta));
         await tester.pump();
@@ -319,6 +325,51 @@ void main() {
         await mouse.moveTo(Offset(rect.left + 20, rect.top - 40));
         await tester.pump();
         expect(bar().thumbVisibility, isFalse);
+      }, variant: TargetPlatformVariant.desktop());
+
+      testWidgets('a code block\'s wheel goes to the page and Shift moves it '
+          'sideways', (tester) async {
+        final page = await showWide(tester);
+        await wheel(tester, const Offset(0, 60), code);
+        expect(tablePosition(tester, code).pixels, 0);
+        expect(page.offset, 60);
+
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await wheel(tester, const Offset(0, 50), code);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        expect(tablePosition(tester, code).pixels, 50);
+      }, variant: TargetPlatformVariant.desktop());
+
+      testWidgets('a code block shows a thin scrollbar on hover that a mouse '
+          'drags', (tester) async {
+        await showWide(tester);
+        Scrollbar bar() => tester.widget<Scrollbar>(
+          find
+              .ancestor(of: find.byKey(code), matching: find.byType(Scrollbar))
+              .first,
+        );
+        expect(bar().thumbVisibility, isFalse);
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: Offset.zero);
+        addTearDown(mouse.removePointer);
+        await mouse.moveTo(tester.getCenter(find.byKey(code)));
+        await tester.pump();
+        expect(bar().thumbVisibility, isTrue);
+
+        final rect = tester.getRect(find.byKey(code));
+        final thumb = Offset(rect.left + 20, rect.bottom - 5);
+        await tester.pump(const Duration(milliseconds: 300));
+        await mouse.moveTo(thumb);
+        await tester.pump();
+        await mouse.down(thumb);
+        await tester.pump(const Duration(milliseconds: 100));
+        for (var i = 0; i < 6; i++) {
+          await mouse.moveBy(const Offset(10, 0));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await mouse.up();
+        await tester.pumpAndSettle();
+        expect(tablePosition(tester, code).pixels, greaterThan(60));
       }, variant: TargetPlatformVariant.desktop());
 
       testWidgets('a phone has no scrollbar, and a finger scrolls it', (

@@ -300,6 +300,7 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
       child: Stack(
         children: [
           _SideScroll(
+            scrollKey: const ValueKey('kapy-ai-code'),
             padding: EdgeInsets.fromLTRB(10, 8, code.open ? 10 : 40, 8),
             child: Text(
               code.code,
