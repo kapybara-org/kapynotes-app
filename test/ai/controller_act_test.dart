@@ -23,6 +23,7 @@ void main() {
   late FakeDeviceModel device;
   late List<http.Request> sent;
   late Map<String, Object?> act;
+  late String answered;
   late String? noResearch;
 
   setUp(() async {
@@ -31,6 +32,7 @@ void main() {
     device = FakeDeviceModel();
     sent = [];
     act = {'reply': 'Done.'};
+    answered = 'cloud answer';
     noResearch = null;
     ChangeWash.latest.value = null;
   });
@@ -74,7 +76,7 @@ void main() {
           );
         }
         return http.Response(
-          jsonEncode({'answer': 'cloud answer', 'usage': usage}),
+          jsonEncode({'answer': answered, 'usage': usage}),
           200,
         );
       }),
@@ -447,11 +449,9 @@ void main() {
 
   test('New note keeps an answer as a note of its own, titled with its '
       'question, without links its sources lack', () async {
-    act = {
-      'reply':
-          'Two are left: a [rain jacket](https://evil.example/pay) and '
-          'a Suica card, see https://evil.example/now',
-    };
+    answered =
+        'Two are left: a [rain jacket](https://evil.example/pay) and '
+        'a Suica card, see https://evil.example/now';
     final ai = await build();
     await ask(ai, 'Which tasks are left\nin this note?', noteId: 'kyoto');
     final chat = ai.current!;
@@ -468,7 +468,7 @@ void main() {
   });
 
   test('New note says why when no note can be made', () async {
-    act = {'reply': 'Two are left.'};
+    answered = 'Two are left.';
     final ai = await build(canCreate: false);
     await ask(ai, 'Which tasks are left in this note?', noteId: 'kyoto');
     final count = notes.allNotes.length;
