@@ -504,4 +504,51 @@ void main() {
       expect(position(tester).pixels, greaterThan(40));
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   });
+
+  group('the hint on an empty canvas', () {
+    final hint = find.textContaining('Draw ');
+
+    Future<void> shown(
+      WidgetTester tester,
+      TargetPlatform platform,
+      double w,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await _pump(tester, size: Size(w, 700));
+    }
+
+    testWidgets('a desktop says it whole, then its first phrase, then nothing '
+        'in a narrower window, and never wraps', (tester) async {
+      await shown(tester, TargetPlatform.macOS, 1000);
+      expect(
+        tester.widget<Text>(hint).data,
+        'Draw anywhere · scroll to pan · ⌘-scroll to zoom',
+      );
+      for (final (width, text) in [(230.0, 'Draw anywhere'), (80.0, null)]) {
+        tester.view.physicalSize = Size(width, 700);
+        await tester.pumpAndSettle();
+        if (text == null) {
+          expect(hint, findsNothing);
+        } else {
+          expect(tester.widget<Text>(hint).data, text);
+          expect(tester.getSize(hint).height, lessThan(20));
+        }
+      }
+    });
+
+    testWidgets('a phone does the same with its own words', (tester) async {
+      await shown(tester, TargetPlatform.iOS, 500);
+      expect(
+        tester.widget<Text>(hint).data,
+        'Draw with a finger · pinch to zoom',
+      );
+      tester.view.physicalSize = const Size(300, 700);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(hint).data, 'Draw with a finger');
+      tester.view.physicalSize = const Size(100, 700);
+      await tester.pumpAndSettle();
+      expect(hint, findsNothing);
+    });
+  });
 }

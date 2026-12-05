@@ -317,18 +317,26 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
             Positioned(
               top: 3,
               right: 3,
-              child: KapyAiIconButton(
-                key: const ValueKey('kapy-ai-code-copy'),
-                icon: KapyIcons.copyRounded,
-                tooltip: 'Copy code',
-                extent: 26,
-                iconSize: 14,
-                radius: AppRadii.control,
-                color: palette.textTertiary,
-                onPressed: () {
-                  unawaited(Clipboard.setData(ClipboardData(text: code.code)));
-                  Toast.show(context, 'Copied', icon: KapyIcons.copyRounded);
-                },
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: palette.codePanel,
+                  borderRadius: BorderRadius.circular(AppRadii.control),
+                ),
+                child: KapyAiIconButton(
+                  key: const ValueKey('kapy-ai-code-copy'),
+                  icon: KapyIcons.copyRounded,
+                  tooltip: 'Copy code',
+                  extent: 26,
+                  iconSize: 14,
+                  radius: AppRadii.control,
+                  color: palette.textTertiary,
+                  onPressed: () {
+                    unawaited(
+                      Clipboard.setData(ClipboardData(text: code.code)),
+                    );
+                    Toast.show(context, 'Copied', icon: KapyIcons.copyRounded);
+                  },
+                ),
               ),
             ),
         ],

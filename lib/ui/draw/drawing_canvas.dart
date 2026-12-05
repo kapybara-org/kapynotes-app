@@ -1406,15 +1406,32 @@ class _EmptyHint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
+    final style = TextStyle(color: context.palette.textTertiary, fontSize: 13);
     final touch = !AppPlatform.hasPointer;
-    return Center(
-      child: Text(
-        touch
-            ? 'Draw with a finger · pinch to zoom'
-            : 'Draw anywhere · scroll to pan · ${(AppPlatform.isMacOS || AppPlatform.isIOS) ? '⌘' : 'Ctrl'}-scroll to zoom',
-        style: TextStyle(color: palette.textTertiary, fontSize: 13),
-      ),
+    final zoom = (AppPlatform.isMacOS || AppPlatform.isIOS) ? '⌘' : 'Ctrl';
+    final phrases = touch
+        ? const ['Draw with a finger', 'pinch to zoom']
+        : ['Draw anywhere', 'scroll to pan', '$zoom-scroll to zoom'];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        bool fits(String text) {
+          final painter = TextPainter(
+            text: TextSpan(text: text, style: style),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+          )..layout();
+          final width = painter.width;
+          painter.dispose();
+          return width <= constraints.maxWidth - 32;
+        }
+
+        final text = [
+          phrases.join(' · '),
+          phrases.first,
+        ].firstWhere(fits, orElse: () => '');
+        if (text.isEmpty) return const SizedBox.shrink();
+        return Center(child: Text(text, style: style, maxLines: 1));
+      },
     );
   }
 }

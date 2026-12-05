@@ -372,6 +372,21 @@ void main() {
         expect(tablePosition(tester, code).pixels, greaterThan(60));
       }, variant: TargetPlatformVariant.desktop());
 
+      testWidgets('the copy button sits on the block\'s own surface, over a '
+          'long line', (tester) async {
+        await showWide(tester);
+        final tile = tester.widget<DecoratedBox>(
+          find
+              .ancestor(
+                of: find.byKey(const ValueKey('kapy-ai-code-copy')),
+                matching: find.byType(DecoratedBox),
+              )
+              .first,
+        );
+        final panel = tester.element(find.byKey(code)).palette.codePanel;
+        expect((tile.decoration as BoxDecoration).color, panel);
+      }, variant: TargetPlatformVariant.desktop());
+
       testWidgets('a phone has no scrollbar, and a finger scrolls it', (
         tester,
       ) async {
@@ -675,6 +690,20 @@ void main() {
           tester,
           'writing_${brightness.name}',
           ai,
+          brightness: brightness,
+          phone: false,
+        );
+      });
+      testWidgets('a long line of code, ${brightness.name}', (tester) async {
+        await shoot(
+          tester,
+          'long_code_${brightness.name}',
+          _ai([
+            _question('How do I list the files?'),
+            _answer(
+              'Run this:\n\n```\n${'ls -la ~/Documents/Trips/Lisbon ' * 5}\n```',
+            ),
+          ]),
           brightness: brightness,
           phone: false,
         );
