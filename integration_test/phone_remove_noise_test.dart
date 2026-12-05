@@ -8,15 +8,15 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/audio/voice_recording_controller.dart';
 import 'package:record/record.dart';
 
 import 'noise_removal_support.dart';
+import 'offline_binding.dart';
 import 'screenshot.dart';
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   testWidgets('noise comes off a real recording, and the clean copy plays', (
     tester,

@@ -22,7 +22,6 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hotkey_manager/hotkey_manager.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/core/app_tray.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/menu_bar_panel.dart';
@@ -37,6 +36,8 @@ import 'package:kapy_notes/ui/menu_bar_panel.dart';
 import 'package:kapy_notes/ui/tasks/tasks_controller.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
+
+import 'offline_binding.dart';
 
 const _driven = bool.fromEnvironment('MENUBAR_DRIVEN');
 
@@ -167,7 +168,7 @@ Future<void> pressReturn(WidgetTester tester) async {
 }
 
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = offlineBinding();
   binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
   testWidgets('the menu bar panel opens, captures and checks in place', (

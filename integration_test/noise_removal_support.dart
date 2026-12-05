@@ -22,6 +22,7 @@ import 'package:kapy_notes/data/voice_prefs.dart';
 import 'package:kapy_notes/speech/local_model_store.dart';
 import 'package:kapy_notes/speech/local_models.dart';
 
+import '../test/support/no_network.dart';
 import 'screenshot.dart';
 
 class _MemoryStore extends LocalStore {
@@ -37,9 +38,15 @@ class _MemoryStore extends LocalStore {
   void put(String key, Object? value) => data[key] = value;
 }
 
+/// The hosts the model is fetched from, the one network these tests use on
+/// purpose: fetching it is part of what they check.
+void _allowModelHosts() =>
+    allowNetworkTo(['dl.kapynotes.com', 'huggingface.co', 'hf.co']);
+
 /// Removes the noise from [recording] the way a press on Remove noise does,
 /// with everything it writes kept under [temp], and plays the clean copy.
 Future<void> removeNoiseAndPlay(File recording, Directory temp) async {
+  _allowModelHosts();
   expect(
     NoiseRemover.isPossibleHere,
     isTrue,
@@ -113,6 +120,7 @@ Future<File> longRecording(Directory temp, {int minutes = 3}) async {
 /// notification saying how far along it is and then that it is done; on an
 /// iPhone with the system's own progress.
 Future<void> removeNoiseOutOfSight(File recording, Directory temp) async {
+  _allowModelHosts();
   final hash = sha256.convert(await recording.readAsBytes()).toString();
   final noise = NoiseRemovals(
     models: LocalModelStore(

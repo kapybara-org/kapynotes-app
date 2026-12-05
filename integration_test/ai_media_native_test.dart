@@ -4,10 +4,10 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/ai/media_native.dart';
 import 'package:kapy_notes/audio/mp4_duration.dart';
 
+import 'offline_binding.dart';
 import 'sample_video.dart';
 
 /// KAP-615: what Kapy AI reads of a note's video, from the phone's own
@@ -15,7 +15,7 @@ import 'sample_video.dart';
 /// uses, each within the size asked for, and its sound copied out whole into
 /// an `.m4a`.
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   testWidgets('the phone reads stills and the sound of a video', (_) async {
     final folder = await Directory.systemTemp.createTemp('ai-media');
