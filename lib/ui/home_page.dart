@@ -2726,6 +2726,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     return note == null ? null : () => unawaited(_exportNote(note));
   }
 
+  void _exportNoteById(String id) {
+    if (widget.notes.byId(id) case final note?) unawaited(_exportNote(note));
+  }
+
   /// Asks which format, then exports [note] in it. Only what this device
   /// holds goes in: a picture that isn't here says so instead.
   Future<void> _exportNote(Note note) async {
@@ -5080,6 +5084,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               picks: _picks,
               onPicked: _actOnPicked,
               onShare: widget.account == null ? null : _shareNote,
+              onExport: _exportNoteById,
               sharing: widget.account?.sharing,
               collaborators:
                   widget.account?.sync?.collaboratorsByNote ?? const {},
@@ -6915,6 +6920,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       picks: _picks,
       onPicked: _actOnPicked,
       onShare: widget.account == null ? null : _shareNote,
+      onExport: _exportNoteById,
       sharing: widget.account?.sharing,
       onOpenPerson: widget.account?.sharing == null ? null : _openPerson,
       onStartSharing: widget.account?.sharing == null ? null : _startSharing,
