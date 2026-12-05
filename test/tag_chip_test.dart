@@ -122,6 +122,16 @@ void main() {
       expect(order(store), ['Work', 'Travel']);
     }, variant: TargetPlatformVariant.desktop());
 
+    testWidgets('a row of chips is painted as it always was, under no mask', (
+      tester,
+    ) async {
+      await show(tester, ['Travel', 'Work']);
+      expect(
+        find.descendant(of: chips, matching: find.byType(ShaderMask)),
+        findsNothing,
+      );
+    }, variant: TargetPlatformVariant.desktop());
+
     testWidgets('a mouse drag on a row of chips leaves it where it is, and '
         'the wheel and a trackpad scroll it', (tester) async {
       final store = await show(tester, long);

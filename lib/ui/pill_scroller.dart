@@ -32,7 +32,7 @@ class PillScroller extends StatefulWidget {
   /// Keys the scroll view inside the fade.
   final Key? scrollKey;
 
-  /// How wide the fade is where pills run past an edge.
+  /// How wide the fade is where pills run past an edge; 0 for none.
   final double fade;
 
   /// Whether a mouse drag scrolls the row. A row whose pills drag to somewhere
@@ -231,6 +231,16 @@ class _PillScrollerState extends State<PillScroller> {
     ).createShader(bounds);
   }
 
+  /// [row] under its fade, or alone when the row has none, which paints no
+  /// mask at all.
+  Widget _masked(Widget row) => widget.fade == 0
+      ? row
+      : ShaderMask(
+          shaderCallback: (bounds) => _fade(bounds),
+          blendMode: BlendMode.dstIn,
+          child: row,
+        );
+
   @override
   Widget build(BuildContext context) {
     const devices = {
@@ -260,10 +270,8 @@ class _PillScrollerState extends State<PillScroller> {
         onNotification: _onMetrics,
         child: NotificationListener<ScrollNotification>(
           onNotification: _onScroll,
-          child: ShaderMask(
-            shaderCallback: (bounds) => _fade(bounds),
-            blendMode: BlendMode.dstIn,
-            child: ScrollConfiguration(
+          child: _masked(
+            ScrollConfiguration(
               behavior: ScrollConfiguration.of(context).copyWith(
                 dragDevices: devices,
                 scrollbars: false,
