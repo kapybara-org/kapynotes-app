@@ -185,7 +185,13 @@ void main() {
       // A phone writes the first line as the page's title, Newsreader 28/36
       // with its underline, so the note keeps two rows of room for it.
       await open(tester, _lines(rows - 4), markdown: markdown);
-      expect(_scroll(tester).position.maxScrollExtent, 0);
+      final field = NoteDriver(tester).state;
+      expect(
+        field.lineTop(field.lines.length),
+        lessThanOrEqualTo(_scroll(tester).position.viewportDimension),
+        reason: 'every line shows',
+      );
+      expect(_scroll(tester).offset, 0);
 
       await tapWithKeyboardDown(tester, nearTheBottom(tester));
       expect(_caret(tester).top, greaterThan(_keyboardTop));

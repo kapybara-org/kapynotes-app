@@ -239,6 +239,22 @@ void main() {
     expectOnlyTheOpenNote(run.stdin + run.argv.join(' '));
   });
 
+  test('Claude Code through the Mac helper: the bytes it is sent', () async {
+    final helper = FakeToolHelper();
+    final claude = ClaudeCodeCli(helper: helper);
+    await claude.check();
+    final ai = await build(pro: false, claudeCode: claude);
+    ai.pickModel(
+      const KapyModel(kind: KapyModelKind.claudeCode, id: 'sonnet', label: 'S'),
+    );
+    await ai.ask(_question);
+    expect(ai.current!.messages.last.text, FakeToolHelper.streamedAnswer);
+    final run = helper.requests.last;
+    expect(run.stream, isTrue);
+    expect(run.arguments, contains('stream-json'));
+    expectOnlyTheOpenNote('${run.stdin}${run.arguments.join(' ')}');
+  });
+
   test(
     'Apple Intelligence: the instructions and prompt on the channel',
     () async {

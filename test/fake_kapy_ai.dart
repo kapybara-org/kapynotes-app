@@ -103,6 +103,17 @@ class FakeKapyAi extends KapyAi {
   @override
   bool canApply(KapyMessage answer) => applicable.contains(answer.id);
 
+  /// Answers that offer Try again.
+  final Set<String> retryable = {};
+
+  @override
+  bool canTryAgain(KapyChat chat, KapyMessage answer) =>
+      retryable.contains(answer.id);
+
+  @override
+  Future<void> tryAgain({KapyModel? model}) async =>
+      calls.add('tryAgain${model == null ? '' : ':${model.id}'}');
+
   @override
   void applySuggestion(KapyMessage answer) => calls.add('apply:${answer.id}');
 

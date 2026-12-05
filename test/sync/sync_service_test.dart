@@ -1808,7 +1808,7 @@ void main() {
           ..load(availableNoteIds: device.notes.notes.map((note) => note.id))
           ..showDay(
             WritingStreak.dayOf(device.notes.now()),
-            () => device.notes.notes.map((note) => note.id),
+            notes: () => device.notes.notes.map((note) => note.id),
           );
         expect(workspace.openNoteIds, {written.id});
         expect(workspace.selectedNoteId, written.id);

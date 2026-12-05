@@ -7,6 +7,7 @@ import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/tags.dart';
+import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/editor/note_image_view.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -469,7 +470,12 @@ void main() {
         expect(desk.selection.baseOffset, 0);
         expect(position(tester).pixels, 0);
         await documentEdge(desk, end: true);
-        expect(position(tester).pixels, position(tester).maxScrollExtent);
+        final field = tester.state<NoteFieldState>(find.byType(NoteField));
+        expect(
+          field.lineTop(field.lines.length),
+          moreOrLessEquals(position(tester).viewportDimension),
+          reason: 'the last line ends on the bottom, not in the room after it',
+        );
       },
       variant: desktopPlatforms,
     );

@@ -81,6 +81,9 @@ class _OpenGate implements HiddenNotesGate {
   Future<bool> unlock(BuildContext context) async => true;
 
   @override
+  Future<bool> isConfigured() async => true;
+
+  @override
   Future<bool> usesPin() async => false;
 
   @override
@@ -995,8 +998,8 @@ void main() {
     });
 
     testWidgets("tapping a day in the week shows that day's tabs, its notes "
-        'earliest first with the first open, and each day comes back as it '
-        'was left', (tester) async {
+        'earliest first with the one edited last open, and each day comes '
+        'back as it was left', (tester) async {
       seed();
       await pump(tester);
       expect(openNoteBody(tester), startsWith('Call with Arjun'));
@@ -1005,13 +1008,13 @@ void main() {
       await tester.tap(day(17));
       await tester.pumpAndSettle();
       expect(sheet, findsNothing);
-      expect(openNoteBody(tester), startsWith('Gym plan'));
+      expect(openNoteBody(tester), startsWith('Budget'));
       expect(shown(tester, ['mon-a', 'mon-b']), ['mon-a', 'mon-b']);
       expect(tab('arjun'), findsNothing);
       expect(tester.getSemantics(day(17)), isSemantics(isSelected: true));
-      await tester.tap(tab('mon-b'));
+      await tester.tap(tab('mon-a'));
       await tester.pumpAndSettle();
-      expect(openNoteBody(tester), startsWith('Budget'));
+      expect(openNoteBody(tester), startsWith('Gym plan'));
 
       await tester.tap(day(19));
       await tester.pumpAndSettle();
@@ -1021,10 +1024,10 @@ void main() {
 
       await tester.tap(day(17));
       await tester.pumpAndSettle();
-      expect(openNoteBody(tester), startsWith('Budget'));
+      expect(openNoteBody(tester), startsWith('Gym plan'));
       await tester.tap(day(17));
       await tester.pumpAndSettle();
-      expect(openNoteBody(tester), startsWith('Budget'));
+      expect(openNoteBody(tester), startsWith('Gym plan'));
       expect(tabs, findsNWidgets(2));
     });
 

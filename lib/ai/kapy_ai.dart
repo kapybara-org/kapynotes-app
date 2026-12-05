@@ -1016,10 +1016,20 @@ abstract class KapyAi extends ChangeNotifier {
   Future<void> proceed();
 
   /// Use [model] for this chat and answer the held question with it. When
-  /// nothing is held and the last question has its answer, [model] answers
-  /// that question again: it joins the chat once more, since a message is
-  /// never taken back from the other devices.
+  /// nothing is held and the last question has its answer, [model] writes
+  /// that answer again, as [tryAgain] does.
   Future<void> answerWith(KapyModel model);
+
+  /// Whether [answer], the latest in [chat], can be written again: an answer
+  /// that changed nothing, in a chat about the notes, while nothing else is
+  /// being answered or held.
+  bool canTryAgain(KapyChat chat, KapyMessage answer) => false;
+
+  /// Try again: writes the latest answer again, with [model] when given,
+  /// after the one there. Both stay, as versions of one answer, since a
+  /// message is never taken back from the other devices; the chat so far
+  /// that later questions send holds only the last.
+  Future<void> tryAgain({KapyModel? model}) async {}
 
   /// Cancel / Not now: drops the pending state and keeps the question.
   void dismissPending();

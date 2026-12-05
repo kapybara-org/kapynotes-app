@@ -179,6 +179,16 @@ void main() {
       expect(ai.memories.all.single.text.v, 'Gunjan is my colleague');
     });
 
+    test('a memory\'s own reply offers no Try again', () async {
+      final ai = await build();
+      await ai.ask('Remember that Gunjan is my colleague.');
+      final chat = ai.current!;
+      expect(ai.canTryAgain(chat, chat.messages.last), isFalse);
+      await ai.tryAgain();
+      expect(device.asked, isEmpty);
+      expect(ai.current!.messages, hasLength(2));
+    });
+
     test('a new chat answers with what was remembered', () async {
       final ai = await build();
       await ai.ask('Remember that Gunjan is my colleague');

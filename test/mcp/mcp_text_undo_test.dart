@@ -259,23 +259,23 @@ void main() {
     late McpTools tools;
     setUp(() => tools = McpTools(f.library));
 
-    test('edit_note, append_to_note and add_task can each be undone', () {
+    test('edit_note, append_to_note and add_task can each be undone', () async {
       final before = body(f.plain);
       final results = [
-        tools.call('edit_note', {
+        await tools.call('edit_note', {
           'id': f.plain,
           'edits': [
             {'find': '420', 'replacement': '450'},
           ],
-        }, writes: true),
-        tools.call('append_to_note', {
+        }, level: McpLevel.change),
+        await tools.call('append_to_note', {
           'id': f.plain,
           'text': 'Charger',
-        }, writes: true),
-        tools.call('add_task', {
+        }, level: McpLevel.change),
+        await tools.call('add_task', {
           'note_id': f.plain,
           'text': 'Print tickets',
-        }, writes: true),
+        }, level: McpLevel.change),
       ];
       for (final result in results.reversed) {
         expect(result.error, isNull);

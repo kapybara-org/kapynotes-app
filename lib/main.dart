@@ -38,6 +38,7 @@ import 'sync/account.dart';
 import 'sync/auth_api.dart';
 import 'sync/config.dart';
 import 'sync/key_store.dart';
+import 'sync/mcp_web_api.dart';
 import 'sync/sync_api.dart';
 import 'sync/sync_state.dart';
 
@@ -128,6 +129,12 @@ Future<void> main([List<String> args = const []]) async {
   // transcription in it simply never sets this, and the queue never runs.
   account?.speechApiFor = (token) =>
       HttpSpeechApi(baseUrl: Uri.parse(kApiBaseUrl), token: () async => token);
+  account?.mcpWebFor = (token) => HttpMcpWebApi(
+    baseUrl: Uri.parse(kApiBaseUrl),
+    token: () async => token,
+    deviceId: syncState.deviceId,
+    keyGeneration: () => syncState.keyGeneration,
+  );
   if (account != null) {
     // Whichever store this build can take money through. The desktop builds
     // ship outside any store and take none, but still get the server's answer
