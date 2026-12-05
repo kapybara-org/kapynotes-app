@@ -54,8 +54,6 @@ void main() {
   late Account account;
   late List<Note> written;
 
-  /// A signed-out device whose own fourteen days ran out a week ago, with
-  /// seven notes: the two oldest are past the limit.
   // Every test runs on a Mac, Flutter's platform and the app's both (set in
   // pumpOverTheLimit), whatever runs it, as the limit's screens were drawn:
   // on Linux the account first asks the window's runner about the keyring,
@@ -63,6 +61,8 @@ void main() {
   // the limit would never apply.
   final onMac = TargetPlatformVariant.only(TargetPlatform.macOS);
 
+  /// A signed-out device whose own fourteen days ran out a week ago, with
+  /// seven notes: the two oldest are past the limit.
   Future<void> pumpOverTheLimit(
     WidgetTester tester, {
     Size size = const Size(1100, 760),
