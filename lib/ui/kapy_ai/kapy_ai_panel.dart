@@ -169,6 +169,7 @@ class KapyAiPanel extends StatefulWidget {
     this.besideChats = false,
     this.onExpand,
     this.onAddToNote,
+    this.addToNoteTitle,
   });
 
   final bool compact;
@@ -188,7 +189,10 @@ class KapyAiPanel extends StatefulWidget {
 
   /// Adds an answer to the note that is open, as Markdown; null when none
   /// that can take it is.
-  final ValueChanged<String>? onAddToNote;
+  final bool Function(String answer)? onAddToNote;
+
+  /// The title of the note [onAddToNote] writes into.
+  final String? addToNoteTitle;
 
   final KapyAi kapyAi;
   final KapyAiPanelController controller;
@@ -583,6 +587,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                   onSignIn: widget.onSignIn,
                   onUpgrade: widget.onUpgrade,
                   onAddToNote: widget.onAddToNote,
+                  addToNoteTitle: widget.addToNoteTitle,
                   now: widget.now(),
                   compact: true,
                 ),
@@ -995,6 +1000,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       onSignIn: widget.onSignIn,
       onUpgrade: widget.onUpgrade,
       onAddToNote: widget.onAddToNote,
+      addToNoteTitle: widget.addToNoteTitle,
       onEditQuestion: _edit,
       now: widget.now(),
     );
