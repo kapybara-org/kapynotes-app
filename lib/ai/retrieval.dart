@@ -155,7 +155,8 @@ Retrieval retrieve({
   final meanings = [for (final term in terms) _Meaning(term)];
   final scored = <({ReadNote note, int score})>[];
   var found = false;
-  for (final note in [...store.notes, ...store.archivedNotes]) {
+  final notes = [...store.notes, ...store.archivedNotes];
+  for (final note in notes) {
     if (note.isHidden) continue;
     var score = _score(
       note.title,
@@ -174,6 +175,10 @@ Retrieval retrieve({
     if (now.difference(note.updatedAt) < _recently) score += 1;
     if (note.id == onScreen) score += _onScreenHint;
     scored.add((note: _asRead(note), score: score));
+  }
+  if (_stemsOf.length > 2 * notes.length) {
+    final ids = {for (final note in notes) note.id};
+    _stemsOf.removeWhere((key, _) => !ids.contains(key.split('\t').first));
   }
   _rank(scored);
   final ranked = [for (final entry in scored) entry.note];
