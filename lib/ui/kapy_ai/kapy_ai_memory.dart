@@ -31,11 +31,25 @@ class KapyMemoryLine extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 2),
-        KapyAiButton(
-          'Undo',
+        TextButton(
           key: const ValueKey('kapy-ai-memory-undo'),
-          quiet: true,
           onPressed: onUndo,
+          style: TextButton.styleFrom(
+            foregroundColor: palette.accentText,
+            minimumSize: const Size(0, 28),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            overlayColor: Colors.transparent,
+          ),
+          child: Text(
+            'Undo',
+            style: kapyText(
+              11.5,
+              16,
+              palette.accentText,
+              weight: FontWeight.w400,
+            ),
+          ),
         ),
       ],
     );

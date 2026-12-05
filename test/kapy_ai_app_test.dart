@@ -2152,7 +2152,7 @@ void main() {
         expect(
           find.text(
             'Remembers what you tell Kapy AI, like your name or how you '
-            'like answers, and uses it in later chats',
+            'like answers',
           ),
           findsOneWidget,
         );
