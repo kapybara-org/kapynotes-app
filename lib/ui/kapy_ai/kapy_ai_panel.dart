@@ -120,6 +120,14 @@ class KapyAiPanelController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// A chat opened from the chats, or a new one: the note on screen gets its
+  /// chip back, as ✕ was about the chat it was taken off in.
+  void restoreNote() {
+    if (_letGo == null) return;
+    _letGo = null;
+    notifyListeners();
+  }
+
   /// The period chip's ✕: the next question starts a chat about all notes.
   void detachPeriod() {
     _letGo = _onScreen;
@@ -320,6 +328,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
 
   void _newChat() {
     _ai.newChat();
+    widget.controller.restoreNote();
     setState(() {
       _chats = false;
       _picking = false;
@@ -406,8 +415,10 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                                       ? KapyAiChats(
                                           kapyAi: _ai,
                                           now: widget.now(),
-                                          onOpened: () =>
-                                              setState(() => _chats = false),
+                                          onOpened: () {
+                                            widget.controller.restoreNote();
+                                            setState(() => _chats = false);
+                                          },
                                         )
                                       : _body(),
                                 ),
