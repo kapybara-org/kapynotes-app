@@ -15250,7 +15250,11 @@ void main() {
         final later = inDays(1);
         final day = find.byKey(ValueKey('day-strip-${key(later)}'));
         if (day.evaluate().isEmpty) {
-          await tap(tester, find.byKey(const ValueKey('day-strip-forward')));
+          await tester.drag(
+            find.byKey(const ValueKey('day-strip-weeks')),
+            const Offset(-220, 0),
+          );
+          await tester.pumpAndSettle();
         }
         await tap(tester, day);
         expect(openNoteBody(tester), startsWith('Renewal notes'));
