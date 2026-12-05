@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_drawing.dart';
@@ -203,4 +204,35 @@ void main() {
     expect(shared, 1);
     expect(tester.takeException(), isNull);
   });
+
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
+    testWidgets('its button is 44 tall to tap on a touch screen, and stays a '
+        'small chip under a pointer: ${platform.name}', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.light(),
+          home: Scaffold(
+            body: EmptyState.list(
+              title: 'No drawings yet',
+              action: EmptyAction(
+                key: const ValueKey('sidebar-empty-new-drawing'),
+                label: 'New drawing',
+                onPressed: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      final height = tester
+          .getSize(find.byKey(const ValueKey('sidebar-empty-new-drawing')))
+          .height;
+      if (platform == TargetPlatform.iOS) {
+        expect(height, 44);
+      } else {
+        expect(height, lessThan(44));
+      }
+    });
+  }
 }

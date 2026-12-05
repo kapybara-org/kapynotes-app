@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/platform.dart';
 import '../core/theme.dart';
 import '../data/note.dart';
 import 'keycap.dart';
@@ -227,7 +228,7 @@ class EmptyState extends StatelessWidget {
 
 /// An empty place's button: a quiet chip with its icon, its words and, a
 /// shade lighter, its key. A [quiet] one has no fill until it is hovered,
-/// so the main action leads.
+/// so the main action leads. On a touch screen it is 44 tall, to tap.
 class EmptyActionChip extends StatelessWidget {
   const EmptyActionChip({super.key, required this.action, this.quiet = false});
 
@@ -258,19 +259,24 @@ class EmptyActionChip extends StatelessWidget {
           key: action.key,
           onTap: action.onPressed,
           borderRadius: BorderRadius.circular(7),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 6,
-              children: [
-                KapyIcon(action.icon, size: 14, color: ink),
-                Text(action.label, style: style(ink)),
-                if (shortcut != null) ...[
-                  const SizedBox(width: 2),
-                  Keycap(shortcut, plain: true),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: AppPlatform.hasPointer ? 0 : 44,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 6,
+                children: [
+                  KapyIcon(action.icon, size: 14, color: ink),
+                  Text(action.label, style: style(ink)),
+                  if (shortcut != null) ...[
+                    const SizedBox(width: 2),
+                    Keycap(shortcut, plain: true),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
