@@ -104,6 +104,7 @@ import 'package:kapy_notes/ui/page_pane.dart';
 import 'package:kapy_notes/ui/page_toolbar.dart';
 import 'package:kapy_notes/ui/page_turn.dart' show HiddenWhileTurning;
 import 'package:kapy_notes/ui/phone_home_header.dart';
+import 'package:kapy_notes/ui/phone_tab_row.dart';
 import 'package:kapy_notes/ui/window_drag_area.dart';
 
 import 'audio/voice_recording_controller_test.dart'
@@ -6104,6 +6105,7 @@ void main() {
   });
 
   group('notes list', () {
+    late DesktopIntegration integration;
     setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS);
     tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 
@@ -6116,6 +6118,7 @@ void main() {
       FolderStore? folders,
       NoteDayStore? days,
       List<String>? tabs,
+      DesktopIntegration? integration,
     }) async {
       if (tabs != null) {
         store.data[EditorWorkspace.storeKey] = {
@@ -6149,6 +6152,7 @@ void main() {
         size: const Size(1400, 800),
         folders: folders,
         days: days,
+        desktopIntegration: integration,
       );
     }
 
@@ -6674,6 +6678,117 @@ void main() {
       await tap(tester, day(19));
       expect(find.byKey(ValueKey('folder-page-${work.id}')), findsOneWidget);
     });
+
+    // Every way to start a note on a day picked in the week puts it on that
+    // day: its tab in that day's row, its row under that day in the list, and
+    // its day written with its first words.
+    final entryPoints = <String, Future<void> Function(WidgetTester)>{
+      'Ctrl+N with the list focused': (tester) async {
+        Focus.of(
+          tester.element(
+            find.descendant(
+              of: find.byType(Sidebar),
+              matching: find.text('Call with Arjun'),
+            ),
+          ),
+        ).requestFocus();
+        await tester.pump();
+        await pressShortcut(
+          tester,
+          shortcuts.bindingFor(ShortcutAction.newNote)!,
+        );
+      },
+      'Ctrl+N with the editor focused': (tester) async {
+        await tester.tap(find.byType(NoteEditor));
+        await tester.pump();
+        await pressShortcut(
+          tester,
+          shortcuts.bindingFor(ShortcutAction.newNote)!,
+        );
+      },
+      'Ctrl+N with nothing focused': (tester) async {
+        final focus = FocusManager.instance.primaryFocus;
+        if (focus is! FocusScopeNode) focus?.unfocus();
+        await tester.pump();
+        await pressShortcut(
+          tester,
+          shortcuts.bindingFor(ShortcutAction.newNote)!,
+        );
+      },
+      'the list\'s +': (tester) =>
+          tap(tester, find.byKey(const ValueKey('sidebar-new-note'))),
+      'the tab row\'s +': (tester) =>
+          tap(tester, find.byKey(const ValueKey('note-tabs-new'))),
+      'New note in the command menu': (tester) async {
+        await pressShortcut(
+          tester,
+          shortcuts.bindingFor(ShortcutAction.findNotes)!,
+        );
+        await tap(
+          tester,
+          find.byKey(const ValueKey('command-menu-row-New note')),
+        );
+      },
+      'the menu bar and tray': (tester) async {
+        integration.onNewNoteRequested!();
+        await tester.pumpAndSettle();
+      },
+      "an empty day's New note": (tester) => tap(tester, find.text('New note')),
+    };
+    final shownDays = [
+      (18, 'a past day with a note'),
+      (16, 'a past day with none'),
+      (19, 'today'),
+      (22, 'a later day'),
+    ];
+    for (final (date, label) in shownDays) {
+      for (final MapEntry(key: entry, value: start) in entryPoints.entries) {
+        final empty = date == 16 || date == 22;
+        if (entry == "an empty day's New note" && !empty) continue;
+        if (empty && entry == 'Ctrl+N with the editor focused') continue;
+        if (empty && entry == "the tab row's +") continue;
+        testWidgets('on $label, $entry starts a note on that day', (
+          tester,
+        ) async {
+          final days = NoteDayStore(store);
+          await days.load();
+          integration = DesktopIntegration(layoutPrefs: prefs);
+          await library(tester, days: days, integration: integration);
+          await tap(tester, day(date));
+          final shown = DateTime(2026, 11, date);
+          final before = {for (final note in notes.allNotes) note.id};
+
+          await start(tester);
+
+          final made = notes.allNotes.singleWhere(
+            (note) => !before.contains(note.id),
+          );
+          expect(
+            tester.widget<Sidebar>(find.byType(Sidebar)).ownDay?.call(made),
+            date == 19 ? isNull : shown,
+          );
+          expect(
+            find.widgetWithText(NoteRow, made.title),
+            findsOneWidget,
+            reason: 'in the list, under its day',
+          );
+          expect(tabTitles(tester).where((title) => title == made.title), [
+            made.title,
+          ]);
+          expect(tester.getSemantics(day(date)), isSemantics(isSelected: true));
+
+          await tester.enterNote('Lunch');
+          await tester.pumpAndSettle();
+          expect(days.dayOf(made.id), date == 19 ? isNull : shown);
+          expect(tabTitles(tester), contains('Lunch'));
+
+          await tap(tester, day(date == 19 ? 18 : 19));
+          expect(tabTitles(tester), isNot(contains('Lunch')));
+          await tap(tester, day(date));
+          expect(tabTitles(tester), contains('Lunch'));
+        });
+      }
+    }
 
     testWidgets("a day picked keeps a blank page in its own day's tab, and "
         'the note stays for the tab', (tester) async {
@@ -15063,6 +15178,59 @@ void main() {
             ].join(' '),
       ];
 
+      testWidgets("a note started on a past day's page, with the page's tab "
+          "row + or from Home's +, is on that day: in its tab row and its "
+          'list, and written with its first words', (tester) async {
+        await pumpLater(tester);
+        final past = inDays(-1);
+        final standup = notes.allNotes.singleWhere(
+          (note) => note.title == 'Standup',
+        );
+        days.setDay(standup.id, past);
+        await tester.pumpAndSettle();
+        await tap(tester, find.widgetWithText(NoteRow, 'Standup'));
+        await tap(
+          tester,
+          find.byKey(
+            ValueKey('day-strip-${past.year}-${past.month}-${past.day}'),
+          ),
+        );
+        expect(openNoteBody(tester), startsWith('Standup'));
+
+        for (final start in [
+          () => tap(tester, find.byKey(const ValueKey('phone-tabs-new'))),
+          () async {
+            await tap(tester, find.byKey(const ValueKey('note-back')));
+            await tap(tester, find.byKey(const ValueKey('phone-new')));
+            await tap(tester, find.byKey(const ValueKey('phone-new-note')));
+          },
+        ]) {
+          final before = {for (final note in notes.allNotes) note.id};
+          await start();
+          final made = notes.allNotes.singleWhere(
+            (note) => !before.contains(note.id),
+          );
+          List<String> tabbed() => [
+            for (final note
+                in tester.widget<PhoneTabRow>(find.byType(PhoneTabRow)).notes)
+              note.id,
+          ];
+          expect(tabbed(), contains(made.id));
+          expect(days.dayOf(made.id), isNull, reason: 'blank, nothing written');
+          await tap(tester, find.byKey(const ValueKey('note-back')));
+          expect(
+            listed(made.title),
+            findsOneWidget,
+            reason: 'in the list, under its day',
+          );
+          await tap(tester, find.widgetWithText(NoteRow, made.title));
+          await tester.enterNote('Lunch ${before.length}');
+          await tester.pumpAndSettle();
+          expect(days.dayOf(made.id), past);
+          expect(tabbed(), contains(made.id));
+        }
+      });
+
       testWidgets("a note for a later day stays off Home's days, with no "
           'heading for its day, and comes back once its day is taken off', (
         tester,
@@ -17721,9 +17889,10 @@ void main() {
       final today = DateTime(later.year, later.month, later.day - 2);
       final todayDots = dotsOn(today);
 
-      // The page is no note yet, in the list or the week.
+      // The page is listed under its day, as every note started there is,
+      // though nothing is written for it until it has words.
       expect(find.byType(NoteEditor), findsOneWidget);
-      expect(blankRow, findsNothing);
+      expect(blankRow, findsOneWidget);
       expect(dotsOn(today), todayDots);
       await pressShortcut(
         tester,
