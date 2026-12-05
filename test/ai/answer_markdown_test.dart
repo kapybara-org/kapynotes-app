@@ -128,5 +128,6 @@ void main() {
       ),
       'Plan\n☑ Book it\nA\tB\n1\t2',
     );
+    expect(answerPlainText('Before\n\n---\n\nAfter'), 'Before\n---\nAfter');
   });
 }
