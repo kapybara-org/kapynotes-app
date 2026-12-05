@@ -296,6 +296,28 @@ void main() {
     }
   });
 
+  testWidgets("beside a window, empty Shared's page says what sharing is and "
+      'offers Share with someone, with the list shown or hidden, while the '
+      'list keeps one quiet line', (tester) async {
+    await signIn(tester);
+    await tester.runAsync(() async => notes.create(body: 'Just mine'));
+    await pumpApp(tester, phone: false);
+    await openTab(tester, SidebarTab.shared, phone: false);
+
+    expect(find.text('Share notes with people'), findsOneWidget);
+    expect(find.text('Nothing shared yet'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sidebar-empty-share')), findsNothing);
+    expect(find.byKey(const ValueKey('empty-share')), findsOneWidget);
+
+    prefs.toggleSidebar();
+    await tester.pumpAndSettle();
+    expect(prefs.sidebarVisible, isFalse);
+    await tester.tap(find.byKey(const ValueKey('empty-share')));
+    await tester.pumpAndSettle();
+    expect(find.byType(SharingSection), findsOneWidget);
+    expect(find.byKey(const ValueKey('picker-email')), findsOneWidget);
+  });
+
   for (final phone in [false, true]) {
     final on = phone ? 'on a phone' : 'beside a window';
 

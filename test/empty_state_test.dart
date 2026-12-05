@@ -28,7 +28,7 @@ void main() {
                   'Sketches, diagrams and wireframes live here, apart from '
                   'your notes.',
               action: EmptyAction(
-                id: 'new-drawing',
+                key: const ValueKey('empty-new-drawing'),
                 label: 'New drawing',
                 shortcut: '⌘N',
                 onPressed: () => created++,
@@ -66,12 +66,12 @@ void main() {
           body: EmptyState(
             title: 'No drawing open',
             action: EmptyAction(
-              id: 'new-drawing',
+              key: const ValueKey('empty-new-drawing'),
               label: 'New drawing',
               onPressed: () => created++,
             ),
             showList: EmptyAction(
-              id: 'show-list',
+              key: const ValueKey('empty-show-list'),
               label: 'Show drawings',
               onPressed: () => shown++,
             ),
@@ -175,5 +175,32 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(card(1), findsOneWidget);
     expect(card(2), findsNothing, reason: 'only what fits the pane');
+  });
+
+  testWidgets('an empty list says what is missing, a quieter line, and its '
+      'one button', (tester) async {
+    var shared = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.dark(),
+        home: Scaffold(
+          body: EmptyState.list(
+            title: 'Nothing shared yet',
+            hand: true,
+            detail: 'Pick notes and someone to share them with.',
+            action: EmptyAction(
+              key: const ValueKey('sidebar-empty-share'),
+              label: 'Share with someone',
+              onPressed: () => shared++,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Nothing shared yet'), findsOneWidget);
+    expect(find.text('Pick notes and someone to share them with.'), findsOne);
+    await tester.tap(find.byKey(const ValueKey('sidebar-empty-share')));
+    expect(shared, 1);
+    expect(tester.takeException(), isNull);
   });
 }

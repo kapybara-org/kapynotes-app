@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/theme.dart';
 import '../data/editor_workspace.dart';
 import 'note_picks.dart';
+import 'empty_state.dart';
 
 /// A note on its way to a pane or a folder: out of a notes list, or by a
 /// pane's title.
@@ -675,78 +676,27 @@ class _EmptyPaneState extends State<EmptyPane> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     final onShowNotes = widget.onShowNotes;
     return Focus(
       focusNode: _focusNode,
-      child: ColoredBox(
-        color: palette.paperColor,
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                KapyIcon(
-                  KapyIcons.viewColumnOutlined,
-                  size: 30,
-                  color: palette.textTertiary,
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'Choose a note',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: AppTypeScale.title,
-                    fontWeight: AppWeight.font(AppWeight.regular),
-                    fontVariations: AppWeight.wght(AppWeight.regular),
-                    color: palette.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  // Broken by hand, so a narrow pane shows two even halves
-                  // rather than a word left alone on the second line.
-                  onShowNotes == null
-                      ? 'Pick one from the list,\nor drag one here.'
-                      : 'Open the list to pick one,\nor drag one here.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: AppTypeScale.body,
-                    height: 1.45,
-                    color: palette.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    if (onShowNotes != null)
-                      TextButton.icon(
-                        onPressed: onShowNotes,
-                        icon: KapyIcon(
-                          KapyIcons.menuOpenRounded,
-                          size: AppControlMetrics.iconControl,
-                        ),
-                        label: const Text('Show notes'),
-                      ),
-                    TextButton.icon(
-                      key: const ValueKey('empty-pane-new-note'),
-                      onPressed: widget.onCreate,
-                      icon: KapyIcon(
-                        KapyIcons.addRounded,
-                        size: AppControlMetrics.iconControl,
-                      ),
-                      label: const Text('New note here'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
+      child: EmptyState(
+        title: 'Choose a note',
+        detail: onShowNotes == null
+            ? 'Pick one from the list, or drag one here.'
+            : 'Show the list to pick one, or drag one here.',
+        action: EmptyAction(
+          key: const ValueKey('empty-pane-new-note'),
+          label: 'New note here',
+          onPressed: widget.onCreate,
         ),
+        showList: onShowNotes == null
+            ? null
+            : EmptyAction(
+                key: const ValueKey('empty-pane-show-list'),
+                icon: KapyIcons.menuOpenRounded,
+                label: 'Show notes',
+                onPressed: onShowNotes,
+              ),
       ),
     );
   }

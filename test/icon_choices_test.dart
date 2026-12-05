@@ -71,7 +71,7 @@ void main() {
 
     expect(
       find.descendant(
-        of: find.widgetWithText(TextButton, 'Show notes'),
+        of: find.byKey(const ValueKey('empty-pane-show-list')),
         matching: findKapyIcon(KapyIcons.menuOpenRounded),
       ),
       findsOneWidget,

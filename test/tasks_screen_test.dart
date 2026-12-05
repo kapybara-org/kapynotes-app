@@ -2474,4 +2474,31 @@ void main() {
       await settle(tester);
     });
   });
+
+  testWidgets('with no tasks, Today says where tasks come from, and an empty '
+      'Done says what fills it', (tester) async {
+    await setUpTasks(tester, 'Groceries\nMilk and eggs');
+    await pumpScreen(tester);
+    expect(find.text('No tasks yet'), findsOneWidget);
+    expect(
+      find.text('Type one above, or add a checklist to any note.'),
+      findsOneWidget,
+    );
+
+    await pumpScreen(tester, filter: const TaskFilter.done());
+    expect(find.text('Nothing done yet'), findsOneWidget);
+    expect(find.text('Tasks you tick off show up here.'), findsOneWidget);
+  });
+
+  testWidgets('a Done with tasks in it says nothing about an empty Done', (
+    tester,
+  ) async {
+    await setUpTasks(tester, 'Errands\n☐ Pay the rent');
+    await tester.runAsync(
+      () => tasks.setDone(tasks.read().open.first, done: true),
+    );
+    await pumpScreen(tester, filter: const TaskFilter.done());
+    expect(find.text('Nothing done yet'), findsNothing);
+    await settle(tester);
+  });
 }

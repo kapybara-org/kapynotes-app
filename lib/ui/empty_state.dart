@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/theme.dart';
 import '../data/note.dart';
 import 'notes_list.dart' show DrawingCardFace;
+import 'tasks/task_marks.dart' show metaStyle, uiStyle;
 
 /// A drawing the empty Drawings page offers, with when it was last drawn on.
 typedef RecentDrawing = ({Note note, String date});
@@ -12,15 +13,15 @@ typedef RecentDrawing = ({Note note, String date});
 /// the key that does it too, where one does.
 class EmptyAction {
   const EmptyAction({
-    required this.id,
+    required this.key,
     required this.label,
     required this.onPressed,
     this.icon = KapyIcons.addRounded,
     this.shortcut,
   });
 
-  /// Names the button for tests: its key is `empty-<id>`.
-  final String id;
+  /// The button's own key.
+  final Key key;
   final String label;
   final VoidCallback onPressed;
   final KapyIconData icon;
@@ -43,7 +44,22 @@ class EmptyState extends StatelessWidget {
     this.showList,
     this.below,
     this.enterActs = false,
-  });
+  }) : inList = false,
+       hand = false;
+
+  /// An empty list, in the middle of it: what is missing, set in the
+  /// handwritten accent when [hand], a quieter line under it, and its one
+  /// way to start or way back.
+  const EmptyState.list({
+    super.key,
+    required this.title,
+    this.detail,
+    this.action,
+    this.hand = false,
+  }) : showList = null,
+       below = null,
+       enterActs = false,
+       inList = true;
 
   /// A day's own page, with no tab in front: the day's name, and New note in
   /// the middle to write on it. Enter makes the note too.
@@ -54,13 +70,15 @@ class EmptyState extends StatelessWidget {
   }) : title = day,
        detail = null,
        action = EmptyAction(
-         id: 'new-note',
+         key: const ValueKey('empty-new-note'),
          label: 'New note',
          onPressed: onCreate,
        ),
        showList = null,
        below = null,
-       enterActs = true;
+       enterActs = true,
+       inList = false,
+       hand = false;
 
   final String title;
 
@@ -79,6 +97,13 @@ class EmptyState extends StatelessWidget {
   /// Whether Return does the main [action].
   final bool enterActs;
 
+  /// Whether it stands in a list rather than on the page's paper.
+  final bool inList;
+
+  /// Sets an empty list's own line in the handwritten accent: never a
+  /// search's miss or a filter's.
+  final bool hand;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -86,6 +111,46 @@ class EmptyState extends StatelessWidget {
     final showList = this.showList;
     final detail = this.detail;
     final below = this.below;
+    if (inList) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: hand
+                    ? handAccent(palette)
+                    : uiStyle(
+                        AppTypeScale.body,
+                        AppTypeScale.body * 1.4,
+                        FontWeight.w400,
+                        palette.textSecondary,
+                      ),
+              ),
+              if (detail != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  detail,
+                  textAlign: TextAlign.center,
+                  style: metaStyle(
+                    AppTypeScale.small,
+                    AppTypeScale.small * 1.4,
+                    palette.textTertiary,
+                  ),
+                ),
+              ],
+              if (action != null) ...[
+                const SizedBox(height: 12),
+                EmptyActionChip(action: action),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
     // The paper runs to the window's edges; the words in it stay clear of the
     // home indicator, the same bargain the notes list makes.
     final page = Container(
@@ -189,7 +254,7 @@ class EmptyActionChip extends StatelessWidget {
         excludeSemantics: true,
         onTap: action.onPressed,
         child: InkWell(
-          key: ValueKey('empty-${action.id}'),
+          key: action.key,
           onTap: action.onPressed,
           borderRadius: BorderRadius.circular(7),
           child: Padding(

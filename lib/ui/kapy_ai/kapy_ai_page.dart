@@ -11,6 +11,7 @@ import '../sidebar_timestamp.dart';
 import '../tasks/task_marks.dart';
 import 'kapy_ai_parts.dart';
 import 'kapy_ai_picker.dart';
+import '../empty_state.dart';
 
 /// Kapy AI on a phone, its own page from the bar (2MVR-0): the title with
 /// New chat and the account, the search well, the past chats in a card for
@@ -328,9 +329,9 @@ class KapyAiPageState extends State<KapyAiPage> {
     final now = widget.now();
     final groups = kapyChatGroups(_ai.chats, query: _search.text, now: now);
     if (groups.isEmpty) {
-      return const SidebarEmpty(
+      return const EmptyState.list(
         key: ValueKey('kapy-ai-page-empty'),
-        message: 'No chats match',
+        title: 'No chats match',
       );
     }
     final hairline = AppHairline.of(context);

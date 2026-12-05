@@ -333,7 +333,7 @@ Finder settingsAffordance() => find.byWidgetPredicate(
 
 /// The empty state's own New note, rather than the one over the notes list.
 Finder emptyStateNewNote() => find.descendant(
-  of: find.byType(EmptyState),
+  of: emptyPage,
   matching: find.byKey(const ValueKey('empty-new-note')),
 );
 
@@ -519,6 +519,12 @@ Future<void> openSettings(
   await tester.tap(find.byKey(ValueKey('settings-section-${section.name}')));
   await tester.pumpAndSettle();
 }
+
+/// The page with nothing open on it, rather than an empty list.
+final Finder emptyPage = find.byWidgetPredicate(
+  (widget) => widget is EmptyState && !widget.inList,
+  description: 'the empty page',
+);
 
 void main() {
   setUpAll(loadTestFonts);
@@ -2782,14 +2788,14 @@ void main() {
   ) async {
     await pumpApp(tester);
 
-    expect(find.byType(EmptyState), findsOneWidget);
+    expect(emptyPage, findsOneWidget);
     expect(find.byType(PageToolbar), findsOneWidget);
     expect(find.text('No notes yet'), findsOneWidget);
 
     await tester.tap(emptyStateNewNote());
     await tester.pumpAndSettle();
 
-    expect(find.byType(EmptyState), findsNothing);
+    expect(emptyPage, findsNothing);
     expect(find.byType(NoteEditor), findsOneWidget);
     expect(notes.notes, hasLength(1));
   });
@@ -5033,7 +5039,7 @@ void main() {
     // Reopen brings it back.
     await press(ShortcutAction.closeTab);
     expect(find.byType(EditorPaneFrame), findsNothing);
-    expect(find.byType(EmptyState), findsOneWidget);
+    expect(emptyPage, findsOneWidget);
     await press(ShortcutAction.reopenTab);
     expect(find.byType(EditorPaneFrame), findsOneWidget);
 
@@ -5191,7 +5197,7 @@ void main() {
       // ⌘W closes the last tab too, and the row has nothing left to show.
       await press(tester, ShortcutAction.closeTab);
       expect(tabRow(), findsNothing);
-      expect(find.byType(EmptyState), findsOneWidget);
+      expect(emptyPage, findsOneWidget);
 
       // ⇧⌘T brings back the tab closed last, then the one before it, in front
       // and where it was.
@@ -5270,7 +5276,7 @@ void main() {
 
       await closeFront();
       expect(tabRow(), findsNothing);
-      expect(find.byType(EmptyState), findsOneWidget);
+      expect(emptyPage, findsOneWidget);
       final now = DateTime.now();
       expect(
         find.text(
@@ -5283,7 +5289,7 @@ void main() {
 
       await tester.tap(emptyStateNewNote());
       await tester.pumpAndSettle();
-      expect(find.byType(EmptyState), findsNothing);
+      expect(emptyPage, findsNothing);
       expect(tabTitles(tester), [Note.untitled]);
     });
 
@@ -5326,7 +5332,7 @@ void main() {
       notes.delete(fourth.id);
       await tester.pumpAndSettle();
       expect(tabRow(), findsNothing);
-      expect(find.byType(EmptyState), findsOneWidget);
+      expect(emptyPage, findsOneWidget);
     });
 
     testWidgets(
@@ -9790,7 +9796,7 @@ void main() {
       findsNothing,
       reason: 'its tab was the last',
     );
-    expect(find.byType(EmptyState), findsOneWidget);
+    expect(emptyPage, findsOneWidget);
 
     await showInFilter(tester, NotesShow.archive);
     expect(find.widgetWithText(NoteRow, 'Third'), findsOneWidget);
@@ -16217,7 +16223,7 @@ void main() {
 
       await openSpace(tester, 'drawings');
       expect(find.text('No drawings yet'), findsOneWidget);
-      expect(find.byType(EmptyState), findsOneWidget);
+      expect(emptyPage, findsOneWidget);
       expect(noteField, findsNothing);
       expect(find.byType(DrawingCanvas), findsNothing);
 
@@ -16427,6 +16433,44 @@ void main() {
       expect(spaceTitle(tester), 'Drawings');
     });
 
+    for (final (shown, title, detail) in [
+      ('archive', 'Archive is empty', 'Notes you archive wait here.'),
+      (
+        'trash',
+        'Recently deleted is empty',
+        'Deleted notes wait here for 30 days.',
+      ),
+    ]) {
+      testWidgets('an empty $shown with the list hidden says so on the page, '
+          'and Show notes brings the list back', (tester) async {
+        await notes.load();
+        notes.create(body: 'Words');
+        await pumpApp(tester);
+        await tester.tap(find.byKey(const ValueKey('notes-view')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(ValueKey('notes-filter-$shown')));
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.text('No note open'), findsOneWidget);
+        expect(find.byKey(const ValueKey('empty-new-note')), findsNothing);
+
+        prefs.toggleSidebar();
+        await tester.pumpAndSettle();
+        Finder onPage(String text) => find.descendant(
+          of: find.byType(PagePane),
+          matching: find.text(text),
+        );
+        expect(onPage(title), findsOneWidget);
+        expect(onPage(detail), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('empty-show-list')));
+        await tester.pumpAndSettle();
+        expect(prefs.sidebarVisible, isTrue);
+        expect(find.byKey(const ValueKey('empty-show-list')), findsNothing);
+        expect(find.text('No note open'), findsOneWidget);
+      });
+    }
+
     for (final shown in ['archive', 'trash']) {
       testWidgets('leaving the $shown opened from Drawings comes back to '
           "Drawings' own page, and Notes still has the note", (tester) async {
@@ -16512,7 +16556,7 @@ void main() {
         expect(find.text('Words'), findsNothing);
         // Nor does the drawing take its place: Notes has nothing to open.
         expect(find.byType(DrawingCanvas), findsNothing);
-        expect(find.byType(EmptyState), findsOneWidget);
+        expect(emptyPage, findsOneWidget);
       });
     }
 
@@ -17839,7 +17883,7 @@ void main() {
       await tester.runAsync(() async {
         await tester.tap(chip(later));
         final newNote = find.descendant(
-          of: find.byType(EmptyState),
+          of: emptyPage,
           matching: find.text('New note'),
         );
         for (var wait = 0; wait < 100 && newNote.evaluate().isEmpty; wait++) {

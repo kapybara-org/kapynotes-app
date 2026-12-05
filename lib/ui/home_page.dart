@@ -5055,7 +5055,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               onOpenPerson: widget.account?.sharing == null
                   ? null
                   : _openPerson,
-              onStartSharing: widget.account?.sharing == null
+              // Beside the page, the page's own Share with someone leads.
+              onStartSharing: widget.account?.sharing == null || listFits
                   ? null
                   : _startSharing,
               tab: _sidebarTab,
@@ -7750,7 +7751,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ? 'Pick a drawing on the left to open it.'
             : null,
         action: EmptyAction(
-          id: 'new-drawing',
+          key: const ValueKey('empty-new-drawing'),
           label: 'New drawing',
           shortcut: widget.shortcuts
               .hintFor(ShortcutAction.newNote)
@@ -7760,7 +7761,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         showList: listShown || none
             ? null
             : EmptyAction(
-                id: 'show-list',
+                key: const ValueKey('empty-show-list'),
                 label: 'Show drawings',
                 icon: KapyIcons.menuOpenRounded,
                 onPressed: () => _setListShown(true),
@@ -7783,16 +7784,67 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         onCreate: () => _createNote(titled: false),
       );
     }
+    final none = _visibleNotes.isEmpty;
+    final startSharing = widget.account?.sharing == null ? null : _startSharing;
+    if (_sharedPage && none && startSharing != null) {
+      return EmptyState(
+        title: 'Share notes with people',
+        detail:
+            'Pick notes and someone to share them with. Only the people you '
+            'add, or anyone with a link you turn on, can see them.',
+        action: EmptyAction(
+          key: const ValueKey('empty-share'),
+          icon: KapyIcons.shareRounded,
+          label: 'Share with someone',
+          onPressed: startSharing,
+        ),
+      );
+    }
+    final listName = _sharedPage ? 'shared notes' : 'notes';
+    // With the list hidden, the page says what its empty list would; beside
+    // the list, the list says it.
+    final alone = none && !listShown;
     return EmptyState(
-      title: 'No note open',
-      detail: _visibleNotes.isNotEmpty
+      title: !alone
+          ? 'No note open'
+          : _archiveMode
+          ? 'Archive is empty'
+          : _trashMode
+          ? 'Recently deleted is empty'
+          : _hiddenMode
+          ? 'Hidden is empty'
+          : 'No note open',
+      detail: none
+          ? !alone
+                ? null
+                : _archiveMode
+                ? 'Notes you archive wait here.'
+                : _trashMode
+                ? 'Deleted notes wait here for 30 days.'
+                : _hiddenMode
+                ? 'Notes you hide wait here.'
+                : null
+          : listShown
           ? 'Pick a note on the left to open it.'
           : null,
-      action: EmptyAction(
-        id: 'new-note',
-        label: 'New note',
-        onPressed: _createNote,
-      ),
+      action: _specialMode || _sharedPage
+          ? null
+          : EmptyAction(
+              key: const ValueKey('empty-new-note'),
+              label: 'New note',
+              shortcut: widget.shortcuts
+                  .hintFor(ShortcutAction.newNote)
+                  ?.keycapLabel,
+              onPressed: _createNote,
+            ),
+      showList: listShown
+          ? null
+          : EmptyAction(
+              key: const ValueKey('empty-show-list'),
+              icon: KapyIcons.menuOpenRounded,
+              label: 'Show $listName',
+              onPressed: () => _setListShown(true),
+            ),
     );
   }
 
