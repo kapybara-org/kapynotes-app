@@ -21,20 +21,23 @@ void main() {
     tools = McpTools(f.library);
   });
 
-  McpToolResult call(
+  Future<McpToolResult> call(
     String name,
     Map<String, Object?> args, {
-    bool writes = true,
-  }) => tools.call(name, args, writes: writes);
+    McpLevel level = McpLevel.change,
+  }) => tools.call(name, args, level: level);
 
-  Map<String, Object?> ok(String name, Map<String, Object?> args) {
-    final result = call(name, args);
+  Future<Map<String, Object?>> ok(
+    String name,
+    Map<String, Object?> args,
+  ) async {
+    final result = await call(name, args);
     expect(result.error, isNull, reason: '$name: ${result.error}');
     return result.output!;
   }
 
-  String refused(String name, Map<String, Object?> args) {
-    final result = call(name, args);
+  Future<String> refused(String name, Map<String, Object?> args) async {
+    final result = await call(name, args);
     expect(result.output, isNull, reason: name);
     return result.error!;
   }
@@ -42,9 +45,10 @@ void main() {
   String body(String id) => f.notes.byId(id)!.body;
 
   group('tiers', () {
-    test('read-only offers no change, and refuses every one', () {
+    test('read-only offers no change, and refuses every one', () async {
       final offered = {
-        for (final tool in tools.definitions(writes: false)) tool['name'],
+        for (final tool in tools.definitions(level: McpLevel.read))
+          tool['name'],
       };
       expect(offered, {
         'list_notes',
@@ -53,23 +57,24 @@ void main() {
         'list_tasks',
         'list_tags',
         'list_folders',
+        'read_attachment',
       });
       final before = [for (final note in f.notes.notes) note.body];
       for (final name in McpTools.writeTools) {
-        final result = call(name, {
+        final result = await call(name, {
           'id': f.plain,
           'note_id': f.plain,
           'title': 'x',
-        }, writes: false);
-        expect(result.error, startsWith('Changes are off'), reason: name);
+        }, level: McpLevel.read);
+        expect(result.error, contains('can only read'), reason: name);
       }
       expect([for (final note in f.notes.notes) note.body], before);
       expect(f.tags.tags, isEmpty);
     });
 
-    test('each tool says what it does to the notes', () {
-      final all = tools.definitions(writes: true);
-      expect(all, hasLength(18));
+    test('each tool says what it does to the notes', () async {
+      final all = tools.definitions(level: McpLevel.change);
+      expect(all, hasLength(24));
       for (final tool in all) {
         final hints = tool['annotations']! as Map<String, Object?>;
         final writes = McpTools.writeTools.contains(tool['name']);
@@ -83,6 +88,8 @@ void main() {
             'manage_folder',
             'edit_task',
             'draw',
+            'delete_note',
+            'hide_note',
           }.contains(tool['name']),
           reason: '${tool['name']}',
         );
@@ -90,7 +97,7 @@ void main() {
     });
   });
 
-  test('every tool treats a Hidden note as one that doesn’t exist', () {
+  test('every tool treats a Hidden note as one that doesn’t exist', () async {
     final h = f.hidden;
     final calls = <String, Map<String, Object?>>{
       'read_note': {'id': h},
@@ -115,32 +122,37 @@ void main() {
       'file_note': {'note_id': h, 'folder_id': 'x'},
     };
     for (final MapEntry(key: name, value: args) in calls.entries) {
-      expect(refused(name, args), McpLibrary.notFound, reason: name);
+      expect(await refused(name, args), McpLibrary.notFound, reason: name);
     }
     expect(f.tags.tags, isEmpty);
     expect(body(h), 'Secret diary\nnothing to see');
   });
 
-  test('a tag only Hidden notes carry is as hidden as they are', () {
+  test('a tag only Hidden notes carry is as hidden as they are', () async {
     final secret = f.tags.create('Secret')!;
     f.tags.addTag(f.hidden, secret.id);
     final shared = f.tags.create('Shared')!;
     f.tags.addTag(f.hidden, shared.id);
     f.tags.addTag(f.plain, shared.id);
-    expect(ok('list_tags', {})['tags'], [
+    expect((await ok('list_tags', {}))['tags'], [
       {'name': 'Shared', 'colour': shared.colour.v, 'notes': 1},
     ]);
     const missing = 'There’s no tag called “Secret”.';
-    expect(refused('list_notes', {'tag': 'Secret'}), missing);
     expect(
-      refused('tag_note', {
+      await refused('list_notes', {
+        'tags': ['Secret'],
+      }),
+      missing,
+    );
+    expect(
+      await refused('tag_note', {
         'id': f.plain,
         'add': ['Secret'],
       }),
       '$missing Set create_missing to make it.',
     );
     expect(
-      refused('tag_note', {
+      await refused('tag_note', {
         'id': f.plain,
         'remove': ['Secret'],
       }),
@@ -151,10 +163,14 @@ void main() {
       {'action': 'recolour', 'tag': 'Secret', 'colour': 'rose'},
       {'action': 'delete', 'tag': 'Secret'},
     ]) {
-      expect(refused('manage_tag', args), missing, reason: '${args['action']}');
+      expect(
+        await refused('manage_tag', args),
+        missing,
+        reason: '${args['action']}',
+      );
     }
     expect(
-      refused('manage_tag', {'action': 'create', 'tag': 'secret'}),
+      await refused('manage_tag', {'action': 'create', 'tag': 'secret'}),
       'Choose another name for that tag.',
     );
     for (final args in [
@@ -163,12 +179,12 @@ void main() {
       {'action': 'delete', 'tag': 'Shared'},
     ]) {
       expect(
-        refused('manage_tag', args),
+        await refused('manage_tag', args),
         'Change this tag in Kapy Notes.',
         reason: '${args['action']}',
       );
     }
-    ok('tag_note', {
+    await ok('tag_note', {
       'id': f.plain,
       'remove': ['Shared'],
     });
@@ -182,8 +198,8 @@ void main() {
   });
 
   group('edit_note', () {
-    test('replaces a match, and asks which when there are several', () {
-      ok('edit_note', {
+    test('replaces a match, and asks which when there are several', () async {
+      await ok('edit_note', {
         'id': f.plain,
         'edits': [
           {'find': '420', 'replacement': '450'},
@@ -198,13 +214,13 @@ void main() {
           {'find': 'a', 'replacement': to, 'occurrence': ?occurrence},
         ],
       };
-      expect(refused('edit_note', once(null, 'b')), contains('3 times'));
-      ok('edit_note', once(2, 'b'));
+      expect(await refused('edit_note', once(null, 'b')), contains('3 times'));
+      await ok('edit_note', once(2, 'b'));
       expect(body(echo), 'Echo\na b a');
-      ok('edit_note', once(0, 'c'));
+      await ok('edit_note', once(0, 'c'));
       expect(body(echo), 'Echo\nc b c');
       expect(
-        refused(
+        await refused(
           'edit_note',
           once(null, 'x')
             ..['edits'] = [
@@ -216,10 +232,10 @@ void main() {
       expect(f.notes.streak.wroteToday, isFalse);
     });
 
-    test('inserts and replaces by offset, and notices a stale read', () {
-      final view = ok('read_note', {'id': f.plain})['body']! as String;
+    test('inserts and replaces by offset, and notices a stale read', () async {
+      final view = (await ok('read_note', {'id': f.plain}))['body']! as String;
       final at = view.indexOf('hotel');
-      ok('edit_note', {
+      await ok('edit_note', {
         'id': f.plain,
         'edits': [
           {'start': at, 'end': at + 5, 'text': 'room', 'expected': 'hotel'},
@@ -229,7 +245,7 @@ void main() {
       expect(body(f.plain), startsWith('# Trip budget\n'));
       expect(body(f.plain), contains('\nroom = 300'));
       expect(
-        refused('edit_note', {
+        await refused('edit_note', {
           'id': f.plain,
           'edits': [
             {'start': 0, 'end': 4, 'text': 'x', 'expected': 'Trip'},
@@ -238,7 +254,7 @@ void main() {
         'That note changed; read it again.',
       );
       expect(
-        refused('edit_note', {
+        await refused('edit_note', {
           'id': f.plain,
           'edits': [
             {'start': 2, 'end': 6, 'text': 'x'},
@@ -249,7 +265,7 @@ void main() {
       );
     });
 
-    test('styles and attachments move with the text, and stay', () {
+    test('styles and attachments move with the text, and stay', () async {
       final id = f.notes.create(authored: false).id;
       f.notes.updateDocument(
         id,
@@ -257,7 +273,7 @@ void main() {
         [bold(7, 11)],
         [image(5)],
       );
-      ok('edit_note', {
+      await ok('edit_note', {
         'id': id,
         'edits': [
           {'find': 'Head', 'replacement': 'Heading longer'},
@@ -267,10 +283,10 @@ void main() {
       expect(note.attachments.single.offset, 15);
       expect(note.formats.single.start, 17);
 
-      final view = ok('read_note', {'id': id})['body']! as String;
+      final view = (await ok('read_note', {'id': id}))['body']! as String;
       expect(view, 'Heading longer\n[image] bold');
       final at = view.indexOf('bold');
-      ok('edit_note', {
+      await ok('edit_note', {
         'id': id,
         'edits': [
           {'start': at, 'end': at + 4, 'text': 'BOLD', 'expected': 'bold'},
@@ -285,7 +301,7 @@ void main() {
 
       final image0 = view.indexOf('[image]');
       expect(
-        refused('edit_note', {
+        await refused('edit_note', {
           'id': id,
           'edits': [
             {'start': image0 + 2, 'text': 'x'},
@@ -294,7 +310,7 @@ void main() {
         'That offset is inside an attachment.',
       );
       expect(
-        refused('edit_note', {
+        await refused('edit_note', {
           'id': id,
           'edits': [
             {'start': image0, 'end': image0 + 7, 'text': ''},
@@ -305,7 +321,7 @@ void main() {
       expect(f.notes.byId(id)!.attachments, hasLength(1));
     });
 
-    test('a drawing, an archived note and a shared one are refused', () {
+    test('a drawing, an archived note and a shared one are refused', () async {
       Map<String, Object?> edit(String id) => {
         'id': id,
         'edits': [
@@ -313,23 +329,26 @@ void main() {
         ],
       };
       expect(
-        refused('edit_note', edit(f.drawing)),
+        await refused('edit_note', edit(f.drawing)),
         'A drawing has no text. Use draw to change it.',
       );
       expect(
-        refused('edit_note', edit(f.archived)),
+        await refused('edit_note', edit(f.archived)),
         'Archived notes are read-only.',
       );
       expect(
-        refused('edit_note', edit(f.shared)),
+        await refused('edit_note', edit(f.shared)),
         'Notes in shared spaces are read-only here.',
       );
     });
   });
 
   group('update_note', () {
-    test('renames, and Undo puts the old title back', () {
-      final result = call('update_note', {'id': f.plain, 'title': 'Trip plan'});
+    test('renames, and Undo puts the old title back', () async {
+      final result = await call('update_note', {
+        'id': f.plain,
+        'title': 'Trip plan',
+      });
       expect(result.error, isNull);
       expect(f.notes.byId(f.plain)!.title, 'Trip plan');
       expect(result.activity, 'Renamed “Trip budget” to “Trip plan”');
@@ -340,100 +359,112 @@ void main() {
       expect(body(f.plain), startsWith('Trip budget\nflights'));
     });
 
-    test('pins and archives, and Undo takes each back', () {
-      final pin = call('update_note', {'id': f.plain, 'pinned': true});
+    test('pins and archives, and Undo takes each back', () async {
+      final pin = await call('update_note', {'id': f.plain, 'pinned': true});
       expect(f.notes.isPinned(f.plain), isTrue);
       expect(pin.activity, 'Pinned “Trip budget”');
       pin.undo!.run();
       expect(f.notes.isPinned(f.plain), isFalse);
 
-      final archive = call('update_note', {'id': f.plain, 'archived': true});
+      final archive = await call('update_note', {
+        'id': f.plain,
+        'archived': true,
+      });
       expect(f.notes.byId(f.plain)!.isArchived, isTrue);
       expect(archive.activity, 'Archived “Trip budget”');
       expect(archive.undo!.possible(), isTrue);
       archive.undo!.run();
       expect(f.notes.byId(f.plain)!.isArchived, isFalse);
 
-      final again = call('update_note', {'id': f.plain, 'archived': false});
+      final again = await call('update_note', {
+        'id': f.plain,
+        'archived': false,
+      });
       expect(again.undo, isNull);
       expect(again.activity, 'Left “Trip budget” as it was');
     });
 
-    test('a shared note can be pinned but not renamed or archived', () {
-      ok('update_note', {'id': f.shared, 'pinned': true});
+    test('a shared note can be pinned but not renamed or archived', () async {
+      await ok('update_note', {'id': f.shared, 'pinned': true});
       expect(f.notes.isPinned(f.shared), isTrue);
       expect(
-        refused('update_note', {'id': f.shared, 'title': 'Mine'}),
+        await refused('update_note', {'id': f.shared, 'title': 'Mine'}),
         'Notes in shared spaces are read-only here.',
       );
       expect(
-        refused('update_note', {'id': f.shared, 'archived': true}),
+        await refused('update_note', {'id': f.shared, 'archived': true}),
         contains('shared spaces can’t be archived'),
       );
       f.locked.add(f.plain);
       expect(
-        refused('update_note', {'id': f.plain, 'title': 'x'}),
+        await refused('update_note', {'id': f.plain, 'title': 'x'}),
         'Read-only on Free.',
       );
     });
   });
 
   group('tags', () {
-    test('tag_note adds only tags that exist, unless asked to make them', () {
-      expect(
-        refused('tag_note', {
+    test(
+      'tag_note adds only tags that exist, unless asked to make them',
+      () async {
+        expect(
+          await refused('tag_note', {
+            'id': f.plain,
+            'add': ['Travel'],
+          }),
+          contains('Set create_missing'),
+        );
+        final result = await call('tag_note', {
           'id': f.plain,
           'add': ['Travel'],
-        }),
-        contains('Set create_missing'),
-      );
-      final result = call('tag_note', {
-        'id': f.plain,
-        'add': ['Travel'],
-        'create_missing': true,
-      });
-      expect(result.output, {
-        'tags': ['Travel'],
-      });
-      expect(result.activity, 'Tagged “Trip budget” with “Travel”');
-      expect(ok('list_tags', {})['tags'], [
-        {
-          'name': 'Travel',
-          'colour': f.tags.named('Travel')!.colour.v,
-          'notes': 1,
-        },
-      ]);
-      expect(
-        ok('read_note', {'id': f.plain})['note'],
-        containsPair('tags', ['Travel']),
-      );
-      result.undo!.run();
-      expect(f.tags.tagsOf(f.plain), isEmpty);
-      expect(f.tags.named('Travel'), isNull);
-    });
-
-    test('a shared note can carry the person’s tags; a note at most 20', () {
-      ok('tag_note', {
-        'id': f.shared,
-        'add': ['Work'],
-        'create_missing': true,
-      });
-      expect(f.tags.tagsOf(f.shared).single.name.v, 'Work');
-      expect(
-        refused('tag_note', {
-          'id': f.plain,
-          'add': [for (var i = 0; i < 21; i++) 'T$i'],
           'create_missing': true,
-        }),
-        'A note carries at most 20 tags.',
-      );
-      expect(f.tags.tags, hasLength(1));
-    });
+        });
+        expect(result.output, {
+          'tags': ['Travel'],
+        });
+        expect(result.activity, 'Tagged “Trip budget” with “Travel”');
+        expect((await ok('list_tags', {}))['tags'], [
+          {
+            'name': 'Travel',
+            'colour': f.tags.named('Travel')!.colour.v,
+            'notes': 1,
+          },
+        ]);
+        expect(
+          (await ok('read_note', {'id': f.plain}))['note'],
+          containsPair('tags', ['Travel']),
+        );
+        result.undo!.run();
+        expect(f.tags.tagsOf(f.plain), isEmpty);
+        expect(f.tags.named('Travel'), isNull);
+      },
+    );
+
+    test(
+      'a shared note can carry the person’s tags; a note at most 20',
+      () async {
+        await ok('tag_note', {
+          'id': f.shared,
+          'add': ['Work'],
+          'create_missing': true,
+        });
+        expect(f.tags.tagsOf(f.shared).single.name.v, 'Work');
+        expect(
+          await refused('tag_note', {
+            'id': f.plain,
+            'add': [for (var i = 0; i < 21; i++) 'T$i'],
+            'create_missing': true,
+          }),
+          'A note carries at most 20 tags.',
+        );
+        expect(f.tags.tags, hasLength(1));
+      },
+    );
 
     test(
       'manage_tag creates, renames, recolours and deletes, each undoable',
-      () {
-        final created = call('manage_tag', {
+      () async {
+        final created = await call('manage_tag', {
           'action': 'create',
           'tag': 'Ideas',
           'colour': 'teal',
@@ -442,15 +473,15 @@ void main() {
           'tag': {'name': 'Ideas', 'colour': 'teal'},
         });
         expect(
-          refused('manage_tag', {'action': 'create', 'tag': 'ideas'}),
+          await refused('manage_tag', {'action': 'create', 'tag': 'ideas'}),
           contains('already a tag'),
         );
-        ok('tag_note', {
+        await ok('tag_note', {
           'id': f.plain,
           'add': ['Ideas'],
         });
 
-        final renamed = call('manage_tag', {
+        final renamed = await call('manage_tag', {
           'action': 'rename',
           'tag': 'Ideas',
           'new_name': 'Plans',
@@ -460,14 +491,14 @@ void main() {
         expect(f.tags.named('Ideas'), isNotNull);
 
         expect(
-          refused('manage_tag', {
+          await refused('manage_tag', {
             'action': 'recolour',
             'tag': 'Ideas',
             'colour': 'purple',
           }),
           contains('colour is one of'),
         );
-        final recoloured = call('manage_tag', {
+        final recoloured = await call('manage_tag', {
           'action': 'recolour',
           'tag': 'Ideas',
           'colour': 'rose',
@@ -476,7 +507,7 @@ void main() {
         recoloured.undo!.run();
         expect(f.tags.named('Ideas')!.colour.v, 'teal');
 
-        final deleted = call('manage_tag', {
+        final deleted = await call('manage_tag', {
           'action': 'delete',
           'tag': 'Ideas',
         });
@@ -488,19 +519,19 @@ void main() {
       },
     );
 
-    test('create_note tags and pins, and list_notes filters by both', () {
+    test('create_note tags and pins, and list_notes filters by both', () async {
       final note =
-          ok('create_note', {
+          (await ok('create_note', {
                 'title': 'Packing',
                 'tags': ['Travel'],
                 'create_missing_tags': true,
                 'pinned': true,
-              })['note']!
+              }))['note']!
               as Map<String, Object?>;
       expect(note, containsPair('tags', ['Travel']));
       expect(note, containsPair('pinned', true));
       expect(
-        refused('create_note', {
+        await refused('create_note', {
           'title': 'Nope',
           'tags': ['Unknown'],
         }),
@@ -508,108 +539,127 @@ void main() {
       );
       expect(f.notes.notes.where((n) => n.title == 'Nope'), isEmpty);
 
-      List<Object?> ids(Map<String, Object?> args) => [
-        for (final n in ok('list_notes', args)['notes']! as List)
+      Future<List<Object?>> ids(Map<String, Object?> args) async => [
+        for (final n in (await ok('list_notes', args))['notes']! as List)
           (n as Map)['id'],
       ];
-      expect(ids({'tag': 'Travel'}), [note['id']]);
-      expect(ids({'pinned': true}), [note['id']]);
-      expect(ids({'only_archived': true}), [f.archived]);
+      expect(
+        await ids({
+          'tags': ['Travel'],
+        }),
+        [note['id']],
+      );
+      expect(await ids({'pinned': true}), [note['id']]);
+      expect(await ids({'in': 'archive'}), [f.archived]);
     });
   });
 
   group('edit_task', () {
-    String taskId(String noteId, String text) => [
+    Future<String> taskId(String noteId, String text) async => [
       for (final t
-          in ok('list_tasks', {'note_id': noteId, 'status': 'all'})['tasks']!
+          in (await ok('list_tasks', {
+                'note_id': noteId,
+                'status': 'all',
+              }))['tasks']!
               as List)
         if ((t as Map)['text'] == text) t['id'] as String,
     ].single;
 
-    test('rewords a task', () {
-      ok('edit_task', {
-        'task_id': taskId(f.plain, 'Book taxi'),
+    test('rewords a task', () async {
+      await ok('edit_task', {
+        'task_id': await taskId(f.plain, 'Book taxi'),
         'text': 'Book cab',
       });
       expect(body(f.plain), contains('\n☐ Book cab\n'));
     });
 
-    test('moves a task, ticked, in the other note’s style', () {
+    test('moves a task, ticked, in the other note’s style', () async {
       final chores = f.notes
           .create(body: 'Chores\n- [ ] Laundry', authored: false)
           .id;
       final moved =
-          ok('edit_task', {
-                'task_id': taskId(f.plain, 'Pack bag'),
+          (await ok('edit_task', {
+                'task_id': await taskId(f.plain, 'Pack bag'),
                 'move_to_note_id': chores,
-              })['task']!
+              }))['task']!
               as Map;
       expect(moved['done'], isTrue);
       expect(body(chores), 'Chores\n- [ ] Laundry\n- [x] Pack bag');
       expect(body(f.plain), isNot(contains('Pack bag')));
 
-      ok('edit_task', {
-        'task_id': taskId(chores, 'Pack bag'),
+      await ok('edit_task', {
+        'task_id': await taskId(chores, 'Pack bag'),
         'move_to_note_id': chores,
-        'before_task_id': taskId(chores, 'Laundry'),
+        'before_task_id': await taskId(chores, 'Laundry'),
       });
       expect(body(chores), 'Chores\n- [x] Pack bag\n- [ ] Laundry');
     });
 
-    test('moves before the right one of two tasks with the same words', () {
-      final chores = f.notes
-          .create(
-            body: 'Chores\n- [ ] Laundry\n- [ ] Dishes\n- [ ] Laundry',
-            authored: false,
-          )
-          .id;
-      final second = [
-        for (final t in ok('list_tasks', {'note_id': chores})['tasks']! as List)
-          if ((t as Map)['text'] == 'Laundry') t['id'] as String,
-      ].last;
-      ok('edit_task', {
-        'task_id': taskId(f.plain, 'Book taxi'),
-        'move_to_note_id': chores,
-        'before_task_id': second,
-      });
-      expect(
-        body(chores),
-        'Chores\n- [ ] Laundry\n- [ ] Dishes\n- [ ] Book taxi\n- [ ] Laundry',
-      );
-    });
+    test(
+      'moves before the right one of two tasks with the same words',
+      () async {
+        final chores = f.notes
+            .create(
+              body: 'Chores\n- [ ] Laundry\n- [ ] Dishes\n- [ ] Laundry',
+              authored: false,
+            )
+            .id;
+        final second = [
+          for (final t
+              in (await ok('list_tasks', {'note_id': chores}))['tasks']!
+                  as List)
+            if ((t as Map)['text'] == 'Laundry') t['id'] as String,
+        ].last;
+        await ok('edit_task', {
+          'task_id': await taskId(f.plain, 'Book taxi'),
+          'move_to_note_id': chores,
+          'before_task_id': second,
+        });
+        expect(
+          body(chores),
+          'Chores\n- [ ] Laundry\n- [ ] Dishes\n- [ ] Book taxi\n- [ ] Laundry',
+        );
+      },
+    );
 
-    test('a move the other note can’t take leaves the task where it was', () {
-      final full = f.notes
-          .create(
-            body: 'Full\n${'x' * (McpLibrary.maxNoteLength - 8)}',
-            authored: false,
-          )
-          .id;
-      final before = body(f.plain);
-      expect(
-        refused('edit_task', {
-          'task_id': taskId(f.plain, 'Book taxi'),
-          'move_to_note_id': full,
-        }),
-        'That would make the note too long.',
-      );
-      expect(body(f.plain), before);
-      expect(body(full), isNot(contains('Book taxi')));
-    });
+    test(
+      'a move the other note can’t take leaves the task where it was',
+      () async {
+        final full = f.notes
+            .create(
+              body: 'Full\n${'x' * (McpLibrary.maxNoteLength - 8)}',
+              authored: false,
+            )
+            .id;
+        final before = body(f.plain);
+        expect(
+          await refused('edit_task', {
+            'task_id': await taskId(f.plain, 'Book taxi'),
+            'move_to_note_id': full,
+          }),
+          'That would make the note too long.',
+        );
+        expect(body(f.plain), before);
+        expect(body(full), isNot(contains('Book taxi')));
+      },
+    );
 
-    test('removes a task’s line and keeps the note', () {
-      ok('edit_task', {
-        'task_id': taskId(f.plain, 'Book taxi'),
+    test('removes a task’s line and keeps the note', () async {
+      await ok('edit_task', {
+        'task_id': await taskId(f.plain, 'Book taxi'),
         'remove': true,
       });
       expect(
         body(f.plain),
         'Trip budget\nflights = 420\nhotel = 300\n☑ Pack bag',
       );
-      ok('edit_task', {'task_id': taskId(f.plain, 'Pack bag'), 'remove': true});
+      await ok('edit_task', {
+        'task_id': await taskId(f.plain, 'Pack bag'),
+        'remove': true,
+      });
       expect(body(f.plain), 'Trip budget\nflights = 420\nhotel = 300');
       expect(
-        refused('edit_task', {
+        await refused('edit_task', {
           'task_id': '${f.plain}~x~0',
           'text': 'a',
           'remove': true,
@@ -647,8 +697,8 @@ void main() {
       },
     ];
 
-    test('starts a drawing, and reads it back as SVG with element ids', () {
-      final out = ok('draw', {'title': 'Floor plan', 'add': shapes});
+    test('starts a drawing, and reads it back as SVG with element ids', () async {
+      final out = await ok('draw', {'title': 'Floor plan', 'add': shapes});
       final added = (out['added']! as List).cast<String>();
       final id = (out['note']! as Map)['id'] as String;
       expect(added, hasLength(3));
@@ -656,7 +706,7 @@ void main() {
       expect(f.notes.byId(id)!.title, 'Floor plan');
       expect(f.notes.streak.wroteToday, isFalse);
 
-      final read = ok('read_note', {'id': id});
+      final read = await ok('read_note', {'id': id});
       final drawing = read['drawing']! as Map;
       expect(drawing['elements'], 3);
       final svg = drawing['svg']! as String;
@@ -673,7 +723,7 @@ void main() {
         contains('<polyline id="${added[2]}" points="0,60 20,70 40,60"'),
       );
 
-      ok('draw', {
+      await ok('draw', {
         'note_id': id,
         'remove': [added[1]],
         'add': [
@@ -689,7 +739,7 @@ void main() {
       expect(f.notes.byId(id)!.drawing!.elements, hasLength(3));
       expect(f.notes.byId(id)!.drawing!.byId(added[1]), isNull);
       expect(
-        refused('draw', {
+        await refused('draw', {
           'note_id': id,
           'remove': ['nope'],
         }),
@@ -697,9 +747,9 @@ void main() {
       );
     });
 
-    test('refuses what the canvas can’t hold, and notes with text', () {
+    test('refuses what the canvas can’t hold, and notes with text', () async {
       expect(
-        refused('draw', {
+        await refused('draw', {
           'title': 'x',
           'add': [
             {
@@ -713,7 +763,7 @@ void main() {
         contains('kind is one of'),
       );
       expect(
-        refused('draw', {
+        await refused('draw', {
           'title': 'x',
           'add': [
             {
@@ -729,7 +779,7 @@ void main() {
         'A rect has two points.',
       );
       expect(
-        refused('draw', {
+        await refused('draw', {
           'title': 'x',
           'add': [
             {
@@ -745,7 +795,7 @@ void main() {
         contains('#RRGGBB'),
       );
       expect(
-        refused('draw', {
+        await refused('draw', {
           'title': 'x',
           'add': [
             {
@@ -759,14 +809,14 @@ void main() {
         contains('Coordinates'),
       );
       expect(
-        refused('draw', {'note_id': f.plain, 'add': shapes}),
+        await refused('draw', {'note_id': f.plain, 'add': shapes}),
         contains('not a drawing'),
       );
       expect(f.notes.notes.where((n) => n.title == 'x'), isEmpty);
     });
   });
 
-  test('read_voice_note reads the summary, takes and transcript', () {
+  test('read_voice_note reads the summary, takes and transcript', () async {
     final id = f.notes.create(authored: false).id;
     f.notes.updateDocument(id, 'Call\n\uFFFC', const [], [
       NoteVoiceRef(
@@ -794,12 +844,13 @@ void main() {
       ),
     ]);
     final attachment =
-        ((ok('read_note', {'id': id})['attachments']! as List).single as Map);
+        (((await ok('read_note', {'id': id}))['attachments']! as List).single
+            as Map);
     expect(attachment['kind'], 'voice');
     expect(attachment['voice_id'], '0123456789ab');
     expect(attachment['summary_title'], 'Greeting');
 
-    final voice = ok('read_voice_note', {
+    final voice = await ok('read_voice_note', {
       'note_id': id,
       'voice_id': '0123456789ab',
     });
@@ -812,7 +863,7 @@ void main() {
     expect(transcript, startsWith('[0:00] Ana: Hello\n[1:01] '));
     expect(transcript, endsWith('Hi there'));
     expect(
-      refused('read_voice_note', {'note_id': id, 'voice_id': 'nope'}),
+      await refused('read_voice_note', {'note_id': id, 'voice_id': 'nope'}),
       contains('No voice note'),
     );
   });
@@ -820,109 +871,136 @@ void main() {
   group('folders', () {
     String idOf(Map<String, Object?> folder) => folder['id'] as String;
 
-    test('creates, renames, moves, deletes and restores, each undoable', () {
-      final created = ok('manage_folder', {'action': 'create', 'name': 'Work'});
-      final work = created['folder'] as Map<String, Object?>;
-      final workId = idOf(work);
-      expect(ok('list_folders', {})['folders'], [
-        {'id': workId, 'name': 'Work', 'parent_id': null, 'notes': <String>[]},
-      ]);
-      final listed = call('manage_folder', {
-        'action': 'create',
-        'name': 'Work',
-      });
-      expect(listed.error, 'A folder here already has that name.');
+    test(
+      'creates, renames, moves, deletes and restores, each undoable',
+      () async {
+        final created = await ok('manage_folder', {
+          'action': 'create',
+          'name': 'Work',
+        });
+        final work = created['folder'] as Map<String, Object?>;
+        final workId = idOf(work);
+        expect((await ok('list_folders', {}))['folders'], [
+          {
+            'id': workId,
+            'name': 'Work',
+            'parent_id': null,
+            'notes': <String>[],
+          },
+        ]);
+        final listed = await call('manage_folder', {
+          'action': 'create',
+          'name': 'Work',
+        });
+        expect(listed.error, 'A folder here already has that name.');
 
-      final renamed = ok('manage_folder', {
-        'action': 'rename',
-        'folder_id': workId,
-        'new_name': 'Office',
-      });
-      expect((renamed['folder'] as Map)['name'], 'Office');
-      final inner = ok('manage_folder', {
-        'action': 'create',
-        'name': 'Clients',
-      });
-      final clientsId = idOf(inner['folder'] as Map<String, Object?>);
-      final moved = call('manage_folder', {
-        'action': 'move',
-        'folder_id': workId,
-        'parent_id': clientsId,
-      });
-      expect(moved.error, isNull);
-      expect(
-        call('manage_folder', {
-          'action': 'move',
-          'folder_id': clientsId,
-          'parent_id': workId,
-        }).error,
-        'A folder can’t go inside itself.',
-      );
-      moved.undo!.run();
-
-      final deleted = call('manage_folder', {
-        'action': 'delete',
-        'folder_id': clientsId,
-      });
-      expect(deleted.error, isNull);
-      expect(
-        call('manage_folder', {
+        final renamed = await ok('manage_folder', {
           'action': 'rename',
+          'folder_id': workId,
+          'new_name': 'Office',
+        });
+        expect((renamed['folder'] as Map)['name'], 'Office');
+        final inner = await ok('manage_folder', {
+          'action': 'create',
+          'name': 'Clients',
+        });
+        final clientsId = idOf(inner['folder'] as Map<String, Object?>);
+        final moved = await call('manage_folder', {
+          'action': 'move',
+          'folder_id': workId,
+          'parent_id': clientsId,
+        });
+        expect(moved.error, isNull);
+        expect(
+          (await call('manage_folder', {
+            'action': 'move',
+            'folder_id': clientsId,
+            'parent_id': workId,
+          })).error,
+          'A folder can’t go inside itself.',
+        );
+        moved.undo!.run();
+
+        final deleted = await call('manage_folder', {
+          'action': 'delete',
           'folder_id': clientsId,
-          'new_name': 'Acme',
-        }).error,
-        'That folder was deleted.',
-      );
-      expect(
-        (ok('list_folders', {})['folders'] as List).map(
-          (f) => (f as Map)['id'],
-        ),
-        [workId],
-      );
-      deleted.undo!.run();
-      expect(
-        (ok('list_folders', {})['folders'] as List)
-            .map((f) => (f as Map)['name'])
-            .toSet(),
-        {'Office', 'Clients'},
-      );
-    });
+        });
+        expect(deleted.error, isNull);
+        expect(
+          (await call('manage_folder', {
+            'action': 'rename',
+            'folder_id': clientsId,
+            'new_name': 'Acme',
+          })).error,
+          'That folder was deleted.',
+        );
+        expect(
+          ((await ok('list_folders', {}))['folders'] as List).map(
+            (f) => (f as Map)['id'],
+          ),
+          [workId],
+        );
+        deleted.undo!.run();
+        expect(
+          ((await ok('list_folders', {}))['folders'] as List)
+              .map((f) => (f as Map)['name'])
+              .toSet(),
+          {'Office', 'Clients'},
+        );
+      },
+    );
 
     test(
       'files a note, and refuses a drawing, an archived note and one shared with you',
-      () {
+      () async {
         final workId = idOf(
-          (ok('manage_folder', {'action': 'create', 'name': 'Work'})['folder']
+          ((await ok('manage_folder', {
+                'action': 'create',
+                'name': 'Work',
+              }))['folder']
               as Map<String, Object?>),
         );
-        final filed = ok('file_note', {
+        final filed = await ok('file_note', {
           'note_id': f.plain,
           'folder_id': workId,
         });
         expect(filed['folder_id'], workId);
         expect(
-          ((ok('list_folders', {})['folders'] as List).single as Map)['notes'],
+          (((await ok('list_folders', {}))['folders'] as List).single
+              as Map)['notes'],
           [f.plain],
         );
-        final back = call('file_note', {'note_id': f.plain});
+        final back = await call('file_note', {'note_id': f.plain});
         expect(back.output!['folder_id'], isNull);
         back.undo!.run();
         expect(f.folders.tree.folderOf(f.plain), workId);
 
         expect(
-          refused('file_note', {'note_id': f.hidden, 'folder_id': workId}),
+          await refused('file_note', {
+            'note_id': f.hidden,
+            'folder_id': workId,
+          }),
           McpLibrary.notFound,
         );
         expect(
-          refused('file_note', {'note_id': f.drawing, 'folder_id': workId}),
+          await refused('file_note', {
+            'note_id': f.drawing,
+            'folder_id': workId,
+          }),
           'Folders hold notes only.',
         );
         expect(
-          refused('file_note', {'note_id': f.archived, 'folder_id': workId}),
+          await refused('file_note', {
+            'note_id': f.archived,
+            'folder_id': workId,
+          }),
           'Archived notes can’t be filed.',
         );
         expect(
-          refused('file_note', {'note_id': f.shared, 'folder_id': workId}),
+          await refused('file_note', {
+            'note_id': f.shared,
+            'folder_id': workId,
+          }),
           'Notes shared with you can’t be filed.',
         );
         expect(f.folders.tree.folderOf(f.drawing), isNull);
@@ -930,7 +1008,7 @@ void main() {
       },
     );
 
-    test('a note the person owns in a shared space can be filed', () {
+    test('a note the person owns in a shared space can be filed', () async {
       final own = McpLibrary(
         notes: f.notes,
         engine: () => f.engine,
@@ -940,57 +1018,67 @@ void main() {
       );
       final tools = McpTools(own);
       final work = f.folders.create('Mine')!;
-      final result = tools.call('file_note', {
+      final result = await tools.call('file_note', {
         'note_id': f.shared,
         'folder_id': work.id,
-      }, writes: true);
+      }, level: McpLevel.change);
       expect(result.error, isNull);
       expect(result.output!['folder_id'], work.id);
     });
 
-    test('an empty name, a tenth level and a missing folder are refused', () {
-      expect(
-        refused('manage_folder', {'action': 'create', 'name': '   '}),
-        'Give the folder a name.',
-      );
-      String? parent;
-      for (var i = 0; i < 10; i++) {
-        final made = ok('manage_folder', {
-          'action': 'create',
-          'name': 'L$i',
-          'parent_id': parent,
-        });
-        parent = idOf(made['folder'] as Map<String, Object?>);
-      }
-      expect(
-        refused('manage_folder', {
-          'action': 'create',
-          'name': 'Too deep',
-          'parent_id': parent,
-        }),
-        'Folders go at most 10 levels deep.',
-      );
-      final bare = McpTools(
-        McpLibrary(notes: f.notes, engine: () => f.engine, tags: f.tags),
-      );
-      for (final args in [
-        {'action': 'rename', 'folder_id': 'x', 'new_name': 'Y'},
-        {'action': 'move', 'folder_id': 'x'},
-        {'action': 'create', 'name': 'Y'},
-        {'action': 'delete', 'folder_id': 'x'},
-        {'action': 'restore', 'folder_id': 'x'},
-      ]) {
-        final result = bare.call('manage_folder', args, writes: true);
+    test(
+      'an empty name, a tenth level and a missing folder are refused',
+      () async {
         expect(
-          result.error,
-          'Folders aren’t available.',
-          reason: args['action'],
+          await refused('manage_folder', {'action': 'create', 'name': '   '}),
+          'Give the folder a name.',
         );
-      }
-      expect(
-        refused('manage_folder', {'action': 'move', 'folder_id': 'missing'}),
-        'That folder was deleted.',
-      );
-    });
+        String? parent;
+        for (var i = 0; i < 10; i++) {
+          final made = await ok('manage_folder', {
+            'action': 'create',
+            'name': 'L$i',
+            'parent_id': parent,
+          });
+          parent = idOf(made['folder'] as Map<String, Object?>);
+        }
+        expect(
+          await refused('manage_folder', {
+            'action': 'create',
+            'name': 'Too deep',
+            'parent_id': parent,
+          }),
+          'Folders go at most 10 levels deep.',
+        );
+        final bare = McpTools(
+          McpLibrary(notes: f.notes, engine: () => f.engine, tags: f.tags),
+        );
+        for (final args in [
+          {'action': 'rename', 'folder_id': 'x', 'new_name': 'Y'},
+          {'action': 'move', 'folder_id': 'x'},
+          {'action': 'create', 'name': 'Y'},
+          {'action': 'delete', 'folder_id': 'x'},
+          {'action': 'restore', 'folder_id': 'x'},
+        ]) {
+          final result = await bare.call(
+            'manage_folder',
+            args,
+            level: McpLevel.change,
+          );
+          expect(
+            result.error,
+            'Folders aren’t available.',
+            reason: args['action'],
+          );
+        }
+        expect(
+          await refused('manage_folder', {
+            'action': 'move',
+            'folder_id': 'missing',
+          }),
+          'That folder was deleted.',
+        );
+      },
+    );
   });
 }

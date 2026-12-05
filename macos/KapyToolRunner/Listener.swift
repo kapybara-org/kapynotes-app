@@ -47,7 +47,9 @@ enum Listener {
   /// XPC_ERROR_PEER_CODE_SIGNING_REQUIREMENT instead, and the peer is
   /// cancelled.
   static func accept(
-    _ peer: xpc_connection_t, requirement: String?, handle: @escaping (Data) -> Data
+    _ peer: xpc_connection_t, requirement: String?,
+    handle: @escaping (Data, @escaping (String, Data) -> Void) -> Data,
+    stop: @escaping (String) -> Void
   ) {
     guard let requirement,
       xpc_connection_set_peer_code_signing_requirement(peer, requirement) == 0
@@ -63,14 +65,30 @@ enum Listener {
       guard let reply = xpc_dictionary_create_reply(event) else { return }
       if xpc_dictionary_get_bool(event, "ping") {
         xpc_dictionary_set_bool(reply, "pong", true)
+        xpc_dictionary_set_bool(reply, "streams", true)
+        xpc_connection_send_message(peer, reply)
+        return
+      }
+      if let id = xpc_dictionary_get_string(event, "stop") {
+        stop(String(cString: id))
         xpc_connection_send_message(peer, reply)
         return
       }
       var length = 0
       let bytes = xpc_dictionary_get_data(event, "request", &length)
       let request = bytes.map { Data(bytes: $0, count: length) } ?? Data()
+      let output = { (id: String, chunk: Data) in
+        let message = xpc_dictionary_create(nil, nil, 0)
+        xpc_dictionary_set_string(message, "runId", id)
+        chunk.withUnsafeBytes { buffer in
+          if let base = buffer.baseAddress {
+            xpc_dictionary_set_data(message, "chunk", base, buffer.count)
+          }
+        }
+        xpc_connection_send_message(peer, message)
+      }
       DispatchQueue.global(qos: .userInitiated).async {
-        let response = handle(request)
+        let response = handle(request, output)
         response.withUnsafeBytes { buffer in
           if let base = buffer.baseAddress {
             xpc_dictionary_set_data(reply, "response", base, buffer.count)

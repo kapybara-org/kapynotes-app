@@ -406,6 +406,7 @@ class KapyAiPageState extends State<KapyAiPage> {
       now.day,
     ).difference(DateTime.utc(at.year, at.month, at.day));
     final open = widget.onNewChat != null && chat.id == _ai.current?.id;
+    final match = kapyChatMatchLine(chat, _search.text);
     return Material(
       color: open ? palette.selectedBackground : Colors.transparent,
       child: InkWell(
@@ -418,16 +419,30 @@ class KapyAiPageState extends State<KapyAiPage> {
             child: Row(
               children: [
                 Expanded(
-                  child: Text(
-                    chat.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: kapyText(
-                      16,
-                      22,
-                      palette.textPrimary,
-                      weight: FontWeight.w500,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        chat.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: kapyText(
+                          16,
+                          22,
+                          palette.textPrimary,
+                          weight: FontWeight.w500,
+                        ),
+                      ),
+                      if (match != null)
+                        Text(
+                          match,
+                          key: ValueKey('kapy-ai-page-chat-match-${chat.id}'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: kapyText(13, 18, palette.textTertiary),
+                        ),
+                    ],
                   ),
                 ),
                 const SizedBox(width: 12),

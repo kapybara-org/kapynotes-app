@@ -28,6 +28,10 @@ abstract interface class HiddenNotesGate {
   /// behind a credential the reader did not finish creating.
   Future<bool> ensureConfigured(BuildContext context);
 
+  /// Whether this device already has a way back into Hidden Notes. It never
+  /// shows a dialog and answers false when the credential cannot be read.
+  Future<bool> isConfigured();
+
   /// Authenticates one entry into Hidden Notes.
   Future<bool> unlock(BuildContext context);
 
@@ -179,6 +183,16 @@ class DefaultHiddenNotesGate implements HiddenNotesGate {
         return false;
       case _PinCredential():
         return _checkPin(context, credential);
+    }
+  }
+
+  @override
+  Future<bool> isConfigured() async {
+    try {
+      final raw = await _store.read(credentialKey);
+      return raw != null && _Credential.parse(raw) != null;
+    } catch (_) {
+      return false;
     }
   }
 

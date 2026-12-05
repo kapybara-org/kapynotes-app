@@ -22,6 +22,7 @@ import 'context_menu.dart';
 import 'draw/drawing_geometry.dart';
 import 'draw/drawing_painter.dart';
 import 'editor/editor_context_menu.dart';
+import 'note_hover_preview.dart' show NotePreviewQuiet;
 import 'notes_grouping.dart';
 import 'sidebar.dart' show archiveIcon, hiddenIcon, trashIcon;
 import 'tag_colours.dart';
@@ -862,14 +863,16 @@ class NoteListRowFace extends StatelessWidget {
                     ),
                     if (tags.isNotEmpty) TagDots(tags: tags, spacing: 6),
                     if (glance.boxes > 0)
-                      Tooltip(
-                        message: '${glance.done} of ${glance.boxes} done',
-                        child: ChecklistPie(
-                          done: glance.done,
-                          total: glance.boxes,
-                          fill: pie,
-                          check: pie,
-                          size: 12,
+                      NotePreviewQuiet(
+                        child: Tooltip(
+                          message: '${glance.done} of ${glance.boxes} done',
+                          child: ChecklistPie(
+                            done: glance.done,
+                            total: glance.boxes,
+                            fill: pie,
+                            check: pie,
+                            size: 12,
+                          ),
                         ),
                       ),
                     Text(date, maxLines: 1, style: meta(palette.textTertiary)),
@@ -1627,44 +1630,81 @@ TextStyle _sectionDetail(CalcPalette palette) => chromeStyle(
 );
 
 /// The heading over one group of the notes list: a day, a tag or a letter.
+/// A day's picks that day when clicked ([onTap]).
 class NotesGroupHeading extends StatelessWidget {
-  const NotesGroupHeading({super.key, required this.label, this.detail});
+  const NotesGroupHeading({
+    super.key,
+    required this.label,
+    this.detail,
+    this.onTap,
+  });
 
   final String label;
   final String? detail;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final detail = this.detail;
-    return SizedBox(
-      height: MediaQuery.textScalerOf(context).scale(16),
-      child: CustomMultiChildLayout(
-        delegate: _GroupHeadingLayout(),
-        children: [
-          LayoutId(
-            id: _GroupHeadingPart.label,
-            child: Semantics(
-              header: true,
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: _sectionLabel(palette),
-              ),
-            ),
-          ),
-          if (detail != null)
+    return PickDayHeading(
+      onTap: onTap,
+      child: SizedBox(
+        height: MediaQuery.textScalerOf(context).scale(16),
+        child: CustomMultiChildLayout(
+          delegate: _GroupHeadingLayout(),
+          children: [
             LayoutId(
-              id: _GroupHeadingPart.detail,
-              child: Text(
-                detail,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: _sectionDetail(palette),
+              id: _GroupHeadingPart.label,
+              child: Semantics(
+                header: true,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _sectionLabel(palette),
+                ),
               ),
             ),
-        ],
+            if (detail != null)
+              LayoutId(
+                id: _GroupHeadingPart.detail,
+                child: Text(
+                  detail,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: _sectionDetail(palette),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A day's heading in the list, which picks that day when clicked, as the
+/// week's own day does: its notes come up and the week centres it. Null
+/// [onTap] leaves it a label.
+class PickDayHeading extends StatelessWidget {
+  const PickDayHeading({super.key, required this.onTap, required this.child});
+
+  final VoidCallback? onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final onTap = this.onTap;
+    if (onTap == null) return child;
+    return Semantics(
+      button: true,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: child,
+        ),
       ),
     );
   }

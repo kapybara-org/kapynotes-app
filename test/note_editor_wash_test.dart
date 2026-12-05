@@ -192,7 +192,14 @@ void main() {
     final scrollable = tester.state<ScrollableState>(
       find.byType(Scrollable).first,
     );
-    expect(scrollable.position.maxScrollExtent, 0, reason: 'it fits');
+    final field = NoteDriver(tester).state;
+    expect(
+      field.lineTop(field.lines.length),
+      lessThan(scrollable.position.viewportDimension),
+      reason: 'it fits',
+    );
+    expect(scrollable.position.pixels, 0);
+    final fits = scrollable.position.maxScrollExtent;
     final screen =
         tester.view.physicalSize.height / tester.view.devicePixelRatio;
     ChangeWash.sheetCover.value = screen * 0.6;
@@ -214,8 +221,8 @@ void main() {
     await tester.pump();
     expect(
       scrollable.position.maxScrollExtent,
-      0,
-      reason: 'the room goes with the sheet, and the note fits again',
+      fits + field.layout.rowHeight,
+      reason: 'the room goes with the sheet, leaving the Summary line',
     );
   });
 

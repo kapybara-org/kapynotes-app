@@ -122,6 +122,7 @@ class TasksSidebar extends StatelessWidget {
     this.searchShortcut,
     this.searchPlaceholder = 'Search',
     this.onGotIt,
+    this.onNoteMenu,
   });
 
   final TaskBoard board;
@@ -141,6 +142,9 @@ class TasksSidebar extends StatelessWidget {
   /// While set, "How Tasks works" sits at the foot until Got it, which
   /// calls this.
   final VoidCallback? onGotIt;
+
+  /// A note's own menu, from a right-click or a long press on its row.
+  final void Function(BuildContext context, Note note, Offset at)? onNoteMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -188,6 +192,11 @@ class TasksSidebar extends StatelessWidget {
                         choice: choice,
                         selected: filter == choice.filter,
                         onPressed: () => onFilter(choice.filter),
+                        onMenu: switch ((choice.note, onNoteMenu)) {
+                          (final note?, final onMenu?) when !choice.noNote =>
+                            (context, at) => onMenu(context, note, at),
+                          _ => null,
+                        },
                       ),
                       const SizedBox(height: 2),
                     ],
@@ -214,20 +223,37 @@ class _FilterRow extends StatelessWidget {
     required this.choice,
     required this.selected,
     required this.onPressed,
+    this.onMenu,
   });
 
   final TaskFilterChoice choice;
   final bool selected;
   final VoidCallback onPressed;
+  final void Function(BuildContext context, Offset at)? onMenu;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final onMenu = this.onMenu;
     return Semantics(
       selected: selected,
       button: true,
       child: InkWell(
         onTap: onPressed,
+        onSecondaryTapUp: onMenu == null
+            ? null
+            : (details) => onMenu(context, details.globalPosition),
+        onLongPress: onMenu == null
+            ? null
+            : () {
+                final box = context.findRenderObject() as RenderBox?;
+                onMenu(
+                  context,
+                  box == null
+                      ? Offset.zero
+                      : box.localToGlobal(box.size.centerLeft(Offset.zero)),
+                );
+              },
         borderRadius: BorderRadius.circular(6),
         hoverColor: palette.hoverWash,
         child: Ink(

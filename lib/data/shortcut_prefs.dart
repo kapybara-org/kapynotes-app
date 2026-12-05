@@ -249,28 +249,9 @@ class ShortcutBinding {
         : label.toUpperCase();
   }
 
-  String get displayLabel {
-    if (AppPlatform.isMacOS) {
-      return [
-        if (meta) 'Cmd',
-        if (control) 'Ctrl',
-        if (alt) 'Option',
-        if (shift) 'Shift',
-        keyLabel,
-      ].join(' + ');
-    }
-    return [
-      if (control) 'Ctrl',
-      if (alt) 'Alt',
-      if (shift) 'Shift',
-      if (meta) AppPlatform.isLinux ? 'Super' : 'Win',
-      keyLabel,
-    ].join(' + ');
-  }
-
-  /// The binding as a keycap prints it: ⌘F, and ⌃⌥⇧⌘ in the order a Mac's
-  /// menus list them, with ⌫ and ⌦ for its two delete keys as they print
-  /// them too, or Ctrl+F elsewhere.
+  /// The binding as a keycap, a tooltip or a sentence names it: ⌘F, and ⌃⌥⇧⌘
+  /// in the order a Mac's menus list them, with ⌫ and ⌦ for its two delete
+  /// keys as they print them too, or Ctrl+F elsewhere.
   String get keycapLabel {
     if (AppPlatform.isMacOS) {
       return [
@@ -285,7 +266,26 @@ class ShortcutBinding {
         },
       ].join();
     }
-    return displayLabel.replaceAll(' + ', '+');
+    return [
+      if (control) 'Ctrl',
+      if (alt) 'Alt',
+      if (shift) 'Shift',
+      if (meta) AppPlatform.isLinux ? 'Super' : 'Win',
+      keyLabel,
+    ].join('+');
+  }
+
+  /// The modifier names someone might type to find this chord, beside the
+  /// glyphs [keycapLabel] prints: Cmd or Command on a Mac where it prints ⌘.
+  List<String> get modifierWords {
+    final mac = AppPlatform.isMacOS;
+    return [
+      if (control) ...['Ctrl', 'Control'],
+      if (alt) ...[mac ? 'Option' : 'Alt', if (mac) 'Alt'],
+      if (shift) 'Shift',
+      if (meta)
+        ...mac ? ['Cmd', 'Command'] : [AppPlatform.isLinux ? 'Super' : 'Win'],
+    ];
   }
 
   Map<String, Object?> toJson() => {
@@ -503,8 +503,9 @@ class ShortcutPrefs extends ChangeNotifier {
         ),
       ],
       // Cmd/Ctrl+F, when this was the sidebar's find field, which Find in
-      // note answers to now. Then Cmd/Ctrl+K, which it shared with Link and
-      // which Link now keeps. See [defaultFor].
+      // note answers to now. Then Cmd/Ctrl+Shift+F, while Cmd/Ctrl+K was
+      // Link's alone. Search is back on K, and Shift+F stays as its second
+      // key. See [defaultFor] and [searchAlias].
       ShortcutAction.findNotes => [
         ShortcutBinding(
           logicalKey: LogicalKeyboardKey.keyF,
@@ -512,12 +513,7 @@ class ShortcutPrefs extends ChangeNotifier {
           meta: useMeta,
           control: !useMeta,
         ),
-        ShortcutBinding(
-          logicalKey: LogicalKeyboardKey.keyK,
-          physicalKey: PhysicalKeyboardKey.keyK,
-          meta: useMeta,
-          control: !useMeta,
-        ),
+        searchAlias,
       ],
       // Cmd/Ctrl+Shift+T until there were tabs, which is what every tabbed
       // app reopens a closed tab with. See [defaultFor].
@@ -572,9 +568,40 @@ class ShortcutPrefs extends ChangeNotifier {
   ) {
     for (final entry in _bindings.entries) {
       if (entry.key == action || entry.value != candidate) continue;
+      if (sharesChord(action, entry.key)) continue;
       return entry.key;
     }
     return null;
+  }
+
+  /// Link answers only while words are selected, and leaves its chord to
+  /// Search everywhere else, so the two may share one.
+  static bool sharesChord(ShortcutAction a, ShortcutAction? b) => {
+    a,
+    b,
+  }.containsAll(const {ShortcutAction.findNotes, ShortcutAction.formatLink});
+
+  /// Search's second key, Shift+F beside Find in note's F, which it was on
+  /// from 1.35.0 until K came back. Only the default has it: a person who
+  /// moved Search, or cleared it, is left with the key they chose, and one
+  /// who gave Shift+F to something else keeps that.
+  static ShortcutBinding get searchAlias => ShortcutBinding(
+    logicalKey: LogicalKeyboardKey.keyF,
+    physicalKey: PhysicalKeyboardKey.keyF,
+    meta: AppPlatform.isMacOS,
+    control: !AppPlatform.isMacOS,
+    shift: true,
+  );
+
+  /// [searchAlias] while Search is still on its default and nothing else holds
+  /// that chord, otherwise null.
+  ShortcutBinding? get findNotesAlias {
+    final alias = searchAlias;
+    return bindingFor(ShortcutAction.findNotes) ==
+                defaultFor(ShortcutAction.findNotes) &&
+            conflictFor(ShortcutAction.findNotes, alias) == null
+        ? alias
+        : null;
   }
 
   void update(ShortcutAction action, ShortcutBinding binding) {
@@ -701,15 +728,14 @@ class ShortcutPrefs extends ChangeNotifier {
         meta: useMeta,
         control: !useMeta,
       ),
-      // Find in note's F with Shift, as editors and other notes apps
-      // search everything: F finds, and Shift widens it to every note. Not
-      // K, which every editor keeps for Link, so one chord means one thing.
+      // The key a command menu answers to, as Notion's and every editor's
+      // does. Link keeps it too, for the words that are selected: Search
+      // takes it wherever none are. [searchAlias] opens it as well.
       ShortcutAction.findNotes => ShortcutBinding(
-        logicalKey: LogicalKeyboardKey.keyF,
-        physicalKey: PhysicalKeyboardKey.keyF,
+        logicalKey: LogicalKeyboardKey.keyK,
+        physicalKey: PhysicalKeyboardKey.keyK,
         meta: useMeta,
         control: !useMeta,
-        shift: true,
       ),
       // What finds in a page or a document in every app.
       ShortcutAction.findInNote => ShortcutBinding(
