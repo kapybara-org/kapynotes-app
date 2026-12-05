@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
+
+import 'answer_engine.dart';
 
 /// How a run through the helper ended. The names are the helper's own
 /// (`ToolRunner.Outcome` in macos/KapyToolRunner/ToolRunner.swift), and
@@ -27,6 +30,8 @@ class HelperRequest {
     required this.maxOutput,
     this.freshHome = false,
     this.expectedVersion,
+    this.runId,
+    this.stream = false,
   });
 
   /// `codex` or `claude`.
@@ -43,6 +48,12 @@ class HelperRequest {
   /// answer only if the program still says exactly this.
   final String? expectedVersion;
 
+  /// What a stop names the run by; a run that can be stopped needs one.
+  final String? runId;
+
+  /// Send the output as it is read, and none of it in the result.
+  final bool stream;
+
   Map<String, Object?> toJson() => {
     'tool': tool,
     'arguments': arguments,
@@ -51,6 +62,8 @@ class HelperRequest {
     'maxOutput': maxOutput,
     'freshHome': freshHome,
     'expectedVersion': expectedVersion,
+    'runId': runId,
+    'stream': stream,
   };
 }
 
@@ -64,16 +77,33 @@ abstract interface class ToolHelper {
   /// code-signing check.
   Future<bool> available();
 
-  Future<HelperResult> run(HelperRequest request);
+  /// Whether the helper that answered sends a run's output as it reads it.
+  bool get streams;
+
+  /// Runs [request]. A streamed request's output goes to [onOutput] as the
+  /// helper reads it, and [stop] ends the run in the helper, everything it
+  /// started included.
+  Future<HelperResult> run(
+    HelperRequest request, {
+    void Function(List<int> chunk)? onOutput,
+    AnswerStop? stop,
+  });
 }
 
 /// KapyToolRunner.xpc, through the `kapynotes/tool_runner` channel
 /// (macos/Runner/ToolRunnerClient.swift).
 class MacToolHelper implements ToolHelper {
-  const MacToolHelper([this._channel = const MethodChannel(channelName)]);
+  MacToolHelper([this._channel = const MethodChannel(channelName)]);
 
   static const String channelName = 'kapynotes/tool_runner';
   final MethodChannel _channel;
+
+  /// Where each streamed run's output goes, by its run id.
+  final Map<String, void Function(List<int> chunk)> _outputs = {};
+
+  @override
+  bool get streams => _streams;
+  bool _streams = false;
 
   static const HelperResult _failed = (
     outcome: HelperOutcome.failed,
@@ -84,7 +114,9 @@ class MacToolHelper implements ToolHelper {
   @override
   Future<bool> available() async {
     try {
-      return await _channel.invokeMethod<bool>('ping') ?? false;
+      final reply = await _channel.invokeMapMethod<String, Object?>('ping');
+      _streams = reply?['streams'] == true;
+      return reply?['pong'] == true;
     } on PlatformException {
       return false;
     } on MissingPluginException {
@@ -92,8 +124,41 @@ class MacToolHelper implements ToolHelper {
     }
   }
 
+  Future<void> _output(MethodCall call) async {
+    if (call case MethodCall(
+      method: 'output',
+      arguments: {'runId': final String id, 'chunk': final Uint8List chunk},
+    )) {
+      _outputs[id]?.call(chunk);
+    }
+  }
+
   @override
-  Future<HelperResult> run(HelperRequest request) async {
+  Future<HelperResult> run(
+    HelperRequest request, {
+    void Function(List<int> chunk)? onOutput,
+    AnswerStop? stop,
+  }) async {
+    final id = request.runId;
+    if (id != null && onOutput != null && request.stream) {
+      _channel.setMethodCallHandler(_output);
+      _outputs[id] = onOutput;
+    }
+    var ended = false;
+    if (id != null && stop != null) {
+      unawaited(
+        stop.future.then((_) async {
+          if (ended) return;
+          try {
+            await _channel.invokeMethod<void>('stop', id);
+          } on PlatformException {
+            // The run is over, or the helper is gone with it.
+          } on MissingPluginException {
+            // No helper: nothing is running.
+          }
+        }),
+      );
+    }
     final String? reply;
     try {
       reply = await _channel.invokeMethod<String>(
@@ -104,6 +169,9 @@ class MacToolHelper implements ToolHelper {
       return _failed;
     } on MissingPluginException {
       return _failed;
+    } finally {
+      ended = true;
+      if (id != null) _outputs.remove(id);
     }
     try {
       final body = jsonDecode(reply ?? '');

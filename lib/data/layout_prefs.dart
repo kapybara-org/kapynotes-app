@@ -102,10 +102,19 @@ class LayoutPrefs extends ChangeNotifier {
   static const double maxSidebarWidth = 420;
   static const double defaultSidebarWidth = 344;
 
+  /// A list's note beside Tasks: as wide as Kapy AI's panel to begin with,
+  /// and dragged no narrower than a short line of the note or wider than
+  /// leaves the tasks their room.
+  static const double minTaskNoteWidth = 300;
+  static const double maxTaskNoteWidth = 560;
+  static const double defaultTaskNoteWidth = 360;
+
   /// v1 recorded the old results column folded away to make room. Results
   /// now take no width, so they start out shown again.
   static const String _resultsVisibleKey = 'resultsVisible.v2';
   static const String _sidebarKey = 'sidebar.v1';
+  static const String _taskNoteShownKey = 'taskNoteShown.v1';
+  static const String _taskNoteWidthKey = 'taskNoteWidth.v1';
   static const String _hiddenFolderVisibleKey = 'hiddenFolderVisible.v1';
   static const String _askBeforeDeletingKey = 'askBeforeDeleting.v1';
   static const String _notesGroupingKey = 'notesGrouping.v1';
@@ -171,6 +180,8 @@ class LayoutPrefs extends ChangeNotifier {
 
   bool _resultsVisible = true;
   double _sidebarWidth = defaultSidebarWidth;
+  bool _taskNoteShown = false;
+  double _taskNoteWidth = defaultTaskNoteWidth;
   bool _sidebarVisible = false;
   bool _hiddenFolderVisible = true;
   bool _askBeforeDeleting = true;
@@ -231,6 +242,13 @@ class LayoutPrefs extends ChangeNotifier {
 
   bool get resultsVisible => _resultsVisible;
   double get sidebarWidth => _sidebarWidth;
+
+  /// Whether Tasks shows a list's note beside it, from the last time it was
+  /// shown or hidden.
+  bool get taskNoteShown => _taskNoteShown;
+
+  /// How wide that note is, as last dragged.
+  double get taskNoteWidth => _taskNoteWidth;
   bool get sidebarVisible => _sidebarVisible;
   bool get hiddenFolderVisible => _hiddenFolderVisible;
 
@@ -445,6 +463,10 @@ class LayoutPrefs extends ChangeNotifier {
     _sidebarWidth = _clampSidebar(
       _readDouble(_sidebarKey) ?? defaultSidebarWidth,
     );
+    _taskNoteShown = _store.read<bool>(_taskNoteShownKey) ?? false;
+    _taskNoteWidth = _clampTaskNote(
+      _readDouble(_taskNoteWidthKey) ?? defaultTaskNoteWidth,
+    );
     // Every launch begins on the page itself. Sidebar visibility is a window
     // state for this session, not a preference carried into the next one.
     _sidebarVisible = false;
@@ -558,6 +580,21 @@ class LayoutPrefs extends ChangeNotifier {
     if (clamped == _sidebarWidth) return;
     _sidebarWidth = clamped;
     _store.putNow(_sidebarKey, clamped);
+    notifyListeners();
+  }
+
+  set taskNoteShown(bool value) {
+    if (value == _taskNoteShown) return;
+    _taskNoteShown = value;
+    _store.putNow(_taskNoteShownKey, value);
+    notifyListeners();
+  }
+
+  set taskNoteWidth(double value) {
+    final clamped = _clampTaskNote(value);
+    if (clamped == _taskNoteWidth) return;
+    _taskNoteWidth = clamped;
+    _store.putNow(_taskNoteWidthKey, clamped);
     notifyListeners();
   }
 
@@ -1172,6 +1209,10 @@ class LayoutPrefs extends ChangeNotifier {
     final clean = value?.trim() ?? '';
     return clean.isEmpty ? null : clean;
   }
+
+  static double _clampTaskNote(double value) => value.isFinite
+      ? value.clamp(minTaskNoteWidth, maxTaskNoteWidth).toDouble()
+      : defaultTaskNoteWidth;
 
   static double _clampSidebar(double value) => value.isFinite
       ? value.clamp(minSidebarWidth, maxSidebarWidth)

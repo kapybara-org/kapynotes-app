@@ -7,8 +7,11 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/keyring.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
+import '../sync/config.dart';
 import '../mcp/mcp_clients.dart';
 import '../mcp/mcp_service.dart';
+import '../mcp/mcp_tools.dart';
+import 'context_menu.dart';
 import 'settings_dialog.dart';
 import 'settings_rows.dart';
 import 'settings_search.dart';
@@ -83,22 +86,6 @@ List<SettingsSearchEntry<SettingsSection>> mcpSearchEntries(
       value: service.enabled ? 'On' : 'Off',
     ),
     entry(
-      'Allow changes',
-      target: 'mcp-allow-changes',
-      value: service.allowWrites ? 'On' : 'Off',
-      keywords: const [
-        'assistants',
-        'AI',
-        'MCP',
-        'write',
-        'edit',
-        'create',
-        'tag',
-        'archive',
-        'draw',
-      ],
-    ),
-    entry(
       'Connect an app',
       target: 'mcp-connect',
       keywords: const [
@@ -108,6 +95,10 @@ List<SettingsSearchEntry<SettingsSection>> mcpSearchEntries(
         'connect',
         'token',
         'revoke',
+        'read only',
+        'allow changes',
+        'permission',
+        'undo',
         ...apps,
       ],
     ),
@@ -130,6 +121,7 @@ class _McpPaneState extends State<McpPane> {
   String? _token;
   String? _hint;
   bool _busy = false;
+  String? _webError;
 
   @override
   Widget build(BuildContext context) {
@@ -158,24 +150,19 @@ class _McpPaneState extends State<McpPane> {
               value: service.enabled,
               onChanged: (on) => unawaited(service.setEnabled(on)),
             ),
-            SettingsToggleRow(
-              key: const ValueKey('mcp-allow-changes'),
-              title: 'Allow changes',
-              subtitle:
-                  'Write and edit notes, tag, pin, archive, change tasks and '
-                  'draw. Never deletes notes or touches Hidden Notes',
-              value: service.allowWrites,
-              onChanged: service.enabled ? service.setAllowWrites : null,
-            ),
           ],
         ),
         SettingsNote(
-          'Hidden notes never reach an assistant. Archived notes can be read, '
-          'not changed, and drawings show by name only. Kapy Notes needs to '
+          'Hidden notes never reach an assistant. Nothing is deleted for good: '
+          'a deleted note waits in Recently deleted. Kapy Notes needs to '
           '${AppPlatform.isLinux ? 'be running' : 'be open; it can stay in the menu bar'}.',
         ),
         const SizedBox(height: SettingsMetrics.groupGap),
-        const SettingsLabel('Connect an app', key: ValueKey('mcp-connect')),
+        const SettingsLabel(
+          'Connect an app',
+          key: ValueKey('mcp-connect'),
+          caption: 'Each app can read your notes, or read and change them',
+        ),
         if (!KeyringStatus.instance.available)
           const SettingsNote(KeyringNotice.connect),
         SettingsGroup(
@@ -185,15 +172,14 @@ class _McpPaneState extends State<McpPane> {
                 _clientRow(service, kind),
           ],
         ),
-        const SettingsNote(
-          'ChatGPT’s desktop app can’t connect to notes on this computer.',
-        ),
+        ..._web(service),
         if (activity.isNotEmpty) ...[
           const SizedBox(height: SettingsMetrics.groupGap),
           Row(
+            key: const ValueKey('mcp-changes'),
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Expanded(child: SettingsLabel('Recent activity')),
+              const Expanded(child: SettingsLabel('Recent changes')),
               TextButton(
                 key: const ValueKey('mcp-clear-activity'),
                 onPressed: service.clearActivity,
@@ -224,12 +210,14 @@ class _McpPaneState extends State<McpPane> {
   }
 
   String _status(McpService service) {
-    if (!service.enabled) return 'Off. No assistant can reach your notes';
+    if (!service.enabled) {
+      return 'Off. Apps on $_computer can’t reach your notes';
+    }
     if (service.problem case final problem?) return problem;
     if (service.moved) {
       return 'Moved, because the old spot was taken. Connect your apps again';
     }
-    return 'On $_computer only';
+    return 'For apps on $_computer';
   }
 
   Widget _clientRow(McpService service, McpClientKind kind) {
@@ -253,10 +241,20 @@ class _McpPaneState extends State<McpPane> {
             unawaited(Clipboard.setData(ClipboardData(text: snippet))),
       );
     } else if (connection != null && !open) {
-      trailing = SettingsRowButton(
-        key: ValueKey('mcp-revoke-${kind.name}'),
-        label: 'Revoke',
-        onPressed: () => unawaited(service.revoke(kind)),
+      trailing = Builder(
+        builder: (context) => SettingsMenuButton(
+          key: ValueKey('mcp-level-${kind.name}'),
+          label: connection.level.label,
+          onPressed: () => unawaited(
+            _levelMenu(
+              context,
+              key: kind.name,
+              current: connection.level,
+              onLevel: (level) => service.setLevel(kind, level),
+              onRevoke: () => service.revoke(kind),
+            ),
+          ),
+        ),
       );
     } else {
       trailing = SettingsRowButton(
@@ -275,6 +273,146 @@ class _McpPaneState extends State<McpPane> {
           ? null
           : _Well(text: McpClientSetup.masked(snippet, _token!)),
     );
+  }
+
+  /// What an app may do, and Revoke, under its button.
+  Future<void> _levelMenu(
+    BuildContext context, {
+    required String key,
+    required McpLevel current,
+    required FutureOr<void> Function(McpLevel level) onLevel,
+    required Future<void> Function() onRevoke,
+  }) async {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null) return;
+    PopupMenuItem<String> item(KapyMenuAction action) => PopupMenuItem(
+      key: ValueKey('mcp-$key-${action.value}'),
+      value: action.value,
+      height: 36,
+      child: KapyMenuActionRow(action, touch: false),
+    );
+    final choice = await showKapyContextMenu<String>(
+      context: context,
+      globalPosition: box.localToGlobal(Offset(0, box.size.height + 4)),
+      minWidth: 176,
+      items: [
+        for (final level in McpLevel.values)
+          item(
+            KapyMenuAction(
+              value: level.name,
+              label: level.label,
+              icon: level == McpLevel.read
+                  ? KapyIcons.visibilityOutlined
+                  : KapyIcons.editOutlined,
+              checked: level == current,
+            ),
+          ),
+        const PopupMenuDivider(height: 9),
+        item(
+          const KapyMenuAction(
+            value: 'revoke',
+            label: 'Revoke',
+            icon: KapyIcons.deleteOutlined,
+            destructive: true,
+          ),
+        ),
+      ],
+    );
+    try {
+      if (choice == 'revoke') return await onRevoke();
+      if (McpLevel.named(choice) case final level? when level != current) {
+        await onLevel(level);
+      }
+    } catch (_) {
+      if (mounted) setState(() => _webError = _unreachable);
+    }
+  }
+
+  static const String _unreachable =
+      'Couldn’t reach Kapy Notes to change that. Try again later.';
+
+  /// The assistants on the web: the switch, the address to give them, and
+  /// each one let in.
+  List<Widget> _web(McpService service) {
+    final address = Uri.parse(kApiBaseUrl).resolve('mcp').toString();
+    final on = service.webEnabled && service.webAvailable;
+    final problem = _webError ?? service.webProblem;
+    return [
+      const SizedBox(height: SettingsMetrics.groupGap),
+      const SettingsLabel(
+        'Assistants on the web',
+        key: ValueKey('mcp-web'),
+        caption: 'ChatGPT, Claude, Grok and others that work in a browser',
+      ),
+      SettingsGroup(
+        children: [
+          SettingsToggleRow(
+            key: const ValueKey('mcp-web-enabled'),
+            title: 'Let assistants on the web use Kapy Notes',
+            subtitle: !service.webAvailable
+                ? 'Sign in to Kapy Notes first'
+                : !service.webEnabled
+                ? 'Off'
+                : service.webConnected
+                ? 'On. They reach your notes while Kapy Notes is open on '
+                      '$_computer'
+                : 'Connecting…',
+            value: on,
+            onChanged: service.webAvailable
+                ? (on) => unawaited(service.setWebEnabled(on))
+                : null,
+          ),
+          if (on)
+            SettingsRow(
+              key: const ValueKey('mcp-web-address'),
+              title: 'Address',
+              subtitle: address,
+              trailing: SettingsRowButton(
+                key: const ValueKey('mcp-web-copy'),
+                label: 'Copy',
+                onPressed: () =>
+                    unawaited(Clipboard.setData(ClipboardData(text: address))),
+              ),
+            ),
+          if (on)
+            for (final grant in service.webGrants)
+              SettingsRow(
+                key: ValueKey('mcp-web-${grant.id}'),
+                title: grant.client,
+                subtitle: switch (grant.lastUsedAt) {
+                  final used? => '${grant.host} · used ${_ago(used)}',
+                  null => '${grant.host} · not used yet',
+                },
+                trailing: Builder(
+                  builder: (context) {
+                    final level = McpLevel.named(grant.level)!;
+                    return SettingsMenuButton(
+                      key: ValueKey('mcp-level-web-${grant.id}'),
+                      label: level.label,
+                      onPressed: () => unawaited(
+                        _levelMenu(
+                          context,
+                          key: 'web-${grant.id}',
+                          current: level,
+                          onLevel: (level) =>
+                              service.setWebLevel(grant.id, level),
+                          onRevoke: () => service.revokeWeb(grant.id),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+        ],
+      ),
+      if (on)
+        const SettingsNote(
+          'In ChatGPT, Claude or Grok, add a connector with this address, then '
+          'sign in with your Kapy Notes email. Kapy Notes needs to be open '
+          'when you ask, here or on another computer where this switch is on.',
+        ),
+      if (on && problem != null) SettingsNote(problem),
+    ];
   }
 
   static String _idle(McpClientKind kind) => switch (kind) {
@@ -415,7 +553,7 @@ class _ActivityRow extends StatelessWidget {
           SizedBox(
             width: 104,
             child: Text(
-              entry.client.label,
+              entry.app,
               style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: AppWeight.font(AppWeight.regular),

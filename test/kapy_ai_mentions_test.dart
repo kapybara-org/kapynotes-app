@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
@@ -473,4 +474,79 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('kapy-ai-asked-note-est')));
     expect(opened, ['est']);
   });
+
+  testWidgets('Edit and ask again puts the question back with its picks', (
+    tester,
+  ) async {
+    final at = DateTime(2026, 12, 5, 11);
+    const yesterday = KapyMention(
+      kind: KapyMentionKind.day,
+      id: '2026-12-04',
+      label: 'Yesterday',
+      noteIds: ['est'],
+    );
+    final chat = KapyChat(
+      id: 'c1',
+      title: 'Compare',
+      createdAt: at,
+      updatedAt: at,
+      model: FakeKapyAi.appleIntelligence,
+      messages: [
+        KapyMessage(
+          id: 'q',
+          role: KapyRole.user,
+          text: 'Compare these',
+          at: at,
+          mentions: const [
+            KapyMention(
+              kind: KapyMentionKind.note,
+              id: 'trip',
+              label: 'Trip budget',
+            ),
+            KapyMention(
+              kind: KapyMentionKind.note,
+              id: 'est',
+              label: 'Estimates',
+            ),
+            yesterday,
+          ],
+        ),
+        KapyMessage(
+          id: 'a',
+          role: KapyRole.assistant,
+          text: 'Estimates is higher.',
+          at: at,
+          model: FakeKapyAi.appleIntelligence,
+        ),
+      ],
+    );
+    final ai = FakeKapyAi(chatList: [chat])..openChat('c1');
+    final controller = KapyAiPanelController()..open(noteId: 'trip');
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_harness(_panel(ai, controller)));
+    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(gesture.removePointer);
+    await gesture.addPointer(location: Offset.zero);
+    await gesture.moveTo(tester.getCenter(find.text('Compare these')));
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-question-edit')));
+    await tester.pump();
+    expect(controller.composer.text, 'Compare these');
+    // Trip budget is still This note, so it stays the chip, not a pick.
+    expect(controller.mentions.map((mention) => mention.id), [
+      'est',
+      '2026-12-04',
+    ]);
+    expect(find.byKey(const ValueKey('kapy-ai-chip')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('kapy-ai-picked-note-est')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('kapy-ai-picked-day-2026-12-04')),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 3));
+  }, variant: const TargetPlatformVariant({TargetPlatform.macOS}));
 }

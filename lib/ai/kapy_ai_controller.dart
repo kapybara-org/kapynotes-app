@@ -119,7 +119,7 @@ class KapyAiController extends KapyAi {
        _sandboxed = (environment ?? Platform.environment).containsKey(
          appSandboxVariable,
        ),
-       _toolHelper = toolHelper ?? const MacToolHelper() {
+       _toolHelper = toolHelper ?? MacToolHelper() {
     final helper = _sandboxed ? _toolHelper : null;
     _codex = codex ?? CodexCli(helper: helper);
     _claudeCode = claudeCode ?? ClaudeCodeCli(helper: helper);
@@ -193,6 +193,10 @@ class KapyAiController extends KapyAi {
   /// The held question's "This note" chip, kept for Try again.
   String? _heldNoteId;
   String? _heldOnScreen;
+
+  /// The latest answer being written again, after it, as another version
+  /// of it, until one is written.
+  String? _again;
 
   /// This session's Undo for each answer that changed the notes, and the
   /// suggestions held for the person's Apply, by answer id.
@@ -569,6 +573,7 @@ class KapyAiController extends KapyAi {
     _currentId = null;
     _next = null;
     _pending = null;
+    _again = null;
     _notify();
   }
 
@@ -577,6 +582,7 @@ class KapyAiController extends KapyAi {
     if (!_all.any((chat) => chat.id == id)) return;
     _currentId = id;
     _pending = null;
+    _again = null;
     _notify();
   }
 
@@ -712,6 +718,7 @@ class KapyAiController extends KapyAi {
     _heldNoteId = noteId;
     _heldOnScreen = onScreen;
     _pending = null;
+    _again = null;
     _notify();
     await _answer();
   }
@@ -727,6 +734,28 @@ class KapyAiController extends KapyAi {
           .where((mention) => mention.id != noteId)
           .take(KapyMention.perQuestion),
     ];
+  }
+
+  @override
+  bool canTryAgain(KapyChat chat, KapyMessage answer) =>
+      !_answering &&
+      _pending == null &&
+      chat.id == _currentId &&
+      chat.recording == null &&
+      chat.recap == null &&
+      answer.role == KapyRole.assistant &&
+      answer.act == null &&
+      chat.messages.length > 1 &&
+      chat.messages.last.id == answer.id;
+
+  @override
+  Future<void> tryAgain({KapyModel? model}) async {
+    final chat = current;
+    final last = chat?.messages.lastOrNull;
+    if (chat == null || last == null || !canTryAgain(chat, last)) return;
+    if (model != null) pickModel(model);
+    _again = last.id;
+    await _answer();
   }
 
   /// [linkSources] and [readWhole] by answer id, until a note changes.
@@ -784,8 +813,12 @@ class KapyAiController extends KapyAi {
           (message) => message.id == answer.id,
         );
         final read = {for (final ref in answer.read) ref.noteId};
+        final asked = [
+          for (final message in chat.messages.take(max(0, at)))
+            if (message.role == KapyRole.user) message.text,
+        ].lastOrNull;
         return [
-          if (at > 0) chat.messages[at - 1].text,
+          ?asked,
           for (final note in _notes.allNotes)
             if (read.contains(note.id) && !note.isHidden && !note.isTrashed)
               note.body,
@@ -812,7 +845,7 @@ class KapyAiController extends KapyAi {
     // An answer cut off partway is answered again after it, since a message
     // is never taken back from the other devices.
     final last = chat.messages.last;
-    final question = last.end == KapyEnd.cut
+    final question = last.end == KapyEnd.cut || last.id == _again
         ? chat.messages.lastWhere(
             (message) => message.role == KapyRole.user,
             orElse: () => last,
@@ -933,6 +966,7 @@ class KapyAiController extends KapyAi {
     }
     // The device's translator couldn't after all: the cloud makes it.
     if (_declinedOnDevice == question.id && pair != null) return _answer();
+    if (failed == null && _again == last.id) _again = null;
     if (_currentId == chat.id) _pending = failed;
     _notify();
   }
@@ -1018,7 +1052,7 @@ class KapyAiController extends KapyAi {
     final cut = before.indexWhere(
       (message) => message.read.any((ref) => hidden.contains(ref.noteId)),
     );
-    final earlier = cut < 0 ? before : before.sublist(0, cut);
+    final earlier = _latestVersions(cut < 0 ? before : before.sublist(0, cut));
     var looked = media.read;
     final unpicked =
         retrieval.leftOver +
@@ -1880,6 +1914,17 @@ class KapyAiController extends KapyAi {
     'everything',
   };
 
+  /// [messages] with each answer that was written again left out, so the
+  /// chat so far reads as the person sees it: each question, and the last
+  /// version of its answer.
+  static List<KapyMessage> _latestVersions(List<KapyMessage> messages) => [
+    for (final (i, message) in messages.indexed)
+      if (message.role == KapyRole.user ||
+          i == messages.length - 1 ||
+          messages[i + 1].role == KapyRole.user)
+        message,
+  ];
+
   static KapyMessage _clipped(KapyMessage message) =>
       message.text.length <= AnswerRequest.maxHistoryChars
       ? message
@@ -1938,24 +1983,7 @@ class KapyAiController extends KapyAi {
         chat != null &&
         chat.messages.length > 1 &&
         chat.messages.last.role == KapyRole.assistant) {
-      final question = chat.messages.lastWhere(
-        (message) => message.role == KapyRole.user,
-      );
-      _replace(
-        _edit(
-          chat,
-          messages: [
-            ...chat.messages,
-            KapyMessage(
-              id: NotesStore.newId(),
-              role: KapyRole.user,
-              text: question.text,
-              at: _now(),
-              mentions: question.mentions,
-            ),
-          ],
-        ),
-      );
+      _again = chat.messages.last.id;
     }
     _pending = null;
     await _answer();

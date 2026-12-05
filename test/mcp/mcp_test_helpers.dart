@@ -1,12 +1,17 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:kapy_notes/calc/engine.dart';
+import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart';
 import 'package:kapy_notes/sync/key_store.dart';
+import 'package:kapy_notes/sync/mcp_web_api.dart';
+import 'package:kapy_notes/sync/sync_socket.dart';
 
 class McpTestStore extends LocalStore {
   McpTestStore() : super(fileName: 'mcp-test.json');
@@ -34,7 +39,7 @@ class MemorySecrets implements SecureStore {
 /// A notes store with one note of each kind an assistant must treat
 /// differently, and the library over it.
 class McpFixture {
-  McpFixture({bool canCreate = true}) {
+  McpFixture({bool canCreate = true, BlobStore? blobs}) : _blobs = blobs {
     library = McpLibrary(
       notes: notes,
       engine: () => engine,
@@ -72,8 +77,9 @@ class McpFixture {
         .id;
   }
 
+  final BlobStore? _blobs;
   final store = McpTestStore();
-  late final NotesStore notes = NotesStore(store);
+  late final NotesStore notes = NotesStore(store, blobs: _blobs);
   late final TagStore tags = TagStore(store);
   late final FolderStore folders = FolderStore(store);
   final engine = CalcEngine();
@@ -87,3 +93,65 @@ class McpFixture {
   late final String drawing;
   late final String shared;
 }
+
+/// The server's end of the relay, in memory.
+class FakeRelaySocket implements SyncSocket {
+  final _events = StreamController<SocketEvent>.broadcast(sync: true);
+  final sent = <Map<String, Object?>>[];
+  bool connected = false;
+  bool closed = false;
+
+  @override
+  Stream<SocketEvent> get events => _events.stream;
+
+  @override
+  bool get isConnected => connected;
+
+  @override
+  void connect() {
+    connected = true;
+    _events.add(const SocketEvent.connected());
+  }
+
+  @override
+  bool send(Map<String, Object?> message) {
+    sent.add(jsonDecode(jsonEncode(message)) as Map<String, Object?>);
+    return connected;
+  }
+
+  void receive(Map<String, Object?> message) =>
+      _events.add(SocketEvent.message(message));
+
+  @override
+  Future<void> close() async {
+    closed = true;
+    connected = false;
+  }
+}
+
+class FakeWebApi implements McpWebApi {
+  final socket = FakeRelaySocket();
+  var grants_ = <McpWebGrant>[];
+  final levels = <String, String>{};
+  final revoked = <String>[];
+
+  @override
+  SyncSocket openRelay() => socket;
+
+  @override
+  Future<List<McpWebGrant>> grants() async => grants_;
+
+  @override
+  Future<void> setLevel(String id, String level) async => levels[id] = level;
+
+  @override
+  Future<void> revoke(String id) async => revoked.add(id);
+}
+
+McpWebGrant webGrant(String id, {String level = 'change'}) => McpWebGrant(
+  id: id,
+  client: 'ChatGPT',
+  host: 'chatgpt.com',
+  level: level,
+  createdAt: DateTime.utc(2026, 12, 5),
+);
