@@ -1035,6 +1035,95 @@ future_feature under development false
       expect(runs.last.expectedVersion, '2.1.326 (Claude Code)');
     });
 
+    test('Claude Code streams through a helper that says it streams', () async {
+      final helper = FakeToolHelper();
+      final claude = ClaudeCodeCli(helper: helper);
+      await claude.check();
+      expect(await claude.stream(_claudeModel, _request()).toList(), [
+        'helper',
+        ' answer',
+      ]);
+      final run = helper.requests.last;
+      final tail = run.arguments.sublist(run.arguments.length - 6);
+      expect(tail.take(5), [
+        '--output-format',
+        ...ClaudeCodeCli.streamedOutput,
+        '--system-prompt',
+      ]);
+      expect(run.stream, isTrue);
+      expect(run.runId, matches(RegExp(r'^[0-9a-f]{32}$')));
+      expect(run.maxOutput, ClaudeCodeCli.maxStreamed);
+      expect(run.expectedVersion, '2.1.326 (Claude Code)');
+      expect(helper.requests.map((r) => r.runId).whereType<String>(), [
+        run.runId,
+      ]);
+    });
+
+    test(
+      'a helper that does not say it streams gets the one JSON answer',
+      () async {
+        final helper = FakeToolHelper(streams: false);
+        final claude = ClaudeCodeCli(helper: helper);
+        await claude.check();
+        expect(await claude.stream(_claudeModel, _request()).toList(), [
+          'helper answer',
+        ]);
+        final run = helper.requests.last;
+        expect(
+          run.arguments,
+          containsAllInOrder(['--output-format', 'json', '--system-prompt']),
+        );
+        expect(run.arguments, isNot(contains('stream-json')));
+        expect(run.stream, isFalse);
+        expect(run.maxOutput, 64 * 1024);
+      },
+    );
+
+    test(
+      'Stop ends a Claude Code run in the helper, and keeps its words',
+      () async {
+        final helper = FakeToolHelper(holdUntilStopped: true);
+        final claude = ClaudeCodeCli(helper: helper);
+        await claude.check();
+        final pieces = <String>[];
+        final listening = claude
+            .stream(_claudeModel, _request())
+            .listen(pieces.add);
+        for (var i = 0; i < 100 && pieces.isEmpty; i++) {
+          await pumpEventQueue();
+        }
+        expect(pieces, ['helper']);
+        expect(helper.stops, isEmpty);
+        await listening.cancel();
+        await pumpEventQueue();
+        final run = helper.requests.last;
+        expect(run.stream, isTrue);
+        expect(helper.stops, [run.runId]);
+        expect(pieces, ['helper']);
+      },
+    );
+
+    test('Stop ends a Codex run in the helper too', () async {
+      final helper = FakeToolHelper(holdUntilStopped: true);
+      final codex = codexCli(helper: helper);
+      await codex.check();
+      final listening = codex.stream(_codexModel, _request()).listen((_) {});
+      for (
+        var i = 0;
+        i < 100 && helper.requests.last.arguments[0] != 'exec';
+        i++
+      ) {
+        await pumpEventQueue();
+      }
+      await listening.cancel();
+      await pumpEventQueue();
+      final exec = helper.requests.last;
+      expect(exec.arguments.first, 'exec');
+      expect(exec.stream, isFalse);
+      expect(exec.runId, isNotNull);
+      expect(helper.stops, [exec.runId]);
+    });
+
     test('a check says how a run through the helper ended', () async {
       for (final (outcome, trouble) in [
         (HelperOutcome.timedOut, KapyToolTrouble.tooSlow),

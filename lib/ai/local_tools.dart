@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show Random;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
@@ -319,8 +320,13 @@ abstract class _Cli implements LocalTool {
           maxOutput: maxOutput,
           freshHome: freshHome,
           expectedVersion: expectVersion,
+          runId: onOutput != null || stop != null ? _runId() : null,
+          stream: onOutput != null,
         ),
+        onOutput: onOutput,
+        stop: stop,
       );
+      if (stop?.stopped ?? false) return (exitCode: -1, stdout: '');
       return switch (result.outcome) {
         HelperOutcome.ran => (exitCode: result.exitCode, stdout: result.stdout),
         HelperOutcome.notInstalled => throw const _NotInstalled(),
@@ -369,6 +375,15 @@ abstract class _Cli implements LocalTool {
   /// How long output may still arrive after the program exits; a child it
   /// left running may hold the pipe open, so this is not waited for forever.
   static const Duration _drained = Duration(seconds: 1);
+
+  /// A run's id for the helper, which nothing else can guess.
+  static String _runId() {
+    final random = Random.secure();
+    return [
+      for (var i = 0; i < 16; i++)
+        random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ].join();
+  }
 
   /// Runs the program, handing [onOutput] its output as it comes, and
   /// stopping it, everything it started included, when [stop] says so.
@@ -481,9 +496,9 @@ abstract class _Cli implements LocalTool {
       _answered(model, request);
 
   /// The answer as the program writes it, where it says it piece by piece:
-  /// Claude Code run by the app itself. Codex says its answer only once it
-  /// is finished, and so does anything run through the helper, so theirs
-  /// comes whole. Stop ends the program either way.
+  /// Claude Code, run by the app itself or by a helper that streams. Codex
+  /// says its answer only once it is finished, so its comes whole. Stop ends
+  /// the program either way.
   @override
   Stream<String> stream(KapyModel model, AnswerRequest request) =>
       answerStream((add, stop) async {
@@ -906,10 +921,10 @@ class ClaudeCodeCli extends _Cli {
   ];
 
   /// Print mode, one prompt in on stdin and one answer out, as JSON so the
-  /// answer is told apart from an error. Run by the app itself, the JSON is
-  /// a line per event, the answer's words among them as they are written
-  /// ([streamed]); through the helper, which takes only the flags it knows,
-  /// it is the one object at the end.
+  /// answer is told apart from an error. When the words are wanted as they
+  /// come, and the app runs it itself or the helper says it streams, the
+  /// JSON is a line per event, the answer's words among them as they are
+  /// written ([streamed]); otherwise it is the one object at the end.
   @override
   Future<String?> _answer(
     KapyModel model,
@@ -919,7 +934,7 @@ class ClaudeCodeCli extends _Cli {
   }) async {
     final version = await _vettedVersion();
     if (version == null) throw AnswerAccountRejected(kind);
-    final lines = add != null && _helper == null;
+    final lines = add != null && (_helper == null || _helper.streams);
     final output = lines ? StreamController<List<int>>() : null;
     final events = output == null
         ? null
@@ -937,7 +952,7 @@ class ClaudeCodeCli extends _Cli {
       ],
       stdin: answerPrompt(request),
       expectVersion: version,
-      maxOutput: lines ? _maxStreamed : _Cli._maxOutput,
+      maxOutput: lines ? maxStreamed : _Cli._maxOutput,
       onOutput: output?.add,
       stop: stop,
     );
@@ -966,7 +981,7 @@ class ClaudeCodeCli extends _Cli {
 
   /// Every word of a streamed answer comes wrapped in an event of its own,
   /// so the output runs to many times the answer.
-  static const int _maxStreamed = 4 * 1024 * 1024;
+  static const int maxStreamed = 4 * 1024 * 1024;
 
   /// Reads Claude Code's `stream-json` [output]: each piece of the answer's
   /// text to [add] as it is written, and the answer once the result says it

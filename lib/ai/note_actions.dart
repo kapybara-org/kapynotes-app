@@ -145,6 +145,7 @@ final _changeWords = _words([
   'look up', 'create', 'start', 'draft', 'continue', 'finish', 'complete',
   'restructure', 'reorganise', 'reorganize', 'organise', 'organize', 'sort',
   'convert', 'edit', 'update', 'improve', 'polish', 'simplify', 'merge',
+  'reorder', 'rearrange', 'prioritise', 'prioritize',
   'split', 'move', 'bold', 'italicise', 'italicize', 'underline',
   'highlight', 'capitalise', 'capitalize', 'proofread', 'number', 'task',
   'tasks', 'to-do', 'todo', 'checklist', 'heading', 'headings', 'jot',
@@ -209,7 +210,79 @@ RegExp _words(List<String> words) => RegExp(
 /// Whether [question] asks for a change, judged by the person's own words
 /// and never by the model's reading of them, so words in a note, a picture
 /// or a page can't ask on the person's behalf.
-bool asksForChange(String question) => _changeWords.hasMatch(question);
+///
+/// A sentence that asks something, "What should I add to my packing list?",
+/// is answered rather than made, though it holds a word that asks for a
+/// change: only a sentence that asks Kapy AI to do it makes one. "Can you" and
+/// "could you" ask it to, so they still do.
+bool asksForChange(String question) => question
+    .split(_sentenceEnd)
+    .any((sentence) => _changeWords.hasMatch(sentence) && !_asks(sentence));
+
+final _sentenceEnd = RegExp(r'(?<=[.!?\u0964])\s+|\n+');
+
+/// Whether [sentence] asks something of the person's notes or for advice,
+/// rather than asking Kapy AI to do something: it opens the way an English
+/// question does. Hindi and Hinglish questions are left to their words, as
+/// "kya" opens a request as often as a question.
+bool _asks(String sentence) {
+  final words = sentence.trim().toLowerCase().split(RegExp(r'\s+'));
+  final first = words.first.replaceAll(RegExp(r"[^a-z']"), '');
+  final second = words.length > 1
+      ? words[1].replaceAll(RegExp(r"[^a-z']"), '')
+      : '';
+  if (_requestOpeners.contains(first) && _addressed.contains(second)) {
+    return false;
+  }
+  if (first == 'how' && second == 'about') return false;
+  return _questionOpeners.contains(first);
+}
+
+const _requestOpeners = {'can', 'could', 'would', 'will', 'shall'};
+const _addressed = {'you', 'u', 'ya', 'kapy', 'we'};
+const _questionOpeners = {
+  'what',
+  "what's",
+  'whats',
+  'which',
+  'who',
+  "who's",
+  'whom',
+  'whose',
+  'when',
+  "when's",
+  'where',
+  "where's",
+  'why',
+  'how',
+  "how's",
+  'should',
+  'shall',
+  'is',
+  "isn't",
+  'are',
+  "aren't",
+  'am',
+  'was',
+  'were',
+  'do',
+  'does',
+  'did',
+  "don't",
+  "doesn't",
+  'have',
+  'has',
+  'had',
+  'any',
+  'anything',
+  'can',
+  'could',
+  'would',
+  'will',
+  'may',
+  'might',
+  'must',
+};
 
 /// Whether [question] asks Kapy AI to look something up on the web.
 bool asksForResearch(String question) => _researchWords.hasMatch(question);

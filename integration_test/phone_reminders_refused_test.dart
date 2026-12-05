@@ -5,13 +5,13 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 
 import 'import_support.dart';
+import 'offline_binding.dart';
 import 'screenshot.dart';
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   for (final dark in [false, true]) {
     testWidgets('a refusal points to Settings, ${dark ? 'dark' : 'light'}', (

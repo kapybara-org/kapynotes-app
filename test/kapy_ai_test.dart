@@ -719,10 +719,26 @@ void main() {
           'c1',
           'Sources',
           messages: [
-            _answer('one', model: KapyModel.cloud),
-            _answer('two', model: FakeKapyAi.gpt),
-            _answer('three', model: FakeKapyAi.sonnet),
-            _answer('four', model: FakeKapyAi.gemini),
+            for (final (i, model) in [
+              KapyModel.cloud,
+              FakeKapyAi.gpt,
+              FakeKapyAi.sonnet,
+              FakeKapyAi.gemini,
+            ].indexed) ...[
+              KapyMessage(
+                id: 'q$i',
+                role: KapyRole.user,
+                text: 'Where from?',
+                at: _now,
+              ),
+              KapyMessage(
+                id: 'a$i',
+                role: KapyRole.assistant,
+                text: 'Answer $i',
+                at: _now,
+                model: model,
+              ),
+            ],
           ],
         ),
       );

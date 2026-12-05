@@ -127,13 +127,14 @@ void main() {
   });
 
   test('a question with a change word that only asks to know gets its '
-      'answer', () async {
-    act = {'reply': 'Two are left: Suica card and rain jacket.'};
+      'answer, and is never sent to be made', () async {
     final ai = await build();
     await ask(ai, 'Which tasks are left in this note?', noteId: 'kyoto');
+    await ask(ai, 'What should I add to this list?', noteId: 'kyoto');
 
+    expect(sent.where((r) => r.url.path.endsWith('/ai/act')), isEmpty);
     final answer = answerOf(ai);
-    expect(answer.text, 'Two are left: Suica card and rain jacket.');
+    expect(answer.text, 'cloud answer');
     expect(answer.act, isNull);
     expect(ai.pending, isNull);
     expect(notes.byId('kyoto')!.body, _kyoto);

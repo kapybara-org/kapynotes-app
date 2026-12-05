@@ -4,6 +4,7 @@ import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_page.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -271,6 +272,68 @@ void main() {
     await tester.tap(find.byTooltip('Clear search'));
     await tester.pump();
     expect(find.text('Price of 40 seats a month'), findsOneWidget);
+  });
+
+  testWidgets('Search reads what was said, and shows where under the title', (
+    tester,
+  ) async {
+    await _pump(tester, _ai());
+
+    await tester.enterText(
+      find.byKey(const ValueKey('kapy-ai-page-search')),
+      'deck',
+    );
+    await tester.pump();
+    expect(find.text('What is left on Call with Arjun'), findsOneWidget);
+    expect(find.text('Find my notes about Lisbon'), findsNothing);
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('kapy-ai-page-chat-match-a')))
+          .data,
+      'Send the deck and book the room.',
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey('kapy-ai-page-search')),
+      'lisbon',
+    );
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('kapy-ai-page-chat-match-c')),
+      findsNothing,
+    );
+  });
+
+  test('a search needs every word somewhere in the chat', () {
+    final chats = _chats;
+    List<String> ids(String query) => [
+      for (final chat in kapyChatsMatching(chats, query)) chat.id,
+    ];
+    expect(ids(''), ['a', 'b', 'c', 'd', 'e', 'f']);
+    expect(ids('arjun room'), ['a']);
+    expect(ids('four days lisbon'), ['c']);
+    expect(ids('arjun lisbon'), isEmpty);
+
+    final lisbon = chats[2];
+    expect(
+      kapyChatMatchLine(lisbon, 'four days'),
+      'Four days in May, from the Lisbon trip note',
+    );
+    expect(kapyChatMatchLine(lisbon, 'lisbon'), isNull);
+    expect(kapyChatMatchLine(lisbon, ''), isNull);
+
+    final long = _chat(
+      'g',
+      'Packing',
+      _now,
+      messages: [
+        _said(
+          KapyRole.assistant,
+          'Bring a light rain jacket for the evenings, then the travel adapter.',
+        ),
+      ],
+    );
+    expect(kapyChatMatchLine(long, 'adapter'), '…then the travel adapter.');
   });
 
   group('a new chat is the page itself (29QX-0)', () {
