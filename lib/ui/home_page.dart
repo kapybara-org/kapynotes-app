@@ -120,6 +120,7 @@ import 'hidden_notes_gate.dart';
 import 'kapy_ai/kapy_ai_page.dart';
 import 'kapy_ai/kapy_ai_panel.dart';
 import 'kapy_ai/kapy_ai_settings.dart';
+import 'note_hover_preview.dart';
 import 'note_picks.dart';
 import 'note_tabs.dart';
 import 'notes_grouping.dart';
@@ -5298,7 +5299,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         : BackForwardArea(
                             onStep: _stepList,
                             child: LayoutBuilder(
-                              builder: (_, box) => sidebar(box.maxWidth),
+                              builder: (_, box) => NotePreview(
+                                images: widget.notes.blobs,
+                                child: sidebar(box.maxWidth),
+                              ),
                             ),
                           ),
                     // No bottom inset here: on a tablet the note's footer
