@@ -953,10 +953,10 @@ void main() {
       testWidgets('a click by a column border, from $from, opens the cell '
           'under it', (tester) async {
         final (desk, frame) = await open(tester, body: body);
+        // As quick as a trackpad's tap, which lifts before the next frame.
         Future<void> click(Offset at) async {
           final pointer = await hover(tester, at);
           await pointer.down(at);
-          await tester.pump(const Duration(milliseconds: 60));
           await pointer.up();
           await desk.settle();
         }

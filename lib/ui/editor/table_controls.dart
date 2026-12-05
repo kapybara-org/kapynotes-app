@@ -1260,6 +1260,10 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
             onHorizontalDragEnd: (_) => _endResize(),
             onHorizontalDragCancel: _endGesture,
             onDoubleTap: () => widget.onResize(frame, edge - 1, null),
+            // Takes the click from the note under the border, whose own tap
+            // would take the keyboard from the cell the click has just opened
+            // (see onBorderClick) once the double tap gave up waiting.
+            onTap: () {},
           ),
         ),
       ),
