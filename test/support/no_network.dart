@@ -13,6 +13,9 @@ import 'package:flutter_test/flutter_test.dart';
 /// with that same line. A test that needs an answer hands the code a fake
 /// client; one that needs a real server of its own runs it on loopback.
 ///
+/// The few tests whose point is a real download name its hosts with
+/// [allowNetworkTo].
+///
 /// Call it once from `main()`, as `flutter_test_config.dart` does for `test/`.
 void blockNetwork() {
   setUp(() {
@@ -21,6 +24,17 @@ void blockNetwork() {
   tearDown(_failOnLeaks);
   tearDownAll(_failOnLeaks);
 }
+
+/// Lets the running test reach [hosts], and their subdomains, for real. For a
+/// test whose point is the download itself, such as the noise model's on a
+/// device (the model is too big to ship with the test). Ends with the test.
+void allowNetworkTo(Iterable<String> hosts) {
+  final added = hosts.toList();
+  _allowed.addAll(added);
+  addTearDown(() => added.forEach(_allowed.remove));
+}
+
+final _allowed = <String>[];
 
 /// The requests refused since the last call, which a test of this guard takes
 /// so they don't fail it.
@@ -50,7 +64,8 @@ class _NoNetwork extends HttpOverrides {
 
 bool _isHere(String host) =>
     host == 'localhost' ||
-    (InternetAddress.tryParse(host)?.isLoopback ?? false);
+    (InternetAddress.tryParse(host)?.isLoopback ?? false) ||
+    _allowed.any((name) => host == name || host.endsWith('.$name'));
 
 class _GuardedClient implements HttpClient {
   _GuardedClient(this._real);

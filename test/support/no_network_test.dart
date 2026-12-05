@@ -40,4 +40,33 @@ void main() {
     expect(answer.body, 'here');
     expect(takeNetworkLeaks(), isEmpty);
   });
+
+  test('a host a test names is let through, for that test only', () async {
+    allowNetworkTo(['download.invalid']);
+    await expectLater(
+      http.get(Uri.https('cdn.download.invalid', '/model')),
+      throwsA(
+        isA<http.ClientException>().having(
+          (e) => e.message,
+          'message',
+          isNot(contains('A test reached the network')),
+        ),
+      ),
+    );
+    expect(takeNetworkLeaks(), isEmpty);
+  });
+
+  test('the host is refused again in the next test', () async {
+    await expectLater(
+      http.get(Uri.https('download.invalid', '/model')),
+      throwsA(
+        isA<http.ClientException>().having(
+          (e) => e.message,
+          'message',
+          contains('A test reached the network'),
+        ),
+      ),
+    );
+    expect(takeNetworkLeaks(), ['GET https://download.invalid/model']);
+  });
 }
