@@ -182,8 +182,8 @@ class McpServer {
       }
       bytes.add(chunk);
     }
-    if (!_take(_calls, client, callsPerMinute)) {
-      return _json(response, _error(null, -32000, _slowDown), status: 429);
+    if (!takeCall(client)) {
+      return _json(response, _error(null, -32000, slowDown), status: 429);
     }
 
     final Object? message;
@@ -259,23 +259,11 @@ class McpServer {
             ),
           );
         }
-        final allowed = level(client);
-        if (allowed == McpLevel.change &&
-            ((McpTools.writeTools.contains(name) &&
-                    !_take(_writes, client, writesPerMinute)) ||
-                (McpTools.removingTools.contains(name) &&
-                    !_take(_removals, client, removalsPerMinute)))) {
-          return _json(response, _error(id, -32000, _slowDown), status: 429);
+        final answer = await runTool(client, name, args, level(client));
+        if (answer == null) {
+          return _json(response, _error(id, -32000, slowDown), status: 429);
         }
-        final result = await tools.call(name, args, level: allowed);
-        onCall(
-          client,
-          activity: result.activity,
-          change: McpTools.writeTools.contains(name),
-          refused: result.error != null,
-          undo: result.undo,
-        );
-        return _json(response, _result(id, McpTools.response(result)));
+        return _json(response, _result(id, answer));
       default:
         return _json(
           response,
@@ -284,8 +272,39 @@ class McpServer {
     }
   }
 
-  static const String _slowDown =
+  static const String slowDown =
       'Too many requests. Kapy Notes takes a short breath; try again in a minute.';
+
+  /// Counts one more request from [client], unless it has made
+  /// [callsPerMinute] in the last minute.
+  bool takeCall(String client) => _take(_calls, client, callsPerMinute);
+
+  /// Runs one tool call for [client] at [level], within its limits on
+  /// changes, and says what it did. Null when it's over them. Assistants on
+  /// this computer and on the web both come here.
+  Future<Map<String, Object?>?> runTool(
+    String client,
+    String name,
+    Map<String, Object?> args,
+    McpLevel level,
+  ) async {
+    if (level == McpLevel.change &&
+        ((McpTools.writeTools.contains(name) &&
+                !_take(_writes, client, writesPerMinute)) ||
+            (McpTools.removingTools.contains(name) &&
+                !_take(_removals, client, removalsPerMinute)))) {
+      return null;
+    }
+    final result = await tools.call(name, args, level: level);
+    onCall(
+      client,
+      activity: result.activity,
+      change: McpTools.writeTools.contains(name),
+      refused: result.error != null,
+      undo: result.undo,
+    );
+    return McpTools.response(result);
+  }
 
   /// Counts one more call in [client]'s last minute, unless that would pass
   /// [limit].

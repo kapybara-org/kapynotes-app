@@ -68,6 +68,67 @@ void main() {
     );
   }
 
+  testWidgets('assistants on the web: off until signed in, then the address '
+      'to give them and each one let in', (tester) async {
+    final web = FakeWebApi()..grants_ = [webGrant('g1')];
+    var signedIn = false;
+    service.dispose();
+    service = McpService(
+      store: f.store,
+      secrets: MemorySecrets(),
+      library: f.library,
+      web: () => signedIn ? web : null,
+      scratch: () async => scratch,
+    );
+    await tester.runAsync(service.load);
+    await pumpPane(tester);
+    final toggle = find.byKey(const ValueKey('mcp-web-enabled'));
+    await tester.ensureVisible(toggle);
+    expect(find.text('Sign in to Kapy Notes first'), findsOneWidget);
+    await tester.tap(toggle, warnIfMissed: false);
+    await tester.pump();
+    expect(service.webEnabled, isFalse);
+
+    signedIn = true;
+    service.accountChanged();
+    await tester.pump();
+    await tester.tap(toggle);
+    await tester.runAsync(pumpEventQueue);
+    await tester.pump();
+    expect(service.webEnabled, isTrue);
+    expect(find.text('Connecting…'), findsOneWidget);
+    web.socket.receive({'t': 'ready'});
+    await tester.pump();
+    expect(
+      find.textContaining('They reach your notes through'),
+      findsOneWidget,
+    );
+
+    final copy = find.byKey(const ValueKey('mcp-web-copy'));
+    await tester.ensureVisible(copy);
+    await tester.pumpAndSettle();
+    await tester.tap(copy);
+    await tester.pump();
+    expect(clipboard, 'https://api.kapynotes.com/mcp');
+    expect(find.text('ChatGPT'), findsOneWidget);
+    expect(find.text('chatgpt.com · not used yet'), findsOneWidget);
+    final level = find.byKey(const ValueKey('mcp-level-web-g1'));
+    await tester.ensureVisible(level);
+    await tester.pumpAndSettle();
+    await tester.tap(level);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mcp-web-g1-read')));
+    await tester.runAsync(pumpEventQueue);
+    await tester.pumpAndSettle();
+    expect(web.levels, {'g1': 'read'});
+    await tester.tap(level);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mcp-web-g1-revoke')));
+    await tester.runAsync(pumpEventQueue);
+    await tester.pumpAndSettle();
+    expect(web.revoked, ['g1']);
+  });
+
   testWidgets('a missing keyring is named before an app is connected', (
     tester,
   ) async {

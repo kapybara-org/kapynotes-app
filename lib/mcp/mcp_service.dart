@@ -9,8 +9,10 @@ import 'package:path_provider/path_provider.dart';
 
 import '../data/local_store.dart';
 import '../sync/key_store.dart';
+import '../sync/mcp_web_api.dart';
 import 'mcp_clients.dart';
 import 'mcp_library.dart';
+import 'mcp_relay.dart';
 import 'mcp_server.dart';
 import 'mcp_tools.dart';
 
@@ -45,11 +47,15 @@ class McpService extends ChangeNotifier {
     required LocalStore store,
     required SecureStore secrets,
     required McpLibrary library,
+    McpWebApi? Function()? web,
+    String appVersion = '',
     DateTime Function()? now,
     Random? random,
     Future<Directory> Function()? scratch,
   }) : _store = store,
        _secrets = secrets,
+       _web = web ?? (() => null),
+       _appVersion = appVersion,
        _now = now ?? DateTime.now,
        _random = random ?? Random.secure(),
        _scratch = scratch ?? _temporary {
@@ -67,6 +73,21 @@ class McpService extends ChangeNotifier {
   final Random _random;
   final Future<Directory> Function() _scratch;
   late final McpServer _server;
+
+  /// The server's side of assistants on the web while the person is signed
+  /// in, or null.
+  final McpWebApi? Function() _web;
+  final String _appVersion;
+  bool _webEnabled = false;
+  McpWebApi? _webApi;
+  McpRelay? _relay;
+  List<McpWebGrant> _grants = const [];
+  String? _webProblem;
+  DateTime? _lastActive;
+  bool _wasAvailable = false;
+
+  /// The key Recent changes knows an assistant on the web by.
+  static String webClient(String grant) => 'web:$grant';
 
   static const String _prefsKey = 'mcp.v1';
   static const String _activityKey = 'mcp.activity.v1';
@@ -124,6 +145,7 @@ class McpService extends ChangeNotifier {
     await _clearScratch();
     final prefs = _store.read<Map<String, Object?>>(_prefsKey) ?? const {};
     _enabled = prefs['enabled'] == true;
+    _webEnabled = prefs['web'] == true;
     _port = prefs['port'] as int?;
     final used = prefs['used'] as Map<String, Object?>? ?? const {};
     final levels = prefs['levels'] as Map<String, Object?>? ?? const {};
@@ -159,8 +181,128 @@ class McpService extends ChangeNotifier {
       _connections = {};
     }
     if (_enabled) await _start();
+    accountChanged();
     notifyListeners();
   }
+
+  /// Whether the person lets assistants on the web reach their notes
+  /// through this computer.
+  bool get webEnabled => _webEnabled;
+
+  /// Whether they can: only while signed in.
+  bool get webAvailable => _web() != null;
+
+  /// Whether calls from assistants on the web reach this computer now.
+  bool get webConnected => _relay?.ready ?? false;
+
+  /// Why the list of assistants on the web couldn't be read, if it couldn't.
+  String? get webProblem => _webProblem;
+
+  /// The assistants on the web the person let in, newest first.
+  List<McpWebGrant> get webGrants => _grants;
+
+  Future<void> setWebEnabled(bool on) async {
+    if (on == _webEnabled) return;
+    _webEnabled = on;
+    _savePrefs();
+    accountChanged();
+    notifyListeners();
+  }
+
+  /// Opens or closes the relay as the person signs in or out, and as they
+  /// turn assistants on the web on or off.
+  void accountChanged() {
+    final available = webAvailable;
+    if (available != _wasAvailable) {
+      _wasAvailable = available;
+      notifyListeners();
+    }
+    final api = _webEnabled ? _web() : null;
+    if (identical(api, _webApi) && (api == null) == (_relay == null)) return;
+    final old = _relay;
+    _relay = null;
+    _webApi = api;
+    if (old != null) unawaited(old.close());
+    if (api == null) {
+      _grants = const [];
+      _webProblem = null;
+      notifyListeners();
+      return;
+    }
+    final relay = McpRelay(
+      socket: api.openRelay(),
+      appVersion: _appVersion,
+      run: _runWeb,
+      onGrants: () => unawaited(refreshWebGrants()),
+      onReady: notifyListeners,
+    );
+    _relay = relay;
+    relay.start();
+    unawaited(refreshWebGrants());
+  }
+
+  /// Reads the list of assistants on the web again.
+  Future<void> refreshWebGrants() async {
+    final api = _webApi;
+    if (api == null) return;
+    try {
+      final grants = await api.grants();
+      if (!identical(api, _webApi)) return;
+      _grants = grants;
+      _webProblem = null;
+    } catch (_) {
+      if (!identical(api, _webApi)) return;
+      _webProblem = 'Couldn’t reach Kapy Notes to list them. Try again later.';
+    }
+    notifyListeners();
+  }
+
+  /// Lets an assistant on the web read only, or read and change.
+  Future<void> setWebLevel(String grant, McpLevel level) async {
+    await _webApi?.setLevel(grant, level.name);
+    await refreshWebGrants();
+  }
+
+  /// Takes an assistant on the web's access away: its next call is refused.
+  Future<void> revokeWeb(String grant) async {
+    await _webApi?.revoke(grant);
+    await refreshWebGrants();
+  }
+
+  /// Tells the server the person is using this computer, at most once a
+  /// minute, so assistants on the web reach this one of theirs.
+  void markActive() {
+    final now = _now();
+    final last = _lastActive;
+    if (last != null && now.difference(last) < const Duration(minutes: 1)) {
+      return;
+    }
+    _lastActive = now;
+    _relay?.active();
+  }
+
+  /// One call from an assistant on the web: at the level the server sent,
+  /// or lower when this app last heard the person lowered it, within the
+  /// same limits as an assistant on this computer.
+  Future<Map<String, Object?>> _runWeb(McpRelayCall call) async {
+    final client = webClient(call.grant);
+    final known = _grants.where((grant) => grant.id == call.grant).firstOrNull;
+    final level = known?.level == 'read' ? McpLevel.read : call.level;
+    _webNames[client] = known?.client ?? call.client;
+    if (!_server.takeCall(client)) return _slowDown;
+    return await _server.runTool(client, call.name, call.args, level) ??
+        _slowDown;
+  }
+
+  static const Map<String, Object?> _slowDown = {
+    'content': [
+      {'type': 'text', 'text': McpServer.slowDown},
+    ],
+    'isError': true,
+  };
+
+  /// The names assistants on the web go by, for Recent changes.
+  final Map<String, String> _webNames = {};
 
   Future<void> setEnabled(bool on) async {
     if (on == _enabled) return;
@@ -322,6 +464,19 @@ class McpService extends ChangeNotifier {
     bool refused = false,
     McpUndo? undo,
   }) {
+    if (_webNames[client] case final app?) {
+      if (activity != null && change) {
+        record(
+          client: client,
+          app: app,
+          text: activity,
+          at: _now(),
+          refused: refused,
+          undo: undo,
+        );
+      }
+      return;
+    }
     final kind = McpClientKind.named(client);
     final connection = _connections[kind];
     if (kind == null || connection == null) return;
@@ -404,6 +559,7 @@ class McpService extends ChangeNotifier {
   void _savePrefs({bool now = true}) {
     final value = {
       'enabled': _enabled,
+      'web': _webEnabled,
       'port': ?_port,
       'levels': {
         for (final MapEntry(:key, :value) in _connections.entries)
@@ -446,6 +602,9 @@ class McpService extends ChangeNotifier {
   @override
   void dispose() {
     discardClaudeExtension();
+    final relay = _relay;
+    _relay = null;
+    if (relay != null) unawaited(relay.close());
     _stopped = _server.stop();
     super.dispose();
   }

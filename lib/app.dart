@@ -639,11 +639,13 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     widget.rates.loadCache();
     _engines = EngineProvider(widget.rates, widget.prefs, widget.notes.now);
     if (AppPlatform.isDesktop && !AppPlatform.isFlutterTest) {
-      _mcp = McpService(
+      final mcp = _mcp = McpService(
         store: widget.store,
         secrets: defaultSecureStore(),
         library: _mcpLibrary,
+        web: () => widget.account?.mcpWeb,
       );
+      widget.account?.addListener(mcp.accountChanged);
     }
     _ready = true;
     _noise?.resumePending();
@@ -893,7 +895,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     if (widget.storeUpdates == null) _storeUpdates?.dispose();
     _localModels?.dispose();
     _noise?.dispose();
-    _mcp?.dispose();
+    if (_mcp case final mcp?) {
+      widget.account?.removeListener(mcp.accountChanged);
+      mcp.dispose();
+    }
     unawaited(_gemma?.unload() ?? Future<void>.value());
     _launchController.dispose();
     // Not the injected one: whoever passed it in owns it.
@@ -913,6 +918,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     // Writes are coalesced while the app is in use; losing focus or being
     // backgrounded is the moment to make sure everything is on disk.
     if (state == AppLifecycleState.resumed) {
+      _mcp?.markActive();
       _scheduleBackgroundFetches();
       // A suspended phone fires no timers, so the night may have begun or
       // ended while nothing was running to notice.

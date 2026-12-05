@@ -1,0 +1,156 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'sync_api.dart';
+import 'sync_socket.dart';
+
+/// One assistant on the web the person let in, as the server keeps it: who
+/// it said it is, where it signs in from, what it may do, and when it was
+/// let in and last used. Mirrors `McpGrant` in packages/contract/src/mcp.ts.
+class McpWebGrant {
+  const McpWebGrant({
+    required this.id,
+    required this.client,
+    required this.host,
+    required this.level,
+    required this.createdAt,
+    this.lastUsedAt,
+  });
+
+  final String id;
+  final String client;
+  final String host;
+
+  /// `read` or `change`.
+  final String level;
+  final DateTime createdAt;
+  final DateTime? lastUsedAt;
+
+  static McpWebGrant? fromJson(Object? raw) => switch (raw) {
+    {
+      'id': final String id,
+      'client': final String client,
+      'host': final String host,
+      'level': final String level,
+      'created_at': final String created,
+    }
+        when (level == 'read' || level == 'change') &&
+            DateTime.tryParse(created) != null =>
+      McpWebGrant(
+        id: id,
+        client: client,
+        host: host,
+        level: level,
+        createdAt: DateTime.parse(created),
+        lastUsedAt: switch (raw['last_used_at']) {
+          final String at => DateTime.tryParse(at),
+          _ => null,
+        },
+      ),
+    _ => null,
+  };
+}
+
+/// The server's side of assistants on the web: the relay this app keeps
+/// open for them, and the list of the ones the person let in.
+abstract interface class McpWebApi {
+  /// The relay. Tool calls arrive on it and their answers go back on it.
+  SyncSocket openRelay();
+  Future<List<McpWebGrant>> grants();
+  Future<void> setLevel(String id, String level);
+  Future<void> revoke(String id);
+}
+
+class HttpMcpWebApi implements McpWebApi {
+  HttpMcpWebApi({
+    required Uri baseUrl,
+    required Future<String?> Function() token,
+    required String deviceId,
+    required int Function() keyGeneration,
+    http.Client? client,
+    this.timeout = const Duration(seconds: 30),
+  }) : _baseUrl = baseUrl,
+       _token = token,
+       _deviceId = deviceId,
+       _keyGeneration = keyGeneration,
+       _client = client ?? http.Client();
+
+  final Uri _baseUrl;
+  final Future<String?> Function() _token;
+  final String _deviceId;
+  final int Function() _keyGeneration;
+  final http.Client _client;
+  final Duration timeout;
+
+  Map<String, String> get _headers => {
+    deviceHeader: _deviceId,
+    protocolHeader: '$protocolVersion',
+    keyGenerationHeader: '${_keyGeneration()}',
+  };
+
+  @override
+  SyncSocket openRelay() => WebSocketSyncSocket(
+    url: _baseUrl.resolve('mcp/relay'),
+    token: _token,
+    headers: _headers,
+  );
+
+  @override
+  Future<List<McpWebGrant>> grants() async {
+    final body = await _send('GET', 'mcp/grants');
+    final raw = body['grants'];
+    return [
+      if (raw is List)
+        for (final each in raw) ?McpWebGrant.fromJson(each),
+    ];
+  }
+
+  @override
+  Future<void> setLevel(String id, String level) =>
+      _send('PATCH', 'mcp/grants/${Uri.encodeComponent(id)}', {'level': level});
+
+  @override
+  Future<void> revoke(String id) =>
+      _send('DELETE', 'mcp/grants/${Uri.encodeComponent(id)}');
+
+  Future<Map<String, Object?>> _send(
+    String method,
+    String path, [
+    Map<String, Object?>? payload,
+  ]) async {
+    final token = await _token();
+    if (token == null) throw const SyncAuthException('not signed in');
+    final request = http.Request(method, _baseUrl.resolve(path))
+      ..headers.addAll(_headers)
+      ..headers['authorization'] = 'Bearer $token'
+      ..headers['accept'] = 'application/json';
+    if (payload != null) {
+      request.headers['content-type'] = 'application/json';
+      request.body = jsonEncode(payload);
+    }
+    final http.Response response;
+    try {
+      response = await http.Response.fromStream(
+        await _client.send(request).timeout(timeout),
+      );
+    } on TimeoutException {
+      throw const SyncTransientException('timed out');
+    } catch (error) {
+      throw SyncTransientException('$error');
+    }
+    if (response.statusCode == 401) {
+      throw const SyncAuthException('session rejected');
+    }
+    if (response.statusCode >= 300) {
+      throw SyncTransientException('status ${response.statusCode}');
+    }
+    try {
+      final body = jsonDecode(response.body);
+      return body is Map<String, Object?> ? body : const {};
+    } on FormatException {
+      return const {};
+    }
+  }
+}
