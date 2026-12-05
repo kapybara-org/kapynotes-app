@@ -6382,7 +6382,15 @@ void main() {
       expect(tabTitles(tester), ['Standup notes']);
       expect(rowOf(tester, 'Standup notes').selected, isTrue);
       expect(lit(tester), ['Standup notes']);
-      expect(rowOf(tester, 'Standup notes').revealed, isTrue);
+      expect(rowOf(tester, 'Standup notes').revealed, isFalse);
+      expect(
+        find.ancestor(
+          of: find.text('Yesterday'),
+          matching: find.byType(RevealAtTop),
+        ),
+        findsOneWidget,
+        reason: "the day's heading comes to the top, not its first note",
+      );
       expect(headings(tester), hasLength(wholeList));
       expect(whenChip, findsNothing);
       expect(tester.getSemantics(day(18)), isSemantics(isSelected: true));
@@ -6414,6 +6422,204 @@ void main() {
       expect(lit(tester), isEmpty);
       expect(tester.getSemantics(day(18)), isSemantics(isSelected: true));
     });
+
+    Future<void> closeFrontTab(WidgetTester tester) async {
+      final id = tester.widget<NoteTabRow>(find.byType(NoteTabRow)).activeId;
+      await tap(tester, find.byKey(ValueKey('close-tab-$id')));
+    }
+
+    Finder dayPageNote(String id) => find.byKey(ValueKey('day-page-note-$id'));
+
+    testWidgets("a day picked whose tabs were all closed brings its notes up "
+        "again, from the week, the day shown and Return; the day's page "
+        'lists them meanwhile (KAPY-153)', (tester) async {
+      await library(tester);
+      await tap(tester, day(18));
+      expect(tabTitles(tester), ['Standup notes']);
+
+      await closeFrontTab(tester);
+      expect(find.byType(NoteTabRow), findsNothing);
+      expect(
+        dayPageNote('Standup notes'),
+        findsOneWidget,
+        reason: 'a day with notes never looks empty',
+      );
+      expect(emptyStateNewNote(), findsOneWidget);
+      expect(find.text('Wednesday, 18 November'), findsOneWidget);
+
+      await tap(tester, day(18));
+      expect(tabTitles(tester), ['Standup notes']);
+      expect(openNoteBody(tester), 'Standup notes');
+
+      await closeFrontTab(tester);
+      await tap(tester, day(19));
+      expect(tabTitles(tester), ['Call with Arjun']);
+      await tap(tester, day(18));
+      expect(tabTitles(tester), ['Standup notes']);
+
+      await closeFrontTab(tester);
+      Focus.of(
+        tester.element(
+          find.descendant(of: day(18), matching: find.byType(Text)),
+        ),
+      ).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(tabTitles(tester), ['Standup notes']);
+    });
+
+    testWidgets("a day picked brings its heading, whole, to the list's top, "
+        'or as near as the list ends allow (KAPY-153)', (tester) async {
+      store.data['notes.v1'] = [
+        for (final date in [16, 17, 18, 19])
+          for (var index = 0; index < 6; index++)
+            {
+              'id': 'd$date-$index',
+              'body': 'Note $index of the $date',
+              'createdAt': DateTime(
+                2026,
+                11,
+                date,
+                5 + index,
+              ).millisecondsSinceEpoch,
+              'updatedAt': DateTime(
+                2026,
+                11,
+                date,
+                5 + index,
+              ).millisecondsSinceEpoch,
+            },
+      ];
+      notes = NotesStore(store, now: () => DateTime(2026, 11, 19, 12));
+      await pumpApp(tester, size: const Size(1400, 600));
+      final heading = find.byType(RevealAtTop);
+      Rect list() => tester.getRect(
+        find.ancestor(of: heading, matching: find.byType(Scrollable)).first,
+      );
+      ScrollPosition position() => tester
+          .state<ScrollableState>(
+            find.ancestor(of: heading, matching: find.byType(Scrollable)).first,
+          )
+          .position;
+
+      await tap(tester, day(17));
+      expect(heading, findsOneWidget);
+      expect(
+        find.descendant(of: heading, matching: find.text('Tue 17')),
+        findsOneWidget,
+      );
+      expect(tester.getRect(heading).top, moreOrLessEquals(list().top + 3));
+
+      // At the list's foot, the heading stays whole as far up as it goes.
+      await tap(tester, day(16));
+      expect(position().pixels, position().maxScrollExtent);
+      expect(tester.getRect(heading).top, greaterThanOrEqualTo(list().top));
+      expect(tester.getRect(heading).bottom, lessThanOrEqualTo(list().bottom));
+
+      // At its top, the list rests where it starts.
+      await tap(tester, day(19));
+      expect(position().pixels, 0);
+      expect(tester.getRect(heading).top, moreOrLessEquals(list().top + 3));
+    });
+
+    testWidgets("a note on the day's page opens with one click, alone", (
+      tester,
+    ) async {
+      final days = NoteDayStore(store);
+      await days.load();
+      await library(tester, days: days);
+      days.setDay('October plan', DateTime(2026, 11, 18));
+      await tester.pumpAndSettle();
+      await tap(tester, day(18));
+      await closeFrontTab(tester);
+      await closeFrontTab(tester);
+      expect(dayPageNote('October plan'), findsOneWidget);
+      expect(dayPageNote('Standup notes'), findsOneWidget);
+
+      await tap(tester, dayPageNote('Standup notes'));
+      expect(tabTitles(tester), ['Standup notes']);
+      expect(openNoteBody(tester), 'Standup notes');
+    });
+
+    testWidgets('a day with no notes still shows only its name and New note', (
+      tester,
+    ) async {
+      await library(tester);
+      await tap(tester, day(20));
+      expect(find.byType(NoteTabRow), findsNothing);
+      expect(find.text('Friday, 20 November'), findsOneWidget);
+      expect(emptyStateNewNote(), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget.key is ValueKey<String> &&
+              (widget.key! as ValueKey<String>).value.startsWith(
+                'day-page-note-',
+              ),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets(
+      "launching on today, whose tabs were all closed, brings today's "
+      'notes up',
+      (tester) async {
+        await library(tester, tabs: const []);
+        expect(tabTitles(tester), ['Call with Arjun']);
+        expect(openNoteBody(tester), 'Call with Arjun');
+      },
+    );
+
+    // Every way into one note opens that note alone, on its own day, with
+    // none of the day's other notes, and leaves behind the tabs only a pick
+    // of the day opened (KAP-671).
+    final noteEntries = <String, Future<void> Function(WidgetTester)>{
+      'the notes list': (tester) =>
+          tap(tester, find.widgetWithText(NoteRow, 'October plan')),
+      'Quick find': (tester) async {
+        await pressShortcut(
+          tester,
+          shortcuts.bindingFor(ShortcutAction.findNotes)!,
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('command-menu-field')),
+          'October',
+        );
+        await tester.pumpAndSettle();
+        await tap(
+          tester,
+          find.byKey(const ValueKey('command-menu-row-October plan')),
+        );
+      },
+    };
+    for (final MapEntry(key: entry, value: open) in noteEntries.entries) {
+      testWidgets('a note opened from $entry opens alone on its day, never '
+          "with the day's other notes", (tester) async {
+        final days = NoteDayStore(store);
+        await days.load();
+        await library(tester, days: days);
+        days
+          ..setDay('October plan', DateTime(2026, 11, 18))
+          ..setDay('Pricing ideas', DateTime(2026, 11, 18));
+        await tester.pumpAndSettle();
+
+        await open(tester);
+        expect(tabTitles(tester), ['October plan']);
+        expect(openNoteBody(tester), 'October plan');
+        expect(tester.getSemantics(day(18)), isSemantics(isSelected: true));
+
+        // A pick of the day opens them all; a note opened later, from
+        // another day, leaves the ones only that pick opened.
+        await closeFrontTab(tester);
+        await tap(tester, day(18));
+        expect(tabTitles(tester), hasLength(3));
+        await tap(tester, day(19));
+        await open(tester);
+        expect(tabTitles(tester), ['October plan']);
+      });
+    }
 
     testWidgets('a day with several notes opens them all in its tabs, the '
         'earliest started first and in front, and lights them in the list', (
@@ -11882,8 +12088,8 @@ void main() {
         );
         expect(
           find.byKey(const ValueKey('phone-tab-edited-last')),
-          findsOneWidget,
-          reason: "its day's other note waits in its tab",
+          findsNothing,
+          reason: 'a note opened on launch opens alone, not its day',
         );
         expect(find.byType(NoteRow), findsNothing);
 

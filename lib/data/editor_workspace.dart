@@ -78,6 +78,11 @@ class EditorTab {
   String? _folderId;
   bool _pinned = false;
 
+  /// Whether the tab opened only because its day was picked, and the person
+  /// has not brought it forward, pinned or moved it since: a tab a note
+  /// opened on its own leaves behind when it comes to the day.
+  bool _byDay = false;
+
   List<EditorPane> get panes => List.unmodifiable(_panes);
 
   /// The notes in the tab, left to right.
@@ -497,7 +502,9 @@ class EditorWorkspace {
       if (entry['active'] case final String id when tab._paneOf(id) >= 0) {
         tab._active = tab._paneOf(id);
       }
-      read[index] = tab.._pinned = pinned;
+      read[index] = tab
+        .._pinned = pinned
+        .._byDay = entry['byDay'] == true;
     }
     return read;
   }
@@ -529,13 +536,29 @@ class EditorWorkspace {
 
   /// Puts [day]'s row on screen, and the day shown before keeps its own for
   /// when it is shown again. The row comes back as it was left, the same tab
-  /// in front. On the day's first visit, its [notes], earliest first, open
-  /// as tabs, up to [dayTabLimit], with the first in front; with none, no tab
-  /// is in front and the day's own page shows. Pinned tabs stay first on
-  /// every day. Returns whether anything moved: nothing does for the day
-  /// shown already.
-  bool showDay(int day, Iterable<String> Function() notes) {
-    if (day == _shown) return false;
+  /// in front. Pinned tabs stay first on every day.
+  ///
+  /// A day picked passes its [notes]: on its first visit, or with its row
+  /// left with no tab of its own, they open as tabs, earliest first, up to
+  /// [dayTabLimit], with the first in front; with none, no tab is in front
+  /// and the day's own page shows. The day shown already, picked again with
+  /// no tab of its own, opens them the same way.
+  ///
+  /// A note's day, shown for the note to open in it, passes none: its row
+  /// comes back without the tabs only the day's pick opened, and a day never
+  /// visited opens nothing beside the note.
+  ///
+  /// A row left empty keeps what it closed and Back's walk. Returns whether
+  /// anything moved.
+  bool showDay(int day, {Iterable<String> Function()? notes}) {
+    if (day == _shown) {
+      if (notes == null || _tabs.any((tab) => !tab._pinned)) return false;
+      _settle();
+      _walkTab = null;
+      if (!_openDayNotes(notes)) return false;
+      _persist();
+      return true;
+    }
     // A file from before each day had its row holds the tabs of no day in
     // particular: they are the first day's shown.
     if (_shown == null && _tabs.isNotEmpty) {
@@ -568,10 +591,13 @@ class EditorWorkspace {
     _closed.clear();
     _front = -1;
     if (row != null) {
-      _tabs.addAll(row.tabs);
-      _recent.insertAll(0, row.recent);
       _used.addAll(row.used);
       _closed.addAll(row.closed);
+    }
+    bool kept(EditorTab tab) => notes != null || !tab._byDay;
+    if (row != null && row.tabs.any(kept)) {
+      _tabs.addAll(row.tabs.where(kept));
+      _recent.insertAll(0, row.recent.where(kept));
       if (row.at case final at? when _tabs.isNotEmpty) {
         final front = row.front;
         _front = front == null ? -1 : _tabs.indexOf(front);
@@ -580,23 +606,31 @@ class EditorWorkspace {
           _useFront();
         }
       }
-    } else {
-      for (final id in notes()) {
-        if (_tabs.length - pinned.length == dayTabLimit) break;
-        if (tabOf(id) >= 0) continue;
-        _takeFromOtherDays(id);
-        final tab = EditorTab._(_nextId++)
-          .._panes.add(_newPane(id))
-          .._weights.add(1);
-        _tabs.add(tab);
-        _recent.add(tab);
-      }
-      if (_tabs.length > pinned.length) {
-        _front = pinned.length;
-        _useFront();
-      }
+    } else if (notes != null) {
+      _openDayNotes(notes);
     }
     _persist();
+    return true;
+  }
+
+  /// Opens [notes] after the pinned tabs, as a day's first visit does, the
+  /// first of them in front. Returns whether any opened.
+  bool _openDayNotes(Iterable<String> Function() notes) {
+    final pinned = _tabs.where((tab) => tab._pinned).length;
+    for (final id in notes()) {
+      if (_tabs.length - pinned == dayTabLimit) break;
+      if (tabOf(id) >= 0) continue;
+      _takeFromOtherDays(id);
+      final tab = EditorTab._(_nextId++)
+        .._panes.add(_newPane(id))
+        .._weights.add(1)
+        .._byDay = true;
+      _tabs.add(tab);
+      _recent.add(tab);
+    }
+    if (_tabs.length == pinned) return false;
+    _front = pinned;
+    _useFront();
     return true;
   }
 
@@ -608,6 +642,7 @@ class EditorWorkspace {
     _walkTab = null;
     final before = (frontTab, activePane, selectedNoteId);
     _show(noteId);
+    frontTab?._byDay = false;
     final moved =
         before != (frontTab, activePane, selectedNoteId) ||
         _used.firstOrNull != (id: noteId, folder: false);
@@ -758,6 +793,7 @@ class EditorWorkspace {
     _settle();
     final moved = index != _front;
     _front = index;
+    _tabs[index]._byDay = false;
     _useFront();
     _persist();
     return moved;
@@ -826,7 +862,9 @@ class EditorWorkspace {
       return false;
     }
     final front = frontTab;
-    final tab = _tabs.removeAt(index).._pinned = pin;
+    final tab = _tabs.removeAt(index)
+      .._pinned = pin
+      .._byDay = false;
     _tabs.insert(pinnedCount, tab);
     _front = front == null ? -1 : _tabs.indexOf(front);
     _persist();
@@ -843,7 +881,7 @@ class EditorWorkspace {
         : to.clamp(pinned, _tabs.length - 1);
     if (place == from) return false;
     final front = frontTab;
-    _tabs.insert(place, _tabs.removeAt(from));
+    _tabs.insert(place, _tabs.removeAt(from).._byDay = false);
     _front = front == null ? -1 : _tabs.indexOf(front);
     _persist();
     return true;
@@ -853,7 +891,7 @@ class EditorWorkspace {
   bool split() {
     if (!canSplit) return false;
     _settle();
-    final tab = frontTab!;
+    final tab = frontTab!.._byDay = false;
     _insert(tab, tab._active + 1, null);
     tab._active++;
     _persist();
@@ -1405,6 +1443,7 @@ class EditorWorkspace {
     final folderId? => {'folder': folderId, if (tab._pinned) 'pinned': true},
     null => {
       if (tab._pinned) 'pinned': true,
+      if (tab._byDay) 'byDay': true,
       'panes': tab.noteIds,
       'weights': [
         for (final (index, pane) in tab._panes.indexed)
