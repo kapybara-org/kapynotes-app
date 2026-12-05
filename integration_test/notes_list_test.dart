@@ -99,8 +99,9 @@ void main() {
   late ShortcutPrefs shortcuts;
 
   /// The app with the list beside the page in a window [size] wide, over
-  /// [bodies] written a minute apart, oldest first; [prepare] then tags them
-  /// or gives them days, and [file] puts them in folders.
+  /// [bodies] written a minute apart (closer, just after midnight), oldest
+  /// first; [prepare] then tags them or gives them days, and [file] puts them
+  /// in folders.
   Future<void> launch(
     WidgetTester tester, {
     required List<String> bodies,
@@ -114,7 +115,16 @@ void main() {
     }
     final store = _MemoryStore();
     store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
-    var clock = DateTime.now().subtract(const Duration(hours: 1));
+    // Written within the last hour but never before midnight, so a run just
+    // after midnight doesn't put the first notes on the day before (KAP-576).
+    final started = DateTime.now();
+    final today = DateTime(started.year, started.month, started.day);
+    var clock = started.subtract(const Duration(hours: 1));
+    if (clock.isBefore(today)) clock = today;
+    final gap = started.difference(clock) ~/ (bodies.length + 1);
+    final step = gap < const Duration(minutes: 1)
+        ? gap
+        : const Duration(minutes: 1);
     notes = NotesStore(store, now: () => clock);
     final tags = TagStore(store);
     final days = NoteDayStore(store);
@@ -126,7 +136,7 @@ void main() {
     final folders = file == null ? null : FolderStore(store);
     await folders?.load();
     for (final body in bodies) {
-      clock = clock.add(const Duration(minutes: 1));
+      clock = clock.add(step);
       notes.create(body: body);
     }
     clock = DateTime.now();
