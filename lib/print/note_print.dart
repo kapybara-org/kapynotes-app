@@ -1,3 +1,5 @@
+import 'dart:isolate';
+
 import '../calc/engine.dart';
 import '../data/note.dart';
 import '../data/note_attachment.dart';
@@ -54,6 +56,29 @@ class NotePrint {
           }
         : const <int, LineResult>{};
     return _Reader(note, analysis, results).read(describeDate(note, day));
+  }
+
+  /// [read] on another isolate, so that reading a long note doesn't hold the
+  /// app: the same page, from the engine as it is now.
+  static Future<NotePrint> readAway(
+    Note note, {
+    required bool markdown,
+    required bool showResults,
+    required bool calculationsHidden,
+    required CalcEngine engine,
+    DateTime? day,
+  }) {
+    final away = engine.snapshot();
+    return Isolate.run(
+      () => NotePrint.read(
+        note,
+        markdown: markdown,
+        showResults: showResults,
+        calculationsHidden: calculationsHidden,
+        engine: away,
+        day: day,
+      ),
+    );
   }
 
   /// "Tuesday, 1 December 2026 · 15:38": the header's line spelt out, since

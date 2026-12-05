@@ -30,7 +30,7 @@ Future<bool> printNote(
   try {
     final info = await Printing.info();
     if (!info.canPrint) return false;
-    final print = NotePrint.read(
+    final print = await NotePrint.readAway(
       note,
       markdown: markdown,
       showResults: showResults,
