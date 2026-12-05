@@ -652,17 +652,20 @@ ActCounts _counts(String body, List<McpRegion> regions) {
 }
 
 /// How every answer mixes the person's notes with what the model knows,
-/// for [answerInstructions] and a change's reply alike. Nothing is looked
-/// up live, so what changes is said to be unchecked.
+/// for [answerInstructions] and a change's reply alike.
 const knowledgeRules =
     'Keep it clear what comes from their notes, naming the note by its '
     'title, and what is general knowledge. Never say a note holds something '
     'it does not, and never present a name, number or date as from the notes '
     'unless it is there. When the notes do not answer a question about them, '
-    'say so first, then offer what is generally known, marked as such. You '
-    'cannot look anything up live: for things that change, such as prices, '
-    'rates, news or opening hours, say you cannot check them now and give '
-    'what you know with that caveat.';
+    'say so first, then offer what is generally known, marked as such.';
+
+/// Said whenever no search results come with the question: what changes is
+/// said to be unchecked.
+const noLiveRule =
+    'You cannot look anything up live: for things that change, such as '
+    'prices, rates, news or opening hours, say you cannot check them now and '
+    'give what you know with that caveat.';
 
 /// What a model is told when it may change notes, on every route that can.
 /// [markdownNote] says which blocks the note can hold; [target] whether
@@ -693,6 +696,7 @@ String actInstructions({
       'saying what you changed, or the answer when they only asked a '
       'question, from their notes together with your own general knowledge. '
       '$knowledgeRules '
+      '${research ? '' : '$noLiveRule '}'
       'Each change is {"op", "quote", "text"}. "quote" is text copied from '
       'the note as it is now, never from another change, character for '
       'character and long enough to appear in it only once, and "op" says what happens there: "replace" puts "text" in '
