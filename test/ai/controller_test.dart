@@ -1176,6 +1176,82 @@ void main() {
       );
     });
 
+    test('Try again writes the latest answer again, as a version of it, and '
+        'what comes after reads only the last', () async {
+      final ai = await build();
+      await ai.ask('What did I plan for Lisbon?');
+      final first = ai.current!.messages.last;
+      expect(ai.canTryAgain(ai.current!, first), isTrue);
+
+      device.reply = 'a better answer';
+      await ai.tryAgain();
+      final messages = ai.current!.messages;
+      expect(
+        [for (final message in messages) message.role],
+        [KapyRole.user, KapyRole.assistant, KapyRole.assistant],
+      );
+      expect(messages.last.text, 'a better answer');
+      expect(
+        device.asked.last.question,
+        contains('What did I plan for Lisbon?'),
+      );
+      expect(device.asked.last.history, isEmpty);
+      expect(ai.canTryAgain(ai.current!, first), isFalse);
+      expect(ai.canTryAgain(ai.current!, messages.last), isTrue);
+
+      await ai.ask('And the hotel?');
+      expect(
+        [for (final message in device.asked.last.history) message.text],
+        ['What did I plan for Lisbon?', 'a better answer'],
+      );
+      expect(
+        ai.linkSources(ai.current!, messages.last),
+        startsWith('What did I plan for Lisbon?'),
+      );
+    });
+
+    test('Try again with another model, and after a failure, keeps to the '
+        'same question until a new one is asked', () async {
+      final ai = await build();
+      await ai.ask('Lisbon?');
+      device.failure = const AnswerFailed(
+        'Kapy AI couldn\'t answer. Try again.',
+      );
+      await ai.tryAgain();
+      expect(ai.pending, isA<KapyFailed>());
+      expect(ai.canTryAgain(ai.current!, ai.current!.messages.last), isFalse);
+
+      device.failure = null;
+      device.reply = 'second try';
+      await ai.proceed();
+      expect(ai.pending, isNull);
+      expect(
+        [for (final message in ai.current!.messages) message.text],
+        ['Lisbon?', 'device answer', 'second try'],
+      );
+
+      await ai.tryAgain(model: KapyModel.cloud);
+      expect(ai.pending, isA<KapyCloudLocked>());
+      device.reply = 'third try';
+      await ai.answerWith(FakeDeviceModel.apple);
+      await ai.ask('Something else');
+      expect(
+        [for (final message in ai.current!.messages) message.text],
+        [
+          'Lisbon?',
+          'device answer',
+          'second try',
+          'third try',
+          'Something else',
+          'third try',
+        ],
+      );
+      expect(
+        [for (final message in device.asked.last.history) message.text],
+        ['Lisbon?', 'third try'],
+      );
+    });
+
     test('a recap stays out of the chat list', () async {
       final book = KapyChatBook(store);
       await book.load();
@@ -2126,17 +2202,15 @@ void main() {
       expect(answers(), hasLength(2));
     });
 
-    test('another model answers the same question again', () async {
+    test('another model writes the answer again, after the first', () async {
       final ai = await build(notes: notes());
       await ai.ask('What did we decide?', recording: _link);
       await ai.answerWith(FakeDeviceModel.apple);
       final messages = ai.current!.messages;
       expect(
         [for (final message in messages) message.role],
-        [KapyRole.user, KapyRole.assistant, KapyRole.user, KapyRole.assistant],
+        [KapyRole.user, KapyRole.assistant, KapyRole.assistant],
       );
-      expect(messages[2].text, 'What did we decide?');
-      expect(messages[2].id, isNot(messages[0].id));
       expect(messages.last.model, FakeDeviceModel.apple);
       expect(device.asked, hasLength(2));
       expect(device.asked.last.notes.single.id, 'standup');
