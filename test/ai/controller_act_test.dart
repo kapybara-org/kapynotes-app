@@ -48,6 +48,7 @@ void main() {
     bool cloud = true,
     bool canCreate = true,
     CalcEngine? calculator,
+    bool markdown = false,
   }) async {
     final ai = KapyAiController(
       store: store,
@@ -92,7 +93,7 @@ void main() {
               canCreate: () => canCreate,
             )
           : null,
-      markdownNote: () => false,
+      markdownNote: () => markdown,
       calculator: calculator == null ? null : () => calculator,
     );
     addTearDown(ai.dispose);
@@ -120,10 +121,16 @@ void main() {
       String body,
       String question, {
       CalcEngine? calculator,
+      bool markdown = false,
+      bool hidden = false,
     }) async {
       store = MemoryStore();
       notes = await notesWith([noteJson('budget', body)], store: store);
-      final ai = await build(calculator: calculator ?? CalcEngine());
+      if (hidden) notes.setCalculationsHidden('budget', hidden: true);
+      final ai = await build(
+        calculator: calculator ?? CalcEngine(),
+        markdown: markdown,
+      );
       await ask(ai, question, noteId: 'budget');
       return readText('/ai/answer');
     }
@@ -160,6 +167,30 @@ void main() {
           calculator: CalcEngine(ratesPerUsd: const {'EUR': 0.9}),
         ),
         endsWith('100 usd in eur → 90.00 EUR'),
+      );
+    });
+
+    test('a markdown note reads only the results it shows: none on a list '
+        'item or in code', () async {
+      expect(
+        await asked(
+          'Budget\n- 200 + 50\n```\nx = 2 * 3\n```\nHotel 100\nFood 250\ntotal',
+          'What is my total?',
+          markdown: true,
+        ),
+        'Budget\n- 200 + 50\n```\nx = 2 * 3\n```\nHotel 100 → 100\n'
+        'Food 250 → 250\ntotal → 350',
+      );
+    });
+
+    test('a note whose calculations are hidden reads none', () async {
+      expect(
+        await asked(
+          'Trip budget\nHotel 100\nFood 250\ntotal',
+          'What is my total?',
+          hidden: true,
+        ),
+        'Trip budget\nHotel 100\nFood 250\ntotal',
       );
     });
 

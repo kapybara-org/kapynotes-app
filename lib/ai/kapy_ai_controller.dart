@@ -12,6 +12,7 @@ import '../core/platform.dart';
 import '../data/local_store.dart';
 import '../calc/engine.dart';
 import '../data/note.dart';
+import '../data/shown_results.dart';
 import '../data/note_attachment.dart';
 import '../data/notes_store.dart';
 import '../mcp/mcp_library.dart';
@@ -1721,11 +1722,15 @@ class KapyAiController extends KapyAi {
   /// nothing.
   Map<int, String> _shownResults(Note note) {
     final calculator = _calculator?.call();
-    if (calculator == null || note.isDrawing) return const {};
+    if (calculator == null) return const {};
     return {
-      for (final MapEntry(key: line, value: result)
-          in calculator.evaluateDocument(note.body, titled: true).entries)
-        if (result.shows) line: result.text,
+      for (final MapEntry(key: line, value: result) in shownResults(
+        note,
+        noteAnalysis(note, markdown: _markdownNote()),
+        engine: calculator,
+        calculationsHidden: _notes.calculationsHidden(note.id),
+      ).entries)
+        line: result.text,
     };
   }
 
