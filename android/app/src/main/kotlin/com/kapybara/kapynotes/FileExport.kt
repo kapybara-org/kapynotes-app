@@ -1,6 +1,7 @@
 package com.kapybara.kapynotes
 
 import android.app.Activity
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.os.Handler
@@ -39,6 +40,7 @@ object FileExport {
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "save" -> save(call, result)
+                "share" -> share(call, result)
                 else -> result.notImplemented()
             }
         }
@@ -77,6 +79,46 @@ object FileExport {
             pending = null
             source = null
             result.error("no-picker", "This device has no file picker.", null)
+        }
+    }
+
+    /**
+     * The share sheet, to send the file to another app. It reaches the other
+     * app through [ExportFileProvider] with a read grant for that app alone,
+     * and the file stays in the cache until the next export starts, since the
+     * receiver may read it after the sheet has closed. Android doesn't say
+     * whether the person went on to pick an app, so this answers once the
+     * sheet is up.
+     */
+    private fun share(call: MethodCall, result: MethodChannel.Result) {
+        val path = call.argument<String>("path")
+        val mime = call.argument<String>("mimeType") ?: "application/octet-stream"
+        val file = path?.let { File(it) }
+        val activity = activityFor?.invoke()
+        if (file == null || !file.exists()) {
+            result.error("missing", "That file is no longer there.", null)
+            return
+        }
+        if (activity == null) {
+            result.error("no-activity", "Nothing to open a share sheet from.", null)
+            return
+        }
+        val uri = ExportFileProvider.uriFor(activity, file)
+        if (uri == null) {
+            result.error("not-shareable", "That file can't be shared.", null)
+            return
+        }
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri(file.name, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            activity.startActivity(Intent.createChooser(send, null))
+            result.success(file.name)
+        } catch (error: Exception) {
+            result.error("no-share-sheet", "This device can't share files.", null)
         }
     }
 

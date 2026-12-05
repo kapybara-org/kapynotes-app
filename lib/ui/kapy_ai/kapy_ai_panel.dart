@@ -33,14 +33,18 @@ import 'kapy_ai_picker.dart';
 /// changes which note the next question starts from.
 class KapyAiPanelController extends ChangeNotifier {
   bool _open = false;
-  String? _noteId;
+  String? _onScreen;
+  String? _letGo;
   RecapPeriod? _period;
   String? _draft;
 
   bool get isOpen => _open;
 
-  /// The note the next question searches first, or null for all notes.
-  String? get noteId => _noteId;
+  /// The note the next question searches first: the note on screen, unless
+  /// its chip was taken off or the chat is about a period. Null for all
+  /// notes.
+  String? get noteId =>
+      _period != null || _onScreen == _letGo ? null : _onScreen;
 
   /// The period the next question is about, which it reads instead of every
   /// note, or null for all notes.
@@ -51,10 +55,22 @@ class KapyAiPanelController extends ChangeNotifier {
   /// Kapy AI was still answering.
   void open({String? noteId, RecapPeriod? period, String? draft}) {
     _open = true;
-    _noteId = period == null ? noteId : null;
+    _onScreen = noteId;
+    _letGo = null;
     _period = period;
     _draft = draft ?? _draft;
     notifyListeners();
+  }
+
+  /// Follows the note on screen, null when none is: a tab, a day or a note
+  /// opened from anywhere moves "This note" to it, and a note whose chip was
+  /// taken off gets it back once another is opened. [quietly] while the
+  /// panel is being built.
+  void follow(String? noteId, {bool quietly = false}) {
+    if (noteId == _onScreen) return;
+    _onScreen = noteId;
+    _letGo = null;
+    if (!quietly) notifyListeners();
   }
 
   /// Follows the chat on screen: a chat about a period carries its chip,
@@ -62,7 +78,6 @@ class KapyAiPanelController extends ChangeNotifier {
   void scopeTo(RecapPeriod? period, {bool quietly = false}) {
     if (period == _period) return;
     _period = period;
-    if (period != null) _noteId = null;
     if (!quietly) notifyListeners();
   }
 
@@ -102,13 +117,24 @@ class KapyAiPanelController extends ChangeNotifier {
 
   /// The chip's ✕: the next question searches all notes.
   void detachNote() {
-    if (_noteId == null) return;
-    _noteId = null;
+    if (noteId == null) return;
+    _letGo = _onScreen;
+    notifyListeners();
+  }
+
+  /// A chat opened from the chats, or a new one: the note on screen gets its
+  /// chip back, as ✕ was about the chat it was taken off in.
+  void restoreNote() {
+    if (_letGo == null) return;
+    _letGo = null;
     notifyListeners();
   }
 
   /// The period chip's ✕: the next question starts a chat about all notes.
-  void detachPeriod() => scopeTo(null);
+  void detachPeriod() {
+    _letGo = _onScreen;
+    scopeTo(null);
+  }
 }
 
 /// The panel's width beside the page.
@@ -309,6 +335,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
 
   void _newChat() {
     _ai.newChat();
+    widget.controller.restoreNote();
     setState(() {
       _chats = false;
       _picking = false;
@@ -407,8 +434,10 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
                                       ? KapyAiChats(
                                           kapyAi: _ai,
                                           now: widget.now(),
-                                          onOpened: () =>
-                                              setState(() => _chats = false),
+                                          onOpened: () {
+                                            widget.controller.restoreNote();
+                                            setState(() => _chats = false);
+                                          },
                                         )
                                       : _body(),
                                 ),

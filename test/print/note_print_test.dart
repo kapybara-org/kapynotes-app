@@ -121,6 +121,31 @@ void main() {
     );
   });
 
+  test("a table carries the widths a person set, and fits a sized one "
+      'to the page', () {
+    final table =
+        _read(
+              'T\n| Stop | Time |\n|------------|---|\n| Lake | 10:00 |',
+            ).blocks.single
+            as PrintTable;
+    expect(table.widths, [12, null]);
+    expect(table.columnWidths(room: 500, charWidth: 5, padding: 7), [74, 39]);
+    expect(
+      table
+          .columnWidths(room: 50, charWidth: 5, padding: 7)
+          .fold<double>(0, (sum, width) => sum + width),
+      closeTo(50, 0.001),
+    );
+    final unsized =
+        _read('T\n| A | Bb |\n|---|---|\n| 1 | 2 |').blocks.single
+            as PrintTable;
+    expect(unsized.widths, [null, null]);
+    expect(unsized.columnWidths(room: 300, charWidth: 5, padding: 7), [
+      100,
+      200,
+    ]);
+  });
+
   test('a code block prints its lines without its fences', () {
     final code =
         _read('T\n```\nwifi: Guest\n\nkey: 42\n```').blocks.single as PrintCode;
@@ -207,6 +232,7 @@ void main() {
     );
     expect((print.blocks[0] as PrintImage).image.hash, 'img');
     expect((print.blocks[1] as PrintAttachment).label, 'Voice note · 2:14');
+    expect((print.blocks[1] as PrintAttachment).words, isNull);
     expect((print.blocks[2] as PrintAttachment).label, 'Tickets.pdf');
   });
 }
