@@ -11,6 +11,7 @@ import '../data/note_attachment.dart';
 import '../data/note_drawing.dart';
 import '../data/note_format.dart';
 import '../data/notes_store.dart';
+import '../data/shown_results.dart';
 import '../data/task_index.dart';
 import '../data/tags.dart';
 import '../data/task_lines.dart';
@@ -157,7 +158,9 @@ class McpLibrary {
     String? Function(Note note)? sharedBy,
     Future<bool> Function()? hiddenReady,
     DateTime Function(DateTime instant)? displayTime,
+    bool Function()? markdown,
   }) : _engine = engine,
+       _markdown = markdown ?? (() => true),
        _canCreate = canCreate ?? (() => true),
        _isLocked = isLocked ?? ((_) => false),
        _sharedWithMe = sharedWithMe ?? ((note) => note.isShared),
@@ -181,6 +184,10 @@ class McpLibrary {
   /// account and never enter a shared space.
   final FolderStore? folders;
   final CalcEngine Function() _engine;
+
+  /// Whether notes read as markdown, which decides the lines that show a
+  /// result.
+  final bool Function() _markdown;
   final bool Function() _canCreate;
   final bool Function(Note note) _isLocked;
   final bool Function(Note note) _sharedWithMe;
@@ -314,14 +321,17 @@ class McpLibrary {
     _ => '[file]',
   };
 
-  /// What the calculator answers on each line, keyed by line number from 1.
-  Map<int, String> resultsOf(Note note) {
-    if (note.isDrawing) return const {};
-    final results = _engine().evaluateDocument(note.body, titled: true);
-    return {
-      for (final entry in results.entries) entry.key + 1: entry.value.text,
-    };
-  }
+  /// What the note shows beside each line, keyed by line number from 1:
+  /// the results the person sees, as Print and Kapy AI read them.
+  Map<int, String> resultsOf(Note note) => {
+    for (final MapEntry(key: line, value: result) in shownResults(
+      note,
+      noteAnalysis(note, markdown: _markdown()),
+      engine: _engine(),
+      calculationsHidden: notes.calculationsHidden(note.id),
+    ).entries)
+      line + 1: result.text,
+  };
 
   /// Checklist lines in every note an assistant can see, archived ones aside.
   List<McpTask> tasks({String? noteId}) {

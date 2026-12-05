@@ -336,6 +336,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   late final McpLibrary _library = McpLibrary(
     notes: widget.notes,
     engine: () => _engines!.engine,
+    markdown: () => widget.prefs.markdownEnabled,
     tags: widget.tags,
     folders: widget.folders,
     sharedWithMe: _sharedWithMe,
@@ -358,6 +359,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   late final McpLibrary _mcpLibrary = McpLibrary(
     notes: widget.notes,
     engine: () => _engines!.engine,
+    markdown: () => widget.prefs.markdownEnabled,
     tags: widget.tags,
     folders: widget.folders,
     days: widget.days,
@@ -495,6 +497,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
         transcriber: () => _deviceTranscriber,
         library: _library,
         markdownNote: () => widget.prefs.markdownEnabled,
+        calculator: () => _engines?.engine,
       );
     }
     final ai = _kapyAi;
