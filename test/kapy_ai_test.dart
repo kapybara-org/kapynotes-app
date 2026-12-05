@@ -256,6 +256,36 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     });
 
+    testWidgets('an answer stopped before any words shows only its Stopped '
+        'line', (tester) async {
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Costs',
+            messages: [
+              _question('What did it cost?'),
+              KapyMessage(
+                id: 'a',
+                role: KapyRole.assistant,
+                text: '| Item | Cost |\n| -',
+                at: _now,
+                model: FakeKapyAi.appleIntelligence,
+                end: KapyEnd.stopped,
+              ),
+            ],
+          ),
+        );
+      final controller = KapyAiPanelController()..open(noteId: 'n1');
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+
+      expect(find.textContaining('Stopped'), findsOneWidget);
+      expect(find.textContaining('Item'), findsNothing);
+      expect(find.byKey(const ValueKey('kapy-ai-copy')), findsNothing);
+      expect(find.byKey(const ValueKey('kapy-ai-add-to-note')), findsNothing);
+    });
+
     testWidgets('the chip’s ✕ asks across every note', (tester) async {
       final ai = FakeKapyAi();
       final controller = KapyAiPanelController()..open(noteId: 'n1');

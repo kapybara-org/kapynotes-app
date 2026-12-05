@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/answer_markdown.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
 
 /// What a block shows once its inline marks are drawn.
 List<String> shown(List<AnswerBlock> blocks) => [
@@ -194,6 +195,20 @@ void main() {
         'Costs:\n| A | B |\n|---|---|',
       );
       expect(finishedAnswer('| A | **B'), '');
+    });
+
+    test('an answer shows, copies and saves as finished only when it never '
+        'finished', () {
+      KapyMessage answer(KapyEnd? end) => KapyMessage(
+        id: 'a',
+        role: KapyRole.assistant,
+        text: 'Pay **Ma',
+        at: DateTime(2026, 12, 5),
+        end: end,
+      );
+      expect(answer(null).shown, 'Pay **Ma');
+      expect(answer(KapyEnd.stopped).shown, 'Pay **Ma**');
+      expect(answer(KapyEnd.cut).shown, 'Pay **Ma**');
     });
 
     test('what came before is kept as it came', () {
