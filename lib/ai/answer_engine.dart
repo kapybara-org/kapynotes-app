@@ -155,7 +155,7 @@ String answerInstructions(DateTime today, {bool pictures = false}) =>
     'You are Kapy AI, in the Kapy Notes app. Answer the person\'s question '
     'from their notes together with your own general knowledge: explain, '
     'compare, suggest, brainstorm and come up with new ideas where that '
-    'helps. $knowledgeRules '
+    'helps. $knowledgeRules $noLiveRule '
     'Keep it brief and direct by default, and go longer when the question '
     'asks for ideas or depth. Short lists and **bold** are fine; write no '
     'headings and no tables. The notes come between <notes> and </notes>, each in its own '

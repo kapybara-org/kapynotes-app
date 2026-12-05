@@ -1,7 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/answer_engine.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
-import 'package:kapy_notes/ai/note_actions.dart' show knowledgeRules;
+import 'package:kapy_notes/ai/note_actions.dart'
+    show knowledgeRules, noLiveRule;
 import 'package:kapy_notes/ai/retrieval.dart';
 
 void main() {
@@ -133,6 +134,7 @@ void main() {
         contains('say so first, then offer what is generally known'),
       );
       expect(text, contains('cannot look anything up live'));
+      expect(text, contains(noLiveRule));
       expect(text, isNot(contains('Use only what the notes say')));
       // Brief unless asked for more, and only what the panel can draw.
       expect(text, contains('go longer when the question asks for ideas'));
