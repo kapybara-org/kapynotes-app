@@ -352,7 +352,8 @@ class _McpPaneState extends State<McpPane> {
                 : !service.webEnabled
                 ? 'Off'
                 : service.webConnected
-                ? 'On. They reach your notes through $_computer'
+                ? 'On. They reach your notes while Kapy Notes is open on '
+                      '$_computer'
                 : 'Connecting…',
             value: on,
             onChanged: service.webAvailable
@@ -405,8 +406,8 @@ class _McpPaneState extends State<McpPane> {
       if (on)
         const SettingsNote(
           'In ChatGPT, Claude or Grok, add a connector with this address, then '
-          'sign in with your Kapy Notes email. Kapy Notes needs to be open on '
-          'one of your computers when you ask.',
+          'sign in with your Kapy Notes email. Kapy Notes needs to be open '
+          'when you ask, here or on another computer where this is on.',
         ),
       if (on && problem != null) SettingsNote(problem),
     ];

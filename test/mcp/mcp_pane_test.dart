@@ -100,7 +100,7 @@ void main() {
     web.socket.receive({'t': 'ready'});
     await tester.pump();
     expect(
-      find.textContaining('They reach your notes through'),
+      find.textContaining('They reach your notes while Kapy Notes is open on'),
       findsOneWidget,
     );
 

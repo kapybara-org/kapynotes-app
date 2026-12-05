@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -103,29 +104,24 @@ void main() {
             theme: brightness == Brightness.dark
                 ? KapyTheme.dark()
                 : KapyTheme.light(),
-            home: Scaffold(
-              body: Builder(
-                builder: (context) => TextButton(
-                  onPressed: () => showSettings(
-                    context,
-                    layoutPrefs: LayoutPrefs(f.store),
-                    shortcuts: ShortcutPrefs(f.store),
-                    rates: RatesRepository(f.store),
-                    notes: f.notes,
-                  ),
-                  child: const Text('open'),
-                ),
-              ),
-            ),
+            home: const Scaffold(body: SizedBox.expand()),
           ),
         ),
       );
-      await tester.tap(find.text('open'));
+      unawaited(
+        showSettings(
+          tester.element(find.byType(Scaffold)),
+          layoutPrefs: LayoutPrefs(f.store),
+          shortcuts: ShortcutPrefs(f.store),
+          rates: RatesRepository(f.store),
+          notes: f.notes,
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('settings-section-voice')));
       await tester.pumpAndSettle();
       for (final (target, shot) in const [
-        ('mcp-connect', ''),
+        ('mcp-enabled', ''),
         ('mcp-clear-activity', '_end'),
       ]) {
         await tester.ensureVisible(find.byKey(ValueKey(target)));
