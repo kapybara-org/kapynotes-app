@@ -3,6 +3,7 @@ import '../back_forward.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -564,12 +565,33 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
         HardwareKeyboard.instance.isShiftPressed) {
       return KeyEventResult.ignored;
     }
+    if (defaultTargetPlatform == TargetPlatform.linux) {
+      unawaited(_askOnceTyped());
+    } else {
+      _askTyped();
+    }
+    return KeyEventResult.handled;
+  }
+
+  /// On Linux the letter typed just before ↵ reaches the field only once the
+  /// engine has heard back about that letter's key, which ↵ can overtake. A
+  /// round trip to the engine comes back after it, so ↵ waits for one and
+  /// asks the whole question.
+  Future<void> _askOnceTyped() async {
+    try {
+      await SystemChannels.keyboard.invokeMethod<void>('getKeyboardState');
+    } on MissingPluginException {
+      // No engine to wait for.
+    }
+    if (mounted) _askTyped();
+  }
+
+  void _askTyped() {
     if (_field.text.trim().isEmpty && _ai.pending is KapyCloudConsent) {
       unawaited(_ai.proceed());
     } else {
       _ask(_field.text);
     }
-    return KeyEventResult.handled;
   }
 
   @override
