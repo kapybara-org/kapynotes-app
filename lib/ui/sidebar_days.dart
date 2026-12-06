@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -219,27 +221,25 @@ class SidebarSectionLabel extends StatelessWidget {
       constraints: BoxConstraints(
         minHeight: MediaQuery.textScalerOf(context).scale(28),
       ),
-      child: Row(
-        children: [
-          Semantics(
-            header: true,
-            child: Text(
-              row.thisWeek
-                  ? 'Earlier this week'
-                  : recapSectionLabel(row.period),
-              maxLines: 1,
-              style: chromeStyle(
-                size: AppTypeScale.small,
-                line: 16,
-                weight: AppWeight.regular,
-                color: palette.textTertiary,
-              ),
+      child: _Ruled(
+        lead: Semantics(
+          header: true,
+          child: Text(
+            row.thisWeek ? 'Earlier this week' : recapSectionLabel(row.period),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: chromeStyle(
+              size: AppTypeScale.small,
+              line: 16,
+              weight: AppWeight.regular,
+              color: palette.textTertiary,
             ),
           ),
-          const SizedBox(width: 12),
-          const Expanded(child: _Rule()),
+        ),
+        trailing: [
           if (icon != null) ...[const SizedBox(width: 12), icon],
         ],
+        keep: icon == null ? 0 : 36,
       ),
     );
   }
@@ -289,6 +289,7 @@ class SidebarPeriodRow extends StatelessWidget {
     final title = Text(
       _title,
       maxLines: 1,
+      overflow: TextOverflow.ellipsis,
       style: chromeStyle(
         size: 13,
         line: 16,
@@ -329,26 +330,30 @@ class SidebarPeriodRow extends StatelessWidget {
                   constraints: BoxConstraints(
                     minHeight: scale.scale(headerHeight),
                   ),
-                  child: Row(
-                    children: [
-                      ExcludeSemantics(child: title),
-                      if (period.kind == RecapKind.year) ...[
-                        const SizedBox(width: 8),
-                        ExcludeSemantics(
-                          child: Text(
-                            counts.line.split(' · ').first,
-                            maxLines: 1,
-                            style: countsStyle,
-                          ),
-                        ),
-                      ],
-                      const SizedBox(width: 12),
-                      const Expanded(child: _Rule()),
+                  child: _Ruled(
+                    lead: ExcludeSemantics(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(child: title),
+                          if (period.kind == RecapKind.year) ...[
+                            const SizedBox(width: 8),
+                            Text(
+                              counts.line.split(' · ').first,
+                              maxLines: 1,
+                              style: countsStyle,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    trailing: [
                       if (icon != null) ...[const SizedBox(width: 12), icon],
                       const SizedBox(width: 6),
                       ExcludeSemantics(child: chevron),
                       const SizedBox(width: 6),
                     ],
+                    keep: (icon == null ? 0 : 36) + 26,
                   ),
                 )
               : Container(
@@ -368,9 +373,10 @@ class SidebarPeriodRow extends StatelessWidget {
                   ),
                   child: Row(
                     children: [
-                      ExcludeSemantics(child: title),
+                      Flexible(flex: 3, child: ExcludeSemantics(child: title)),
                       const SizedBox(width: 8),
                       Expanded(
+                        flex: 2,
                         child: ExcludeSemantics(
                           child: Text(
                             counts.line,
@@ -390,6 +396,37 @@ class SidebarPeriodRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// [lead] as wide as it needs, short of [keep] for [trailing] and a little
+/// of the hairline, which takes the rest of the row up to [trailing].
+class _Ruled extends StatelessWidget {
+  const _Ruled({
+    required this.lead,
+    required this.trailing,
+    required this.keep,
+  });
+
+  final Widget lead;
+  final List<Widget> trailing;
+  final double keep;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) => Row(
+      children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: math.max(0, constraints.maxWidth - keep - 12 - 16),
+          ),
+          child: lead,
+        ),
+        const SizedBox(width: 12),
+        const Expanded(child: _Rule()),
+        ...trailing,
+      ],
+    ),
+  );
 }
 
 /// A section's hairline, in the list's divider ink.
