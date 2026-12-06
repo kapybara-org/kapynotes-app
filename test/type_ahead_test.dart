@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/audio/voice_recording_controller.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/type_ahead.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -78,7 +79,10 @@ void main() {
         );
   });
 
-  Future<void> pump(WidgetTester tester) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    VoiceRecordingController? recording,
+  }) async {
     AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     tester.view.devicePixelRatio = 1;
@@ -101,6 +105,7 @@ void main() {
         prefs: prefs,
         shortcuts: shortcuts,
         tasks: tasks,
+        recording: recording,
       ),
     );
     await tester.pumpAndSettle();
@@ -143,7 +148,21 @@ void main() {
       final state = input.editingState;
       if (handled || state == null) continue;
       final value = TextEditingValue.fromJSON(state);
-      final typed = value.replaced(value.selection, character);
+      final selection = value.selection.isValid
+          ? value.selection
+          : TextSelection.collapsed(offset: value.text.length);
+      // What typing leaves: the character in place of the selection, and
+      // the caret after it.
+      final typed = TextEditingValue(
+        text: value.text.replaceRange(
+          selection.start,
+          selection.end,
+          character,
+        ),
+        selection: TextSelection.collapsed(
+          offset: selection.start + character.length,
+        ),
+      );
       input.editingState = typed.toJSON();
       input.updateEditingValue(typed);
       await tester.idle();
@@ -268,6 +287,100 @@ void main() {
 
       final made = notes.notes.firstWhere((note) => note.id != listId);
       expect(notes.byId(made.id)!.body, startsWith('zzy'));
+    },
+  );
+
+  /// The note New note just made, as its body reads.
+  String madeBody() => notes.notes.firstWhere((note) => note.id != listId).body;
+
+  /// Types [text] a key a frame, as a person does on a quick machine.
+  Future<void> typeFramed(WidgetTester tester, String text) async {
+    for (final character in text.split('')) {
+      await type(tester, character);
+      await tester.pump();
+    }
+  }
+
+  for (final (name, open) in <(String, Future<void> Function(WidgetTester))>[
+    ('New note', (tester) => press(tester, ShortcutAction.newNote)),
+    (
+      '+ on the tab row',
+      (tester) => tester.tap(find.byKey(const ValueKey('note-tabs-new'))),
+    ),
+    (
+      'New note in a new tab',
+      (tester) => press(tester, ShortcutAction.newNoteInNewTab),
+    ),
+  ]) {
+    testOnBothMacAndLinux(
+      'what is typed right after $name names the note it makes (KAP-737)',
+      (tester) async {
+        await pump(tester);
+        await selectAllOfTheList(tester);
+
+        await open(tester);
+        await type(tester, 'Code test');
+        await tester.pumpAndSettle();
+
+        expect(notes.byId(listId)!.body, _list);
+        expect(madeBody(), 'Code test\n');
+      },
+    );
+
+    testOnBothMacAndLinux(
+      'what is typed a key a frame after $name names the note it makes',
+      (tester) async {
+        await pump(tester);
+        await selectAllOfTheList(tester);
+
+        await open(tester);
+        await typeFramed(tester, 'Code test');
+        await tester.pumpAndSettle();
+
+        expect(notes.byId(listId)!.body, _list);
+        expect(madeBody(), 'Code test\n');
+      },
+    );
+  }
+
+  testOnBothMacAndLinux(
+    '↵ typed right after New note ends the title and goes on below it',
+    (tester) async {
+      await pump(tester);
+      await selectAllOfTheList(tester);
+
+      await press(tester, ShortcutAction.newNote);
+      await type(tester, 'Code');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await type(tester, 'test');
+      await tester.pumpAndSettle();
+
+      expect(notes.byId(listId)!.body, _list);
+      expect(madeBody(), startsWith('Code\ntest'));
+    },
+  );
+
+  testOnBothMacAndLinux(
+    'what is typed while a recording is written out before New note makes '
+    'its note goes into that note',
+    (tester) async {
+      final recording = _LateRecording();
+      addTearDown(recording.dispose);
+      await pump(tester, recording: recording);
+      await selectAllOfTheList(tester);
+      recording.noteId = listId;
+
+      await press(tester, ShortcutAction.newNote);
+      await typeFramed(tester, 'Code');
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await type(tester, ' test');
+      recording.finish.complete();
+      await tester.pumpAndSettle();
+
+      expect(notes.byId(listId)!.body, _list);
+      expect(madeBody(), 'Code test\n');
     },
   );
 
@@ -483,5 +596,82 @@ void main() {
         expect(first.text, 'oat');
       },
     );
+
+    testOnBothMacAndLinux(
+      'waits for the field it is told of, however many frames that takes',
+      (tester) async {
+        await fields(tester);
+        TypeAhead.hold(ready: () => secondFocus.hasPrimaryFocus);
+        await type(tester, 'oat');
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(first.text, _list);
+        expect(second.text, isEmpty);
+
+        secondFocus.requestFocus();
+        await tester.pumpAndSettle();
+        expect(first.text, _list);
+        expect(second.text, 'oat');
+      },
+    );
+
+    testOnBothMacAndLinux(
+      'lets go at once into the field that has the keyboard when told the '
+      'other will not come',
+      (tester) async {
+        await fields(tester);
+        TypeAhead.hold(ready: () => false);
+        await type(tester, 'oat');
+        await tester.pump();
+        expect(first.text, _list);
+
+        TypeAhead.letGo();
+        await tester.pump();
+        expect(first.text, 'oat');
+      },
+    );
+
+    testOnBothMacAndLinux(
+      'lets go into the field that has the keyboard once it has waited long '
+      'enough',
+      (tester) async {
+        await fields(tester);
+        TypeAhead.hold(ready: () => false);
+        await type(tester, 'oat');
+        await tester.pump(
+          TypeAhead.readyWait - const Duration(milliseconds: 1),
+        );
+        expect(first.text, _list);
+
+        await tester.pump(const Duration(milliseconds: 1));
+        await tester.pump();
+        expect(first.text, 'oat');
+      },
+    );
   });
+}
+
+/// A recording in [noteId] that is written out only when [finish]
+/// completes, as a long one is.
+class _LateRecording extends VoiceRecordingController {
+  String? noteId;
+  final finish = Completer<void>();
+
+  @override
+  bool get isRecording => noteId != null;
+
+  @override
+  VoiceRecordingSession? get session => switch (noteId) {
+    final id? => VoiceRecordingSession(noteId: id),
+    null => null,
+  };
+
+  @override
+  Future<bool> finishRecordingAndFlush({bool discardSilent = false}) =>
+      finish.future.then((_) {
+        noteId = null;
+        notifyListeners();
+        return false;
+      });
 }

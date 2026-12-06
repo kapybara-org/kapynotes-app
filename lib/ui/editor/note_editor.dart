@@ -1141,6 +1141,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// back to this editor.
   void releaseKeyboard() => _focusNode.unfocus();
 
+  /// Whether what is typed comes here: the note's text has the keyboard, and
+  /// with it the platform's text input.
+  bool get hasKeyboard => mounted && _focusNode.hasPrimaryFocus;
+
   /// Places the caret after the note's final character and brings it on
   /// screen. A new note the person names opens with its title selected.
   void focusAtEnd() {

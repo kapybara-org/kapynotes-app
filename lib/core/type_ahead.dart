@@ -42,17 +42,40 @@ TextEditingValue typedInto(TextEditingValue value, String text) {
 /// are dropped. Once the keyboard has moved, or after a few frames when it
 /// stays where it was, everything kept goes into the field that has it, in
 /// the order it was typed.
+///
+/// A field that says when it is [ready] is waited for instead, however many
+/// frames that takes, and up to [readyWait] (KAP-737): a new note's title
+/// is built only once its note exists, which on a busy machine, or while a
+/// recording is written out, is well after the keyboard has moved
+/// elsewhere. Keys are kept till the title has the keyboard and its text
+/// input, so none are lost on the way.
 abstract final class TypeAhead {
   static _Hold? _hold;
 
+  /// How long a hold waits for the field it was told of before it gives
+  /// what it kept to whatever has the keyboard.
+  static const readyWait = Duration(seconds: 3);
+
   /// Starts keeping keys, from the shortcut that opens a field. A second
   /// call while keys are kept adds to the same hold.
-  static void hold() {
-    if (_hold != null) return;
+  ///
+  /// With [ready], the keys are kept until it says the field they are for
+  /// has the keyboard; a second call's [ready] takes the place of the
+  /// first's.
+  static void hold({bool Function()? ready}) {
+    if (_hold case final hold?) {
+      if (ready != null) hold.waitFor(ready);
+      return;
+    }
     final hold = _hold = _Hold(FocusManager.instance.primaryFocus);
     FocusManager.instance.addEarlyKeyEventHandler(hold.key);
+    if (ready != null) hold.waitFor(ready);
     hold.nextFrame();
   }
+
+  /// Gives what is kept to the field that has the keyboard now, as when the
+  /// field it was kept for will not come.
+  static void letGo() => _hold?.letGo();
 }
 
 final class _Hold {
@@ -65,6 +88,25 @@ final class _Hold {
   final List<Object> typed = [];
   var _frames = 0;
   var _releasing = false;
+
+  /// Says whether the field the keys are for has the keyboard, when the
+  /// hold waits for one; see [TypeAhead.hold].
+  bool Function()? _ready;
+  Timer? _readyWait;
+
+  void waitFor(bool Function() ready) {
+    if (_releasing) return;
+    _ready = ready;
+    if (_readyWait == null) {
+      FocusManager.instance.addListener(nextFrame);
+      _readyWait = Timer(TypeAhead.readyWait, letGo);
+    }
+  }
+
+  void letGo() {
+    if (TypeAhead._hold != this || _releasing) return;
+    unawaited(_release(FocusManager.instance.primaryFocus));
+  }
 
   static const _paste = _Kept.paste;
   static const _escape = _Kept.escape;
@@ -122,10 +164,16 @@ final class _Hold {
   void nextFrame() =>
       SchedulerBinding.instance.scheduleFrameCallback((_) => _settle());
 
+  /// Waiting for a field that is [_ready], only that lets the keys go: the
+  /// focus moving is when to look again, as the field may have it now.
   void _settle() {
     if (TypeAhead._hold != this || _releasing) return;
-    _frames++;
     final focused = FocusManager.instance.primaryFocus;
+    if (_ready case final ready?) {
+      if (ready()) unawaited(_release(focused));
+      return;
+    }
+    _frames++;
     if (focused == from && _frames < _maxFrames) return nextFrame();
     unawaited(_release(focused));
   }
@@ -165,6 +213,8 @@ final class _Hold {
       }
     } finally {
       FocusManager.instance.removeEarlyKeyEventHandler(key);
+      if (_readyWait != null) FocusManager.instance.removeListener(nextFrame);
+      _readyWait?.cancel();
       TypeAhead._hold = null;
     }
   }
