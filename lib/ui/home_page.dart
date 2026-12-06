@@ -3987,10 +3987,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Opens a note an answer read where it lives, so its page is never empty:
   /// in Archive, Shared or Drawings when the list on screen doesn't hold it,
-  /// as a task's note opens in Shared.
+  /// as a task's note opens in Shared. The note already open beside the
+  /// panel takes the keyboard from it instead.
   void _openKapySource(String id) {
     final note = widget.notes.byId(id);
     if (note == null || _kapyNoteOf(id) == null) return;
+    if (!_touchLayout && id == _selectedId && _shownNote(id) != null) {
+      return _focusSelectedEditorHere();
+    }
     if (_shownNote(id) == null) {
       final sharing = widget.account?.sharing;
       _showSpace(
@@ -4312,6 +4316,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   };
 
   /// The page with Kapy AI's panel beside it or over it, while it is open.
+  /// Over it, the panel steps aside for a note it opens, as a phone's sheet
+  /// does.
   Widget _withKapyAi(Widget page) {
     final ai = _kapyAi;
     if (ai == null) return page;
@@ -4321,7 +4327,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       panel: _kapyAiPanel(
         ai,
         onClose: _kapyPanel.close,
-        onOpenNote: _openKapySource,
+        onOpenNote: (id) {
+          if (MediaQuery.sizeOf(context).width < kapyAiOverlayBelow) {
+            _kapyPanel.close();
+          }
+          _openKapySource(id);
+        },
       ),
       child: page,
     );
@@ -6397,7 +6408,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       onClose: _kapyPanel.close,
                       onOpenNote: (id) {
                         if (chats) _selectTouchSpace(TouchSpace.notes);
-                        _select(id);
+                        _openKapySource(id);
                       },
                     ),
                   ),
