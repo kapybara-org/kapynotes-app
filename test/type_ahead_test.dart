@@ -443,6 +443,7 @@ void main() {
     final second = TextEditingController();
     final firstFocus = FocusNode(debugLabel: 'first');
     final secondFocus = FocusNode(debugLabel: 'second');
+    final plainFocus = FocusNode(debugLabel: 'takes no text');
 
     Future<void> fields(WidgetTester tester) async {
       first.value = const TextEditingValue(
@@ -457,6 +458,7 @@ void main() {
               children: [
                 TextField(controller: first, focusNode: firstFocus),
                 TextField(controller: second, focusNode: secondFocus),
+                Focus(focusNode: plainFocus, child: const SizedBox(height: 8)),
               ],
             ),
           ),
@@ -652,8 +654,8 @@ void main() {
     );
 
     testOnBothMacAndLinux(
-      'lets go into the field that has the keyboard once it has waited long '
-      'enough',
+      'once it has waited long enough, drops what it kept rather than type '
+      'over the field it was typed in',
       (tester) async {
         await fields(tester);
         TypeAhead.hold(ready: () => false);
@@ -664,6 +666,46 @@ void main() {
         expect(first.text, _list);
 
         await tester.pump(const Duration(milliseconds: 1));
+        await tester.pump();
+        expect(first.text, _list);
+        await type(tester, 's');
+        expect(first.text, 's');
+      },
+    );
+
+    testOnBothMacAndLinux(
+      'keeps waiting while the keyboard goes somewhere that takes no text',
+      (tester) async {
+        await fields(tester);
+        TypeAhead.hold(ready: () => false);
+        await type(tester, 'oat');
+        plainFocus.requestFocus();
+        for (var i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(plainFocus.hasPrimaryFocus, isTrue);
+        await type(tester, 's');
+
+        secondFocus.requestFocus();
+        await tester.pump();
+        await tester.pump();
+        expect(first.text, _list);
+        expect(second.text, 'oats');
+      },
+    );
+
+    testOnBothMacAndLinux(
+      'a second hold told of a field that has the keyboard already lets go '
+      'at the next frame',
+      (tester) async {
+        await fields(tester);
+        TypeAhead.hold(ready: () => false);
+        await type(tester, 'oat');
+        await tester.pump();
+        expect(first.text, _list);
+
+        TypeAhead.hold(ready: () => firstFocus.hasPrimaryFocus);
+        await tester.pump();
         await tester.pump();
         expect(first.text, 'oat');
       },

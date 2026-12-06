@@ -53,7 +53,8 @@ abstract final class TypeAhead {
   static _Hold? _hold;
 
   /// How long a hold waits for the field it was told of before it gives
-  /// what it kept to whatever has the keyboard.
+  /// what it kept to whatever has the keyboard, unless that is still the
+  /// field the keys were typed over, when they are dropped.
   static const readyWait = Duration(seconds: 3);
 
   /// Starts keeping keys, from the shortcut that opens a field. A second
@@ -64,7 +65,11 @@ abstract final class TypeAhead {
   /// first's.
   static void hold({bool Function()? ready}) {
     if (_hold case final hold?) {
-      if (ready != null) hold.waitFor(ready);
+      if (ready != null) {
+        hold
+          ..waitFor(ready)
+          ..nextFrame();
+      }
       return;
     }
     final hold = _hold = _Hold(FocusManager.instance.primaryFocus);
@@ -99,8 +104,16 @@ final class _Hold {
     _ready = ready;
     if (_readyWait == null) {
       FocusManager.instance.addListener(nextFrame);
-      _readyWait = Timer(TypeAhead.readyWait, letGo);
+      _readyWait = Timer(TypeAhead.readyWait, _waitedTooLong);
     }
+  }
+
+  /// The field the keys were kept for never took the keyboard: they go to
+  /// another field that has it, but never back to the one they were typed
+  /// over, whose selection they would replace (KAP-388).
+  void _waitedTooLong() {
+    if (FocusManager.instance.primaryFocus == from) typed.clear();
+    letGo();
   }
 
   void letGo() {

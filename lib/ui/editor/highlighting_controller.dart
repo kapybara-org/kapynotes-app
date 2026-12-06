@@ -476,7 +476,7 @@ class HighlightingController extends TextEditingController {
       base: base,
       scaler: scaler,
       titleEnd: _lineEndAt(source, 0),
-      titleSizeEnd: Note.titleCut(source.substring(0, _lineEndAt(source, 0))),
+      titleSizeEnd: _titleSizeEnd(source.substring(0, _lineEndAt(source, 0))),
       // Paper's sage on the page, a step lighter than the accent in the dark.
       linkColor: _palette.accentText,
       errorColor: colors.error,
@@ -1738,3 +1738,12 @@ class _NoteSpan extends TextSpan {
   @override
   List<InlineSpanSemanticsInformation> getSemanticsInformation() => _semantics;
 }
+
+/// Where the title size ends on [line], the note's first: as far as its
+/// title holds, counted past any heading marks, as [Note.title] counts.
+int _titleSizeEnd(String line) {
+  final lead = _headingLead.matchAsPrefix(line)!.end;
+  return lead + Note.titleCut(line.substring(lead));
+}
+
+final _headingLead = RegExp(r'\s*(?:#{1,6}\s*)?');

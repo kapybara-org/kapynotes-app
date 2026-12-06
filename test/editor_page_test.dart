@@ -191,6 +191,19 @@ void main() {
       expect(origin.dy + below.top, greaterThanOrEqualTo(meta.bottom));
     });
 
+    testWidgets('a heading counts its title past its # marks, as the list '
+        'does', (tester) async {
+      window(tester);
+      await tester.pumpWidget(_page('# $pasted\nThe writing'));
+      await tester.pumpAndSettle();
+
+      final a = 2 + pasted.indexOf('into a') + 5;
+      final title = (_spanAt(tester, a) as TextSpan).style!;
+      final rest = (_spanAt(tester, 2 + cut + 1) as TextSpan).style!;
+      expect(title.fontSize, 28);
+      expect(rest.fontSize, lessThan(28));
+    });
+
     testWidgets('a word typed across the limit keeps the size it started '
         'in, and the next one starts at the writing size', (tester) async {
       window(tester);

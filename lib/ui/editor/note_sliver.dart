@@ -491,23 +491,30 @@ class NoteLayout {
         (trailing?.below ?? 0);
   }
 
-  void edited(LineEdit edit) {
+  /// Where each scrolled code block's first line starts once `[start,
+  /// oldEnd)` of the text is `[start, newEnd)`, with how far it is
+  /// scrolled; asked before [lines] takes the edit, for [edited]. A block
+  /// whose first line the edit reaches into is left out.
+  Map<int, double> sideScrollAfter(int start, int oldEnd, int newEnd) => {
+    for (final MapEntry(key: block, value: by) in _sideScroll.entries)
+      if (lines.startOf(block) case final at when at < start || at >= oldEnd)
+        (at < start ? at : at - oldEnd + newEnd): by,
+  };
+
+  /// [sideScroll] is what [sideScrollAfter] said before the edit.
+  void edited(LineEdit edit, Map<int, double> sideScroll) {
     _spans.clear();
     _paragraphs.clear();
     _under.clear();
     _sideExtents.clear();
     // A block keeps its place sideways while it's written in, and follows
     // its first line when lines above it come or go.
-    final end = edit.line + edit.removed;
-    final scrolled = Map.of(_sideScroll);
-    _sideScroll.clear();
-    for (final MapEntry(key: block, value: by) in scrolled.entries) {
-      if (block <= edit.line) {
-        _sideScroll[block] = by;
-      } else if (block >= end) {
-        _sideScroll[block - edit.removed + edit.inserted] = by;
-      }
-    }
+    _sideScroll
+      ..clear()
+      ..addAll({
+        for (final MapEntry(key: at, value: by) in sideScroll.entries)
+          lines.lineAt(at): by,
+      });
     if (_sideHovered case final hovered? when hovered > edit.line) {
       _sideHovered = null;
     }

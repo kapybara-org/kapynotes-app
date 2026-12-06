@@ -470,9 +470,9 @@ class NoteFieldState extends State<NoteField>
       }
       final oldEnd = _text.length - end;
       final newEnd = text.length - end;
-      _layout?.edited(
-        _lines.replace(start, oldEnd, text.substring(start, newEnd)),
-      );
+      final sideScroll = _layout?.sideScrollAfter(start, oldEnd, newEnd);
+      final edit = _lines.replace(start, oldEnd, text.substring(start, newEnd));
+      if (sideScroll != null) _layout?.edited(edit, sideScroll);
       _shiftWindow(start, oldEnd, newEnd);
     }
     _text = text;
