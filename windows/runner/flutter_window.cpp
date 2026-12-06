@@ -25,7 +25,7 @@ constexpr UINT kLeaveDeadlineMs = 10000;
 // window is better than none: a start-up stuck on a plugin or a slow disk
 // would otherwise leave the app running with nothing on screen.
 constexpr UINT_PTR kShowTimerId = 2;
-constexpr UINT kShowDeadlineMs = 3000;
+constexpr UINT kShowDeadlineMs = 5000;
 
 // One message, one direction. The Dart end is lib/core/system_shutdown.dart.
 constexpr char kShutdownChannel[] = "kapynotes/system_shutdown";

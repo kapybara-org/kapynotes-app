@@ -188,7 +188,7 @@ Future<void> main([List<String> args = const []]) async {
       binding.follow(prefs.zoomListenable);
     }
     await _configureWindow(prefs);
-    StartupLog.mark('window-shown');
+    StartupLog.mark('show-requested');
     desktopIntegration = DesktopIntegration(layoutPrefs: prefs);
   }
 

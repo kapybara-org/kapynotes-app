@@ -18,7 +18,10 @@ if ($env:CI -ne 'true') {
 $zip = Join-Path $env:RUNNER_TEMP 'usbmmidd_v2.zip'
 $dir = Join-Path $env:RUNNER_TEMP 'usbmmidd'
 Invoke-WebRequest 'https://www.amyuni.com/downloads/usbmmidd_v2.zip' -OutFile $zip -MaximumRetryCount 3 -RetryIntervalSec 5
-Write-Host "usbmmidd_v2.zip sha256 $((Get-FileHash $zip -Algorithm SHA256).Hash)"
+$expected = '629B51E9944762BAE73948171C65D09A79595CF4C771A82EBC003FBBA5B24F51'
+if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected) {
+  throw "$zip is not the usbmmidd build this was written against"
+}
 Expand-Archive $zip -DestinationPath $dir -Force
 $installer = Get-ChildItem $dir -Recurse -Filter deviceinstaller64.exe | Select-Object -First 1
 Push-Location $installer.DirectoryName
