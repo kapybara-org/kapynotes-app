@@ -666,7 +666,7 @@ void main() {
         tester,
       ) async {
         final app = TimelineApp()..sample();
-        await app.pump(tester, phone: true);
+        await app.pump(tester, phone: phone);
         await _reach(tester, _key('recap-icon-month-2026-10-1'));
         await tester.tap(_key('recap-icon-month-2026-10-1'));
         await tester.pumpAndSettle();
