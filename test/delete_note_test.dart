@@ -24,6 +24,7 @@ import 'package:kapy_notes/ui/sidebar_timestamp.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_test.dart' show MemoryStore;
+import 'support/clock.dart';
 import 'test_fonts.dart';
 
 /// Delete in a note's right-click menu, and the question in front of it.
@@ -74,7 +75,7 @@ Future<void> _pump(
   }
   if (open != null) {
     store.data[EditorWorkspace.storeKey] = {
-      'shown': WritingStreak.dayOf(DateTime.now()),
+      'shown': WritingStreak.dayOf(notes.now()),
       'tabs': [
         for (final title in open)
           {
@@ -298,6 +299,7 @@ void main() {
 
   testWidgets('deleting the open note closes its tab, bringing the tab beside '
       'it forward, and opens nothing in its place', (tester) async {
+    notes = NotesStore(store, now: noonClock());
     await _pump(tester, open: ['Third']);
     prefs.askBeforeDeleting = false;
     final tabs = find.byWidgetPredicate(
@@ -322,7 +324,7 @@ void main() {
 
     expect(tabs, findsNothing);
     expect(tester.widget<NoteRow>(_row('First')).selected, isFalse);
-    final now = DateTime.now();
+    final now = notes.now();
     expect(
       find.text(
         SidebarTimestamp.fullDay(DateTime(now.year, now.month, now.day)),
@@ -423,6 +425,7 @@ void main() {
     testWidgets('on ${platform.name}, Archive note names the chord the '
         'person bound, as the menu names Open in new tab', (tester) async {
       (ShortcutPrefs(store)..load()).update(ShortcutAction.deleteNote, binding);
+      notes = NotesStore(store, now: noonClock());
       await _pump(tester, platform: platform, open: ['Third']);
       final second = _note('Second');
 

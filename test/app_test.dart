@@ -114,6 +114,7 @@ import 'images/fake_camera.dart';
 import 'note_editor_test.dart' show sendShortcut;
 import 'quick_capture_test.dart' show stubLaunchIntent;
 import 'support/back_forward.dart';
+import 'support/clock.dart';
 import 'support/confirm_buttons.dart';
 import 'support/note_driver.dart';
 import 'sync/fake_server.dart';
@@ -5293,6 +5294,7 @@ void main() {
         'the last, and the last one closed leaves a calm page (KAPY-129)', (
       tester,
     ) async {
+      notes = NotesStore(store, now: noonClock());
       await threeNotes(tester);
       for (final title in ['Second note', 'Third note']) {
         await tester.tap(find.widgetWithText(NoteRow, title));
@@ -5319,7 +5321,7 @@ void main() {
       await closeFront();
       expect(tabRow(), findsNothing);
       expect(emptyPage, findsOneWidget);
-      final now = DateTime.now();
+      final now = notes.now();
       expect(
         find.text(
           SidebarTimestamp.fullDay(DateTime(now.year, now.month, now.day)),
@@ -5380,6 +5382,7 @@ void main() {
     testWidgets(
       'a launch brings back the tabs left, on the tab left (KAPY-129)',
       (tester) async {
+        notes = NotesStore(store, now: noonClock());
         final first = notes.create(body: 'First note');
         final second = notes.create(body: 'Second note');
         final third = notes.create(body: 'Third note');
@@ -5391,7 +5394,7 @@ void main() {
               },
           ],
           'tab': 1,
-          'day': WritingStreak.dayOf(DateTime.now()),
+          'day': WritingStreak.dayOf(notes.now()),
         };
         await pumpApp(tester, size: const Size(1400, 800));
         expect(tabTitles(tester), ['First note', 'Second note', 'Third note']);
@@ -5628,6 +5631,7 @@ void main() {
     testWidgets('a new day starts on the note chosen to open on launch', (
       tester,
     ) async {
+      notes = NotesStore(store, now: noonClock());
       final first = notes.create(body: 'First note');
       final second = notes.create(body: 'Second note');
       prefs.defaultNoteId = first.id;
@@ -5637,7 +5641,7 @@ void main() {
             'panes': [second.id],
           },
         ],
-        'day': WritingStreak.dayOf(DateTime.now()) - 1,
+        'day': WritingStreak.dayOf(notes.now()) - 1,
       };
       await pumpApp(tester, size: const Size(1400, 800));
       expect(openNoteBody(tester), 'First note');
@@ -7783,13 +7787,14 @@ void main() {
   // pane's edge, cut with no ellipsis, and + Tag sat past it.
   testWidgets("split at 600, a note's meta line keeps to its column, and what "
       'has no room there steps aside whole', (tester) async {
+    notes = NotesStore(store, now: noonClock());
     await notes.load();
     final tags = TagStore(store);
     await tags.load();
     notes.create(body: 'Right note');
     final left = notes.create(body: 'Left note\n☑ One\n☐ Two\n☐ Three');
     store.data[EditorWorkspace.storeKey] = {
-      'shown': WritingStreak.dayOf(DateTime.now()),
+      'shown': WritingStreak.dayOf(notes.now()),
       'tabs': [
         {
           'panes': [left.id],
@@ -10415,6 +10420,7 @@ void main() {
 
   testWidgets('Hidden shows no tabs, and leaving it brings the tabs back as '
       'they were (KAPY-129)', (tester) async {
+    notes = NotesStore(store, now: noonClock());
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     await notes.load();
@@ -10429,7 +10435,7 @@ void main() {
           },
       ],
       'tab': 0,
-      'day': WritingStreak.dayOf(DateTime.now()),
+      'day': WritingStreak.dayOf(notes.now()),
     };
     await pumpApp(
       tester,
@@ -14019,6 +14025,7 @@ void main() {
 
       testWidgets("Tasks' title counts the open tasks, and Today shows its "
           'date', (tester) async {
+        notes = NotesStore(store, now: noonClock());
         await notes.load();
         notes.create(
           body: 'Errands\n☐ Post the parcel\n☐ Call the bank\n☐ Book flights',
