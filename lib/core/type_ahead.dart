@@ -164,19 +164,25 @@ final class _Hold {
   void nextFrame() =>
       SchedulerBinding.instance.scheduleFrameCallback((_) => _settle());
 
-  /// Waiting for a field that is [_ready], only that lets the keys go: the
-  /// focus moving is when to look again, as the field may have it now.
+  /// Waiting for a field that is [_ready], only that lets the keys go, or
+  /// another text field taking the keyboard, as one the keys typed meanwhile
+  /// were meant for: the focus moving is when to look again.
   void _settle() {
     if (TypeAhead._hold != this || _releasing) return;
     final focused = FocusManager.instance.primaryFocus;
     if (_ready case final ready?) {
-      if (ready()) unawaited(_release(focused));
+      if (ready() || (focused != from && _takesText(focused))) {
+        unawaited(_release(focused));
+      }
       return;
     }
     _frames++;
     if (focused == from && _frames < _maxFrames) return nextFrame();
     unawaited(_release(focused));
   }
+
+  static bool _takesText(FocusNode? node) =>
+      node?.context?.findAncestorStateOfType<EditableTextState>() != null;
 
   Future<void> _release(FocusNode? focused) async {
     _releasing = true;

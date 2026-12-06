@@ -617,6 +617,25 @@ void main() {
     );
 
     testOnBothMacAndLinux(
+      'lets go into another text field that takes the keyboard meanwhile',
+      (tester) async {
+        await fields(tester);
+        TypeAhead.hold(ready: () => false);
+        await type(tester, 'oat');
+        await tester.pump();
+        expect(first.text, _list);
+
+        secondFocus.requestFocus();
+        await tester.pump();
+        await tester.pump();
+        expect(first.text, _list);
+        expect(second.text, 'oat');
+        await type(tester, 's');
+        expect(second.text, 'oats');
+      },
+    );
+
+    testOnBothMacAndLinux(
       'lets go at once into the field that has the keyboard when told the '
       'other will not come',
       (tester) async {

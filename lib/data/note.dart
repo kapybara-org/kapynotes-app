@@ -321,7 +321,7 @@ class Note {
     return '${text.substring(0, cut).replaceFirst(_titleTail, '')}…';
   }
 
-  static final _titleTail = RegExp(r'[\s,;:–—-]+$');
+  static final _titleTail = RegExp(r'[\s,;:\u2013\u2014-]+$');
 
   /// No words, and no strokes if it is a drawing. A blank canvas is as empty
   /// as a blank page.
