@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -951,6 +952,80 @@ void main() {
       expect(find.text('No note selected'), findsNothing);
       expect(find.byKey(const ValueKey('drawing-surface')), findsOneWidget);
     });
+
+    testWidgets('beside the note on an unfolded phone, Archive opens on the '
+        'note', (tester) async {
+      ai = FakeKapyAi(pro: true)..set(model: KapyModel.cloud);
+      await answered(
+        tester,
+        size: const Size(700, 700),
+        platform: TargetPlatform.android,
+      );
+      await tester.tap(row(pricing));
+      await tester.pumpAndSettle();
+      expect(pricingOnPage, findsOneWidget);
+    });
+
+    testWidgets('on a Mac, the note already open takes the keyboard', (
+      tester,
+    ) async {
+      final open = notes.create(body: 'Final Requirements\nKA DIN-rail SPD');
+      final at = DateTime(2026, 12, 3, 9, 40);
+      ai.set(
+        current: KapyChat(
+          id: 'c',
+          title: 'Costing',
+          createdAt: at,
+          updatedAt: at,
+          model: KapyModel.cloud,
+          messages: [
+            KapyMessage(
+              id: 'q',
+              role: KapyRole.user,
+              text: 'Cost?',
+              at: at,
+              mentions: [
+                KapyMention(
+                  kind: KapyMentionKind.note,
+                  id: open.id,
+                  label: 'Final Requirements',
+                ),
+              ],
+            ),
+            KapyMessage(
+              id: 'a',
+              role: KapyRole.assistant,
+              text: 'No costing is recorded yet.',
+              at: at,
+              model: KapyModel.cloud,
+              read: [KapyNoteRef(noteId: open.id, title: 'Read', edited: at)],
+            ),
+          ],
+        ),
+      );
+      await _pump(tester);
+      await tester.tap(_button);
+      await tester.pumpAndSettle();
+      expect(find.text('Read the note you asked about'), findsOneWidget);
+      expect(find.text('This note · Final Requirements'), findsOneWidget);
+      final editor = find.byWidgetPredicate(
+        (widget) =>
+            widget is NoteField &&
+            widget.controller.text.startsWith('Final Requirements'),
+      );
+      Future<void> opens(Finder link) async {
+        await tester.tap(find.byKey(const ValueKey('kapy-ai-field')));
+        await tester.pumpAndSettle();
+        expect(tester.widget<NoteField>(editor).focusNode.hasFocus, isFalse);
+        await tester.tap(link, kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+        expect(tester.widget<NoteField>(editor).focusNode.hasFocus, isTrue);
+        expect(find.byKey(const ValueKey('kapy-ai-panel')), findsOneWidget);
+      }
+
+      await opens(row(open.id));
+      await opens(find.byKey(ValueKey('kapy-ai-asked-note-${open.id}')));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets('on a phone, the sheet goes and the note opens', (
       tester,

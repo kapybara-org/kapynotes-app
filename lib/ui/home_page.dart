@@ -3987,10 +3987,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Opens a note an answer read where it lives, so its page is never empty:
   /// in Archive, Shared or Drawings when the list on screen doesn't hold it,
-  /// as a task's note opens in Shared.
+  /// as a task's note opens in Shared. The note already open beside the
+  /// panel takes the keyboard from it instead.
   void _openKapySource(String id) {
     final note = widget.notes.byId(id);
     if (note == null || _kapyNoteOf(id) == null) return;
+    if (!_touchLayout && id == _selectedId && _shownNote(id) != null) {
+      return _focusSelectedEditorHere();
+    }
     if (_shownNote(id) == null) {
       final sharing = widget.account?.sharing;
       _showSpace(
@@ -6383,7 +6387,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       onClose: _kapyPanel.close,
                       onOpenNote: (id) {
                         if (chats) _selectTouchSpace(TouchSpace.notes);
-                        _select(id);
+                        _openKapySource(id);
                       },
                     ),
                   ),
