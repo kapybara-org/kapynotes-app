@@ -20,7 +20,7 @@ import 'fake_cli.dart';
 /// chat keeps.
 void main() {
   final week = periodOf(DateTime(2026, 11, 17), RecapKind.week);
-  final tuesday = dayOf(DateTime(2026, 11, 17));
+  final november = periodOf(DateTime(2026, 11, 17), RecapKind.month);
   final usage = {
     'used': 3,
     'limit': 500,
@@ -170,11 +170,12 @@ void main() {
       now: () => testNow.subtract(const Duration(hours: 1)),
     );
     final made = await engine.make(
-      engine.plan(world.material(tuesday)),
-      digest: () => world.digest(tuesday),
+      engine.plan(world.material(november)),
+      digest: () => world.digest(november),
       model: KapyModel.cloud,
       engine: ScriptedEngine([
-        'TITLE: A calm Tuesday\nHIGHLIGHT: Launch | Ship it on Friday',
+        'Launch: write the notes, ship it on Friday.',
+        'TITLE: A calm month\nHIGHLIGHT: Launch | Ship it on Friday',
       ]),
       budget: RetrievalBudget.cloud,
       timeZone: 'UTC',
@@ -184,9 +185,9 @@ void main() {
 
     final ai = await build();
     expect(ai.chats, isEmpty, reason: 'a recap is not in the chat list');
-    await ai.ask('Anything?', period: tuesday);
+    await ai.ask('Anything?', period: november);
     final first = (asked().single['notes']! as List).first as Map;
-    expect(first['title'], 'Recap · Tue 17');
+    expect(first['title'], 'Recap · November');
     expect(first['text'], contains('Ship it on Friday'));
     expect(
       ai.current!.messages.last.read.map((ref) => ref.noteId),
@@ -196,7 +197,7 @@ void main() {
 
     world.store.hide('launch');
     ai.newChat();
-    await ai.ask('Anything?', period: tuesday);
+    await ai.ask('Anything?', period: november);
     expect(notesOf(asked().last), isNot(contains('Ship it on Friday')));
     expect(notesOf(asked().last), isNot(contains('Write notes')));
   });
