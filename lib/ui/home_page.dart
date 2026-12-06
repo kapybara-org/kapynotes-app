@@ -1466,9 +1466,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       await queue.drain();
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(SnackBar(content: Text(describeSpeechError(error))));
+      Toast.show(context, describeSpeechError(error));
     }
   }
 
@@ -2192,7 +2190,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             icon: KapyIcons.closeRounded,
             action: 'Reopen',
             onAction: _reopenTab,
-            duration: Toast.reopenLifetime,
           );
         }
         return true;

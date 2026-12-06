@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -319,11 +320,12 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
                 ),
               ),
             ),
-            if (!code.open)
+            if (!code.open) ...[
               Positioned(
                 top: 0,
                 bottom: 8,
                 right: 0,
+                width: 48,
                 child: ClipRRect(
                   borderRadius: const BorderRadius.only(
                     topRight: Radius.circular(AppRadii.control),
@@ -340,35 +342,51 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
                         ],
                       ),
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(19, 3, 3, 3),
-                      child: Align(
-                        alignment: Alignment.topRight,
-                        widthFactor: 1,
-                        child: KapyAiIconButton(
-                          key: const ValueKey('kapy-ai-code-copy'),
-                          icon: KapyIcons.copyRounded,
-                          tooltip: 'Copy code',
-                          extent: 26,
-                          iconSize: 14,
-                          radius: AppRadii.control,
-                          color: palette.textTertiary,
-                          onPressed: () {
-                            unawaited(
-                              Clipboard.setData(ClipboardData(text: code.code)),
-                            );
-                            Toast.show(
-                              context,
-                              'Copied',
-                              icon: KapyIcons.copyRounded,
-                            );
-                          },
-                        ),
-                      ),
-                    ),
                   ),
                 ),
               ),
+              Positioned(
+                top: 0,
+                bottom: 8,
+                right: 3,
+                width: 26,
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    final height = math.min(26.0, 2 * (box.maxHeight - 17.5));
+                    return Align(
+                      alignment: Alignment.topCenter,
+                      child: Padding(
+                        padding: EdgeInsets.only(top: 17.5 - height / 2),
+                        child: SizedBox(
+                          height: height,
+                          child: KapyAiIconButton(
+                            key: const ValueKey('kapy-ai-code-copy'),
+                            icon: KapyIcons.copyRounded,
+                            tooltip: 'Copy code',
+                            extent: 26,
+                            iconSize: 14,
+                            radius: AppRadii.control,
+                            color: palette.textTertiary,
+                            onPressed: () {
+                              unawaited(
+                                Clipboard.setData(
+                                  ClipboardData(text: code.code),
+                                ),
+                              );
+                              Toast.show(
+                                context,
+                                'Copied',
+                                icon: KapyIcons.copyRounded,
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
           ],
         ),
       ),
