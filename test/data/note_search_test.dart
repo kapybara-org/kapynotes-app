@@ -36,6 +36,16 @@ void main() {
     expect(note.matchSnippet('br'), isNull, reason: 'the tag is not shown');
   });
 
+  test("a code block's fence is not shown, nor chosen for (KAP-739)", () {
+    final note = noteWith(body: 'Snippets\n```dart\nfinal tea = 2;\n```');
+
+    expect(note.matchSnippet('tea'), 'final tea = 2;');
+    expect(note.matchSnippet('dart'), isNull, reason: 'the fence is hidden');
+    expect(noteLineWords('```'), isEmpty);
+    expect(noteLineWords('  ~~~ js'), isEmpty);
+    expect(noteLineWords('a ``` b'), 'a ``` b');
+  });
+
   test("a list's marker and a task's box are not shown, nor chosen for", () {
     final note = noteWith(
       body:
