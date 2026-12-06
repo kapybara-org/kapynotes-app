@@ -90,7 +90,6 @@ class NoteGlance {
   final Set<NoteMedia> media;
 
   static final _read = Expando<(CalcEngine?, NoteGlance)>();
-  static final _marks = RegExp(r'^(#{1,6}\s*|[☐☑•]\s*)');
 
   static NoteGlance of(Note note, CalcEngine? engine) {
     final cached = _read[note];
@@ -101,7 +100,7 @@ class NoteGlance {
     int? at;
     var atStart = 0;
     var start = 0;
-    String? cells;
+    var row = false;
     for (var i = 0; i < lines.length; i++) {
       final text = lines[i]
           .replaceAll(NoteAttachmentRef.placeholder, '')
@@ -109,30 +108,29 @@ class NoteGlance {
       if (text.isNotEmpty) {
         if (!titled) {
           titled = true;
-        } else if (at == null) {
-          // A table's row is its words, and the rule under its header has
-          // none to show.
-          cells = tableRowWords(text);
-          if (cells == null || cells.isNotEmpty) {
-            at = i;
-            atStart = start;
-          }
+        } else if (at == null && noteLineWords(text).isNotEmpty) {
+          // The first line with words to show: not an empty item, nor the
+          // rule under a table's header.
+          at = i;
+          atStart = start;
+          row = tableRowWords(text) != null;
         }
       }
       start += lines[i].length + 1;
     }
-    String? line = at == null ? null : cells;
-    if (at != null && cells == null) {
+    String? line;
+    if (at != null) {
       final task = tasks.where((task) => task.start == atStart).firstOrNull;
-      final text =
-          (task == null
-                  ? lines[at]
-                  : note.body.substring(task.textStart, task.end))
-              .replaceAll(NoteAttachmentRef.placeholder, '')
-              .trim();
-      line = task == null ? text.replaceFirst(_marks, '') : text;
+      line = task == null
+          ? noteLineWords(
+              lines[at].replaceAll(NoteAttachmentRef.placeholder, ''),
+            )
+          : note.body
+                .substring(task.textStart, task.end)
+                .replaceAll(NoteAttachmentRef.placeholder, '')
+                .trim();
     }
-    final answer = at == null || engine == null || cells != null
+    final answer = at == null || engine == null || row
         ? null
         : engine.evaluateDocument(
             lines.take(at + 1).join('\n'),

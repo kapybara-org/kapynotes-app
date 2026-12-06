@@ -484,6 +484,32 @@ void main() {
     expect(field.toGlobal(first.topLeft).dy - meta.bottom, lessThan(40));
   });
 
+  testWidgets('a note that opens with a table keeps its meta row above the '
+      'grid, on the page, a tablet and a phone (KAP-734)', (tester) async {
+    window(tester);
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    const body = '| Day | Place |\n| --- | --- |\n| Mon | Lisbon |\n\nTrain';
+    for (final (name, platform, width, phone) in [
+      ('page', TargetPlatform.macOS, 1200.0, false),
+      ('tablet', TargetPlatform.iOS, 744.0, false),
+      ('phone', TargetPlatform.iOS, 390.0, true),
+      ('Android phone', TargetPlatform.android, 390.0, true),
+    ]) {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      await tester.pumpWidget(_page(body, width: width, phone: phone));
+      await tester.pumpAndSettle();
+
+      final field = _editable(tester);
+      final meta = tester.getRect(find.byType(NoteMetaRow));
+      final grid = field.toGlobal(
+        field.caretRect(const TextPosition(offset: 0)).topLeft,
+      );
+      expect(meta.top, greaterThanOrEqualTo(0), reason: name);
+      expect(meta.bottom, lessThanOrEqualTo(grid.dy), reason: name);
+      expect(meta.left, moreOrLessEquals(grid.dx, epsilon: 1), reason: name);
+    }
+  });
+
   testWidgets('a tablet keeps the tags on a line of their own', (tester) async {
     window(tester);
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;

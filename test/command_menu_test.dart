@@ -1169,7 +1169,13 @@ void main() {
       expect(marked(tester, 'Book the Sintra train tickets'), [
         ('train', AppWeight.font(AppWeight.semibold)),
       ]);
-      final title = tester.getRect(find.text('Book the Sintra train tickets'));
+      // The note's row under it shows the same words, without the box.
+      final title = tester.getRect(
+        find.descendant(
+          of: row('Book the Sintra train tickets'),
+          matching: find.text('Book the Sintra train tickets'),
+        ),
+      );
       final note = tester.getRect(
         find.descendant(
           of: row('Book the Sintra train tickets'),

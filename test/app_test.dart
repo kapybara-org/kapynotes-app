@@ -13707,9 +13707,12 @@ void main() {
           'passport',
         );
         await tester.pumpAndSettle();
+        // The task's own row; the note's row under it shows the same words.
         expect(
           find.descendant(
-            of: find.byKey(const ValueKey('command-menu')),
+            of: find.byKey(
+              const ValueKey('command-menu-row-Renew passport before the trip'),
+            ),
             matching: find.text('Renew passport before the trip'),
           ),
           findsOneWidget,

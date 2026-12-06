@@ -3490,6 +3490,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     return line.runes.every((rune) => rune == 0xFFFC) ? line.length : 0;
   }
 
+  /// Whether the note's first line is a table's header: its grid is drawn
+  /// where a title would be.
+  bool get _opensWithTable =>
+      markdownTableAt(_controller.markdownFor(_controller.text), 0)?.start == 0;
+
   /// Whether the note opens with cards, or with an empty line over them:
   /// where its title goes, which says so until it is written.
   bool get _titleOverCards {
@@ -9172,7 +9177,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       _titleKey = null;
       return _title = _untitledTitle(style, strut, width, scaler);
     }
-    if (words.trim().isEmpty || pictures.any((offset) => offset < end)) {
+    if (words.trim().isEmpty ||
+        pictures.any((offset) => offset < end) ||
+        _opensWithTable) {
       _titleKey = null;
       return _title = null;
     }
@@ -9326,6 +9333,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     List<PagePlace> folders,
     void Function(String folderId, {required bool behind})? onOpenFolder,
     EdgeInsets padding,
+    double metaAbove,
   ) => ClipRect(
     child: ListenableBuilder(
       listenable: _scrollController,
@@ -9336,6 +9344,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
             right: padding.right,
             top:
                 padding.top -
+                metaAbove -
                 EditorMetrics.pathRow -
                 EditorMetrics.pathGap -
                 (_scrollController.hasClients ? _scrollController.offset : 0),
@@ -9347,14 +9356,13 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     ),
   );
 
-  /// The title's underline and the meta row under it, scrolled with the
-  /// text they belong to.
-  Widget _titleMarks(_TitleLayout title, EdgeInsets padding, double column) {
+  /// The meta row, [top] below the top of the writing: under the title, or
+  /// above a table the note opens with. Scrolled with the text it belongs to.
+  Widget _metaRow(double top, EdgeInsets padding, double column) {
     final checklist = _checklist();
     final now = (widget.now ?? DateTime.now)();
     final displayTime = widget.displayTime ?? (time) => time.toLocal();
     final shelved = TagShelf.maybeOf(context) != null;
-    final scale = title.row.height / EditorMetrics.titleRow;
     return ClipRect(
       child: ListenableBuilder(
         listenable: _scrollController,
@@ -9367,7 +9375,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               Positioned(
                 left: padding.left,
                 right: AppPlatform.isMobile ? padding.right : null,
-                top: y + title.row.bottom + EditorMetrics.metaGap * scale,
+                top: y + top,
                 child: meta!,
               ),
             ],
@@ -9876,6 +9884,13 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       editorScale: widget.editorTextScale,
     );
     final textScaler = MediaQuery.textScalerOf(context);
+    // A note that opens with a table has no title line for the meta row to
+    // sit under, so it gets a room of its own above the table.
+    final metaAbove = _opensWithTable
+        ? _titleRoom(textScaler) -
+              textScaler.scale(EditorMetrics.metaGap * widget.editorTextScale)
+        : 0.0;
+    basePadding = basePadding.copyWith(top: basePadding.top + metaAbove);
     final writingSize = textStyle.fontSize ?? kDefaultFontSize;
     final mobileTableCell = AppPlatform.isMobile ? _activeTableCell() : null;
     final statusShown = widget.readOnly || widget.typing.isNotEmpty;
@@ -10306,12 +10321,18 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                             folders,
                             noteFolders.onOpenFolder,
                             padding,
+                            metaAbove,
                           ),
                         ),
-                      if (title != null)
+                      if (title != null || metaAbove > 0)
                         Positioned.fill(
-                          child: _titleMarks(
-                            title,
+                          child: _metaRow(
+                            title == null
+                                ? -metaAbove
+                                : title.row.bottom +
+                                      EditorMetrics.metaGap *
+                                          title.row.height /
+                                          EditorMetrics.titleRow,
                             padding,
                             textPaneWidth - padding.horizontal,
                           ),
