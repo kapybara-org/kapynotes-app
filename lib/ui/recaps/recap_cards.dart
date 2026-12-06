@@ -188,13 +188,6 @@ double _tracking(double size) => switch (size) {
   _ => 0.15,
 };
 
-/// What a card hands back to the viewer.
-class RecapCardActions {
-  const RecapCardActions({required this.openNote});
-
-  final void Function(RecapHighlight highlight) openNote;
-}
-
 /// One of [story]'s cards, without the viewer's progress, header or the
 /// closing card's buttons: what Share as image draws.
 class RecapCardBody extends StatelessWidget {
@@ -203,13 +196,11 @@ class RecapCardBody extends StatelessWidget {
     required this.story,
     required this.card,
     required this.tones,
-    required this.actions,
   });
 
   final RecapStory story;
   final RecapCard card;
   final RecapTones tones;
-  final RecapCardActions actions;
 
   @override
   Widget build(BuildContext context) {
@@ -218,7 +209,6 @@ class RecapCardBody extends StatelessWidget {
       RecapCard.cover => _Cover(story, t),
       RecapCard.numbers => _Numbers(story, t),
       RecapCard.calendar => _Calendar(story, t),
-      RecapCard.highlights => _Highlights(story, t, actions.openNote),
       RecapCard.topics => _Topics(story, t),
       RecapCard.months => _Months(story, t),
       RecapCard.moments => _Moments(story, t),
@@ -814,61 +804,6 @@ class _Calendar extends StatelessWidget {
   }
 }
 
-/// A highlight: the note it is about, and Kapy AI's line about it. Tapping
-/// it opens the note.
-class _HighlightCard extends StatelessWidget {
-  const _HighlightCard(this.highlight, this.t, this.open);
-
-  final RecapHighlight highlight;
-  final RecapTones t;
-  final void Function(RecapHighlight highlight) open;
-
-  @override
-  Widget build(BuildContext context) {
-    final title = recapShown(highlight.title);
-    final line = recapShown(highlight.line);
-    return RecapPress(
-      label: 'Open $title. $line',
-      onTap: () => open(highlight),
-      child: _Panel(
-        t,
-        radius: 20,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        child: Row(
-          spacing: 12,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 4,
-                children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: recapText(15, 20, 500, t.text),
-                  ),
-                  Text(
-                    line,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: recapText(14, 20, 400, t.secondary, tabular: true),
-                  ),
-                ],
-              ),
-            ),
-            KapyIcon(
-              KapyIcons.chevronRightRounded,
-              size: 16,
-              color: t.tertiary,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// A topic's row: its name, how many notes carry it, and Kapy AI's line.
 class _TopicRow extends StatelessWidget {
   const _TopicRow(this.topic, this.t, {required this.most});
@@ -950,47 +885,6 @@ class _TopicRow extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _Highlights extends StatelessWidget {
-  const _Highlights(this.story, this.t, this.open);
-
-  final RecapStory story;
-  final RecapTones t;
-  final void Function(RecapHighlight highlight) open;
-
-  @override
-  Widget build(BuildContext context) {
-    final highlights = story.lines.highlights;
-    return _Column(
-      top: [
-        _eyebrow('Highlights', t),
-        _heading(
-          highlights.length == 1
-              ? 'One note stood out'
-              : '${highlights.length} notes stood out',
-          t,
-        ),
-        const SizedBox(height: 22),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          spacing: 8,
-          children: [for (final it in highlights) _HighlightCard(it, t, open)],
-        ),
-      ],
-      bottom: [
-        if (highlights.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 16),
-            child: Text(
-              'Tap a note to open it',
-              textAlign: TextAlign.center,
-              style: recapText(13, 18, 400, t.tertiary),
-            ),
-          ),
-      ],
     );
   }
 }

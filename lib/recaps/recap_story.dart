@@ -12,7 +12,6 @@ enum RecapCard {
   cover,
   numbers,
   calendar,
-  highlights,
   topics,
   months,
   moments,

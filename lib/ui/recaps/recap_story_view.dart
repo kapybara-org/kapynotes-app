@@ -13,20 +13,16 @@ import '../../recaps/recap_story.dart';
 import '../regular_width.dart';
 import 'recap_cards.dart';
 
-/// What the viewer hands to the app: opening a note, saving the recap as a
-/// note, sharing a card's image and making the recap again.
+/// What the viewer hands to the app: saving the recap as a note, sharing a
+/// card's image and making the recap again.
 class RecapStoryActions {
   const RecapStoryActions({
-    required this.openNote,
     required this.saveAsNote,
     required this.shareImage,
     required this.onRemake,
     required this.remakeCredits,
     this.onPruned,
   });
-
-  /// Opens the note a highlight is about, once the viewer has closed.
-  final void Function(String noteId) openNote;
 
   /// Makes one normal note of the recap.
   final void Function(RecapNote note) saveAsNote;
@@ -229,11 +225,6 @@ class _RecapStoryViewState extends State<RecapStoryView>
     return KeyEventResult.handled;
   }
 
-  void _openNote(RecapHighlight highlight) {
-    _close();
-    widget.actions.openNote(highlight.noteId);
-  }
-
   void _remake() {
     _close();
     widget.actions.onRemake();
@@ -379,12 +370,7 @@ class _RecapStoryViewState extends State<RecapStoryView>
         color: tones.surface(card),
         child: Padding(
           padding: EdgeInsets.fromLTRB(28, top + 76, 28, bottom),
-          child: RecapCardBody(
-            story: widget.story,
-            card: card,
-            tones: tones,
-            actions: RecapCardActions(openNote: _openNote),
-          ),
+          child: RecapCardBody(story: widget.story, card: card, tones: tones),
         ),
       ),
     );

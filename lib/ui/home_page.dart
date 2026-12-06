@@ -4108,12 +4108,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// What the recap drawer and the story viewer do, through the app's own
-  /// actions: Kapy AI about the period, opening a note, a new note, saving a
-  /// card as an image, and Kapy AI's own ways out of its limits.
+  /// actions: Kapy AI about the period, a new note, saving a card as an image,
+  /// and Kapy AI's own ways out of its limits.
   RecapDrawerHooks get _recapHooks => RecapDrawerHooks(
     // The drawer has closed itself by now, so the chat opens over Home.
     onAsk: _askAbout,
-    openNote: _openTaskNote,
     saveAsNote: (note) => _createNote(body: note.body),
     shareImage: (png, name) async {
       final outcome = await TextFileExport.savePng(
