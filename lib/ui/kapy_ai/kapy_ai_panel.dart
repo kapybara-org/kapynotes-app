@@ -454,10 +454,12 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     );
   }
 
-  void _ask(String text) {
+  /// Asks [text]. A question from the field empties it; a next step tapped
+  /// under an answer ([keepField]) leaves what the person was typing.
+  void _ask(String text, {bool keepField = false}) {
     final question = text.trim();
     if (question.isEmpty || _ai.answering) return;
-    _field.clear();
+    if (!keepField) _field.clear();
     setState(() {
       _chats = false;
       _picking = false;
@@ -495,8 +497,9 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     _fieldFocus.requestFocus();
   }
 
-  /// Esc closes what is on top first: the picker, then the panel. While an
-  /// input method is composing in the field, Esc is the input method's.
+  /// Esc closes what is on top first: the picker, then an answer being
+  /// written, which it stops as Stop does, then the panel. While an input
+  /// method is composing in the field, Esc is the input method's.
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent ||
         event.logicalKey != LogicalKeyboardKey.escape) {
@@ -507,6 +510,8 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     }
     if (_picking) {
       setState(() => _picking = false);
+    } else if (_ai.answering) {
+      _ai.stopAnswer();
     } else {
       widget.onClose();
     }
@@ -1190,6 +1195,11 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       onAddToNote: widget.onAddToNote,
       addToNoteTitle: widget.addToNoteTitle,
       onEditQuestion: _edit,
+      onFollowUp: (question) => _ask(question, keepField: true),
+      note: switch (_noteId) {
+        final noteId? => _ai.noteText(noteId),
+        null => null,
+      },
       now: widget.now(),
     );
   }

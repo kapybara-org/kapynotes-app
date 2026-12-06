@@ -2975,7 +2975,9 @@ class _SettingsDialogState extends State<SettingsDialog>
   List<_Group> _shortcutGroups({bool filtered = true}) {
     final filter = filtered ? _shortcutFilter.text.trim().toLowerCase() : '';
     bool shows(ShortcutAction action) =>
-        (action != ShortcutAction.toggleKapyAi || kapyAiAvailable) &&
+        ((action != ShortcutAction.toggleKapyAi &&
+                action != ShortcutAction.newKapyChat) ||
+            kapyAiAvailable) &&
         (action != ShortcutAction.openMenuBarPanel || AppPlatform.isMacOS) &&
         (action != ShortcutAction.openCamera || AppPlatform.hasDesktopCamera) &&
         (filter.isEmpty ||
@@ -3975,6 +3977,7 @@ extension on ShortcutAction {
     ShortcutAction.printNote ||
     ShortcutAction.exportNote ||
     ShortcutAction.toggleKapyAi ||
+    ShortcutAction.newKapyChat ||
     ShortcutAction.importNotes => _ShortcutGroup.notesAndSearch,
     ShortcutAction.goBack ||
     ShortcutAction.goForward ||

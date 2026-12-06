@@ -812,7 +812,7 @@ class _VoiceAskState extends State<VoiceAsk> {
   ) {
     // A translation comes as one answer a part, each within a synced record.
     final text = translation == null
-        ? answer.text
+        ? answer.shown
         : stitchTranslation([
             for (final part in _answers(chat.messages)) part.text,
           ]);
@@ -931,7 +931,7 @@ class _VoiceAskState extends State<VoiceAsk> {
       children: [
         if (translation == null)
           KapyAiMarkdown(
-            answer.text,
+            answer.shown,
             sources: _ai!.linkSources(chat, answer),
             style: kapyText(14, 21, palette.textPrimary),
           )

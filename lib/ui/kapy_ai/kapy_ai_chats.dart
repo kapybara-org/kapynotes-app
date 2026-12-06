@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../ai/kapy_ai.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
+import '../context_menu.dart';
 import '../editor/editor_context_menu.dart';
 import 'kapy_ai_parts.dart';
 import '../empty_state.dart';
@@ -12,8 +15,9 @@ import '../empty_state.dart';
 /// Today, Yesterday, Previous 7 days and each month before that.
 ///
 /// Rename edits the row in place, ↵ keeping the new name and Esc the old.
-/// Delete asks once, in the row. Neither needs a menu, so a row stays a line
-/// of text until the pointer is on it.
+/// Delete asks once, in the row. Both show on the row under the pointer, so
+/// a row stays a line of text until then, and a right-click offers them too,
+/// as a right-click on a tab or a note does.
 class KapyAiChats extends StatefulWidget {
   const KapyAiChats({
     super.key,
@@ -154,6 +158,44 @@ class _KapyAiChatsState extends State<KapyAiChats> {
     );
   }
 
+  Future<void> _showMenu(KapyChat chat, Offset position) async {
+    final choice = await showKapyContextMenu<String>(
+      context: context,
+      globalPosition: position,
+      items: [
+        for (final action in const [
+          KapyMenuAction(
+            value: 'rename',
+            label: 'Rename',
+            icon: KapyIcons.chatEditOutlined,
+          ),
+          KapyMenuAction(
+            value: 'delete',
+            label: 'Delete',
+            icon: KapyIcons.deleteOutlined,
+            destructive: true,
+          ),
+        ])
+          PopupMenuItem(
+            key: ValueKey('kapy-ai-chat-menu-${action.value}'),
+            value: action.value,
+            height: 32,
+            child: KapyMenuActionRow(action, touch: false),
+          ),
+      ],
+    );
+    if (!mounted) return;
+    switch (choice) {
+      case 'rename':
+        _startRename(chat);
+      case 'delete':
+        setState(() {
+          _deleting = chat.id;
+          _renaming = null;
+        });
+    }
+  }
+
   Widget _row(KapyChat chat) {
     if (chat.id == _renaming) return _renameRow(chat);
     if (chat.id == _deleting) return _deleteRow(chat);
@@ -178,6 +220,8 @@ class _KapyAiChatsState extends State<KapyAiChats> {
           key: ValueKey('kapy-ai-chat-${chat.id}'),
           hoverColor: Colors.transparent,
           onTap: () => _open(chat),
+          onSecondaryTapUp: (details) =>
+              unawaited(_showMenu(chat, details.globalPosition)),
           onLongPress: AppPlatform.hasPointer
               ? null
               : () => setState(() => _active = chat.id),

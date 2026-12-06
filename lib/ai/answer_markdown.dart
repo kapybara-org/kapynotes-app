@@ -32,6 +32,32 @@ List<AnswerBlock> answerBlocks(String text, {bool streaming = false}) {
   return blocks;
 }
 
+/// An answer that stopped part way, as Markdown that draws as finished:
+/// a code block still open is closed, a fence just opened or a closing one
+/// half typed goes, and so does a line that is only a list or heading mark,
+/// a table row cut before its line ends, or a table that never got the rule
+/// under its header. The last line's open marks are closed (see
+/// [finishedInline]). Everything before is kept as it came.
+String finishedAnswer(String text) {
+  final lines = text.replaceAll('\r\n', '\n').trimRight().split('\n');
+  final last = lines.removeLast();
+  if (_openFence(lines) case final fence?) {
+    final closing = _fence.hasMatch(last) || fence.startsWith(last.trim());
+    return [...lines, if (!closing) last, fence].join('\n');
+  }
+  final row = last.trimLeft().startsWith('|');
+  final all = [...lines, last];
+  final table = all.reversed
+      .takeWhile((line) => line.trimLeft().startsWith('|'))
+      .length;
+  final ruled = table >= 2 && _tableRule.hasMatch(all[all.length - table + 1]);
+  if ((row && (!last.trimRight().endsWith('|') || !ruled)) ||
+      (!row && (_fence.hasMatch(last) || _onlyMarks.hasMatch(last)))) {
+    return lines.isEmpty ? '' : finishedAnswer(lines.join('\n'));
+  }
+  return [...lines, finishedInline(last)].join('\n');
+}
+
 /// [text] as plain lines, for a note that is not written in Markdown: marks
 /// gone, items with a bullet or their number, a ticked task with a tick, a
 /// table's cells a tab apart, and a rule as --- after a blank line.
@@ -284,10 +310,40 @@ class AnswerRule extends AnswerBlock {
 /// does `[words](https://exa`, until each closes.
 @visibleForTesting
 String settledInline(String text) {
-  // Each opener still open, by kind, with where it started.
+  final open = _openMarks(text);
+  return open.isEmpty
+      ? text
+      : text.substring(0, open.map((entry) => entry.$2).reduce(_min));
+}
+
+/// [text] with every inline mark still waiting for its other half closed,
+/// for an answer that stopped there: `Pay **Ma` is `Pay **Ma**`, a link cut
+/// in its address keeps its words, and a mark with nothing after it goes.
+@visibleForTesting
+String finishedInline(String text) {
+  var out = text;
+  var open = _openMarks(out);
+  final link = open.where((entry) => entry.$1 == '](').firstOrNull;
+  if (link != null) {
+    final address = out.indexOf('](', link.$2);
+    out = out.substring(0, link.$2) + out.substring(link.$2 + 1, address);
+    open = _openMarks(out);
+  }
+  for (final (mark, at) in open.reversed) {
+    if (mark == '[') continue;
+    if (out.substring(at + mark.length).trim().isEmpty) {
+      out = out.substring(0, at);
+    } else {
+      out = '${mark == '`' ? out : out.trimRight()}$mark';
+    }
+  }
+  return out.trimRight();
+}
+
+/// Each inline mark in [text] still waiting for its other half, by kind,
+/// with where it starts, the earliest first.
+List<(String, int)> _openMarks(String text) {
   final open = <(String, int)>[];
-  int? earliest() =>
-      open.isEmpty ? null : open.map((entry) => entry.$2).reduce(_min);
   var i = 0;
   bool isWord(int at) =>
       at >= 0 && at < text.length && RegExp(r'[A-Za-z0-9]').hasMatch(text[at]);
@@ -366,8 +422,7 @@ String settledInline(String text) {
     }
     i += 1;
   }
-  final cut = earliest();
-  return cut == null ? text : text.substring(0, cut);
+  return open;
 }
 
 int _min(int a, int b) => a < b ? a : b;
@@ -387,7 +442,10 @@ final _onlyMarks = RegExp(
   r'^\s*(#{1,6}|>+|[-*+•]|\d{1,3}[.)]?|[-*+]\s+\[[ xX]?\]?|\|.*|`{1,3}[\w+#.-]*|~{1,3}[\w+#.-]*|[-*_](\s*[-*_])*)\s*$',
 );
 
-bool _insideFence(List<String> lines) {
+bool _insideFence(List<String> lines) => _openFence(lines) != null;
+
+/// The fence [lines] leave open, ``` or ~~~, or null when every one closed.
+String? _openFence(List<String> lines) {
   String? open;
   for (final line in lines) {
     final fence = _fence.firstMatch(line);
@@ -399,7 +457,7 @@ bool _insideFence(List<String> lines) {
       open = null;
     }
   }
-  return open != null;
+  return open;
 }
 
 bool _isTableRow(String line) =>

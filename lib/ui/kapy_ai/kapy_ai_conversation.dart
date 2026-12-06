@@ -5,6 +5,8 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../ai/answer_markdown.dart';
+import '../../ai/follow_ups.dart';
 import '../../ai/kapy_ai.dart';
 import '../../ai/kapy_chat_records.dart' show chatLeftOutMax;
 import '../../ai/period_scope.dart';
@@ -14,6 +16,7 @@ import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
 import '../context_menu.dart';
+import '../editor/editor_context_menu.dart' show kapySelectionMenu;
 import '../kapy_cursor_peek.dart';
 import '../../recaps/recap_period.dart';
 import '../mobile_data_sheet.dart';
@@ -321,10 +324,20 @@ class KapyAiConversation extends StatefulWidget {
     this.onAddToNote,
     this.addToNoteTitle,
     this.onEditQuestion,
+    this.onFollowUp,
+    this.note,
     this.compact = false,
   });
 
   final bool compact;
+
+  /// Asks a next step offered under the latest answer; null offers none.
+  final ValueChanged<String>? onFollowUp;
+
+  /// The text of the note the chat asks about, so a list's next step adds
+  /// its items to that note rather than to a new one, and leaves out the
+  /// lines the note already holds. Null when it asks about no note.
+  final String? note;
 
   /// Puts a question back in the field with its picks, to change and ask
   /// again; null where there is no field to put it in.
@@ -353,10 +366,38 @@ class KapyAiConversation extends StatefulWidget {
 
 class _KapyAiConversationState extends State<KapyAiConversation> {
   final _scroll = _AnchoredScrollController();
+  final _lines = _ChatLines();
+
+  /// The newest answer already in the chat, so a screen reader hears each
+  /// answer once, as it lands, and not the ones a chat opens with.
+  late String? _heard = _latestAnswer(widget.chat);
+
+  static String? _latestAnswer(KapyChat chat) => [
+    for (final message in chat.messages)
+      if (message.role == KapyRole.assistant) message.id,
+  ].lastOrNull;
+
+  @override
+  void didUpdateWidget(KapyAiConversation old) {
+    super.didUpdateWidget(old);
+    final latest = _latestAnswer(chat);
+    if (latest == _heard) return;
+    _heard = latest;
+    if (old.chat.id != chat.id || latest == null) return;
+    final answer = chat.messages.lastWhere((message) => message.id == latest);
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        kapySpokenAnswer(answer),
+        Directionality.of(context),
+      ),
+    );
+  }
 
   @override
   void dispose() {
     _scroll.dispose();
+    _lines.dispose();
     super.dispose();
   }
 
@@ -387,6 +428,16 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
       for (final message in messages)
         if (message.role == KapyRole.user) message.id,
     ].lastOrNull;
+    final followUps =
+        widget.onFollowUp == null ||
+            compact ||
+            last == null ||
+            pending != null ||
+            kapyAi.answering ||
+            chat.scope != null ||
+            chat.recording != null
+        ? const <KapyFollowUp>[]
+        : followUpsFor(last, note: widget.note);
     Widget answer(KapyMessage message, {List<Widget> actions = const []}) =>
         _Answer(
           kapyAi: kapyAi,
@@ -405,14 +456,18 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
           compact: compact,
           actions: actions,
         );
-    Widget question(KapyMessage message) => _Question(
-      message.text,
-      compact: compact,
-      mentions: message.mentions,
-      noteOf: widget.noteOf,
-      onOpenNote: widget.onOpenNote,
-      last: message.id == lastQuestion,
-      onEdit: widget.onEditQuestion,
+    Widget question(KapyMessage message) => Semantics(
+      container: true,
+      label: 'You asked',
+      child: _Question(
+        message.text,
+        compact: compact,
+        mentions: message.mentions,
+        noteOf: widget.noteOf,
+        onOpenNote: widget.onOpenNote,
+        last: message.id == lastQuestion,
+        onEdit: widget.onEditQuestion,
+      ),
     );
     final children = [
       for (final (i, message) in messages.indexed)
@@ -423,9 +478,11 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
               children: [
                 question(message),
                 const SizedBox(height: 4),
-                KapyMemoryLine(
-                  line: memory.line,
-                  onUndo: () => kapyAi.undoMemory(message.id),
+                SelectionContainer.disabled(
+                  child: KapyMemoryLine(
+                    line: memory.line,
+                    onUndo: () => kapyAi.undoMemory(message.id),
+                  ),
                 ),
               ],
             ),
@@ -434,43 +491,67 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
         // Answers written again follow the first, and show as one answer
         // with its versions.
         else if (i == 0 || messages[i - 1].role == KapyRole.user)
-          _Versions(
-            key: ValueKey('kapy-ai-versions-${message.id}'),
-            versions: [
-              for (final next
-                  in messages
-                      .skip(i)
-                      .takeWhile((next) => next.role == KapyRole.assistant))
-                next,
-            ],
-            canTryAgain: (latest) => kapyAi.canTryAgain(chat, latest),
-            onTryAgain: () => unawaited(kapyAi.tryAgain()),
-            answer: answer,
+          Semantics(
+            container: true,
+            label: 'Kapy AI answered',
+            child: _Versions(
+              key: ValueKey('kapy-ai-versions-${message.id}'),
+              versions: [
+                for (final next
+                    in messages
+                        .skip(i)
+                        .takeWhile((next) => next.role == KapyRole.assistant))
+                  next,
+              ],
+              canTryAgain: (latest) => kapyAi.canTryAgain(chat, latest),
+              onTryAgain: () => unawaited(kapyAi.tryAgain()),
+              answer: answer,
+            ),
           ),
+      if (followUps.isNotEmpty)
+        SelectionContainer.disabled(
+          child: _FollowUps(followUps, onAsk: widget.onFollowUp!),
+        ),
       if (written != null && written.isNotEmpty && pending == null)
         _Writing(
           written,
           style: compact ? kapyText(15, 22, context.palette.textPrimary) : null,
         ),
       if (pending != null)
-        KapyAiNotice(
-          kapyAi: kapyAi,
-          pending: pending,
-          onPickAnother: widget.onPickAnother,
-          onManageAccounts: widget.onManageAccounts,
-          onSignIn: widget.onSignIn,
-          onUpgrade: widget.onUpgrade,
+        SelectionContainer.disabled(
+          child: Semantics(
+            container: true,
+            liveRegion: true,
+            child: KapyAiNotice(
+              kapyAi: kapyAi,
+              pending: pending,
+              onPickAnother: widget.onPickAnother,
+              onManageAccounts: widget.onManageAccounts,
+              onSignIn: widget.onSignIn,
+              onUpgrade: widget.onUpgrade,
+            ),
+          ),
         ),
-      if (waiting) _Thinking(kapyAi.working),
+      if (waiting)
+        SelectionContainer.disabled(child: _Thinking(kapyAi.working)),
     ];
-    final column = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final child in children) ...[
-          if (child != children.first) SizedBox(height: compact ? 16 : 18),
-          child,
-        ],
-      ],
+    // Every word of the chat selects, and copies, as on a page: questions
+    // and answers alike. What is not the chat's words (buttons, the sources
+    // box, notices, the line under an answer) stays out of a selection.
+    final column = SelectionArea(
+      contextMenuBuilder: kapySelectionMenu,
+      child: SelectionContainer(
+        delegate: _lines,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final child in children) ...[
+              if (child != children.first) SizedBox(height: compact ? 16 : 18),
+              child,
+            ],
+          ],
+        ),
+      ),
     );
     if (!compact) {
       return SingleChildScrollView(
@@ -524,6 +605,31 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
   }
 }
 
+/// Copies a chat's words as they read: a line to each question, paragraph
+/// and list item, and what sits on one line (a bullet and its item, a
+/// table's cells) on one line, a space apart.
+class _ChatLines extends StaticSelectionContainerDelegate {
+  @override
+  SelectedContent? getSelectedContent() {
+    final buffer = StringBuffer();
+    Rect? last;
+    var any = false;
+    for (final selectable in selectables) {
+      final data = selectable.getSelectedContent();
+      if (data == null) continue;
+      final box = MatrixUtils.transformRect(
+        selectable.getTransformTo(null),
+        Offset.zero & selectable.size,
+      );
+      if (last != null) buffer.write(box.top >= last.bottom - 1 ? '\n' : ' ');
+      buffer.write(data.plainText);
+      last = box;
+      any = true;
+    }
+    return any ? SelectedContent(plainText: buffer.toString()) : null;
+  }
+}
+
 class _Question extends StatefulWidget {
   const _Question(
     this.text, {
@@ -571,18 +677,20 @@ class _QuestionState extends State<_Question> {
         const SizedBox(height: 6),
         Padding(
           padding: const EdgeInsets.only(left: 40),
-          child: Wrap(
-            alignment: WrapAlignment.end,
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final mention in mentions)
-                _MentionChip(
-                  mention: mention,
-                  noteOf: widget.noteOf,
-                  onOpenNote: widget.onOpenNote,
-                ),
-            ],
+          child: SelectionContainer.disabled(
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final mention in mentions)
+                  _MentionChip(
+                    mention: mention,
+                    noteOf: widget.noteOf,
+                    onOpenNote: widget.onOpenNote,
+                  ),
+              ],
+            ),
           ),
         ),
       ],
@@ -699,6 +807,26 @@ class _QuestionState extends State<_Question> {
   }
 }
 
+/// The next steps under the latest answer, each a question asked in one
+/// tap.
+class _FollowUps extends StatelessWidget {
+  const _FollowUps(this.followUps, {required this.onAsk});
+
+  final List<KapyFollowUp> followUps;
+  final ValueChanged<String> onAsk;
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    key: const ValueKey('kapy-ai-follow-ups'),
+    spacing: 6,
+    runSpacing: 6,
+    children: [
+      for (final followUp in followUps)
+        KapyAiButton(followUp.label, onPressed: () => onAsk(followUp.question)),
+    ],
+  );
+}
+
 class _Answer extends StatelessWidget {
   const _Answer({
     required this.kapyAi,
@@ -749,6 +877,8 @@ class _Answer extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final source = this.source;
+    // Stopped before any words came: only its "Stopped" line.
+    final said = message.shown.trim().isNotEmpty;
     final copy = KapyAiIconButton(
       key: const ValueKey('kapy-ai-copy'),
       icon: KapyIcons.copyRounded,
@@ -758,7 +888,7 @@ class _Answer extends StatelessWidget {
       radius: AppRadii.control,
       color: palette.textTertiary,
       onPressed: () {
-        unawaited(Clipboard.setData(ClipboardData(text: message.text)));
+        unawaited(Clipboard.setData(ClipboardData(text: message.shown)));
         Toast.show(context, 'Copied', icon: KapyIcons.copyRounded);
       },
     );
@@ -766,7 +896,7 @@ class _Answer extends StatelessWidget {
     final title = addToNoteTitle;
     final saves = kapyAi.canSaveAsNote(message);
     void added() {
-      if (add!(message.text)) {
+      if (add!(message.shown)) {
         Toast.show(
           context,
           'Added to the note',
@@ -798,7 +928,7 @@ class _Answer extends StatelessWidget {
       }
     }
 
-    final addToNote = add == null && !saves
+    final addToNote = !said || (add == null && !saves)
         ? null
         : Builder(
             builder: (button) => KapyAiIconButton(
@@ -859,40 +989,47 @@ class _Answer extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        KapyAiMarkdown(
-          message.text,
-          sources: sources,
-          style: compact ? kapyText(15, 22, palette.textPrimary) : null,
-        ),
+        if (said)
+          KapyAiMarkdown(
+            message.shown,
+            sources: sources,
+            style: compact ? kapyText(15, 22, palette.textPrimary) : null,
+          ),
         if (message.act != null) ...[
           const SizedBox(height: 10),
-          KapyAiChange(
-            kapyAi: kapyAi,
-            message: message,
-            noteOf: noteOf,
-            onOpenNote: onOpenNote,
+          SelectionContainer.disabled(
+            child: KapyAiChange(
+              kapyAi: kapyAi,
+              message: message,
+              noteOf: noteOf,
+              onOpenNote: onOpenNote,
+            ),
           ),
         ] else if (message.read.isNotEmpty) ...[
           const SizedBox(height: 10),
-          _NotesRead(
-            message: message,
-            media: media,
-            period: period,
-            total: total,
-            noteOf: noteOf,
-            onOpenNote: onOpenNote,
-            now: now,
+          SelectionContainer.disabled(
+            child: _NotesRead(
+              message: message,
+              media: media,
+              period: period,
+              total: total,
+              noteOf: noteOf,
+              onOpenNote: onOpenNote,
+              now: now,
+            ),
           ),
         ] else if (message.leftOut.isNotEmpty) ...[
           const SizedBox(height: 6),
-          Text(
-            message.leftOut.take(chatLeftOutMax).join(' '),
-            key: const ValueKey('kapy-ai-left-out'),
-            style: kapyText(
-              12,
-              16,
-              palette.textTertiary,
-              weight: FontWeight.w400,
+          SelectionContainer.disabled(
+            child: Text(
+              message.leftOut.take(chatLeftOutMax).join(' '),
+              key: const ValueKey('kapy-ai-left-out'),
+              style: kapyText(
+                12,
+                16,
+                palette.textTertiary,
+                weight: FontWeight.w400,
+              ),
             ),
           ),
         ],
@@ -900,45 +1037,50 @@ class _Answer extends StatelessWidget {
           const SizedBox(height: 10),
           // A note's panel (2KXQ-0) leads with Copy; a period chat (Q5N-0)
           // leads with the model's icon and its line, Copy at the end.
-          Row(
-            children: [
-              if (period == null) ...[
-                copy,
-                if (addToNote != null) ...[const SizedBox(width: 2), addToNote],
-                for (final action in actions) ...[
-                  const SizedBox(width: 2),
-                  action,
+          SelectionContainer.disabled(
+            child: Row(
+              children: [
+                if (period == null) ...[
+                  if (said) copy,
+                  if (addToNote != null) ...[
+                    const SizedBox(width: 2),
+                    addToNote,
+                  ],
+                  for (final action in actions) ...[
+                    const SizedBox(width: 2),
+                    action,
+                  ],
                 ],
-              ],
-              if (source != null) ...[
-                if (period == null)
-                  const SizedBox(width: 6)
-                else ...[
-                  KapyIcon(
-                    kapyModelIcon(message.model!.kind),
-                    size: 12,
-                    color: palette.textTertiary,
+                if (source != null) ...[
+                  if (period == null)
+                    const SizedBox(width: 6)
+                  else ...[
+                    KapyIcon(
+                      kapyModelIcon(message.model!.kind),
+                      size: 12,
+                      color: palette.textTertiary,
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  Expanded(
+                    child: Text(
+                      source,
+                      key: const ValueKey('kapy-ai-source'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: kapyText(11.5, 16, palette.textTertiary),
+                    ),
                   ),
+                ] else if (period != null)
+                  const Spacer(),
+                if (period != null) ...[
                   const SizedBox(width: 6),
+                  ...actions,
+                  ?addToNote,
+                  if (said) copy,
                 ],
-                Expanded(
-                  child: Text(
-                    source,
-                    key: const ValueKey('kapy-ai-source'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: kapyText(11.5, 16, palette.textTertiary),
-                  ),
-                ),
-              ] else if (period != null)
-                const Spacer(),
-              if (period != null) ...[
-                const SizedBox(width: 6),
-                ...actions,
-                ?addToNote,
-                copy,
               ],
-            ],
+            ),
           ),
         ],
       ],
@@ -1009,6 +1151,7 @@ class _VersionsState extends State<_Versions> {
           ),
         if (versions.length > 1)
           Semantics(
+            container: true,
             label: 'Answer ${at + 1} of ${versions.length}',
             excludeSemantics: true,
             child: Row(
@@ -1428,12 +1571,63 @@ class _Thinking extends StatelessWidget {
   final String? working;
 
   @override
-  Widget build(BuildContext context) => Text(
-    working ?? 'Reading your notes…',
-    key: const ValueKey('kapy-ai-thinking'),
-    style: kapyText(12.5, 18, context.palette.textTertiary),
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Text(
+      working ?? 'Reading your notes…',
+      key: const ValueKey('kapy-ai-thinking'),
+      style: kapyText(12.5, 18, context.palette.textTertiary),
+    ),
   );
 }
+
+/// What a screen reader says as [answer] lands: how it ended, as the line
+/// under it says ("Kapy AI answered", "Kapy AI stopped", "Kapy AI was cut
+/// off"), then its words as they read on screen: no marks, no list bullets
+/// or numbers, a link as its words, a table's cells row by row without its
+/// rule. Cut near 300 characters at a word, since the whole answer is there
+/// to read on.
+String kapySpokenAnswer(KapyMessage answer) {
+  final opening = switch (answer.end) {
+    KapyEnd.stopped => 'Kapy AI stopped',
+    KapyEnd.cut => 'Kapy AI was cut off',
+    null => 'Kapy AI answered',
+  };
+  final lines = <String>[];
+  void say(List<AnswerBlock> blocks) {
+    for (final block in blocks) {
+      switch (block) {
+        case AnswerParagraph(:final text) ||
+            AnswerHeading(:final text) ||
+            AnswerItem(:final text):
+          lines.add(plainInline(text));
+        case AnswerQuote(:final blocks):
+          say(blocks);
+        case AnswerCode(:final code):
+          lines.add(code);
+        case AnswerTable(:final header, :final rows):
+          for (final row in [header, ...rows]) {
+            lines.add(row.map(plainInline).join(', '));
+          }
+        case AnswerRule():
+          break;
+      }
+    }
+  }
+
+  say(answerBlocks(answer.shown));
+  final words = [
+    for (final line in lines)
+      if (line.trim() case final words when words.isNotEmpty)
+        RegExp(r'[.!?:;…]$').hasMatch(words) ? words : '$words.',
+  ].join(' ').replaceAll(RegExp(r'\s+'), ' ');
+  if (words.isEmpty) return opening;
+  if (words.length <= _spokenMax) return '$opening. $words';
+  final cut = words.lastIndexOf(' ', _spokenMax);
+  return '$opening. ${words.substring(0, cut > 0 ? cut : _spokenMax)}…';
+}
+
+const int _spokenMax = 300;
 
 /// What holds up the last question (kapy-ai-7/8): a title, why, and the one
 /// or two actions that move it on.

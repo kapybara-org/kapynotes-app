@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../recaps/recap_period.dart';
 import 'answer_engine.dart';
+import 'answer_markdown.dart';
 import 'kapy_memory.dart';
 import 'period_scope.dart';
 
@@ -625,6 +626,11 @@ class KapyMessage {
   /// For an answer that never finished: why. Null for a whole one.
   final KapyEnd? end;
 
+  /// What it says as shown, copied and saved: an answer that never finished
+  /// as Markdown that draws as finished ([finishedAnswer]). Empty when
+  /// nothing of it could show.
+  String get shown => end == null ? text : finishedAnswer(text);
+
   KapyMessage withAct(KapyAct act) => KapyMessage(
     id: id,
     role: role,
@@ -956,6 +962,10 @@ abstract class KapyAi extends ChangeNotifier {
   /// that note ("Draft the weekly report email"). Null shows only the two
   /// that fit any note.
   String? suggestionFor(String noteId) => null;
+
+  /// [noteId]'s text as written, so a next step can tell an answer's list
+  /// from the note's own lines. Empty when the note is gone.
+  String noteText(String noteId) => '';
 
   /// What a link in [answer] may come from: the question it answered and the
   /// notes it read that are still here and not hidden. Empty makes no link

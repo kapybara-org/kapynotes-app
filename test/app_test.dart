@@ -4787,7 +4787,11 @@ void main() {
     // The rail shows one pane at a time, so the general options are gone.
     expect(find.text('Daily separators'), findsNothing);
     for (final action in ShortcutAction.values) {
-      if (action == ShortcutAction.toggleKapyAi && !kapyAiAvailable) continue;
+      if ((action == ShortcutAction.toggleKapyAi ||
+              action == ShortcutAction.newKapyChat) &&
+          !kapyAiAvailable) {
+        continue;
+      }
       expect(find.text(action.label), findsWidgets);
     }
 
