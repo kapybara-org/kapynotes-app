@@ -320,71 +320,70 @@ class _DayStripState extends State<DayStrip>
   /// where it was to where it goes on one line, moved and clipped to show
   /// the days in view at each moment. The days keep their place in one row
   /// throughout, so a day with the keyboard on it keeps it.
-  Widget _slidingWeek(BuildContext context, Widget Function(DateTime) dayOf) =>
-      AnimatedBuilder(
-        animation: _slide,
-        builder: (context, _) {
-          final from = _slide.isAnimating ? _slideFrom : _shift;
-          final today = widget.today;
-          final centre = (days - 1) ~/ 2;
-          final first = math.min(from, _shift) - centre;
-          final all = [
-            for (
-              var at = first;
-              at < math.max(from, _shift) - centre + days;
-              at++
-            )
-              DateTime(today.year, today.month, today.day + at),
-          ];
-          double? width;
-          var left = 0.0;
-          if (from != _shift) {
-            final widths = [for (final _ in all) _dayWidth(context)];
-            final starts = <double>[];
-            var x = 0.0;
-            for (final width in widths) {
-              starts.add(x);
-              x += width + DayStrip._dayGap;
-            }
-            double start(int shift) => starts[shift - centre - first];
-            double span(int shift) {
-              final last = shift - centre - first + days - 1;
-              return starts[last] + widths[last] - start(shift);
-            }
+  Widget _slidingWeek(
+    BuildContext context,
+    double dayWidth,
+    Widget Function(DateTime) dayOf,
+  ) => AnimatedBuilder(
+    animation: _slide,
+    builder: (context, _) {
+      final from = _slide.isAnimating ? _slideFrom : _shift;
+      final today = widget.today;
+      final centre = (days - 1) ~/ 2;
+      final first = math.min(from, _shift) - centre;
+      final all = [
+        for (var at = first; at < math.max(from, _shift) - centre + days; at++)
+          DateTime(today.year, today.month, today.day + at),
+      ];
+      double? width;
+      var left = 0.0;
+      if (from != _shift) {
+        final widths = [for (final _ in all) dayWidth];
+        final starts = <double>[];
+        var x = 0.0;
+        for (final width in widths) {
+          starts.add(x);
+          x += width + DayStrip._dayGap;
+        }
+        double start(int shift) => starts[shift - centre - first];
+        double span(int shift) {
+          final last = shift - centre - first + days - 1;
+          return starts[last] + widths[last] - start(shift);
+        }
 
-            final t = Curves.easeOutCubic.transform(_slide.value);
-            double between(double a, double b) => a + (b - a) * t;
-            width = between(span(from), span(_shift));
-            left = between(start(from), start(_shift));
-          }
-          return ClipRect(
-            child: SizedBox(
-              width: width,
-              child: OverflowBox(
-                alignment: Alignment.centerLeft,
-                maxWidth: double.infinity,
-                fit: OverflowBoxFit.deferToChild,
-                child: Transform.translate(
-                  offset: Offset(-left, 0),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final (index, day) in all.indexed) ...[
-                        if (index > 0)
-                          SizedBox(
-                            key: ValueKey('day-strip-gap-${_date(day)}'),
-                            width: DayStrip._dayGap,
-                          ),
-                        dayOf(day),
-                      ],
-                    ],
-                  ),
-                ),
+        final t = Curves.easeOutCubic.transform(_slide.value);
+        double between(double a, double b) => a + (b - a) * t;
+        width = between(span(from), span(_shift));
+        left = between(start(from), start(_shift));
+      }
+      return ClipRect(
+        child: SizedBox(
+          width: width,
+          child: OverflowBox(
+            alignment: Alignment.centerLeft,
+            maxWidth: double.infinity,
+            fit: OverflowBoxFit.deferToChild,
+            child: Transform.translate(
+              offset: Offset(-left, 0),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final (index, day) in all.indexed) ...[
+                    if (index > 0)
+                      SizedBox(
+                        key: ValueKey('day-strip-gap-${_date(day)}'),
+                        width: DayStrip._dayGap,
+                      ),
+                    dayOf(day),
+                  ],
+                ],
               ),
             ),
-          );
-        },
+          ),
+        ),
       );
+    },
+  );
 
   /// How many of the notes fall on each day that has any.
   Map<DateTime, int> _countsByDay() {
@@ -584,6 +583,7 @@ class _DayStripState extends State<DayStrip>
                   });
                 }
                 if (days == 0) return const SizedBox.shrink();
+                final dayWidth = _dayWidth(context);
                 final today = widget.today;
                 final counts = _countsByDay();
                 final filled = picked ?? today;
@@ -612,9 +612,10 @@ class _DayStripState extends State<DayStrip>
                       BackForwardSlide(
                         child: _slidingWeek(
                           context,
+                          dayWidth,
                           (day) => _Day(
                             key: ValueKey('day-strip-${_date(day)}'),
-                            width: _dayWidth(context),
+                            width: dayWidth,
                             day: day,
                             today: day == today,
                             picked: day == picked,

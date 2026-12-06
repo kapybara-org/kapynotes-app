@@ -49,6 +49,7 @@ import 'package:kapy_notes/print/print_fonts.dart';
 import 'package:pdf/pdf.dart' show PdfPageFormat;
 import 'package:kapy_notes/core/system_region.dart';
 import 'package:kapy_notes/data/stamped.dart';
+import 'package:kapy_notes/data/time_zones.dart';
 import 'package:kapy_notes/data/writing_streak.dart';
 import 'package:kapy_notes/images/camera_capture.dart';
 import 'package:kapy_notes/images/image_picker.dart';
@@ -5950,6 +5951,21 @@ void main() {
         await away(tester, DateTime(2026, 11, 18, 23, 30));
         expect(tabTitles(tester), shown);
         expect(openNoteBody(tester), 'Written on the 18th');
+      });
+
+      test('the week moves at midnight where notes keep their time, '
+          "behind the device's zone or ahead of it", () {
+        for (final (zone, at, wait) in [
+          ('America/New_York', DateTime.utc(2026, 11, 19, 3), 2 * 60),
+          ('Asia/Kolkata', DateTime.utc(2026, 11, 18, 17), 90),
+          ('UTC', DateTime.utc(2026, 11, 18, 22), 2 * 60),
+        ]) {
+          expect(
+            untilNextDay(AppTimeZones.convert(at, zone)),
+            Duration(minutes: wait, seconds: 1),
+            reason: zone,
+          );
+        }
       });
 
       testWidgets('keeping on in the app across midnight moves the week to '

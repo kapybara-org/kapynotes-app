@@ -342,6 +342,25 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
+/// How long from [now], a reading of the clock where notes keep their time,
+/// until the next day starts there, and a second more. Worked out on the
+/// wall clock alone, as [now] may be in a zone other than the device's.
+@visibleForTesting
+Duration untilNextDay(DateTime now) =>
+    DateTime.utc(now.year, now.month, now.day + 1).difference(
+      DateTime.utc(
+        now.year,
+        now.month,
+        now.day,
+        now.hour,
+        now.minute,
+        now.second,
+        now.millisecond,
+        now.microsecond,
+      ),
+    ) +
+    const Duration(seconds: 1);
+
 class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   static const String _pendingImageNoteKey = 'pendingImageNote.v1';
 
@@ -941,13 +960,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   void _watchMidnight() {
     _midnight?.cancel();
-    final now = widget.prefs.displayTime(widget.notes.now());
-    final next = DateTime(now.year, now.month, now.day + 1);
-    _midnight = Timer(next.difference(now) + const Duration(seconds: 1), () {
-      if (!mounted) return;
-      setState(() {});
-      _watchMidnight();
-    });
+    _midnight = Timer(
+      untilNextDay(widget.prefs.displayTime(widget.notes.now())),
+      () {
+        if (!mounted) return;
+        setState(() {});
+        _watchMidnight();
+      },
+    );
   }
 
   void _beginOpenSession() {
