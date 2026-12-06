@@ -1519,15 +1519,17 @@ extension on Sidebar {
       '${period.first.day}';
 
   /// [period]'s recap icon on [ground], or none where Kapy AI can't make
-  /// recaps or the row has no state.
+  /// recaps or the row has no state. A header held at the list's top keys
+  /// its copy apart from the row's own.
   Widget? _recapIcon(
     SidebarTimeline timeline,
     RecapPeriod period,
     RecapState? state,
-    Color ground,
-  ) => switch ((timeline.recaps, state)) {
+    Color ground, {
+    String key = 'recap-icon',
+  }) => switch ((timeline.recaps, state)) {
     (final recaps?, final state?) => RecapIcon(
-      key: ValueKey('recap-icon-${_recapKey(period)}'),
+      key: ValueKey('$key-${_recapKey(period)}'),
       period: period,
       state: state,
       maker: recaps.maker,
@@ -1952,8 +1954,10 @@ extension on Sidebar {
             :final state,
             :final open,
           ):
+            // The row's own keys, 'recap-card-…' and 'recap-icon-…', or
+            // its held copy's.
             Widget periodRow(String key) => SidebarPeriodRow(
-              key: ValueKey('$key-${_recapKey(period)}'),
+              key: ValueKey('$key-card-${_recapKey(period)}'),
               period: period,
               counts: counts,
               open: open,
@@ -1969,6 +1973,7 @@ extension on Sidebar {
                 period,
                 state,
                 open ? ground : palette.cardBackground,
+                key: '$key-icon',
               ),
             );
             if (open) {
@@ -1981,7 +1986,7 @@ extension on Sidebar {
                 ),
               ));
             }
-            rows.add((_) => padded(periodRow('recap-card')));
+            rows.add((_) => padded(periodRow('recap')));
           case RecapSectionRow(:final period, :final state):
             rows.add(
               (_) => padded(

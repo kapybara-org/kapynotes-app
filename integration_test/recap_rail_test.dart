@@ -1,6 +1,6 @@
-// The timeline's rail in the desktop list (KAP-598): an earlier month opens
-// straight to its days, each under its day's title, with no week rows, and
-// a day's recap popover reaches its week, and the week before by ‹. Shots
+// The desktop list's timeline (KAP-598, E3): an earlier month opens
+// straight to its days, each beside its date, with no week rows, and the
+// month's recap popover reaches its month, and the month before by ‹. Shots
 // of each, dark and light, for the design check.
 //
 //   flutter drive --driver test_driver/integration_test.dart \
@@ -20,7 +20,8 @@ import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/task_board.dart';
-import 'package:kapy_notes/ui/recaps/recap_rail.dart';
+import 'package:kapy_notes/ui/sidebar_days.dart';
+import 'package:kapy_notes/ui/sidebar_timestamp.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -56,8 +57,8 @@ void main() {
   offlineBinding();
 
   for (final appearance in [AppearanceMode.dark, AppearanceMode.light]) {
-    testWidgets("an earlier month lists its days, and a day's recap reaches "
-        'its week and the one before, ${appearance.name}', (tester) async {
+    testWidgets("an earlier month lists its days, and the month's recap "
+        'reaches it and the month before, ${appearance.name}', (tester) async {
       kapyAiAvailable = true;
       await windowManager.ensureInitialized();
       await windowManager.setBounds(Offset.zero & const Size(1100, 640));
@@ -116,11 +117,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle(const Duration(seconds: 1));
-      expect(find.byType(RecapRailLine), findsWidgets);
+      expect(find.byType(SidebarDateBlock), findsWidgets);
 
       final list = find
           .ancestor(
-            of: find.byType(RecapRailLine).first,
+            of: find.byType(SidebarDateBlock).first,
             matching: find.byType(Scrollable),
           )
           .first;
@@ -147,35 +148,32 @@ void main() {
       await tester.tap(month);
       await tester.pumpAndSettle();
       expect(_keyed('recap-card-week-'), findsNothing);
-      final key = 'day-${earlier.year}-${earlier.month}-${earlier.day}';
-      final day = _key('recap-heading-$key');
+      final day = _key(
+        'day-date-day-${earlier.year}-${earlier.month}-${earlier.day}',
+      );
       final monthAt = down(month);
       await reach(day);
       expect(down(day), greaterThan(monthAt));
       await reach(month, step: -200);
       await screenshot('recap-month-open-${appearance.name}');
 
-      await reach(day);
-      await tester.tap(_key('recap-icon-$key'));
+      final icon = _key('recap-icon-month-${earlier.year}-${earlier.month}-1');
+      await tester.tap(icon);
       await tester.pumpAndSettle();
       expect(_key('recap-drawer'), findsOneWidget);
-      String weekShown() => tester
-          .widget<Text>(
-            find.descendant(
-              of: _key('recap-period-week'),
-              matching: find.byType(Text),
-            ),
-          )
-          .data!;
-      await tester.tap(_key('recap-period-week'));
-      await tester.pumpAndSettle();
-      final itsWeek = weekShown();
-      expect(find.text('$itsWeek recap'), findsOneWidget);
-      await screenshot('recap-drawer-week-desktop-${appearance.name}');
+      expect(_key('recap-period-week'), findsNothing);
+      expect(_key('recap-period-day'), findsNothing);
+      String named(DateTime month) =>
+          '${SidebarTimestamp.monthName(month)} recap';
+      expect(find.textContaining(named(earlier)), findsWidgets);
+      await screenshot('recap-drawer-month-desktop-${appearance.name}');
       await tester.tap(_key('recap-step-previous'));
       await tester.pumpAndSettle();
-      expect(weekShown(), isNot(itsWeek));
-      await screenshot('recap-drawer-week-before-desktop-${appearance.name}');
+      expect(
+        find.textContaining(named(DateTime(earlier.year, earlier.month - 1))),
+        findsWidgets,
+      );
+      await screenshot('recap-drawer-month-before-desktop-${appearance.name}');
     });
   }
 }
