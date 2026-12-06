@@ -879,6 +879,20 @@ void main() {
           final picker = find.byKey(const ValueKey('folder-picker'));
           final opened = tester.getRect(picker);
           expect(tester.getRect(menuFinder), menu, reason: 'the menu stays');
+          expect(
+            tester
+                .widget<ColoredBox>(
+                  find
+                      .ancestor(
+                        of: find.byKey(ValueKey('move-folder-${work.id}')),
+                        matching: find.byType(ColoredBox),
+                      )
+                      .first,
+                )
+                .color,
+            isNot(Colors.transparent),
+            reason: 'its line stays lit while its list is open',
+          );
           await tester.sendKeyEvent(LogicalKeyboardKey.escape);
           await tester.pumpAndSettle();
           expect(picker, findsNothing);

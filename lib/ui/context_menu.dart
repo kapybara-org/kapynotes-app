@@ -186,6 +186,15 @@ class _KapyContextMenuRoute<T> extends PopupRoute<T> with ToastMenuRoute<T> {
   /// Whether a submenu is open beside the menu.
   bool _inSubmenu = false;
 
+  /// The line whose submenu is open, which stays lit while it is.
+  final _lit = ValueNotifier<T?>(null);
+
+  @override
+  void dispose() {
+    _lit.dispose();
+    super.dispose();
+  }
+
   final Offset position;
   final double minWidth;
   final Rect? preferredBounds;
@@ -236,6 +245,7 @@ class _KapyContextMenuRoute<T> extends PopupRoute<T> with ToastMenuRoute<T> {
     final bounds = menu.localToGlobal(Offset.zero) & menu.size;
     final line = _lineOf(value);
     final top = line == null ? bounds.top : line.localToGlobal(Offset.zero).dy;
+    _lit.value = value;
     final close = await onSubmenu(value, (
       bounds: Rect.fromLTRB(
         bounds.left,
@@ -250,6 +260,7 @@ class _KapyContextMenuRoute<T> extends PopupRoute<T> with ToastMenuRoute<T> {
     final navigator = this.navigator;
     if (!isActive || navigator == null) return;
     if (!close) {
+      _lit.value = null;
       if (surface.currentContext case final context? when context.mounted) {
         FocusScope.of(context).requestFocus();
       }
@@ -316,7 +327,25 @@ class _KapyContextMenuRoute<T> extends PopupRoute<T> with ToastMenuRoute<T> {
                 namesRoute: true,
                 explicitChildNodes: true,
                 label: MaterialLocalizations.of(context).popupMenuLabel,
-                child: SingleChildScrollView(child: ListBody(children: items)),
+                child: SingleChildScrollView(
+                  child: ValueListenableBuilder(
+                    valueListenable: _lit,
+                    builder: (context, lit, _) => ListBody(
+                      children: [
+                        for (final item in items)
+                          if (submenus.isEmpty || item is! PopupMenuItem<T>)
+                            item
+                          else
+                            ColoredBox(
+                              color: item.value == lit
+                                  ? context.palette.menuHighlight
+                                  : Colors.transparent,
+                              child: item,
+                            ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
