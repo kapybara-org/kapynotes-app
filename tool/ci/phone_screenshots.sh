@@ -62,7 +62,10 @@
 # Once the tests are over, the script shuts the emulator down itself and
 # exits with the tests' result. An emulator whose processes are still running
 # PHONE_SHUTDOWN_SECONDS (60) after it was told to shut down is killed, since
-# the step that started it waits for them all to end.
+# the step that started it waits for them all to end. The step also waits for
+# the script's output to close, so nothing the script starts may keep it open:
+# the adb server a restart leaves running is started without it, and a tee
+# still held open 10 seconds after the tests is stopped (KAP-557).
 set -u
 
 device=$1
@@ -117,6 +120,7 @@ mkdir -p build/screenshots
 # with a run that's stopped, taking with it what flutter drive says on the way
 # out, such as "Error waiting for a debug connection".
 exec 3> >(tee -a "$log")
+tee_pid=$!
 
 # Adds a line to the progress file, after the time.
 note() {
@@ -146,6 +150,15 @@ finish() {
       note "the emulator didn't shut down, so it was killed"
       kill -KILL $pids 2>/dev/null
     fi
+  fi
+  exec 3>&-
+  for (( waited = 0; waited < 10; waited++ )); do
+    kill -0 "$tee_pid" 2>/dev/null || break
+    sleep 1
+  done
+  if kill -0 "$tee_pid" 2>/dev/null; then
+    echo "::warning::something the tests started still held their log open after they ended, so its tee was stopped"
+    kill "$tee_pid" 2>/dev/null
   fi
   note "done, exit $1"
   exit "$1"
@@ -184,7 +197,7 @@ hang_said() {
 # or ends the run.
 reconnect() {
   adb kill-server >/dev/null 2>&1
-  adb start-server >/dev/null 2>&1
+  adb start-server >/dev/null 2>&1 3>&-
   local waited=0
   until [[ $(adb -s "$device" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; do
     if (( waited >= 240 )); then

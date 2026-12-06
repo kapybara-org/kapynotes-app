@@ -219,6 +219,28 @@ class CalcEngine {
   }) : registry = UnitRegistry(ratesPerUsd: ratesPerUsd),
        _now = now ?? DateTime.now;
 
+  /// An engine with this one's units, rates and settings that reads the time
+  /// as it is now, and holds nothing of the app, so it can be sent to another
+  /// isolate to evaluate a note there.
+  CalcEngine snapshot() => CalcEngine._(
+    registry: registry,
+    grouping: grouping,
+    now: _fixed(_now()),
+    timeZoneId: timeZoneId,
+    ratesAsOf: ratesAsOf,
+  );
+
+  CalcEngine._({
+    required this.registry,
+    required this.grouping,
+    required DateTime Function() now,
+    required this.timeZoneId,
+    required this.ratesAsOf,
+  }) : _now = now;
+
+  static DateTime Function() _fixed(DateTime at) =>
+      () => at;
+
   /// Evaluates every line of [body], returning results keyed by line index.
   /// Lines that are prose, blank, or unparseable are simply absent.
   Map<int, LineResult> evaluateDocument(String body, {bool titled = false}) =>

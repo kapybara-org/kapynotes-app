@@ -23,7 +23,12 @@ void main() {
       }
       await openImport(tester, dark: dark);
       await readHere(tester, 'reminders');
-      await waitFor(tester, readDone, limit: const Duration(seconds: 30));
+      await waitFor(
+        tester,
+        readDone,
+        limit: const Duration(seconds: 30),
+        meanwhile: answerReminders('Don’t Allow'),
+      );
 
       expect(find.text('Kapy Notes can’t see your reminders'), findsOneWidget);
       expect(find.text('Open Settings'), findsOneWidget);

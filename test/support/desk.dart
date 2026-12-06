@@ -14,6 +14,7 @@ import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
+import 'package:kapy_notes/ui/editor/note_field.dart' show ScrollSpot;
 import 'package:kapy_notes/ui/editor/slash_commands.dart';
 import 'package:kapy_notes/ui/tag_ui.dart';
 import 'package:kapy_notes/video/video_picker.dart';
@@ -92,6 +93,9 @@ class Desk {
     VideoBatchIngestor? videoIngestor,
     int Function()? videoAttachmentMaxBytes,
     VideoShrinkQueue? videoShrinks,
+    int? initialCaret,
+    ScrollSpot? initialScroll,
+    ValueChanged<ScrollSpot>? onScrolled,
     Widget Function(Widget editor)? around,
   }) async {
     attachments = initialAttachments;
@@ -125,6 +129,9 @@ class Desk {
       editorTextScale: editorTextScale,
       now: now,
       autofocus: true,
+      initialCaret: initialCaret,
+      initialScroll: initialScroll,
+      onScrolled: onScrolled,
       onDocumentChanged: (text, _, refs, _) {
         stored = text;
         attachments = refs;

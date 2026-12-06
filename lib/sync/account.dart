@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../ai/kapy_chat_book.dart';
+import '../ai/kapy_memory.dart';
 import '../billing/billing.dart';
 import '../billing/note_limit.dart';
 import '../billing/plan_terms.dart';
@@ -84,6 +85,7 @@ class Account extends ChangeNotifier {
     FolderStore? folders,
     NoteDayStore? days,
     KapyChatBook? chats,
+    KapyMemories? memories,
     SyncService Function({
       required SyncApi api,
       required Vault vault,
@@ -101,6 +103,7 @@ class Account extends ChangeNotifier {
        _folders = folders,
        _days = days,
        _chats = chats,
+       _memories = memories,
        _syncServiceFactory = syncServiceFactory;
 
   final AuthApi _auth;
@@ -198,6 +201,10 @@ class Account extends ChangeNotifier {
   /// Kapy AI's chats, synced while signed in with Pro; null in a build or a
   /// test with none.
   final KapyChatBook? _chats;
+
+  /// What Kapy AI remembers, synced while signed in; null in a build or a
+  /// test with none.
+  final KapyMemories? _memories;
   SyncService? _sync;
   Sharing? _sharing;
   Joining? _joining;
@@ -264,14 +271,16 @@ class Account extends ChangeNotifier {
   Future<void> restore() async {
     // Loads the sync state with the documents, whose replica comes from it.
     await _tasks.load();
-    // A build from before tags, or before folders, read the record stream
+    // A build from before tags, folders or memories read the record stream
     // past their records without keeping them, so the first time this one
     // runs it reads the stream again from the start. What it already holds
     // merges again to no effect.
     final tagsHeld = await _tags.load();
     final foldersHeld = await _folders?.load() ?? true;
     final daysHeld = await _days?.load() ?? true;
-    if (!(tagsHeld && foldersHeld && daysHeld) && _tasks.index.cursor > 0) {
+    final memoriesHeld = await _memories?.load() ?? true;
+    if (!(tagsHeld && foldersHeld && daysHeld && memoriesHeld) &&
+        _tasks.index.cursor > 0) {
       _tasks.index.recordCursor(0);
     }
     final token = await _keys.readToken();
@@ -574,6 +583,7 @@ class Account extends ChangeNotifier {
     _tags.forgetAccount();
     _folders?.forgetAccount();
     _days?.forgetAccount();
+    _memories?.forgetAccount();
     _chats?.forgetAccount();
   }
 
@@ -744,6 +754,7 @@ class Account extends ChangeNotifier {
       _tags.clear();
       _folders?.clear();
       _days?.clear();
+      _memories?.clear();
       _chats?.forgetEverything();
     }
     _state.adopt(_user!.id);
@@ -782,6 +793,7 @@ class Account extends ChangeNotifier {
             folders: _folders,
             days: _days,
             chats: _chats,
+            memories: _memories,
             chatsOn: () => _billing?.hasPro ?? false,
             docs: docs,
             noteIsLive: (noteId) => _notes.byId(noteId) != null,
@@ -908,6 +920,7 @@ class Account extends ChangeNotifier {
     _tags.forgetAccount();
     _folders?.forgetAccount();
     _days?.forgetAccount();
+    _memories?.forgetAccount();
   }
 
   /// Signing out drops the session and the key. It never touches the notes:

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/retrieval.dart';
+import 'package:kapy_notes/data/notes_store.dart';
 
 import 'ai_fakes.dart';
 
@@ -53,6 +54,20 @@ void main() {
       result.notes.first.text,
       endsWith('\nhotel 100 → 100\nfood 50\ntotal → 150'),
     );
+  });
+
+  test('a mentioned note is read with its results too', () async {
+    final store = await notesWith([
+      noteJson('trip', 'Trip\nhotel 100\nfood 50\ntotal'),
+    ]);
+    final result = retrieve(
+      store: store,
+      question: 'what is the total?',
+      budget: budget,
+      mentioned: ['trip'],
+      results: (note) => {1: '100', 3: '150'},
+    );
+    expect(result.notes.single.text, endsWith('\ntotal → 150'));
   });
 
   test('drops stop words and punctuation', () {
@@ -329,6 +344,170 @@ void main() {
         result.notes.every((note) => note.text.length <= budget.charsPerNote),
         isTrue,
       );
+    });
+  });
+
+  group('notes picked with @', () {
+    const small = RetrievalBudget(notes: 3, chars: 300, charsPerNote: 200);
+
+    test('read with This note first, in full when they fit, whatever the '
+        'question says', () async {
+      final store = await notesWith([
+        noteJson('trip', 'Trip budget\nFlights 420'),
+        noteJson('est', 'Estimates\nKitchen 1200'),
+        noteJson('menu', 'Dinner menu\nPasta'),
+      ]);
+      final result = retrieve(
+        store: store,
+        question: 'Compare these',
+        budget: small,
+        noteId: 'trip',
+        mentioned: ['est', 'trip'],
+      );
+      expect(result.notes.map((note) => note.id), ['trip', 'est']);
+      expect(result.notes.last.text, 'Estimates\nKitchen 1200');
+      expect(result.partly, isEmpty);
+      expect(result.leftOver, 0);
+    });
+
+    test('a long one gets an even share of the room and is named as read '
+        'in part', () async {
+      final long = 'Estimates\n${'kitchen ' * 60}';
+      final store = await notesWith([
+        noteJson('trip', 'Trip budget\nFlights 420'),
+        noteJson('est', long),
+        noteJson('req', 'Requirements\n${'login ' * 60}'),
+      ]);
+      final result = retrieve(
+        store: store,
+        question: 'Compare',
+        budget: small,
+        mentioned: ['trip', 'est', 'req'],
+      );
+      expect(result.notes.first.text, 'Trip budget\nFlights 420');
+      expect(result.notes[1].text, long.substring(0, 138));
+      expect(result.notes[2].text.length, 138);
+      expect(
+        result.notes.fold<int>(0, (sum, note) => sum + note.text.length),
+        lessThanOrEqualTo(small.chars),
+      );
+      expect(result.partly, ['Estimates', 'Requirements']);
+    });
+
+    test('past the most one answer reads, the rest are counted, and hidden '
+        'or deleted ones are never read', () async {
+      final store = await notesWith([
+        for (var i = 0; i < 5; i++) noteJson('n$i', 'Note $i'),
+        noteJson('secret', 'Secret', hidden: true),
+      ]);
+      final result = retrieve(
+        store: store,
+        question: 'Sum up',
+        budget: small,
+        mentioned: ['secret', 'gone', 'n0', 'n1', 'n2', 'n3', 'n4'],
+      );
+      expect(result.notes.map((note) => note.id), ['n0', 'n1', 'n2']);
+      expect(result.leftOver, 2);
+    });
+  });
+
+  group('finding notes by meaning', () {
+    Future<NotesStore> trip() => notesWith([
+      noteJson(
+        'spring',
+        'Spring break\nFlights ₹42,000\nHotel in Alfama ₹30,000\nFood ₹12,000',
+        updated: testNow.subtract(const Duration(days: 10)),
+      ),
+      noteJson(
+        'groceries',
+        'Groceries\nMilk ₹60',
+        updated: testNow.subtract(const Duration(days: 10)),
+      ),
+      noteJson('standup', 'Standup\nShip the beta'),
+    ]);
+
+    test('"How much is my Lisbon trip so far?" finds the trip by its place, '
+        'its topic and its amounts', () async {
+      final result = retrieve(
+        store: await trip(),
+        question: 'How much is my Lisbon trip so far?',
+        budget: budget,
+      );
+      expect(result.notes.map((note) => note.id).first, 'spring');
+      expect(result.notes.map((note) => note.id), isNot(contains('standup')));
+      expect(result.lookedFor, isNull);
+    });
+
+    test('a word finds its other forms', () async {
+      final store = await notesWith([
+        noteJson('hotel', 'Booking\nTwo hotels near the station'),
+        noteJson('other', 'Groceries\nMilk'),
+      ]);
+      for (final question in [
+        'Which hotel did I book?',
+        'Have I booked the hotels?',
+      ]) {
+        final result = retrieve(
+          store: store,
+          question: question,
+          budget: budget,
+        );
+        expect(result.notes.map((note) => note.id), [
+          'hotel',
+        ], reason: question);
+      }
+    });
+
+    test('the note on screen is not read only for being on screen: its chip '
+        'was taken off to ask across all notes', () async {
+      final result = retrieve(
+        store: await trip(),
+        question: 'Is anything still missing?',
+        budget: budget,
+        onScreen: 'standup',
+      );
+      expect(result.notes, isEmpty);
+      expect(result.lookedFor, ['missing']);
+    });
+
+    test(
+      'the note on screen ranks first among notes that match as well',
+      () async {
+        final store = await notesWith([
+          noteJson('a', 'Plumber\nCall on Monday'),
+          noteJson('b', 'House\nPlumber on Friday'),
+        ]);
+        final result = retrieve(
+          store: store,
+          question: 'When is the plumber coming?',
+          budget: budget,
+          onScreen: 'b',
+        );
+        expect(result.notes.map((note) => note.id), ['b', 'a']);
+      },
+    );
+
+    test('with nothing that matches, it says what it looked for', () async {
+      final result = retrieve(
+        store: await trip(),
+        question: 'What did the dentist say?',
+        budget: budget,
+      );
+      expect(result.notes, isEmpty);
+      expect(result.lookedFor, ['dentist']);
+    });
+
+    test('a hidden note on screen is never read', () async {
+      final store = await notesWith([
+        noteJson('secret', 'Secret\nAlfama', hidden: true),
+      ]);
+      final result = retrieve(
+        store: store,
+        question: 'Lisbon?',
+        budget: budget,
+        onScreen: 'secret',
+      );
+      expect(result.notes, isEmpty);
     });
   });
 }

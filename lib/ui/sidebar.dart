@@ -1310,6 +1310,7 @@ extension on Sidebar {
     placeUnder: placeUnder,
     onPage: phone && pinnedOnly,
     laterDay: clockOnly ? null : _laterDay(note),
+    givenDay: clockOnly ? _givenDay(note) : null,
     folders: _files(note) && !note.isTrashed ? folders?.store : null,
     engine: engine,
     now: now,
@@ -2164,6 +2165,13 @@ extension on Sidebar {
   DateTime? _laterDay(Note note) {
     final own = ownDay?.call(note);
     return waitsForLaterDay(own, dayShown(now(), displayTime)) ? own : null;
+  }
+
+  /// The day [note] was given, when that is today or an earlier one: the day
+  /// its heading names, whatever day it was last edited.
+  DateTime? _givenDay(Note note) {
+    final own = ownDay?.call(note);
+    return waitsForLaterDay(own, dayShown(now(), displayTime)) ? null : own;
   }
 
   /// The Folders tab: the folder tree, then the notes in no folder.
@@ -3749,6 +3757,7 @@ class NoteRow extends StatefulWidget {
     this.inset = 0,
     this.clockOnly = false,
     this.laterDay,
+    this.givenDay,
     this.engine,
     this.now = DateTime.now,
     this.folders,
@@ -3776,6 +3785,11 @@ class NoteRow extends StatefulWidget {
   /// The later day the note was given, which the row names in place of when
   /// it was changed, as no heading over it does.
   final DateTime? laterDay;
+
+  /// The day a [clockOnly] row's note was given, when that is today or an
+  /// earlier day, and so the day its heading names; null when it sits under
+  /// the day it was last changed.
+  final DateTime? givenDay;
 
   /// Works out the sum a card or row shows under the title.
   final CalcEngine? engine;
@@ -4100,6 +4114,9 @@ class _NoteRowState extends State<NoteRow> {
                   if (person.typing) person.name,
               ]) ??
               presenceStatusText([for (final person in people) person.name])!;
+    final today = dayShown(widget.now(), widget.displayTime);
+    final listedDay =
+        widget.givenDay ?? dayShown(note.updatedAt, widget.displayTime);
     // A phone's row keeps its time and says who is in it on its last line.
     final touch = widget.style == NoteRowStyle.touch;
     final date = live != null && !touch
@@ -4107,25 +4124,15 @@ class _NoteRowState extends State<NoteRow> {
         : ends != null
         ? SidebarTimestamp.daysLeft(ends, now: widget.now())
         : widget.style == NoteRowStyle.gridCard
-        ? dayShown(note.updatedAt, widget.displayTime) ==
-                  dayShown(widget.now(), widget.displayTime)
+        ? listedDay == today
               ? SidebarTimestamp.clock(widget.displayTime(note.updatedAt))
-              : SidebarTimestamp.briefDay(
-                  dayShown(note.updatedAt, widget.displayTime),
-                  today: dayShown(widget.now(), widget.displayTime),
-                )
+              : SidebarTimestamp.briefDay(listedDay, today: today)
         : widget.clockOnly
-        ? widget.style == NoteRowStyle.drawingCard ||
-                  !dayShown(
-                    note.updatedAt,
-                    widget.displayTime,
-                  ).isBefore(dayShown(widget.now(), widget.displayTime))
+        ? widget.style == NoteRowStyle.drawingCard || !listedDay.isBefore(today)
               ? SidebarTimestamp.clock(widget.displayTime(note.updatedAt))
               // Under any day before today's heading a row names its
               // weekday, as the heading names the day (15O3-0).
-              : SidebarTimestamp.shortWeekday(
-                  widget.displayTime(note.updatedAt),
-                )
+              : SidebarTimestamp.shortWeekday(listedDay)
         : stamp();
     final glance = NoteGlance.of(note, widget.engine);
     final picking = widget.selecting ? widget.checked : null;

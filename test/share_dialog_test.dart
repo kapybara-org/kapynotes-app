@@ -2870,10 +2870,6 @@ void main() {
         );
 
         final done = find.byKey(const ValueKey('share-done'));
-        // ignore: avoid_print
-        print(
-          'DBG done=${tester.getRect(done)} frame=${tester.getRect(find.byType(SharingSheetFrame))} sheet=${tester.getRect(find.byType(BottomSheet))} view=${tester.view.physicalSize}',
-        );
         for (final key in actions) {
           final action = find.byKey(ValueKey(key));
           expect(

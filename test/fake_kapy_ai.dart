@@ -1,4 +1,5 @@
 import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/ai/kapy_memory.dart';
 import 'package:kapy_notes/recaps/recap_period.dart';
 
 /// Kapy AI with nothing behind it: every state the UI can be in is a field a
@@ -193,6 +194,31 @@ class FakeKapyAi extends KapyAi {
   @override
   bool get chatsSync => syncing ?? _pro;
 
+  /// What Kapy AI remembers, for Settings; none unless a test sets it. Its
+  /// changes are told on, as the controller tells them.
+  set memoryStore(KapyMemories? value) {
+    _memoryStore?.removeListener(notifyListeners);
+    _memoryStore = value?..addListener(notifyListeners);
+  }
+
+  KapyMemories? _memoryStore;
+
+  @override
+  KapyMemories? get memories => _memoryStore;
+
+  /// The Remembered line under each message, by message id.
+  final Map<String, KapyMemoryNote> memoryNotes = {};
+
+  @override
+  KapyMemoryNote? memoryNote(String messageId) => memoryNotes[messageId];
+
+  @override
+  void undoMemory(String messageId) {
+    calls.add('undoMemory:$messageId');
+    memoryNotes.remove(messageId);
+    notifyListeners();
+  }
+
   /// Set to say the book holds a recap.
   bool recaps = false;
 
@@ -279,13 +305,19 @@ class FakeKapyAi extends KapyAi {
     notifyListeners();
   }
 
+  /// What each question picked besides "This note".
+  final List<List<KapyMention>> askedMentions = [];
+
   @override
   Future<void> ask(
     String question, {
     String? noteId,
+    String? onScreen,
     KapyRecordingRef? recording,
     RecapPeriod? period,
+    List<KapyMention> mentions = const [],
   }) async {
+    askedMentions.add(mentions);
     calls.add(switch ((recording, period)) {
       (final recording?, _) => 'askRecording:$question:${recording.hash}',
       (_, final period?) => 'askPeriod:$question:${period.label}',
