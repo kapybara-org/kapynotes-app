@@ -955,7 +955,8 @@ class PreviewMedia extends PreviewBlock {
   final String label;
 }
 
-/// The card itself, on the surface every popover shares.
+/// The card itself: the popover surface, a step lighter in the dark and
+/// darker in the light so it stands off the page it floats over.
 class NotePreviewCard extends StatelessWidget {
   const NotePreviewCard({
     super.key = NotePreview.cardKey,
@@ -978,6 +979,7 @@ class NotePreviewCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final fill = palette.controlBackground;
     final drawing = content.drawing;
     final Widget? body = private
         ? null
@@ -995,7 +997,7 @@ class NotePreviewCard extends StatelessWidget {
           )
         : _FadeOverflow(
             more: content.more,
-            fade: palette.menuBackground,
+            fade: fill,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 4,
@@ -1007,6 +1009,8 @@ class NotePreviewCard extends StatelessWidget {
     return SizedBox(
       width: NotePreview.width,
       child: FloatingSurface(
+        color: fill,
+        edge: BorderSide(color: palette.separator),
         padding: const EdgeInsets.fromLTRB(_padding, 12, _padding, 12),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1402,7 +1406,7 @@ class _Thumbnail extends StatelessWidget {
     final images = this.images;
     final preview = ref.previewBytes;
     final frame = Container(
-      color: palette.controlBackground,
+      color: palette.fillRest,
       alignment: Alignment.center,
       child: KapyIcon(
         NoteMedia.image.icon,

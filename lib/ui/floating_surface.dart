@@ -23,11 +23,21 @@ class FloatingSurface extends StatelessWidget {
     required this.child,
     this.padding = const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
     this.constraints,
+    this.color,
+    this.edge,
   });
 
   final Widget child;
   final EdgeInsetsGeometry padding;
   final BoxConstraints? constraints;
+
+  /// A fill other than [CalcPalette.menuBackground], for a panel that floats
+  /// over a page of the same colour and has to stand off it.
+  final Color? color;
+
+  /// A ring other than [CalcPalette.menuEdge], for a [color] it would vanish
+  /// against.
+  final BorderSide? edge;
 
   /// One radius for everything that floats, the menus' (Paper 1TRM-0).
   static const double radius = AppRadii.menu;
@@ -51,9 +61,9 @@ class FloatingSurface extends StatelessWidget {
         constraints: constraints,
         padding: padding,
         decoration: BoxDecoration(
-          color: palette.menuBackground,
+          color: color ?? palette.menuBackground,
           borderRadius: BorderRadius.circular(radius),
-          border: Border.fromBorderSide(palette.menuEdge),
+          border: Border.fromBorderSide(edge ?? palette.menuEdge),
         ),
         child: InkLayer(child: child),
       ),
