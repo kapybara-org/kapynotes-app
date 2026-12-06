@@ -386,6 +386,41 @@ void main() {
       expect(edges.right, 255, reason: 'nothing waits after the end');
     });
 
+    testWidgets('paints a mask only while pills run past an edge, and keeps '
+        'its scroll view as the mask comes and goes', (tester) async {
+      final mask = find.descendant(of: _row, matching: find.byType(ShaderMask));
+      await tester.pumpWidget(_swatches(3));
+      await tester.pumpAndSettle();
+      expect(mask, findsNothing);
+      final scrollable = tester.state<ScrollableState>(
+        find.descendant(of: _row, matching: find.byType(Scrollable)),
+      );
+
+      await tester.pumpWidget(_swatches(4));
+      await tester.pumpAndSettle();
+      expect(mask, findsOneWidget);
+      expect(
+        tester.state<ScrollableState>(
+          find.descendant(of: _row, matching: find.byType(Scrollable)),
+        ),
+        same(scrollable),
+      );
+
+      _scroll(tester).jumpTo(_scroll(tester).maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(mask, findsOneWidget, reason: 'more waits before');
+
+      await tester.pumpWidget(_swatches(3));
+      await tester.pumpAndSettle();
+      expect(mask, findsNothing);
+      expect(
+        tester.state<ScrollableState>(
+          find.descendant(of: _row, matching: find.byType(Scrollable)),
+        ),
+        same(scrollable),
+      );
+    });
+
     testWidgets('is none when the pills fit', (tester) async {
       await tester.pumpWidget(_swatches(3));
       await tester.pumpAndSettle();

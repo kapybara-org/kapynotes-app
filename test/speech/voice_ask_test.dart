@@ -200,6 +200,8 @@ void main() {
       tester,
       _window(FakeKapyAi(pro: true), onRewrite: (_) async => ''),
     );
+    // The fade comes in the frame after the row first measures itself.
+    await tester.pump();
     final starters = find.byKey(const ValueKey('voice-ask-starters'));
     expect(
       find.ancestor(of: starters, matching: find.byType(ShaderMask)),

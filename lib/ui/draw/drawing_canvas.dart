@@ -14,6 +14,7 @@ import '../compact_icon_button.dart';
 import '../editor/editor_context_menu.dart';
 import '../editor/editor_formatting.dart';
 import '../focus_ring.dart';
+import '../pill_scroller.dart';
 import 'drawing_geometry.dart';
 import 'drawing_painter.dart';
 
@@ -1160,13 +1161,10 @@ class DrawingCanvasState extends State<DrawingCanvas> {
     ];
 
     Widget bar(List<Widget> children) => _DockSurface(
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 2,
-          children: children,
-        ),
+      child: PillScroller(
+        fade: AppPlatform.hasPointer ? 24 : 0,
+        spacing: 2,
+        children: children,
       ),
     );
 
@@ -1408,15 +1406,32 @@ class _EmptyHint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
+    final style = TextStyle(color: context.palette.textTertiary, fontSize: 13);
     final touch = !AppPlatform.hasPointer;
-    return Center(
-      child: Text(
-        touch
-            ? 'Draw with a finger · pinch to zoom'
-            : 'Draw anywhere · scroll to pan · ${(AppPlatform.isMacOS || AppPlatform.isIOS) ? '⌘' : 'Ctrl'}-scroll to zoom',
-        style: TextStyle(color: palette.textTertiary, fontSize: 13),
-      ),
+    final zoom = (AppPlatform.isMacOS || AppPlatform.isIOS) ? '⌘' : 'Ctrl';
+    final phrases = touch
+        ? const ['Draw with a finger', 'pinch to zoom']
+        : ['Draw anywhere', 'scroll to pan', '$zoom-scroll to zoom'];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        bool fits(String text) {
+          final painter = TextPainter(
+            text: TextSpan(text: text, style: style),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+          )..layout();
+          final width = painter.width;
+          painter.dispose();
+          return width <= constraints.maxWidth - 32;
+        }
+
+        final text = [
+          phrases.join(' · '),
+          phrases.first,
+        ].firstWhere(fits, orElse: () => '');
+        if (text.isEmpty) return const SizedBox.shrink();
+        return Center(child: Text(text, style: style, maxLines: 1));
+      },
     );
   }
 }
