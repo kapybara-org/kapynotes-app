@@ -339,15 +339,7 @@ class _DayStripState extends State<DayStrip>
           double? width;
           var left = 0.0;
           if (from != _shift) {
-            final widths = [
-              for (final day in all)
-                _labelWidth(
-                      context,
-                      SidebarTimestamp.weekdayAndDay(day),
-                      figures: true,
-                    ) +
-                    20,
-            ];
+            final widths = [for (final _ in all) _dayWidth(context)];
             final starts = <double>[];
             var x = 0.0;
             for (final width in widths) {
@@ -508,21 +500,25 @@ class _DayStripState extends State<DayStrip>
     return width;
   }
 
-  /// How wide the week is drawn at [count] days: each day its label with 10
-  /// either side, 4 between them, and an arrow at each end. Larger text can
-  /// make that more than the room [DayStrip.daysIn] gives it.
+  /// How wide every day on the page's bar is: the widest weekday and
+  /// two-figure date with 10 either side, so the week keeps its width and
+  /// place on every day it is turned to, as "Wed 2" gives way to "Mon 30".
+  static double _dayWidth(BuildContext context) =>
+      [
+        for (var weekday = 0; weekday < 7; weekday++)
+          _labelWidth(
+            context,
+            SidebarTimestamp.weekdayAndDay(DateTime(2026, 11, 23 + weekday)),
+            figures: true,
+          ),
+      ].reduce(math.max) +
+      20;
+
+  /// How wide the week is drawn at [count] days: each day [_dayWidth], 4
+  /// between them, and an arrow at each end. Larger text can make that more
+  /// than the room [DayStrip.daysIn] gives it.
   double _drawnWidth(BuildContext context, int count) =>
-      _week(count).fold(
-        0.0,
-        (width, day) =>
-            width +
-            _labelWidth(
-              context,
-              SidebarTimestamp.weekdayAndDay(day),
-              figures: true,
-            ) +
-            20,
-      ) +
+      count * _dayWidth(context) +
       (count - 1) * DayStrip._dayGap +
       2 * DayStrip._arrowDrawn;
 
@@ -618,6 +614,7 @@ class _DayStripState extends State<DayStrip>
                           context,
                           (day) => _Day(
                             key: ValueKey('day-strip-${_date(day)}'),
+                            width: _dayWidth(context),
                             day: day,
                             today: day == today,
                             picked: day == picked,
@@ -911,7 +908,11 @@ class _Day extends StatefulWidget {
     required this.count,
     required this.onTap,
     this.stacked = false,
+    this.width,
   });
+
+  /// How wide a day on the page's bar is, its label in the middle.
+  final double? width;
 
   /// How tall a day is on the page's bar: its label in the middle and its
   /// dots 2 above the foot.
@@ -1012,6 +1013,7 @@ class _DayState extends State<_Day> {
           )
         : Container(
             height: _Day.height,
+            width: widget.width,
             padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: BoxDecoration(
               color: filled

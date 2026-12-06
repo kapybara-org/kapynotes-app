@@ -637,6 +637,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _showDayOf(launch);
       _workspace.open(launch);
     }
+    _watchMidnight();
     _selectedId = _workspace.selectedNoteId;
     _phoneDayPage = _selectedId == null;
     // Opens on the tab that lists the note it opens on.
@@ -707,6 +708,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.desktopIntegration?.onNewNoteRequested = null;
     widget.desktopIntegration?.onOpenRequested = null;
     widget.desktopIntegration?.window = null;
+    _midnight?.cancel();
     _desktopShortcutFocus.dispose();
     _newFolder.dispose();
     _kapyAi?.removeListener(_onKapyAi);
@@ -734,6 +736,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     if (state == AppLifecycleState.resumed) {
       _beginOpenSession();
+      _startNewDay();
+      _watchMidnight();
       // A widget tapped while the app was already running. The platform has
       // been holding that fact since the intent or the URL arrived, and gives
       // it up once, to whoever asks first — so asking on every resume costs
@@ -900,6 +904,50 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (widget.days == null) return;
     final day = _shownDate;
     if (day != _todayShown) widget.days?.startOn(id, day);
+  }
+
+  /// Coming back to the app on a day after the one it last started on does
+  /// what a launch does: today's notes, or today's own page, come on screen,
+  /// and yesterday's tabs stay in yesterday's row. The note Settings opens on
+  /// comes forward as it does on launch, and pinned tabs stay first. Nothing
+  /// moves while a recording runs, which holds the switch for the next time
+  /// the app comes back, or on a page that shows no tabs; and nobody who
+  /// stays in the app across midnight is moved, since only coming back
+  /// starts the day.
+  void _startNewDay() {
+    final today = _todayShown;
+    final day = WritingStreak.dayOf(today);
+    if (_ownPage ||
+        (widget.recording?.isRecording ?? false) ||
+        !_workspace.startsNewDay(day)) {
+      return;
+    }
+    _changeTabs(_workspace.openNoteIds, () {
+      _workspace.startDay(day);
+      var moved = _showRowOf(today, picked: true);
+      _phoneDayPage = _workspace.selectedNoteId == null;
+      final launch = widget.prefs.defaultNoteId;
+      if (launch != null && _rowNoteIds.contains(launch)) {
+        _showDayOf(launch);
+        moved = _workspace.open(launch) || moved;
+      }
+      return moved;
+    }, focus: false);
+  }
+
+  /// Rebuilds at midnight, which is when the week's today moves on. The
+  /// notes on screen stay where they are.
+  Timer? _midnight;
+
+  void _watchMidnight() {
+    _midnight?.cancel();
+    final now = widget.prefs.displayTime(widget.notes.now());
+    final next = DateTime(now.year, now.month, now.day + 1);
+    _midnight = Timer(next.difference(now) + const Duration(seconds: 1), () {
+      if (!mounted) return;
+      setState(() {});
+      _watchMidnight();
+    });
   }
 
   void _beginOpenSession() {
@@ -5972,11 +6020,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     Note note,
     Offset at,
   ) async {
-    final actions = _noteMenuActions(note);
     final touch = AppPlatform.isMobile;
-    final KapyMenu menu = (
-      heading: null,
-      groups: [
+    final choice = await _showNoteMenu(
+      context,
+      note,
+      at,
+      before: [
         [
           if (!touch)
             const KapyMenuAction(
@@ -5996,16 +6045,61 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               icon: KapyIcons.addRounded,
             ),
         ],
-        ...noteMenuGroups(context, actions),
       ],
+      ownKey: (value) => '$value-note-${note.id}',
+      title: _taskNoteLabel(note),
     );
-    String key(String value) => '$value-note-${note.id}';
+    if (!mounted) return;
+    switch (choice) {
+      case 'open-note':
+        setState(() => _taskFilter = TaskFilter.note(note.id));
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _tasksPage.currentState?.showNote(),
+        );
+      case 'open-in-notes':
+        _openTaskNote(note.id);
+      case 'add-task':
+        setState(() => _taskFilter = TaskFilter.note(note.id));
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _taskAddFocus.requestFocus(),
+        );
+    }
+  }
+
+  /// A note's own menu at [at], the one its row in the notes list has, as a
+  /// sheet on a phone. The lines of [before] come over it and of [after]
+  /// under it, each group on its own and keyed by [ownKey]. It does what a
+  /// line of the note's own does, and answers which line of [before] or
+  /// [after] was picked, for the caller to do. [openToSide] is Open to the
+  /// side, where the note is somewhere it can be opened beside the one in
+  /// front.
+  Future<String?> _showNoteMenu(
+    BuildContext context,
+    Note note,
+    Offset at, {
+    List<List<KapyMenuAction>> before = const [],
+    List<List<KapyMenuAction>> after = const [],
+    required String Function(String value) ownKey,
+    String? title,
+    VoidCallback? openToSide,
+  }) async {
+    final actions = _noteMenuActions(note, openToSide: openToSide);
+    final own = {
+      for (final group in [...before, ...after])
+        for (final line in group) line.value,
+    };
+    final KapyMenu menu = (
+      heading: null,
+      groups: [...before, ...noteMenuGroups(context, actions), ...after],
+    );
+    String key(String value) =>
+        own.contains(value) ? ownKey(value) : '$value-note-${note.id}';
     var spot = spotAt(at);
-    final choice = touch
+    final choice = AppPlatform.isMobile
         ? await showKapyMenuSheet(
             context,
             menu,
-            title: _taskNoteLabel(note),
+            title: title ?? note.title,
             key: key,
             useRootNavigator: true,
           )
@@ -6025,38 +6119,26 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               beside: true,
             ),
           );
-    if (!mounted || choice == null) return;
-    switch (choice) {
-      case 'open-note':
-        setState(() => _taskFilter = TaskFilter.note(note.id));
-        WidgetsBinding.instance.addPostFrameCallback(
-          (_) => _tasksPage.currentState?.showNote(),
-        );
-      case 'open-in-notes':
-        _openTaskNote(note.id);
-      case 'add-task':
-        setState(() => _taskFilter = TaskFilter.note(note.id));
-        WidgetsBinding.instance.addPostFrameCallback(
-          (_) => _taskAddFocus.requestFocus(),
-        );
-      default:
-        if (!context.mounted) return;
-        await runNoteMenuChoice(
-          context,
-          choice,
-          noteId: note.id,
-          actions: actions,
-          at: () => spot,
-        );
-    }
+    if (!mounted || choice == null) return null;
+    if (own.contains(choice)) return choice;
+    if (!context.mounted) return null;
+    await runNoteMenuChoice(
+      context,
+      choice,
+      noteId: note.id,
+      actions: actions,
+      at: () => spot,
+    );
+    return null;
   }
 
-  /// A note's own menu in Tasks, on the terms its row in the notes list
-  /// offers it.
-  NoteMenuActions _noteMenuActions(Note note) {
+  /// A note's own menu in Tasks and on its tab, on the terms its row in the
+  /// notes list offers it.
+  NoteMenuActions _noteMenuActions(Note note, {VoidCallback? openToSide}) {
     final mayEdit = _canEditNote(note);
     final theirs = _sharedBy(note) != null;
     return NoteMenuActions(
+      onOpenToSide: openToSide,
       onTogglePin: () => _togglePinnedNote(note.id),
       pinned: widget.notes.isPinned(note.id),
       folders: _canMoveToFolder(note) ? widget.folders : null,
@@ -6183,6 +6265,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onCloseOthers: _closeOtherTabs,
       onMove: _moveTab,
       onOpenToSide: _openTabToSide,
+      noteMenu: (context, tab, at, own, ownKey, openToSide) {
+        final note = widget.notes.byId(tab.noteId);
+        return note == null
+            ? Future.value()
+            : _showNoteMenu(
+                context,
+                note,
+                at,
+                after: own,
+                ownKey: ownKey,
+                openToSide: openToSide,
+              );
+      },
       onNew: _newNoteInNewTab,
       newShortcut: widget.shortcuts
           .hintFor(ShortcutAction.newNoteInNewTab)
@@ -7553,6 +7648,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 }
               },
               onMove: _movePhoneTab,
+              onMenu: (context, note, at, own, ownKey) =>
+                  _showNoteMenu(context, note, at, after: own, ownKey: ownKey),
             ),
     );
     final regular = _windowLayout == WindowLayout.regular;
