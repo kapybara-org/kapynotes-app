@@ -8,7 +8,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../ai/kapy_ai.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
-import '../../recaps/recap_lines.dart';
 import '../../recaps/recap_story.dart';
 import '../regular_width.dart';
 import 'recap_cards.dart';

@@ -186,9 +186,7 @@ class _PhoneTabRowState extends State<PhoneTabRow>
     )..layout();
     final width = math.min(painter.width, _titleMax);
     painter.dispose();
-    return (pinned ? 13 + 4 : 0) +
-        width +
-        (open ? _closeGap + _closeExtent : 0);
+    return (pinned ? 13 + 4 : 0) + width + (open ? _closeGap + _closeExtent : 0);
   }
 
   List<double> _widths(BuildContext context) => [

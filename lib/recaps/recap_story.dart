@@ -1,6 +1,4 @@
 import '../ai/kapy_ai.dart';
-import '../data/note_attachment.dart';
-import '../speech/moments.dart';
 import '../ui/sidebar_timestamp.dart';
 import 'recap_lines.dart';
 import 'recap_material.dart';

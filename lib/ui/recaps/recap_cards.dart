@@ -3,11 +3,8 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme.dart';
-import '../../recaps/recap_lines.dart';
 import '../../recaps/recap_period.dart';
 import '../../recaps/recap_story.dart';
-import '../../speech/moments.dart';
-import '../editor/voice_chip.dart';
 import '../sidebar_timestamp.dart';
 import '../tag_ui.dart' show TagDot, tagColourOf;
 
