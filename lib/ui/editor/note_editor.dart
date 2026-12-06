@@ -1830,7 +1830,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     if (await openMicrophoneSettings() || !mounted) return;
     Toast.show(
       context,
-      "Choose a microphone in your computer's sound settings",
+      'Choose a microphone in your sound settings',
+      isError: true,
     );
   }
 

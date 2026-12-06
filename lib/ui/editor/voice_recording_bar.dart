@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../audio/voice_recording_controller.dart';
+import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../speech/moments.dart' show formatVoiceDuration;
 import '../compact_icon_button.dart';
@@ -123,7 +124,9 @@ class _VoiceRecordingBarState extends State<VoiceRecordingBar> {
       container: true,
       explicitChildNodes: true,
       label: '$_status, $elapsed',
-      liveRegion: session.interrupted || session.finishing || session.silent,
+      // Once, as the clock stops: kept on, the label would be spoken again
+      // with every second.
+      liveRegion: session.interrupted || session.finishing || heldAt != null,
       child: Container(
         height: heldAt == null ? barHeight + bottomInset : null,
         constraints: heldAt == null
@@ -276,23 +279,24 @@ class _SilentHold extends StatelessWidget {
         ),
       ],
     );
-    final choices = Wrap(
-      alignment: WrapAlignment.end,
-      spacing: 6,
-      runSpacing: 6,
+    final discard = TonalButton(
+      key: const ValueKey('recording-discard-silent'),
+      label: 'Discard',
+      quiet: true,
+      onPressed: onDiscard,
+    );
+    final onward = Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         TonalButton(
-          key: const ValueKey('recording-discard-silent'),
-          label: 'Discard',
-          quiet: true,
-          onPressed: onDiscard,
-        ),
-        TonalButton(
           key: const ValueKey('recording-choose-microphone'),
-          label: 'Choose microphone',
+          // A phone picks its microphone itself; its Settings page is where
+          // the app is allowed one.
+          label: AppPlatform.isMobile ? 'Open Settings' : 'Choose microphone',
           quiet: true,
           onPressed: onChooseMicrophone,
         ),
+        const SizedBox(width: 6),
         TonalButton(
           key: const ValueKey('recording-keep'),
           label: 'Keep recording',
@@ -304,14 +308,31 @@ class _SilentHold extends StatelessWidget {
       return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [words, const SizedBox(height: 6), choices],
+        children: [
+          words,
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              discard,
+              const SizedBox(width: 6),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: FittedBox(fit: BoxFit.scaleDown, child: onward),
+                ),
+              ),
+            ],
+          ),
+        ],
       );
     }
     return Row(
       children: [
         Expanded(child: words),
         const SizedBox(width: 12),
-        choices,
+        discard,
+        const SizedBox(width: 6),
+        onward,
       ],
     );
   }

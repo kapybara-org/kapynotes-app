@@ -122,6 +122,10 @@ final class _SilentMicrophone extends _Notice {
   const _SilentMicrophone();
 }
 
+final class _NoSoundSettings extends _Notice {
+  const _NoSoundSettings();
+}
+
 /// Two tabs, each with its own capture field and its own list, opening on the
 /// one used last. See handoffs/KAPY-14/menubar-spec.md.
 class MenuBarPanel extends StatefulWidget {
@@ -447,6 +451,11 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
     if (id == null) return;
     if (silent && widget.notes.byId(id)?.body == Note.blankBody) widget.notes.delete(id);
     if (mounted) _say(silent ? const _SilentMicrophone() : _Saved(id));
+  }
+
+  Future<void> _chooseMicrophone() async {
+    if (await openMicrophoneSettings() || !mounted) return;
+    _say(const _NoSoundSettings());
   }
 
   Future<void> _discardRecording() async {
@@ -807,7 +816,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                 _TextButton(
                   key: const ValueKey('menu-bar-choose-microphone'),
                   label: 'Choose microphone',
-                  onPressed: () => unawaited(openMicrophoneSettings()),
+                  onPressed: () => unawaited(_chooseMicrophone()),
                 ),
                 _TextButton(
                   key: const ValueKey('menu-bar-keep'),
@@ -1001,6 +1010,11 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
       _SilentMicrophone() => _Hint(
         children: [
           Text('Nothing saved: the microphone was silent', style: style),
+        ],
+      ),
+      _NoSoundSettings() => _Hint(
+        children: [
+          Text('Choose a microphone in your sound settings', style: style),
         ],
       ),
       null when _draft.text.trim().isNotEmpty && !_isRecording => _Hint(
