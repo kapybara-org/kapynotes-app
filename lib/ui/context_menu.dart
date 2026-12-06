@@ -391,14 +391,35 @@ MenuSpot spotAt(Offset point) =>
 /// Lays a list or a field out from its [spot], growing away from the spot's
 /// corner, and keeps it inside the window as a menu is kept, and inside the
 /// spot's pane when the pane is wide enough to hold it.
+///
+/// With [beside], a list a menu's line opens, such as Move to…, sits beside
+/// where the menu was, as a submenu does: level with its top, on the side
+/// the menu grew towards, or the other side where only that one has room.
+/// Where neither side has room, it keeps to the window's edge on the roomier
+/// side, over as little of the menu's place as it can.
 class PopoverAtSpot extends SingleChildLayoutDelegate {
-  const PopoverAtSpot(this.spot, {required this.mediaPadding});
+  const PopoverAtSpot(
+    this.spot, {
+    required this.mediaPadding,
+    this.beside = false,
+  });
 
   final MenuSpot spot;
   final EdgeInsets mediaPadding;
+  final bool beside;
+
+  /// Between a menu's edge and the list beside it, as the View menu keeps.
+  static const double _besideGap = 4;
+
+  bool get _besideMenu => beside && !spot.bounds.isEmpty;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
+    if (_besideMenu) {
+      return BoxConstraints.loose(
+        constraints.biggest,
+      ).deflate(_clear(mediaPadding));
+    }
     final safe = _clear(
       mediaPadding,
     ).deflateRect(Offset.zero & constraints.biggest);
@@ -424,6 +445,29 @@ class PopoverAtSpot extends SingleChildLayoutDelegate {
   Offset getPositionForChild(Size size, Size childSize) {
     final safe = _clear(mediaPadding).deflateRect(Offset.zero & size);
     final (:bounds, :corner, :within) = spot;
+    if (_besideMenu) {
+      final right = bounds.right + _besideGap;
+      final left = bounds.left - _besideGap - childSize.width;
+      final fitsRight = right + childSize.width <= safe.right;
+      final fitsLeft = left >= safe.left;
+      final towardsRight = corner.x < 0;
+      final x = switch ((fitsRight, fitsLeft)) {
+        (true, true) => towardsRight ? right : left,
+        (true, false) => right,
+        (false, true) => left,
+        (false, false) =>
+          safe.right - bounds.right >= bounds.left - safe.left
+              ? safe.right - childSize.width
+              : safe.left,
+      };
+      return Offset(
+        x.clamp(safe.left, math.max(safe.left, safe.right - childSize.width)),
+        bounds.top.clamp(
+          safe.top,
+          math.max(safe.top, safe.bottom - childSize.height),
+        ),
+      );
+    }
     final at = corner.withinRect(bounds) - corner.alongSize(childSize);
     final holds = within != null && within.width >= childSize.width;
     final left = math.max(safe.left, within?.left ?? safe.left);
@@ -436,7 +480,9 @@ class PopoverAtSpot extends SingleChildLayoutDelegate {
 
   @override
   bool shouldRelayout(PopoverAtSpot oldDelegate) =>
-      spot != oldDelegate.spot || mediaPadding != oldDelegate.mediaPadding;
+      spot != oldDelegate.spot ||
+      mediaPadding != oldDelegate.mediaPadding ||
+      beside != oldDelegate.beside;
 }
 
 /// One line of a note's actions menu, wherever it opens: a note's row in the

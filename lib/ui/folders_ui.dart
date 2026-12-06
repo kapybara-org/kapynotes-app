@@ -1373,8 +1373,9 @@ Future<void> _deleteFolder(
   );
 }
 
-/// Move to… on a folder's menu: moves it with everything in it, and says
-/// where, with an Undo that puts it back.
+/// Move to… on a folder's menu: opens the folder list beside the menu,
+/// moves the folder with everything in it, and says where, with an Undo
+/// that puts it back.
 Future<void> _moveFolder(
   BuildContext context,
   MenuSpot spot,
@@ -1389,6 +1390,7 @@ Future<void> _moveFolder(
     current: {from},
     moving: folder.id,
     check: (parentId) => store.checkMove(folder.id, parentId: parentId),
+    beside: true,
   );
   if (picked == null || picked.folderId == from) return;
   final refusal = store.move(folder.id, parentId: picked.folderId);
@@ -1415,6 +1417,8 @@ String _placeName(FolderTree tree, String? folderId) =>
 
 /// Opens the folder list from [spot] and returns the place picked: a
 /// folder's id, or null for My notes. Nothing comes back when it's closed.
+/// With [beside], it opens beside the menu that sat at [spot], as a
+/// submenu does, rather than in its place.
 Future<({String? folderId})?> _pickFolderAt(
   BuildContext context,
   MenuSpot spot, {
@@ -1422,11 +1426,16 @@ Future<({String? folderId})?> _pickFolderAt(
   required Set<String?> current,
   String? moving,
   required FolderRefusal? Function(String? folderId) check,
+  bool beside = false,
 }) => showKapyPopover<({String? folderId})>(
   context: context,
   barrierLabel: 'Close folders',
   pageBuilder: (context, _, _) => CustomSingleChildLayout(
-    delegate: PopoverAtSpot(spot, mediaPadding: MediaQuery.paddingOf(context)),
+    delegate: PopoverAtSpot(
+      spot,
+      mediaPadding: MediaQuery.paddingOf(context),
+      beside: beside,
+    ),
     child: _FolderPicker(
       store: store,
       current: current,
@@ -1818,13 +1827,17 @@ String? _holds(int notes, int folders, String? place, {required bool empty}) {
       'in ${place ?? 'My notes'}';
 }
 
-/// Add notes over a folder's page so narrow that it would hide the notes:
-/// put away until the page's own Add notes asks for it, and again once its ×
-/// does, so a folder opens to its notes there (KAP-646).
+/// Whether Add notes is open over a folder's page too narrow to keep it
+/// beside the notes: only once the page's own Add notes asks for it, until
+/// its × puts it away, so a folder, a new one too, opens to its heading and
+/// its notes there rather than under a card that covers them (KAP-646,
+/// KAP-726). Add notes open beside a page that then narrows stays open over
+/// it, as [seenBeside] records.
 class _AskedAddNotes extends StatefulWidget {
-  const _AskedAddNotes({required this.builder});
+  const _AskedAddNotes({super.key, required this.builder});
 
-  final Widget Function(bool adding, ValueChanged<bool> onAdding) builder;
+  final Widget Function(_AskedAddNotesState asked, ValueChanged<bool> onAdding)
+  builder;
 
   @override
   State<_AskedAddNotes> createState() => _AskedAddNotesState();
@@ -1833,9 +1846,17 @@ class _AskedAddNotes extends StatefulWidget {
 class _AskedAddNotesState extends State<_AskedAddNotes> {
   bool _adding = false;
 
+  /// Whether Add notes is open over the page.
+  bool get adding => _adding;
+
+  /// Add notes as the page last laid it out beside the notes, which it
+  /// keeps over the page should the page narrow. It changes nothing on
+  /// screen until then, so it sets no state.
+  void seenBeside(bool open) => _adding = open;
+
   @override
   Widget build(BuildContext context) =>
-      widget.builder(_adding, (adding) => setState(() => _adding = adding));
+      widget.builder(this, (adding) => setState(() => _adding = adding));
 }
 
 /// A folder open in a tab: its name, what it holds and where it sits, the
@@ -1843,9 +1864,9 @@ class _AskedAddNotesState extends State<_AskedAddNotes> {
 /// notes by day, those in its folders included. Notes dropped on the page
 /// are filed in the folder, and on a card in that card's folder. Add notes
 /// stands at its right until its × puts it away for the page's own Add notes
-/// to bring back. Where the page is too narrow for both, it goes over the
-/// page's right edge, and where it would hide the notes there, it opens only
-/// when the page's Add notes asks for it.
+/// to bring back. Where the page is too narrow for both, it opens only when
+/// the page's Add notes asks for it, and then goes over the page's right
+/// edge.
 class FolderPage extends StatelessWidget {
   const FolderPage({
     super.key,
@@ -1928,11 +1949,6 @@ class FolderPage extends StatelessWidget {
   static const double _panelWidth = 320;
   static const double _pageLeast = 360;
 
-  /// The least a page keeps for Add notes to open over it by itself. Over a
-  /// narrower one it would hide the notes and the page's own Add notes, so
-  /// there it waits to be asked (KAP-646).
-  static const double _overLeast = _panelWidth + 12 + 2 * _edge;
-
   @override
   Widget build(BuildContext context) {
     final folder = tree.byId(folderId);
@@ -1973,79 +1989,80 @@ class FolderPage extends StatelessWidget {
       onAdd: (noteIds) => onFile(noteIds, folderId, adding: true),
       onClose: () => onAdding(false),
     );
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth >= _panelWidth + _pageLeast) {
-          if (!addNotes) return page(false, onAddNotes);
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(child: page(true, onAddNotes)),
-              ToastClearance.beside(
-                child: Container(
-                  width: _panelWidth,
-                  decoration: BoxDecoration(
-                    color: palette.surfaceBackground,
-                    border: Border(left: BorderSide(color: palette.separator)),
-                  ),
-                  child: InkLayer(child: panel(onAddNotes)),
-                ),
-              ),
-            ],
-          );
-        }
-        final radius = BorderRadius.circular(AppRadii.surface);
-        Widget over(bool adding, ValueChanged<bool> onAdding) => Stack(
-          fit: StackFit.expand,
-          children: [
-            page(adding, onAdding),
-            if (adding)
-              Positioned(
-                top: 12,
-                right: 12,
-                bottom: 12,
-                width: math.min(_panelWidth, constraints.maxWidth - 24),
-                child: ToastClearance.beside(
-                  child: DecoratedBox(
+    return _AskedAddNotes(
+      key: ValueKey(folderId),
+      builder: (asked, onAsked) => LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth >= _panelWidth + _pageLeast) {
+            asked.seenBeside(addNotes);
+            if (!addNotes) return page(false, onAddNotes);
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: page(true, onAddNotes)),
+                ToastClearance.beside(
+                  child: Container(
+                    width: _panelWidth,
                     decoration: BoxDecoration(
-                      color: palette.wellBackground,
-                      border: Border.all(color: palette.separator),
-                      borderRadius: radius,
-                      boxShadow: [
-                        BoxShadow(
-                          color: palette.shadowAt(0x99),
-                          offset: const Offset(0, 24),
-                          blurRadius: 48,
-                          spreadRadius: -16,
-                        ),
-                        BoxShadow(
-                          color: palette.shadowAt(0x59),
-                          offset: const Offset(0, 2),
-                          blurRadius: 8,
-                        ),
-                      ],
+                      color: palette.surfaceBackground,
+                      border: Border(
+                        left: BorderSide(color: palette.separator),
+                      ),
                     ),
-                    child: InkLayer(
-                      child: ClipRRect(
+                    child: InkLayer(child: panel(onAddNotes)),
+                  ),
+                ),
+              ],
+            );
+          }
+          final radius = BorderRadius.circular(AppRadii.surface);
+          Widget over(bool adding, ValueChanged<bool> onAdding) => Stack(
+            fit: StackFit.expand,
+            children: [
+              page(adding, onAdding),
+              if (adding)
+                Positioned(
+                  top: 12,
+                  right: 12,
+                  bottom: 12,
+                  width: math.min(_panelWidth, constraints.maxWidth - 24),
+                  child: ToastClearance.beside(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: palette.wellBackground,
+                        border: Border.all(color: palette.separator),
                         borderRadius: radius,
-                        child: panel(onAdding),
+                        boxShadow: [
+                          BoxShadow(
+                            color: palette.shadowAt(0x99),
+                            offset: const Offset(0, 24),
+                            blurRadius: 48,
+                            spreadRadius: -16,
+                          ),
+                          BoxShadow(
+                            color: palette.shadowAt(0x59),
+                            offset: const Offset(0, 2),
+                            blurRadius: 8,
+                          ),
+                        ],
+                      ),
+                      child: InkLayer(
+                        child: ClipRRect(
+                          borderRadius: radius,
+                          child: panel(onAdding),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-          ],
-        );
-        if (constraints.maxWidth >= _overLeast) {
-          return over(addNotes, onAddNotes);
-        }
-        return _AskedAddNotes(
-          builder: (adding, onAdding) => over(adding, (shown) {
-            onAdding(shown);
+            ],
+          );
+          return over(asked.adding, (shown) {
+            onAsked(shown);
             onAddNotes(shown);
-          }),
-        );
-      },
+          });
+        },
+      ),
     );
   }
 
