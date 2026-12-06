@@ -72,7 +72,9 @@ class NoteGlance {
     required this.media,
   });
 
-  /// The first line under the title, without a checkbox or heading mark.
+  /// The first line under the title, without a checkbox or heading mark. A
+  /// table's header row and its rule are never it, and a table's rows only
+  /// when no words follow the table.
   final String? line;
 
   /// What [line] calculates to, when it is a calculation.
@@ -113,13 +115,21 @@ class NoteGlance {
         final fence = titled && _fence.hasMatch(text);
         if (!titled) {
           titled = true;
-        } else if (at == null && noteLineWords(text).isNotEmpty) {
-          // The first line with words to show: not an empty item, the rule
-          // under a table's header, nor a code block's fence.
-          at = i;
-          atStart = start;
-          row = tableRowWords(text) != null;
-          code = inCode;
+        } else if (noteLineWords(text).isNotEmpty) {
+          // The first line with words to show: not an empty item, a table's
+          // header or its rule, nor a code block's fence. A table's row
+          // gives way to the first words after it.
+          final isRow = tableRowWords(text) != null;
+          final header =
+              isRow &&
+              i + 1 < lines.length &&
+              (tableRowCells(lines[i + 1])?.isEmpty ?? false);
+          if (!header && (at == null || (row && !isRow))) {
+            at = i;
+            atStart = start;
+            row = isRow;
+            code = inCode;
+          }
         }
         if (fence) inCode = !inCode;
       }
