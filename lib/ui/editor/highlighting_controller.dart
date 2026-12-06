@@ -8,6 +8,7 @@ import '../../calc/highlight.dart';
 import '../../core/editor_font.dart';
 import '../../core/note_link.dart';
 import '../../core/theme.dart';
+import '../../data/note.dart' show Note;
 import '../../data/note_format.dart';
 import 'code_highlighting.dart';
 import 'editor_formatting.dart';
@@ -474,6 +475,7 @@ class HighlightingController extends TextEditingController {
       base: base,
       scaler: scaler,
       titleEnd: _lineEndAt(source, 0),
+      titleSizeEnd: Note.titleCut(source.substring(0, _lineEndAt(source, 0))),
       // Paper's sage on the page, a step lighter than the accent in the dark.
       linkColor: _palette.accentText,
       errorColor: colors.error,
@@ -582,6 +584,7 @@ class HighlightingController extends TextEditingController {
     final base = styling.base;
     final scaler = styling.scaler;
     final titleEnd = styling.titleEnd;
+    final titleSizeEnd = styling.titleSizeEnd;
     final linkColor = styling.linkColor;
     final composing = styling.composing;
     final spans = styling.spans.overlapping(from, to);
@@ -616,6 +619,7 @@ class HighlightingController extends TextEditingController {
     }
 
     cut(titleEnd);
+    cut(titleSizeEnd);
     for (final span in spans) {
       cut(span.start);
       cut(span.end);
@@ -869,7 +873,7 @@ class HighlightingController extends TextEditingController {
           script == null ? '' : source.substring(script.start, script.end),
         );
       }
-      if (start < titleEnd) {
+      if (start < titleSizeEnd) {
         segmentStyle = noteTitleStyle(segmentStyle, writingFont: _writingFont);
       }
       final done = checked || marked(MarkdownStyle.doneTask);
@@ -1643,6 +1647,10 @@ typedef _Styling = ({
   TextStyle base,
   TextScaler scaler,
   int titleEnd,
+
+  /// Where the title's size ends: [titleEnd], or where a long first line
+  /// goes on at the note's own size past what a title holds.
+  int titleSizeEnd,
   Color linkColor,
   Color errorColor,
   TextRange? composing,

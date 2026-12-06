@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
@@ -86,6 +87,66 @@ void main() {
       reason: 'an empty header names nothing',
     );
     expect(noteWith(body: '# Plan\n| a |\n| --- |').title, 'Plan');
+  });
+
+  group('a long first line is titled by its first words (KAP-746)', () {
+    const pasted =
+        'This is a very long single line that somebody pasted into a brand '
+        'new note from a web page and it keeps going';
+
+    test('cut after the last word that starts within 60 characters', () {
+      final title = noteWith(body: '$pasted\nMore').title;
+      expect(
+        title,
+        'This is a very long single line that somebody pasted into a…',
+      );
+      expect(
+        pasted.substring(0, Note.titleCut(pasted)),
+        'This is a very long single line that somebody pasted into a ',
+      );
+    });
+
+    test('the word that crosses 60 stays whole, and so does its start', () {
+      final line = '${'word ' * 11}crossing the line';
+      expect(line.indexOf('crossing'), lessThan(Note.titleLimit));
+      expect(line.indexOf('crossing') + 8, greaterThan(Note.titleLimit));
+      expect(Note.titleCut(line), line.indexOf('crossing') + 8);
+      for (var typed = 56; typed <= line.indexOf('crossing') + 8; typed++) {
+        expect(
+          Note.titleCut(line.substring(0, typed)),
+          typed,
+          reason: 'a word being typed across 60 stays at the title size',
+        );
+      }
+      expect(
+        Note.titleCut('${line.substring(0, line.indexOf(' the'))} t'),
+        line.indexOf(' the'),
+        reason: 'the next word starts past 60',
+      );
+    });
+
+    test('one word longer than 80 characters is cut at 80, never inside a '
+        'character', () {
+      final address = 'https://example.com/${'a' * 40}/${'😀' * 40}';
+      final title = noteWith(body: address).title;
+      expect(title.characters.length, 81);
+      expect(title, endsWith('😀…'));
+    });
+
+    test('a comma or a dash at the cut is left out before the ellipsis', () {
+      final line = '${'x' * 50} words, and dashes — more and more and more';
+      expect(noteWith(body: line).title, '${'x' * 50} words, and…');
+      expect(
+        noteWith(body: '${'x' * 50} sixtyty, ${'y' * 30}').title,
+        '${'x' * 50} sixtyty…',
+      );
+    });
+
+    test('a title of 60 characters or fewer is left as written', () {
+      final line = 'x' * 60;
+      expect(noteWith(body: line).title, line);
+      expect(Note.titleCut(line), 60);
+    });
   });
 
   test('quotes keep an exact phrase together', () {

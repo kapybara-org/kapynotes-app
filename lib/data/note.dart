@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/widgets.dart' show StringCharacters;
+
 import 'note_attachment.dart';
 import 'note_drawing.dart';
 import 'note_format.dart';
@@ -122,7 +124,32 @@ class Note {
   /// of its own, with the caret on the line below. The title is ordinary
   /// text, so every surface, device and older build lists it the same way.
   static const String blankBody = '$untitled\n';
-  static const int _titleLimit = 60;
+  /// How many characters of a first line a title holds, give or take the
+  /// word it ends in; see [titleCut].
+  static const int titleLimit = 60;
+
+  /// The most a word that starts within [titleLimit] may carry a title
+  /// past it, so that a long address is cut too.
+  static const int _titleWordLimit = 80;
+
+  /// How much of [line], in its UTF-16 units, a title holds (KAP-746): all
+  /// of it up to [titleLimit] characters, and otherwise every word that
+  /// starts within them, never more than 80 characters and never inside
+  /// one. A word being typed across the limit stays in the title, so the
+  /// editor never moves it out of the title's size halfway through.
+  static int titleCut(String line) {
+    final characters = line.characters.take(_titleWordLimit + 1).toList();
+    if (characters.length <= titleLimit) return line.length;
+    bool blank(int at) => characters[at].trim().isEmpty;
+    var cut = titleLimit;
+    while (cut < characters.length &&
+        cut < _titleWordLimit &&
+        !blank(cut) &&
+        !blank(cut - 1)) {
+      cut++;
+    }
+    return characters.take(cut).join().length;
+  }
 
   /// True when this note is in a shared space rather than the personal one.
   bool get isShared => spaceId != null;
@@ -288,10 +315,12 @@ class Note {
     }
     if (text.isEmpty) return fallback;
 
-    return text.length > _titleLimit
-        ? '${text.substring(0, _titleLimit).trimRight()}…'
-        : text;
+    final cut = titleCut(text);
+    if (cut == text.length) return text;
+    return '${text.substring(0, cut).replaceFirst(_titleTail, '')}…';
   }
+
+  static final _titleTail = RegExp(r'[\s,;:–—-]+$');
 
   /// No words, and no strokes if it is a drawing. A blank canvas is as empty
   /// as a blank page.
