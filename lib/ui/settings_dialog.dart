@@ -3839,6 +3839,7 @@ class _SettingsDialogState extends State<SettingsDialog>
     SettingsSection.account => [
       SyncPane(
         account: widget.account!,
+        wasSignedIn: widget.layoutPrefs.wasSignedIn,
         middle: [
           PlanGroup(account: widget.account!, cloudAccess: widget.cloudAccess),
         ],
@@ -4801,6 +4802,7 @@ class _SheetIndex extends StatelessWidget {
       SettingsSection.account => _AccountRow(
         key: key,
         account: account!,
+        wasSignedIn: prefs.wasSignedIn,
         onTap: open,
       ),
       SettingsSection.sharing => _IndexRow(
@@ -4899,9 +4901,18 @@ class _SheetIndex extends StatelessWidget {
 /// says so first, that the notes are only on this device, and ends in Sign in,
 /// which the whole row does.
 class _AccountRow extends StatelessWidget {
-  const _AccountRow({super.key, required this.account, required this.onTap});
+  const _AccountRow({
+    super.key,
+    required this.account,
+    required this.wasSignedIn,
+    required this.onTap,
+  });
 
   final Account account;
+
+  /// This install was signed in before, so signed out its notes are in the
+  /// account too, and the row asks to sign in again.
+  final bool wasSignedIn;
   final VoidCallback onTap;
 
   @override
@@ -4922,7 +4933,9 @@ class _AccountRow extends StatelessWidget {
       ),
       AccountState.signedOut => (
         "You're not signed in",
-        'Notes are only on this device',
+        wasSignedIn || account.signedOutReason != null
+            ? 'Sign in again to keep syncing'
+            : 'Notes are only on this device',
       ),
       AccountState.restoring => (label, 'Checking your account'),
       AccountState.needsProfile => (label, 'Choose the name people will see'),

@@ -203,6 +203,60 @@ void main() {
     });
   });
 
+  group('after a sign-out', () {
+    const again = 'Not signed in. Sign in again to keep syncing.';
+
+    testWidgets('on a phone, S and Settings ask to sign in again rather than '
+        'say the notes are only here', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final app = await pumpPhone(tester, signedOut: false, signedIn: true);
+      await tester.runAsync(() => app.account!.signOut());
+      await tester.pumpAndSettle();
+      expect(app.account!.state, AccountState.signedOut);
+
+      expect(mark(phoneAccount), findsOneWidget);
+      expect(find.byTooltip(again), findsOneWidget);
+      expect(find.byTooltip(notOnline), findsNothing);
+      expect(find.bySemanticsLabel('Settings. $again'), findsOneWidget);
+
+      await tester.tap(phoneAccount);
+      await tester.pumpAndSettle();
+      final row = find.byKey(const ValueKey('settings-section-account'));
+      expect(
+        find.descendant(
+          of: row,
+          matching: find.text('Sign in again to keep syncing'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Notes are only on this device'), findsNothing);
+      semantics.dispose();
+    });
+
+    testWidgets('on a desktop, the sign-in asks to sign in again', (
+      tester,
+    ) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1280, 800),
+        brightness: Brightness.light,
+        signedIn: true,
+      );
+      final app = tester.widget<KapyNotesApp>(find.byType(KapyNotesApp));
+      await tester.runAsync(() => app.account!.signOut());
+      await tester.pumpAndSettle();
+
+      expect(find.byTooltip(again), findsOneWidget);
+      await tester.tap(railAccount);
+      await tester.pumpAndSettle();
+      expect(
+        find.text("You're not signed in. Sign in again to keep syncing."),
+        findsOneWidget,
+      );
+      expect(find.textContaining('only on this device'), findsNothing);
+    });
+  });
+
   group("the phone's Settings", () {
     testWidgets("lead with you're not signed in, notes only on this device "
         'and Sign in, which signs in', (tester) async {
@@ -384,8 +438,9 @@ void main() {
         await makeNote(tester);
         expect(app.notes.notes, hasLength(3));
         expect(find.text(hint), findsNothing);
+        expect(app.prefs.signedOutHintShown, isFalse);
         expect(
-          app.prefs.signedOutHintShown,
+          app.prefs.wasSignedIn,
           signedIn,
           reason:
               'a device once signed in is never told its notes are only here',
@@ -409,6 +464,7 @@ void main() {
       await makeNote(tester);
       expect(app.notes.notes, hasLength(3));
       expect(find.text(hint), findsNothing);
+      expect(app.prefs.wasSignedIn, isTrue);
     });
 
     testWidgets('a new note that goes back to the blank one on screen makes '

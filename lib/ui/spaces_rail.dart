@@ -66,7 +66,7 @@ class SpacesRail extends StatelessWidget {
     this.onAccountPressed,
     this.user,
     this.syncStatus,
-    this.signedOut = false,
+    this.signedOut,
   });
 
   /// The space the list is showing.
@@ -107,8 +107,8 @@ class SpacesRail extends StatelessWidget {
   /// unlocked yet.
   final SyncStatus? syncStatus;
 
-  /// Nobody is signed in to a build with accounts, for the avatar's look.
-  final bool signedOut;
+  /// What the avatar says while nobody is signed in, or null.
+  final String? signedOut;
 
   static const double width = 76;
 
@@ -592,7 +592,7 @@ class AccountAvatar extends StatelessWidget {
     this.label = 'Account & sync',
     this.user,
     this.syncStatus,
-    this.signedOut = false,
+    this.signedOut,
     this.extent = phoneExtent,
     double? target,
   }) : target = target ?? extent;
@@ -612,13 +612,16 @@ class AccountAvatar extends StatelessWidget {
   final AccountUser? user;
   final SyncStatus? syncStatus;
 
-  /// Nobody is signed in to a build that has accounts: a person's outline
-  /// with a cloud struck through at its foot, and the words for both, so a
-  /// glance or a screen reader tells this device keeps its notes to itself.
-  final bool signedOut;
+  /// What to say while nobody is signed in to a build that has accounts, or
+  /// null while someone is: [signedOutLabel], or [signedOutAgainLabel] on a
+  /// device that was signed in before. The circle is then a person's outline
+  /// with a cloud struck through at its foot.
+  final String? signedOut;
 
   static const String signedOutLabel =
       'Not signed in. Notes are only on this device.';
+  static const String signedOutAgainLabel =
+      'Not signed in. Sign in again to keep syncing.';
 
   static const double railExtent = 28;
   static const double phoneExtent = 32;
@@ -660,7 +663,8 @@ class AccountAvatar extends StatelessWidget {
     final photo = user?.image;
 
     final Widget face;
-    if (signedOut) {
+    final signedOut = this.signedOut;
+    if (signedOut != null) {
       face = SignedOutFace(
         key: const ValueKey('account-signed-out'),
         extent: extent,
@@ -696,12 +700,10 @@ class AccountAvatar extends StatelessWidget {
               ),
       );
     }
-    final said = signedOut ? '$label. $signedOutLabel' : label;
+    final said = signedOut == null ? label : '$label. $signedOut';
 
     return Tooltip(
-      message: signedOut
-          ? signedOutLabel
-          : [name.isEmpty ? label : name, ?status].join('\n'),
+      message: signedOut ?? [name.isEmpty ? label : name, ?status].join('\n'),
       child: Semantics(
         container: true,
         button: true,
@@ -877,7 +879,7 @@ class TouchRail extends StatelessWidget {
     this.foldersDot = false,
     this.streak,
     this.user,
-    this.signedOut = false,
+    this.signedOut,
   });
 
   /// The place open, or null while none of the rail's is.
@@ -897,8 +899,8 @@ class TouchRail extends StatelessWidget {
   final WritingStreak? streak;
   final AccountUser? user;
 
-  /// Nobody is signed in to a build with accounts, for S's look.
-  final bool signedOut;
+  /// What S says while nobody is signed in, or null.
+  final String? signedOut;
 
   @override
   Widget build(BuildContext context) {

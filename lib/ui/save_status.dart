@@ -192,15 +192,30 @@ class SaveStatusLabel extends StatelessWidget {
   );
 
   /// Saving and saved while the note is kept only on this device: the
-  /// device it is on in the cloud's place, and the words to say so.
-  static SaveNotice get _savingHere =>
-      (icon: _device, label: 'Saving…', tooltip: null);
-  static SaveNotice get _savedHere =>
-      (icon: _device, label: 'Saved', tooltip: savedHere);
-  static KapyIconData get _device => AppPlatform.isMobile
-      ? KapyIcons.smartPhoneOutlined
-      : KapyIcons.laptopOutlined;
+  /// device it is on in the cloud's place, drawn by [deviceGlyph], and the
+  /// words to say so.
+  static const SaveNotice _savingHere = (
+    icon: KapyIcons.laptopOutlined,
+    label: 'Saving…',
+    tooltip: null,
+  );
+  static const SaveNotice _savedHere = (
+    icon: KapyIcons.laptopOutlined,
+    label: 'Saved',
+    tooltip: savedHere,
+  );
   static const String savedHere = 'Saved on this device';
+
+  /// The kind of device this is, from its screen rather than its window, so
+  /// an iPad in Split View is still a tablet: a phone, a tablet from a 600 pt
+  /// shortest side, or a computer.
+  static KapyIconData deviceGlyph(BuildContext context) {
+    if (!AppPlatform.isMobile) return KapyIcons.laptopOutlined;
+    final display = View.of(context).display;
+    return display.size.shortestSide / display.devicePixelRatio >= 600
+        ? KapyIcons.tabletOutlined
+        : KapyIcons.smartPhoneOutlined;
+  }
 
   static const SaveNotice _notSaved = (
     icon: KapyIcons.cloudOffRounded,
@@ -276,7 +291,13 @@ class SaveStatusLabel extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon) ...[
-            KapyIcon(notice.icon, size: 16, color: style.color),
+            KapyIcon(
+              notice == _savedHere || notice == _savingHere
+                  ? deviceGlyph(context)
+                  : notice.icon,
+              size: 16,
+              color: style.color,
+            ),
             const SizedBox(width: 4),
           ],
           label,

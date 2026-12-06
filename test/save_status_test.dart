@@ -171,19 +171,35 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   });
 
-  for (final (onlyHere, platform, glyph) in [
-    (false, TargetPlatform.macOS, KapyIcons.cloudRounded),
-    (false, TargetPlatform.iOS, KapyIcons.cloudRounded),
-    (true, TargetPlatform.macOS, KapyIcons.laptopOutlined),
-    (true, TargetPlatform.iOS, KapyIcons.smartPhoneOutlined),
+  // The screen is a phone's, an iPad's or an Android tablet's, while the
+  // window may be a slice of it, as Split View's is.
+  const phone = Size(1179, 2556);
+  const iPad = Size(2048, 2732);
+  const androidTablet = Size(2560, 1600);
+  for (final (onlyHere, platform, screen, glyph) in [
+    (false, TargetPlatform.macOS, phone, KapyIcons.cloudRounded),
+    (false, TargetPlatform.iOS, phone, KapyIcons.cloudRounded),
+    (false, TargetPlatform.iOS, iPad, KapyIcons.cloudRounded),
+    (true, TargetPlatform.macOS, phone, KapyIcons.laptopOutlined),
+    (true, TargetPlatform.iOS, phone, KapyIcons.smartPhoneOutlined),
+    (true, TargetPlatform.android, phone, KapyIcons.smartPhoneOutlined),
+    (true, TargetPlatform.iOS, iPad, KapyIcons.tabletOutlined),
+    (true, TargetPlatform.android, androidTablet, KapyIcons.tabletOutlined),
   ]) {
     testWidgets(
-      '${onlyHere ? 'signed out' : 'signed in'} on ${platform.name}, saving '
+      '${onlyHere ? 'signed out' : 'signed in'} on ${platform.name} with a '
+      '${screen.shortestSide ~/ 2}-wide screen, saving '
       'shows ${onlyHere ? 'the device and says "Saved on this device"' : ''
                 'the cloud and says "Saved", as before'}',
       (tester) async {
         AppPlatform.debugTargetPlatformOverride = platform;
         addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        tester.view.display.size = screen;
+        tester.view.display.devicePixelRatio = 2;
+        // A narrow window, as in Split View, whatever the screen.
+        tester.view.physicalSize = const Size(640, 1600);
+        addTearDown(tester.view.reset);
+        addTearDown(tester.view.display.reset);
         final semantics = tester.ensureSemantics();
         final writes = ValueNotifier(StoreWrite.written);
         final status = SaveStatus(writes);

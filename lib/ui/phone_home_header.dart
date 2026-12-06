@@ -21,7 +21,7 @@ class PhoneHomeHeader extends StatelessWidget {
     this.onTasks,
     this.streak,
     this.user,
-    this.signedOut = false,
+    this.signedOut,
     required this.onSettings,
     this.single = false,
   });
@@ -43,8 +43,8 @@ class PhoneHomeHeader extends StatelessWidget {
   /// Who is signed in, for the avatar's initial. Null while nobody is.
   final AccountUser? user;
 
-  /// Nobody is signed in to a build with accounts, for the avatar's look.
-  final bool signedOut;
+  /// What the avatar says while nobody is signed in, or null.
+  final String? signedOut;
   final VoidCallback onSettings;
 
   /// The regular layout's list header: only the title of the page on

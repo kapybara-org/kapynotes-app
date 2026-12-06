@@ -2698,6 +2698,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// device, with Sign in. Gone, by its time or its action, it never returns.
   void _hintSignedOut() {
     if (!_signedOut ||
+        _wasSignedIn ||
         widget.prefs.signedOutHintShown ||
         widget.notes.notes.length < signedOutHintNotes) {
       return;
@@ -2715,10 +2716,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// A device that has been signed in had its notes in the account too, so
-  /// the hint that they are only on this device is never for it.
+  /// the hint that they are only on this device is never for it, and signed
+  /// out it asks to sign in again.
   void _rememberSignedIn() {
     if (widget.account?.state == AccountState.ready) {
-      widget.prefs.markSignedOutHintShown();
+      widget.prefs.markWasSignedIn();
     }
   }
 
@@ -5362,7 +5364,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       : () => _showSettings(section: SettingsSection.account),
                   user: widget.account?.user,
                   syncStatus: widget.account?.syncStatus,
-                  signedOut: _signedOut,
+                  signedOut: _signedOutWords,
                 ),
                 Expanded(
                   child: SplitView(
@@ -6540,7 +6542,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       foldersDot: _invitationsWaiting > 0,
                       streak: widget.notes.streak,
                       user: widget.account?.user,
-                      signedOut: _signedOut,
+                      signedOut: _signedOutWords,
                     ),
                   ),
                   // The rail holds the left edge's inset, and the note the
@@ -7134,7 +7136,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     onTasks: _taskController == null ? null : () => _showHome(tasks: true),
     streak: widget.notes.streak,
     user: widget.account?.user,
-    signedOut: _signedOut,
+    signedOut: _signedOutWords,
     onSettings: _showSettings,
   );
 
@@ -7147,12 +7149,24 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           label: 'Settings',
           target: PhoneTitleBar.avatarTarget,
           user: widget.account?.user,
-          signedOut: _signedOut,
+          signedOut: _signedOutWords,
           onPressed: _showSettings,
         );
 
   /// Nobody is signed in to this build's accounts, which S shows.
   bool get _signedOut => widget.account?.state == AccountState.signedOut;
+
+  /// This device was signed in before: signed out by the person or by the
+  /// server, its notes are in the account too.
+  bool get _wasSignedIn =>
+      widget.prefs.wasSignedIn || widget.account?.signedOutReason != null;
+
+  /// What S says while nobody is signed in, or null while someone is.
+  String? get _signedOutWords => !_signedOut
+      ? null
+      : _wasSignedIn
+      ? AccountAvatar.signedOutAgainLabel
+      : AccountAvatar.signedOutLabel;
 
   /// The phone's list for Notes, Drawings, Shared and Folders: the list
   /// beside the rail, drawn for a phone under Home's header or the page's

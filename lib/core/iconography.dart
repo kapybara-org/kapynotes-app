@@ -72,6 +72,10 @@ class KapyIcons {
     0xE101,
     HugeIcons.strokeRoundedSmartPhone01,
   );
+  static const tabletOutlined = KapyIconData(
+    0xE102,
+    HugeIcons.strokeRoundedTablet01,
+  );
   static const addAPhotoOutlined = KapyIconData(
     0xE002,
     HugeIcons.strokeRoundedCameraAdd01,
