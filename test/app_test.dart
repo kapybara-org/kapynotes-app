@@ -18012,13 +18012,19 @@ void main() {
       expect(tester.getRect(notice), place);
       await tester.tap(find.text('Tags…'));
       await tester.pumpAndSettle();
-      expect(menu, findsNothing);
+      expect(menu, findsOneWidget, reason: 'the tag list opens beside it');
       expect(picker, findsOneWidget);
       expect(tester.getRect(notice), place);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(picker, findsNothing);
+      expect(menu, findsOneWidget);
+      expect(tester.getRect(notice), place);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(menu, findsNothing);
       expect(tester.getRect(notice), place);
     });
   });

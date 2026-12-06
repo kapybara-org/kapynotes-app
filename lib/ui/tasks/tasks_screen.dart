@@ -531,12 +531,15 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
   /// What a row's menu, its ⋮, a right-click or a long press, offers, in
   /// its groups: where the task is written, its place in the list, what can
   /// be done to it, and taking it off the list. [onTick] marks it done or
-  /// not, as its box does; null where the note is shared to view only.
+  /// not, as its box does; null where the note is shared to view only. Do
+  /// now's card leaves out the task's place in the list, which its own Not
+  /// finished already sets ([doingNow]).
   List<List<TaskMenuChoice>> _menuFor(
     TaskBoard board,
     TaskItem item, {
     required bool upNext,
     required VoidCallback? onTick,
+    bool doingNow = false,
   }) {
     final done = item.line.done;
     final panel =
@@ -556,7 +559,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
             () => widget.onOpenNote(item.note.id),
           ),
       ],
-      if (!done)
+      if (!done && !doingNow)
         [
           TaskMenuChoice(
             'Do now',
@@ -612,6 +615,24 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       ],
     ];
   }
+
+  /// A card's task menu at [at], a right-click on Do now or on a side of
+  /// Which is more important?, with what a row's menu offers for it.
+  void _cardMenu(
+    TaskBoard board,
+    TaskItem item,
+    Offset at, {
+    required VoidCallback? onTick,
+    bool doingNow = false,
+  }) => unawaited(
+    _showTaskMenu(
+      context,
+      at,
+      item,
+      _menuFor(board, item, upNext: false, onTick: onTick, doingNow: doingNow),
+      phone: false,
+    ),
+  );
 
   /// Copy text: the task's words, without its box.
   void _copy(TaskItem item) {
@@ -1107,6 +1128,16 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               onKeep: () => _tasks.keepChoice(stage),
               onTake: () => _tasks.takeNext(stage),
               onStart: () => _tasks.startWith(stage.left),
+              onMenu: phone
+                  ? null
+                  : (item, at) => _cardMenu(
+                      board,
+                      item,
+                      at,
+                      onTick: _tasks.canEdit(item.note)
+                          ? () => _tick(item, null, 0)
+                          : null,
+                    ),
             ),
             DoNowStage(:final item) => TaskDoNowCard(
               item: item,
@@ -1119,6 +1150,18 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               onDone: _tasks.canEdit(item.note)
                   ? () => unawaited(_tasks.finish(item, noteId: _noteId))
                   : null,
+              onMenu: phone
+                  ? null
+                  : (at) => _cardMenu(
+                      board,
+                      item,
+                      at,
+                      doingNow: true,
+                      onTick: _tasks.canEdit(item.note)
+                          ? () =>
+                                unawaited(_tasks.finish(item, noteId: _noteId))
+                          : null,
+                    ),
             ),
             EveningStage(:final left) => TaskEveningCard(
               finished: finished.length,
@@ -1942,8 +1985,10 @@ class TaskMenuChoice {
   final bool destructive;
 }
 
-/// Opens a row's [menu] for [item]: at [position] with a pointer, as a sheet
-/// on a phone. Its groups are set off from each other by a rule.
+/// Opens a row's or a card's [menu] for [item]: at [position] with a
+/// pointer, as a sheet on a phone. Its groups are set off from each other by
+/// a rule. It takes the keyboard as a note's menu does, so esc closes it and
+/// never reaches the page beneath, where it would stop choosing.
 Future<void> _showTaskMenu(
   BuildContext context,
   Offset position,
@@ -1983,7 +2028,6 @@ Future<void> _showTaskMenu(
           context: context,
           useRootNavigator: true,
           globalPosition: position,
-          requestFocus: false,
           minWidth: KapyContextMenuSurface.rowMenuWidth,
           items: kapyMenuItems(shown, key: key),
         );

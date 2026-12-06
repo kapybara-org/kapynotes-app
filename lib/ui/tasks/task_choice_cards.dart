@@ -264,6 +264,7 @@ class TaskPairCard extends StatefulWidget {
     required this.onKeep,
     required this.onTake,
     required this.onStart,
+    this.onMenu,
     this.justDone,
     this.explain = false,
     this.phone = false,
@@ -275,6 +276,9 @@ class TaskPairCard extends StatefulWidget {
   final VoidCallback onKeep;
   final VoidCallback onTake;
   final VoidCallback onStart;
+
+  /// A task's menu, asked for at a point by a right-click on its side.
+  final void Function(TaskItem item, Offset at)? onMenu;
 
   /// The task just finished, when the pair asks about tasks that joined
   /// since you chose.
@@ -292,6 +296,11 @@ class _TaskPairCardState extends State<TaskPairCard> {
   /// While Stop choosing is hovered or focused, the task it starts is
   /// outlined.
   bool _startLit = false;
+
+  ValueChanged<Offset>? _menu(TaskItem item) => switch (widget.onMenu) {
+    final onMenu? => (at) => onMenu(item, at),
+    null => null,
+  };
 
   String? _added(TaskItem item, {required bool joined}) {
     final at = DateTime.fromMillisecondsSinceEpoch(item.entry.addedAt);
@@ -321,6 +330,7 @@ class _TaskPairCardState extends State<TaskPairCard> {
       keyLabel: '←',
       marked: _startLit,
       onPressed: widget.onKeep,
+      onMenu: _menu(pair.left),
       phone: phone,
     );
     final right = _PairOption(
@@ -336,6 +346,7 @@ class _TaskPairCardState extends State<TaskPairCard> {
       keyLabel: '→',
       marked: false,
       onPressed: widget.onTake,
+      onMenu: _menu(pair.right),
       phone: phone,
     );
     final quiet = phone
@@ -537,6 +548,7 @@ class _PairOption extends StatefulWidget {
     required this.keyLabel,
     required this.marked,
     required this.onPressed,
+    this.onMenu,
     required this.phone,
   });
 
@@ -548,6 +560,7 @@ class _PairOption extends StatefulWidget {
   /// Outlined as the task Stop choosing starts.
   final bool marked;
   final VoidCallback onPressed;
+  final ValueChanged<Offset>? onMenu;
   final bool phone;
 
   @override
@@ -585,6 +598,10 @@ class _PairOptionState extends State<_PairOption> {
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.onPressed,
+          onSecondaryTapUp: switch (widget.onMenu) {
+            final onMenu? => (details) => onMenu(details.globalPosition),
+            null => null,
+          },
           child: Container(
             constraints: BoxConstraints(minHeight: phone ? 44 : 0),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -871,6 +888,7 @@ class TaskDoNowCard extends StatelessWidget {
     required this.onOpen,
     required this.onNotFinished,
     required this.onDone,
+    this.onMenu,
     this.images,
     this.doneShortcut,
     this.phone = false,
@@ -883,6 +901,9 @@ class TaskDoNowCard extends StatelessWidget {
 
   /// Null on a note shared to view only, where Done is not shown.
   final VoidCallback? onDone;
+
+  /// The task's menu, asked for at a point by a right-click on the card.
+  final ValueChanged<Offset>? onMenu;
   final BlobStore? images;
   final String? doneShortcut;
   final bool phone;
@@ -1029,7 +1050,7 @@ class TaskDoNowCard extends StatelessWidget {
           ),
       ],
     );
-    return Container(
+    final card = Container(
       key: const ValueKey('tasks-do-now'),
       padding: phone
           ? const EdgeInsets.all(16)
@@ -1078,6 +1099,12 @@ class TaskDoNowCard extends StatelessWidget {
                 );
               },
             ),
+    );
+    final onMenu = this.onMenu;
+    if (onMenu == null) return card;
+    return GestureDetector(
+      onSecondaryTapUp: (details) => onMenu(details.globalPosition),
+      child: card,
     );
   }
 }

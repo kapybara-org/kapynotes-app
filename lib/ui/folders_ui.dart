@@ -360,6 +360,29 @@ class _FoldersTabState extends State<FoldersTab> {
 
   final _typedAhead = _TypedAhead();
 
+  /// The name being typed, kept here rather than in its field so a field
+  /// built afresh while it is typed, as a list that shifts under it builds
+  /// one, goes on from it (KAP-645).
+  TextEditingController? _draft;
+
+  /// Starts a name from [initial], all of it chosen, and catches what is
+  /// typed until its field has the keyboard.
+  void _startDraft([String initial = '']) {
+    _dropDraft();
+    _draft = TextEditingController(text: initial)
+      ..selection = TextSelection(baseOffset: 0, extentOffset: initial.length);
+    _typedAhead.start();
+  }
+
+  /// Lets the name go, once its field has gone with it.
+  void _dropDraft() {
+    final draft = _draft;
+    _draft = null;
+    if (draft != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => draft.dispose());
+    }
+  }
+
   FolderStore get _store => widget.store;
 
   @override
@@ -380,11 +403,13 @@ class _FoldersTabState extends State<FoldersTab> {
   void dispose() {
     widget.newFolder?.removeListener(_newFolder);
     _typedAhead.stop();
+    _dropDraft();
     super.dispose();
   }
 
   void _stopNaming() => setState(() {
     _typedAhead.stop();
+    _dropDraft();
     _renaming = null;
     _naming = false;
     _namingIn = null;
@@ -392,7 +417,7 @@ class _FoldersTabState extends State<FoldersTab> {
 
   void _newFolder([String? parentId]) {
     if (parentId != null) widget.onOpen(parentId, true);
-    _typedAhead.start();
+    _startDraft();
     setState(() {
       _renaming = null;
       _naming = true;
@@ -421,11 +446,19 @@ class _FoldersTabState extends State<FoldersTab> {
       position,
       folder,
       onClosed: (placed) => spot = placed,
+      onSubmenu: (action, beside) => runFolderAction(
+        context,
+        action,
+        beside,
+        store: _store,
+        notes: widget.notes,
+        folder: folder,
+      ),
     );
     if (!mounted) return;
     switch (choice) {
       case 'rename':
-        _typedAhead.start();
+        _startDraft(folder.name);
         setState(() {
           _naming = false;
           _renaming = folder.id;
@@ -472,11 +505,11 @@ class _FoldersTabState extends State<FoldersTab> {
         _indent(depth, phone: widget.phone) + _chevronSlot(widget.phone);
 
     if (widget.header case final header?) rows.add((_) => header);
-    Widget field(int depth, [String initial = '']) => _FolderNameField(
+    Widget field(int depth) => _FolderNameField(
       key: ValueKey(('folder-name', _typedAhead.asked)),
       inset: inset(depth),
-      initial: initial,
-      typedAhead: _typedAhead.take,
+      draft: _draft,
+      typedAhead: _typedAhead,
       onSubmit: _submit,
       onCancel: _stopNaming,
     );
@@ -515,7 +548,7 @@ class _FoldersTabState extends State<FoldersTab> {
           );
           add(
             (_) => folder.id == _renaming
-                ? field(folder.depth, folder.name)
+                ? field(folder.depth)
                 : widget.phone
                 ? row()
                 : _FolderDrop(
@@ -850,28 +883,36 @@ class NewFolderButton extends StatelessWidget {
 }
 
 /// What is typed between asking for a folder's name field and the field
-/// taking the keyboard: a frame at least, and many on a busy machine, when
+/// having the keyboard: a frame at least, and many on a busy machine, when
 /// those keys would otherwise go nowhere (KAP-645). The field starts from
 /// them, and an Enter among them keeps the name.
 class _TypedAhead {
   String _typed = '';
   bool _enter = false;
   bool _catching = false;
+  bool _built = false;
 
   /// Counts the fields asked for, so that each is built afresh and takes
   /// what was typed for it, even where one stood already.
   int asked = 0;
 
-  /// Catches keys until the field is built, and no longer than the next
-  /// frame: a field that frame doesn't build, as one at the top of a list
-  /// scrolled away from it, would never take them.
+  /// Catches keys until the field has the keyboard. A field the next frame
+  /// doesn't build, as one at the top of a list scrolled away from it,
+  /// would never take them, so then it stops there.
   void start() {
     stop();
     asked++;
     _catching = true;
+    _built = false;
     HardwareKeyboard.instance.addHandler(_key);
-    WidgetsBinding.instance.addPostFrameCallback((_) => stop());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_built) stop();
+    });
   }
+
+  /// Told by the field as it is built: keys go on being caught for it until
+  /// it [take]s them.
+  void built() => _built = true;
 
   void stop() {
     if (_catching) HardwareKeyboard.instance.removeHandler(_key);
@@ -921,6 +962,7 @@ class _FolderNameField extends StatefulWidget {
     super.key,
     required this.inset,
     this.initial = '',
+    this.draft,
     this.typedAhead,
     required this.onSubmit,
     required this.onCancel,
@@ -931,9 +973,13 @@ class _FolderNameField extends StatefulWidget {
   final double inset;
   final String initial;
 
-  /// What was typed before the field was built, taken as it is built and
-  /// started from once it has the keyboard.
-  final ({String text, bool enter}) Function()? typedAhead;
+  /// The name, where it outlives the field; else the field holds its own,
+  /// from [initial].
+  final TextEditingController? draft;
+
+  /// What was typed before the field had the keyboard, taken as it gets it
+  /// and started from.
+  final _TypedAhead? typedAhead;
   final FolderRefusal? Function(String name) onSubmit;
   final VoidCallback onCancel;
 
@@ -942,34 +988,53 @@ class _FolderNameField extends StatefulWidget {
 }
 
 class _FolderNameFieldState extends State<_FolderNameField> {
-  late final _name = TextEditingController(text: widget.initial)
-    ..selection = TextSelection(
-      baseOffset: 0,
-      extentOffset: widget.initial.length,
-    );
+  late final _name =
+      widget.draft ??
+      (TextEditingController(text: widget.initial)
+        ..selection = TextSelection(
+          baseOffset: 0,
+          extentOffset: widget.initial.length,
+        ));
   final _focus = FocusNode();
   FolderRefusal? _refusal;
+  bool _took = false;
 
   /// The field takes the keyboard once it is built, wherever it was: a menu
   /// that opened it hands the keyboard back to what it was opened from as it
-  /// closes, and autofocus gives way to that.
+  /// closes, and autofocus gives way to that. What was typed till then is
+  /// taken once it has the keyboard, or a frame after it asked for it where
+  /// something kept it.
   @override
   void initState() {
     super.initState();
-    final (:text, :enter) =
-        widget.typedAhead?.call() ?? (text: '', enter: false);
+    widget.typedAhead?.built();
+    _focus.addListener(() {
+      if (_focus.hasFocus) _takeTyped();
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _focus.requestFocus();
-      if (text.isNotEmpty) {
-        final kept = text.characters.take(folderNameMax).toString();
-        _name.value = TextEditingValue(
-          text: kept,
-          selection: TextSelection.collapsed(offset: kept.length),
-        );
-      }
-      if (enter) _submit(_name.text);
+      WidgetsBinding.instance
+        ..addPostFrameCallback((_) {
+          if (mounted) _takeTyped();
+        })
+        ..scheduleFrame();
     });
+  }
+
+  void _takeTyped() {
+    if (_took) return;
+    _took = true;
+    final (:text, :enter) =
+        widget.typedAhead?.take() ?? (text: '', enter: false);
+    if (text.isNotEmpty) {
+      final kept = text.characters.take(folderNameMax).toString();
+      _name.value = TextEditingValue(
+        text: kept,
+        selection: TextSelection.collapsed(offset: kept.length),
+      );
+    }
+    if (enter) _submit(_name.text);
   }
 
   void _submit(String name) {
@@ -979,7 +1044,7 @@ class _FolderNameFieldState extends State<_FolderNameField> {
 
   @override
   void dispose() {
-    _name.dispose();
+    if (widget.draft == null) _name.dispose();
     _focus.dispose();
     super.dispose();
   }
@@ -1139,29 +1204,34 @@ class TreeNoteFace extends StatelessWidget {
 }
 
 /// Move to folder… on a note's menu, or on the picked notes': opens the
-/// folder list from [spot] and files them where it picks, as [fileNotes]
-/// does.
-Future<void> moveNotesToFolder(
+/// folder list from [spot], or with [beside] beside the menu still open
+/// there, and files them where it picks, as [fileNotes] does. Says whether
+/// that menu closes: not when esc came back to it.
+Future<bool> moveNotesToFolder(
   BuildContext context,
   MenuSpot spot,
   FolderStore store,
-  List<String> noteIds,
-) async {
+  List<String> noteIds, {
+  bool beside = false,
+}) async {
   final picked = await _pickFolderAt(
     context,
     spot,
     store: store,
     current: {for (final id in noteIds) store.tree.folderOf(id)},
     check: (folderId) => store.checkFile(noteIds, folderId),
+    beside: beside,
   );
-  if (picked == null) return;
+  if (picked == null) return true;
+  if (!picked.picked) return false;
   // A row the picker came from can be gone by now, as a folder made in it
   // reshuffles the tree; the notes go where they were sent all the same.
   if (!context.mounted) {
     store.file(noteIds, picked.folderId);
-    return;
+    return true;
   }
   fileNotes(context, store, noteIds, picked.folderId);
+  return true;
 }
 
 /// Files [noteIds] in [folderId], null being My notes, and says where, with
@@ -1228,6 +1298,7 @@ List<List<KapyMenuAction>> folderActions({bool newInside = true}) => [
       value: 'move',
       label: 'Move to…',
       icon: KapyIcons.folderMoveOutlined,
+      submenu: true,
     ),
   ],
   [
@@ -1241,27 +1312,38 @@ List<List<KapyMenuAction>> folderActions({bool newInside = true}) => [
 ];
 
 /// [folder]'s menu at [position], and the action picked from it. [onClosed]
-/// is told where the menu sat, for the list or the field its action opens.
+/// is told where the menu sat, for the list or the field its action opens,
+/// and [onSubmenu] runs Move to… beside the open menu, as [runFolderAction]
+/// does.
 Future<String?> showFolderMenu(
   BuildContext context,
   Offset position,
   Folder folder, {
   bool newInside = true,
   ValueSetter<MenuSpot>? onClosed,
-}) => showKapyContextMenu<String>(
-  context: context,
-  globalPosition: position,
-  onClosed: onClosed,
-  items: kapyMenuItems((
-    heading: null,
-    groups: folderActions(newInside: newInside),
-  ), key: (value) => '$value-folder-${folder.id}'),
-);
+  required Future<bool> Function(String action, MenuSpot beside) onSubmenu,
+}) {
+  final groups = folderActions(newInside: newInside);
+  return showKapyContextMenu<String>(
+    context: context,
+    globalPosition: position,
+    onClosed: onClosed,
+    submenus: submenusOf(groups.expand((group) => group)),
+    onSubmenu: onSubmenu,
+    items: kapyMenuItems((
+      heading: null,
+      groups: groups,
+    ), key: (value) => '$value-folder-${folder.id}'),
+  );
+}
 
 /// Does [action], one of [folderActions], to [folder] from a menu that sat
-/// at [spot]. Rename and New folder inside take the name in a field there.
-/// [notes] are the ones folders hold, which Delete counts.
-Future<void> runFolderAction(
+/// at [spot]. Rename and New folder inside take the name in a field there,
+/// and Move to… opens the folder list beside the menu. [notes] are the ones
+/// folders hold, which Delete counts. Says whether the menu closes after,
+/// as [showKapyContextMenu]'s onSubmenu asks: not when esc in Move to…'s
+/// list came back to it.
+Future<bool> runFolderAction(
   BuildContext context,
   String action,
   MenuSpot spot, {
@@ -1288,10 +1370,11 @@ Future<void> runFolderAction(
         },
       );
     case 'move':
-      await _moveFolder(context, spot, store, folder);
+      return _moveFolder(context, spot, store, folder);
     case 'delete':
       await _deleteFolder(context, store, notes, folder);
   }
+  return true;
 }
 
 /// A field from [spot] that names a folder, starting from [initial]. ↵
@@ -1373,9 +1456,11 @@ Future<void> _deleteFolder(
   );
 }
 
-/// Move to… on a folder's menu: moves it with everything in it, and says
-/// where, with an Undo that puts it back.
-Future<void> _moveFolder(
+/// Move to… on a folder's menu: opens the folder list beside the menu,
+/// moves the folder with everything in it, and says where, with an Undo
+/// that puts it back. Says whether the menu closes: not when esc came back
+/// to it.
+Future<bool> _moveFolder(
   BuildContext context,
   MenuSpot spot,
   FolderStore store,
@@ -1389,13 +1474,16 @@ Future<void> _moveFolder(
     current: {from},
     moving: folder.id,
     check: (parentId) => store.checkMove(folder.id, parentId: parentId),
+    beside: true,
   );
-  if (picked == null || picked.folderId == from) return;
+  if (picked == null) return true;
+  if (!picked.picked) return false;
+  if (picked.folderId == from) return true;
   final refusal = store.move(folder.id, parentId: picked.folderId);
-  if (!context.mounted) return;
+  if (!context.mounted) return true;
   if (refusal != null) {
     Toast.show(context, folderRefusalText(refusal), isError: true);
-    return;
+    return true;
   }
   Toast.show(
     context,
@@ -1403,6 +1491,7 @@ Future<void> _moveFolder(
     action: 'Undo',
     onAction: () => store.move(folder.id, parentId: from),
   );
+  return true;
 }
 
 /// A place as the toasts and the delete question name it: a folder's name
@@ -1414,26 +1503,35 @@ String _placeName(FolderTree tree, String? folderId) =>
     };
 
 /// Opens the folder list from [spot] and returns the place picked: a
-/// folder's id, or null for My notes. Nothing comes back when it's closed.
-Future<({String? folderId})?> _pickFolderAt(
+/// folder's id, or null for My notes. With [beside], it opens beside the
+/// menu at [spot], as a submenu does, rather than in its place. Esc returns
+/// nothing picked, to go back to that menu, and a click outside returns
+/// nothing at all.
+Future<({String? folderId, bool picked})?> _pickFolderAt(
   BuildContext context,
   MenuSpot spot, {
   required FolderStore store,
   required Set<String?> current,
   String? moving,
   required FolderRefusal? Function(String? folderId) check,
-}) => showKapyPopover<({String? folderId})>(
+  bool beside = false,
+}) => showKapyPopover<({String? folderId, bool picked})>(
   context: context,
   barrierLabel: 'Close folders',
   pageBuilder: (context, _, _) => CustomSingleChildLayout(
-    delegate: PopoverAtSpot(spot, mediaPadding: MediaQuery.paddingOf(context)),
+    delegate: PopoverAtSpot(
+      spot,
+      mediaPadding: MediaQuery.paddingOf(context),
+      beside: beside,
+    ),
     child: _FolderPicker(
       store: store,
       current: current,
       moving: moving,
       check: check,
-      onPicked: (folderId) => Navigator.of(context).pop((folderId: folderId)),
-      onClose: () => Navigator.of(context).pop(),
+      onPicked: (folderId) =>
+          Navigator.of(context).pop((folderId: folderId, picked: true)),
+      onClose: () => Navigator.of(context).pop((folderId: null, picked: false)),
     ),
   ),
 );
@@ -1818,13 +1916,17 @@ String? _holds(int notes, int folders, String? place, {required bool empty}) {
       'in ${place ?? 'My notes'}';
 }
 
-/// Add notes over a folder's page so narrow that it would hide the notes:
-/// put away until the page's own Add notes asks for it, and again once its ×
-/// does, so a folder opens to its notes there (KAP-646).
+/// Whether Add notes is open over a folder's page too narrow to keep it
+/// beside the notes: only once the page's own Add notes asks for it, until
+/// its × puts it away, so a folder, a new one too, opens to its heading and
+/// its notes there rather than under a card that covers them (KAP-646,
+/// KAP-726). Add notes open beside a page that then narrows stays open over
+/// it, as [seenBeside] records.
 class _AskedAddNotes extends StatefulWidget {
-  const _AskedAddNotes({required this.builder});
+  const _AskedAddNotes({super.key, required this.builder});
 
-  final Widget Function(bool adding, ValueChanged<bool> onAdding) builder;
+  final Widget Function(_AskedAddNotesState asked, ValueChanged<bool> onAdding)
+  builder;
 
   @override
   State<_AskedAddNotes> createState() => _AskedAddNotesState();
@@ -1833,9 +1935,17 @@ class _AskedAddNotes extends StatefulWidget {
 class _AskedAddNotesState extends State<_AskedAddNotes> {
   bool _adding = false;
 
+  /// Whether Add notes is open over the page.
+  bool get adding => _adding;
+
+  /// Add notes as the page last laid it out beside the notes, which it
+  /// keeps over the page should the page narrow. It changes nothing on
+  /// screen until then, so it sets no state.
+  void seenBeside(bool open) => _adding = open;
+
   @override
   Widget build(BuildContext context) =>
-      widget.builder(_adding, (adding) => setState(() => _adding = adding));
+      widget.builder(this, (adding) => setState(() => _adding = adding));
 }
 
 /// A folder open in a tab: its name, what it holds and where it sits, the
@@ -1843,9 +1953,9 @@ class _AskedAddNotesState extends State<_AskedAddNotes> {
 /// notes by day, those in its folders included. Notes dropped on the page
 /// are filed in the folder, and on a card in that card's folder. Add notes
 /// stands at its right until its × puts it away for the page's own Add notes
-/// to bring back. Where the page is too narrow for both, it goes over the
-/// page's right edge, and where it would hide the notes there, it opens only
-/// when the page's Add notes asks for it.
+/// to bring back. Where the page is too narrow for both, it opens only when
+/// the page's Add notes asks for it, and then goes over the page's right
+/// edge.
 class FolderPage extends StatelessWidget {
   const FolderPage({
     super.key,
@@ -1928,11 +2038,6 @@ class FolderPage extends StatelessWidget {
   static const double _panelWidth = 320;
   static const double _pageLeast = 360;
 
-  /// The least a page keeps for Add notes to open over it by itself. Over a
-  /// narrower one it would hide the notes and the page's own Add notes, so
-  /// there it waits to be asked (KAP-646).
-  static const double _overLeast = _panelWidth + 12 + 2 * _edge;
-
   @override
   Widget build(BuildContext context) {
     final folder = tree.byId(folderId);
@@ -1973,79 +2078,80 @@ class FolderPage extends StatelessWidget {
       onAdd: (noteIds) => onFile(noteIds, folderId, adding: true),
       onClose: () => onAdding(false),
     );
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth >= _panelWidth + _pageLeast) {
-          if (!addNotes) return page(false, onAddNotes);
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(child: page(true, onAddNotes)),
-              ToastClearance.beside(
-                child: Container(
-                  width: _panelWidth,
-                  decoration: BoxDecoration(
-                    color: palette.surfaceBackground,
-                    border: Border(left: BorderSide(color: palette.separator)),
-                  ),
-                  child: InkLayer(child: panel(onAddNotes)),
-                ),
-              ),
-            ],
-          );
-        }
-        final radius = BorderRadius.circular(AppRadii.surface);
-        Widget over(bool adding, ValueChanged<bool> onAdding) => Stack(
-          fit: StackFit.expand,
-          children: [
-            page(adding, onAdding),
-            if (adding)
-              Positioned(
-                top: 12,
-                right: 12,
-                bottom: 12,
-                width: math.min(_panelWidth, constraints.maxWidth - 24),
-                child: ToastClearance.beside(
-                  child: DecoratedBox(
+    return _AskedAddNotes(
+      key: ValueKey(folderId),
+      builder: (asked, onAsked) => LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth >= _panelWidth + _pageLeast) {
+            asked.seenBeside(addNotes);
+            if (!addNotes) return page(false, onAddNotes);
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: page(true, onAddNotes)),
+                ToastClearance.beside(
+                  child: Container(
+                    width: _panelWidth,
                     decoration: BoxDecoration(
-                      color: palette.wellBackground,
-                      border: Border.all(color: palette.separator),
-                      borderRadius: radius,
-                      boxShadow: [
-                        BoxShadow(
-                          color: palette.shadowAt(0x99),
-                          offset: const Offset(0, 24),
-                          blurRadius: 48,
-                          spreadRadius: -16,
-                        ),
-                        BoxShadow(
-                          color: palette.shadowAt(0x59),
-                          offset: const Offset(0, 2),
-                          blurRadius: 8,
-                        ),
-                      ],
+                      color: palette.surfaceBackground,
+                      border: Border(
+                        left: BorderSide(color: palette.separator),
+                      ),
                     ),
-                    child: InkLayer(
-                      child: ClipRRect(
+                    child: InkLayer(child: panel(onAddNotes)),
+                  ),
+                ),
+              ],
+            );
+          }
+          final radius = BorderRadius.circular(AppRadii.surface);
+          Widget over(bool adding, ValueChanged<bool> onAdding) => Stack(
+            fit: StackFit.expand,
+            children: [
+              page(adding, onAdding),
+              if (adding)
+                Positioned(
+                  top: 12,
+                  right: 12,
+                  bottom: 12,
+                  width: math.min(_panelWidth, constraints.maxWidth - 24),
+                  child: ToastClearance.beside(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: palette.wellBackground,
+                        border: Border.all(color: palette.separator),
                         borderRadius: radius,
-                        child: panel(onAdding),
+                        boxShadow: [
+                          BoxShadow(
+                            color: palette.shadowAt(0x99),
+                            offset: const Offset(0, 24),
+                            blurRadius: 48,
+                            spreadRadius: -16,
+                          ),
+                          BoxShadow(
+                            color: palette.shadowAt(0x59),
+                            offset: const Offset(0, 2),
+                            blurRadius: 8,
+                          ),
+                        ],
+                      ),
+                      child: InkLayer(
+                        child: ClipRRect(
+                          borderRadius: radius,
+                          child: panel(onAdding),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-          ],
-        );
-        if (constraints.maxWidth >= _overLeast) {
-          return over(addNotes, onAddNotes);
-        }
-        return _AskedAddNotes(
-          builder: (adding, onAdding) => over(adding, (shown) {
-            onAdding(shown);
+            ],
+          );
+          return over(asked.adding, (shown) {
+            onAsked(shown);
             onAddNotes(shown);
-          }),
-        );
-      },
+          });
+        },
+      ),
     );
   }
 

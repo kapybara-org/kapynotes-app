@@ -1,6 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ui/context_menu.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -13,9 +16,9 @@ void main() {
   for (final size in const [Size(1280, 800), Size(400, 800)]) {
     for (final brightness in Brightness.values) {
       testWidgets(
-        "a note row's menu and its Move to folder… list open inside the "
-        'notes list and leave the row uncovered, ${size.width.toInt()} wide, '
-        '${brightness.name}',
+        "a note row's menu opens inside the notes list and its Move to "
+        'folder… list beside it, inside the window, and neither covers the '
+        'row, ${size.width.toInt()} wide, ${brightness.name}',
         (tester) async {
           await pumpForGolden(
             tester,
@@ -73,10 +76,36 @@ void main() {
             final picker = tester.getRect(
               find.byKey(const ValueKey('folder-picker')),
             );
-            expect(pane.intersect(picker), picker, reason: reason);
+            expect(
+              tester.getRect(find.byKey(const ValueKey('kapy-context-menu'))),
+              menu,
+              reason: '$reason: the menu stays open under its list',
+            );
+            expect(
+              (Offset.zero & size).intersect(picker),
+              picker,
+              reason: reason,
+            );
+            // Beside the menu, or where the window has no room for both,
+            // over it but never in its place.
+            expect(
+              math.max(picker.left - menu.left, menu.right - picker.right),
+              size.width < 500
+                  ? greaterThanOrEqualTo(PopoverAtSpot.besidePeek)
+                  : greaterThanOrEqualTo(menu.width),
+              reason: '$reason: the list $picker beside the menu $menu',
+            );
             expect(picker.overlaps(row), isFalse, reason: reason);
             await tester.sendKeyEvent(LogicalKeyboardKey.escape);
             await tester.pumpAndSettle();
+            expect(find.byKey(const ValueKey('folder-picker')), findsNothing);
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+            await tester.pumpAndSettle();
+            expect(
+              find.byKey(const ValueKey('kapy-context-menu')),
+              findsNothing,
+              reason: '$reason: esc came back to the menu, and esc closes it',
+            );
           }
 
           for (final row in [first, last]) {

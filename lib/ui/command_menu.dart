@@ -668,6 +668,13 @@ class _CommandMenuState extends State<CommandMenu> {
     ];
     final all = _scope == _Scope.all;
     final make = widget.phone;
+    final anything =
+        (all && actions.isNotEmpty) ||
+        (all && settingsLines.isNotEmpty) ||
+        (_shows(_Scope.notes) && (written.isNotEmpty || archived > 0)) ||
+        (all && tree != null && folders.isNotEmpty) ||
+        (_shows(_Scope.tasks) && tasks.isNotEmpty) ||
+        (_shows(_Scope.drawings) && drawings.isNotEmpty);
     return [
       if (all && actions.isNotEmpty) ...[
         const _Line.heading('Actions'),
@@ -703,6 +710,13 @@ class _CommandMenuState extends State<CommandMenu> {
         for (final note in drawings.take(CommandMenu.perKind)) _noteRow(note),
       ],
       if (all && !settingsFirst) ...settingsLines,
+      if (!anything)
+        _Line.heading(switch (_scope) {
+          _Scope.all => 'Nothing matches',
+          _Scope.notes => 'No notes match',
+          _Scope.tasks => 'No tasks match',
+          _Scope.drawings => 'No drawings match',
+        }),
       _Line.heading(make ? 'Make' : 'Use “$text”'),
       if (widget.tasks != null && (make ? _scope == _Scope.tasks : true))
         _Line.row(

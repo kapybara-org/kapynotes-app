@@ -975,12 +975,14 @@ extension on Sidebar {
               value: 'picked-tags',
               label: 'Tags…',
               icon: KapyIcons.tagRounded,
+              submenu: true,
             ),
           if (_fileable(joining).isNotEmpty)
             const KapyMenuAction(
               value: 'picked-folder',
               label: 'Move to folder…',
               icon: KapyIcons.folderMoveOutlined,
+              submenu: true,
             ),
           ...those(const [
             PickedAction.hide,
@@ -999,22 +1001,37 @@ extension on Sidebar {
   }
 
   /// Does what the picked notes' menu names. Tags and Move to folder… open
-  /// their pickers from [anchor]; the rest go to [onPicked].
-  Future<void> _choosePicked(
+  /// their pickers from [anchor], or with [beside] beside the menu still
+  /// open there; the rest go to [onPicked]. Says whether that menu closes
+  /// after, as [showKapyContextMenu]'s onSubmenu asks.
+  Future<bool> _choosePicked(
     String value,
     BuildContext context,
-    MenuSpot anchor,
-  ) async {
+    MenuSpot anchor, {
+    bool beside = false,
+  }) async {
     if (value == 'picked-tags') {
-      return showTagPickerAt(context, anchor, _taggable(context));
+      return showTagPickerAt(
+        context,
+        anchor,
+        _taggable(context),
+        beside: beside,
+      );
     }
     if (folders case final folders? when value == 'picked-folder') {
-      return moveNotesToFolder(context, anchor, folders.store, _fileable());
+      return moveNotesToFolder(
+        context,
+        anchor,
+        folders.store,
+        _fileable(),
+        beside: beside,
+      );
     }
     for (final (action, notes) in _pickedChoices()) {
       if (value != 'picked-${action.name}' || notes.isEmpty) continue;
       onPicked?.call(action, [for (final note in notes) note.id]);
     }
+    return true;
   }
 
   /// [action] on the picked notes it applies to; null where it applies to
@@ -3870,9 +3887,15 @@ class NoteRow extends StatefulWidget {
   /// While picking, the menu a right click or long press opens instead of
   /// the note's own, for every picked note with this one among them, and
   /// what was chosen from it, with the row's context and where a picker it
-  /// opens goes.
+  /// opens goes, or with beside the menu it opens beside, still open. Says
+  /// whether that menu closes after.
   final KapyMenu Function(BuildContext context)? pickedActions;
-  final Future<void> Function(String value, BuildContext context, MenuSpot at)?
+  final Future<bool> Function(
+    String value,
+    BuildContext context,
+    MenuSpot at, {
+    bool beside,
+  })?
   onPickedAction;
 
   /// Whether the note is in a shared space, which the row marks so a person
@@ -4046,15 +4069,24 @@ class _NoteRowState extends State<NoteRow> {
         items: kapyMenuItems(menu, key: _actionKey),
         onClosed: (placed) => spot = placed,
         minWidth: KapyContextMenuSurface.rowMenuWidth,
+        submenus: submenusOf(menu.groups.expand((group) => group)),
+        onSubmenu: (choice, beside) =>
+            _choose(choice, at: beside, beside: true),
       );
     }
     await _choose(choice, at: spot);
   }
 
   /// Runs one of the row's menu choices. The menu offers them, and so does the
-  /// row itself as accessibility actions, so both go through here.
-  Future<void> _choose(String? choice, {MenuSpot? at}) async {
-    if (!mounted) return;
+  /// row itself as accessibility actions, so both go through here. With
+  /// [beside], a list it opens goes beside the menu still open at [at]; says
+  /// whether that menu closes after.
+  Future<bool> _choose(
+    String? choice, {
+    MenuSpot? at,
+    bool beside = false,
+  }) async {
+    if (!mounted) return true;
     MenuSpot anchor() {
       final box = context.findRenderObject() as RenderBox?;
       return at ??
@@ -4066,17 +4098,22 @@ class _NoteRowState extends State<NoteRow> {
     }
 
     if (widget.selecting) {
-      if (choice != null) {
-        await widget.onPickedAction?.call(choice, context, anchor());
-      }
-      return;
+      if (choice == null) return true;
+      return await widget.onPickedAction?.call(
+            choice,
+            context,
+            anchor(),
+            beside: beside,
+          ) ??
+          true;
     }
-    await runNoteMenuChoice(
+    return runNoteMenuChoice(
       context,
       choice,
       noteId: widget.note.id,
       actions: _actions,
       at: anchor,
+      beside: beside,
     );
   }
 

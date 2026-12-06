@@ -228,6 +228,70 @@ void main() {
     expect(keycapOn(tester, 'New task'), '⇧⌘N');
   });
 
+  testWidgets('words that match nothing say Nothing matches above what they '
+      'can become, and only then (KAP-728)', (tester) async {
+    await setUpNotes(tester);
+    await pumpMenu(tester);
+    await type(tester, 'zebracrossing');
+
+    final none = find.text('Nothing matches');
+    final use = find.text('Use “zebracrossing”');
+    expect(none, findsOneWidget);
+    expect(use, findsOneWidget);
+    expect(row('New note: zebracrossing'), findsOneWidget);
+    expect(
+      tester.getTopLeft(none).dy,
+      lessThan(tester.getTopLeft(use).dy),
+      reason: 'it reads first, then what the words can become',
+    );
+    expect(
+      tester.getTopLeft(none).dx,
+      tester.getTopLeft(use).dx,
+      reason: 'in the headings\' own place and style',
+    );
+
+    await type(tester, 'sintra');
+    expect(none, findsNothing);
+  });
+
+  testWidgets('on a phone, a scope that matches nothing names its own kind '
+      '(KAP-728)', (tester) async {
+    await setUpNotes(tester);
+    await pumpMenu(tester, phone: true);
+    await type(tester, 'zebracrossing');
+    expect(find.text('Nothing matches'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('command-scope-notes')));
+    await tester.pumpAndSettle();
+    expect(find.text('No notes match'), findsOneWidget);
+    expect(find.text('Nothing matches'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('command-scope-tasks')));
+    await tester.pumpAndSettle();
+    expect(find.text('No tasks match'), findsOneWidget);
+    expect(find.text('No notes match'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('command-scope-drawings')));
+    await tester.pumpAndSettle();
+    expect(find.text('No drawings match'), findsOneWidget);
+  });
+
+  testWidgets('a scope that matches nothing says so even when a setting '
+      'matches, as Settings shows only across everything (KAP-728)', (
+    tester,
+  ) async {
+    await setUpNotes(tester);
+    await pumpMenu(tester, phone: true, withSettings: true);
+    await type(tester, 'text size');
+    expect(find.text('Settings'), findsOneWidget);
+    expect(find.text('Nothing matches'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('command-scope-tasks')));
+    await tester.pumpAndSettle();
+    expect(find.text('Settings'), findsNothing);
+    expect(find.text('No tasks match'), findsOneWidget);
+  });
+
   testWidgets('typing searches notes, tasks and drawings, offers the words '
       'as a task or a note, and counts what Archive holds', (tester) async {
     await setUpNotes(tester);
