@@ -424,6 +424,7 @@ void main() {
 
   Future<void> hideKeyboard(WidgetTester tester) async {
     FocusManager.instance.primaryFocus?.unfocus();
+    await SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
     await settleKeyboard(tester, up: false);
   }
 
@@ -797,7 +798,12 @@ void main() {
     await openNote(tester, 'Lisbon trip budget');
     await openKapyAi(tester, seed);
     await eachWay(tester, (way) async {
-      await both(tester, seed, 'tablet-kapy-ai-$way');
+      await both(
+        tester,
+        seed,
+        'tablet-kapy-ai-$way',
+        show: () => hideKeyboard(tester),
+      );
     });
   });
 

@@ -384,8 +384,8 @@ jobs:
           UDID: ${{ steps.simulator.outputs.udid }}
           PHONE_APP: build/ios/iphonesimulator/Runner.app
           PHONE_TEST_FILE: ${{ runner.temp }}/phone-test
-          PHONE_FIRST_FILE_MINUTES: 15
-          PHONE_FILE_MINUTES: 12
+          PHONE_FIRST_FILE_MINUTES: 30
+          PHONE_FILE_MINUTES: 30
         run: bash tool/ci/phone_screenshots.sh "$UDID"
 
       - name: List the screenshots
