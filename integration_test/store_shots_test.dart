@@ -15,6 +15,7 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
@@ -388,6 +389,10 @@ void main() {
 
   Future<void> launch(WidgetTester tester, _Seed seed) async {
     await deviceAction('clean-bar');
+    final size = tester.view.physicalSize / tester.view.devicePixelRatio;
+    if (size.shortestSide >= 600 && !seed.prefs.sidebarVisible) {
+      seed.prefs.toggleSidebar();
+    }
     await tester.pumpWidget(seed.app());
     await tester.pumpAndSettle(const Duration(seconds: 1));
     final back = find.byKey(const ValueKey('note-back'));
@@ -538,20 +543,25 @@ void main() {
           await screenshot('$name-$shot-${brightness.name}', device: true);
         }
         if (index < cards.length - 1) {
-          final rect = tester.getRect(find.byType(RecapStoryView));
-          await tester.tapAt(
-            Offset(rect.left + rect.width * 0.8, rect.top + rect.height * 0.19),
-          );
+          final size = tester.view.physicalSize / tester.view.devicePixelRatio;
+          if (size.shortestSide >= 600) {
+            await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+          } else {
+            final rect = tester.getRect(find.byType(RecapStoryView));
+            await tester.tapAt(
+              Offset(
+                rect.left + rect.width * 0.8,
+                rect.top + rect.height * 0.19,
+              ),
+            );
+          }
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 900));
         }
       }
-      await tester.fling(
-        find.byType(RecapStoryView),
-        const Offset(0, 400),
-        1500,
-      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
+      expect(find.byType(RecapStoryView), findsNothing);
     }
   }
 

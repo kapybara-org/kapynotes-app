@@ -352,6 +352,7 @@ Future<String?> _act(String device, String action) async {
 /// signal and no notification icons. Null once it is, else why not.
 Future<String?> _cleanBar(String device) async {
   for (final step in [
+    ['settings', 'put', 'global', 'hide_error_dialogs', '1'],
     ['settings', 'put', 'global', 'sysui_demo_allowed', '1'],
     [
       'am',
@@ -417,16 +418,7 @@ Future<String?> _cleanBar(String device) async {
       'network',
       '-e',
       'mobile',
-      'show',
-      '-e',
-      'datatype',
-      'lte',
-      '-e',
-      'fully',
-      'true',
-      '-e',
-      'level',
-      '4',
+      'hide',
     ],
     [
       'am',
