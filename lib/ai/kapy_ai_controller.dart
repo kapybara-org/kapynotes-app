@@ -658,11 +658,18 @@ class KapyAiController extends KapyAi {
 
   /// A chat is named by its first question, on one line and no longer than
   /// a note's title.
+  /// The first question on one line, cut after its last whole word that
+  /// fits, or within the word when one word alone runs past the limit.
   static String _titleFor(String question) {
-    final line = _oneLine(question);
-    return line.length > _titleLimit
-        ? '${line.substring(0, _titleLimit).trimRight()}…'
-        : line;
+    final runes = _oneLine(question).runes.toList();
+    if (runes.length <= _titleLimit) return String.fromCharCodes(runes);
+    var cut = _titleLimit;
+    if (runes[cut] != 0x20) {
+      final space = runes.sublist(0, cut).lastIndexOf(0x20);
+      if (space >= _titleLimit ~/ 2) cut = space;
+    }
+    final head = String.fromCharCodes(runes.take(cut)).trimRight();
+    return '${head.replaceFirst(RegExp(r'[\s,;:–—-]+$'), '')}…';
   }
 
   static const int _titleLimit = 60;

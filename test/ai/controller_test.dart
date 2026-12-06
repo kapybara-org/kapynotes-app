@@ -1501,6 +1501,22 @@ void main() {
       expect(ai.current!.title, '${'x' * 60}…');
     });
 
+    test('a long first question is cut after a whole word for the title, '
+        'and never inside an emoji', () async {
+      final ai = await build();
+      await ai.ask(
+        'What should I add to my packing list for the Lisbon trip, given '
+        'the rain?',
+      );
+      expect(
+        ai.current!.title,
+        'What should I add to my packing list for the Lisbon trip…',
+      );
+      ai.newChat();
+      await ai.ask('${'x' * 59}😀 and more');
+      expect(ai.current!.title, '${'x' * 59}😀…');
+    });
+
     test('picking with no chat open sets the next chat\'s model', () async {
       final ai = await build(billing: await billingOn(pro: true));
       ai.pickModel(FakeDeviceModel.apple);
