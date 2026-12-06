@@ -34,8 +34,9 @@ class SidebarTimeline {
   /// Which cards are open, for as long as the app runs.
   final RecapFolds folds;
 
-  /// The note whose cards open once, so it is in view: the note open, or on
-  /// a phone the note just left, which the list doesn't light.
+  /// The note whose cards open once, so it is in view: on a phone the note
+  /// open or just left, which the list doesn't light; on a desktop one
+  /// opened from search, a link, a task or a pinned card.
   final String? reveal;
 
   /// What each row's recap icon makes and opens. Null where Kapy AI isn't

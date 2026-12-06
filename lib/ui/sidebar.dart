@@ -45,6 +45,7 @@ import 'recaps/recap_rail.dart';
 import 'regular_width.dart';
 import 'safety_dialogs.dart';
 import 'sharing_sheet.dart';
+import 'sidebar_days.dart';
 import 'sidebar_timestamp.dart';
 import 'tag_colours.dart';
 import 'tag_ui.dart';
@@ -186,6 +187,8 @@ class Sidebar extends StatelessWidget {
     this.onOpenToSide,
     this.openElsewhereIds = const {},
     this.ofPickedDay,
+    this.openDay,
+    this.changedElsewhere,
     this.pickedLater,
     this.onPickDay,
     this.revealId,
@@ -284,6 +287,15 @@ class Sidebar extends StatelessWidget {
   /// Whether a note is on the day last picked in the page's week, whose rows
   /// are ringed together in their card. Asked only of the rows built.
   final bool Function(Note note)? ofPickedDay;
+
+  /// The day whose notes are the page's tabs, whose date a desktop's list
+  /// outlines, as it does a folded month or year holding it. Null where the
+  /// page has no days.
+  final DateTime? openDay;
+
+  /// Whether a note changed on another device, or someone it is shared with
+  /// changed it, since it was last open here: its row's time says so.
+  final bool Function(String id)? changedElsewhere;
 
   /// A later day picked in the week, and its notes, which wait off the list
   /// until their day: shown under that day's heading over the list while the
@@ -1349,6 +1361,7 @@ extension on Sidebar {
     onOpenToSide: onOpenToSide == null ? null : () => onOpenToSide!(note.id),
     drag: _dragOf(note),
     openElsewhere: openElsewhereIds.contains(note.id),
+    changedElsewhere: changedElsewhere?.call(note.id) ?? false,
     revealed: reveals && note.id == revealId,
     onOpenInNewTab: onOpenInNewTab == null
         ? null
@@ -1471,8 +1484,9 @@ extension on Sidebar {
   /// timeline's [SidebarTimeline.reveal] note has its cards opened, once.
   ({RecapTimeline rail, List<(RecapRow, List<Note>)> lines}) _onRail(
     SidebarTimeline timeline,
-    List<Note> mine,
-  ) {
+    List<Note> mine, {
+    bool todayApart = false,
+  }) {
     final rail = RecapTimeline(
       notes: timeline.notes,
       tasks: timeline.tasks,
@@ -1485,7 +1499,7 @@ extension on Sidebar {
     timeline.folds.reveal(timeline.reveal, rail.holding);
     final order = {for (final (index, note) in mine.indexed) note.id: index};
     final lines = <(RecapRow, List<Note>)>[];
-    for (final row in rail.rows(timeline.folds)) {
+    for (final row in rail.rows(timeline.folds, todayApart: todayApart)) {
       if (row is! RecapDayRow) {
         lines.add((row, const []));
         continue;
@@ -1498,6 +1512,31 @@ extension on Sidebar {
     }
     return (rail: rail, lines: lines);
   }
+
+  /// How a row of the timeline is keyed: its period's kind and first day.
+  static String _recapKey(RecapPeriod period) =>
+      '${period.kind.name}-${period.first.year}-${period.first.month}-'
+      '${period.first.day}';
+
+  /// [period]'s recap icon on [ground], or none where Kapy AI can't make
+  /// recaps or the row has no state.
+  Widget? _recapIcon(
+    SidebarTimeline timeline,
+    RecapPeriod period,
+    RecapState? state,
+    Color ground,
+  ) => switch ((timeline.recaps, state)) {
+    (final recaps?, final state?) => RecapIcon(
+      key: ValueKey('recap-icon-${_recapKey(period)}'),
+      period: period,
+      state: state,
+      maker: recaps.maker,
+      hooks: recaps.hooks,
+      phone: phone,
+      ground: ground,
+    ),
+    _ => null,
+  };
 
   /// The heading over one group of the Shared list. A tap opens the page of
   /// the first person it names: the owner of a From group, and the first by
@@ -1575,6 +1614,10 @@ extension on Sidebar {
     // to scroll to while it is too far off to be built.
     int? revealAt;
 
+    // Each open month's and year's rows on a desktop, whose header stays at
+    // the list's top while they scroll under it.
+    final held = <_Held>[];
+
     void heading(
       Widget heading, {
       bool onAxis = true,
@@ -1622,6 +1665,9 @@ extension on Sidebar {
       bool clockOnly = false,
       double lead = 0,
       bool headed = false,
+      Widget? beside,
+      double Function(BuildContext context)? besideHeight,
+      bool ringsPicked = true,
     }) {
       final list = notes.toList();
       if (gridded) {
@@ -1691,6 +1737,7 @@ extension on Sidebar {
       // The picked day's notes in a run of rows ringed together, the card
       // keeping its own fill (2UVS-0).
       bool picked(int index) =>
+          ringsPicked &&
           index >= 0 &&
           index < list.length &&
           (ofPickedDay?.call(list[index]) ?? false);
@@ -1758,35 +1805,193 @@ extension on Sidebar {
             ),
           );
         }
-        rows.add(
-          (context) => carded(
-            context,
-            phone
-                ? note(each)
-                : Stack(
+        // A desktop's rows sit 4 in from the card's edges, so the open
+        // row's fill is a rounded slip inside the card (E3, p-H-0). Its
+        // hairline lies under the row, which a lit row's fill covers.
+        const inset = NoteListRowFace.inset;
+        Widget card(BuildContext context) => carded(
+          context,
+          phone
+              ? note(each)
+              : Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    inset,
+                    index == 0 ? inset : 0,
+                    inset,
+                    index == list.length - 1 ? inset : 0,
+                  ),
+                  child: Stack(
                     children: [
-                      note(each),
                       if (index > 0)
                         Positioned(
                           top: 0,
-                          left: indent,
-                          right: 0,
+                          left: indent - inset,
+                          right: inset,
                           child: ColoredBox(
                             color: hairline(context, index),
                             child: SizedBox(height: AppHairline.of(context)),
                           ),
                         ),
+                      note(each),
                     ],
                   ),
-            first: index == 0,
-            last: index == list.length - 1,
-            index: index,
-          ),
+                ),
+          first: index == 0,
+          last: index == list.length - 1,
+          index: index,
         );
+        if (index == 0 && beside != null) {
+          // The day's date sits beside its first row, and a day of one note
+          // is as tall as its date at least.
+          rows.add(
+            (context) => Stack(
+              clipBehavior: Clip.none,
+              fit: StackFit.passthrough,
+              children: [
+                if (list.length == 1 && besideHeight != null)
+                  SizedBox(height: besideHeight(context)),
+                card(context),
+                Positioned(left: margin, top: 0, child: beside),
+              ],
+            ),
+          );
+          if (beside is RevealAtTop) revealAt = rows.length - 1;
+        } else {
+          rows.add(card);
+        }
       }
     }
 
-    // Home by date on the timeline's rail. Each row carries the gap over
+    // Home by date on a desktop (E3, p-H-0): each day's date beside its
+    // card, today alone at the top, then this month's days, this year's
+    // earlier months and the earlier years, each month and year folding into
+    // a card with its counts and its Rewind.
+    void byDay(SidebarTimeline timeline) {
+      final (:rail, :lines) = _onRail(timeline, groups.mine, todayApart: true);
+      if (lines.isEmpty) return;
+      final openDay = this.openDay;
+      final ground = palette.sidebarColor;
+      final dates = SidebarDateBlock.widthOf(context) + 4;
+      double above(RecapRow? before, RecapRow row) => switch ((before, row)) {
+        (null, _) => rows.isEmpty ? 0 : 24,
+        (_, RecapSectionRow()) => 28,
+        (RecapGroupRow(open: true), _) ||
+        (RecapGroupRow(), RecapGroupRow()) => 8,
+        _ => 12,
+      };
+      Widget padded(Widget child) => Padding(
+        padding: EdgeInsets.only(left: margin, right: end),
+        child: child,
+      );
+      final opened =
+          <({RecapPeriod period, int start, WidgetBuilder header})>[];
+      void close(bool Function(RecapPeriod period) ends) {
+        while (opened.isNotEmpty && ends(opened.last.period)) {
+          final last = opened.removeLast();
+          held.add((start: last.start, end: rows.length, header: last.header));
+        }
+      }
+
+      RecapRow? before;
+      for (final (row, notes) in lines) {
+        close(
+          (period) => switch (row) {
+            RecapDayRow(period: RecapPeriod(:final first)) ||
+            RecapGroupRow(
+              period: RecapPeriod(:final first),
+            ) => !period.contains(first),
+            RecapSectionRow() => true,
+          },
+        );
+        gap(above(before, row));
+        before = row;
+        switch (row) {
+          case RecapDayRow(:final period):
+            final day = period.first;
+            final withMonth =
+                day.isBefore(rail.month.first) &&
+                !day.isBefore(rail.week.first);
+            section(
+              notes,
+              clockOnly: true,
+              lead: dates,
+              headed: true,
+              ringsPicked: false,
+              beside: revealing(
+                SidebarDateBlock(
+                  key: ValueKey('day-date-${_recapKey(period)}'),
+                  day: day,
+                  today: day == rail.today,
+                  withMonth: withMonth,
+                  open: day == openDay,
+                  notes: notes.length,
+                  onTap: _pickDayOf(day, notes),
+                ),
+                notes,
+              ),
+              besideHeight: (context) =>
+                  SidebarDateBlock.heightOf(context, withMonth: withMonth),
+            );
+          case RecapGroupRow(
+            :final period,
+            :final counts,
+            :final state,
+            :final open,
+          ):
+            Widget periodRow(String key) => SidebarPeriodRow(
+              key: ValueKey('$key-${_recapKey(period)}'),
+              period: period,
+              counts: counts,
+              open: open,
+              holdsOpenDay:
+                  !open &&
+                  openDay != null &&
+                  !openDay.isBefore(period.first) &&
+                  !openDay.isAfter(period.last),
+              thisYear: rail.today.year,
+              onToggle: () => timeline.folds.toggle(period),
+              icon: _recapIcon(
+                timeline,
+                period,
+                state,
+                open ? ground : palette.cardBackground,
+              ),
+            );
+            if (open) {
+              opened.add((
+                period: period,
+                start: rows.length,
+                header: (_) => ColoredBox(
+                  color: ground,
+                  child: padded(periodRow('recap-held')),
+                ),
+              ));
+            }
+            rows.add((_) => padded(periodRow('recap-card')));
+          case RecapSectionRow(:final period, :final state):
+            rows.add(
+              (_) => padded(
+                SidebarSectionLabel(
+                  key: ValueKey(
+                    'recap-heading-${row.thisWeek
+                        ? 'week'
+                        : period == null
+                        ? 'years'
+                        : _recapKey(period)}',
+                  ),
+                  row: row,
+                  icon: period == null
+                      ? null
+                      : _recapIcon(timeline, period, state, ground),
+                ),
+              ),
+            );
+        }
+      }
+      close((_) => true);
+    }
+
+    // Home by date on a phone's timeline rail. Each row carries the gap over
     // it, so the rail runs unbroken from the first node to the list's foot.
     void onRail(SidebarTimeline timeline) {
       final (:rail, :lines) = _onRail(timeline, groups.mine);
@@ -1795,22 +2000,9 @@ extension on Sidebar {
       // Every heading and card on the rail starts on the note titles' edge.
       final axis = NoteListRowFace.textStart;
       final ground = palette.sidebarColor;
-      final recaps = timeline.recaps;
-      String keyOf(RecapPeriod period) =>
-          '${period.kind.name}-${period.first.year}-${period.first.month}-'
-          '${period.first.day}';
+      const keyOf = _recapKey;
       Widget? icon(RecapPeriod period, RecapState? state, Color on) =>
-          recaps == null || state == null
-          ? null
-          : RecapIcon(
-              key: ValueKey('recap-icon-${keyOf(period)}'),
-              period: period,
-              state: state,
-              maker: recaps.maker,
-              hooks: recaps.hooks,
-              phone: phone,
-              ground: on,
-            );
+          _recapIcon(timeline, period, state, on);
       void onTheRail(Widget? node, Widget child) {
         rows.add(
           (_) => Padding(
@@ -2119,8 +2311,8 @@ extension on Sidebar {
         section(groups.byGroup[key]!);
       }
       if (_timeline case final timeline?) {
-        onRail(timeline);
-        return _fading(context, _list(rows, revealAt: revealAt));
+        byDay(timeline);
+        return _fading(context, _list(rows, revealAt: revealAt, held: held));
       }
       final grouped = groupNotes(
         groups.mine,
@@ -2165,18 +2357,25 @@ extension on Sidebar {
 
   double get _listTop => phone ? 4 : 3;
 
-  Widget _list(List<WidgetBuilder> rows, {int? revealAt}) => _SeekRow(
-    index: revealAt,
-    id: revealId,
-    inset: _headingTop,
-    child: ListView.builder(
+  Widget _list(
+    List<WidgetBuilder> rows, {
+    int? revealAt,
+    List<_Held> held = const [],
+  }) {
+    final list = ListView.builder(
       physics: phone ? const AlwaysScrollableScrollPhysics() : null,
       // A phone's list clears the floating bar and its +.
       padding: EdgeInsets.only(top: _listTop, bottom: phone ? 120 : 40),
       itemCount: rows.length,
       itemBuilder: (context, index) => rows[index](context),
-    ),
-  );
+    );
+    return _SeekRow(
+      index: revealAt,
+      id: revealId,
+      inset: _headingTop,
+      child: held.isEmpty ? list : _HeldHeaders(held: held, child: list),
+    );
+  }
 
   /// The day [note] was given, when that is a later one, for its row to name.
   DateTime? _laterDay(Note note) {
@@ -3719,6 +3918,105 @@ class _SeekRowState extends State<_SeekRow> {
 
 /// [child], the heading of the day picked in the week, which the list puts
 /// at its top ([_SeekRow]) for the note [id] it names.
+/// An open month's or year's header row and the rows under it, up to [end].
+typedef _Held = ({int start, int end, WidgetBuilder header});
+
+/// A desktop's list with the header of the open month or year its top rows
+/// belong to held at its top once the header itself has scrolled off, so
+/// the dates under it still say which month they are in. The innermost
+/// open period wins: a month opened inside a year.
+class _HeldHeaders extends StatefulWidget {
+  const _HeldHeaders({required this.held, required this.child});
+
+  final List<_Held> held;
+  final Widget child;
+
+  @override
+  State<_HeldHeaders> createState() => _HeldHeadersState();
+}
+
+class _HeldHeadersState extends State<_HeldHeaders> {
+  _Held? _shown;
+
+  @override
+  void didUpdateWidget(_HeldHeaders oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.held != oldWidget.held) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _look());
+    }
+  }
+
+  /// Which held header the list's top is under, from the rows it has laid
+  /// out: the one whose header row starts above the top and whose rows
+  /// reach past it.
+  void _look() {
+    if (!mounted) return;
+    RenderSliverMultiBoxAdaptor? list;
+    void find(Element element) {
+      if (element.renderObject case final RenderSliverMultiBoxAdaptor rows) {
+        list = rows;
+        return;
+      }
+      if (list == null) element.visitChildren(find);
+    }
+
+    context.visitChildElements(find);
+    final rows = list;
+    _Held? shown;
+    if (rows != null) {
+      final top = rows.constraints.scrollOffset;
+      var child = rows.firstChild;
+      int? first;
+      while (child != null) {
+        if (rows.childScrollOffset(child)! + child.size.height > top) {
+          first = rows.indexOf(child);
+          break;
+        }
+        child = rows.childAfter(child);
+      }
+      if (first != null) {
+        for (final held in widget.held) {
+          if (held.start < first &&
+              first < held.end &&
+              (shown == null || held.start > shown.start)) {
+            shown = held;
+          }
+        }
+      }
+    }
+    if (shown != _shown) setState(() => _shown = shown);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = _shown;
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (_) {
+        _look();
+        return false;
+      },
+      child: NotificationListener<ScrollUpdateNotification>(
+        onNotification: (_) {
+          _look();
+          return false;
+        },
+        child: Stack(
+          children: [
+            widget.child,
+            if (shown != null)
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: Builder(builder: shown.header),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class RevealAtTop extends StatelessWidget {
   const RevealAtTop({super.key, required this.id, required this.child});
 
@@ -3740,6 +4038,7 @@ class NoteRow extends StatefulWidget {
     this.onOpenToSide,
     this.drag,
     this.openElsewhere = false,
+    this.changedElsewhere = false,
     this.onPage = false,
     this.revealed = false,
     this.onOpenInNewTab,
@@ -3828,6 +4127,10 @@ class NoteRow extends StatefulWidget {
 
   /// Whether the note is already open in a pane other than the focused one.
   final bool openElsewhere;
+
+  /// Whether the note changed elsewhere since it was last open here, which
+  /// a desktop's row says with its time.
+  final bool changedElsewhere;
 
   /// A phone's row straight on the page, as Pinned's and Shared's boards
   /// (20DM-0, 21JR-0) draw it: 12 above and below and a regular title.
@@ -4165,10 +4468,11 @@ class _NoteRowState extends State<NoteRow> {
               ? SidebarTimestamp.clock(widget.displayTime(note.updatedAt))
               : SidebarTimestamp.briefDay(listedDay, today: today)
         : widget.clockOnly
-        ? widget.style == NoteRowStyle.drawingCard || !listedDay.isBefore(today)
+        ? !touch || !listedDay.isBefore(today)
               ? SidebarTimestamp.clock(widget.displayTime(note.updatedAt))
-              // Under any day before today's heading a row names its
-              // weekday, as the heading names the day (15O3-0).
+              // Under a phone's day before today a row names its weekday,
+              // as the heading names the day (15O3-0). A desktop's rows
+              // keep their time, with the date beside the card (E3).
               : SidebarTimestamp.shortWeekday(listedDay)
         : stamp();
     final glance = NoteGlance.of(note, widget.engine);
@@ -4270,6 +4574,7 @@ class _NoteRowState extends State<NoteRow> {
         locked: widget.locked,
         shared: widget.shared,
         picking: picking,
+        changedElsewhere: !touch && widget.changedElsewhere,
       ),
     };
     if (!hasMenu || !_hovering) return face;
