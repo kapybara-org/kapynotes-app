@@ -78,7 +78,6 @@ import '../note_day_scope.dart';
 import 'note_header.dart';
 import '../tag_ui.dart';
 import '../../data/note_attachment.dart';
-
 import 'package:file_selector/file_selector.dart';
 
 import '../../images/camera_capture.dart';
