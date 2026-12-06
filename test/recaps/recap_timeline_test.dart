@@ -869,6 +869,14 @@ void main() {
       final year = rows.whereType<RecapGroupRow>().first;
       expect(year.counts, const RecapCounts(notes: 3));
       expect(made.holding('dec31'), isEmpty);
+      final y2026 = _of(2026, 1, 1, RecapKind.year);
+      expect(made.folds(y2026, DateTime(2026, 12, 31)), isFalse);
+      expect(made.folds(y2026, DateTime(2026, 12, 28)), isFalse);
+      expect(made.folds(y2026, DateTime(2026, 12, 20)), isTrue);
+      expect(
+        made.folds(_of(2025, 1, 1, RecapKind.year), DateTime(2026, 12, 20)),
+        isFalse,
+      );
       expect(made.holding('dec20'), [
         _of(2026, 1, 1, RecapKind.year),
         _of(2026, 12, 1, RecapKind.month),

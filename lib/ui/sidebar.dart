@@ -1975,10 +1975,7 @@ extension on Sidebar {
               counts: counts,
               open: open,
               holdsOpenDay:
-                  !open &&
-                  openDay != null &&
-                  !openDay.isBefore(period.first) &&
-                  !openDay.isAfter(period.last),
+                  !open && openDay != null && rail.folds(period, openDay),
               thisYear: rail.today.year,
               onToggle: () => timeline.folds.toggle(period),
               icon: _recapIcon(

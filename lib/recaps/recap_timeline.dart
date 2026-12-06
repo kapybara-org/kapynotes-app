@@ -311,6 +311,11 @@ class RecapTimeline {
     return [_period(day, RecapKind.year), itsMonth];
   }
 
+  /// Whether [period]'s card, folded, holds [day]'s notes: a day of the
+  /// period before this week, whose days are on the rail already.
+  bool folds(RecapPeriod period, DateTime day) =>
+      day.isBefore(week.first) && period.contains(day);
+
   /// [period]'s counts, the same as [RecapCounts.of] gives.
   RecapCounts countsOf(RecapPeriod period) => _counts[period] ??= () {
     var notes = 0;
