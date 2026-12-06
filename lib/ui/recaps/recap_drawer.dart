@@ -23,7 +23,6 @@ import 'recap_story_view.dart';
 class RecapDrawerHooks {
   const RecapDrawerHooks({
     required this.onAsk,
-    required this.openNote,
     required this.saveAsNote,
     required this.shareImage,
     required this.onManageAccounts,
@@ -33,7 +32,6 @@ class RecapDrawerHooks {
 
   /// Opens a Kapy AI chat that answers only from the period's notes.
   final void Function(RecapPeriod period) onAsk;
-  final void Function(String noteId) openNote;
   final void Function(RecapNote note) saveAsNote;
   final Future<void> Function(Uint8List png, String name) shareImage;
 
@@ -100,7 +98,6 @@ Future<void> watchRecap(
     context,
     story: story,
     actions: RecapStoryActions(
-      openNote: hooks.openNote,
       saveAsNote: hooks.saveAsNote,
       shareImage: hooks.shareImage,
       onRemake: () => unawaited(maker.make(again)),
@@ -1328,7 +1325,6 @@ class _Thumbnail extends StatelessWidget {
                 story: story,
                 card: RecapCard.cover,
                 tones: t,
-                actions: RecapCardActions(openNote: (_) {}),
               ),
             ),
           ),
