@@ -172,6 +172,35 @@ void main() {
         isFalse,
       );
     });
+
+    testWidgets(
+      'signed out on an iPad in half of Split View, the touch rail says so too',
+      (tester) async {
+        await pumpForGolden(
+          tester,
+          size: const Size(678, 1024),
+          brightness: Brightness.light,
+          platform: TargetPlatform.iOS,
+          accountFor: (store, notes) => signedOutAccount(store, notes),
+        );
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          mark(find.byKey(const ValueKey('touch-rail-account'))),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets("signed out on a phone's Folders, the title row's S says so "
+        'too', (tester) async {
+      await pumpPhone(tester);
+      await tester.tap(find.byKey(const ValueKey('bar-folders')));
+      await tester.pumpAndSettle();
+      expect(mark(phoneAccount), findsOneWidget);
+    });
   });
 
   group("the phone's Settings", () {
@@ -355,8 +384,60 @@ void main() {
         await makeNote(tester);
         expect(app.notes.notes, hasLength(3));
         expect(find.text(hint), findsNothing);
-        expect(app.prefs.signedOutHintShown, isFalse);
+        expect(
+          app.prefs.signedOutHintShown,
+          signedIn,
+          reason:
+              'a device once signed in is never told its notes are only here',
+        );
       }
+    });
+
+    testWidgets('never shows after a sign-out: the notes were in the account '
+        'too', (tester) async {
+      final app = await pumpPhone(
+        tester,
+        signedOut: false,
+        signedIn: true,
+        withNote: false,
+      );
+      await tester.runAsync(() => app.account!.signOut());
+      await tester.pumpAndSettle();
+      expect(app.account!.state, AccountState.signedOut);
+
+      fill(app, 2);
+      await makeNote(tester);
+      expect(app.notes.notes, hasLength(3));
+      expect(find.text(hint), findsNothing);
+    });
+
+    testWidgets('a new note that goes back to the blank one on screen makes '
+        'no note, so it brings no hint', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1280, 800),
+        brightness: Brightness.light,
+        withNote: false,
+        accountFor: (store, notes) => signedOutAccount(store, notes),
+      );
+      final app = tester.widget<KapyNotesApp>(find.byType(KapyNotesApp));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      final newNote = find.byKey(const ValueKey('sidebar-new-note'));
+      fill(app, 1);
+      await tester.tap(newNote);
+      await tester.pumpAndSettle();
+      expect(app.notes.notes, hasLength(2));
+      app.notes.create(body: 'Written elsewhere\nwords');
+      await tester.pumpAndSettle();
+
+      await tester.tap(newNote);
+      await tester.pumpAndSettle();
+      expect(app.notes.notes, hasLength(3), reason: 'the blank is the new one');
+      expect(find.text(hint), findsNothing);
+      expect(app.prefs.signedOutHintShown, isFalse);
     });
   });
 

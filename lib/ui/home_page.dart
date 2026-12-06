@@ -657,6 +657,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.account?.noteLimit?.addListener(_onNoteLimitChanged);
     widget.account?.addListener(_offerRecoveryKey);
     widget.account?.addListener(_tellStorageFull);
+    widget.account?.addListener(_rememberSignedIn);
+    _rememberSignedIn();
     // The system-wide new-note shortcut has already raised the window by the
     // time this runs; the note itself is this page's to make.
     widget.desktopIntegration?.onNewNoteRequested = _createNote;
@@ -703,6 +705,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.folders?.removeListener(_onTopicsChanged);
     widget.account?.noteLimit?.removeListener(_onNoteLimitChanged);
     widget.account?.removeListener(_offerRecoveryKey);
+    widget.account?.removeListener(_rememberSignedIn);
     widget.account?.removeListener(_tellStorageFull);
     widget.desktopIntegration?.onNewNoteRequested = null;
     widget.desktopIntegration?.onOpenRequested = null;
@@ -2709,6 +2712,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onAction: () => _showSettings(section: SettingsSection.account),
       duration: const Duration(seconds: 5),
     );
+  }
+
+  /// A device that has been signed in had its notes in the account too, so
+  /// the hint that they are only on this device is never for it.
+  void _rememberSignedIn() {
+    if (widget.account?.state == AccountState.ready) {
+      widget.prefs.markSignedOutHintShown();
+    }
   }
 
   /// How many notes the signed-out hint waits for.
@@ -6517,17 +6528,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  TouchRail(
-                    space: _touchSpace,
-                    onSelected: _selectTouchSpace,
-                    onCreate: _createFromRail,
-                    onSettings: _showSettings,
-                    showKapyAi: _kapyAiOn,
-                    tasks: _taskController != null,
-                    foldersDot: _invitationsWaiting > 0,
-                    streak: widget.notes.streak,
-                    user: widget.account?.user,
-                    signedOut: _signedOut,
+                  ListenableBuilder(
+                    listenable: _toolbarSources,
+                    builder: (context, _) => TouchRail(
+                      space: _touchSpace,
+                      onSelected: _selectTouchSpace,
+                      onCreate: _createFromRail,
+                      onSettings: _showSettings,
+                      showKapyAi: _kapyAiOn,
+                      tasks: _taskController != null,
+                      foldersDot: _invitationsWaiting > 0,
+                      streak: widget.notes.streak,
+                      user: widget.account?.user,
+                      signedOut: _signedOut,
+                    ),
                   ),
                   // The rail holds the left edge's inset, and the note the
                   // right's.
