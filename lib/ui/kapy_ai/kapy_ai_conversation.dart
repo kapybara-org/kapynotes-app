@@ -20,6 +20,8 @@ import '../mobile_data_sheet.dart';
 import '../settings_rows.dart' show SettingsPie;
 import 'kapy_ai_change.dart';
 import 'kapy_ai_markdown.dart';
+import 'kapy_ai_memory.dart';
+import 'kapy_ai_mentions.dart';
 import 'kapy_ai_parts.dart';
 
 /// Kapy AI's conversation: what a new chat says, the questions and answers,
@@ -324,9 +326,9 @@ class KapyAiConversation extends StatefulWidget {
 
   final bool compact;
 
-  /// Puts a question back in the field, to change and ask again; null where
-  /// there is no field to put it in.
-  final ValueChanged<String>? onEditQuestion;
+  /// Puts a question back in the field with its picks, to change and ask
+  /// again; null where there is no field to put it in.
+  final void Function(String text, List<KapyMention> mentions)? onEditQuestion;
 
   /// Adds an answer, its Markdown as written, to the open note; null when
   /// no note is open that can take it.
@@ -403,15 +405,32 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
           compact: compact,
           actions: actions,
         );
+    Widget question(KapyMessage message) => _Question(
+      message.text,
+      compact: compact,
+      mentions: message.mentions,
+      noteOf: widget.noteOf,
+      onOpenNote: widget.onOpenNote,
+      last: message.id == lastQuestion,
+      onEdit: widget.onEditQuestion,
+    );
     final children = [
       for (final (i, message) in messages.indexed)
         if (message.role == KapyRole.user)
-          _Question(
-            message.text,
-            compact: compact,
-            last: message.id == lastQuestion,
-            onEdit: widget.onEditQuestion,
-          )
+          switch (kapyAi.memoryNote(message.id)) {
+            final memory? => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                question(message),
+                const SizedBox(height: 4),
+                KapyMemoryLine(
+                  line: memory.line,
+                  onUndo: () => kapyAi.undoMemory(message.id),
+                ),
+              ],
+            ),
+            null => question(message),
+          }
         // Answers written again follow the first, and show as one answer
         // with its versions.
         else if (i == 0 || messages[i - 1].role == KapyRole.user)
@@ -509,6 +528,9 @@ class _Question extends StatefulWidget {
   const _Question(
     this.text, {
     required this.compact,
+    required this.mentions,
+    required this.noteOf,
+    required this.onOpenNote,
     required this.last,
     required this.onEdit,
   });
@@ -516,10 +538,15 @@ class _Question extends StatefulWidget {
   final String text;
   final bool compact;
 
+  /// What was picked for it to read, shown as chips under it.
+  final List<KapyMention> mentions;
+  final KapyNoteOf noteOf;
+  final ValueChanged<String> onOpenNote;
+
   /// The chat's latest question, whose Copy and Edit stay in view where
   /// there's no pointer to hover with.
   final bool last;
-  final ValueChanged<String>? onEdit;
+  final void Function(String text, List<KapyMention> mentions)? onEdit;
 
   @override
   State<_Question> createState() => _QuestionState();
@@ -534,6 +561,35 @@ class _QuestionState extends State<_Question> {
 
   @override
   Widget build(BuildContext context) {
+    final bubble = _bubble(context);
+    final mentions = widget.mentions;
+    if (mentions.isEmpty) return bubble;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        bubble,
+        const SizedBox(height: 6),
+        Padding(
+          padding: const EdgeInsets.only(left: 40),
+          child: Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final mention in mentions)
+                _MentionChip(
+                  mention: mention,
+                  noteOf: widget.noteOf,
+                  onOpenNote: widget.onOpenNote,
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _bubble(BuildContext context) {
     final palette = context.palette;
     final text = widget.text;
     if (widget.compact) {
@@ -601,7 +657,7 @@ class _QuestionState extends State<_Question> {
                         'edit',
                         KapyIcons.editOutlined,
                         'Edit and ask again',
-                        () => edit(text),
+                        () => edit(text, widget.mentions),
                       ),
                   ],
                 ),
@@ -827,6 +883,18 @@ class _Answer extends StatelessWidget {
             onOpenNote: onOpenNote,
             now: now,
           ),
+        ] else if (message.leftOut.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            message.leftOut.take(chatLeftOutMax).join(' '),
+            key: const ValueKey('kapy-ai-left-out'),
+            style: kapyText(
+              12,
+              16,
+              palette.textTertiary,
+              weight: FontWeight.w400,
+            ),
+          ),
         ],
         if (!compact) ...[
           const SizedBox(height: 10),
@@ -1008,7 +1076,9 @@ class _NotesRead extends StatelessWidget {
     final kind = narrowed ? 'matching note' : 'note';
     final from = period == null ? '' : ' from ${period.label}';
     final heading = period == null && message.matching == 0
-        ? 'Read the note you asked about'
+        ? (read == 1
+              ? 'Read the note you asked about'
+              : 'Read the $read notes you asked about')
         : read == matching
         ? 'Read the ${matching == 1 ? 'one $kind' : '$matching ${kind}s'}$from'
         : 'Read $read of the $matching ${kind}s$from';
@@ -1075,6 +1145,66 @@ class _NotesRead extends StatelessWidget {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// What a sent question picked: a note opens from it; a note this device
+/// can no longer open says so.
+class _MentionChip extends StatelessWidget {
+  const _MentionChip({
+    required this.mention,
+    required this.noteOf,
+    required this.onOpenNote,
+  });
+
+  final KapyMention mention;
+  final KapyNoteOf noteOf;
+  final ValueChanged<String> onOpenNote;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final note = mention.kind == KapyMentionKind.note;
+    final title = note ? noteOf(mention.id)?.title : mention.label;
+    return Material(
+      color: palette.controlBackground,
+      borderRadius: BorderRadius.circular(AppRadii.control),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: ValueKey('kapy-ai-asked-${mention.kind.name}-${mention.id}'),
+        onTap: note && title != null ? () => onOpenNote(mention.id) : null,
+        child: Container(
+          height: 22,
+          padding: const EdgeInsets.symmetric(horizontal: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              KapyIcon(
+                kapyMentionIcon(mention.kind),
+                size: 12,
+                color: palette.textSecondary,
+              ),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  title ?? 'Note not available',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: kapyText(
+                    12,
+                    16,
+                    title == null
+                        ? palette.textTertiary
+                        : palette.textSubheading,
+                    weight: FontWeight.w400,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1384,6 +1514,11 @@ class KapyAiNotice extends StatelessWidget {
       'Try again',
       onPressed: () => unawaited(ai.proceed()),
     );
+    final memories = ai.memories;
+    final remembered =
+        memories != null && memories.on && memories.all.isNotEmpty
+        ? 'What you’ve asked Kapy AI to remember goes with it.'
+        : null;
     final deviceName = device?.id == 'apple'
         ? 'Apple Intelligence'
         : 'the on-device model';
@@ -1396,12 +1531,14 @@ class KapyAiNotice extends StatelessWidget {
                 'Kapy AI sends your question and this transcript through Kapy '
                     'cloud, where an AI service answers it. Kapy keeps '
                     'nothing, and it is never used to train AI.',
+                ?remembered,
               ]
             : [
                 'Kapy AI sends your question and only the notes that match '
                     'it, with their pictures, videos and files, through Kapy '
                     'cloud, where an AI service answers it. Kapy keeps '
                     'nothing, and it is never used to train AI.',
+                ?remembered,
                 'Questions with pictures or videos can take more than 1 '
                     'credit.',
                 'Kapy AI can change the note you’re in when you ask it to. '
@@ -1435,6 +1572,7 @@ class KapyAiNotice extends StatelessWidget {
                   'files, leave this $word through your key. Hidden notes '
                   'never do. Turn this off in Settings › Voice & AI.',
           },
+          ?remembered,
           'Kapy AI can change the note you’re in when you ask it to. You can '
               'undo each change.',
         ],

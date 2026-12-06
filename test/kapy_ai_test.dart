@@ -536,6 +536,35 @@ void main() {
       },
     );
 
+    testWidgets('an answer that read nothing says what it looked for', (
+      tester,
+    ) async {
+      const line =
+          'No note mentions “Lisbon” or “trip”. Type @ to pick the notes to '
+          'ask about.';
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Trip',
+            messages: [
+              _question('How much is my Lisbon trip so far?'),
+              _answer('Your notes don’t say.', leftOut: const [line]),
+            ],
+          ),
+        );
+      final controller = KapyAiPanelController()..open();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('kapy-ai-left-out')))
+            .data,
+        line,
+      );
+    });
+
     testWidgets(
       'an answer says what it looked at beyond the words, what it left out, '
       'and what it cost',

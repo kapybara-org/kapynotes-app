@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'ai/kapy_chat_book.dart';
+import 'ai/kapy_memory.dart';
 import 'ai/open_router.dart';
 import 'app.dart';
 import 'audio/noise_removal.dart';
@@ -93,6 +94,8 @@ Future<void> main([List<String> args = const []]) async {
   final days = NoteDayStore(store);
   // Kapy AI's chats: on this device, and synced while signed in with Pro.
   final chats = KapyChatBook(store, ready: () => notes.isLoaded);
+  // What Kapy AI remembers: on this device, and synced while signed in.
+  final memories = KapyMemories(store);
   if (AppPlatform.isIOS) {
     unawaited(
       moveEntries(defaultSecureStore(), [
@@ -119,6 +122,7 @@ Future<void> main([List<String> args = const []]) async {
           folders: folders,
           days: days,
           chats: chats,
+          memories: memories,
         )
       : null;
   // Built here rather than inside Account so that a build with no
@@ -199,6 +203,7 @@ Future<void> main([List<String> args = const []]) async {
       folders: folders,
       days: days,
       chats: chats,
+      memories: memories,
       // Here, where no test runs: see KapyNotesApp.deepLinks.
       deepLinks: DeepLinks.platform(),
     ),

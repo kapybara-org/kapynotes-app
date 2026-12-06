@@ -93,7 +93,11 @@ class _KapyAiChatsState extends State<KapyAiChats> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-          child: _SearchField(controller: _search),
+          child: KapyAiSearchField(
+            fieldKey: const ValueKey('kapy-ai-chat-search'),
+            hint: 'Search chats',
+            controller: _search,
+          ),
         ),
         Expanded(
           child: groups.isEmpty
@@ -344,10 +348,22 @@ class _KapyAiChatsState extends State<KapyAiChats> {
   }
 }
 
-class _SearchField extends StatelessWidget {
-  const _SearchField({required this.controller});
+/// Kapy AI's search: the chats' and the one Add opens on a phone.
+class KapyAiSearchField extends StatelessWidget {
+  const KapyAiSearchField({
+    super.key,
+    required this.fieldKey,
+    required this.hint,
+    this.controller,
+    this.onChanged,
+    this.autofocus = false,
+  });
 
-  final TextEditingController controller;
+  final Key fieldKey;
+  final String hint;
+  final TextEditingController? controller;
+  final ValueChanged<String>? onChanged;
+  final bool autofocus;
 
   @override
   Widget build(BuildContext context) {
@@ -370,13 +386,15 @@ class _SearchField extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: TextField(
-              key: const ValueKey('kapy-ai-chat-search'),
+              key: fieldKey,
               contextMenuBuilder: kapyTextFieldMenu,
               controller: controller,
+              onChanged: onChanged,
+              autofocus: autofocus,
               maxLines: 1,
               style: kapyText(13, 16, palette.textPrimary),
               decoration: InputDecoration.collapsed(
-                hintText: 'Search chats',
+                hintText: hint,
                 hintStyle: kapyText(13, 16, palette.textTertiary),
               ),
             ),

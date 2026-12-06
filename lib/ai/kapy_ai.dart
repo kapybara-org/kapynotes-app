@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../recaps/recap_period.dart';
 import 'answer_engine.dart';
+import 'kapy_memory.dart';
 import 'period_scope.dart';
 
 /// The shared contract between Kapy AI's engine (lib/ai/) and its UI
@@ -244,6 +245,84 @@ class KapyNoteRef {
 
   /// What the answer looked at beyond the note's words, or null when nothing.
   final KapyMediaRead? media;
+}
+
+/// What an @ mention points at: a note, a day's notes or a folder's.
+enum KapyMentionKind { note, day, folder }
+
+/// Something the person picked for a question to read, with @ or Add: a
+/// note, every note of a day, or every note in a folder. [noteIds] are the
+/// notes it meant when it was asked, read in that order.
+@immutable
+class KapyMention {
+  const KapyMention({
+    required this.kind,
+    required this.id,
+    required this.label,
+    this.noteIds = const [],
+    int? beyond,
+  }) : beyond = (beyond ?? 0) < 0 ? 0 : beyond ?? 0;
+
+  final KapyMentionKind kind;
+
+  /// The note's or the folder's id, or the day as yyyy-mm-dd.
+  final String id;
+
+  /// What its chip says: the note's title, "Today", "3 Dec", the folder's
+  /// name.
+  final String label;
+  final List<String> noteIds;
+
+  /// How many more notes the day or folder held than [notesMax], which the
+  /// answer counts among those it left out.
+  final int beyond;
+
+  /// The most notes one day or folder brings, so a question stays a question.
+  static const int notesMax = 40;
+
+  /// The most a question picks besides "This note".
+  static const int perQuestion = 12;
+
+  Map<String, Object?> toJson() => {
+    'kind': kind.name,
+    'id': id,
+    'label': label,
+    if (noteIds.isNotEmpty) 'noteIds': noteIds,
+    if (beyond > 0) 'beyond': beyond,
+  };
+
+  static KapyMention? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final kind = KapyMentionKind.values.asNameMap()[raw['kind']];
+    final id = raw['id'];
+    final label = raw['label'];
+    if (kind == null || id is! String || label is! String) return null;
+    return KapyMention(
+      kind: kind,
+      id: id,
+      label: label,
+      noteIds: [
+        for (final noteId in (raw['noteIds'] as List?) ?? const [])
+          if (noteId is String) noteId,
+      ].take(notesMax).toList(),
+      beyond: switch (raw['beyond']) {
+        final int beyond when beyond > 0 => beyond,
+        _ => 0,
+      },
+    );
+  }
+
+  static List<KapyMention> listOf(Object? raw) => [
+    for (final item in raw is List ? raw : const [])
+      ?KapyMention.fromJson(item),
+  ];
+
+  @override
+  bool operator ==(Object other) =>
+      other is KapyMention && other.kind == kind && other.id == id;
+
+  @override
+  int get hashCode => Object.hash(kind, id);
 }
 
 /// What a picture an answer looked at was, as the model is told it.
@@ -510,6 +589,7 @@ class KapyMessage {
     this.leftOut = const [],
     this.credits,
     this.act,
+    this.mentions = const [],
     this.end,
   });
 
@@ -539,6 +619,9 @@ class KapyMessage {
   /// For an answer to a question that asked for a change: what it changed.
   final KapyAct? act;
 
+  /// For a question: what was picked for it to read, with @ or Add.
+  final List<KapyMention> mentions;
+
   /// For an answer that never finished: why. Null for a whole one.
   final KapyEnd? end;
 
@@ -554,6 +637,7 @@ class KapyMessage {
     leftOut: leftOut,
     credits: credits,
     act: act,
+    mentions: mentions,
     end: end,
   );
 }
@@ -727,6 +811,26 @@ class KapyTranslationDraft {
 }
 
 /// Kapy AI: chats, models, accounts and answers.
+/// What Kapy AI remembered or forgot from one of the person's messages, for
+/// the quiet line under it, with Undo.
+@immutable
+class KapyMemoryNote {
+  const KapyMemoryNote({this.remembered = const [], this.forgot = const []});
+
+  final List<String> remembered;
+  final List<String> forgot;
+
+  /// "Remembered: Gunjan is my colleague", "Forgot: I live in Pune", or
+  /// "Forgot 12 things".
+  String get line => [
+    if (remembered.isNotEmpty) 'Remembered: ${remembered.join('; ')}',
+    if (forgot.length == 1)
+      'Forgot: ${forgot.single}'
+    else if (forgot.isNotEmpty)
+      'Forgot ${forgot.length} things',
+  ].join(' · ');
+}
+
 abstract class KapyAi extends ChangeNotifier {
   /// The Settings switch. Off hides the toolbar button, ⌘J does nothing and
   /// ⌘K reads "Search". Chats are kept.
@@ -777,6 +881,18 @@ abstract class KapyAi extends ChangeNotifier {
   /// Pro, and signed in with sync on. False keeps them on this device.
   bool get chatsSync => false;
 
+  /// What Kapy AI remembers, for Settings → Kapy AI → Memory. Null where
+  /// nothing is kept.
+  KapyMemories? get memories => null;
+
+  /// What Kapy AI remembered or forgot from the person's message
+  /// [messageId], while the app is open, for the line under it.
+  KapyMemoryNote? memoryNote(String messageId) => null;
+
+  /// Takes back [memoryNote] of [messageId]: what it remembered is forgotten
+  /// and what it forgot comes back.
+  void undoMemory(String messageId) {}
+
   /// Whether the book holds a recap, which [clearHistory] deletes with the
   /// chats although it shows in the timeline rather than the chat list.
   bool get hasRecaps => false;
@@ -809,11 +925,19 @@ abstract class KapyAi extends ChangeNotifier {
   /// current chat when that chat is about the same period, or about none
   /// when [period] is null, and starts one that is otherwise. A chat about a
   /// period reads only what the period holds ([periods]).
+  ///
+  /// [mentions] are what was picked for it with @ or Add: they are read
+  /// first, in full when they fit, beside [noteId]'s note.
+  ///
+  /// [onScreen] is the note on screen, which a question with no chip most
+  /// likely means: a search ranks it high.
   Future<void> ask(
     String question, {
     String? noteId,
+    String? onScreen,
     KapyRecordingRef? recording,
     RecapPeriod? period,
+    List<KapyMention> mentions = const [],
   });
 
   /// Gathers what a period holds, for a chat about it. Home sets it, since
