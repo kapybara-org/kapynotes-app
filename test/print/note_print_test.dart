@@ -5,6 +5,7 @@ import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/note_format.dart';
+import 'package:kapy_notes/export/note_text.dart';
 import 'package:kapy_notes/print/note_print.dart';
 
 final _written = DateTime(2026, 12, 1, 15, 38);
@@ -234,5 +235,31 @@ void main() {
     expect((print.blocks[1] as PrintAttachment).label, 'Voice note · 2:14');
     expect((print.blocks[1] as PrintAttachment).words, isNull);
     expect((print.blocks[2] as PrintAttachment).label, 'Tickets.pdf');
+  });
+
+  test('read away from the app, a note reads as it does here, with the '
+      "engine's rates and its day", () async {
+    final engine = CalcEngine(ratesPerUsd: const {'EUR': 0.9, 'INR': 83});
+    final note = _note('Trip\nrent = 12 EUR to INR\nrent * 2\ntoday');
+    final here = renderNotePlainText(
+      NotePrint.read(
+        note,
+        markdown: true,
+        showResults: true,
+        calculationsHidden: false,
+        engine: engine,
+      ),
+    );
+    final away = renderNotePlainText(
+      await NotePrint.readAway(
+        note,
+        markdown: true,
+        showResults: true,
+        calculationsHidden: false,
+        engine: engine,
+      ),
+    );
+    expect(away, here);
+    expect(away, contains('INR'));
   });
 }

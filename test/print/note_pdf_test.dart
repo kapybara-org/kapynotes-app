@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -296,6 +297,68 @@ void main() {
     expect(paperFor('IN'), PdfPageFormat.a4);
     expect(paperFor('GB'), PdfPageFormat.a4);
     expect(paperFor(null), PdfPageFormat.a4);
+  });
+
+  testWidgets('a 3,000-line note is read and laid out away from the app, to '
+      'the same PDF', (tester) async {
+    final body = [
+      'Long note',
+      for (var line = 0; line < 3000; line++)
+        switch (line % 6) {
+          0 => '# Heading $line',
+          1 => 'Some **bold** and *italic* words in line $line with `code`.',
+          2 => '- item $line of a list',
+          3 => '- [ ] task $line',
+          4 => 'rent = ${line + 1} * 12',
+          _ => 'Plain prose line number $line, as long as a real note line.',
+        },
+    ].join('\n');
+    final note = _note(body);
+    Future<Uint8List> pdf(NotePrint print) async => buildNotePdf(
+      print,
+      format: PdfPageFormat.a4,
+      writingFont: WritingFont.mixed,
+      fonts: await PrintFonts.load(),
+      imageBytes: (hash) async => null,
+      compress: false,
+    );
+
+    final (away, held, here) = (await tester.runAsync(() async {
+      await PrintFonts.load();
+      var last = DateTime.now();
+      var worst = Duration.zero;
+      final watch = Timer.periodic(const Duration(milliseconds: 5), (_) {
+        final now = DateTime.now();
+        if (now.difference(last) > worst) worst = now.difference(last);
+        last = now;
+      });
+      final away = await pdf(
+        await NotePrint.readAway(
+          note,
+          markdown: true,
+          showResults: true,
+          calculationsHidden: false,
+          engine: CalcEngine(),
+        ),
+      );
+      watch.cancel();
+      final here = await pdf(
+        NotePrint.read(
+          note,
+          markdown: true,
+          showResults: true,
+          calculationsHidden: false,
+          engine: CalcEngine(),
+        ),
+      );
+      return (away, worst, here);
+    }))!;
+    expect(steady(away), steady(here));
+    expect(
+      held,
+      lessThan(const Duration(milliseconds: 150)),
+      reason: 'the app was held that long at once while the PDF was made',
+    );
   });
 
   testWidgets('the Paper frame note matches its golden PDF', (tester) async {

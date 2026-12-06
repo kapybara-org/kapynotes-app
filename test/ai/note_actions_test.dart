@@ -254,6 +254,42 @@ void main() {
       );
       expect(noteTextOf(' and **x** ', markdownNote: false).text, ' and x ');
     });
+
+    test('a line of 100,000 characters reads fast, to the same text', () {
+      final lines = {
+        'a paragraph': List.generate(
+          3300,
+          (i) => 'Sentence, number $i (see #$i): "quoted" & done!',
+        ).join(' ').substring(0, 100000).trimRight(),
+        'one long word': 'a' * 100000,
+      };
+      for (final MapEntry(:key, :value) in lines.entries) {
+        for (final markdownNote in [true, false]) {
+          noteTextOf(value.substring(0, 20000), markdownNote: markdownNote);
+          final watch = Stopwatch()..start();
+          final written = noteTextOf(value, markdownNote: markdownNote);
+          watch.stop();
+          expect(written.text, value, reason: key);
+          expect(written.formats, isEmpty, reason: key);
+          expect(
+            watch.elapsedMilliseconds,
+            lessThan(500),
+            reason: '$key, markdownNote: $markdownNote',
+          );
+        }
+      }
+    });
+
+    test('words next to markdown are still read as markdown', () {
+      expect(
+        noteTextOf(
+          'Is this **bold**, a [link](https://a.b/c) and www.a.b or x@y.co?',
+          markdownNote: false,
+        ).text,
+        'Is this bold, a link (https://a.b/c) and www.a.b (http://www.a.b) or '
+        'x@y.co?',
+      );
+    });
   });
 
   group('applyActReply', () {

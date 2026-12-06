@@ -1,3 +1,4 @@
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -36,13 +37,7 @@ Future<Uint8List> buildNotePdf(
 }) async {
   final layout = _Layout(note, format, writingFont, fonts);
   await layout.prepare(imageBytes);
-  final document = pw.Document(
-    title: note.titleText,
-    creator: 'Kapy Notes',
-    compress: compress,
-  );
-  document.addPage(layout.page());
-  return document.save();
+  return Isolate.run(() => layout.save(compress: compress));
 }
 
 const PdfColor _ink = PdfColor.fromInt(0xFF1A1A1A);
@@ -246,7 +241,15 @@ class _Layout {
 
   /// [text] cut into what the PDF font draws itself (true) and the words it
   /// can't (false), each kept whole so the text engine can join its letters.
-  List<(String, bool)> _pieces(String text, _Look look) {
+  ///
+  /// The cutting waits on the text engine, so it is done once in [prepare],
+  /// where it may be, and layout only reads it back.
+  List<(String, bool)> _pieces(String text, _Look look) =>
+      _cut[_rasterKey(text, look)] ??= _cutInto(text, look);
+
+  final Map<String, List<(String, bool)>> _cut = {};
+
+  List<(String, bool)> _cutInto(String text, _Look look) {
     final face = fonts.face(look.family, bold: look.bold, italic: look.italic);
     final runes = text.runes.toList();
     final drawn = [for (final rune in runes) face.covers(rune)];
@@ -450,6 +453,17 @@ class _Layout {
   }
 
   // --- Layout. ---
+
+  /// The laid out document as a PDF, from what [prepare] has gathered.
+  Future<Uint8List> save({required bool compress}) {
+    final document = pw.Document(
+      title: note.titleText,
+      creator: 'Kapy Notes',
+      compress: compress,
+    );
+    document.addPage(page());
+    return document.save();
+  }
 
   pw.MultiPage page() => pw.MultiPage(
     pageFormat: format,

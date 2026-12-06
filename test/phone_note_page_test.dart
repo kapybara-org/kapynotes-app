@@ -32,6 +32,8 @@ import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/day_strip.dart' show DayPicker;
 import 'package:kapy_notes/ui/editor/note_editor.dart'
     show NoteEditor, NoteEditorState;
+import 'package:kapy_notes/ui/editor/note_field.dart'
+    show NoteField, NoteFieldState;
 import 'package:kapy_notes/ui/editor/note_header.dart' show NoteMetaRow;
 import 'package:kapy_notes/ui/hidden_notes_gate.dart';
 import 'package:kapy_notes/ui/home_page.dart' show HomePage;
@@ -1364,6 +1366,35 @@ void main() {
       expect(find.byKey(const ValueKey('note-path')), findsNothing);
     });
 
+    testWidgets('a note comes back from another day at the place it was '
+        'scrolled to, with the caret where it was (KAP-699)', (tester) async {
+      (store.data['notes.v1']! as List)[2] = _note(
+        'tue',
+        'Standup notes\n${[for (var i = 1; i <= 200; i++) 'Line $i'].join('\n')}',
+        DateTime(2025, 11, 18, 10, 5),
+      );
+      await pump(tester);
+      await open(tester, 18);
+      NoteFieldState field() =>
+          tester.state<NoteFieldState>(find.byType(NoteField));
+      ScrollPosition position() => field().widget.scrollController.position;
+      position().jumpTo(1200);
+      await tester.pumpAndSettle();
+      final left = field().layout.heights!.lineAt(position().pixels);
+      double into() => position().pixels - field().layout.heights!.topOf(left);
+      final seen = into();
+      final caret = openNoteField(tester).controller.selection;
+
+      await open(tester, 17);
+      expect(openNoteBody(tester), isNot(startsWith('Standup')));
+      await open(tester, 18);
+
+      expect(openNoteBody(tester), startsWith('Standup'));
+      expect(field().layout.heights!.lineAt(position().pixels), left);
+      expect(into(), moreOrLessEquals(seen, epsilon: 2));
+      expect(openNoteField(tester).controller.selection, caret);
+    });
+
     testWidgets("typing leaves the note's own time on the line, not the "
         'edit (M08)', (tester) async {
       seed();
@@ -1601,6 +1632,11 @@ void main() {
       await open(tester, 21);
       await openMore(tester);
       await tester.tap(item('print'));
+      await tester.runAsync(() async {
+        for (var wait = 0; wait < 500 && names.isEmpty; wait++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
       await tester.pumpAndSettle();
       expect(names, [notes.notes.firstWhere((n) => n.id == 'renewal').title]);
     });
