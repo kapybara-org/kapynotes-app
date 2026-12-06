@@ -24,7 +24,6 @@ class RecapDrawerHooks {
   const RecapDrawerHooks({
     required this.onAsk,
     required this.openNote,
-    required this.play,
     required this.saveAsNote,
     required this.shareImage,
     required this.onManageAccounts,
@@ -35,7 +34,6 @@ class RecapDrawerHooks {
   /// Opens a Kapy AI chat that answers only from the period's notes.
   final void Function(RecapPeriod period) onAsk;
   final void Function(String noteId) openNote;
-  final void Function(RecapQuote quote) play;
   final void Function(RecapNote note) saveAsNote;
   final Future<void> Function(Uint8List png, String name) shareImage;
 
@@ -55,7 +53,7 @@ const double recapPopoverWidth = 372;
 /// Opens the recap drawer on [period]: a bottom sheet on a phone, and on a
 /// desktop a popover beside [anchor], the tapped icon's rect in global
 /// coordinates, so the list stays in view. Its period switch moves between
-/// the day, week, month and year around [period], and ‹ › step the chosen
+/// the month and year around [period], and ‹ › step the chosen
 /// one back and on.
 Future<void> showRecapDrawer(
   BuildContext context,
@@ -103,7 +101,6 @@ Future<void> watchRecap(
     story: story,
     actions: RecapStoryActions(
       openNote: hooks.openNote,
-      play: hooks.play,
       saveAsNote: hooks.saveAsNote,
       shareImage: hooks.shareImage,
       onRemake: () => unawaited(maker.make(again)),
@@ -238,11 +235,6 @@ class _RecapDrawerState extends State<RecapDrawer> {
   /// The step button under the pointer: -1 for ‹, 1 for ›, 0 for neither.
   int _stepHovered = 0;
 
-  /// The day weeks start on: the opened week's own, or the person's.
-  late final int _weekday = widget.period.kind == RecapKind.week
-      ? widget.period.first.weekday
-      : widget.maker.firstWeekday;
-
   /// The first day with a note, which ‹ steps back no further than.
   late final DateTime? _firstDay = widget.maker.firstDay;
 
@@ -253,12 +245,16 @@ class _RecapDrawerState extends State<RecapDrawer> {
     return period.contains(today) ? today : period.last;
   }
 
-  /// The day, week, month and year around [_day], the chosen one as it is.
+  /// The month and year around [_day], the chosen one as it is.
   List<RecapPeriod> get _periods => [
-    for (final kind in RecapKind.values)
+    for (final kind in [RecapKind.month, RecapKind.year])
       kind == _period.kind
           ? _period
-          : RecapPeriod.containing(_day, kind, firstWeekday: _weekday),
+          : RecapPeriod.containing(
+              _day,
+              kind,
+              firstWeekday: widget.maker.firstWeekday,
+            ),
   ];
 
   /// Whether ‹ ([back]) or › has a period to go to: none before the first
@@ -1054,29 +1050,18 @@ class _RecapDrawerState extends State<RecapDrawer> {
   }
 }
 
-/// What the header says under the title: "Today so far · Wednesday, 19
-/// November", "This week so far · 17 to 23 November", "1 to 30 November".
-/// A day and its month never break apart where a long span wraps.
+/// What the header says under the title: "This month so far · 1 to 30
+/// November", "1 to 31 October" or "1 January to 31 December". A day and its
+/// month never break apart where a long span wraps.
 String recapSpan(RecapPeriod period, {required DateTime today}) {
   final first = period.first;
   final last = period.last;
   String day(DateTime it) => '${it.day}\u00A0${SidebarTimestamp.monthName(it)}';
-  final span = switch (period.kind) {
-    RecapKind.day => SidebarTimestamp.fullDay(first),
-    _ when first.month == last.month && first.year == last.year =>
-      '${first.day} to ${day(last)}',
-    _ => '${day(first)} to ${day(last)}',
-  };
-  final yesterday = DateTime(today.year, today.month, today.day - 1);
+  final span = period.kind == RecapKind.month
+      ? '${first.day} to ${day(last)}'
+      : '${day(first)} to ${day(last)}';
   final lead = period.isOngoing(today)
-      ? switch (period.kind) {
-          RecapKind.day => 'Today so far',
-          RecapKind.week => 'This week so far',
-          RecapKind.month => 'This month so far',
-          RecapKind.year => 'This year so far',
-        }
-      : period.kind == RecapKind.day && period.contains(yesterday)
-      ? 'Yesterday'
+      ? 'This ${period.kind.name} so far'
       : null;
   return lead == null ? span : '$lead · $span';
 }
@@ -1085,19 +1070,12 @@ String recapSpan(RecapPeriod period, {required DateTime today}) {
 /// after, and the notes it answers from.
 (String, String) _about(RecapPeriod period, bool ongoing) {
   if (!ongoing) return (period.label, 'the notes from ${period.label}');
-  final word = switch (period.kind) {
-    RecapKind.day => 'today',
-    RecapKind.week => 'this week',
-    RecapKind.month => 'this month',
-    RecapKind.year => 'this year',
-  };
+  final word = 'this ${period.kind.name}';
   return (word, '$word’s notes');
 }
 
-String _notOver(RecapKind kind) => switch (kind) {
-  RecapKind.day => 'The day isn’t over, so you can make it again tonight.',
-  _ => 'The ${kind.name} isn’t over, so you can make it again later.',
-};
+String _notOver(RecapKind kind) =>
+    'The ${kind.name} isn’t over, so you can make it again later.';
 
 /// Kapy AI's consent line for [model], about a recap of this [kind].
 String _privacy(KapyModel model, String kind) {
@@ -1350,7 +1328,7 @@ class _Thumbnail extends StatelessWidget {
                 story: story,
                 card: RecapCard.cover,
                 tones: t,
-                actions: RecapCardActions(openNote: (_) {}, play: (_) {}),
+                actions: RecapCardActions(openNote: (_) {}),
               ),
             ),
           ),

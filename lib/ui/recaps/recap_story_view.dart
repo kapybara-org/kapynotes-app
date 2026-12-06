@@ -13,13 +13,11 @@ import '../../recaps/recap_story.dart';
 import '../regular_width.dart';
 import 'recap_cards.dart';
 
-/// What the viewer hands to the app: opening a note, playing a recording
-/// from a moment, saving the recap as a note, sharing a card's image and
-/// making the recap again.
+/// What the viewer hands to the app: opening a note, saving the recap as a
+/// note, sharing a card's image and making the recap again.
 class RecapStoryActions {
   const RecapStoryActions({
     required this.openNote,
-    required this.play,
     required this.saveAsNote,
     required this.shareImage,
     required this.onRemake,
@@ -29,9 +27,6 @@ class RecapStoryActions {
 
   /// Opens the note a highlight is about, once the viewer has closed.
   final void Function(String noteId) openNote;
-
-  /// Starts the quote's recording at its moment.
-  final void Function(RecapQuote quote) play;
 
   /// Makes one normal note of the recap.
   final void Function(RecapNote note) saveAsNote;
@@ -244,12 +239,6 @@ class _RecapStoryViewState extends State<RecapStoryView>
     widget.actions.onRemake();
   }
 
-  void _play(RecapQuote quote) {
-    setState(() => _paused = true);
-    _run();
-    widget.actions.play(quote);
-  }
-
   Future<void> _share() async {
     if (_busy) return;
     setState(() => _busy = true);
@@ -394,7 +383,7 @@ class _RecapStoryViewState extends State<RecapStoryView>
             story: widget.story,
             card: card,
             tones: tones,
-            actions: RecapCardActions(openNote: _openNote, play: _play),
+            actions: RecapCardActions(openNote: _openNote),
           ),
         ),
       ),

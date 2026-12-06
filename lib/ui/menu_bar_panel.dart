@@ -442,9 +442,12 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
   /// meanwhile from the main window.
   Future<void> _stopRecording() async {
     final id = _recordingNoteId;
-    final silent = await widget.recording?.finishRecordingAndFlush(discardSilent: true) ?? false;
+    final silent =
+        await widget.recording?.finishRecordingAndFlush(discardSilent: true) ??
+        false;
     if (id == null) return;
-    if (silent && widget.notes.byId(id)?.body == Note.blankBody) widget.notes.delete(id);
+    if (silent && widget.notes.byId(id)?.body == Note.blankBody)
+      widget.notes.delete(id);
     if (mounted) _say(silent ? const _SilentMicrophone() : _Saved(id));
   }
 
