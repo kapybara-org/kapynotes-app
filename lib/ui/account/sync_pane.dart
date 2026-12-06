@@ -336,7 +336,8 @@ class _SignInFormState extends State<_SignInForm> {
         _ =>
           widget.account.signedOutReason ??
               (widget.wasSignedIn
-                  ? "You're not signed in. Sign in again to keep syncing."
+                  ? "You're not signed in. New changes are only on this "
+                        'device. Sign in again to sync them.'
                   : "You're not signed in. Notes are only on this device. "
                         'Sign in to sync them across your devices, encrypted.'),
       },

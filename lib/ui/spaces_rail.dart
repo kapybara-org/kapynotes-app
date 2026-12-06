@@ -621,7 +621,7 @@ class AccountAvatar extends StatelessWidget {
   static const String signedOutLabel =
       'Not signed in. Notes are only on this device.';
   static const String signedOutAgainLabel =
-      'Not signed in. Sign in again to keep syncing.';
+      'Not signed in. New changes are only on this device.';
 
   static const double railExtent = 28;
   static const double phoneExtent = 32;

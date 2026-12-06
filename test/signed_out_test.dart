@@ -204,7 +204,7 @@ void main() {
   });
 
   group('after a sign-out', () {
-    const again = 'Not signed in. Sign in again to keep syncing.';
+    const again = 'Not signed in. New changes are only on this device.';
 
     testWidgets('on a phone, S and Settings ask to sign in again rather than '
         'say the notes are only here', (tester) async {
@@ -225,7 +225,7 @@ void main() {
       expect(
         find.descendant(
           of: row,
-          matching: find.text('Sign in again to keep syncing'),
+          matching: find.text('New changes are only on this device'),
         ),
         findsOneWidget,
       );
@@ -250,10 +250,13 @@ void main() {
       await tester.tap(railAccount);
       await tester.pumpAndSettle();
       expect(
-        find.text("You're not signed in. Sign in again to keep syncing."),
+        find.text(
+          "You're not signed in. New changes are only on this device. Sign "
+          'in again to sync them.',
+        ),
         findsOneWidget,
       );
-      expect(find.textContaining('only on this device'), findsNothing);
+      expect(find.textContaining('Notes are only'), findsNothing);
     });
   });
 

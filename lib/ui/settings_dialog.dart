@@ -4934,7 +4934,7 @@ class _AccountRow extends StatelessWidget {
       AccountState.signedOut => (
         "You're not signed in",
         wasSignedIn || account.signedOutReason != null
-            ? 'Sign in again to keep syncing'
+            ? 'New changes are only on this device'
             : 'Notes are only on this device',
       ),
       AccountState.restoring => (label, 'Checking your account'),
