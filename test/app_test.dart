@@ -5683,7 +5683,14 @@ void main() {
       "a new day opens today's notes in today's own tabs, and makes no "
       'blank note',
       (tester) async {
+        // A minute apart, early today: on the real clock the two could share
+        // a millisecond, which the store keeps, or not, and which one comes
+        // in front turned on that.
+        final now = DateTime.now();
+        var clock = DateTime(now.year, now.month, now.day);
+        notes = NotesStore(store, now: () => clock);
         final first = notes.create(body: 'First note');
+        clock = clock.add(const Duration(minutes: 1));
         final second = notes.create(body: 'Second note');
         store.data[EditorWorkspace.storeKey] = {
           'tabs': [
@@ -5695,15 +5702,13 @@ void main() {
             },
           ],
           'tab': 1,
-          'day': WritingStreak.dayOf(DateTime.now()) - 1,
+          'day': WritingStreak.dayOf(now) - 1,
         };
         await pumpApp(tester, size: const Size(1400, 800));
         expect(notes.notes.where((note) => note.isEmpty), isEmpty);
-        expect(
-          tabTitles(tester),
-          unorderedEquals(['First note', 'Second note']),
-        );
-        expect(openNoteBody(tester), tabTitles(tester).first);
+        // The earliest started first, the one edited last in front.
+        expect(tabTitles(tester), ['First note', 'Second note']);
+        expect(openNoteBody(tester), 'Second note');
         expect(notes.notes.map((note) => note.id), [second.id, first.id]);
       },
     );
