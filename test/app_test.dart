@@ -9393,7 +9393,8 @@ void main() {
       });
 
       testWidgets('on ${platform.name}, Go to Tasks from a note being typed '
-          'in leaves the keys with the pair', (tester) async {
+          'in puts the caret in the add row, and Escape hands the keys to '
+          'the pair (KAP-761)', (tester) async {
         AppPlatform.debugTargetPlatformOverride = platform;
         addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
         await pumpWithPair(tester);
@@ -9408,6 +9409,10 @@ void main() {
 
         await press(tester, ShortcutAction.showTasks);
         expect(find.text('First on your list'), findsOneWidget);
+        expect(FocusManager.instance.primaryFocus?.debugLabel, 'Add a task');
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
         await tester.pumpAndSettle();
         expect(find.text('Most important so far'), findsOneWidget);
