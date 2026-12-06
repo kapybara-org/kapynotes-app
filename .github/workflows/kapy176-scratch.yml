@@ -1,0 +1,63 @@
+# Scratch for KAPY-176, never merged: the start-up check against the 1.35.22
+# release and against this branch's build, with a mixed-scale desktop.
+name: KAPY-176 Windows start-up (scratch)
+
+on:
+  push:
+    branches:
+      - kapy176/win-repro
+
+permissions:
+  contents: read
+
+jobs:
+  released:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Mixed-scale desktop
+        continue-on-error: true
+        run: .\tool\ci\windows_mixed_scale.ps1
+      - name: Install 1.35.22
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.35.22 -R ${{ github.repository }} -p 'KapyNotes-1.35.22-setup.exe' -D $env:RUNNER_TEMP
+          Start-Process -Wait -FilePath "$env:RUNNER_TEMP\KapyNotes-1.35.22-setup.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER'
+          Start-Sleep -Seconds 10
+          Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -like '*Kapy Notes*' } | ForEach-Object { Write-Host "stopping installer-started $($_.ProcessId) $($_.ExecutablePath)"; Stop-Process -Id $_.ProcessId -Force }
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs","$env:ProgramFiles" -Recurse -Filter kapy_notes.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          "KAPY_EXE=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Start-up check, 1.35.22
+        continue-on-error: true
+        run: .\tool\ci\windows_startup.ps1 -Exe $env:KAPY_EXE
+
+  branch:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: ./.github/actions/flutter
+        with:
+          flutter-version: '3.47.2'
+      - run: flutter pub get
+      - shell: bash
+        run: bash tool/ci/gemma_natives.sh
+      - name: Window placement
+        run: |
+          cmake -S tool/ci/window_bounds -B build/window_bounds
+          cmake --build build/window_bounds --config Release
+          build/window_bounds/Release/window_bounds_test.exe
+      - run: flutter build windows --release --obfuscate --split-debug-info=build/symbols/windows --dart-define=KAPYNOTES_KAPY_AI=true
+      - name: Start-up check, one display
+        run: .\tool\ci\windows_startup.ps1 -Exe build\windows\x64\runner\Release\kapy_notes.exe
+      - name: Mixed-scale desktop
+        continue-on-error: true
+        run: .\tool\ci\windows_mixed_scale.ps1
+      - name: Start-up check, mixed scale
+        run: .\tool\ci\windows_startup.ps1 -Exe build\windows\x64\runner\Release\kapy_notes.exe
