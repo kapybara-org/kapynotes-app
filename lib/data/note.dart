@@ -263,7 +263,8 @@ class Note {
       syncedAt == null ||
       syncedAt!.millisecondsSinceEpoch != updatedAt.millisecondsSinceEpoch;
 
-  /// First non-empty line, without heading markers or a trailing colon.
+  /// First non-empty line, without heading markers or a trailing colon. A
+  /// table's row gives its cells' words, as [tableRowWords] reads them.
   ///
   /// A note that opens with a picture or a recording has no words on that
   /// line to take one from, so it looks past it: the first thing typed
@@ -279,7 +280,7 @@ class Note {
     final spoken = _firstNonEmptyLine() ?? _spokenTitle();
     if (spoken == null) return fallback;
 
-    var text = spoken.trimLeft();
+    var text = tableRowWords(spoken) ?? spoken.trimLeft();
     text = text.replaceFirst(RegExp(r'^#{1,6}\s*'), '');
     text = text.trimRight();
     if (text.endsWith(':')) {
@@ -349,12 +350,12 @@ class Note {
     String? best;
     var bestScore = -1;
     for (final candidate in candidates) {
-      // A table's row is shown as its words, so it is chosen for them too:
-      // never for its pipes or a <br> that would not be shown.
-      final words = tableRowWords(candidate.display);
-      final normalized = words == null
-          ? candidate.normalized
-          : _normalizeNoteSearch(words);
+      // A line is shown as its words, so it is chosen for them too: never
+      // for a list's marker, a table's pipes or a <br> that is not shown.
+      final words = candidate.written
+          ? noteLineWords(candidate.display)
+          : candidate.display;
+      final normalized = _normalizeNoteSearch(words);
       final matched = terms.where(normalized.contains).length;
       if (matched == 0) continue;
       final score =
@@ -362,7 +363,7 @@ class Note {
           (normalized.contains(phrase) ? 100 : 0) +
           candidate.priority;
       if (score > bestScore) {
-        best = words ?? candidate.display;
+        best = words;
         bestScore = score;
       }
     }
@@ -389,6 +390,7 @@ class Note {
         display: text,
         // A detail line explains a result the visible title cannot.
         priority: isTitle ? 10 : 60,
+        written: true,
       );
     }
 
@@ -608,6 +610,18 @@ List<String>? tableRowCells(String line) {
   return [for (final words in cells) words.replaceAll(_cellBreak, ' ').trim()];
 }
 
+final RegExp _lineMarks = RegExp(
+  r'^(?:#{1,6}\s*|[•◦▪☐☑]\s*|(?:[-*+]|[0-9]{1,9}[.)])(?:\s+\[[ xX]\])?(?:\s+|$))',
+);
+
+/// [line] as a note's snippet shows it: a table's row as its cells' words,
+/// and any other line without the heading, list or task mark in front of
+/// its words.
+String noteLineWords(String line) {
+  final text = line.trim();
+  return tableRowWords(text) ?? text.replaceFirst(_lineMarks, '');
+}
+
 /// [line]'s cells, when it is a table's row, as one line of words: what a
 /// note's snippet shows of it. Empty for a row with no words, as the rule
 /// under a header is, and null for a line that is no table row.
@@ -622,9 +636,13 @@ class _NoteSearchCandidate {
     String text, {
     required this.display,
     required this.priority,
+    this.written = false,
   }) : normalized = _normalizeNoteSearch(text);
 
   final String normalized;
   final String display;
   final int priority;
+
+  /// One of the note's own lines, rather than something heard in it.
+  final bool written;
 }

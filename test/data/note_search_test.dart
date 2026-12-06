@@ -23,7 +23,7 @@ void main() {
     );
 
     expect(note.matches('launch contrast'), isTrue);
-    expect(note.matchSnippet('launch contrast'), '- Check contrast tokens');
+    expect(note.matchSnippet('launch contrast'), 'Check contrast tokens');
     expect(note.matches('launch missing'), isFalse);
   });
 
@@ -34,6 +34,39 @@ void main() {
 
     expect(note.matchSnippet('two'), 'line one line two · Item');
     expect(note.matchSnippet('br'), isNull, reason: 'the tag is not shown');
+  });
+
+  test("a list's marker and a task's box are not shown, nor chosen for", () {
+    final note = noteWith(
+      body:
+          'Trip\n- milk and eggs\n* bread\n1. Draft the plan\n'
+          '- [ ] Book flights\n- [x] Pack bags\n☐ Call Ana',
+    );
+
+    expect(note.matchSnippet('eggs'), 'milk and eggs');
+    expect(note.matchSnippet('bread'), 'bread');
+    expect(note.matchSnippet('draft'), 'Draft the plan');
+    expect(note.matchSnippet('flights'), 'Book flights');
+    expect(note.matchSnippet('pack'), 'Pack bags');
+    expect(note.matchSnippet('ana'), 'Call Ana');
+    expect(note.matchSnippet('[x]'), isNull, reason: 'the box is not shown');
+  });
+
+  test("a note that opens with a table is titled by its header's words", () {
+    expect(
+      noteWith(body: '| Day | Place |\n| --- | --- |\n| Mon | Lisbon |').title,
+      'Day · Place',
+    );
+    expect(
+      noteWith(body: '| line one<br>line two | a \\| b |\n| --- | --- |').title,
+      'line one line two · a | b',
+    );
+    expect(
+      noteWith(body: '|  |  |\n| --- | --- |\n| Mon | Lisbon |').title,
+      Note.untitled,
+      reason: 'an empty header names nothing',
+    );
+    expect(noteWith(body: '# Plan\n| a |\n| --- |').title, 'Plan');
   });
 
   test('quotes keep an exact phrase together', () {

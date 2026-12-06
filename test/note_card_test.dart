@@ -605,6 +605,22 @@ void main() {
       expect(glance('Shop\n|  |\n| --- |').listed, isNull);
     });
 
+    test("a list's marker and a task's box stay out of the line, and an "
+        'empty item gives way to the next line', () {
+      String? listed(String body) => NoteGlance.of(note(body), null).listed;
+      expect(listed('Shop\n- milk'), 'milk');
+      expect(listed('Shop\n  * milk'), 'milk');
+      expect(listed('Shop\n+ milk'), 'milk');
+      expect(listed('Shop\n1. Draft'), 'Draft');
+      expect(listed('Shop\n2) Draft'), 'Draft');
+      expect(listed('Shop\n- [ ] Book flights'), 'Book flights');
+      expect(listed('Shop\n- [x] Pack bags'), 'Pack bags');
+      expect(listed('Shop\n◦ milk'), 'milk');
+      expect(listed('Shop\n- \n- [ ] \n- eggs'), 'eggs');
+      expect(listed('Shop\n-5 apples'), '-5 apples', reason: 'not a marker');
+      expect(listed('Shop\n1.5 kg'), '1.5 kg', reason: 'not a marker');
+    });
+
     test('a money sum reads in its currency, and again once the rates '
         'arrive (KAP-548)', () {
       final budget = note('Lisbon budget\n180 EUR + 232 EUR');
