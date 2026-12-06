@@ -127,6 +127,59 @@ void main() {
       expect(_labels(kapyMentionOffers('menu', _place())), ['Dinner menu']);
     });
 
+    test('matches the start of the title or of a word, in any case, and '
+        'ranks the start first', () {
+      final welcome = _note('wel', 'Welcome to Kapy Notes\nHello', _today);
+      final place = KapyMentionPlace(
+        notes: [
+          _note('b', 'Trip budget', _today),
+          _note('c', 'budget plan', _today.subtract(const Duration(days: 1))),
+          welcome,
+        ],
+        today: _today,
+        notesOnDay: (_) => const [],
+      );
+      expect(_labels(kapyMentionOffers('Wel', place)), [
+        'Welcome to Kapy Notes',
+      ]);
+      expect(_labels(kapyMentionOffers('WELCOME TO', place)), [
+        'Welcome to Kapy Notes',
+      ]);
+      expect(_labels(kapyMentionOffers('kapy', place)), [
+        'Welcome to Kapy Notes',
+      ]);
+      expect(_labels(kapyMentionOffers('BUD', place)), [
+        'budget plan',
+        'Trip budget',
+      ]);
+    });
+
+    test('folders follow the same rule, the start of the name first', () {
+      final place = KapyMentionPlace(
+        notes: _notes,
+        today: _today,
+        notesOnDay: (_) => const [],
+        folders: [
+          for (final (id, name) in [
+            ('f1', 'Old work'),
+            ('f2', 'Work'),
+            ('f3', 'Homework'),
+            ('f4', 'Home'),
+          ])
+            Folder(id: id, name: name, parentId: null, depth: 0, createdAt: 0),
+        ],
+        notesInFolder: (_) => const [],
+      );
+      expect(
+        [
+          for (final offer in kapyMentionOffers('WOR', place))
+            if (offer.mention.kind == KapyMentionKind.folder)
+              offer.mention.label,
+        ],
+        ['Work', 'Old work', 'Homework'],
+      );
+    });
+
     test('names days: Today, Yesterday, a weekday and a date', () {
       final yesterday = kapyMentionOffers('yest', _place()).single.mention;
       expect(yesterday.kind, KapyMentionKind.day);
@@ -240,6 +293,26 @@ void main() {
       );
       expect(tester.widget<TextField>(_field).controller!.text, 'Todos ');
       expect(ai.calls, isEmpty);
+    });
+
+    testWidgets('typing finds This note too, and picking it keeps the chip '
+        'alone', (tester) async {
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+      await _type(tester, '@TRIP');
+      expect(
+        find.descendant(of: _offers, matching: find.text('Trip budget')),
+        findsOneWidget,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+
+      expect(controller.mentions, isEmpty);
+      expect(find.text('This note · Trip budget'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('kapy-ai-picked-note-trip')),
+        findsNothing,
+      );
+      expect(tester.widget<TextField>(_field).controller!.text, 'Trip budget ');
     });
 
     testWidgets('mid-sentence, typing narrows it and Tab picks', (
