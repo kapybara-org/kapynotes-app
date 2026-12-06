@@ -1,0 +1,9 @@
+Kapy AI remembers, and @ points it at your notes.
+
+- Type @ to ask Kapy AI about notes, days or folders.
+- Kapy AI finds the notes you mean, even when you use other words.
+- Kapy AI can remember what you tell it, like your name.
+- A long answer offers Shorter, and a list offers to add its items as tasks.
+- Select and copy any text in a chat.
+- If Kapy AI or sync can’t connect, it says so instead of saying you’re offline.
+- Switching back to a note keeps your place in it.

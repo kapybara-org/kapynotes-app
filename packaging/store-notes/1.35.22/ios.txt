@@ -1,0 +1,11 @@
+Kapy Notes 1.35.22
+
+- Type @ to ask Kapy AI about notes, days or folders.
+- Kapy AI finds the notes you mean, even when they use other words.
+- Kapy AI can remember what you tell it, like your name or how you like answers. Turn it off in Settings › Voice & AI › Memory.
+- A long answer offers Shorter, and a list offers to add its items as tasks.
+- Select and copy any text in a Kapy AI chat.
+- An answer you stop no longer ends in stray symbols.
+- VoiceOver reads each question and answer, and a new answer as it arrives.
+- When Kapy AI or sync can’t connect, it says so instead of saying you’re offline, and Kapy AI keeps your question.
+- Switching back to a note you had open keeps your place in it, with the cursor where it was.
