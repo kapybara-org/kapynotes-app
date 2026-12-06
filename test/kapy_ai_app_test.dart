@@ -953,6 +953,16 @@ void main() {
       expect(find.byKey(const ValueKey('drawing-surface')), findsOneWidget);
     });
 
+    testWidgets('over the page in a narrow Mac window, the panel goes and '
+        'the note opens', (tester) async {
+      await answered(tester, size: const Size(1000, 800));
+      expect(find.byKey(const ValueKey('kapy-ai-overlay')), findsOneWidget);
+      await tester.tap(row(pricing), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('kapy-ai-panel')), findsNothing);
+      expect(pricingOnPage, findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
     testWidgets('beside the note on an unfolded phone, Archive opens on the '
         'note', (tester) async {
       ai = FakeKapyAi(pro: true)..set(model: KapyModel.cloud);
@@ -1025,6 +1035,15 @@ void main() {
 
       await opens(row(open.id));
       await opens(find.byKey(ValueKey('kapy-ai-asked-note-${open.id}')));
+
+      tester.view.physicalSize = const Size(1000, 800);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-field')));
+      await tester.pumpAndSettle();
+      await tester.tap(row(open.id), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('kapy-ai-panel')), findsNothing);
+      expect(tester.widget<NoteField>(editor).focusNode.hasFocus, isTrue);
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
     testWidgets('on a phone, the sheet goes and the note opens', (

@@ -4303,6 +4303,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   };
 
   /// The page with Kapy AI's panel beside it or over it, while it is open.
+  /// Over it, the panel steps aside for a note it opens, as a phone's sheet
+  /// does.
   Widget _withKapyAi(Widget page) {
     final ai = _kapyAi;
     if (ai == null) return page;
@@ -4312,7 +4314,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       panel: _kapyAiPanel(
         ai,
         onClose: _kapyPanel.close,
-        onOpenNote: _openKapySource,
+        onOpenNote: (id) {
+          if (MediaQuery.sizeOf(context).width < kapyAiOverlayBelow) {
+            _kapyPanel.close();
+          }
+          _openKapySource(id);
+        },
       ),
       child: page,
     );
