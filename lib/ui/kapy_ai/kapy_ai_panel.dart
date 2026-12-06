@@ -130,9 +130,10 @@ class KapyAiPanelController extends ChangeNotifier {
   List<KapyMention> get mentions => List.unmodifiable(_mentions);
 
   /// Adds [mention] to the next question, once, and up to
-  /// [KapyMention.perQuestion].
+  /// [KapyMention.perQuestion]. The note that is "This note" is already read.
   void mention(KapyMention mention) {
     if (_mentions.contains(mention) ||
+        (mention.kind == KapyMentionKind.note && mention.id == noteId) ||
         _mentions.length >= KapyMention.perQuestion) {
       return;
     }
@@ -382,7 +383,7 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
       place,
       taken: {
         ...controller.mentions,
-        if (noteId != null)
+        if (noteId != null && query.trim().isEmpty)
           KapyMention(kind: KapyMentionKind.note, id: noteId, label: ''),
       },
     );
