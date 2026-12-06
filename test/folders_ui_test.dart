@@ -2320,6 +2320,173 @@ void main() {
       expect(goldenFolders.tree.folderOf(dentist.id), isNull);
     });
 
+    group('a tab dragged onto a folder', () {
+      Finder tabOf(String title) =>
+          find.descendant(of: tabRow(), matching: find.text(title));
+
+      Finder folderRow(Folder folder) =>
+          find.byKey(ValueKey('folder-${folder.id}'));
+
+      /// Whether the folder's row is filled as a row a note can drop on is.
+      bool lit(WidgetTester tester, Folder folder) {
+        final row = find
+            .descendant(of: folderRow(folder), matching: find.byType(Container))
+            .first;
+        final fill =
+            (tester.widget<Container>(row).decoration as BoxDecoration?)?.color;
+        return fill == tester.element(row).palette.selectedBackground;
+      }
+
+      /// Takes hold of the tab [title], steps off the row, and carries it to
+      /// [to].
+      Future<TestGesture> carry(
+        WidgetTester tester,
+        String title,
+        Offset to,
+      ) async {
+        final drag = await tester.startGesture(
+          tester.getCenter(tabOf(title)),
+          kind: PointerDeviceKind.mouse,
+        );
+        await drag.moveBy(const Offset(0, 60));
+        await tester.pump();
+        await drag.moveTo(to);
+        await tester.pump();
+        return drag;
+      }
+
+      Future<(Folder, List<String>)> openWith(
+        WidgetTester tester, {
+        int notes = 1,
+      }) async {
+        await pumpWindow(tester);
+        final work = goldenFolders.create('Work')!;
+        goldenFolders.create('Personal');
+        final ids = [
+          for (final title in ['Dentist', 'Pricing ideas'].take(notes))
+            goldenNotes.create(body: title).id,
+        ];
+        await tester.pumpAndSettle();
+        for (final id in ids.reversed) {
+          await tester.tap(rowOf(id));
+          await tester.pumpAndSettle();
+        }
+        await tapKey(tester, 'notes-switch-folders');
+        return (work, ids);
+      }
+
+      testWidgets('lights the folder under it, and let go there files the '
+          'note as Move to folder… does, the tab staying open where it was; '
+          'Undo puts the note back, and a drop on the folder it is already '
+          'in does nothing', (tester) async {
+        final (work, [dentist, pricing]) = await openWith(tester, notes: 2);
+        final row = tabTitles(tester);
+        expect(row, unorderedEquals(['Dentist', 'Pricing ideas']));
+
+        final drag = await carry(
+          tester,
+          'Pricing ideas',
+          tester.getCenter(folderRow(work)),
+        );
+        expect(find.byType(NoteDragFeedback), findsOneWidget);
+        expect(lit(tester, work), isTrue);
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(lit(tester, work), isFalse);
+        expect(goldenFolders.tree.folderOf(pricing), work.id);
+        expect(goldenFolders.tree.folderOf(dentist), isNull);
+        expect(find.text('Moved to “Work”'), findsOneWidget);
+        expect(tabTitles(tester), row);
+
+        await tester.tap(find.text('Undo'));
+        await tester.pumpAndSettle();
+        expect(goldenFolders.tree.folderOf(pricing), isNull);
+        expect(tabTitles(tester), row);
+
+        goldenFolders.file([pricing], work.id);
+        await tester.pumpAndSettle();
+        final again = await carry(
+          tester,
+          'Pricing ideas',
+          tester.getCenter(folderRow(work)),
+        );
+        expect(lit(tester, work), isFalse);
+        await again.up();
+        await tester.pumpAndSettle();
+        expect(goldenFolders.tree.folderOf(pricing), work.id);
+        expect(find.textContaining('Moved to'), findsNothing);
+      }, variant: TargetPlatformVariant.desktop());
+
+      testWidgets('Esc, or a drop anywhere else, leaves everything as it '
+          'was', (tester) async {
+        final (work, [dentist]) = await openWith(tester);
+
+        var drag = await carry(
+          tester,
+          'Dentist',
+          tester.getCenter(folderRow(work)),
+        );
+        expect(lit(tester, work), isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(lit(tester, work), isFalse);
+        expect(find.byType(NoteDragFeedback), findsNothing);
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(goldenFolders.tree.folderOf(dentist), isNull);
+        expect(find.textContaining('Moved to'), findsNothing);
+        expect(tabTitles(tester), ['Dentist']);
+
+        drag = await carry(tester, 'Dentist', const Offset(120, 840));
+        expect(lit(tester, work), isFalse);
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(goldenFolders.tree.folderOf(dentist), isNull);
+        expect(find.textContaining('Moved to'), findsNothing);
+        expect(tabTitles(tester), ['Dentist']);
+      }, variant: TargetPlatformVariant.desktop());
+
+      testWidgets('dragged along the row it still reorders the tabs and '
+          'files nothing', (tester) async {
+        final (work, [dentist, pricing]) = await openWith(tester, notes: 2);
+
+        final drag = await tester.startGesture(
+          tester.getCenter(tabOf('Pricing ideas')),
+          kind: PointerDeviceKind.mouse,
+        );
+        await drag.moveBy(const Offset(-12, 0));
+        await tester.pump();
+        await drag.moveTo(tester.getTopLeft(tabOf('Dentist')));
+        await tester.pump();
+        expect(lit(tester, work), isFalse);
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(tabTitles(tester), ['Pricing ideas', 'Dentist']);
+        expect(goldenFolders.tree.folderOf(dentist), isNull);
+        expect(goldenFolders.tree.folderOf(pricing), isNull);
+        expect(find.textContaining('Moved to'), findsNothing);
+      }, variant: TargetPlatformVariant.desktop());
+
+      testWidgets('a pinned tab files its note the same way, and stays '
+          'pinned', (tester) async {
+        final (work, [dentist]) = await openWith(tester);
+        await rightClick(tester, tabOf('Dentist'));
+        await tapKey(tester, 'tab-menu-pin');
+        expect(tester.widget<NoteTabRow>(tabRow()).tabs.single.pinned, isTrue);
+
+        final drag = await carry(
+          tester,
+          'Dentist',
+          tester.getCenter(folderRow(work)),
+        );
+        await drag.up();
+        await tester.pumpAndSettle();
+        expect(goldenFolders.tree.folderOf(dentist), work.id);
+        expect(find.text('Moved to “Work”'), findsOneWidget);
+        expect(tester.widget<NoteTabRow>(tabRow()).tabs.single.pinned, isTrue);
+      }, variant: TargetPlatformVariant.desktop());
+    });
+
     testWidgets('picked notes drag together, each faded where it is listed, '
         'into the open folder or onto a folder card on its page; Undo puts '
         'each back in its own folder', (tester) async {

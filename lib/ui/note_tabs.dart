@@ -31,6 +31,7 @@ class NoteTab {
     required this.icon,
     this.pinned,
     this.noteId,
+    this.fileable = false,
   });
 
   final String id;
@@ -46,6 +47,10 @@ class NoteTab {
   /// The note the tab holds on its own, which dragging the tab to the editor
   /// opens in a pane. Null for a folder, or notes side by side in one tab.
   final String? noteId;
+
+  /// Whether a folder files the tab's note when the tab is let go on it, as
+  /// Move to folder… does. Only a tab with a note of its own can be.
+  final bool fileable;
 }
 
 /// The page header's second row: the open notes, one tab each, and + after
@@ -61,7 +66,8 @@ class NoteTab {
 /// with Shift and ⌘ (Ctrl elsewhere) and the arrow keys while it has the
 /// keyboard, or with a screen reader's Move tab left and Move tab right.
 /// A pinned tab stays among the pinned and any other among the rest: a drop
-/// across that line lands at the end of its own side.
+/// across that line lands at the end of its own side. Taken off the row and
+/// let go on a folder, a tab files its note there and stays where it is.
 /// A folded tab moves only once it is back on the row.
 class NoteTabRow extends StatefulWidget {
   const NoteTabRow({
@@ -134,11 +140,17 @@ class NoteTabRow extends StatefulWidget {
 }
 
 /// A tab being dragged: along the row, or as the note it holds to the editor,
-/// where it opens beside a pane, never in one's place. A tab with no note of
-/// its own carries none, so no pane takes it.
+/// where it opens beside a pane, never in one's place, or to a folder, which
+/// files it. A tab with no note of its own carries none, so no pane or folder
+/// takes it.
 class _TabDrag extends NoteDragData {
   _TabDrag(this.tab)
-    : super(noteId: tab.noteId ?? '', title: tab.title, beside: true);
+    : super(
+        noteId: tab.noteId ?? '',
+        title: tab.title,
+        beside: true,
+        fileable: [if (tab.fileable && tab.noteId != null) tab.noteId!],
+      );
 
   final NoteTab tab;
 }
@@ -721,7 +733,7 @@ class _TabChipState extends State<_TabChip> {
         valueListenable: widget.pointer,
         builder: (context, pointer, _) {
           final bounds = widget.dragBounds();
-          if (pointer.dy < bounds.top || pointer.dy > bounds.bottom) {
+          if (!bounds.contains(pointer)) {
             return NoteDragFeedback(title: widget.tab.title);
           }
           final palette = context.palette;

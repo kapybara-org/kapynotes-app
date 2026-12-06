@@ -6174,6 +6174,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               icon: _tabIcon(note),
               pinned: tab.pinned,
               noteId: tab.noteIds.length == 1 ? note.id : null,
+              fileable: tab.noteIds.length == 1 && _canMoveToFolder(note),
             ),
       ],
       activeId: front == null ? null : '${front.id}',
