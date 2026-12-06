@@ -675,10 +675,23 @@ void main() {
     expect(tester.getRect(menu).right, lessThanOrEqualTo(narrow.width));
     await shot(tester, 'calm-list-narrow-view');
     await click(tester, find.byKey(const ValueKey('notes-filter-when')));
-    expect(menu, findsNothing);
-    expect(find.byKey(const ValueKey('notes-view-back')), findsOneWidget);
+    // When opens over part of the menu, never in its place.
+    final whenMenu = find.byKey(const ValueKey('notes-when-menu'));
+    expect(menu, findsOneWidget);
+    expect(whenMenu, findsOneWidget);
+    final under = tester.getRect(menu);
+    final over = tester.getRect(whenMenu);
+    expect(
+      over.left - under.left >= PopoverAtSpot.besidePeek ||
+          under.right - over.right >= PopoverAtSpot.besidePeek,
+      isTrue,
+      reason: '$over leaves some of $under showing',
+    );
     await shot(tester, 'calm-list-narrow-when');
-    await click(tester, find.byKey(const ValueKey('notes-view-back')));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(whenMenu, findsNothing);
+    expect(menu, findsOneWidget, reason: 'esc comes back to the menu');
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
 
@@ -1271,8 +1284,10 @@ void main() {
 
   /// Right-clicks [title]'s row near its end, light then dark, and takes its
   /// menu as [name]-menu and Move to folder…'s list as [name]-picker, which
-  /// hangs from the menu's top right corner inside the window, or, where
-  /// that would cover the rail, from the list pane's left edge (KAP-564). Esc closes it.
+  /// opens beside the menu as a submenu does, level with its line, inside
+  /// the window, and where the window has no room for both, over part of
+  /// the menu but never in its place (KAP-727). Esc comes back to the menu,
+  /// and esc again closes it.
   /// The menu's route cancels the right-click it opens under, and the live
   /// binding passes that cancel on only while device pointer events reach the
   /// app (KAPY-45). Without it the row keeps the press, and the dark pass's
@@ -1303,31 +1318,40 @@ void main() {
       final sat = tester.getRect(menu);
       expect(tester.takeException(), isNull, reason: name);
       await screenshot('notes-list-$name-menu-${mode.name}');
-      await click(tester, find.byKey(ValueKey('folder-note-${id(title)}')));
+      final line = find.byKey(ValueKey('folder-note-${id(title)}'));
+      final lineTop = tester.getRect(line).top;
+      await click(tester, line);
       final opened = tester.getRect(picker);
-      final pane = tester.getRect(find.byType(Sidebar));
-      expect(opened.top, sat.top, reason: name);
-      if (sat.right - opened.width >= pane.left) {
-        expect(opened.topRight, sat.topRight, reason: name);
-      } else {
-        expect(opened.left, pane.left, reason: name);
-      }
+      expect(tester.getRect(menu), sat, reason: '$name: the menu stays');
+      expect(opened.top, lineTop - PopoverAtSpot.besideInset, reason: name);
+      expect(
+        opened.left - sat.left >= PopoverAtSpot.besidePeek ||
+            sat.right - opened.right >= PopoverAtSpot.besidePeek,
+        isTrue,
+        reason: '$name: $opened leaves some of $sat showing',
+      );
       expect(window.intersect(opened), opened, reason: name);
       await screenshot('notes-list-$name-picker-${mode.name}');
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(picker, findsNothing, reason: name);
+      expect(menu, findsOneWidget, reason: '$name: esc comes back to it');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(menu, findsNothing, reason: name);
     }
   }
 
-  testWidgets("KAP-377: Move to folder… on a row's menu opens its list where "
-      'the menu was, from the same corner', (tester) async {
+  testWidgets("KAP-377: Move to folder… on a row's menu opens its list "
+      'beside the menu, which stays open (KAP-727)', (tester) async {
     await board(tester);
     await moveToFolderShots(tester, 'Quote for the deck', 'kap377-board');
   });
 
-  testWidgets('KAP-377: in a 400 wide window, the list opens where the menu '
-      'was and keeps inside the window', (tester) async {
+  testWidgets('KAP-377: in a 400 wide window, the list opens over part of '
+      'the menu, never in its place, and keeps inside the window', (
+    tester,
+  ) async {
     await launch(
       tester,
       size: const Size(400, 640),
