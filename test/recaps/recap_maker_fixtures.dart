@@ -66,7 +66,7 @@ class MakerWorld {
   /// November 2026.
   final RecapPeriod month = periodOf(DateTime(2026, 11, 16), RecapKind.month);
 
-  /// Ten notes between Mon 16 and Fri 20, then everything loaded: one
+  /// Ten notes on Mon 16, then everything loaded: one
   /// digest and then the recap, two calls.
   Future<void> start({
     bool pro = true,
@@ -78,13 +78,13 @@ class MakerWorld {
       ..note('a', '2026-11-16T09:00:00Z', body: 'Alpha plan\nShip it')
       ..note('b', '2026-11-16T10:00:00Z', body: 'Beta call\nWith Arjun')
       ..note('c', '2026-11-16T11:00:00Z', body: 'Gamma list\nMilk')
-      ..note('d', '2026-11-20T09:00:00Z', body: 'Delta review\nFriday')
-      ..note('e', '2026-11-20T10:00:00Z', body: 'Echo notes\nLate')
-      ..note('f', '2026-11-17T09:00:00Z', body: 'Foxtrot\nOne')
-      ..note('g', '2026-11-17T10:00:00Z', body: 'Golf\nTwo')
-      ..note('h', '2026-11-18T09:00:00Z', body: 'Hotel\nThree')
-      ..note('i', '2026-11-18T10:00:00Z', body: 'India\nFour')
-      ..note('j', '2026-11-19T09:00:00Z', body: 'Juliet\nFive');
+      ..note('d', '2026-11-16T12:00:00Z', body: 'Delta review\nFriday')
+      ..note('e', '2026-11-16T13:00:00Z', body: 'Echo notes\nLate')
+      ..note('f', '2026-11-16T14:00:00Z', body: 'Foxtrot\nOne')
+      ..note('g', '2026-11-16T15:00:00Z', body: 'Golf\nTwo')
+      ..note('h', '2026-11-16T16:00:00Z', body: 'Hotel\nThree')
+      ..note('i', '2026-11-16T17:00:00Z', body: 'India\nFour')
+      ..note('j', '2026-11-16T18:00:00Z', body: 'Juliet\nFive');
     more?.call(world);
     await world.load();
     book = KapyChatBook(MemoryStore());
