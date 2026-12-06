@@ -64,7 +64,9 @@ class Toast {
   /// closes it at once.
   static const Duration plainLifetime = Duration(seconds: 3);
 
-  /// How long a toast with an action stays: time enough to reach it.
+  /// How long a toast with an action stays, or one marked `long`: time
+  /// enough to reach the action, or to read what to do about a result of
+  /// several sentences on a phone, where nothing holds it.
   static const Duration actionLifetime = Duration(seconds: 5);
 
   /// How wide a phone's card grows. A phone's is narrower, so its card runs
@@ -103,6 +105,7 @@ class Toast {
     String? action,
     VoidCallback? onAction,
     VoidCallback? onGone,
+    bool long = false,
   }) {
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     if (overlay == null) return;
@@ -114,6 +117,7 @@ class Toast {
       action: action,
       onAction: onAction,
       onGone: onGone,
+      long: long,
     );
   }
 
@@ -127,6 +131,7 @@ class Toast {
     String? action,
     VoidCallback? onAction,
     VoidCallback? onGone,
+    bool long = false,
   }) {
     if (!overlay.mounted) return;
     _showOn(
@@ -135,6 +140,7 @@ class Toast {
       icon: icon,
       isError: isError,
       progress: false,
+      long: long,
       action: action == null || onAction == null ? null : (action, onAction),
       onGone: onGone,
     );
@@ -174,6 +180,7 @@ class Toast {
     required KapyIconData? icon,
     required bool isError,
     required bool progress,
+    bool long = false,
     (String, VoidCallback)? action,
     VoidCallback? onGone,
   }) {
@@ -205,7 +212,7 @@ class Toast {
             progress ||
                 AppPlatform.isFlutterTest && !debugAnimateLifetimeInTests
             ? null
-            : action == null
+            : action == null && !long
             ? plainLifetime
             : actionLifetime,
         onEnd: () {
@@ -235,11 +242,19 @@ class Toast {
     String message, {
     required KapyIconData? icon,
     required bool isError,
+    required bool long,
   }) {
     if (overlay == null || !overlay.mounted || generation != _generation) {
       return;
     }
-    _showOn(overlay, message, icon: icon, isError: isError, progress: false);
+    _showOn(
+      overlay,
+      message,
+      icon: icon,
+      isError: isError,
+      progress: false,
+      long: long,
+    );
   }
 
   static void _dismissProgress(int generation) {
@@ -280,20 +295,25 @@ class ToastProgress {
   final OverlayState? _overlay;
   final int _generation;
 
-  void success(String message, {KapyIconData? icon}) => Toast._complete(
-    _overlay,
-    _generation,
-    message,
-    icon: icon,
-    isError: false,
-  );
+  /// [long] keeps the result as long as a toast with an action: see
+  /// [Toast.actionLifetime].
+  void success(String message, {KapyIconData? icon, bool long = false}) =>
+      Toast._complete(
+        _overlay,
+        _generation,
+        message,
+        icon: icon,
+        isError: false,
+        long: long,
+      );
 
-  void error(String message) => Toast._complete(
+  void error(String message, {bool long = false}) => Toast._complete(
     _overlay,
     _generation,
     message,
     icon: KapyIcons.errorOutlined,
     isError: true,
+    long: long,
   );
 
   /// Removes the waiting state without replacing it, for a cancelled picker or
@@ -365,25 +385,34 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
   bool _pointerOn = false;
   bool _focusIn = false;
 
+  /// Whether a screen reader is on and the toast offers an action: moving it
+  /// to the action can take longer than any time the toast has, so it stays
+  /// until the action or the × is used.
+  bool _stays = false;
+
   void _holdChanged() {
     final lifetime = _lifetimeController;
     if (lifetime == null || lifetime.isCompleted) return;
-    if (_pointerOn || _focusIn) {
+    if (_pointerOn || _focusIn || _stays || Toast._hidden.value) {
       lifetime.stop();
-    } else if (!Toast._hidden.value) {
+    } else {
       lifetime.forward();
     }
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _stays =
+        widget.action != null && MediaQuery.accessibleNavigationOf(context);
+    _holdChanged();
+  }
+
   void _hiddenChanged() {
-    final lifetime = _lifetimeController;
+    _holdChanged();
     if (Toast._hidden.value) {
-      lifetime?.stop();
       setState(() => _hidden = true);
       return;
-    }
-    if (lifetime != null && !lifetime.isCompleted && !_pointerOn && !_focusIn) {
-      lifetime.forward();
     }
     // What it keeps clear of comes back with the route under the menu in
     // the next frame, so the card shows the frame after, in its place.
@@ -712,15 +741,16 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
                                   ),
                                   child: content,
                                 ),
-                                if (_lifetimeController case final lifetime?)
+                                if (_lifetimeController case final lifetime?
+                                    when !_stays &&
+                                        !MediaQuery.disableAnimationsOf(
+                                          context,
+                                        ))
                                   _Countdown(
                                     lifetime: lifetime,
                                     radius: radius,
                                     color: palette.textTertiary.withValues(
                                       alpha: dark ? 0.55 : 0.45,
-                                    ),
-                                    still: MediaQuery.disableAnimationsOf(
-                                      context,
                                     ),
                                   ),
                               ],
@@ -747,19 +777,18 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
 }
 
 /// The thin bar along a toast's foot that shows the time left, draining
-/// toward the ×, or held full while the person has motion turned down.
+/// toward the ×. A toast leaves it out while the person has motion turned
+/// down, as one that stays for a screen reader has no time to show.
 class _Countdown extends StatelessWidget {
   const _Countdown({
     required this.lifetime,
     required this.radius,
     required this.color,
-    required this.still,
   });
 
   final Animation<double> lifetime;
   final BorderRadius radius;
   final Color color;
-  final bool still;
 
   @override
   Widget build(BuildContext context) => Positioned.fill(
@@ -782,7 +811,7 @@ class _Countdown extends StatelessWidget {
                   alignment: AlignmentDirectional.centerEnd,
                   child: FractionallySizedBox(
                     key: const ValueKey('toast-countdown'),
-                    widthFactor: still ? 1 : 1 - lifetime.value,
+                    widthFactor: 1 - lifetime.value,
                     heightFactor: 1,
                     child: ColoredBox(color: color),
                   ),

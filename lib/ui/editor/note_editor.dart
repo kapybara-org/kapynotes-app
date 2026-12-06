@@ -3666,6 +3666,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           libraryFailedMessage(what),
           icon: KapyIcons.errorOutlined,
           isError: true,
+          long: true,
         );
       }
       return const [];
@@ -3812,11 +3813,15 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           ? ''
           : ' ${rejected - 1} more could not be added.';
       if (added == 0) {
-        progress.error(why == null ? 'Could not add that file' : '$why$rest');
+        progress.error(
+          why == null ? 'Could not add that file' : '$why$rest',
+          long: true,
+        );
       } else if (rejected > 0) {
         progress.success(
           'Added $added ${added == 1 ? 'file' : 'files'}. $why$rest',
           icon: KapyIcons.warningRounded,
+          long: true,
         );
       } else {
         progress.success(added == 1 ? 'File added' : '$added files added');
@@ -3982,6 +3987,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         ),
         icon: KapyIcons.errorOutlined,
         isError: true,
+        long: true,
       );
     }
     final jobs = await shrinks.prepare(
@@ -4065,11 +4071,15 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           ? ''
           : ' ${rejected - 1} more could not be added.';
       if (added == 0) {
-        progress.error(why == null ? 'Could not add that video' : '$why$rest');
+        progress.error(
+          why == null ? 'Could not add that video' : '$why$rest',
+          long: true,
+        );
       } else if (rejected > 0) {
         progress.success(
           'Added $added ${added == 1 ? 'video' : 'videos'}. $why$rest',
           icon: KapyIcons.warningRounded,
+          long: true,
         );
       } else {
         progress.success(added == 1 ? 'Video added' : '$added videos added');

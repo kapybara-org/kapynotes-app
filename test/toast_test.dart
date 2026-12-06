@@ -355,7 +355,7 @@ void main() {
       expect(find.text('Copied'), findsNothing);
     });
 
-    testWidgets('with motion turned down the bar stays still and the toast '
+    testWidgets('with motion turned down there is no bar, and the toast '
         'still closes on time', (tester) async {
       tester.platformDispatcher.accessibilityFeaturesTestValue =
           const FakeAccessibilityFeatures(disableAnimations: true);
@@ -368,11 +368,67 @@ void main() {
       Toast.show(context, 'Copied');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 1500));
-      expect(left(tester), 1);
+      expect(bar, findsNothing);
 
       await tester.pump(const Duration(milliseconds: 1400));
       expect(find.text('Copied'), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Copied'), findsNothing);
+    });
+
+    testWidgets('a long result stays five seconds, as an action does', (
+      tester,
+    ) async {
+      late BuildContext context;
+      await tester.pumpWidget(_harness((value) => context = value));
+
+      Toast.showProgress(context, 'Adding video…').error(
+        'big.mp4 (300 MB) is too big to add. Videos can be up to 25 MB. Try a '
+        'shorter clip.',
+        long: true,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 4900));
+      expect(find.textContaining('is too big to add'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.textContaining('is too big to add'), findsNothing);
+    });
+
+    testWidgets('with a screen reader on, a toast with an action stays until '
+        'its action or × is used, and a plain one keeps its time', (
+      tester,
+    ) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(accessibleNavigation: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      late BuildContext context;
+      await tester.pumpWidget(_harness((value) => context = value));
+      var gone = 0;
+
+      Toast.show(
+        context,
+        'Note deleted',
+        action: 'Undo',
+        onAction: () {},
+        onGone: () => gone++,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 60));
+      expect(find.text('Note deleted'), findsOneWidget);
+      expect(bar, findsNothing);
+      expect(gone, 0);
+
+      await tester.tap(close);
+      await tester.pump();
+      expect(find.text('Note deleted'), findsNothing);
+      expect(gone, 1);
+
+      Toast.show(context, 'Copied');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 3100));
       expect(find.text('Copied'), findsNothing);
     });
   });

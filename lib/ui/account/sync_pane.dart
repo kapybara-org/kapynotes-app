@@ -547,6 +547,7 @@ class _ProfileEditorState extends State<_ProfileEditor> {
           libraryFailedMessage('photo'),
           icon: KapyIcons.errorOutlined,
           isError: true,
+          long: true,
         );
       }
       return;

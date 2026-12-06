@@ -1353,7 +1353,7 @@ void main() {
             fails ? findsOneWidget : findsNothing,
           );
           expect(find.byType(NoteImageView), findsNothing);
-          await tester.pump(Toast.plainLifetime);
+          await tester.pump(Toast.actionLifetime);
           await tester.pumpAndSettle();
         },
       );
