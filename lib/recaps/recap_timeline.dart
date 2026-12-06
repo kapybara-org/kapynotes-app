@@ -66,11 +66,9 @@ sealed class RecapRow {
 
 /// A day's heading and its notes, in the order they were given.
 class RecapDayRow extends RecapRow {
-  const RecapDayRow(this.period, this.counts, this.state, this.notes);
+  const RecapDayRow(this.day, this.notes);
 
-  final RecapPeriod period;
-  final RecapCounts counts;
-  final RecapState state;
+  final DateTime day;
   final List<Note> notes;
 }
 
@@ -360,15 +358,12 @@ class RecapTimeline {
       RecapGroupRow(period, countsOf(period), stateOf(period), open: open),
     );
     if (!open) return;
-    switch (period.kind) {
-      case RecapKind.day || RecapKind.week:
-        break;
-      case RecapKind.month:
-        _addDays(rows, period);
-      case RecapKind.year:
-        for (final month in _monthsIn(period.first.year)) {
-          _addCard(rows, folds, month);
-        }
+    if (period.kind == RecapKind.year) {
+      for (final month in _monthsIn(period.first.year)) {
+        _addCard(rows, folds, month);
+      }
+    } else {
+      _addDays(rows, period);
     }
   }
 
@@ -387,15 +382,7 @@ class RecapTimeline {
     ) {
       final notes = _days[_number(day)]?.notes;
       if (notes == null || notes.isEmpty) continue;
-      final period = _period(day, RecapKind.day);
-      rows.add(
-        RecapDayRow(
-          period,
-          countsOf(period),
-          stateOf(period),
-          List.unmodifiable(notes),
-        ),
-      );
+      rows.add(RecapDayRow(day, List.unmodifiable(notes)));
     }
   }
 

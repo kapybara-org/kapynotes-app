@@ -2048,27 +2048,28 @@ extension on Sidebar {
       final start = rows.length;
       for (final (index, (row, notes)) in lines.indexed) {
         switch (row) {
-          case RecapDayRow(:final period, :final state):
+          case RecapDayRow(:final day):
             if (index > 0) gap(phone ? 8 : 16);
             onTheRail(
               RecapNode(
                 kind: RecapKind.day,
                 ground: ground,
-                today: period.first == rail.today,
+                today: day == rail.today,
               ),
               revealing(
                 RecapHeading(
-                  key: ValueKey('recap-heading-${keyOf(period)}'),
+                  key: ValueKey(
+                    'recap-heading-day-${day.year}-${day.month}-${day.day}',
+                  ),
                   phone: phone,
                   axis: axis,
                   title: PickDayHeading(
-                    onTap: _pickDayOf(period.first, notes),
+                    onTap: _pickDayOf(day, notes),
                     child: dayTitle(
-                      period.first,
-                      thisWeek: !period.first.isBefore(rail.week.first),
+                      day,
+                      thisWeek: !day.isBefore(rail.week.first),
                     ),
                   ),
-                  icon: icon(period, state, ground),
                 ),
                 notes,
               ),

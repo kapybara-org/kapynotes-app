@@ -169,8 +169,8 @@ class RecapDigest {
   /// Tasks in the period's notes that are still open.
   final int tasksOpen;
 
-  /// Notes on each of the period's days, from its first: the week's chart
-  /// and the month's calendar.
+  /// Notes on each of the period's days, from its first: the month's
+  /// calendar.
   final List<int> perDay;
 
   /// The tags and folders most of the period's notes carry, most first, at

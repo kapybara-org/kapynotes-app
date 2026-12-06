@@ -44,23 +44,6 @@ class SidebarTimeline {
   final ({RecapMaker maker, RecapDrawerHooks hooks})? recaps;
 }
 
-/// How a row on the rail names [period] aloud and in its icon's labels:
-/// "Sun 16", "10–16 November", "October" or "2025".
-String recapSpokenLabel(RecapPeriod period) {
-  final first = period.first;
-  final last = period.last;
-  return switch (period.kind) {
-    RecapKind.day => period.label,
-    RecapKind.week when first.month == last.month =>
-      '${first.day}–${last.day} ${SidebarTimestamp.monthName(last)}',
-    RecapKind.week =>
-      '${first.day} ${SidebarTimestamp.monthName(first)} – '
-          '${last.day} ${SidebarTimestamp.monthName(last)}',
-    RecapKind.month => SidebarTimestamp.monthName(first),
-    RecapKind.year => '${first.year}',
-  };
-}
-
 /// [counts] as a screen reader says them: "14 notes, 9 tasks done, 2 voice
 /// notes", leaving out what is none.
 String recapSpokenCounts(RecapCounts counts) {
@@ -191,8 +174,6 @@ class RecapNode extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final (size, fill, border) = switch (kind) {
-      RecapKind.day when today => (9.0, palette.textPrimary, null),
-      RecapKind.day || RecapKind.week => (7.0, palette.textTertiary, null),
       RecapKind.month => (
         11.0,
         ground,
@@ -203,6 +184,8 @@ class RecapNode extends StatelessWidget {
         Theme.of(context).colorScheme.primaryContainer,
         Border.all(color: palette.accentText, width: 2),
       ),
+      _ when today => (9.0, palette.textPrimary, null),
+      _ => (7.0, palette.textTertiary, null),
     };
     return ExcludeSemantics(
       child: Container(
@@ -399,7 +382,7 @@ class RecapSectionTitle extends StatelessWidget {
   }
 }
 
-/// An earlier week, month or year on the rail: folded, a card with its name
+/// An earlier month or year on the rail: folded, a card with its name
 /// and counts; open, the same words as a header over what it holds. A tap
 /// on either opens or folds it. Its recap icon keeps the column the
 /// headings' icons sit in.
@@ -500,7 +483,7 @@ class RecapPeriodCard extends StatelessWidget {
       container: true,
       button: true,
       label:
-          '${recapSpokenLabel(period)}, ${recapSpokenCounts(counts)}, '
+          '${period.label}, ${recapSpokenCounts(counts)}, '
           '${open ? 'open' : 'folded'}',
       hint: open ? 'Double-tap to fold.' : 'Double-tap to open.',
       onTap: onToggle,
@@ -572,12 +555,11 @@ class RecapIcon extends StatelessWidget {
 
   /// What a screen reader says of it in [stage].
   String _label(RecapStage stage) {
-    final name = recapSpokenLabel(period);
-    final on = period.kind == RecapKind.day ? 'on' : 'in';
+    final name = period.label;
     return switch (stage) {
       RecapStage.ready => 'Make a recap of $name',
       RecapStage.made => 'Watch the recap of $name',
-      RecapStage.tooLittle => 'Too little $on $name for a recap',
+      RecapStage.tooLittle => 'Too little in $name for a recap',
       RecapStage.going => 'Recap of $name so far',
       RecapStage.making => switch (maker.progressOf(period)) {
         (:final made, :final parts) =>
