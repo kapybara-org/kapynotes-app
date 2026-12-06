@@ -1575,6 +1575,123 @@ void main() {
       }, variant: TargetPlatformVariant.desktop());
     }
 
+    testWidgets(
+      'esc typed at once after New folder makes no folder and no note (KAP-761)',
+      (tester) async {
+        await pumpWindow(tester);
+        await tapKey(tester, 'notes-switch-folders');
+        final notesBefore = goldenNotes.notes.length;
+        final bodies = [for (final note in goldenNotes.notes) note.body];
+
+        await tester.tap(find.byKey(const ValueKey('folders-new')));
+        await typeAsPlatform(tester, 'Wo');
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+
+        expect(names(null), isEmpty);
+        expect(find.byKey(const ValueKey('folder-name-field')), findsNothing);
+        expect(goldenNotes.notes, hasLength(notesBefore));
+        expect([for (final note in goldenNotes.notes) note.body], bodies);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      '↵ alone at once after New folder makes no folder and no note (KAP-761)',
+      (tester) async {
+        await pumpWindow(tester);
+        await tapKey(tester, 'notes-switch-folders');
+        final notesBefore = goldenNotes.notes.length;
+
+        await tester.tap(find.byKey(const ValueKey('folders-new')));
+        await typeAsPlatform(tester, '\n');
+        await tester.pumpAndSettle();
+
+        expect(names(null), isEmpty);
+        expect(goldenNotes.notes, hasLength(notesBefore));
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'keys typed after the name and ↵ neither rename the folder nor make a note (KAP-761)',
+      (tester) async {
+        await pumpWindow(tester);
+        await tapKey(tester, 'notes-switch-folders');
+        final notesBefore = goldenNotes.notes.length;
+        final bodies = [for (final note in goldenNotes.notes) note.body];
+
+        await tester.tap(find.byKey(const ValueKey('folders-new')));
+        await typeAsPlatform(tester, 'Clients\nxy');
+        await tester.pumpAndSettle();
+
+        expect(names(null), ['Clients']);
+        expect(goldenNotes.notes, hasLength(notesBefore));
+        expect([for (final note in goldenNotes.notes) note.body], bodies);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    for (final (choice, key) in [
+      ('New folder inside', 'new-folder'),
+      ('Rename', 'rename-folder'),
+    ]) {
+      testWidgets(
+        'esc typed at once after $choice from a folder row\'s menu closes it and changes nothing (KAP-761)',
+        (tester) async {
+          await pumpWindow(tester);
+          final work = goldenFolders.create('Work')!;
+          await tester.pumpAndSettle();
+          await tapKey(tester, 'notes-switch-folders');
+          await rightClick(tester, find.byKey(ValueKey('folder-${work.id}')));
+          await tester.tap(find.byKey(ValueKey('$key-${work.id}')));
+          await typeAsPlatform(tester, 'Zz');
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(find.byKey(const ValueKey('folder-name-field')), findsNothing);
+          expect([...names(null), ...names(work.id)], ['Work']);
+        },
+        variant: TargetPlatformVariant.desktop(),
+      );
+    }
+
+    for (final (choice, typed, named) in [
+      ('Rename', 'Customers\n', ['Customers']),
+      ('Rename, then esc', 'Cust\u001b', ['Clients']),
+    ]) {
+      testWidgets(
+        'a name typed at once after $choice from a folder card\'s menu goes into its popover in order (KAP-761)',
+        (tester) async {
+          await pumpWindow(tester);
+          final work = goldenFolders.create('Work')!;
+          final clients = goldenFolders.create('Clients', parentId: work.id)!;
+          await tester.pumpAndSettle();
+          await tapKey(tester, 'notes-switch-folders');
+          await tapKey(tester, 'folder-${work.id}');
+          final notesBefore = goldenNotes.notes.length;
+          await rightClick(
+            tester,
+            find.byKey(ValueKey('folder-card-${clients.id}')),
+          );
+          await tester.tap(find.byKey(ValueKey('rename-folder-${clients.id}')));
+          final escape = typed.endsWith('\u001b');
+          await typeAsPlatform(
+            tester,
+            escape ? typed.substring(0, typed.length - 1) : typed,
+          );
+          if (escape) await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const ValueKey('folder-name-popover')),
+            findsNothing,
+          );
+          expect(names(work.id), named);
+          expect(goldenNotes.notes, hasLength(notesBefore));
+        },
+        variant: TargetPlatformVariant.desktop(),
+      );
+    }
+
     // A first folder ever, named by keys that start a few milliseconds after
     // the click, some before the field is built and the rest as it gets the
     // keyboard and after, through the platform's text input (KAP-645).

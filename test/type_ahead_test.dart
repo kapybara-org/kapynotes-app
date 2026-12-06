@@ -859,6 +859,32 @@ void main() {
       },
     );
   });
+  testOnBothMacAndLinux(
+    'a question typed right after Kapy AI opens from its key is asked '
+    'once, and nothing of it goes into the note (KAP-764)',
+    (tester) async {
+      final wasAvailable = kapyAiAvailable;
+      kapyAiAvailable = true;
+      addTearDown(() => kapyAiAvailable = wasAvailable);
+      final ai = FakeKapyAi();
+      await pump(tester, kapyAi: ai);
+      await selectAllOfTheList(tester);
+
+      await pressAny(tester, ShortcutAction.toggleKapyAi);
+      await type(tester, 'how much');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(
+        [
+          for (final call in ai.calls)
+            if (call.startsWith('ask:')) call,
+        ],
+        [startsWith('ask:how much')],
+      );
+      expect(notes.byId(listId)!.body, _list);
+    },
+  );
 }
 
 /// A recording in [noteId] that is written out only when [finish]
