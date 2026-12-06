@@ -2764,7 +2764,8 @@ CalcPalette _fromTones(_Tones t) {
     textDivider: t.mark,
     timelineLine: t.timeline,
     // The accent, deepened where a 1 px line would fall under 3:1 on a
-    // surface it can sit on: #D0662A on Riverbank light (tokens.md).
+    // surface it can sit on: #CF6529 on Riverbank light, about tokens.md's
+    // #D0662A.
     dayOutline: _legible(t.accent, grounds, toward: t.text, ratio: 3),
     dayHover: t.dayHover,
     cardRowHover: t.cardHover,

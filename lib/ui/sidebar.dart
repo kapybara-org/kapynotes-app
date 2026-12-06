@@ -1846,14 +1846,16 @@ extension on Sidebar {
         rows.add(card);
       }
       if (beside == null) return;
-      // A day beside its date is one row of the list, its card and the
-      // date over its left edge, the weekday level with the first title, so
-      // the whole date takes clicks, and the day is as tall as its date at
-      // least.
+      // A day's first two rows are one row of the list, with the date over
+      // their left edge, the weekday level with the first title, so the
+      // whole date takes clicks and the day is as tall as its date at least.
+      // The rest stay rows of their own, so a long day is built as it
+      // scrolls in.
       // A day picked comes to the list's top by its card's top, not the
       // date's.
       const drop = 6.0;
       final day = rows.sublist(start);
+      final head = day.take(2).toList();
       final date = beside is RevealAtTop ? beside.child : beside;
       Widget whole(BuildContext context) => Stack(
         fit: StackFit.passthrough,
@@ -1862,7 +1864,7 @@ extension on Sidebar {
             SizedBox(height: besideHeight(context) + drop),
           Column(
             mainAxisSize: MainAxisSize.min,
-            children: [for (final row in day) row(context)],
+            children: [for (final row in head) row(context)],
           ),
           Positioned(left: margin, top: drop, child: date),
         ],
@@ -1875,6 +1877,7 @@ extension on Sidebar {
               : whole,
         );
       if (beside is RevealAtTop) revealAt = rows.length - 1;
+      rows.addAll(day.skip(head.length));
     }
 
     // Home by date on a desktop (E3, p-H-0): each day's date beside its

@@ -414,6 +414,71 @@ void main() {
       semantics.dispose();
     });
 
+    for (final scale in [1.0, 1.3]) {
+      testWidgets('on a desktop every date takes the pointer down its whole '
+          'height, at ${(scale * 100).round()}% text', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        final app = TimelineApp()..sample();
+        app.note('lunch', DateTime(2026, 11, 17, 13), 'Lunch with Meera');
+        await app.pump(tester, phone: false);
+        final dates = find.byType(SidebarDateBlock);
+        final list = tester.getRect(
+          find
+              .ancestor(of: dates.first, matching: find.byType(Scrollable))
+              .first,
+        );
+        var checked = 0;
+        for (final element in dates.evaluate()) {
+          final box = element.renderObject! as RenderBox;
+          final rect = box.localToGlobal(Offset.zero) & box.size;
+          if (rect.top < list.top || rect.bottom > list.bottom - 40) continue;
+          checked++;
+          final day = (element.widget as SidebarDateBlock).day;
+          for (var y = rect.top + 0.5; y < rect.bottom; y++) {
+            final path = tester
+                .hitTestOnBinding(Offset(rect.center.dx, y))
+                .path;
+            expect(
+              path.any((entry) => identical(entry.target, box)) ||
+                  path.any((entry) {
+                    final target = entry.target;
+                    if (target is! RenderObject) return false;
+                    for (
+                      RenderObject? at = target;
+                      at != null;
+                      at = at.parent
+                    ) {
+                      if (identical(at, box)) return true;
+                    }
+                    return false;
+                  }),
+              isTrue,
+              reason: '$day, ${y - rect.top} down its ${rect.height}',
+            );
+          }
+        }
+        expect(checked, greaterThan(3));
+      });
+    }
+
+    testWidgets('on a desktop a long day is built as it scrolls in, not all '
+        'at once', (tester) async {
+      final app = TimelineApp()..sample();
+      for (var i = 0; i < 200; i++) {
+        app.note(
+          'many-$i',
+          DateTime(2026, 11, 19, 5).add(Duration(minutes: i)),
+          'Many $i',
+        );
+      }
+      await app.pump(tester, phone: false);
+      expect(
+        find.byType(NoteRow, skipOffstage: false).evaluate().length,
+        lessThan(60),
+      );
+    });
+
     testWidgets('on a phone, the note left is revealed back on Home', (
       tester,
     ) async {
