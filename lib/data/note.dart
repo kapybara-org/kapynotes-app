@@ -124,6 +124,7 @@ class Note {
   /// of its own, with the caret on the line below. The title is ordinary
   /// text, so every surface, device and older build lists it the same way.
   static const String blankBody = '$untitled\n';
+
   /// How many characters of a first line a title holds, give or take the
   /// word it ends in; see [titleCut].
   static const int titleLimit = 60;
