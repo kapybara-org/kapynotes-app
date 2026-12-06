@@ -177,7 +177,6 @@ class TimelineApp {
       madeAt: at,
       numbers: const RecapNumbers(
         counts: RecapCounts(notes: 7),
-        tasksOpen: 0,
         chart: [1, 1, 1, 1, 1, 1, 1],
         longestRun: 7,
         topics: [],
