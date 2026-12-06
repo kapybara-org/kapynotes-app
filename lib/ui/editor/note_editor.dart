@@ -94,6 +94,7 @@ import '../../sync/aead.dart' show randomKey;
 import '../../images/image_codec.dart';
 import '../../images/image_ingest.dart';
 import '../../images/image_picker.dart';
+import '../../audio/microphone_settings.dart';
 import '../../audio/voice_player.dart';
 import '../../data/blob_store.dart';
 import '../../images/note_image_provider.dart';
@@ -1822,6 +1823,15 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   VoiceRecordingSession? get _liveSession {
     final session = widget.recording?.session;
     return session != null && session.noteId == widget.noteId ? session : null;
+  }
+
+  /// Where a silent microphone is fixed, from the bar that asks about it.
+  Future<void> _chooseMicrophone() async {
+    if (await openMicrophoneSettings() || !mounted) return;
+    Toast.show(
+      context,
+      "Choose a microphone in your computer's sound settings",
+    );
   }
 
   NoteVoiceChip _voiceChip(NoteVoiceRef ref) {
@@ -4757,9 +4767,22 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     }
   }
 
+  /// Takes a typed command's words out once it has run. One typed over a new
+  /// note's title, as a "/" typed into its selected [Note.untitled] is, gives
+  /// the title back and leaves the caret on the line below for what it
+  /// inserts: an empty first line shows no title at all, so without it the
+  /// note was left a blank page.
   void _consumeSlashCommand(TextRange range) {
+    final value = replaceSlashCommandRange(_controller.value, range, '');
     _replaceCommandValue(
-      replaceSlashCommandRange(_controller.value, range, ''),
+      range.start == 0 && value.text.startsWith('\n')
+          ? TextEditingValue(
+              text: '${Note.untitled}${value.text}',
+              selection: const TextSelection.collapsed(
+                offset: Note.untitled.length + 1,
+              ),
+            )
+          : value,
     );
   }
 
@@ -10459,6 +10482,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               onResume: widget.recording?.resume,
               onStop: widget.onRecordVoice,
               onCancel: () => unawaited(widget.recording!.cancel()),
+              onKeep: widget.recording?.keepThroughSilence,
+              onChooseMicrophone: () => unawaited(_chooseMicrophone()),
             ),
           ] else if (!AppPlatform.isMobile)
             SizedBox(height: MediaQuery.paddingOf(context).bottom)

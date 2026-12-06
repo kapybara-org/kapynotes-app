@@ -52,6 +52,12 @@ class VoiceRecordingSession {
   /// and gave no sound in all of it: muted, unplugged, or not a microphone.
   final bool silent;
 
+  /// Where the bar's clock stopped when [silent] began, while it asks whether
+  /// to keep recording; null once sound comes in or the person chooses to
+  /// keep going. The recording itself carries on underneath, so that sound
+  /// arriving is heard, and [elapsed] stays the recording's true length.
+  final Duration? heldAt;
+
   const VoiceRecordingSession({
     required this.noteId,
     this.elapsed = Duration.zero,
@@ -62,7 +68,10 @@ class VoiceRecordingSession {
     this.finishing = false,
     this.starting = false,
     this.silent = false,
+    this.heldAt,
   });
+
+  static const Object _same = Object();
 
   VoiceRecordingSession copyWith({
     Duration? elapsed,
@@ -73,6 +82,7 @@ class VoiceRecordingSession {
     bool? finishing,
     bool? starting,
     bool? silent,
+    Object? heldAt = _same,
   }) => VoiceRecordingSession(
     noteId: noteId,
     elapsed: elapsed ?? this.elapsed,
@@ -83,6 +93,7 @@ class VoiceRecordingSession {
     finishing: finishing ?? this.finishing,
     starting: starting ?? this.starting,
     silent: silent ?? this.silent,
+    heldAt: identical(heldAt, _same) ? this.heldAt : heldAt as Duration?,
   );
 }
 
@@ -172,6 +183,10 @@ class VoiceRecordingController extends ChangeNotifier {
 
   /// Whether any of [_samples] was sound rather than silence.
   bool _heard = false;
+
+  /// The person chose to keep recording through a silent microphone, so the
+  /// bar no longer stops its clock to ask.
+  bool _silenceKept = false;
   bool _userPaused = false;
   bool _disposed = false;
   Future<bool>? _finishing;
@@ -209,9 +224,9 @@ class VoiceRecordingController extends ChangeNotifier {
   /// -70 to -50, and its own hiss alone is above this.
   static const double silenceCeiling = -80;
 
-  /// How long a microphone may give nothing but silence before the bar says
-  /// so, which is long enough for one that is slow to wake.
-  static const Duration silentAfter = Duration(seconds: 3);
+  /// How long a microphone may give nothing but silence before the bar stops
+  /// its clock and asks, which is long enough for one that is slow to wake.
+  static const Duration silentAfter = Duration(seconds: 5);
 
   /// Levels arrived and none of them was sound. Only that is silence: a
   /// backend whose levels never arrive says nothing either way, and its
@@ -235,7 +250,9 @@ class VoiceRecordingController extends ChangeNotifier {
   }
 
   /// Begins recording into [noteId]. Returns false when the microphone was
-  /// refused, which the caller turns into the one piece of UI this needs.
+  /// refused, which the caller turns into the one piece of UI this needs. One
+  /// discarded or stopped before it had started returns true, and
+  /// [isRecording] is already false.
   Future<bool> start({required String noteId}) async {
     if (_session != null) return false;
     try {
@@ -256,6 +273,7 @@ class VoiceRecordingController extends ChangeNotifier {
 
     _samples.clear();
     _heard = false;
+    _silenceKept = false;
     _userPaused = false;
     _path = path;
     _session = VoiceRecordingSession(noteId: noteId, starting: true);
@@ -305,6 +323,20 @@ class VoiceRecordingController extends ChangeNotifier {
         debugPrint('KapyNotes: live translation did not start: $error');
         _endLiveText();
       }
+    }
+    if (_path != path) {
+      // Discarded, or stopped, while it was still starting: [cancel] and
+      // [stop] had nothing to end yet, so it ends here, rather than recording
+      // on behind a bar that has gone and leaving a marker for the next launch
+      // to deliver.
+      await _teardown();
+      try {
+        await _backend.cancel();
+      } catch (error) {
+        debugPrint('KapyNotes: could not cancel recording: $error');
+      }
+      await _delete(File(path));
+      return true;
     }
 
     _session = _session?.copyWith(starting: false);
@@ -486,6 +518,7 @@ class VoiceRecordingController extends ChangeNotifier {
       level: levelFromAmplitude(dbfs),
       sampleSequence: session.sampleSequence + 1,
       silent: session.silent && !_heard,
+      heldAt: _heard ? null : session.heldAt,
     );
     _notify();
   }
@@ -522,9 +555,11 @@ class VoiceRecordingController extends ChangeNotifier {
     if (session.paused || session.interrupted) return;
 
     final elapsed = _elapsed;
+    final silent = _neverHeard && elapsed >= silentAfter;
     _session = session.copyWith(
       elapsed: elapsed,
-      silent: _neverHeard && elapsed >= silentAfter,
+      silent: silent,
+      heldAt: silent && !_silenceKept ? session.heldAt ?? elapsed : null,
     );
     _notify();
     if (elapsed >= maxDuration) {
@@ -532,6 +567,17 @@ class VoiceRecordingController extends ChangeNotifier {
       // delivered whole, and the bar has been counting down for a minute.
       unawaited(finishRecordingAndFlush());
     }
+  }
+
+  /// Keep recording, from the bar that stopped its clock for a silent
+  /// microphone: the clock shows the recording's true length again, and the
+  /// bar does not ask a second time.
+  void keepThroughSilence() {
+    final session = _session;
+    if (session == null || session.heldAt == null) return;
+    _silenceKept = true;
+    _session = session.copyWith(heldAt: null);
+    _notify();
   }
 
   Future<void> pause() async {

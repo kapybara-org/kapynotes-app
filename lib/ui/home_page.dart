@@ -1320,8 +1320,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         progress.dismiss();
         return;
       }
-      if (started) {
+      if (started && recording.isRecording) {
         progress.success('Recording started');
+      } else if (started) {
+        // Discarded before it had started: nothing to say.
+        progress.dismiss();
       } else {
         // Linux asks no permission, so there a refusal is a capture that
         // never started: no sound server, or nothing to record from.
