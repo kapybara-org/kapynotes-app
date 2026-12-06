@@ -33,6 +33,7 @@ import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/recaps/recap_record.dart';
 import 'package:kapy_notes/recaps/recap_story.dart';
 import 'package:kapy_notes/sync/account.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
@@ -188,7 +189,8 @@ class _Seed {
       0,
     );
     await write(
-      'Gift ideas for Mum\nSilk scarf, a tea set, the old photo book',
+      'Gift ideas for Mum\nSilk scarf, a tea set, the old photo book\n'
+      '☐ Order the tea set\n☐ Wrap the photo book',
       4,
       17,
       20,
@@ -201,13 +203,14 @@ class _Seed {
       10,
     );
     final groceries = await write(
-      'Groceries\nOat milk, lemons, rye bread, olive oil',
+      'Groceries\nOat milk, lemons, rye bread, olive oil\n'
+      '☐ Pick up lemons and oat milk',
       1,
       18,
       40,
     );
     await write(
-      'Standup notes\n☑ Review the pricing PR\n☑ Reply to Priya',
+      'Standup notes\n☑ Review the pricing page\n☑ Reply to Priya',
       1,
       10,
       5,
@@ -223,7 +226,7 @@ class _Seed {
       'Lisbon trip budget\n'
       'Four days in May\n'
       'Flights \$620\n'
-      'Hotel 4 * \$95\n'
+      'Hotel 4 × \$95\n'
       'Food \$120\n'
       'Train tickets \$60\n'
       'Total\n'
@@ -248,7 +251,22 @@ class _Seed {
       0,
       9,
       12,
-      voice: [pricingCallRecording(offset: callBody.indexOf(anchor))],
+      voice: [
+        pricingCallRecording(
+          offset: callBody.indexOf(anchor),
+          points: const [
+            'Show the annual plan first, with the monthly price under it.',
+            'Put the annual plan on the left, highlighted, and monthly as '
+                'the second option.',
+            'Ask billing whether the first invoice can be split across two '
+                'months.',
+            'Finance said the first invoice is the hard sell.',
+            'Show the 40-seat tier as a price per seat, not a total.',
+            'Send Arjun the deck tomorrow morning.',
+            'The pricing page is due Friday.',
+          ],
+        ),
+      ],
     );
 
     for (final (title, hour) in [('Shelf plan', 8), ('Deck flow', 9)]) {
@@ -294,6 +312,58 @@ class _Seed {
     kapyAi: ai,
   );
 }
+
+/// [base] with its days or months redrawn, so what its cards count agrees
+/// with its chart.
+RecapStory _withChart(RecapStory base, List<int> chart, int longestRun) {
+  final record = base.record;
+  final numbers = record.numbers;
+  return RecapStory(
+    record: RecapRecord(
+      period: record.period,
+      timeZone: record.timeZone,
+      firstWeekday: record.firstWeekday,
+      madeAt: record.madeAt,
+      numbers: RecapNumbers(
+        counts: numbers.counts,
+        tasksOpen: numbers.tasksOpen,
+        chart: chart,
+        longestRun: longestRun,
+        topics: numbers.topics,
+        previous: numbers.previous,
+      ),
+      fingerprint: record.fingerprint,
+    ),
+    lines: base.lines,
+    open: base.open,
+    colours: base.colours,
+  );
+}
+
+/// November: 96 notes over 28 of its 30 days, with 9 and 22 November left
+/// out, so the longest run is 10 to 21 November, 12 days, and Wednesday the
+/// 18th the busiest.
+final _november = _withChart(sampleMonth(), const [
+  3, 3, 4, 3, 2, 4, 3, 3, 0, 3, 4, 3, 4, 5, 3, 4, 5, 7, 4, 3, 2, 0, //
+  4, 3, 4, 3, 2, 3, 2, 3,
+], 12);
+
+/// 2026: 412 notes over the twelve months, March the busiest and August the
+/// quietest.
+final _year = _withChart(sampleYear(), const [
+  28,
+  31,
+  54,
+  36,
+  30,
+  44,
+  26,
+  22,
+  35,
+  33,
+  49,
+  24,
+], 23);
 
 enum _Kind { phone, tablet }
 
@@ -622,15 +692,10 @@ void main() {
     await rewind(
       tester,
       name: 'rewind-month',
-      story: sampleMonth(),
+      story: _november,
       cards: monthCards,
     );
-    await rewind(
-      tester,
-      name: 'rewind-year',
-      story: sampleYear(),
-      cards: yearCards,
-    );
+    await rewind(tester, name: 'rewind-year', story: _year, cards: yearCards);
   });
 
   shots('tasks', _Kind.phone, (tester) async {
@@ -662,10 +727,15 @@ void main() {
   shots('shared', _Kind.phone, (tester) async {
     final server = FakeServer();
     namePeople(server);
+    server.user('user-4')
+      ..name = 'Marcus Lee'
+      ..email = 'marcus.lee@example.com';
     final priya = Device(server, userId: 'user-2', device: 'priya');
     final carol = Device(server, userId: 'user-3', device: 'carol');
+    final marcus = Device(server, userId: 'user-4', device: 'marcus');
     addTearDown(priya.dispose);
     addTearDown(carol.dispose);
+    addTearDown(marcus.dispose);
     final store = _MemoryStore();
     store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
     final notes = NotesStore(store);
@@ -698,28 +768,61 @@ void main() {
       final sync = account.sync!;
       await priya.boot();
       await carol.boot();
+      await marcus.boot();
       notes.create(body: 'Morning pages\nSlept well.');
       tripId = notes
-          .create(body: 'Lisbon trip budget\nFlights \$620\nHotel 4 * \$95')
+          .create(body: 'Lisbon trip budget\nFlights \$620\nHotel 4 × \$95')
+          .id;
+      final offsite = notes
+          .create(body: 'Offsite agenda\nRoom, lunch, the deck')
           .id;
       await sync.syncNow();
-      await sharing.shareNoteWithPeople(tripId, {
-        priya.email: SpaceRole.member,
-        carol.email: SpaceRole.viewer,
-      });
-      await accept(server, priya.sharing, priya.email);
-      await accept(server, carol.sharing, carol.email);
-      final packing = priya.notes.create(
-        body: 'Packing list\nPassport, charger, sunscreen, the good shoes',
+      for (final id in [tripId, offsite]) {
+        await sharing.shareNoteWithPeople(id, {
+          priya.email: SpaceRole.member,
+          carol.email: SpaceRole.viewer,
+        });
+        for (final device in [priya, carol]) {
+          try {
+            await accept(server, device.sharing, device.email);
+          } on Object {
+            // Already in the space.
+          }
+        }
+      }
+      Future<void> share(Device from, String body, SpaceRole role) async {
+        final note = from.notes.create(body: body);
+        await from.sync.syncNow();
+        await from.sharing.shareNoteWith(note.id, email: sam.email, role: role);
+        try {
+          await accept(server, sharing, sam.email);
+        } on Object {
+          // Already in the space.
+        }
+      }
+
+      await share(
+        priya,
+        'Packing list\nPassport, charger, sunscreen, the good shoes',
+        SpaceRole.viewer,
       );
-      await priya.sync.syncNow();
-      await priya.sharing.shareNoteWith(
-        packing.id,
-        email: sam.email,
-        role: SpaceRole.viewer,
+      await share(
+        priya,
+        'Dinner reservations\nFriday 8pm at the harbour, table for six',
+        SpaceRole.viewer,
       );
-      await accept(server, sharing, sam.email);
-      for (final device in [priya, carol]) {
+      await share(
+        marcus,
+        'Reading club picks\nThe Overstory, Braiding Sweetgrass, Klara and '
+        'the Sun',
+        SpaceRole.viewer,
+      );
+      await share(
+        marcus,
+        'Team lunch on Friday\nBooked the long table, twelve of us',
+        SpaceRole.member,
+      );
+      for (final device in [priya, carol, marcus]) {
         await device.sharing.refresh();
         await device.sync.syncNow();
       }
@@ -823,7 +926,7 @@ void main() {
       await rewind(
         tester,
         name: 'tablet-rewind-month-$way',
-        story: sampleMonth(),
+        story: _november,
         cards: monthCards,
       );
     });

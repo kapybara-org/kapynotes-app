@@ -71,7 +71,10 @@ final _now = DateTime(2026, 11, 19, 9, 41);
 
 /// The recording of the pricing call, anchored at [offset] in its note: its
 /// transcript, its summary and two posts.
-NoteVoiceRef pricingCallRecording({required int offset}) => NoteVoiceRef(
+NoteVoiceRef pricingCallRecording({
+  required int offset,
+  List<String>? points,
+}) => NoteVoiceRef(
   offset: offset,
   hash: 'pricing-call',
   key: Uint8List(32),
@@ -136,13 +139,15 @@ NoteVoiceRef pricingCallRecording({required int offset}) => NoteVoiceRef(
     engine: 'test',
     at: 1,
     title: voiceTitle,
-    points: const [
-      'Show the annual plan first, with the monthly price under it.',
-      'Ask billing whether the first invoice can be split across two '
-          'months.',
-      'Show the 40-seat tier as a price per seat, not a total.',
-      'Send Arjun the deck tomorrow morning; the page is due Friday.',
-    ],
+    points:
+        points ??
+        const [
+          'Show the annual plan first, with the monthly price under it.',
+          'Ask billing whether the first invoice can be split across two '
+              'months.',
+          'Show the 40-seat tier as a price per seat, not a total.',
+          'Send Arjun the deck tomorrow morning; the page is due Friday.',
+        ],
   ),
   takes: [
     VoiceTake(
