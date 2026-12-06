@@ -1406,7 +1406,7 @@ class _Thumbnail extends StatelessWidget {
     final images = this.images;
     final preview = ref.previewBytes;
     final frame = Container(
-      color: palette.controlBackground,
+      color: palette.fillRest,
       alignment: Alignment.center,
       child: KapyIcon(
         NoteMedia.image.icon,

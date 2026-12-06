@@ -1018,6 +1018,50 @@ void main() {
       );
     }
 
+    for (final brightness in Brightness.values) {
+      _desktop('a picture not yet drawn keeps its frame apart from the card, '
+          '${brightness.name}', (tester) async {
+        const p = NoteAttachmentRef.placeholder;
+        const body = 'Lisbon weekend\n$p';
+        await card(
+          tester,
+          brightness,
+          _note(
+            'f',
+            body,
+            attachments: [
+              NoteImageRef(
+                offset: body.indexOf(p),
+                hash: 'not-here',
+                key: Uint8List(32),
+                mime: 'image/png',
+                width: 160,
+                height: 100,
+                bytes: 1,
+              ),
+            ],
+          ),
+        );
+        final card_ = find.byType(NotePreviewCard);
+        final surface = tester.widget<DecoratedBox>(
+          find.descendant(of: card_, matching: find.byType(DecoratedBox)).first,
+        );
+        final fill = (surface.decoration as BoxDecoration).color;
+        final frame = tester.widget<Container>(
+          find
+              .ancestor(
+                of: find.byType(KapyIcon),
+                matching: find.byWidgetPredicate(
+                  (widget) => widget is Container && widget.color != null,
+                ),
+              )
+              .first,
+        );
+        expect(fill, isNotNull);
+        expect(frame.color, isNot(fill));
+      });
+    }
+
     _desktop('a Hidden note, light', (tester) async {
       await card(
         tester,
