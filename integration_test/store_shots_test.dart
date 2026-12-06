@@ -26,6 +26,7 @@ import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
+import 'package:kapy_notes/data/note_drawing.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
@@ -248,6 +249,12 @@ class _Seed {
       12,
       voice: [pricingCallRecording(offset: callBody.indexOf(anchor))],
     );
+
+    for (final (title, hour) in [('Shelf plan', 8), ('Deck flow', 9)]) {
+      clock = DateTime(_today.year, _today.month, _today.day, hour, 40);
+      final drawing = notes.create(drawing: true);
+      notes.updateDrawing(drawing.id, NoteDrawing.empty, title: title);
+    }
 
     clock = _today;
     notes.togglePinned(seed.budget);
