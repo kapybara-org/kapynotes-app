@@ -2223,7 +2223,7 @@ extension on Sidebar {
         noteRow: (note, inset) => _row(
           note,
           shared: sharing != null && note.isShared,
-          style: NoteRowStyle.filed,
+          style: phone ? NoteRowStyle.phoneFiled : NoteRowStyle.filed,
           inset: inset,
         ),
       ),
@@ -3610,8 +3610,17 @@ class PhoneFiltersButton extends StatelessWidget {
 
 /// How a [NoteRow] draws its note: the desktop list's row or sticky card
 /// beside the spaces rail, a phone's row, or the Folders tab's note in an
-/// open folder ([filed]).
-enum NoteRowStyle { row, card, gridCard, drawingCard, phoneCard, touch, filed }
+/// open folder ([filed], and on a phone [phoneFiled]).
+enum NoteRowStyle {
+  row,
+  card,
+  gridCard,
+  drawingCard,
+  phoneCard,
+  touch,
+  filed,
+  phoneFiled,
+}
 
 /// One row in the note list.
 /// A list, [child], scrolled so the [RevealAtTop] in its row at [index]
@@ -3792,7 +3801,8 @@ class NoteRow extends StatefulWidget {
   /// delete only takes it out of their notes.
   final bool theirs;
 
-  /// How far in a [NoteRowStyle.filed] note's icon sits in the folder tree.
+  /// How far in a [NoteRowStyle.filed] or [NoteRowStyle.phoneFiled] note's
+  /// icon sits in the folder tree.
   final double inset;
 
   /// Whether the row sits under a heading that already names its day, so it
@@ -4126,6 +4136,7 @@ class _NoteRowState extends State<NoteRow> {
     final card =
         widget.style == NoteRowStyle.card ||
         widget.style == NoteRowStyle.phoneCard;
+    final phoneFiled = widget.style == NoteRowStyle.phoneFiled;
     String stamp({bool clock = true}) => switch (widget.laterDay) {
       final day? => SidebarTimestamp.briefDay(
         day,
@@ -4135,7 +4146,7 @@ class _NoteRowState extends State<NoteRow> {
         note.updatedAt,
         now: widget.now(),
         displayTime: widget.displayTime,
-        today: card || drawingRow,
+        today: card || drawingRow || phoneFiled,
         clock: clock,
       ),
     };
@@ -4231,6 +4242,12 @@ class _NoteRowState extends State<NoteRow> {
         selected: widget.selected,
         hovering: lit,
         ringed: ringed,
+      ),
+      NoteRowStyle.phoneFiled => PhoneTreeNoteFace(
+        note: note,
+        inset: widget.inset,
+        date: date,
+        selected: selected,
       ),
       NoteRowStyle.touch when drawingRow => PhoneDrawingRowFace(
         note: note,
@@ -4442,7 +4459,8 @@ class _NoteRowState extends State<NoteRow> {
           !widget.selected &&
           !widget.openElsewhere &&
           widget.style != NoteRowStyle.touch &&
-          widget.style != NoteRowStyle.phoneCard,
+          widget.style != NoteRowStyle.phoneCard &&
+          widget.style != NoteRowStyle.phoneFiled,
       private: widget.locked || widget.note.isHidden,
       folder: widget.folders?.tree.pathOfNote(widget.note.id).lastOrNull?.name,
       now: widget.now,

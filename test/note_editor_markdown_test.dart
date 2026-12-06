@@ -2582,25 +2582,260 @@ void main() {
         },
       );
 
-      testWidgets(
-        'a long line wraps inside the panel, every row in the inset',
-        (tester) async {
-          final long = List.filled(40, 'word').join(' ');
-          final field = await pump(
-            tester,
-            'Note\n${fence}python\n$long\n$fence\nafter',
+      group('a line longer than the panel scrolls sideways (KAP-739)', () {
+        final long = List.filled(40, 'word').join(' ');
+        final body = 'Note\n${fence}python\n$long\nend\n$fence\nafter';
+
+        Offset onLong(NoteDriver field, WidgetTester tester, [int into = 4]) {
+          final caret = field.caretRect(
+            TextPosition(offset: at(tester, long) + into),
           );
+          return field.toGlobal(Offset(caret.left + 1, caret.center.dy));
+        }
+
+        double leftOfLong(NoteDriver field, WidgetTester tester) => field
+            .boxesFor(
+              TextSelection(
+                baseOffset: at(tester, long),
+                extentOffset: at(tester, long) + 1,
+              ),
+            )
+            .single
+            .left;
+
+        testWidgets('it stays on one row, starting in the inset', (
+          tester,
+        ) async {
+          final field = await pump(tester, body);
           final rows = field.state.layout.paragraphOf(2).computeLineMetrics();
-          expect(rows.length, greaterThan(1));
-          for (final row in rows) {
-            expect(row.left, closeTo(inset, 0.5));
-            expect(
-              row.left + row.width,
-              lessThanOrEqualTo(field.columnWidth - inset + 0.5),
+          expect(rows, hasLength(1));
+          expect(rows.single.left, closeTo(inset, 0.5));
+          final block = field.state.layout.sideBlockOf(2)!;
+          expect(field.state.layout.sideBlockOf(3), block);
+          expect(field.state.layout.sideBlockOf(5), isNull);
+          expect(field.state.layout.sideExtent(block), greaterThan(100));
+        });
+
+        testWidgets(
+          'a wheel turned with Shift scrolls the block, and only it',
+          (tester) async {
+            final field = await pump(tester, body);
+            final layout = field.state.layout;
+            final block = layout.sideBlockOf(2)!;
+            final after = field.boxesFor(
+              TextSelection(
+                baseOffset: at(tester, 'after'),
+                extentOffset: at(tester, 'after') + 1,
+              ),
             );
+            final mouse = TestPointer(1, PointerDeviceKind.mouse);
+            await tester.sendEventToBinding(mouse.hover(onLong(field, tester)));
+            await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+            await tester.sendEventToBinding(mouse.scroll(const Offset(0, 120)));
+            await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+            await tester.pump();
+            expect(layout.sideScrolled(block), closeTo(120, 0.5));
+            expect(leftOfLong(field, tester), closeTo(inset - 120, 0.5));
+            final afterNow = field.boxesFor(
+              TextSelection(
+                baseOffset: at(tester, 'after'),
+                extentOffset: at(tester, 'after') + 1,
+              ),
+            );
+            expect(afterNow.single.left, after.single.left);
+
+            await tester.sendEventToBinding(
+              mouse.scroll(const Offset(-5000, 0)),
+            );
+            await tester.pump();
+            expect(layout.sideScrolled(block), 0);
+            await tester.sendEventToBinding(
+              mouse.scroll(const Offset(5000, 0)),
+            );
+            await tester.pump();
+            expect(layout.sideScrolled(block), layout.sideExtent(block));
+          },
+        );
+
+        testWidgets('a click on scrolled code puts the caret where it lands', (
+          tester,
+        ) async {
+          final field = await pump(tester, body);
+          final layout = field.state.layout;
+          final block = layout.sideBlockOf(2)!;
+          layout.scrollSideways(block, 200);
+          await tester.pump();
+          expect(layout.sideScrolled(block), 200);
+
+          final target = at(tester, long) + 60;
+          final caret = field.caretRect(TextPosition(offset: target));
+          expect(caret.left, inInclusiveRange(0, field.columnWidth));
+          final gesture = await tester.startGesture(
+            field.toGlobal(Offset(caret.left + 1, caret.center.dy)),
+            kind: PointerDeviceKind.mouse,
+          );
+          await gesture.up();
+          await tester.pumpAndSettle();
+          expect(field.value.selection.baseOffset, target);
+          expect(layout.sideScrolled(block), 200);
+        });
+
+        testWidgets('a wheel without Shift leaves the block where it is', (
+          tester,
+        ) async {
+          final field = await pump(tester, body);
+          final layout = field.state.layout;
+          final mouse = TestPointer(1, PointerDeviceKind.mouse);
+          await tester.sendEventToBinding(mouse.hover(onLong(field, tester)));
+          await tester.sendEventToBinding(mouse.scroll(const Offset(0, 120)));
+          await tester.pump();
+          expect(layout.sideScrolled(layout.sideBlockOf(2)!), 0);
+        });
+
+        testWidgets('a finger dragged sideways over the code scrolls it', (
+          tester,
+        ) async {
+          final field = await pump(tester, body);
+          final layout = field.state.layout;
+          final block = layout.sideBlockOf(2)!;
+          final from = onLong(field, tester, 30);
+          final gesture = await tester.startGesture(
+            from,
+            kind: PointerDeviceKind.touch,
+          );
+          for (var i = 1; i <= 50; i++) {
+            await gesture.moveTo(from - Offset(4.0 * i, 0));
+            await tester.pump(const Duration(milliseconds: 8));
           }
-        },
-      );
+          await gesture.up();
+          await tester.pumpAndSettle();
+          expect(layout.sideScrolled(block), greaterThan(150));
+          expect(field.value.text, body);
+        });
+
+        testWidgets('its scrollbar shows on hover and drags the block', (
+          tester,
+        ) async {
+          final field = await pump(tester, body);
+          final layout = field.state.layout;
+          final block = layout.sideBlockOf(2)!;
+          final line = onLong(field, tester);
+          ({int block, double ratio})? barAt(Offset where) =>
+              layout.sideBarAt(where);
+          Offset? findBar() {
+            for (var y = line.dy; y < line.dy + 6 * field.rowHeight; y++) {
+              for (final x in [line.dx, line.dx + 8, line.dx + 20]) {
+                if (barAt(Offset(x, y)) != null) return Offset(x, y);
+              }
+            }
+            return null;
+          }
+
+          expect(findBar(), isNull);
+          final mouse = await tester.createGesture(
+            kind: PointerDeviceKind.mouse,
+          );
+          addTearDown(mouse.removePointer);
+          await mouse.addPointer(location: line);
+          await mouse.moveTo(line + const Offset(1, 0));
+          await tester.pump();
+          final bar = findBar();
+          expect(bar, isNotNull);
+          expect(barAt(bar!)!.block, block);
+
+          final selection = field.value.selection;
+          await mouse.moveTo(bar);
+          await mouse.down(bar);
+          await tester.pump();
+          for (var i = 1; i <= 5; i++) {
+            await mouse.moveTo(bar + Offset(10.0 * i, 0));
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          await mouse.up();
+          await tester.pumpAndSettle();
+          expect(layout.sideScrolled(block), greaterThan(50));
+          expect(field.value.selection, selection);
+
+          await mouse.moveTo(
+            field.toGlobal(
+              field.caretRect(TextPosition(offset: at(tester, 'after'))).center,
+            ),
+          );
+          await tester.pump();
+          expect(findBar(), isNull);
+        });
+
+        testWidgets('the caret moved past the panel brings its spot in view', (
+          tester,
+        ) async {
+          final field = await pump(tester, body);
+          final layout = field.state.layout;
+          final block = layout.sideBlockOf(2)!;
+          field.controller.selection = TextSelection.collapsed(
+            offset: at(tester, long) + long.length,
+          );
+          await tester.pumpAndSettle();
+          expect(layout.sideScrolled(block), greaterThan(0));
+          final caret = field.caretRect(
+            TextPosition(offset: at(tester, long) + long.length),
+          );
+          expect(caret.left, lessThanOrEqualTo(field.columnWidth));
+          expect(caret.left, greaterThanOrEqualTo(0));
+          field.controller.selection = TextSelection.collapsed(
+            offset: at(tester, long),
+          );
+          await tester.pumpAndSettle();
+          expect(layout.sideScrolled(block), 0);
+        });
+        testWidgets(
+          'a line made or taken away just above it keeps it scrolled',
+          (tester) async {
+            final field = await pump(
+              tester,
+              'Note\nabove\n${fence}python\n$long\nend\n$fence\nafter',
+            );
+            final layout = field.state.layout;
+            final mouse = TestPointer(1, PointerDeviceKind.mouse);
+            await tester.sendEventToBinding(mouse.hover(onLong(field, tester)));
+            await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+            await tester.sendEventToBinding(mouse.scroll(const Offset(0, 120)));
+            await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+            await tester.pump();
+            expect(
+              layout.sideScrolled(layout.sideBlockOf(3)!),
+              closeTo(120, 0.5),
+            );
+
+            Future<void> edit(int at, int removed, String typed) async {
+              field.controller.value = TextEditingValue(
+                text: field.value.text.replaceRange(at, at + removed, typed),
+                selection: TextSelection.collapsed(offset: at + typed.length),
+              );
+              await tester.pumpAndSettle();
+            }
+
+            // ↵ at the end of the line above the fence, then ⌫ back.
+            await edit(at(tester, 'above') + 5, 0, '\n');
+            expect(
+              layout.sideScrolled(layout.sideBlockOf(4)!),
+              closeTo(120, 0.5),
+            );
+            expect(leftOfLong(field, tester), closeTo(inset - 120, 0.5));
+            await edit(at(tester, 'above') + 5, 1, '');
+            expect(
+              layout.sideScrolled(layout.sideBlockOf(3)!),
+              closeTo(120, 0.5),
+            );
+            // The line above taken away altogether.
+            await edit(at(tester, 'above'), 6, '');
+            expect(
+              layout.sideScrolled(layout.sideBlockOf(2)!),
+              closeTo(120, 0.5),
+            );
+            expect(leftOfLong(field, tester), closeTo(inset - 120, 0.5));
+          },
+        );
+      });
     });
 
     group('as a golden', () {

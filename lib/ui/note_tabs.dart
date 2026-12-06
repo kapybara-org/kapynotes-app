@@ -22,6 +22,21 @@ bool clickOpensTabBehind() {
       : keyboard.isControlPressed;
 }
 
+/// What a tab opens on a right-click, the menu key or Shift+F10 for a note of
+/// its own: that note's own menu, the one its row in the notes list has, with
+/// the tab's own lines in [own] under it, keyed by [ownKey]. [openToSide] is
+/// Open to the side, where the tab has it. It answers which of [own] was
+/// picked, and does what the note's own lines name itself.
+typedef TabNoteMenu =
+    Future<String?> Function(
+      BuildContext context,
+      NoteTab tab,
+      Offset at,
+      List<List<KapyMenuAction>> own,
+      String Function(String value) ownKey,
+      VoidCallback? openToSide,
+    );
+
 /// One open note on the tab row.
 @immutable
 class NoteTab {
@@ -81,6 +96,7 @@ class NoteTabRow extends StatefulWidget {
     this.onPin,
     this.onMove,
     this.onOpenToSide,
+    this.noteMenu,
     this.closeShortcut,
     this.onNew,
     this.newShortcut,
@@ -120,6 +136,10 @@ class NoteTabRow extends StatefulWidget {
   /// hold a note of their own but the one in front. Null leaves it out.
   final ValueChanged<String>? onOpenToSide;
 
+  /// The menu a tab with a note of its own opens: the note's, then the tab's.
+  /// Null leaves the tab's own lines alone in its menu.
+  final TabNoteMenu? noteMenu;
+
   /// The keys that close the active tab, as a keycap prints them.
   final String? closeShortcut;
 
@@ -157,6 +177,10 @@ class _TabDrag extends NoteDragData {
 
 class _OpenToSideIntent extends Intent {
   const _OpenToSideIntent();
+}
+
+class _ShowMenuIntent extends Intent {
+  const _ShowMenuIntent();
 }
 
 class _MoveTabIntent extends Intent {
@@ -438,6 +462,7 @@ class _NoteTabRowState extends State<NoteTabRow> {
                                     widget.onOpenToSide != null
                                 ? () => widget.onOpenToSide!(tab.id)
                                 : null,
+                            noteMenu: widget.noteMenu,
                             drag: onMove == null ? null : _TabDrag(tab),
                             dragging: _dragging,
                             dragBounds: _bounds,
@@ -588,6 +613,7 @@ class _TabChip extends StatefulWidget {
     required this.closeShortcut,
     required this.onPin,
     required this.onOpenToSide,
+    required this.noteMenu,
     required this.drag,
     required this.dragging,
     required this.dragBounds,
@@ -614,6 +640,7 @@ class _TabChip extends StatefulWidget {
 
   /// Opens the tab's note beside the one in front. Null where it has none.
   final VoidCallback? onOpenToSide;
+  final TabNoteMenu? noteMenu;
 
   /// What the tab carries while it is dragged. Null where tabs don't move.
   final _TabDrag? drag;
@@ -653,46 +680,75 @@ class _TabChipState extends State<_TabChip> {
   bool _closeHovered = false;
   bool _hovered = false;
 
+  /// The tab's own lines: pinning it, and closing it and the others.
+  List<List<KapyMenuAction>> get _ownLines => [
+    [
+      if (widget.onPin != null)
+        KapyMenuAction(
+          value: 'tab-pin',
+          label: widget.tab.pinned == true ? 'Unpin tab' : 'Pin tab',
+          icon: KapyIcons.pinOutlined,
+        ),
+      KapyMenuAction(
+        value: 'tab-close',
+        label: 'Close tab',
+        icon: KapyIcons.closeRounded,
+        hint: widget.closeShortcut,
+      ),
+      const KapyMenuAction(
+        value: 'tab-others',
+        label: 'Close other tabs',
+        icon: KapyIcons.closeRounded,
+      ),
+    ],
+  ];
+
+  static String _ownKey(String value) => 'tab-menu-${value.substring(4)}';
+
+  /// A tab with a note of its own opens that note's menu with the tab's lines
+  /// under it; any other tab opens its own lines alone.
   Future<void> _showMenu(Offset position) async {
-    final choice = await showKapyContextMenu<String>(
-      context: context,
-      globalPosition: position,
-      items: [
-        for (final action in [
-          if (widget.onPin != null)
-            KapyMenuAction(
-              value: 'pin',
-              label: widget.tab.pinned == true ? 'Unpin tab' : 'Pin tab',
-              icon: KapyIcons.pinOutlined,
+    final noteMenu = widget.noteMenu;
+    final String? choice;
+    if (noteMenu != null && widget.tab.noteId != null) {
+      choice = await noteMenu(
+        context,
+        widget.tab,
+        position,
+        _ownLines,
+        _ownKey,
+        widget.onOpenToSide,
+      );
+    } else {
+      choice = await showKapyContextMenu<String>(
+        context: context,
+        globalPosition: position,
+        items: [
+          for (final action in _ownLines.expand((group) => group))
+            PopupMenuItem(
+              key: ValueKey(_ownKey(action.value)),
+              value: action.value,
+              height: 36,
+              child: KapyMenuActionRow(action, touch: false),
             ),
-          KapyMenuAction(
-            value: 'close',
-            label: 'Close tab',
-            icon: KapyIcons.closeRounded,
-            hint: widget.closeShortcut,
-          ),
-          const KapyMenuAction(
-            value: 'others',
-            label: 'Close other tabs',
-            icon: KapyIcons.closeRounded,
-          ),
-        ])
-          PopupMenuItem(
-            key: ValueKey('tab-menu-${action.value}'),
-            value: action.value,
-            height: 36,
-            child: KapyMenuActionRow(action, touch: false),
-          ),
-      ],
-    );
+        ],
+      );
+    }
     switch (choice) {
-      case 'close':
+      case 'tab-close':
         widget.onClose();
-      case 'others':
+      case 'tab-others':
         widget.onCloseOthers();
-      case 'pin':
+      case 'tab-pin':
         widget.onPin?.call();
     }
+  }
+
+  /// The menu from the keyboard, under the tab where a click would be.
+  void _showMenuAtTab() {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null) return;
+    unawaited(_showMenu(box.localToGlobal(Offset(16, box.size.height))));
   }
 
   Offset _grab = Offset.zero;
@@ -844,6 +900,10 @@ class _TabChipState extends State<_TabChip> {
             ),
           const SingleActivator(LogicalKeyboardKey.enter, alt: true):
               const _OpenToSideIntent(),
+          const SingleActivator(LogicalKeyboardKey.contextMenu):
+              const _ShowMenuIntent(),
+          const SingleActivator(LogicalKeyboardKey.f10, shift: true):
+              const _ShowMenuIntent(),
         },
         actions: {
           ActivateIntent: CallbackAction<ActivateIntent>(
@@ -851,6 +911,12 @@ class _TabChipState extends State<_TabChip> {
           ),
           _OpenToSideIntent: CallbackAction<_OpenToSideIntent>(
             onInvoke: (_) => widget.onOpenToSide?.call(),
+          ),
+          _ShowMenuIntent: CallbackAction<_ShowMenuIntent>(
+            onInvoke: (_) {
+              _showMenuAtTab();
+              return null;
+            },
           ),
           _MoveTabIntent: CallbackAction<_MoveTabIntent>(
             onInvoke: (intent) => intent.by < 0

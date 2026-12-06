@@ -45,8 +45,8 @@ const int kapyMentionRowsMax = 6;
 
 /// What @ offers for [query]: with nothing typed, the note on screen, the
 /// open tabs and the recent notes, then Today and Yesterday; as it is typed,
-/// the notes whose title has it, then days and folders it names, then notes
-/// whose words have it.
+/// the notes whose title has it (from its start first, then from a word, then
+/// anywhere), then days and folders it names, then notes whose words have it.
 List<KapyMentionOffer> kapyMentionOffers(
   String query,
   KapyMentionPlace place, {
@@ -98,15 +98,10 @@ List<KapyMentionOffer> kapyMentionOffers(
   }
 
   int rank(Note note) {
-    final title = _title(note).toLowerCase();
+    final fit = _fit(_title(note), wanted);
+    if (fit == 0) return 0;
     final at = near.indexOf(note.id);
-    final close = at < 0 ? 0 : 50 - at;
-    if (title.startsWith(wanted)) return 300 + close;
-    if (title.split(RegExp(r'\s+')).any((w) => w.startsWith(wanted))) {
-      return 200 + close;
-    }
-    if (title.contains(wanted)) return 150 + close;
-    return 0;
+    return fit + (at < 0 ? 0 : 50 - at);
   }
 
   final titled =
@@ -127,8 +122,15 @@ List<KapyMentionOffer> kapyMentionOffers(
   }
   final inFolder = place.notesInFolder;
   if (inFolder != null) {
-    for (final folder in place.folders) {
-      if (!folder.name.toLowerCase().contains(wanted)) continue;
+    final named =
+        [
+          for (final (i, folder) in place.folders.indexed)
+            if (_fit(folder.name, wanted) > 0) (i, folder),
+        ]..sort((a, b) {
+          final by = _fit(b.$2.name, wanted).compareTo(_fit(a.$2.name, wanted));
+          return by != 0 ? by : a.$1.compareTo(b.$1);
+        });
+    for (final (_, folder) in named) {
       final notes = inFolder(folder.id);
       final mention = KapyMention(
         kind: KapyMentionKind.folder,
@@ -146,6 +148,17 @@ List<KapyMentionOffer> kapyMentionOffers(
     if (!add(noteMention(note), placeOf(note.id))) return out;
   }
   return out;
+}
+
+/// How well [text] fits what was typed, ignoring case: 300 from its start,
+/// 200 from the start of a later word, 150 from the middle of a word, or 0.
+int _fit(String text, String wanted) {
+  final lower = text.toLowerCase();
+  if (lower.startsWith(wanted)) return 300;
+  if (lower.split(RegExp(r'\s+')).any((word) => word.startsWith(wanted))) {
+    return 200;
+  }
+  return lower.contains(wanted) ? 150 : 0;
 }
 
 String _title(Note note) {

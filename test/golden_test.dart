@@ -2615,6 +2615,27 @@ void main() {
         await matches('drawings');
       });
 
+      // KAP-753: the tree card as 1ZG9-0 draws it, a folder open on a folder
+      // inside it and three notes, each row a finger's height.
+      testWidgets('phone folders, a folder open, $name', (tester) async {
+        await pumpPhone(tester);
+        final testing = goldenFolders.create('testing')!;
+        goldenFolders.create('Trips', parentId: testing.id);
+        goldenFolders.create('Work');
+        goldenFolders.file([
+          for (final body in [
+            'Launch checklist\nPress kit',
+            'Standup notes\nBlocked on review',
+            'Lisbon trip planning in October, flights and stays\nTAP',
+          ])
+            goldenNotes.create(body: body).id,
+        ], testing.id);
+        await tapAndSettle(tester, 'note-back');
+        await tapAndSettle(tester, 'bar-folders');
+        await tapAndSettle(tester, 'folder-chevron-${testing.id}');
+        await matches('folders_open');
+      });
+
       // M16: signed in, with the mode chosen rather than followed, as the
       // board has it, and this version's notes not yet looked at.
       testWidgets('phone settings, $name', (tester) async {

@@ -514,17 +514,14 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       ),
     );
     if (sure != true || !mounted) return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
     final undo = await _tasks.remove(item);
-    if (undo == null) return;
-    messenger?.showSnackBar(
-      SnackBar(
-        content: Text(mine ? 'Task removed' : 'Removed from your list'),
-        action: SnackBarAction(
-          label: 'Undo',
-          onPressed: () => unawaited(undo()),
-        ),
-      ),
+    if (undo == null || overlay == null) return;
+    Toast.showOn(
+      overlay,
+      mine ? 'Task removed' : 'Removed from your list',
+      action: 'Undo',
+      onAction: () => unawaited(undo()),
     );
   }
 
@@ -616,8 +613,9 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     ];
   }
 
-  /// A card's task menu at [at], a right-click on Do now or on a side of
-  /// Which is more important?, with what a row's menu offers for it.
+  /// A card's task menu at [at], from a right-click, the menu key or a long
+  /// press on Do now or on a side of Which is more important?, with what a
+  /// row's menu offers for it.
   void _cardMenu(
     TaskBoard board,
     TaskItem item,
@@ -630,7 +628,7 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       at,
       item,
       _menuFor(board, item, upNext: false, onTick: onTick, doingNow: doingNow),
-      phone: false,
+      phone: widget.phone,
     ),
   );
 
@@ -1128,16 +1126,14 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               onKeep: () => _tasks.keepChoice(stage),
               onTake: () => _tasks.takeNext(stage),
               onStart: () => _tasks.startWith(stage.left),
-              onMenu: phone
-                  ? null
-                  : (item, at) => _cardMenu(
-                      board,
-                      item,
-                      at,
-                      onTick: _tasks.canEdit(item.note)
-                          ? () => _tick(item, null, 0)
-                          : null,
-                    ),
+              onMenu: (item, at) => _cardMenu(
+                board,
+                item,
+                at,
+                onTick: _tasks.canEdit(item.note)
+                    ? () => _tick(item, null, 0)
+                    : null,
+              ),
             ),
             DoNowStage(:final item) => TaskDoNowCard(
               item: item,
@@ -1150,18 +1146,15 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
               onDone: _tasks.canEdit(item.note)
                   ? () => unawaited(_tasks.finish(item, noteId: _noteId))
                   : null,
-              onMenu: phone
-                  ? null
-                  : (at) => _cardMenu(
-                      board,
-                      item,
-                      at,
-                      doingNow: true,
-                      onTick: _tasks.canEdit(item.note)
-                          ? () =>
-                                unawaited(_tasks.finish(item, noteId: _noteId))
-                          : null,
-                    ),
+              onMenu: (at) => _cardMenu(
+                board,
+                item,
+                at,
+                doingNow: true,
+                onTick: _tasks.canEdit(item.note)
+                    ? () => unawaited(_tasks.finish(item, noteId: _noteId))
+                    : null,
+              ),
             ),
             EveningStage(:final left) => TaskEveningCard(
               finished: finished.length,
