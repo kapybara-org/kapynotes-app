@@ -201,17 +201,11 @@ class RecapNode extends StatelessWidget {
   }
 }
 
-/// A row on the rail: its [node], if any, centred in the rail's column, and
-/// the row itself beside it.
+/// A row on a phone's rail: its [node], if any, centred in the rail's
+/// column, and the row itself beside it.
 class RecapRailRow extends StatelessWidget {
-  const RecapRailRow({
-    super.key,
-    required this.phone,
-    required this.child,
-    this.node,
-  });
+  const RecapRailRow({super.key, required this.child, this.node});
 
-  final bool phone;
   final Widget? node;
   final Widget child;
 
@@ -219,7 +213,7 @@ class RecapRailRow extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     children: [
       SizedBox(
-        width: AppTimeline.column(phone: phone),
+        width: AppTimeline.column,
         child: Center(child: node),
       ),
       Expanded(child: child),
@@ -227,23 +221,21 @@ class RecapRailRow extends StatelessWidget {
   );
 }
 
-/// The height of a heading on the rail, a day's or a section's, before
-/// the reader's text size.
-double recapHeadingHeight({required bool phone}) => phone ? 44 : 28;
+/// The height of a heading on a phone's rail, a day's or a section's,
+/// before the reader's text size.
+const double recapHeadingHeight = 44;
 
-/// A heading on the rail: a day's words, or a section's, starting on the
-/// note titles' edge ([axis]), then a dotted line to the period's recap
+/// A heading on a phone's rail: a day's words, or a section's, starting on
+/// the note titles' edge ([axis]), then a dotted line to the period's recap
 /// icon. With no icon there is no line either.
 class RecapHeading extends StatelessWidget {
   const RecapHeading({
     super.key,
-    required this.phone,
     required this.axis,
     required this.title,
     this.icon,
   });
 
-  final bool phone;
   final double axis;
   final Widget title;
   final Widget? icon;
@@ -252,11 +244,9 @@ class RecapHeading extends StatelessWidget {
   Widget build(BuildContext context) {
     final icon = this.icon;
     return SizedBox(
-      height: MediaQuery.textScalerOf(
-        context,
-      ).scale(recapHeadingHeight(phone: phone)),
+      height: MediaQuery.textScalerOf(context).scale(recapHeadingHeight),
       child: Padding(
-        padding: EdgeInsets.only(left: axis, right: phone ? 4 : 0),
+        padding: EdgeInsets.only(left: axis, right: 4),
         // The words take what they need, short of the icon and a little
         // line, and the line takes the rest.
         child: LayoutBuilder(
@@ -266,12 +256,12 @@ class RecapHeading extends StatelessWidget {
                 constraints: BoxConstraints(
                   maxWidth: icon == null
                       ? constraints.maxWidth
-                      : math.max(0, constraints.maxWidth - (phone ? 88 : 60)),
+                      : math.max(0, constraints.maxWidth - 88),
                 ),
                 child: title,
               ),
               if (icon != null) ...[
-                SizedBox(width: phone ? 14 : 12),
+                const SizedBox(width: 14),
                 const Expanded(child: _RowLine()),
                 const SizedBox(width: 8),
                 icon,
@@ -284,28 +274,22 @@ class RecapHeading extends StatelessWidget {
   }
 }
 
-/// A day's words on the rail, sized to themselves so the heading's line
-/// takes the rest: on a phone "Today" at 17/600 with "Thu 19" quieter at 15
-/// 6 after it, and on a desktop "Today" at 13/600.
+/// A day's words on a phone's rail, sized to themselves so the heading's
+/// line takes the rest: "Today" at 17/600 with "Thu 19" quieter at 15 6
+/// after it.
 class RecapDayTitle extends StatelessWidget {
-  const RecapDayTitle({
-    super.key,
-    required this.label,
-    this.date,
-    required this.phone,
-  });
+  const RecapDayTitle({super.key, required this.label, this.date});
 
   final String label;
   final String? date;
-  final bool phone;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final date = this.date;
     final labelStyle = chromeStyle(
-      size: phone ? 17 : 13,
-      line: phone ? 22 : 16,
+      size: 17,
+      line: 22,
       weight: AppWeight.semibold,
       color: palette.textPrimary,
       tabular: true,
@@ -352,18 +336,16 @@ class RecapDayTitle extends StatelessWidget {
   }
 }
 
-/// A section's words over its folded cards: Geist 13/600 on a phone and
-/// 12/600 on a desktop, tracked open, in a quiet grey.
+/// A section's words over a phone's folded cards: Geist 13/600, tracked
+/// open, in a quiet grey.
 class RecapSectionTitle extends StatelessWidget {
-  const RecapSectionTitle(this.label, {super.key, required this.phone});
+  const RecapSectionTitle(this.label, {super.key});
 
   final String label;
-  final bool phone;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final dark = Theme.of(context).brightness == Brightness.dark;
     return Semantics(
       header: true,
       child: Text(
@@ -371,18 +353,18 @@ class RecapSectionTitle extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: chromeStyle(
-          size: phone ? 13 : 12,
+          size: 13,
           line: 16,
           weight: AppWeight.semibold,
-          color: phone || !dark ? palette.textSecondary : palette.textTertiary,
-          letterSpacing: phone ? 0.2 : 0.25,
+          color: palette.textSecondary,
+          letterSpacing: 0.2,
         ),
       ),
     );
   }
 }
 
-/// An earlier month or year on the rail: folded, a card with its name
+/// An earlier month or year on a phone's rail: folded, a card with its name
 /// and counts; open, the same words as a header over what it holds. A tap
 /// on either opens or folds it. Its recap icon keeps the column the
 /// headings' icons sit in.
@@ -392,7 +374,6 @@ class RecapPeriodCard extends StatelessWidget {
     required this.period,
     required this.counts,
     required this.open,
-    required this.phone,
     required this.axis,
     required this.onToggle,
     this.icon,
@@ -401,7 +382,6 @@ class RecapPeriodCard extends StatelessWidget {
   final RecapPeriod period;
   final RecapCounts counts;
   final bool open;
-  final bool phone;
   final double axis;
   final VoidCallback onToggle;
   final Widget? icon;
@@ -410,8 +390,8 @@ class RecapPeriodCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final countsStyle = chromeStyle(
-      size: phone ? 13 : 12,
-      line: phone ? 16 : 14,
+      size: 13,
+      line: 16,
       weight: AppWeight.regular,
       color: palette.textSecondary,
       tabular: true,
@@ -426,8 +406,8 @@ class RecapPeriodCard extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: chromeStyle(
-            size: phone ? 15 : 13,
-            line: phone ? 20 : 16,
+            size: 15,
+            line: 20,
             weight: open ? AppWeight.semibold : AppWeight.medium,
             color: palette.textPrimary,
             tabular: true,
@@ -453,12 +433,7 @@ class RecapPeriodCard extends StatelessWidget {
       ],
     );
     final row = Padding(
-      padding: EdgeInsets.only(
-        left: axis,
-        right: phone ? 4 : 10,
-        top: phone ? 12 : 0,
-        bottom: phone ? 12 : 0,
-      ),
+      padding: EdgeInsets.only(left: axis, right: 4, top: 12, bottom: 12),
       child: Row(
         children: [
           Expanded(child: words),
@@ -466,7 +441,7 @@ class RecapPeriodCard extends StatelessWidget {
           ExcludeSemantics(
             child: KapyIcon(
               open ? KapyIcons.chevronUpRounded : KapyIcons.chevronDownRounded,
-              size: phone ? 18 : 14,
+              size: 18,
               color: palette.textSecondary,
             ),
           ),
@@ -474,7 +449,7 @@ class RecapPeriodCard extends StatelessWidget {
         ],
       ),
     );
-    final height = MediaQuery.textScalerOf(context).scale(phone ? 52 : 54);
+    final height = MediaQuery.textScalerOf(context).scale(52);
     final face = ConstrainedBox(
       constraints: BoxConstraints(minHeight: height),
       child: Align(alignment: Alignment.centerLeft, child: row),
@@ -499,9 +474,7 @@ class RecapPeriodCard extends StatelessWidget {
                 (false, false) => palette.cardBackground,
                 (false, true) => palette.highlightOn(palette.cardBackground),
               },
-              borderRadius: BorderRadius.circular(
-                phone ? AppRadii.phoneList : AppRadii.card,
-              ),
+              borderRadius: BorderRadius.circular(AppRadii.phoneList),
             ),
             child: face,
           ),

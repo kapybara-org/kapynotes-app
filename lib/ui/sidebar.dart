@@ -2010,7 +2010,7 @@ extension on Sidebar {
     void onRail(SidebarTimeline timeline) {
       final (:rail, :lines) = _onRail(timeline, groups.mine);
       if (lines.isEmpty) return;
-      final column = AppTimeline.column(phone: phone);
+      const column = AppTimeline.column;
       // Every heading and card on the rail starts on the note titles' edge.
       final axis = NoteListRowFace.textStart;
       final ground = palette.sidebarColor;
@@ -2021,7 +2021,7 @@ extension on Sidebar {
         rows.add(
           (_) => Padding(
             padding: EdgeInsets.only(left: margin, right: end),
-            child: RecapRailRow(phone: phone, node: node, child: child),
+            child: RecapRailRow(node: node, child: child),
           ),
         );
         if (child is RevealAtTop) revealAt = rows.length - 1;
@@ -2029,28 +2029,20 @@ extension on Sidebar {
 
       Widget dayTitle(DateTime day, {required bool thisWeek}) {
         final short = SidebarTimestamp.weekdayAndDay(day);
-        if (!phone) {
-          return RecapDayTitle(
-            label: thisWeek
-                ? SidebarTimestamp.dayHeading(day, today: rail.today).$1
-                : short,
-            phone: false,
-          );
-        }
         final lead = thisWeek
             ? SidebarTimestamp.phoneDay(day, now: rail.today).lead
             : null;
         return lead == null
-            ? RecapDayTitle(label: short, phone: true)
-            : RecapDayTitle(label: lead, date: short, phone: true);
+            ? RecapDayTitle(label: short)
+            : RecapDayTitle(label: lead, date: short);
       }
 
-      if (rows.isNotEmpty || phone) gap(phone ? 12 : 11);
+      gap(12);
       final start = rows.length;
       for (final (index, (row, notes)) in lines.indexed) {
         switch (row) {
           case RecapDayRow(:final day):
-            if (index > 0) gap(phone ? 8 : 16);
+            if (index > 0) gap(8);
             onTheRail(
               RecapNode(
                 kind: RecapKind.day,
@@ -2062,7 +2054,6 @@ extension on Sidebar {
                   key: ValueKey(
                     'recap-heading-day-${day.year}-${day.month}-${day.day}',
                   ),
-                  phone: phone,
                   axis: axis,
                   title: PickDayHeading(
                     onTap: _pickDayOf(day, notes),
@@ -2091,7 +2082,6 @@ extension on Sidebar {
                 period: period,
                 counts: counts,
                 open: open,
-                phone: phone,
                 axis: axis,
                 onToggle: () => timeline.folds.toggle(period),
                 icon: icon(
@@ -2102,7 +2092,7 @@ extension on Sidebar {
               ),
             );
           case RecapSectionRow(:final period, :final state):
-            if (index > 0) gap(phone ? 24 : 20);
+            if (index > 0) gap(24);
             onTheRail(
               period == null
                   ? null
@@ -2111,16 +2101,12 @@ extension on Sidebar {
                 key: ValueKey(
                   'recap-heading-${period == null ? 'years' : keyOf(period)}',
                 ),
-                phone: phone,
                 axis: axis,
-                title: RecapSectionTitle(
-                  recapSectionLabel(period),
-                  phone: phone,
-                ),
+                title: RecapSectionTitle(recapSectionLabel(period)),
                 icon: period == null ? null : icon(period, state, ground),
               ),
             );
-            gap(phone ? 4 : 0);
+            gap(4);
         }
       }
       for (var index = start; index < rows.length; index++) {
@@ -2129,10 +2115,7 @@ extension on Sidebar {
         rows[index] = (context) => RecapRailLine(
           x: margin + column / 2,
           start: first
-              ? MediaQuery.textScalerOf(
-                      context,
-                    ).scale(recapHeadingHeight(phone: phone)) /
-                    2
+              ? MediaQuery.textScalerOf(context).scale(recapHeadingHeight) / 2
               : 0,
           child: row(context),
         );

@@ -1020,8 +1020,8 @@ class AppTimeline {
   /// A heading's line.
   static const double rowLine = 1;
 
-  /// The column the rail and its nodes take at the start of each row.
-  static double column({required bool phone}) => phone ? 24 : 20;
+  /// The column a phone's rail and its nodes take at the start of each row.
+  static const double column = 24;
 }
 
 /// Control geometry shared by every app surface, resolved per input device.
