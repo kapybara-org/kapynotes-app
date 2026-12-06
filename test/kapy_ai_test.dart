@@ -16,6 +16,7 @@ import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_parts.dart';
 import 'package:kapy_notes/ui/kapy_ai/punycode.dart';
 import 'package:kapy_notes/ui/page_toolbar.dart';
+import 'package:kapy_notes/ui/side_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_kapy_ai.dart';
@@ -707,6 +708,109 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       expect(ai.calls, isEmpty);
+    });
+
+    testWidgets('on Linux ↵ asks the whole question, the letter typed '
+        'just before it too', (tester) async {
+      final ai = FakeKapyAi();
+      final controller = KapyAiPanelController()..open();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+      final field = find.byKey(const ValueKey('kapy-ai-field'));
+      await tester.enterText(field, 'Lisbon tri');
+      await tester.pump();
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.keyboard,
+        (call) async {
+          if (call.method == 'getKeyboardState') {
+            tester.testTextInput.updateEditingValue(
+              const TextEditingValue(
+                text: 'Lisbon trip',
+                selection: TextSelection.collapsed(offset: 11),
+              ),
+            );
+          }
+          return <int, int>{};
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.keyboard,
+          null,
+        ),
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+
+      expect(ai.calls, ['ask:Lisbon trip:']);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
+    testWidgets('over a narrow page a question and its chips sit on the '
+        "card's colour, since the floating panel is the raised grey", (
+      tester,
+    ) async {
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Packing',
+            messages: [
+              KapyMessage(
+                id: 'q',
+                role: KapyRole.user,
+                text: 'What is left to pack?',
+                at: _now,
+                mentions: const [
+                  KapyMention(
+                    kind: KapyMentionKind.day,
+                    id: '2026-12-05',
+                    label: 'Yesterday',
+                  ),
+                ],
+              ),
+              _answer('Two things.'),
+            ],
+          ),
+        );
+      final controller = KapyAiPanelController()..open();
+      addTearDown(controller.dispose);
+      Color? fill(String text) => tester
+          .widgetList(
+            find.ancestor(
+              of: find.text(text),
+              matching: find.byWidgetPredicate(
+                (widget) => widget is DecoratedBox || widget is Material,
+              ),
+            ),
+          )
+          .map(
+            (widget) => switch (widget) {
+              DecoratedBox(decoration: BoxDecoration(:final color)) => color,
+              Material(:final color) => color,
+              _ => null,
+            },
+          )
+          .nonNulls
+          .first;
+      for (final beside in [true, false]) {
+        await tester.pumpWidget(
+          _harness(
+            SidePanelDock(
+              beside: beside,
+              width: 300,
+              panel: _panel(ai, controller),
+              child: const SizedBox.expand(),
+            ),
+          ),
+        );
+        final palette = tester.element(find.text('Yesterday')).palette;
+        final expected = beside
+            ? palette.controlBackground
+            : palette.cardBackground;
+        expect(fill('What is left to pack?'), expected, reason: '$beside');
+        expect(fill('Yesterday'), expected, reason: '$beside');
+      }
     });
 
     testWidgets('a suggestion asks', (tester) async {

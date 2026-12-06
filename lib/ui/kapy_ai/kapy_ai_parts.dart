@@ -4,6 +4,7 @@ import '../../ai/kapy_ai.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../compact_icon_button.dart';
+import '../side_panel.dart';
 
 /// The pieces every part of Kapy AI is drawn with: the few colours the
 /// palette does not already name in both themes, its type, its buttons and
@@ -27,6 +28,13 @@ extension KapyAiColors on CalcPalette {
   Color get kapyRed =>
       _dark ? const Color(0xFFEB534E) : const Color(0xFFC0332E);
 }
+
+/// What a question's bubble and a picked chip are filled with: the raised
+/// grey beside the page, and the card's colour on the floating panel, whose
+/// well is that same grey.
+Color kapyRaisedFill(BuildContext context) => SidePanelDock.floats(context)
+    ? context.palette.cardBackground
+    : context.palette.controlBackground;
 
 /// Refine D's card: the card colour, a half-point ring and, in light, a
 /// soft shadow under it. The notes an answer read, the composer, and a
