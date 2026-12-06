@@ -17,7 +17,16 @@ if ($env:CI -ne 'true') {
 
 $zip = Join-Path $env:RUNNER_TEMP 'usbmmidd_v2.zip'
 $dir = Join-Path $env:RUNNER_TEMP 'usbmmidd'
-Invoke-WebRequest 'https://www.amyuni.com/downloads/usbmmidd_v2.zip' -OutFile $zip -MaximumRetryCount 3 -RetryIntervalSec 5
+foreach ($attempt in 1..5) {
+  try {
+    Invoke-WebRequest 'https://www.amyuni.com/downloads/usbmmidd_v2.zip' -OutFile $zip -TimeoutSec 60
+    break
+  } catch {
+    if ($attempt -eq 5) { throw }
+    Write-Host "Download attempt $attempt failed: $($_.Exception.Message)"
+    Start-Sleep -Seconds 20
+  }
+}
 $expected = '629B51E9944762BAE73948171C65D09A79595CF4C771A82EBC003FBBA5B24F51'
 if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected) {
   throw "$zip is not the usbmmidd build this was written against"
