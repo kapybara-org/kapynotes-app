@@ -326,7 +326,8 @@ class _SignInFormState extends State<_SignInForm> {
           'We will email a reset code. Your passphrase and notes will not change.',
         _ =>
           widget.account.signedOutReason ??
-              'Sync encrypted notes across your devices.',
+              "You're not signed in. Notes are only on this device. Sign in "
+                  'to sync them across your devices, encrypted.',
       },
       children: [
         if (!KeyringStatus.instance.available)

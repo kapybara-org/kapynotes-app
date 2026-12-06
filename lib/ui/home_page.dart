@@ -2506,6 +2506,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       }
       return _workspace.openInNewTab(note.id, front: true);
     }, focus: false);
+    _hintSignedOut();
   }
 
   /// Gives the note whose page is open another day, or none at all.
@@ -2685,8 +2686,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     });
     widget.prefs.lastOpenedNoteId = note.id;
     if (!drawing) _focusSelectedEditorAtEnd();
+    if (blank == null) _hintSignedOut();
     return blank == null;
   }
+
+  /// Once on an install, when the third note is made while nobody is signed
+  /// in to a build with accounts: a toast that the notes are only on this
+  /// device, with Sign in. Gone, by its time or its action, it never returns.
+  void _hintSignedOut() {
+    if (!_signedOut ||
+        widget.prefs.signedOutHintShown ||
+        widget.notes.notes.length < signedOutHintNotes) {
+      return;
+    }
+    widget.prefs.markSignedOutHintShown();
+    Toast.show(
+      context,
+      'Your notes are only on this device.',
+      icon: KapyIcons.cloudOffRounded,
+      action: 'Sign in',
+      onAction: () => _showSettings(section: SettingsSection.account),
+      duration: const Duration(seconds: 5),
+    );
+  }
+
+  /// How many notes the signed-out hint waits for.
+  static const int signedOutHintNotes = 3;
 
   /// The note already on screen, when asking for a new one would only produce
   /// a second one exactly like it.
@@ -5325,6 +5350,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       : () => _showSettings(section: SettingsSection.account),
                   user: widget.account?.user,
                   syncStatus: widget.account?.syncStatus,
+                  signedOut: _signedOut,
                 ),
                 Expanded(
                   child: SplitView(
@@ -6499,6 +6525,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     foldersDot: _invitationsWaiting > 0,
                     streak: widget.notes.streak,
                     user: widget.account?.user,
+                    signedOut: _signedOut,
                   ),
                   // The rail holds the left edge's inset, and the note the
                   // right's.
@@ -7091,6 +7118,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     onTasks: _taskController == null ? null : () => _showHome(tasks: true),
     streak: widget.notes.streak,
     user: widget.account?.user,
+    signedOut: _signedOut,
     onSettings: _showSettings,
   );
 
@@ -7103,8 +7131,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           label: 'Settings',
           target: PhoneTitleBar.avatarTarget,
           user: widget.account?.user,
+          signedOut: _signedOut,
           onPressed: _showSettings,
         );
+
+  /// Nobody is signed in to this build's accounts, which S shows.
+  bool get _signedOut => widget.account?.state == AccountState.signedOut;
 
   /// The phone's list for Notes, Drawings, Shared and Folders: the list
   /// beside the rail, drawn for a phone under Home's header or the page's

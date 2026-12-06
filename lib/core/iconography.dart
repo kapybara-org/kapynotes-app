@@ -60,6 +60,10 @@ class KapyIcons {
     0xE001,
     HugeIcons.strokeRoundedUserCircle,
   );
+  static const personOutlined = KapyIconData(
+    0xE0FF,
+    HugeIcons.strokeRoundedUser,
+  );
   static const addAPhotoOutlined = KapyIconData(
     0xE002,
     HugeIcons.strokeRoundedCameraAdd01,

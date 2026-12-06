@@ -4894,7 +4894,9 @@ class _SheetIndex extends StatelessWidget {
 }
 
 /// The account at the head of the phone's list: the face and name of whoever
-/// is signed in and their plan, or how far signing in has got.
+/// is signed in and their plan, or how far signing in has got. Signed out, it
+/// says so first, that the notes are only on this device, and ends in Sign in,
+/// which the whole row does.
 class _AccountRow extends StatelessWidget {
   const _AccountRow({super.key, required this.account, required this.onTap});
 
@@ -4907,32 +4909,39 @@ class _AccountRow extends StatelessWidget {
     final user = account.user;
     final signedIn = account.state == AccountState.ready && user != null;
     final label = SettingsSection.account.label;
-    final (title, subtitle) = signedIn
-        ? (
-            user.displayName,
-            switch (account.billing?.entitlements) {
-              final plan? when plan.isPro => '$label · Pro',
-              _? => '$label · Free plan',
-              null => label,
-            },
-          )
-        : (
-            label,
-            switch (account.state) {
-              AccountState.restoring => 'Checking your account',
-              AccountState.signedOut => 'Sign in to sync and share notes',
-              AccountState.needsProfile => 'Choose the name people will see',
-              AccountState.needsPassphrase =>
-                'Save your passphrase to start syncing',
-              AccountState.locked => 'Unlock to read these notes here',
-              AccountState.keysChanged => 'Waiting for your new passphrase',
-              AccountState.needsAccountDecision =>
-                'Choose what happens to local notes',
-              AccountState.ready => 'Signed in',
-            },
-          );
+    final signedOut = account.state == AccountState.signedOut;
+    final (title, subtitle) = switch (account.state) {
+      _ when signedIn => (
+        user.displayName,
+        switch (account.billing?.entitlements) {
+          final plan? when plan.isPro => '$label · Pro',
+          _? => '$label · Free plan',
+          null => label,
+        },
+      ),
+      AccountState.signedOut => (
+        "You're not signed in",
+        'Notes are only on this device',
+      ),
+      AccountState.restoring => (label, 'Checking your account'),
+      AccountState.needsProfile => (label, 'Choose the name people will see'),
+      AccountState.needsPassphrase => (
+        label,
+        'Save your passphrase to start syncing',
+      ),
+      AccountState.locked => (label, 'Unlock to read these notes here'),
+      AccountState.keysChanged => (label, 'Waiting for your new passphrase'),
+      AccountState.needsAccountDecision => (
+        label,
+        'Choose what happens to local notes',
+      ),
+      AccountState.ready => (label, 'Signed in'),
+    };
     return Semantics(
       button: true,
+      label: signedOut ? '$title. $subtitle. Sign in' : null,
+      onTap: signedOut ? onTap : null,
+      excludeSemantics: signedOut,
       child: InkWell(
         onTap: onTap,
         child: Container(
@@ -4989,11 +4998,34 @@ class _AccountRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 12),
-              KapyIcon(
-                KapyIcons.chevronRightRounded,
-                size: 14,
-                color: palette.textTertiary,
-              ),
+              if (signedOut)
+                ExcludeSemantics(
+                  child: Container(
+                    key: const ValueKey('account-row-sign-in'),
+                    height: 30,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: palette.tonalBackground,
+                      borderRadius: BorderRadius.circular(AppRadii.pill),
+                    ),
+                    child: Text(
+                      'Sign in',
+                      style: chromeStyle(
+                        size: 14,
+                        line: 18,
+                        weight: AppWeight.semibold,
+                        color: palette.tonalForeground,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                KapyIcon(
+                  KapyIcons.chevronRightRounded,
+                  size: 14,
+                  color: palette.textTertiary,
+                ),
             ],
           ),
         ),

@@ -1,0 +1,305 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/core/toast.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/sync/account.dart';
+import 'package:kapy_notes/ui/spaces_rail.dart' show AccountAvatar;
+import 'package:material_ui/material_ui.dart';
+
+import 'golden_test.dart' show pumpForGolden;
+import 'kapy_icon_finder.dart';
+import 'support/onboarding_account.dart';
+
+void main() {
+  const iphone = Size(393, 852);
+  const notOnline = 'Not signed in. Notes are only on this device.';
+  const hint = 'Your notes are only on this device.';
+  final phoneAccount = find.byKey(const ValueKey('phone-account'));
+  final railAccount = find.byKey(const ValueKey('rail-account'));
+  Finder mark(Finder spot) => find.descendant(
+    of: spot,
+    matching: find.byKey(const ValueKey('account-signed-out')),
+  );
+
+  Future<KapyNotesApp> pumpPhone(
+    WidgetTester tester, {
+    bool signedOut = true,
+    bool signedIn = false,
+    bool withNote = true,
+  }) async {
+    await pumpForGolden(
+      tester,
+      size: iphone,
+      brightness: Brightness.dark,
+      platform: TargetPlatform.iOS,
+      withNote: withNote,
+      signedIn: signedIn,
+      accountFor: signedOut
+          ? (store, notes) => signedOutAccount(store, notes)
+          : null,
+    );
+    if (withNote) {
+      await tester.tap(find.byKey(const ValueKey('note-back')));
+      await tester.pumpAndSettle();
+    }
+    return tester.widget<KapyNotesApp>(find.byType(KapyNotesApp));
+  }
+
+  group('the account spot', () {
+    testWidgets('signed out on a phone, S is a person with a cloud struck '
+        'through, says so to a screen reader, and opens Settings in 44 pt', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await pumpPhone(tester);
+
+      expect(mark(phoneAccount), findsOneWidget);
+      for (final icon in [
+        KapyIcons.personOutlined,
+        KapyIcons.cloudOffRounded,
+      ]) {
+        expect(
+          find.descendant(of: phoneAccount, matching: findKapyIcon(icon)),
+          findsOneWidget,
+        );
+      }
+      expect(
+        find.descendant(of: phoneAccount, matching: find.byType(Text)),
+        findsNothing,
+      );
+      expect(tester.getSize(phoneAccount), const Size(44, 44));
+      expect(find.byTooltip(notOnline), findsOneWidget);
+      expect(find.bySemanticsLabel('Settings. $notOnline'), findsOneWidget);
+
+      await tester.tap(phoneAccount);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('settings-section-account')),
+        findsOneWidget,
+      );
+      semantics.dispose();
+    });
+
+    testWidgets('signed in on a phone, S is the initial and "Settings", as '
+        'before', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpPhone(tester, signedOut: false, signedIn: true);
+
+      expect(mark(phoneAccount), findsNothing);
+      expect(
+        find.descendant(of: phoneAccount, matching: find.text('S')),
+        findsOneWidget,
+      );
+      expect(find.byTooltip(notOnline), findsNothing);
+      expect(find.bySemanticsLabel('Settings'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Not signed in')), findsNothing);
+      semantics.dispose();
+    });
+
+    testWidgets('a build with no accounts keeps its plain account mark', (
+      tester,
+    ) async {
+      await pumpPhone(tester, signedOut: false);
+      expect(mark(phoneAccount), findsNothing);
+      expect(
+        find.descendant(
+          of: phoneAccount,
+          matching: findKapyIcon(KapyIcons.accountCircleOutlined),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byTooltip(notOnline), findsNothing);
+    });
+
+    testWidgets('signed out on a desktop, the rail says so and opens a sign-in '
+        'that leads with it', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpForGolden(
+        tester,
+        size: const Size(1280, 800),
+        brightness: Brightness.light,
+        accountFor: (store, notes) => signedOutAccount(store, notes),
+      );
+      final app = tester.widget<KapyNotesApp>(find.byType(KapyNotesApp));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(app.account?.state, AccountState.signedOut);
+
+      expect(mark(railAccount), findsOneWidget);
+      expect(find.byTooltip(notOnline), findsOneWidget);
+      expect(
+        find.bySemanticsLabel('Account & sync. $notOnline'),
+        findsOneWidget,
+      );
+
+      await tester.tap(railAccount);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(
+          "You're not signed in. Notes are only on this device. Sign in to "
+          'sync them across your devices, encrypted.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Email me a code'), findsOneWidget);
+      semantics.dispose();
+    });
+  });
+
+  group("the phone's Settings", () {
+    testWidgets("lead with you're not signed in, notes only on this device "
+        'and Sign in, which signs in', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await pumpPhone(tester);
+      await tester.tap(phoneAccount);
+      await tester.pumpAndSettle();
+
+      final row = find.byKey(const ValueKey('settings-section-account'));
+      final rows = find.byWidgetPredicate(
+        (widget) =>
+            widget.key is ValueKey<String> &&
+            (widget.key! as ValueKey<String>).value.startsWith(
+              'settings-section-',
+            ),
+      );
+      final tops = [
+        for (final element in rows.evaluate())
+          tester.getTopLeft(find.byWidget(element.widget)).dy,
+      ];
+      expect(tester.getTopLeft(row).dy, tops.reduce((a, b) => a < b ? a : b));
+      for (final text in [
+        "You're not signed in",
+        'Notes are only on this device',
+      ]) {
+        expect(find.descendant(of: row, matching: find.text(text)), findsOne);
+      }
+      final signIn = find.descendant(
+        of: row,
+        matching: find.byKey(const ValueKey('account-row-sign-in')),
+      );
+      expect(
+        find.descendant(of: signIn, matching: find.text('Sign in')),
+        findsOne,
+      );
+      expect(
+        tester.getSemantics(row),
+        matchesSemantics(
+          label: "You're not signed in. Notes are only on this device. Sign in",
+          isButton: true,
+          hasTapAction: true,
+        ),
+      );
+      expect(tester.getSize(row).height, greaterThanOrEqualTo(44));
+
+      await tester.tap(signIn);
+      await tester.pumpAndSettle();
+      expect(find.text('Email me a code'), findsOneWidget);
+      semantics.dispose();
+    });
+
+    testWidgets('signed in, the row is still who and their plan', (
+      tester,
+    ) async {
+      await pumpPhone(tester, signedOut: false, signedIn: true);
+      await tester.tap(phoneAccount);
+      await tester.pumpAndSettle();
+      expect(find.text('Sam'), findsOneWidget);
+      expect(find.text('Account & sync · Pro'), findsOneWidget);
+      expect(find.text("You're not signed in"), findsNothing);
+      expect(find.byKey(const ValueKey('account-row-sign-in')), findsNothing);
+    });
+  });
+
+  group('the hint', () {
+    final newNote = find.byKey(const ValueKey('phone-new'));
+
+    Future<void> backHome(WidgetTester tester) async {
+      final back = find.byKey(const ValueKey('note-back'));
+      if (back.evaluate().isEmpty) return;
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> makeNote(WidgetTester tester) async {
+      await backHome(tester);
+      await tester.tap(newNote);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('phone-new-note')));
+      await tester.pumpAndSettle();
+    }
+
+    /// Notes made outside the bar's +, up to [count] in all, each written
+    /// in, so the + makes a new one rather than going back to a blank.
+    void fill(KapyNotesApp app, int count) {
+      for (final note in [...app.notes.notes]) {
+        app.notes.updateBody(note.id, 'Written ${note.id}\nwords');
+      }
+      while (app.notes.notes.length < count) {
+        app.notes.create(body: 'Note ${app.notes.notes.length}\nwords');
+      }
+      expect(app.notes.notes, hasLength(count));
+    }
+
+    testWidgets('shows once, on the third note made signed out, with Sign '
+        'in, and never again, even after a relaunch', (tester) async {
+      final app = await pumpPhone(tester, withNote: false);
+      fill(app, 1);
+      await makeNote(tester);
+      expect(app.notes.notes, hasLength(2));
+      expect(find.text(hint), findsNothing);
+      fill(app, 2);
+
+      await makeNote(tester);
+      expect(app.notes.notes, hasLength(3));
+      expect(find.text(hint), findsOneWidget);
+      expect(find.text('Sign in'), findsOneWidget);
+      expect(app.prefs.signedOutHintShown, isTrue);
+      expect((LayoutPrefs(app.store)..load()).signedOutHintShown, isTrue);
+
+      await tester.tap(find.text('Sign in'));
+      await tester.pumpAndSettle();
+      expect(find.text('Email me a code'), findsOneWidget);
+    });
+
+    testWidgets('once it has gone it stays gone', (tester) async {
+      final app = await pumpPhone(tester, withNote: false);
+      fill(app, 2);
+      await makeNote(tester);
+      expect(find.text(hint), findsOneWidget);
+      Toast.debugTimeUp();
+      await tester.pumpAndSettle();
+      expect(find.text(hint), findsNothing);
+
+      for (var made = 0; made < 3; made++) {
+        fill(app, app.notes.notes.length);
+        await makeNote(tester);
+        expect(find.text(hint), findsNothing);
+      }
+    });
+
+    testWidgets('never shows signed in, or on a build with no accounts', (
+      tester,
+    ) async {
+      for (final signedIn in [true, false]) {
+        final app = await pumpPhone(
+          tester,
+          signedOut: false,
+          signedIn: signedIn,
+          withNote: false,
+        );
+        fill(app, 2);
+        await makeNote(tester);
+        expect(app.notes.notes, hasLength(3));
+        expect(find.text(hint), findsNothing);
+        expect(app.prefs.signedOutHintShown, isFalse);
+      }
+    });
+  });
+
+  test('the label is the one plain line', () {
+    expect(AccountAvatar.signedOutLabel, notOnline);
+  });
+}

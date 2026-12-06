@@ -121,6 +121,7 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _foldersShownKey = 'foldersShown.v1';
   static const String _openFoldersKey = 'openFolders.v1';
   static const String _addNotesShownKey = 'addNotesShown.v1';
+  static const String _signedOutHintShownKey = 'signedOutHintShown.v1';
   static const String _windowWidthKey = 'windowWidth.v1';
   static const String _windowHeightKey = 'windowHeight.v1';
   static const String _windowXKey = 'windowX.v1';
@@ -189,6 +190,7 @@ class LayoutPrefs extends ChangeNotifier {
   bool _foldersShown = false;
   Set<String> _openFolders = const {};
   bool _addNotesShown = true;
+  bool _signedOutHintShown = false;
   Size _windowSize = defaultWindowSize;
   Offset? _windowPosition;
   bool _readyToTypeOnOpen = true;
@@ -272,6 +274,10 @@ class LayoutPrefs extends ChangeNotifier {
   /// Whether a folder's page has Add notes beside it: until its × closes
   /// it, and again once the page's Add notes or a new folder opens it.
   bool get addNotesShown => _addNotesShown;
+
+  /// Whether the one hint that notes are only on this device, while nobody
+  /// is signed in, has been shown. It shows once on an install, never again.
+  bool get signedOutHintShown => _signedOutHintShown;
   Size get windowSize => _windowSize;
   Offset? get windowPosition => _windowPosition;
 
@@ -479,6 +485,7 @@ class LayoutPrefs extends ChangeNotifier {
     );
     _foldersShown = _store.read<bool>(_foldersShownKey) ?? false;
     _addNotesShown = _store.read<bool>(_addNotesShownKey) ?? true;
+    _signedOutHintShown = _store.read<bool>(_signedOutHintShownKey) ?? false;
     final open = _store.data[_openFoldersKey];
     _openFolders = Set.unmodifiable({
       if (open is List)
@@ -1102,6 +1109,12 @@ class LayoutPrefs extends ChangeNotifier {
     _addNotesShown = value;
     _store.putNow(_addNotesShownKey, value);
     notifyListeners();
+  }
+
+  void markSignedOutHintShown() {
+    if (_signedOutHintShown) return;
+    _signedOutHintShown = true;
+    _store.putNow(_signedOutHintShownKey, true);
   }
 
   void setFolderOpen(String folderId, bool open) {

@@ -66,6 +66,7 @@ class SpacesRail extends StatelessWidget {
     this.onAccountPressed,
     this.user,
     this.syncStatus,
+    this.signedOut = false,
   });
 
   /// The space the list is showing.
@@ -105,6 +106,9 @@ class SpacesRail extends StatelessWidget {
   /// while sync needs a look. Null while nothing syncs: signed out, or not
   /// unlocked yet.
   final SyncStatus? syncStatus;
+
+  /// Nobody is signed in to a build with accounts, for the avatar's look.
+  final bool signedOut;
 
   static const double width = 76;
 
@@ -237,6 +241,7 @@ class SpacesRail extends StatelessWidget {
                     onPressed: onAccountPressed,
                     extent: AccountAvatar.railExtent,
                     user: user,
+                    signedOut: signedOut,
                     syncStatus: syncStatus,
                   ),
                 ],
@@ -587,6 +592,7 @@ class AccountAvatar extends StatelessWidget {
     this.label = 'Account & sync',
     this.user,
     this.syncStatus,
+    this.signedOut = false,
     this.extent = phoneExtent,
     double? target,
   }) : target = target ?? extent;
@@ -605,6 +611,14 @@ class AccountAvatar extends StatelessWidget {
   final String label;
   final AccountUser? user;
   final SyncStatus? syncStatus;
+
+  /// Nobody is signed in to a build that has accounts: a person's outline
+  /// with a cloud struck through at its foot, and the words for both, so a
+  /// glance or a screen reader tells this device keeps its notes to itself.
+  final bool signedOut;
+
+  static const String signedOutLabel =
+      'Not signed in. Notes are only on this device.';
 
   static const double railExtent = 28;
   static const double phoneExtent = 32;
@@ -646,7 +660,11 @@ class AccountAvatar extends StatelessWidget {
     final photo = user?.image;
 
     final Widget face;
-    if (user != null && photo != null && photo.startsWith('data:image/')) {
+    if (signedOut) {
+      face = _SignedOutFace(extent: extent);
+    } else if (user != null &&
+        photo != null &&
+        photo.startsWith('data:image/')) {
       face = ProfileAvatar(name: name, extent: extent, image: photo);
     } else {
       face = Container(
@@ -675,13 +693,16 @@ class AccountAvatar extends StatelessWidget {
               ),
       );
     }
+    final said = signedOut ? '$label. $signedOutLabel' : label;
 
     return Tooltip(
-      message: [name.isEmpty ? label : name, ?status].join('\n'),
+      message: signedOut
+          ? signedOutLabel
+          : [name.isEmpty ? label : name, ?status].join('\n'),
       child: Semantics(
         container: true,
         button: true,
-        label: [label, ?status].join(', '),
+        label: [said, ?status].join(', '),
         child: InkWell(
           onTap: onPressed,
           customBorder: const CircleBorder(),
@@ -718,6 +739,78 @@ class AccountAvatar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The account's circle while nobody is signed in: an outline of a person,
+/// and on the circle's edge at half past four a small cloud struck through,
+/// in a notch cut from the circle so it reads on any background. Shape tells
+/// it, not colour.
+class _SignedOutFace extends StatelessWidget {
+  const _SignedOutFace({required this.extent});
+
+  final double extent;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final badge = (extent * 0.34).roundToDouble();
+    final centre = extent / 2 * (1 + math.sqrt1_2);
+    return SizedBox.square(
+      key: const ValueKey('account-signed-out'),
+      dimension: extent,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          ClipPath(
+            clipper: _Notch(centre: centre, radius: badge / 2 + 1.5),
+            child: Container(
+              width: extent,
+              height: extent,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: palette.controlBackground,
+              ),
+              child: KapyIcon(
+                KapyIcons.personOutlined,
+                size: (extent * 0.53).roundToDouble(),
+                color: palette.textSecondary,
+              ),
+            ),
+          ),
+          Positioned(
+            left: centre - badge / 2,
+            top: centre - badge / 2,
+            child: KapyIcon(
+              KapyIcons.cloudOffRounded,
+              size: badge,
+              color: palette.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The circle less a round bite of [radius] at ([centre], [centre]).
+class _Notch extends CustomClipper<Path> {
+  const _Notch({required this.centre, required this.radius});
+
+  final double centre;
+  final double radius;
+
+  @override
+  Path getClip(Size size) => Path.combine(
+    PathOperation.difference,
+    Path()..addOval(Offset.zero & size),
+    Path()..addOval(
+      Rect.fromCircle(center: Offset(centre, centre), radius: radius),
+    ),
+  );
+
+  @override
+  bool shouldReclip(_Notch old) => old.centre != centre || old.radius != radius;
 }
 
 /// A round control at the rail's foot: the glyph alone until it is hovered.
@@ -782,6 +875,7 @@ class TouchRail extends StatelessWidget {
     this.foldersDot = false,
     this.streak,
     this.user,
+    this.signedOut = false,
   });
 
   /// The place open, or null while none of the rail's is.
@@ -800,6 +894,9 @@ class TouchRail extends StatelessWidget {
   final bool foldersDot;
   final WritingStreak? streak;
   final AccountUser? user;
+
+  /// Nobody is signed in to a build with accounts, for S's look.
+  final bool signedOut;
 
   @override
   Widget build(BuildContext context) {
@@ -900,6 +997,7 @@ class TouchRail extends StatelessWidget {
                   label: 'Settings',
                   target: 44,
                   user: user,
+                  signedOut: signedOut,
                   onPressed: onSettings,
                 ),
                 const SizedBox(height: 8),
