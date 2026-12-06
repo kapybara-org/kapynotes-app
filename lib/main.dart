@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'ai/kapy_chat_book.dart';
@@ -33,6 +34,7 @@ import 'data/shortcut_prefs.dart';
 import 'data/tags.dart';
 import 'data/task_library.dart';
 import 'data/update_checker.dart';
+import 'data/usage_counts.dart';
 import 'speech/sherpa_transcriber.dart';
 import 'speech/speech_api.dart';
 import 'sync/account.dart';
@@ -210,6 +212,14 @@ Future<void> main([List<String> args = const []]) async {
       memories: memories,
       // Here, where no test runs: see KapyNotesApp.deepLinks.
       deepLinks: DeepLinks.platform(),
+      usage: UsageCounts.allowedInThisBuild
+          ? UsageCounts(
+              store: store,
+              prefs: prefs,
+              api: HttpUsageCountApi(baseUrl: Uri.parse(kApiBaseUrl)),
+              version: () async => (await PackageInfo.fromPlatform()).version,
+            )
+          : null,
     ),
   );
 

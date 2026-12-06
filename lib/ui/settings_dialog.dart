@@ -57,6 +57,7 @@ import 'model_terms_sheet.dart';
 import 'notebook_paper.dart';
 import 'profile_avatar.dart';
 import 'spaces_rail.dart' show SignedOutFace;
+import '../sync/config.dart';
 import 'settings/sharing_section.dart';
 import 'settings_rows.dart';
 import 'theme_cards.dart';
@@ -1749,8 +1750,13 @@ class _SettingsDialogState extends State<SettingsDialog>
     }
   }
 
-  Future<void> _openRates() async {
-    final url = widget.rates.attributionUrl;
+  Future<void> _openRates() => _openLink(widget.rates.attributionUrl);
+
+  /// The privacy page's section on what the usage count sends.
+  Future<void> _openUsageDetails() =>
+      _openLink(Uri.parse(kSiteBaseUrl).resolve('privacy#usage-counts'));
+
+  Future<void> _openLink(Uri url) async {
     var opened = false;
     try {
       opened = await launchUrl(url, mode: LaunchMode.externalApplication);
@@ -2302,7 +2308,13 @@ class _SettingsDialogState extends State<SettingsDialog>
             ],
           ),
         ],
-        after: [_RatesCredit(label: rates.attributionLabel, onTap: _openRates)],
+        after: [
+          _LinkNote(
+            linkKey: const ValueKey('rate-attribution'),
+            label: rates.attributionLabel,
+            onTap: _openRates,
+          ),
+        ],
       ),
       _Group('Backup', [
         _Setting(
@@ -3098,39 +3110,73 @@ class _SettingsDialogState extends State<SettingsDialog>
 
   List<_Group> _aboutGroups() {
     final updates = widget.updates;
-    if (updates == null) return const [];
     return [
-      _Group(
-        'Kapy Notes',
-        [
-          _Setting(
-            'app-version',
-            'Version',
-            keywords: ['build', 'about', 'release'],
-            value: updates.currentVersion,
-            row: _VersionRow(updates: updates),
-          ),
-          if (!AppPlatform.isFlatpak)
+      if (updates != null)
+        _Group(
+          'Kapy Notes',
+          [
             _Setting(
-              'update-row',
-              'Check for updates',
-              keywords: ['update', 'upgrade', 'new version'],
-              row: _UpdateRow(updates: updates),
+              'app-version',
+              'Version',
+              keywords: ['build', 'about', 'release'],
+              value: updates.currentVersion,
+              row: _VersionRow(updates: updates),
             ),
-          if (AppPlatform.hasAutoUpdate)
-            _toggle(
-              'update-auto-download',
-              'Download updates automatically',
-              'So updating takes one click',
-              value: updates.autoDownload,
-              onChanged: (value) => updates.autoDownload = value,
-              byDefault: true,
-              keywords: ['auto update', 'automatic', 'background', 'restart'],
-            ),
-        ],
-        after: [SettingsNote(_updatesNote(updates))],
-      ),
+            if (!AppPlatform.isFlatpak)
+              _Setting(
+                'update-row',
+                'Check for updates',
+                keywords: ['update', 'upgrade', 'new version'],
+                row: _UpdateRow(updates: updates),
+              ),
+            if (AppPlatform.hasAutoUpdate)
+              _toggle(
+                'update-auto-download',
+                'Download updates automatically',
+                'So updating takes one click',
+                value: updates.autoDownload,
+                onChanged: (value) => updates.autoDownload = value,
+                byDefault: true,
+                keywords: ['auto update', 'automatic', 'background', 'restart'],
+              ),
+          ],
+          after: [SettingsNote(_updatesNote(updates))],
+        ),
+      _privacyGroup(),
     ];
+  }
+
+  /// The one setting about what the app itself sends. Its wording is the
+  /// privacy page's, at kapynotes.com/privacy, in a line.
+  _Group _privacyGroup() {
+    final prefs = widget.layoutPrefs;
+    return _Group(
+      'Privacy',
+      [
+        _toggle(
+          'share-usage-counts',
+          'Share anonymous usage counts',
+          'A daily count, with nothing about you or your notes',
+          value: prefs.shareUsageCounts,
+          onChanged: (value) => prefs.shareUsageCounts = value,
+          byDefault: true,
+          keywords: const [
+            'analytics',
+            'statistics',
+            'telemetry',
+            'tracking',
+            'usage data',
+          ],
+        ),
+      ],
+      after: [
+        _LinkNote(
+          linkKey: const ValueKey('usage-counts-details'),
+          label: 'What’s sent, on kapynotes.com',
+          onTap: _openUsageDetails,
+        ),
+      ],
+    );
   }
 
   /// When the update actually happens, which is not the same on the two
@@ -3859,7 +3905,11 @@ class _SettingsDialogState extends State<SettingsDialog>
     ],
     SettingsSection.about =>
       widget.updates == null
-          ? [_StoreAboutPane(updates: widget.storeUpdates!)]
+          ? [
+              _StoreAboutPane(updates: widget.storeUpdates!),
+              SizedBox(height: SettingsMetrics.groupGap),
+              ..._fromGroups(_aboutGroups()),
+            ]
           : [
               ..._fromGroups(_aboutGroups()),
               SizedBox(height: SettingsMetrics.groupGap),
@@ -4360,13 +4410,17 @@ class _ConsentNote extends StatelessWidget {
   }
 }
 
-/// Who supplies the exchange rates, which their terms ask to be named and
-/// linked. ExchangeRate-API gives its own words for the link and leaves its
-/// look to us, so it reads as the quiet line under the number format it
-/// belongs to, and only the pointer says it opens something.
-class _RatesCredit extends StatelessWidget {
-  const _RatesCredit({required this.label, required this.onTap});
+/// A quiet line under a card that opens a page: who supplies the exchange
+/// rates, whose terms ask to be named and linked, or what the usage count
+/// sends. Only the pointer says it opens something.
+class _LinkNote extends StatelessWidget {
+  const _LinkNote({
+    required this.linkKey,
+    required this.label,
+    required this.onTap,
+  });
 
+  final Key linkKey;
   final String label;
   final VoidCallback onTap;
 
@@ -4381,7 +4435,7 @@ class _RatesCredit extends StatelessWidget {
     child: Align(
       alignment: Alignment.centerLeft,
       child: _NoteLink(
-        key: const ValueKey('rate-attribution'),
+        key: linkKey,
         label: label,
         quiet: true,
         style: TextStyle(

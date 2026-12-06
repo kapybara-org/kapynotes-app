@@ -621,6 +621,23 @@ void main() {
       expect(listed('Shop\n1.5 kg'), '1.5 kg', reason: 'not a marker');
     });
 
+    test("a code block's fence stays out of the line, and its code is "
+        'shown as written, working nothing out (KAP-739)', () {
+      final engine = CalcEngine(ratesPerUsd: const {});
+      NoteGlance glance(String body) => NoteGlance.of(note(body), engine);
+      expect(
+        glance('Snippets\n```\nfinal tea = 2;\n```').listed,
+        'final tea = 2;',
+      );
+      expect(glance('Snippets\n~~~ js\nlet x = 1\n~~~').listed, 'let x = 1');
+      final sum = glance('Snippets\n```\n2 + 3\n```');
+      expect(sum.listed, '2 + 3');
+      expect(sum.carded, '2 + 3');
+      expect(sum.result, isNull);
+      expect(glance('Snippets\n```\n```\nAfter').listed, 'After');
+      expect(glance('Snippets\n```\n```\n2 + 3').result, '5');
+    });
+
     test('a money sum reads in its currency, and again once the rates '
         'arrive (KAP-548)', () {
       final budget = note('Lisbon budget\n180 EUR + 232 EUR');

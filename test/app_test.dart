@@ -29,6 +29,7 @@ import 'package:kapy_notes/core/status_bar.dart';
 import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
+import 'package:kapy_notes/data/usage_counts.dart';
 import 'package:kapy_notes/data/auto_titles.dart';
 import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -50,6 +51,7 @@ import 'package:kapy_notes/print/print_fonts.dart';
 import 'package:pdf/pdf.dart' show PdfPageFormat;
 import 'package:kapy_notes/core/system_region.dart';
 import 'package:kapy_notes/data/stamped.dart';
+import 'package:kapy_notes/data/time_zones.dart';
 import 'package:kapy_notes/data/writing_streak.dart';
 import 'package:kapy_notes/images/camera_capture.dart';
 import 'package:kapy_notes/images/image_picker.dart';
@@ -191,6 +193,7 @@ Future<void> pumpApp(
   VoiceRecordingController? recording,
   TaskLibrary? tasks,
   TextScaler? textScaler,
+  UsageCounts? usage,
 }) async {
   // Almost everything here speaks for somebody who has opened the app before,
   // and they have already met the welcome note. The tests about a genuinely
@@ -228,6 +231,7 @@ Future<void> pumpApp(
     titleModel: titleModel,
     recording: recording,
     tasks: tasks,
+    usage: usage,
   );
   await tester.pumpWidget(
     textScaler == null
@@ -604,6 +608,62 @@ void main() {
       expect(tester.testTextInput.isVisible, isTrue);
     },
   );
+
+  group('the daily usage count', () {
+    UsageCounts usageWith(_UsageApi api) => UsageCounts(
+      store: store,
+      prefs: prefs,
+      api: api,
+      platform: 'macos',
+      version: () async => '1.35.23',
+    );
+
+    testWidgets(
+      'goes once the app is open, and a failing one changes nothing',
+      (tester) async {
+        final api = _UsageApi()..fail = true;
+        await pumpApp(tester, usage: usageWith(api));
+        await tester.pumpAndSettle();
+        expect(api.calls, 1);
+        expect(tester.takeException(), isNull);
+        expect(find.byType(HomePage), findsOneWidget);
+
+        // Coming back soon after does not ask again; nothing was queued.
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+        expect(api.calls, 1);
+      },
+    );
+
+    testWidgets('one that never answers holds nothing up', (tester) async {
+      final api = _UsageApi()..hold = Completer<bool>();
+      await pumpApp(tester, usage: usageWith(api));
+      await tester.pumpAndSettle();
+      expect(api.calls, 1);
+      expect(find.byType(HomePage), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(api.calls, 1);
+      api.hold!.complete(false);
+    });
+
+    testWidgets('sends nothing with the switch off', (tester) async {
+      final api = _UsageApi();
+      prefs.load();
+      prefs.shareUsageCounts = false;
+      await pumpApp(tester, usage: usageWith(api));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(api.calls, 0);
+    });
+  });
 
   group('a widget launch puts the caret in first', () {
     late DeferredMemoryStore deferredStore;
@@ -5287,6 +5347,87 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    /// The lines of the menu on screen, in order.
+    List<String> menuLines(WidgetTester tester) => [
+      for (final row in tester.widgetList<KapyMenuActionRow>(
+        find.descendant(
+          of: find.byKey(const ValueKey('kapy-context-menu')),
+          matching: find.byType(KapyMenuActionRow),
+        ),
+      ))
+        row.action.label,
+    ];
+
+    Future<void> rightClick(WidgetTester tester, Finder target) async {
+      await tester.tapAt(
+        tester.getCenter(target),
+        buttons: kSecondaryButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets("a tab's right-click opens its note's menu from the notes "
+        "list, the same lines in the same order, with the tab's own under it "
+        '(KAP-751)', (tester) async {
+      await threeNotes(tester);
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Second note'));
+      expect(tabTitles(tester), ['First note', 'Second note']);
+
+      await rightClick(tester, find.widgetWithText(NoteRow, 'Second note'));
+      final row = menuLines(tester);
+      expect(row, containsAll(['Pin note', 'Export…', 'Archive note']));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      await rightClick(tester, tab('Second note'));
+      final shown = menuLines(tester);
+      expect(shown, [...row, 'Pin tab', 'Close tab', 'Close other tabs']);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      // The note's own lines work from the tab: Pin note pins the note.
+      final second = notes.notes.firstWhere((n) => n.title == 'Second note');
+      await rightClick(tester, tab('Second note'));
+      await tester.tap(find.byKey(ValueKey('pin-note-${second.id}')));
+      await tester.pumpAndSettle();
+      expect(notes.isPinned(second.id), isTrue);
+
+      // And the tab's own: Close tab closes it.
+      await rightClick(tester, tab('Second note'));
+      await tester.tap(find.byKey(const ValueKey('tab-menu-close')));
+      await tester.pumpAndSettle();
+      expect(tabTitles(tester), ['First note']);
+    });
+
+    testWidgets('a focused tab opens the same menu from the keyboard, the '
+        'menu key or Shift+F10 (KAP-751)', (tester) async {
+      await threeNotes(tester);
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Second note'));
+      Focus.of(tester.element(tab('Second note'))).requestFocus();
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+      await tester.pumpAndSettle();
+      expect(menuLines(tester), isEmpty, reason: 'F10 alone opens nothing');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+      await tester.pumpAndSettle();
+      expect(menuLines(tester), contains('Pin note'));
+      expect(menuLines(tester), contains('Close tab'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(menuLines(tester), isEmpty);
+
+      Focus.of(tester.element(tab('Second note'))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(menuLines(tester), contains('Export…'));
+    });
+
     testWidgets('a middle click opens a note in a tab right behind the one in '
         'front, and the row shows from the first tab on', (tester) async {
       await threeNotes(tester);
@@ -5783,6 +5924,158 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     });
 
+    group('coming back on a later day, as a launch would open it', () {
+      late DateTime clock;
+
+      Future<void> away(WidgetTester tester, DateTime back) async {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        clock = back;
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Future<Note> pumpOnEighteenth(WidgetTester tester) async {
+        clock = DateTime(2026, 11, 18, 22);
+        notes = NotesStore(store, now: () => clock);
+        final note = notes.create(body: 'Written on the 18th');
+        await pumpApp(tester, size: const Size(1400, 800));
+        expect(openNoteBody(tester), 'Written on the 18th');
+        return note;
+      }
+
+      testWidgets("after midnight today's notes open, with no blank note, and "
+          "the 18th's tabs wait in its own row", (tester) async {
+        await pumpOnEighteenth(tester);
+        clock = DateTime(2026, 11, 19, 7);
+        final today = notes.create(body: 'Written on the 19th');
+        await away(tester, DateTime(2026, 11, 19, 8));
+
+        expect(tabTitles(tester), ['Written on the 19th']);
+        expect(openNoteBody(tester), 'Written on the 19th');
+        expect(notes.notes, hasLength(2), reason: 'no blank note is made');
+        expect(notes.byId(today.id), isNotNull);
+        expect(
+          tester.widget<DayStrip>(find.byType(DayStrip)).today,
+          DateTime(2026, 11, 19),
+        );
+
+        await tester.tap(find.byKey(const ValueKey('day-strip-2026-11-18')));
+        await tester.pumpAndSettle();
+        expect(tabTitles(tester), ['Written on the 18th']);
+      });
+
+      testWidgets("after midnight with nothing written today, today's own "
+          'page opens and no note is made', (tester) async {
+        await pumpOnEighteenth(tester);
+        await away(tester, DateTime(2026, 11, 19, 8));
+
+        final row = find.byType(NoteTabRow);
+        expect(
+          row.evaluate().isEmpty || tester.widget<NoteTabRow>(row).tabs.isEmpty,
+          isTrue,
+          reason: "the 18th's tab is not on the 19th's row",
+        );
+        expect(notes.notes, hasLength(1), reason: 'no blank note is made');
+        expect(
+          tester.widget<DayStrip>(find.byType(DayStrip)).today,
+          DateTime(2026, 11, 19),
+        );
+        await tester.tap(find.byKey(const ValueKey('day-strip-2026-11-18')));
+        await tester.pumpAndSettle();
+        expect(tabTitles(tester), ['Written on the 18th']);
+      });
+
+      testWidgets('the note chosen to open on launch comes forward, as on a '
+          'launch', (tester) async {
+        final first = await pumpOnEighteenth(tester);
+        final chosen = notes.create(body: 'Chosen to open');
+        prefs.defaultNoteId = chosen.id;
+        await away(tester, DateTime(2026, 11, 19, 8));
+        expect(openNoteBody(tester), 'Chosen to open');
+        expect(notes.byId(first.id), isNotNull);
+      });
+
+      testWidgets('the same day, coming back changes nothing', (tester) async {
+        await pumpOnEighteenth(tester);
+        clock = DateTime(2026, 11, 18, 22, 5);
+        final second = notes.create(body: 'Second on the 18th');
+        await tester.pumpAndSettle();
+        await tester.tap(tab('Written on the 18th'));
+        await tester.pumpAndSettle();
+        expect(notes.byId(second.id), isNotNull);
+        final shown = tabTitles(tester);
+        await away(tester, DateTime(2026, 11, 18, 23, 30));
+        expect(tabTitles(tester), shown);
+        expect(openNoteBody(tester), 'Written on the 18th');
+      });
+
+      test('the week moves at midnight where notes keep their time, '
+          "behind the device's zone or ahead of it", () {
+        for (final (zone, at, wait) in [
+          ('America/New_York', DateTime.utc(2026, 11, 19, 3), 2 * 60),
+          ('Asia/Kolkata', DateTime.utc(2026, 11, 18, 17), 90),
+          ('UTC', DateTime.utc(2026, 11, 18, 22), 2 * 60),
+        ]) {
+          expect(
+            untilNextDay(AppTimeZones.convert(at, zone)),
+            Duration(minutes: wait, seconds: 1),
+            reason: zone,
+          );
+        }
+      });
+
+      testWidgets('keeping on in the app across midnight moves the week to '
+          'the new day and leaves the note being written where it is', (
+        tester,
+      ) async {
+        await pumpOnEighteenth(tester);
+        clock = DateTime(2026, 11, 19, 0, 5);
+        notes.create(body: 'Written on the 19th');
+        await tester.pump(const Duration(hours: 3));
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.widget<DayStrip>(find.byType(DayStrip)).today,
+          DateTime(2026, 11, 19),
+        );
+        expect(tabTitles(tester), ['Written on the 18th']);
+        expect(openNoteBody(tester), 'Written on the 18th');
+      });
+
+      testWidgets('keeping on in the app, the week moves at midnight where '
+          'notes keep their time, not where the device is', (tester) async {
+        const zone = 'Pacific/Kiritimati';
+        store.data['timeZone.v1'] = zone;
+        clock = AppTimeZones.fromWallClock(
+          year: 2026,
+          month: 11,
+          day: 18,
+          hour: 22,
+          locationId: zone,
+        );
+        notes = NotesStore(store, now: () => clock);
+        notes.create(body: 'Written on the 18th');
+        await pumpApp(tester, size: const Size(1400, 800));
+        expect(
+          tester.widget<DayStrip>(find.byType(DayStrip)).today,
+          DateTime(2026, 11, 18),
+        );
+
+        clock = clock.add(const Duration(hours: 2, minutes: 5));
+        await tester.pump(const Duration(hours: 3));
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.widget<DayStrip>(find.byType(DayStrip)).today,
+          DateTime(2026, 11, 19),
+        );
+      });
+    });
+
     /// Holds the tab titled [title] with a mouse and moves it a little, so
     /// the drag has begun.
     Future<TestGesture> holdTab(WidgetTester tester, String title) async {
@@ -6216,7 +6509,7 @@ void main() {
         await tester.pump();
         expect(recording.isRecording, isTrue);
         // A muted microphone: a level every tenth of a second, all silence.
-        for (var tenth = 0; tenth < 35; tenth++) {
+        for (var tenth = 0; tenth < 55; tenth++) {
           recorder.amplitudes.add(-160);
           await tester.pump(const Duration(milliseconds: 100));
         }
@@ -6224,10 +6517,10 @@ void main() {
           tester
               .widget<Text>(find.byKey(const ValueKey('recording-status')))
               .data,
-          'Microphone is silent',
+          'No sound coming in',
         );
         expect(find.byKey(const ValueKey('recording-elapsed')), findsOneWidget);
-        expect(find.text('0:03'), findsOneWidget);
+        expect(find.text('0:05'), findsOneWidget);
 
         await sendShortcut(tester, shortcut);
         final told = find.text('Nothing saved: the microphone was silent');
@@ -12938,6 +13231,74 @@ void main() {
   group('phone home', () {
     setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS);
     tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
+    testWidgets("a phone's tab held and let go opens its note's menu, the "
+        "one its row in the list has, with Pin tab and Close tab under it "
+        '(KAP-751)', (tester) async {
+      final alpha = notes.create(body: 'Alpha');
+      final beta = notes.create(body: 'Beta');
+      await pumpApp(tester, size: const Size(420, 800));
+      await showNotesList(tester);
+      await tester.tap(find.text('Alpha').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('note-back')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Beta').first);
+      await tester.pumpAndSettle();
+
+      await tester.longPress(find.byKey(ValueKey('phone-tab-${alpha.id}')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey('pin-note-${alpha.id}')), findsOneWidget);
+      expect(find.byKey(ValueKey('archive-note-${alpha.id}')), findsOneWidget);
+      expect(find.byKey(const ValueKey('phone-tab-menu-pin')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('phone-tab-menu-close')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(ValueKey('phone-tab-${alpha.id}')),
+        findsNothing,
+        reason: 'Close tab closed it',
+      );
+      expect(notes.byId(beta.id), isNotNull);
+    });
+
+    testWidgets("coming back on a later day, a phone's note page shows "
+        "today's note, or today's own page, as a launch would, and the "
+        "day before keeps its tabs", (tester) async {
+      var clock = DateTime(2026, 11, 18, 22);
+      notes = NotesStore(store, now: () => clock);
+      notes.create(body: 'Written on the 18th');
+      await pumpApp(tester, size: const Size(390, 844));
+      expect(openNoteBody(tester), 'Written on the 18th');
+
+      Future<void> away(DateTime back) async {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        clock = back;
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      clock = DateTime(2026, 11, 19, 7);
+      notes.create(body: 'Written on the 19th');
+      await away(DateTime(2026, 11, 19, 8));
+      expect(openNoteBody(tester), 'Written on the 19th');
+      expect(notes.notes, hasLength(2), reason: 'no blank note is made');
+      expect(
+        tester.widget<DayStrip>(find.byType(DayStrip)).today,
+        DateTime(2026, 11, 19),
+      );
+
+      await away(DateTime(2026, 11, 19, 20));
+      expect(openNoteBody(tester), 'Written on the 19th');
+
+      await away(DateTime(2026, 11, 20, 8));
+      expect(find.byType(NoteEditor), findsNothing);
+      expect(notes.notes, hasLength(2), reason: 'no blank note is made');
+      await tester.pump(const Duration(seconds: 30));
+    });
 
     group("Home's Pinned", () {
       final heading = find.byKey(const ValueKey('sidebar-pinned-heading'));
@@ -19861,6 +20222,68 @@ void main() {
     });
   });
 
+  testWidgets('"/voice" typed over a new note\'s title gives the title back, '
+      'so a discarded recording leaves no blank page', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    final temp = Directory.systemTemp.createTempSync('kapy-slash-voice-');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    notes = NotesStore(store, blobs: BlobStore(directory: temp));
+    notes.create(body: 'Groceries');
+    final recording = VoiceRecordingController(
+      recorder: FakeVoiceRecorder(writesFile: false),
+      tempDirectory: temp,
+    );
+    addTearDown(recording.dispose);
+    await pumpApp(tester, recording: recording);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('sidebar-new-note')));
+    await tester.pumpAndSettle();
+    final note = notes.allNotes.singleWhere((note) => note.isEmpty);
+    expect(openNoteField(tester).controller.text, Note.blankBody);
+
+    // Typed into the title a new note opens with selected, so "/" took its
+    // place.
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '/voice\n',
+        selection: TextSelection.collapsed(offset: 6),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const ValueKey('slash-command-menu')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    for (var wait = 0; wait < 100 && !recording.isRecording; wait++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(recording.session?.noteId, note.id);
+    expect(openNoteField(tester).controller.text, Note.blankBody);
+
+    await tester.pump();
+    await tester.tap(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is CompactIconButton &&
+            widget.tooltip == 'Discard recording',
+      ),
+    );
+    for (var wait = 0; wait < 100 && recording.isRecording; wait++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+
+    expect(recording.isRecording, isFalse);
+    expect(openNoteField(tester).controller.text, Note.blankBody);
+    expect(notes.byId(note.id)?.body, Note.blankBody);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
   group('a phone recording away from the app (KAP-308)', () {
     late Directory temp;
     late FakeVoiceRecorder recorder;
@@ -20558,5 +20981,19 @@ class _HeldLibrary extends ImagePickerPlatform with MockPlatformInterfaceMixin {
   Future<List<XFile>> getMedia({required MediaOptions options}) {
     opened++;
     return held.future;
+  }
+}
+
+class _UsageApi implements UsageCountApi {
+  int calls = 0;
+  bool fail = false;
+  Completer<bool>? hold;
+
+  @override
+  Future<bool> send(Map<String, Object> count, {Future<void>? abort}) async {
+    calls++;
+    if (fail) throw Exception('offline');
+    if (hold case final hold?) return hold.future;
+    return true;
   }
 }

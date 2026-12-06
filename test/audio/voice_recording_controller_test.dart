@@ -380,6 +380,61 @@ void main() {
     expect(controller.session!.starting, isFalse);
   });
 
+  test('Discard while it is still starting ends the recording once the '
+      'microphone has started, and leaves nothing to deliver', () async {
+    final gate = recorder.startGate = Completer<void>();
+    final started = controller.start(noteId: 'n1');
+    await pumpEventQueue();
+    expect(controller.session!.starting, isTrue);
+    await controller.cancel();
+    expect(controller.isRecording, isFalse);
+
+    gate.complete();
+    await started;
+    expect(controller.isRecording, isFalse);
+    expect(recorder.cancelled, isTrue);
+    expect(
+      temp
+          .listSync()
+          .map((entity) => entity.path)
+          .where((path) => path.contains('voice-')),
+      isEmpty,
+      reason: 'a file or marker left for the next launch to deliver',
+    );
+    // Nothing goes on counting behind it.
+    recorder.amplitudes.add(-20);
+    await pumpEventQueue();
+    expect(controller.session, isNull);
+  });
+
+  test('a recording started again while a discarded one is still starting '
+      'waits for it, and is left recording', () async {
+    final recorder = _LoggedRecorder();
+    final controller = VoiceRecordingController(
+      recorder: recorder,
+      tempDirectory: temp,
+    );
+    addTearDown(controller.dispose);
+    final gate = recorder.startGate = Completer<void>();
+    final first = controller.start(noteId: 'n1');
+    await pumpEventQueue();
+    await controller.cancel();
+    recorder.startGate = null;
+    final second = controller.start(noteId: 'n2');
+    await pumpEventQueue();
+
+    gate.complete();
+    await first;
+    expect(await second, isTrue);
+    expect(controller.isRecording, isTrue);
+    expect(controller.session!.noteId, 'n2');
+    expect(recorder.log.last, 'start', reason: 'its microphone was ended');
+    final heard = controller.session!.sampleSequence;
+    recorder.amplitudes.add(-20);
+    await pumpEventQueue();
+    expect(controller.session!.sampleSequence, heard + 1);
+  });
+
   test('two callers of the finish path share one future', () async {
     // A window close and an app exit can both fire. Running the delivery twice
     // would insert the recording into the note twice.
@@ -584,6 +639,124 @@ void main() {
         hearSilence(const Duration(seconds: 5));
         expect(controller.session!.silent, isFalse);
         controller.dispose();
+      });
+    });
+
+    group('a silent microphone stops the bar\'s clock and asks', () {
+      /// A started recording whose microphone gives digital silence, as a
+      /// muted or absent one does, with [body] run against it.
+      void silentFor(
+        void Function(
+          FakeAsync async,
+          VoiceRecordingController controller,
+          FakeVoiceRecorder recorder,
+          void Function(Duration span, {double dbfs}) hear,
+        )
+        body,
+      ) {
+        FakeAsync().run((async) {
+          final recorder = FakeVoiceRecorder(writesFile: false);
+          final controller = VoiceRecordingController(
+            recorder: recorder,
+            tempDirectory: temp,
+          );
+          controller.start(noteId: 'n1');
+          async.flushMicrotasks();
+          void hear(Duration span, {double dbfs = -160}) {
+            for (var i = 0; i < span.inMilliseconds ~/ 100; i++) {
+              recorder.amplitudes.add(dbfs);
+              async.elapse(const Duration(milliseconds: 100));
+            }
+          }
+
+          body(async, controller, recorder, hear);
+          controller.dispose();
+        });
+      }
+
+      test('after silentAfter, and holds where it stopped while the '
+          'recording runs on', () {
+        silentFor((async, controller, recorder, hear) {
+          hear(const Duration(seconds: 4));
+          expect(controller.session!.heldAt, isNull);
+          hear(const Duration(seconds: 1));
+          expect(controller.session!.heldAt, const Duration(seconds: 5));
+
+          hear(const Duration(seconds: 20));
+          expect(controller.session!.heldAt, const Duration(seconds: 5));
+          // Still recording, never ended or thrown away on its own, and its
+          // true length is kept for the clip.
+          expect(controller.isRecording, isTrue);
+          expect(recorder.stopped, isFalse);
+          expect(recorder.cancelled, isFalse);
+          expect(controller.session!.elapsed, const Duration(seconds: 25));
+        });
+      });
+
+      test('sound coming in carries on by itself', () {
+        silentFor((async, controller, recorder, hear) {
+          hear(const Duration(seconds: 6));
+          expect(controller.session!.heldAt, isNotNull);
+
+          hear(const Duration(milliseconds: 100), dbfs: -30);
+          expect(controller.session!.heldAt, isNull);
+          expect(controller.session!.silent, isFalse);
+          hear(const Duration(seconds: 10));
+          expect(controller.session!.heldAt, isNull);
+        });
+      });
+
+      test('Keep recording lets the clock run and is not asked again', () {
+        silentFor((async, controller, recorder, hear) {
+          hear(const Duration(seconds: 6));
+          controller.keepThroughSilence();
+          expect(controller.session!.heldAt, isNull);
+          // Still told the microphone gives nothing, but no longer held.
+          expect(controller.session!.silent, isTrue);
+          hear(const Duration(seconds: 10));
+          expect(controller.session!.heldAt, isNull);
+          expect(controller.session!.elapsed, const Duration(seconds: 16));
+        });
+      });
+
+      test('a quiet room is never held', () {
+        silentFor((async, controller, recorder, hear) {
+          hear(const Duration(seconds: 20), dbfs: -62);
+          expect(controller.session!.heldAt, isNull);
+          expect(controller.session!.silent, isFalse);
+        });
+      });
+
+      test('the next recording asks again', () async {
+        final recorder = FakeVoiceRecorder(writesFile: false);
+        final controller = VoiceRecordingController(
+          recorder: recorder,
+          tempDirectory: temp,
+        );
+        addTearDown(controller.dispose);
+        Duration? heldAfterSilence() {
+          Duration? held;
+          FakeAsync().run((async) {
+            controller.start(noteId: 'n1');
+            async.flushMicrotasks();
+            for (var i = 0; i < 60; i++) {
+              recorder.amplitudes.add(-160);
+              async.elapse(const Duration(milliseconds: 100));
+            }
+            held = controller.session!.heldAt;
+            controller.keepThroughSilence();
+            // Ending it awaits the stream's own cancel, which the fake
+            // clock never runs, so it finishes out here.
+            controller.cancel();
+          });
+          return held;
+        }
+
+        expect(heldAfterSilence(), isNotNull);
+        await pumpEventQueue();
+        expect(controller.isRecording, isFalse);
+        expect(heldAfterSilence(), isNotNull);
+        await pumpEventQueue();
       });
     });
 
@@ -1004,4 +1177,22 @@ void main() {
       });
     });
   });
+}
+
+/// A [FakeVoiceRecorder] that keeps the order its microphone was started and
+/// ended in.
+class _LoggedRecorder extends FakeVoiceRecorder {
+  final log = <String>[];
+
+  @override
+  Future<void> start(String path) {
+    log.add('start');
+    return super.start(path);
+  }
+
+  @override
+  Future<void> cancel() {
+    log.add('cancel');
+    return super.cancel();
+  }
 }

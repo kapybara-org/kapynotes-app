@@ -320,79 +320,70 @@ class _DayStripState extends State<DayStrip>
   /// where it was to where it goes on one line, moved and clipped to show
   /// the days in view at each moment. The days keep their place in one row
   /// throughout, so a day with the keyboard on it keeps it.
-  Widget _slidingWeek(BuildContext context, Widget Function(DateTime) dayOf) =>
-      AnimatedBuilder(
-        animation: _slide,
-        builder: (context, _) {
-          final from = _slide.isAnimating ? _slideFrom : _shift;
-          final today = widget.today;
-          final centre = (days - 1) ~/ 2;
-          final first = math.min(from, _shift) - centre;
-          final all = [
-            for (
-              var at = first;
-              at < math.max(from, _shift) - centre + days;
-              at++
-            )
-              DateTime(today.year, today.month, today.day + at),
-          ];
-          double? width;
-          var left = 0.0;
-          if (from != _shift) {
-            final widths = [
-              for (final day in all)
-                _labelWidth(
-                      context,
-                      SidebarTimestamp.weekdayAndDay(day),
-                      figures: true,
-                    ) +
-                    20,
-            ];
-            final starts = <double>[];
-            var x = 0.0;
-            for (final width in widths) {
-              starts.add(x);
-              x += width + DayStrip._dayGap;
-            }
-            double start(int shift) => starts[shift - centre - first];
-            double span(int shift) {
-              final last = shift - centre - first + days - 1;
-              return starts[last] + widths[last] - start(shift);
-            }
+  Widget _slidingWeek(
+    BuildContext context,
+    double dayWidth,
+    Widget Function(DateTime) dayOf,
+  ) => AnimatedBuilder(
+    animation: _slide,
+    builder: (context, _) {
+      final from = _slide.isAnimating ? _slideFrom : _shift;
+      final today = widget.today;
+      final centre = (days - 1) ~/ 2;
+      final first = math.min(from, _shift) - centre;
+      final all = [
+        for (var at = first; at < math.max(from, _shift) - centre + days; at++)
+          DateTime(today.year, today.month, today.day + at),
+      ];
+      double? width;
+      var left = 0.0;
+      if (from != _shift) {
+        final widths = [for (final _ in all) dayWidth];
+        final starts = <double>[];
+        var x = 0.0;
+        for (final width in widths) {
+          starts.add(x);
+          x += width + DayStrip._dayGap;
+        }
+        double start(int shift) => starts[shift - centre - first];
+        double span(int shift) {
+          final last = shift - centre - first + days - 1;
+          return starts[last] + widths[last] - start(shift);
+        }
 
-            final t = Curves.easeOutCubic.transform(_slide.value);
-            double between(double a, double b) => a + (b - a) * t;
-            width = between(span(from), span(_shift));
-            left = between(start(from), start(_shift));
-          }
-          return ClipRect(
-            child: SizedBox(
-              width: width,
-              child: OverflowBox(
-                alignment: Alignment.centerLeft,
-                maxWidth: double.infinity,
-                fit: OverflowBoxFit.deferToChild,
-                child: Transform.translate(
-                  offset: Offset(-left, 0),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final (index, day) in all.indexed) ...[
-                        if (index > 0)
-                          SizedBox(
-                            key: ValueKey('day-strip-gap-${_date(day)}'),
-                            width: DayStrip._dayGap,
-                          ),
-                        dayOf(day),
-                      ],
-                    ],
-                  ),
-                ),
+        final t = Curves.easeOutCubic.transform(_slide.value);
+        double between(double a, double b) => a + (b - a) * t;
+        width = between(span(from), span(_shift));
+        left = between(start(from), start(_shift));
+      }
+      return ClipRect(
+        child: SizedBox(
+          width: width,
+          child: OverflowBox(
+            alignment: Alignment.centerLeft,
+            maxWidth: double.infinity,
+            fit: OverflowBoxFit.deferToChild,
+            child: Transform.translate(
+              offset: Offset(-left, 0),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final (index, day) in all.indexed) ...[
+                    if (index > 0)
+                      SizedBox(
+                        key: ValueKey('day-strip-gap-${_date(day)}'),
+                        width: DayStrip._dayGap,
+                      ),
+                    dayOf(day),
+                  ],
+                ],
               ),
             ),
-          );
-        },
+          ),
+        ),
       );
+    },
+  );
 
   /// How many of the notes fall on each day that has any.
   Map<DateTime, int> _countsByDay() {
@@ -508,21 +499,25 @@ class _DayStripState extends State<DayStrip>
     return width;
   }
 
-  /// How wide the week is drawn at [count] days: each day its label with 10
-  /// either side, 4 between them, and an arrow at each end. Larger text can
-  /// make that more than the room [DayStrip.daysIn] gives it.
+  /// How wide every day on the page's bar is: the widest weekday and
+  /// two-figure date with 10 either side, so the week keeps its width and
+  /// place on every day it is turned to, as "Wed 2" gives way to "Mon 30".
+  static double _dayWidth(BuildContext context) =>
+      [
+        for (var weekday = 0; weekday < 7; weekday++)
+          _labelWidth(
+            context,
+            SidebarTimestamp.weekdayAndDay(DateTime(2026, 11, 23 + weekday)),
+            figures: true,
+          ),
+      ].reduce(math.max) +
+      20;
+
+  /// How wide the week is drawn at [count] days: each day [_dayWidth], 4
+  /// between them, and an arrow at each end. Larger text can make that more
+  /// than the room [DayStrip.daysIn] gives it.
   double _drawnWidth(BuildContext context, int count) =>
-      _week(count).fold(
-        0.0,
-        (width, day) =>
-            width +
-            _labelWidth(
-              context,
-              SidebarTimestamp.weekdayAndDay(day),
-              figures: true,
-            ) +
-            20,
-      ) +
+      count * _dayWidth(context) +
       (count - 1) * DayStrip._dayGap +
       2 * DayStrip._arrowDrawn;
 
@@ -588,6 +583,7 @@ class _DayStripState extends State<DayStrip>
                   });
                 }
                 if (days == 0) return const SizedBox.shrink();
+                final dayWidth = _dayWidth(context);
                 final today = widget.today;
                 final counts = _countsByDay();
                 final filled = picked ?? today;
@@ -616,8 +612,10 @@ class _DayStripState extends State<DayStrip>
                       BackForwardSlide(
                         child: _slidingWeek(
                           context,
+                          dayWidth,
                           (day) => _Day(
                             key: ValueKey('day-strip-${_date(day)}'),
+                            width: dayWidth,
                             day: day,
                             today: day == today,
                             picked: day == picked,
@@ -911,7 +909,11 @@ class _Day extends StatefulWidget {
     required this.count,
     required this.onTap,
     this.stacked = false,
+    this.width,
   });
+
+  /// How wide a day on the page's bar is, its label in the middle.
+  final double? width;
 
   /// How tall a day is on the page's bar: its label in the middle and its
   /// dots 2 above the foot.
@@ -1012,6 +1014,7 @@ class _DayState extends State<_Day> {
           )
         : Container(
             height: _Day.height,
+            width: widget.width,
             padding: const EdgeInsets.symmetric(horizontal: 10),
             decoration: BoxDecoration(
               color: filled

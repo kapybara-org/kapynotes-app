@@ -38,6 +38,7 @@ class PhoneTabRow extends StatefulWidget {
     required this.onList,
     required this.onPin,
     required this.onMove,
+    required this.onMenu,
   });
 
   /// The open notes in the order their tabs show, the first [pinned] of them
@@ -64,6 +65,18 @@ class PhoneTabRow extends StatefulWidget {
 
   /// A tab let go of [to] places from the front.
   final void Function(String noteId, int to) onMove;
+
+  /// A tab held and let go in place: the note's own menu at [at], with the
+  /// tab's own lines in [own] under it, keyed by [ownKey]. Answers which of
+  /// [own] was picked.
+  final Future<String?> Function(
+    BuildContext context,
+    Note note,
+    Offset at,
+    List<List<KapyMenuAction>> own,
+    String Function(String value) ownKey,
+  )
+  onMenu;
 
   /// The row's height, every tab's height to press.
   static const double height = 44;
@@ -186,7 +199,9 @@ class _PhoneTabRowState extends State<PhoneTabRow>
     )..layout();
     final width = math.min(painter.width, _titleMax);
     painter.dispose();
-    return (pinned ? 13 + 4 : 0) + width + (open ? _closeGap + _closeExtent : 0);
+    return (pinned ? 13 + 4 : 0) +
+        width +
+        (open ? _closeGap + _closeExtent : 0);
   }
 
   List<double> _widths(BuildContext context) => [
@@ -378,44 +393,32 @@ class _PhoneTabRowState extends State<PhoneTabRow>
         (_slot(widths[index]) + widths[index]) / 2 +
         10 -
         _scroll.offset;
-    final screen = MediaQuery.sizeOf(context);
-    final choice = await showKapyContextMenu<String>(
-      context: context,
-      globalPosition: area.localToGlobal(Offset(right, PhoneTabRow.height + 4)),
-      preferredGlobalBounds: Rect.fromLTRB(
-        12,
-        0,
-        screen.width - 12,
-        screen.height,
-      ),
-      items: kapyMenuItems(
-        (
-          heading: null,
-          groups: [
-            [
-              KapyMenuAction(
-                value: 'pin',
-                label: pinned ? 'Unpin tab' : 'Pin tab',
-                icon: KapyIcons.pinOutlined,
-              ),
-              const KapyMenuAction(
-                value: 'close',
-                label: 'Close tab',
-                icon: KapyIcons.closeRounded,
-              ),
-            ],
-          ],
-        ),
-        key: (value) => 'phone-tab-menu-$value',
-        height: 44,
-      ),
+    final choice = await widget.onMenu(
+      context,
+      note,
+      area.localToGlobal(Offset(right, PhoneTabRow.height + 4)),
+      [
+        [
+          KapyMenuAction(
+            value: 'tab-pin',
+            label: pinned ? 'Unpin tab' : 'Pin tab',
+            icon: KapyIcons.pinOutlined,
+          ),
+          const KapyMenuAction(
+            value: 'tab-close',
+            label: 'Close tab',
+            icon: KapyIcons.closeRounded,
+          ),
+        ],
+      ],
+      (value) => 'phone-tab-menu-${value.substring(4)}',
     );
     if (!mounted) return;
     _drop();
     switch (choice) {
-      case 'pin':
+      case 'tab-pin':
         widget.onPin(note.id, pin: !pinned);
-      case 'close':
+      case 'tab-close':
         widget.onClose(note.id);
     }
   }
