@@ -48,15 +48,6 @@ class TimelineApp {
 
   static final DateTime now = DateTime(2026, 11, 19, 9, 41);
 
-  /// 8–14 Nov, the week before this one.
-  static final RecapPeriod lastWeek = week(DateTime(2026, 11, 8));
-
-  static RecapPeriod week(DateTime day) => RecapPeriod.containing(
-    day,
-    RecapKind.week,
-    firstWeekday: DateTime.sunday,
-  );
-
   final store = TimelineStore();
   late final tags = TagStore(store);
   late NotesStore notes;

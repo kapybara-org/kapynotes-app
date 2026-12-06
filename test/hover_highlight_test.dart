@@ -228,7 +228,7 @@ void main() {
         await tester.pumpAndSettle();
         final (iconRest, iconHovered) = await hoverOver(
           tester,
-          find.byKey(const ValueKey('recap-icon-day-2026-11-18')),
+          find.byKey(const ValueKey('recap-icon-month-2026-10-1')),
         );
         expect(iconHovered, apartFrom(iconRest));
         final card = find.byKey(const ValueKey('recap-card-month-2026-10-1'));
