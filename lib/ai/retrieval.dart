@@ -127,6 +127,10 @@ const int _maxTitleChars = 200;
 /// (lib/ai/note_media.dart), so "the whiteboard photo" finds the note that
 /// holds one, and a file's words find its note.
 ///
+/// [results] gives what the calculator shows beside each line of a note, so
+/// "what's my total?" reads the total the note shows. Worked out only for
+/// the notes that are read.
+///
 /// [noteId] is the "This note" chip: the question is about that note, so it
 /// is read on its own whatever the question's words, and nothing is read
 /// when it is hidden or deleted.
@@ -144,6 +148,7 @@ Retrieval retrieve({
   List<String> mentioned = const [],
   RetrievalScope? scope,
   String Function(Note note)? mediaWords,
+  Map<int, String> Function(Note note)? results,
 }) {
   final terms = questionTerms(question);
   String extra(Note? note) =>
@@ -152,12 +157,12 @@ Retrieval retrieve({
     return _withinScope(store, scope, terms, budget, extra);
   }
   if (mentioned.isNotEmpty) {
-    return _picked(store, [?noteId, ...mentioned], budget);
+    return _picked(store, [?noteId, ...mentioned], budget, results);
   }
   if (noteId != null) {
     final chip = _visible(store, noteId);
     return Retrieval(
-      notes: chip == null ? const [] : _fit([_asRead(chip)], budget),
+      notes: chip == null ? const [] : _fit([_asRead(chip, results)], budget),
       matching: 0,
     );
   }
@@ -165,6 +170,7 @@ Retrieval retrieve({
   final window = _editedWithin(question, now);
   final meanings = [for (final term in terms) _Meaning(term)];
   final scored = <({ReadNote note, int score})>[];
+  final sources = <ReadNote, Note>{};
   var found = false;
   final notes = [...store.notes, ...store.archivedNotes];
   for (final note in notes) {
@@ -185,7 +191,9 @@ Retrieval retrieve({
     found = true;
     if (now.difference(note.updatedAt) < _recently) score += 1;
     if (note.id == onScreen) score += _onScreenHint;
-    scored.add((note: _asRead(note), score: score));
+    final read = _asRead(note);
+    sources[read] = note;
+    scored.add((note: read, score: score));
   }
   if (_stemsOf.length > 2 * notes.length) {
     final ids = {for (final note in notes) note.id};
@@ -194,7 +202,12 @@ Retrieval retrieve({
   _rank(scored);
   final ranked = [for (final entry in scored) entry.note];
   return Retrieval(
-    notes: _fit(ranked, budget),
+    notes: _fit(
+      results == null
+          ? ranked
+          : ranked.map((read) => _asRead(sources[read]!, results)),
+      budget,
+    ),
     matching: ranked.length,
     lookedFor: found ? null : terms,
   );
@@ -258,12 +271,19 @@ Retrieval _withinScope(
 /// when they all fit and otherwise each given an even share of the room,
 /// the first part of a long one read. None is dropped without a word: past
 /// the most one answer reads, [Retrieval.leftOver] counts them.
-Retrieval _picked(NotesStore store, List<String> ids, RetrievalBudget budget) {
+Retrieval _picked(
+  NotesStore store,
+  List<String> ids,
+  RetrievalBudget budget, [
+  Map<int, String> Function(Note note)? results,
+]) {
   final notes = <Note>[];
   for (final id in {...ids}) {
     if (_visible(store, id) case final note?) notes.add(note);
   }
-  final read = notes.take(budget.notes).map(_asRead).toList();
+  final read = [
+    for (final note in notes.take(budget.notes)) _asRead(note, results),
+  ];
   final room = [for (final note in read) note.text.length];
   var left = budget.chars;
   var open = [for (var i = 0; i < read.length; i++) i];
@@ -312,22 +332,25 @@ void _rank(List<({ReadNote note, int score})> scored) => scored.sort((a, b) {
   return byScore != 0 ? byScore : b.note.edited.compareTo(a.note.edited);
 });
 
-ReadNote _asRead(Note note) => ReadNote(
-  id: note.id,
-  title: note.title,
-  text: note.searchText,
-  edited: note.updatedAt,
-);
+ReadNote _asRead(Note note, [Map<int, String> Function(Note note)? results]) =>
+    ReadNote(
+      id: note.id,
+      title: note.title,
+      text: results == null ? note.searchText : note.readText(results(note)),
+      edited: note.updatedAt,
+    );
 
 /// [ranked], from the first, as many as [budget] takes, each cut to the room
-/// left.
-List<ReadNote> _fit(List<ReadNote> ranked, RetrievalBudget budget) {
+/// left. Read lazily, so a note past the budget is never made.
+List<ReadNote> _fit(Iterable<ReadNote> ranked, RetrievalBudget budget) {
   final read = <ReadNote>[];
   var spent = 0;
-  for (final note in ranked) {
-    if (read.length == budget.notes) break;
+  final next = ranked.iterator;
+  while (read.length < budget.notes &&
+      budget.chars - spent >= _minimumUsefulChars &&
+      next.moveNext()) {
+    final note = next.current;
     final room = budget.chars - spent;
-    if (room < _minimumUsefulChars) break;
     var text = note.text;
     final cap = room < budget.charsPerNote ? room : budget.charsPerNote;
     if (text.length > cap) text = text.substring(0, cap);

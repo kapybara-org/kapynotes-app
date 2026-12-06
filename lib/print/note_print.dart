@@ -4,6 +4,7 @@ import '../calc/engine.dart';
 import '../data/note.dart';
 import '../data/note_attachment.dart';
 import '../data/note_format.dart';
+import '../data/shown_results.dart';
 import '../ui/editor/markdown_editing.dart'
     show markdownTableColumnWidth, markdownTableDashes;
 import '../ui/editor/markdown_syntax.dart';
@@ -40,20 +41,14 @@ class NotePrint {
     required CalcEngine engine,
     DateTime? day,
   }) {
-    final whole = MarkdownAnalyzer().analyze(note.body);
-    final analysis = markdown ? whole : whole.tablesOnly;
-    final results = showResults && !calculationsHidden && !note.isDrawing
-        ? {
-            for (final MapEntry(key: line, value: result)
-                in engine
-                    .evaluateDocumentWithSummary(
-                      analysis.calculatorText,
-                      titled: true,
-                    )
-                    .results
-                    .entries)
-              if (result.shows) line: result,
-          }
+    final analysis = noteAnalysis(note, markdown: markdown);
+    final results = showResults
+        ? shownResults(
+            note,
+            analysis,
+            engine: engine,
+            calculationsHidden: calculationsHidden,
+          )
         : const <int, LineResult>{};
     return _Reader(note, analysis, results).read(describeDate(note, day));
   }

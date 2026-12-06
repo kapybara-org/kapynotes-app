@@ -371,6 +371,29 @@ void main() {
       expect(note['done_tasks'], 1);
     });
 
+    test('read_note gives the results the note shows, as Print and Kapy AI '
+        'read them: none on a list item, in code, or with calculations '
+        'hidden', () async {
+      Future<List<Object?>> resultsOf(String id) async =>
+          output(await call('read_note', {'id': id}))['results']! as List;
+      final budget = f.notes
+          .create(
+            body:
+                'Budget\n- 200 + 50\n```\nx = 2 * 3\n```\nHotel 100\n'
+                'Food 250\ntotal',
+            authored: false,
+          )
+          .id;
+      expect(await resultsOf(budget), [
+        {'line': 6, 'value': '100'},
+        {'line': 7, 'value': '250'},
+        {'line': 8, 'value': '350'},
+      ]);
+
+      f.notes.setCalculationsHidden(budget, hidden: true);
+      expect(await resultsOf(budget), isEmpty);
+    });
+
     test(
       'read_note returns markdown and results, and continues long notes',
       () async {

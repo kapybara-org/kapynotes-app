@@ -10,7 +10,9 @@ import 'package:path_provider/path_provider.dart';
 import '../billing/billing.dart';
 import '../core/platform.dart';
 import '../data/local_store.dart';
+import '../calc/engine.dart';
 import '../data/note.dart';
+import '../data/shown_results.dart';
 import '../data/note_attachment.dart';
 import '../data/notes_store.dart';
 import '../mcp/mcp_library.dart';
@@ -98,8 +100,10 @@ class KapyAiController extends KapyAi {
     Transcriber? Function()? transcriber,
     McpLibrary? library,
     bool Function()? markdownNote,
+    CalcEngine? Function()? calculator,
   }) : _store = KapyAiStore(store),
        _library = library,
+       _calculator = calculator,
        _markdownNote = markdownNote ?? (() => true),
        _media =
            media ??
@@ -168,6 +172,10 @@ class KapyAiController extends KapyAi {
   /// What changes notes for an answer. Without it, a question that asks
   /// for a change gets words, as every question did before.
   final McpLibrary? _library;
+
+  /// The calculator the notes show their results with, so a question reads
+  /// them too.
+  final CalcEngine? Function()? _calculator;
   final bool Function() _markdownNote;
 
   /// A sandboxed macOS app's helper answered: Codex and Claude Code run
@@ -1090,6 +1098,11 @@ class KapyAiController extends KapyAi {
       failed = KapyOffline(
         fallback: cloudOnly ? null : _otherDeviceModel(using),
       );
+    } on AnswerUnreachable {
+      failed = KapyUnreachable(
+        model: using,
+        fallbacks: _alternativesTo(using, device: !cloudOnly),
+      );
     } on AnswerLimitReached catch (limit) {
       failed = KapyLimitReached(
         resetsAt: limit.usage.resetsAt,
@@ -1162,6 +1175,13 @@ class KapyAiController extends KapyAi {
     if (period != null && gathered == null) {
       throw AnswerFailed(_unread(period), retry: false);
     }
+    // A change quotes the note's own words back, so it reads them as they are
+    // written, without the results beside them.
+    final changes =
+        _library != null &&
+        voice == null &&
+        period == null &&
+        asksForChange(question.text);
     final retrieval = heard == null
         ? retrieve(
             store: _notes,
@@ -1179,6 +1199,7 @@ class KapyAiController extends KapyAi {
                 : const [],
             budget: budget,
             mediaWords: _media.wordsFor,
+            results: changes ? null : _shownResults,
             scope: gathered == null
                 ? null
                 : RetrievalScope(
@@ -1246,11 +1267,7 @@ class KapyAiController extends KapyAi {
     // A question that asks for a change gets one, to the open note or as a
     // new note. The device's model only adds; only Kapy AI Cloud and the
     // person's own account look things up.
-    var act =
-        _library != null &&
-            voice == null &&
-            period == null &&
-            asksForChange(question.text)
+    var act = changes
         ? (
             target: chip == null
                 ? null
@@ -1883,6 +1900,24 @@ class KapyAiController extends KapyAi {
       'Kapy AI can’t read ${period.label} here. Remove it to ask about all '
       'your notes.';
 
+  /// What the calculator shows beside each line of [note], by line from 0:
+  /// what the person reads there, so a total is read as the note shows it.
+  /// A line still waiting on exchange rates shows nothing, and so says
+  /// nothing.
+  Map<int, String> _shownResults(Note note) {
+    final calculator = _calculator?.call();
+    if (calculator == null) return const {};
+    return {
+      for (final MapEntry(key: line, value: result) in shownResults(
+        note,
+        noteAnalysis(note, markdown: _markdownNote()),
+        engine: calculator,
+        calculationsHidden: _notes.calculationsHidden(note.id),
+      ).entries)
+        line: result.text,
+    };
+  }
+
   /// Why [_recording] found nothing to read for [link].
   String _refusal(KapyRecordingRef link) {
     final note = _notes.byId(link.noteId);
@@ -2146,7 +2181,10 @@ class KapyAiController extends KapyAi {
         if (_checks[account]?.status == KapyAccountStatus.connected) {
           await _answer();
         }
-      case KapyAccountError() || KapyOffline() || KapyFailed():
+      case KapyAccountError() ||
+          KapyOffline() ||
+          KapyUnreachable() ||
+          KapyFailed():
         await _answer();
       case KapyDownloading() || KapyLimitReached() || KapyCloudLocked() || null:
         return;

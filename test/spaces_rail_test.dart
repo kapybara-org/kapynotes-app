@@ -308,7 +308,11 @@ void main() {
         harness(rail(onAccountPressed: () {}, user: user, syncStatus: status)),
       );
       const fine = [SyncStatus.idle, SyncStatus.syncing];
-      const waiting = [SyncStatus.offline, SyncStatus.keysChanged];
+      const waiting = [
+        SyncStatus.offline,
+        SyncStatus.unreachable,
+        SyncStatus.keysChanged,
+      ];
       const problems = [
         SyncStatus.signedOut,
         SyncStatus.locked,

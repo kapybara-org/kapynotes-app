@@ -657,7 +657,10 @@ void main() {
         // down; the pass the drop starts finds no network either.
         server.socketsAllowed = false;
         server.dropBeforeAck = true;
-        one.api.failNext = const SyncTransientException('no route to host');
+        one.api.failNext = const SyncTransientException(
+          'no route to host',
+          offline: true,
+        );
         one.notes.updateBody(note.id, 'Start, sent');
         await until(() => two.bodyOf(note.id) == 'Start, sent');
         await until(() => one.sync.status == SyncStatus.offline);
@@ -935,7 +938,10 @@ void main() {
       server.socketsAllowed = false;
       server.dropSockets();
       await settle(server);
-      two.api.failAll = const SyncTransientException('no route to host');
+      two.api.failAll = const SyncTransientException(
+        'no route to host',
+        offline: true,
+      );
       two.notes.updateBody(note.id, 'Start\nwritten in a tunnel');
       await settle(server);
       await until(() => two.sync.status == SyncStatus.offline);
@@ -1512,12 +1518,43 @@ void main() {
       },
     );
 
+    test('a server that refuses, times out or answers 5xx while the network '
+        'is up is not "offline": it says so, and retries later', () async {
+      final device = Device(server, name: 'a');
+      await device.boot();
+      await device.sync.syncNow();
+      for (final down in const [
+        SyncTransientException('Connection refused'),
+        SyncTransientException('timed out'),
+        SyncTransientException('server returned 503', answered: true),
+      ]) {
+        device.notes.create(body: 'Held back ${down.message}');
+        server.failNext = down;
+        await device.sync.syncNow();
+        expect(
+          device.sync.status,
+          SyncStatus.unreachable,
+          reason: down.message,
+        );
+        expect(device.sync.pendingCount, greaterThan(0));
+
+        await device.sync.syncNow();
+        expect(device.sync.status, SyncStatus.idle);
+        expect(device.sync.pendingCount, 0);
+      }
+      expect(server.rows, hasLength(3));
+      device.dispose();
+    });
+
     test('a network failure goes offline and retries later', () async {
       final device = Device(server, name: 'a');
       await device.boot();
       await device.sync.syncNow();
       device.notes.create(body: 'Held back');
-      server.failNext = const SyncTransientException('no route to host');
+      server.failNext = const SyncTransientException(
+        'no route to host',
+        offline: true,
+      );
 
       await device.sync.syncNow();
       expect(device.sync.status, SyncStatus.offline);

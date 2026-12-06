@@ -795,6 +795,50 @@ void main() {
       account.dispose();
     }, timeout: const Timeout(Duration(minutes: 2)));
 
+    for (final (name, failure, says) in [
+      (
+        'the server not answering',
+        const SyncTransientException('server returned 503', answered: true),
+        'Can’t reach sync. Will retry',
+      ),
+      (
+        'no network',
+        const SyncTransientException(
+          "Failed host lookup: 'sync.test'",
+          offline: true,
+        ),
+        'Offline. Will retry',
+      ),
+    ]) {
+      testWidgets('Sync now with $name says what the status line says, not '
+          'what the connection said', (tester) async {
+        final app = build();
+        await tester.runAsync(() async {
+          await app.notes.load();
+          await app.account.restore();
+          await app.account.signIn(email: 'someone@example.com', password: 'x');
+          await app.account.createPassphrase('a good passphrase');
+        });
+        await tester.pumpWidget(harness(app.account));
+        await tester.pumpAndSettle();
+        app.server.failNext = failure;
+
+        final syncNow = find.text('Sync now');
+        await tester.ensureVisible(syncNow);
+        await tester.pumpAndSettle();
+        await tester.tap(syncNow);
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 300)),
+        );
+        await tester.pump();
+
+        expect(find.text(says), findsWidgets);
+        expect(find.textContaining(failure.message), findsNothing);
+        await tester.pump(const Duration(seconds: 10));
+        app.account.dispose();
+      }, timeout: const Timeout(Duration(minutes: 2)));
+    }
+
     testWidgets('an account without one is offered a password', (tester) async {
       final account = await signedIn(tester, FakeAuth());
       await tester.pumpWidget(harness(account));

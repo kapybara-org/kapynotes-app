@@ -1028,6 +1028,7 @@ class _ReadyState extends State<_Ready> {
   String get _syncStatus => switch (account.sync?.status) {
     SyncStatus.syncing => 'Syncing…',
     SyncStatus.offline => 'Offline. Will retry',
+    SyncStatus.unreachable => 'Can’t reach sync. Will retry',
     SyncStatus.signedOut => 'Checking your sign-in. Will retry',
     SyncStatus.failed => account.sync?.lastError ?? 'Sync failed',
     SyncStatus.locked => 'Locked',
@@ -1053,9 +1054,12 @@ class _ReadyState extends State<_Ready> {
       // once more: Pro may have been bought somewhere this device never heard.
       sync.recheckCoverage();
       await sync.syncNow();
-      if (sync.status == SyncStatus.failed ||
-          sync.status == SyncStatus.offline) {
+      if (sync.status == SyncStatus.failed) {
         progress.error(sync.lastError ?? 'Could not sync notes');
+      } else if (sync.status == SyncStatus.offline ||
+          sync.status == SyncStatus.unreachable) {
+        // What the status line says, not what the connection said.
+        progress.error(_syncStatus);
       } else if (sync.personalNeedsPro) {
         progress.error('Sync is part of Pro');
       } else {

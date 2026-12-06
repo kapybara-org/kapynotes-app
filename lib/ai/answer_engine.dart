@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import '../core/network.dart';
 import 'kapy_ai.dart';
 import 'note_actions.dart';
 import 'retrieval.dart';
@@ -147,10 +148,23 @@ sealed class AnswerFailure implements Exception {
   const AnswerFailure();
 }
 
-/// Nobody was reached.
+/// Nobody was reached, because this device has no way out: no network, or
+/// no route to anything.
 class AnswerOffline extends AnswerFailure {
   const AnswerOffline();
 }
+
+/// The device is online, but the service didn't answer: it refused the
+/// connection, dropped it, or took too long.
+class AnswerUnreachable extends AnswerFailure {
+  const AnswerUnreachable();
+}
+
+/// What [error], from trying to reach a service, says: offline only when
+/// no name could be looked up or no route led anywhere, and unreachable for
+/// anything else, a timeout included.
+AnswerFailure notReached(Object error) =>
+    noNetwork(error) ? const AnswerOffline() : const AnswerUnreachable();
 
 /// Kapy AI Cloud's month is used up.
 class AnswerLimitReached extends AnswerFailure {

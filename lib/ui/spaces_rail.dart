@@ -614,6 +614,7 @@ class AccountAvatar extends StatelessWidget {
     SyncStatus.idle => 'Synced',
     SyncStatus.syncing => 'Syncing…',
     SyncStatus.offline => 'Offline. Will retry',
+    SyncStatus.unreachable => 'Can’t reach sync. Will retry',
     SyncStatus.signedOut => 'Checking your sign-in. Will retry',
     SyncStatus.locked => 'Locked',
     SyncStatus.outdated => 'Sync needs a newer version',
@@ -636,7 +637,9 @@ class AccountAvatar extends StatelessWidget {
     // it needs the reader.
     final dot = switch (syncStatus) {
       null || SyncStatus.idle || SyncStatus.syncing => null,
-      SyncStatus.offline || SyncStatus.keysChanged => palette.textTertiary,
+      SyncStatus.offline ||
+      SyncStatus.unreachable ||
+      SyncStatus.keysChanged => palette.textTertiary,
       _ => Theme.of(context).colorScheme.error,
     };
     final letter = (extent * 0.43).roundToDouble();
