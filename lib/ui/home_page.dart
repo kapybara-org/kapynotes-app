@@ -5438,6 +5438,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                             selected,
                                             at,
                                           ),
+                                    onSubmenu: (action, beside) =>
+                                        _openPageSubmenu(
+                                          action,
+                                          selected,
+                                          beside,
+                                        ),
                                     updates: widget.updates,
                                   ),
                                 TabRowReveal(
@@ -5631,6 +5637,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           value: 'folder',
           label: 'Move to folder…',
           icon: KapyIcons.folderMoveOutlined,
+          submenu: true,
         ),
       if (mayEdit && !trashed && widget.days != null) ...[
         const KapyMenuAction(
@@ -5927,6 +5934,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
   }
 
+  /// Opens the list of a More line that has one beside More's menu: Move
+  /// to… for the folder in front, or Move to folder… for the open note.
+  /// Says whether the menu closes after.
+  Future<bool> _openPageSubmenu(String action, Note? note, MenuSpot beside) {
+    if (_folderInFront case final folderId?) {
+      if (widget.folders!.tree.byId(folderId) case final folder?) {
+        return _runFolderAction(action, folder, beside);
+      }
+    } else if (note != null && action == 'folder') {
+      return moveNotesToFolder(context, beside, widget.folders!, [
+        note.id,
+      ], beside: true);
+    }
+    return Future.value(true);
+  }
+
   void _openTasksDone() =>
       setState(() => _taskFilter = const TaskFilter.done());
 
@@ -5981,6 +6004,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             items: kapyMenuItems(menu, key: key),
             onClosed: (placed) => spot = placed,
             minWidth: KapyContextMenuSurface.rowMenuWidth,
+            submenus: submenusOf(menu.groups.expand((group) => group)),
+            onSubmenu: (choice, beside) => runNoteMenuChoice(
+              context,
+              choice,
+              noteId: note.id,
+              actions: actions,
+              at: () => beside,
+              beside: true,
+            ),
           );
     if (!mounted || choice == null) return;
     switch (choice) {
@@ -6259,14 +6291,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       folder,
       newInside: false,
       onClosed: (placed) => spot = placed,
+      onSubmenu: (action, beside) => _runFolderAction(action, folder, beside),
     );
     if (action == null || !mounted) return;
     await _runFolderAction(action, folder, spot);
   }
 
   /// Does a folder's action from its card or, while it is in front, from the
-  /// page's More. [at] is where a list or a field it opens goes.
-  Future<void> _runFolderAction(String action, Folder folder, MenuSpot at) =>
+  /// page's More. [at] is where a list or a field it opens goes. Says
+  /// whether the menu closes after, as [runFolderAction] does.
+  Future<bool> _runFolderAction(String action, Folder folder, MenuSpot at) =>
       runFolderAction(
         context,
         action,

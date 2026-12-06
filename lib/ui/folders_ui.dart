@@ -421,6 +421,14 @@ class _FoldersTabState extends State<FoldersTab> {
       position,
       folder,
       onClosed: (placed) => spot = placed,
+      onSubmenu: (action, beside) => runFolderAction(
+        context,
+        action,
+        beside,
+        store: _store,
+        notes: widget.notes,
+        folder: folder,
+      ),
     );
     if (!mounted) return;
     switch (choice) {
@@ -1139,29 +1147,34 @@ class TreeNoteFace extends StatelessWidget {
 }
 
 /// Move to folder… on a note's menu, or on the picked notes': opens the
-/// folder list from [spot] and files them where it picks, as [fileNotes]
-/// does.
-Future<void> moveNotesToFolder(
+/// folder list from [spot], or with [beside] beside the menu still open
+/// there, and files them where it picks, as [fileNotes] does. Says whether
+/// that menu closes: not when esc came back to it.
+Future<bool> moveNotesToFolder(
   BuildContext context,
   MenuSpot spot,
   FolderStore store,
-  List<String> noteIds,
-) async {
+  List<String> noteIds, {
+  bool beside = false,
+}) async {
   final picked = await _pickFolderAt(
     context,
     spot,
     store: store,
     current: {for (final id in noteIds) store.tree.folderOf(id)},
     check: (folderId) => store.checkFile(noteIds, folderId),
+    beside: beside,
   );
-  if (picked == null) return;
+  if (picked == null) return true;
+  if (!picked.picked) return false;
   // A row the picker came from can be gone by now, as a folder made in it
   // reshuffles the tree; the notes go where they were sent all the same.
   if (!context.mounted) {
     store.file(noteIds, picked.folderId);
-    return;
+    return true;
   }
   fileNotes(context, store, noteIds, picked.folderId);
+  return true;
 }
 
 /// Files [noteIds] in [folderId], null being My notes, and says where, with
@@ -1228,6 +1241,7 @@ List<List<KapyMenuAction>> folderActions({bool newInside = true}) => [
       value: 'move',
       label: 'Move to…',
       icon: KapyIcons.folderMoveOutlined,
+      submenu: true,
     ),
   ],
   [
@@ -1241,27 +1255,38 @@ List<List<KapyMenuAction>> folderActions({bool newInside = true}) => [
 ];
 
 /// [folder]'s menu at [position], and the action picked from it. [onClosed]
-/// is told where the menu sat, for the list or the field its action opens.
+/// is told where the menu sat, for the list or the field its action opens,
+/// and [onSubmenu] runs Move to… beside the open menu, as [runFolderAction]
+/// does.
 Future<String?> showFolderMenu(
   BuildContext context,
   Offset position,
   Folder folder, {
   bool newInside = true,
   ValueSetter<MenuSpot>? onClosed,
-}) => showKapyContextMenu<String>(
-  context: context,
-  globalPosition: position,
-  onClosed: onClosed,
-  items: kapyMenuItems((
-    heading: null,
-    groups: folderActions(newInside: newInside),
-  ), key: (value) => '$value-folder-${folder.id}'),
-);
+  required Future<bool> Function(String action, MenuSpot beside) onSubmenu,
+}) {
+  final groups = folderActions(newInside: newInside);
+  return showKapyContextMenu<String>(
+    context: context,
+    globalPosition: position,
+    onClosed: onClosed,
+    submenus: submenusOf(groups.expand((group) => group)),
+    onSubmenu: onSubmenu,
+    items: kapyMenuItems((
+      heading: null,
+      groups: groups,
+    ), key: (value) => '$value-folder-${folder.id}'),
+  );
+}
 
 /// Does [action], one of [folderActions], to [folder] from a menu that sat
-/// at [spot]. Rename and New folder inside take the name in a field there.
-/// [notes] are the ones folders hold, which Delete counts.
-Future<void> runFolderAction(
+/// at [spot]. Rename and New folder inside take the name in a field there,
+/// and Move to… opens the folder list beside the menu. [notes] are the ones
+/// folders hold, which Delete counts. Says whether the menu closes after,
+/// as [showKapyContextMenu]'s onSubmenu asks: not when esc in Move to…'s
+/// list came back to it.
+Future<bool> runFolderAction(
   BuildContext context,
   String action,
   MenuSpot spot, {
@@ -1288,10 +1313,11 @@ Future<void> runFolderAction(
         },
       );
     case 'move':
-      await _moveFolder(context, spot, store, folder);
+      return _moveFolder(context, spot, store, folder);
     case 'delete':
       await _deleteFolder(context, store, notes, folder);
   }
+  return true;
 }
 
 /// A field from [spot] that names a folder, starting from [initial]. ↵
@@ -1375,8 +1401,9 @@ Future<void> _deleteFolder(
 
 /// Move to… on a folder's menu: opens the folder list beside the menu,
 /// moves the folder with everything in it, and says where, with an Undo
-/// that puts it back.
-Future<void> _moveFolder(
+/// that puts it back. Says whether the menu closes: not when esc came back
+/// to it.
+Future<bool> _moveFolder(
   BuildContext context,
   MenuSpot spot,
   FolderStore store,
@@ -1392,12 +1419,14 @@ Future<void> _moveFolder(
     check: (parentId) => store.checkMove(folder.id, parentId: parentId),
     beside: true,
   );
-  if (picked == null || picked.folderId == from) return;
+  if (picked == null) return true;
+  if (!picked.picked) return false;
+  if (picked.folderId == from) return true;
   final refusal = store.move(folder.id, parentId: picked.folderId);
-  if (!context.mounted) return;
+  if (!context.mounted) return true;
   if (refusal != null) {
     Toast.show(context, folderRefusalText(refusal), isError: true);
-    return;
+    return true;
   }
   Toast.show(
     context,
@@ -1405,6 +1434,7 @@ Future<void> _moveFolder(
     action: 'Undo',
     onAction: () => store.move(folder.id, parentId: from),
   );
+  return true;
 }
 
 /// A place as the toasts and the delete question name it: a folder's name
@@ -1416,10 +1446,11 @@ String _placeName(FolderTree tree, String? folderId) =>
     };
 
 /// Opens the folder list from [spot] and returns the place picked: a
-/// folder's id, or null for My notes. Nothing comes back when it's closed.
-/// With [beside], it opens beside the menu that sat at [spot], as a
-/// submenu does, rather than in its place.
-Future<({String? folderId})?> _pickFolderAt(
+/// folder's id, or null for My notes. With [beside], it opens beside the
+/// menu at [spot], as a submenu does, rather than in its place. Esc returns
+/// nothing picked, to go back to that menu, and a click outside returns
+/// nothing at all.
+Future<({String? folderId, bool picked})?> _pickFolderAt(
   BuildContext context,
   MenuSpot spot, {
   required FolderStore store,
@@ -1427,7 +1458,7 @@ Future<({String? folderId})?> _pickFolderAt(
   String? moving,
   required FolderRefusal? Function(String? folderId) check,
   bool beside = false,
-}) => showKapyPopover<({String? folderId})>(
+}) => showKapyPopover<({String? folderId, bool picked})>(
   context: context,
   barrierLabel: 'Close folders',
   pageBuilder: (context, _, _) => CustomSingleChildLayout(
@@ -1441,8 +1472,9 @@ Future<({String? folderId})?> _pickFolderAt(
       current: current,
       moving: moving,
       check: check,
-      onPicked: (folderId) => Navigator.of(context).pop((folderId: folderId)),
-      onClose: () => Navigator.of(context).pop(),
+      onPicked: (folderId) =>
+          Navigator.of(context).pop((folderId: folderId, picked: true)),
+      onClose: () => Navigator.of(context).pop((folderId: null, picked: false)),
     ),
   ),
 );

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, kMiddleMouseButton, kSecondaryButton;
 import 'package:flutter/foundation.dart'
@@ -12,7 +14,8 @@ import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/tags.dart' show noteTagsMax;
-import 'package:kapy_notes/ui/context_menu.dart' show KapyMenuActionRow;
+import 'package:kapy_notes/ui/context_menu.dart'
+    show KapyMenuActionRow, PopoverAtSpot;
 import 'package:kapy_notes/ui/editor/note_header.dart' show NoteMetaRow;
 import 'package:kapy_notes/ui/editor_panes.dart' show NoteDragFeedback;
 import 'package:kapy_notes/ui/folders_ui.dart';
@@ -841,7 +844,8 @@ void main() {
 
     for (final width in [1440.0, 700.0, 400.0]) {
       testWidgets('in a ${width.toInt()} wide window, Move to… opens beside '
-          "its menu, never in the menu's place (KAP-727)", (tester) async {
+          'its menu, level with its line, and the menu stays open under it '
+          'till esc comes back to it (KAP-727)', (tester) async {
         await pumpForGolden(
           tester,
           size: Size(width, 800),
@@ -859,23 +863,30 @@ void main() {
         await tapKey(tester, 'notes-switch-folders');
         final row = tester.getRect(find.byKey(ValueKey('folder-${work.id}')));
 
-        Future<(Rect, Rect)> moveFrom(Offset click) async {
+        Future<(Rect, Rect, Rect)> moveFrom(Offset click) async {
           await tester.tapAt(
             click,
             buttons: kSecondaryButton,
             kind: PointerDeviceKind.mouse,
           );
           await tester.pumpAndSettle();
-          final menu = tester.getRect(
-            find.byKey(const ValueKey('kapy-context-menu')),
+          final menuFinder = find.byKey(const ValueKey('kapy-context-menu'));
+          final menu = tester.getRect(menuFinder);
+          final line = tester.getRect(
+            find.byKey(ValueKey('move-folder-${work.id}')),
           );
           await tapKey(tester, 'move-folder-${work.id}');
           final picker = find.byKey(const ValueKey('folder-picker'));
           final opened = tester.getRect(picker);
+          expect(tester.getRect(menuFinder), menu, reason: 'the menu stays');
           await tester.sendKeyEvent(LogicalKeyboardKey.escape);
           await tester.pumpAndSettle();
           expect(picker, findsNothing);
-          return (menu, opened);
+          expect(menuFinder, findsOneWidget, reason: 'esc comes back to it');
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pumpAndSettle();
+          expect(menuFinder, findsNothing);
+          return (menu, line, opened);
         }
 
         final window = Rect.fromLTRB(8, 8, width - 8, 792);
@@ -883,8 +894,12 @@ void main() {
           row.centerLeft + const Offset(16, 0),
           row.centerRight - const Offset(16, 0),
         ]) {
-          final (menu, opened) = await moveFrom(click);
-          expect(opened.top, menu.top, reason: 'level with the menu');
+          final (menu, line, opened) = await moveFrom(click);
+          expect(
+            opened.top,
+            line.top - PopoverAtSpot.besideInset,
+            reason: 'its first row level with Move to…',
+          );
           expect(window.intersect(opened), opened, reason: 'in the window');
           final right = menu.right + 4 + opened.width <= window.right;
           final left = menu.left - 4 - opened.width >= window.left;
@@ -903,9 +918,10 @@ void main() {
             );
           }
           expect(
-            opened.topLeft == menu.topLeft || opened.topRight == menu.topRight,
-            isFalse,
-            reason: "not in the menu's place",
+            math.max(opened.left - menu.left, menu.right - opened.right),
+            greaterThanOrEqualTo(PopoverAtSpot.besidePeek),
+            reason:
+                "some of the menu shows, as it is never in the menu's place",
           );
         }
       }, variant: TargetPlatformVariant.desktop());
@@ -939,9 +955,11 @@ void main() {
       expect(goldenFolders.tree.folderOf(note.id), isNull);
     });
 
-    /// Where the menu a right click at [click] opens sits, and where the
-    /// folder list its Move to folder… opens, which esc then closes.
-    Future<(Rect, Rect)> moveFrom(
+    /// Where the menu a right click at [click] opens sits, its Move to
+    /// folder… line, and where the folder list that line opens sits. The
+    /// menu stays open under the list, esc comes back to it, and esc again
+    /// closes it.
+    Future<(Rect, Rect, Rect)> moveFrom(
       WidgetTester tester,
       String noteId,
       Offset click,
@@ -952,68 +970,96 @@ void main() {
         kind: PointerDeviceKind.mouse,
       );
       await tester.pumpAndSettle();
-      final menu = tester.getRect(
-        find.byKey(const ValueKey('kapy-context-menu')),
-      );
+      final menuFinder = find.byKey(const ValueKey('kapy-context-menu'));
+      final menu = tester.getRect(menuFinder);
+      final line = tester.getRect(find.byKey(ValueKey('folder-note-$noteId')));
       await tapKey(tester, 'folder-note-$noteId');
       final picker = find.byKey(const ValueKey('folder-picker'));
       final opened = tester.getRect(picker);
+      expect(tester.getRect(menuFinder), menu, reason: 'the menu stays');
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(picker, findsNothing);
-      return (menu, opened);
+      expect(menuFinder, findsOneWidget, reason: 'esc comes back to it');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(menuFinder, findsNothing);
+      return (menu, line, opened);
     }
 
     /// The menu opens off the row, below it or above it, so the click is on
-    /// no item, and the list hangs from the menu's corner on the click's
-    /// side of it.
-    void expectHung(Rect menu, Rect opened, Offset click) {
+    /// no item, and the list opens beside the menu with its first row level
+    /// with [line], as a submenu does. Where [window] has no room for both
+    /// side by side, it keeps some of the menu showing.
+    void expectBeside(
+      Rect menu,
+      Rect line,
+      Rect opened,
+      Offset click, {
+      required Rect window,
+    }) {
       expect(menu.contains(click), isFalse, reason: '$menu covers $click');
-      Offset corner(Rect rect) => Offset(
-        click.dx > menu.center.dx ? rect.right : rect.left,
-        click.dy > menu.center.dy ? rect.bottom : rect.top,
-      );
-      expect(corner(opened), corner(menu));
+      expect(window.intersect(opened), opened, reason: 'in the window');
+      expect(opened.top, line.top - PopoverAtSpot.besideInset);
+      final fits =
+          menu.right + 4 + opened.width <= window.right ||
+          menu.left - 4 - opened.width >= window.left;
+      if (fits) {
+        expect(
+          opened.left == menu.right + 4 || opened.right == menu.left - 4,
+          isTrue,
+          reason: '$opened beside $menu',
+        );
+      } else {
+        expect(
+          math.max(opened.left - menu.left, menu.right - opened.right),
+          greaterThanOrEqualTo(PopoverAtSpot.besidePeek),
+          reason: '$opened leaves some of $menu showing',
+        );
+      }
     }
 
-    testWidgets('Move to folder… opens where its menu was, hung from the '
-        'corner the menu hung from', (tester) async {
+    testWidgets('Move to folder… opens beside its menu, level with its line, '
+        'as a submenu does, and the menu stays open under it', (tester) async {
       await pumpWindow(tester);
       goldenFolders.create('Work');
       final note = goldenNotes.create(body: 'Pricing ideas');
       await tester.pumpAndSettle();
       final row = tester.getRect(rowOf(note.id));
 
-      // Whichever corner the menu keeps at the click, the list hangs from
-      // that same corner. Near the row's end that is the top right when the
-      // menu fits to the left of the click, and the top left when it does not.
-      final end = row.centerRight - const Offset(16, 0);
-      final (menuAtEnd, pickerAtEnd) = await moveFrom(tester, note.id, end);
-      expectHung(menuAtEnd, pickerAtEnd, end);
+      const window = Rect.fromLTRB(8, 8, 1432, 892);
+      for (final click in [
+        row.centerRight - const Offset(16, 0),
+        row.centerLeft + const Offset(16, 0),
+      ]) {
+        final (menu, line, opened) = await moveFrom(tester, note.id, click);
+        expectBeside(menu, line, opened, click, window: window);
+      }
 
-      final start = row.centerLeft + const Offset(16, 0);
-      final (menuAtStart, pickerAtStart) = await moveFrom(
-        tester,
-        note.id,
-        start,
-      );
-      expectHung(menuAtStart, pickerAtStart, start);
-
+      // More keeps to the window's right edge, so its list opens on its left.
       await tester.tap(rowOf(note.id));
       await tester.pumpAndSettle();
       await tapKey(tester, 'page-more');
       final more = tester.getRect(
         find.byKey(const ValueKey('kapy-context-menu')),
       );
+      final line = tester.getRect(
+        find.byKey(const ValueKey('page-more-folder')),
+      );
       await tapKey(tester, 'page-more-folder');
+      final opened = tester.getRect(
+        find.byKey(const ValueKey('folder-picker')),
+      );
+      expect(opened.right, more.left - 4);
+      expect(opened.top, line.top - PopoverAtSpot.besideInset);
       expect(
-        tester.getRect(find.byKey(const ValueKey('folder-picker'))).topRight,
-        more.topRight,
+        tester.getRect(find.byKey(const ValueKey('kapy-context-menu'))),
+        more,
       );
     });
 
-    testWidgets('in a 400 wide window, Move to folder… opens where its menu '
-        'was and keeps 8 inside the window, its list shortening when the '
+    testWidgets('in a 400 wide window, Move to folder… opens over part of '
+        'its menu, keeps 8 inside the window, and its list shortens when the '
         'window is short', (tester) async {
       await pumpForGolden(
         tester,
@@ -1027,26 +1073,20 @@ void main() {
       final row = tester.getRect(rowOf(note.id));
       const window = Rect.fromLTRB(8, 8, 392, 792);
 
-      final end = row.centerRight - const Offset(8, 0);
-      final (menuAtEnd, pickerAtEnd) = await moveFrom(tester, note.id, end);
-      expectHung(menuAtEnd, pickerAtEnd, end);
-      expect(window.intersect(pickerAtEnd), pickerAtEnd);
-
-      final start = row.centerLeft + const Offset(8, 0);
-      final (menuAtStart, pickerAtStart) = await moveFrom(
-        tester,
-        note.id,
-        start,
-      );
-      expectHung(menuAtStart, pickerAtStart, start);
-      expect(window.intersect(pickerAtStart), pickerAtStart);
+      for (final click in [
+        row.centerRight - const Offset(8, 0),
+        row.centerLeft + const Offset(8, 0),
+      ]) {
+        final (menu, line, opened) = await moveFrom(tester, note.id, click);
+        expectBeside(menu, line, opened, click, window: window);
+      }
 
       for (var i = 1; i <= 12; i++) {
         goldenFolders.create('Folder $i');
       }
       tester.view.physicalSize = const Size(400, 300);
       await tester.pumpAndSettle();
-      final (_, short) = await moveFrom(
+      final (_, _, short) = await moveFrom(
         tester,
         note.id,
         tester.getRect(rowOf(note.id)).centerRight - const Offset(8, 0),
@@ -1123,8 +1163,10 @@ void main() {
     );
 
     testWidgets('Move to folder… works from the keyboard: ↓ in More reaches '
-        'it, ↵ opens the list on the menu with its field ready, and ↓ there '
-        'keeps the folder it reaches in sight', (tester) async {
+        'it, ↵ opens the list beside the menu with its field ready, ↓ there '
+        'keeps the folder it reaches in sight, and ↵ closes both', (
+      tester,
+    ) async {
       await pumpWindow(tester);
       final folders = [
         for (var i = 1; i <= 14; i++)
@@ -1154,7 +1196,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final picker = find.byKey(const ValueKey('folder-picker'));
-      expect(tester.getRect(picker).topRight, menu.topRight);
+      expect(tester.getRect(picker).right, menu.left - 4);
       final field = tester.widget<EditableText>(
         find.descendant(
           of: find.byKey(const ValueKey('folder-picker-field')),
@@ -1178,6 +1220,8 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(goldenFolders.tree.folderOf(note.id), folders[11].id);
+      expect(picker, findsNothing);
+      expect(find.byKey(const ValueKey('kapy-context-menu')), findsNothing);
     });
 
     testWidgets("a drawing can't be filed, so its menu has no Move to "
@@ -1285,6 +1329,14 @@ void main() {
       for (final note in [filed, loose]) {
         expect(goldenTags.tagsOf(note.id), isEmpty);
       }
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(row, findsNothing);
+      expect(
+        find.text('2 notes'),
+        findsOneWidget,
+        reason: 'esc in the tag list comes back to the menu',
+      );
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
 

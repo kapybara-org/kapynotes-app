@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +10,7 @@ import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/ui/back_forward.dart';
+import 'package:kapy_notes/ui/context_menu.dart' show PopoverAtSpot;
 import 'package:kapy_notes/ui/notes_grouping.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:kapy_notes/ui/tag_colours.dart';
@@ -218,12 +221,11 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
-  testWidgets('When opens beside the menu where there is room, and in its '
-      'place with a row back to it in a 400 px window', (tester) async {
+  testWidgets('When opens beside the menu where there is room, and over '
+      'part of it in a 400 px window, never in its place', (tester) async {
     desktop(TargetPlatform.macOS);
     NotesWhen? when;
     final whenMenu = find.byKey(const ValueKey('notes-when-menu'));
-    final back = find.byKey(const ValueKey('notes-view-back'));
 
     await pumpView(tester, onWhenChanged: (value) => when = value);
     await tester.tap(view);
@@ -232,11 +234,12 @@ void main() {
     await tester.pump();
     expect(menu, findsOneWidget);
     expect(whenMenu, findsOneWidget);
-    expect(back, findsNothing);
     expect(
       tester.getRect(whenMenu).left,
       greaterThan(tester.getRect(menu).right),
     );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
 
@@ -248,42 +251,46 @@ void main() {
     );
     await tester.tap(view);
     await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('notes-filter-when')));
+    final whenRow = find.byKey(const ValueKey('notes-filter-when'));
+    final rowTop = tester.getRect(whenRow).top;
+    await tester.tap(whenRow);
     await tester.pump();
-    expect(menu, findsNothing);
+    expect(menu, findsOneWidget, reason: 'the menu stays under it');
     expect(whenMenu, findsOneWidget);
-    expect(back, findsOneWidget);
-    expect(tester.getRect(whenMenu).right, lessThanOrEqualTo(400));
-    expect(tester.getRect(whenMenu).left, greaterThanOrEqualTo(0));
+    final placed = tester.getRect(whenMenu);
+    final under = tester.getRect(menu);
+    expect(placed.right, lessThanOrEqualTo(392));
+    expect(placed.left, greaterThanOrEqualTo(8));
+    expect(placed.top, rowTop - PopoverAtSpot.besideInset);
+    expect(
+      math.max(placed.left - under.left, under.right - placed.right),
+      greaterThanOrEqualTo(PopoverAtSpot.besidePeek),
+      reason: 'some of the menu shows beside it',
+    );
 
-    await tester.tap(back);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
-    expect(menu, findsOneWidget);
+    expect(menu, findsOneWidget, reason: 'esc comes back to the menu');
     expect(whenMenu, findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('notes-filter-when')));
+    await tester.tap(whenRow);
     await tester.pump();
     await stepOver(tester, whenMenu, BackForwardStep.back, StepBy.button);
     expect(menu, findsOneWidget, reason: "the mouse's Back goes back too");
     expect(whenMenu, findsNothing);
     await stepOver(tester, menu, BackForwardStep.forward, StepBy.button);
-    expect(menu, findsNothing);
     expect(whenMenu, findsOneWidget);
-    await tester.tap(back);
-    await tester.pump();
 
-    await tester.tap(find.byKey(const ValueKey('notes-filter-when')));
-    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('notes-filter-when-thisWeek')));
     await tester.pump();
     expect(when, NotesWhen.thisWeek);
     debugDefaultTargetPlatformOverride = null;
   });
 
-  testWidgets('in a 400 px window the keyboard goes into When in the '
-      "menu's place and back out of it", (tester) async {
+  testWidgets('in a 400 px window the keyboard goes into When beside the '
+      'menu and back out of it', (tester) async {
     desktop(TargetPlatform.macOS);
-    final back = find.byKey(const ValueKey('notes-view-back'));
+    final whenMenu = find.byKey(const ValueKey('notes-when-menu'));
     final whenRow = find.byKey(const ValueKey('notes-filter-when'));
     bool focused(Finder finder) {
       final at = FocusManager.instance.primaryFocus?.context;
@@ -309,25 +316,27 @@ void main() {
     }
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
-    expect(back, findsOneWidget);
+    await tester.pump();
+    expect(whenMenu, findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pump();
     expect(
-      focused(back),
+      focused(
+        find.byKey(
+          ValueKey('notes-filter-when-${NotesWhen.values.first.name}'),
+        ),
+      ),
       isTrue,
       reason: 'the submenu starts at its first row',
     );
 
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
+    expect(whenMenu, findsNothing);
     expect(menu, findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pump();
-    expect(
-      focused(find.byKey(const ValueKey('notes-filter-all'))),
-      isTrue,
-      reason: 'the menu starts again at its first row',
-    );
+    expect(focused(menu), isTrue, reason: 'the keyboard is back in the menu');
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
     expect(menu, findsNothing);

@@ -2108,25 +2108,24 @@ class _NotesFilterState extends State<_NotesFilter> {
   /// work in it at once, and handed back as it closes.
   final _menuScope = FocusScopeNode(debugLabel: 'View menu');
 
-  static const double _submenuWidth = 220;
+  /// The open submenu's focus, which the keyboard goes into as it opens and
+  /// comes back out of with esc.
+  final _submenuScope = FocusScopeNode(debugLabel: 'View submenu');
 
   @override
   void dispose() {
     _menuScope.dispose();
+    _submenuScope.dispose();
     super.dispose();
   }
 
-  /// The submenu open beside the menu, or in its place, if any.
+  /// The submenu open beside the menu, if any.
   _FilterSubmenu? _submenu;
 
-  /// Whether the open submenu takes the menu's place, with a row back to
-  /// it, where the window has no room for it beside the menu.
-  bool _inPlace = false;
-
-  /// Where the open submenu's corner goes: beside the menu, level with the
-  /// row that opened it. A submenu that would run off the foot of the window
-  /// moves up until it fits.
-  Offset _submenuAt = Offset.zero;
+  /// Where the open submenu goes: beside the menu, level with the row that
+  /// opened it, as [PopoverAtSpot] lays a list beside a menu out, over part
+  /// of the menu where the window has no room for both.
+  MenuSpot? _submenuSpot;
 
   /// How tall the menu may be: the room under the icon, measured as it
   /// opens. A short window scrolls the menu rather than cutting it off.
@@ -2135,18 +2134,29 @@ class _NotesFilterState extends State<_NotesFilter> {
   void _toggleSubmenu(_FilterSubmenu submenu, GlobalKey row) {
     final opener = row.currentContext?.findRenderObject() as RenderBox?;
     final menu = _menuKey.currentContext?.findRenderObject() as RenderBox?;
-    final window = MediaQuery.sizeOf(context).width;
     setState(() {
       _submenu = _submenu == submenu ? null : submenu;
       if (opener != null && menu != null) {
-        final side = menu.localToGlobal(Offset(menu.size.width + 4, 0)).dx;
-        _inPlace = side + _submenuWidth > window - 8;
-        _submenuAt = Offset(side, opener.localToGlobal(Offset.zero).dy - 6);
+        final bounds = menu.localToGlobal(Offset.zero) & menu.size;
+        final top =
+            opener.localToGlobal(Offset.zero).dy - PopoverAtSpot.besideInset;
+        _submenuSpot = (
+          bounds: Rect.fromLTRB(
+            bounds.left,
+            top,
+            bounds.right,
+            math.max(bounds.bottom, top + 1),
+          ),
+          corner: Alignment.topLeft,
+          within: null,
+        );
       }
     });
-    // In the menu's place, the row that opened it has gone, so the menu's
-    // focus starts again at the submenu's first row.
-    if (_inPlace) _menuScope.requestFocus();
+    if (_submenu != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _submenu != null) _submenuScope.requestFocus();
+      });
+    }
   }
 
   void _back() {
@@ -2154,28 +2164,17 @@ class _NotesFilterState extends State<_NotesFilter> {
     _menuScope.requestFocus();
   }
 
-  /// The open submenu, beside the row that opened it or in the menu's place.
+  /// The open submenu, beside the row that opened it.
   Widget? get _openSubmenu {
-    final back = _inPlace
-        ? _BackRow(
-            label: switch (_submenu) {
-              _FilterSubmenu.tags => 'Tags',
-              _ => 'When',
-            },
-            onTap: _back,
-          )
-        : null;
     return switch (_submenu) {
       _FilterSubmenu.when when widget.when != null => _WhenMenu(
         when: widget.when!,
         today: widget.today,
         onChanged: _chooseWhen,
-        back: back,
       ),
       _FilterSubmenu.tags when widget.tags != null => _TagsMenu(
         filter: widget.tags!,
         onChanged: widget.onTagsChanged!,
-        back: back,
       ),
       _ => null,
     };
@@ -2444,31 +2443,30 @@ class _NotesFilterState extends State<_NotesFilter> {
       icon: const KapyIcon(KapyIcons.filterRounded, size: 16),
     );
     final submenu = _openSubmenu;
-    final menu = submenu != null && _inPlace
-        ? submenu
-        : _FilterMenu(
-            key: _menuKey,
-            show: widget.show,
-            offersShow: widget.offersShow,
-            onShow: _choose,
-            hiddenListed: widget.hiddenListed,
-            hiddenShortcut: widget.hiddenShortcut,
-            archivedCount: widget.archivedCount,
-            trashedCount: widget.trashedCount,
-            everything: widget.everything,
-            media: widget.media,
-            onTick: _tick,
-            when: widget.onWhenChanged == null ? null : widget.when,
-            onWhen: () => _toggleSubmenu(_FilterSubmenu.when, _whenRow),
-            whenRow: _whenRow,
-            onTags: widget.tags == null
-                ? null
-                : () => _toggleSubmenu(_FilterSubmenu.tags, _tagsRow),
-            tagsRow: _tagsRow,
-            tags: widget.tags ?? const TagFilter(),
-            grouping: widget.onGroupingChanged == null ? null : widget.grouping,
-            onGrouping: _chooseGrouping,
-          );
+    final submenuSpot = _submenuSpot;
+    final menu = _FilterMenu(
+      key: _menuKey,
+      show: widget.show,
+      offersShow: widget.offersShow,
+      onShow: _choose,
+      hiddenListed: widget.hiddenListed,
+      hiddenShortcut: widget.hiddenShortcut,
+      archivedCount: widget.archivedCount,
+      trashedCount: widget.trashedCount,
+      everything: widget.everything,
+      media: widget.media,
+      onTick: _tick,
+      when: widget.onWhenChanged == null ? null : widget.when,
+      onWhen: () => _toggleSubmenu(_FilterSubmenu.when, _whenRow),
+      whenRow: _whenRow,
+      onTags: widget.tags == null
+          ? null
+          : () => _toggleSubmenu(_FilterSubmenu.tags, _tagsRow),
+      tagsRow: _tagsRow,
+      tags: widget.tags ?? const TagFilter(),
+      grouping: widget.onGroupingChanged == null ? null : widget.grouping,
+      onGrouping: _chooseGrouping,
+    );
 
     return TapRegion(
       groupId: _menu,
@@ -2483,7 +2481,10 @@ class _NotesFilterState extends State<_NotesFilter> {
           controller: _menu,
           overlayChildBuilder: (context) => CallbackShortcuts(
             bindings: {
-              const SingleActivator(LogicalKeyboardKey.escape): _close,
+              // Esc in a submenu comes back to the menu, and esc there
+              // closes it.
+              const SingleActivator(LogicalKeyboardKey.escape): () =>
+                  _submenu == null ? _close() : _back(),
             },
             // The arrows walk the rows as Tab does, and Space or Enter
             // chooses the one in focus.
@@ -2511,24 +2512,30 @@ class _NotesFilterState extends State<_NotesFilter> {
                           onStep: _stepSubmenu,
                           child: TapRegion(
                             groupId: _menu,
-                            child: submenu != null && _inPlace
-                                ? menu
-                                : ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      maxHeight: _room,
-                                    ),
-                                    child: menu,
-                                  ),
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(maxHeight: _room),
+                              child: menu,
+                            ),
                           ),
                         ),
                       ),
                     ),
-                    if (submenu != null && !_inPlace)
+                    if (submenu != null && submenuSpot != null)
                       CustomSingleChildLayout(
-                        delegate: PopoverAtPoint(_submenuAt),
+                        delegate: PopoverAtSpot(
+                          submenuSpot,
+                          mediaPadding: MediaQuery.paddingOf(context),
+                          beside: true,
+                        ),
                         child: BackForwardArea(
                           onStep: _stepSubmenu,
-                          child: TapRegion(groupId: _menu, child: submenu),
+                          child: TapRegion(
+                            groupId: _menu,
+                            child: FocusScope(
+                              node: _submenuScope,
+                              child: submenu,
+                            ),
+                          ),
                         ),
                       ),
                   ],
@@ -2539,43 +2546,6 @@ class _NotesFilterState extends State<_NotesFilter> {
           child: button,
         ),
       ),
-    );
-  }
-}
-
-/// The row over a submenu that has taken the View menu's place: "‹ When",
-/// back to the menu.
-class _BackRow extends StatelessWidget {
-  const _BackRow({required this.label, required this.onTap});
-
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _ShowMenuRow(
-          key: const ValueKey('notes-view-back'),
-          label: label,
-          leading: KapyIcon(
-            KapyIcons.chevronLeftRounded,
-            size: 12,
-            color: palette.textTertiary,
-          ),
-          semanticLabel: 'Back to the View menu',
-          chosen: false,
-          onTap: onTap,
-        ),
-        Container(
-          height: 1,
-          margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-          color: palette.separator,
-        ),
-      ],
     );
   }
 }
@@ -2986,19 +2956,13 @@ class _ShowMenuRow extends StatelessWidget {
     required this.label,
     required this.chosen,
     required this.onTap,
-    this.leading,
     this.trailing,
-    this.semanticLabel,
   });
 
   final String label;
   final bool chosen;
   final VoidCallback onTap;
-  final Widget? leading;
   final Widget? trailing;
-
-  /// What a screen reader hears, where it differs from [label].
-  final String? semanticLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -3009,7 +2973,7 @@ class _ShowMenuRow extends StatelessWidget {
     return Semantics(
       selected: chosen,
       button: true,
-      label: semanticLabel ?? label,
+      label: label,
       excludeSemantics: true,
       onTap: onTap,
       child: _MenuRowFrame(
@@ -3017,10 +2981,6 @@ class _ShowMenuRow extends StatelessWidget {
         fill: chosen ? palette.menuHighlight : null,
         builder: (_) => Row(
           children: [
-            if (leading case final leading?) ...[
-              leading,
-              const SizedBox(width: 6),
-            ],
             Expanded(
               child: Text(
                 label,
@@ -3096,15 +3056,11 @@ class _WhenMenu extends StatelessWidget {
     required this.when,
     required this.today,
     required this.onChanged,
-    this.back,
   });
 
   final NotesWhen when;
   final DateTime today;
   final ValueChanged<NotesWhen> onChanged;
-
-  /// The row back to the View menu, where this has taken its place.
-  final Widget? back;
 
   @override
   Widget build(BuildContext context) {
@@ -3140,7 +3096,6 @@ class _WhenMenu extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ?back,
           for (final (index, span) in NotesWhen.values.indexed) ...[
             if (index > 0) const SizedBox(height: 1),
             row(span),
@@ -3155,13 +3110,10 @@ class _WhenMenu extends StatelessWidget {
 /// are ticked, then the tags in the person's order with their counts and
 /// boxes, then No tag. Past eight tags a field finds one.
 class _TagsMenu extends StatefulWidget {
-  const _TagsMenu({required this.filter, required this.onChanged, this.back});
+  const _TagsMenu({required this.filter, required this.onChanged});
 
   final TagFilter filter;
   final ValueChanged<TagFilter> onChanged;
-
-  /// The row back to the View menu, where this has taken its place.
-  final Widget? back;
 
   @override
   State<_TagsMenu> createState() => _TagsMenuState();
@@ -3228,7 +3180,6 @@ class _TagsMenuState extends State<_TagsMenu> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ?widget.back,
               Text(
                 'No tags yet',
                 style: uiStyle(
@@ -3255,7 +3206,6 @@ class _TagsMenuState extends State<_TagsMenu> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ?widget.back,
           if (filter.ticked >= 2)
             Padding(
               padding: const EdgeInsets.fromLTRB(8, 2, 8, 6),

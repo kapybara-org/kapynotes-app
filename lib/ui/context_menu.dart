@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show SemanticsRole;
 
@@ -19,6 +20,12 @@ import 'touch_sheet.dart';
 /// its choice opens to take its place. [preferredGlobalBounds] is the pane
 /// the menu, and what it opens, stay inside, and [avoidGlobalBounds] is the
 /// row it was opened on, which the menu leaves uncovered.
+///
+/// A line whose value is in [submenus] opens a submenu instead of closing
+/// the menu: [onSubmenu] opens its list beside the menu, level with that
+/// line, while the menu stays open under it, and says whether the menu
+/// closes after. A pick or a click outside closes both; esc in the list
+/// comes back to the menu.
 Future<T?> showKapyContextMenu<T>({
   required BuildContext context,
   required Offset globalPosition,
@@ -29,6 +36,8 @@ Future<T?> showKapyContextMenu<T>({
   bool useRootNavigator = false,
   ValueSetter<MenuSpot>? onClosed,
   double minWidth = 144,
+  Set<T> submenus = const {},
+  Future<bool> Function(T value, MenuSpot beside)? onSubmenu,
 }) async {
   assert(items.isNotEmpty);
   final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
@@ -63,6 +72,8 @@ Future<T?> showKapyContextMenu<T>({
     barrierLabel: MaterialLocalizations.of(context).menuDismissLabel,
     requestFocus: requestFocus,
     minWidth: minWidth,
+    submenus: onSubmenu == null ? const {} : submenus,
+    onSubmenu: onSubmenu,
   );
   final choice = await navigator.push<T>(route);
   final menu = route.surface.currentContext?.findRenderObject() as RenderBox?;
@@ -165,7 +176,15 @@ class _KapyContextMenuRoute<T> extends PopupRoute<T> with ToastMenuRoute<T> {
     required this.barrierLabel,
     required bool requestFocus,
     required this.minWidth,
+    required this.submenus,
+    required this.onSubmenu,
   }) : super(requestFocus: requestFocus);
+
+  final Set<T> submenus;
+  final Future<bool> Function(T value, MenuSpot beside)? onSubmenu;
+
+  /// Whether a submenu is open beside the menu.
+  bool _inSubmenu = false;
 
   final Offset position;
   final double minWidth;
@@ -188,6 +207,76 @@ class _KapyContextMenuRoute<T> extends PopupRoute<T> with ToastMenuRoute<T> {
 
   @override
   Duration get transitionDuration => const Duration(milliseconds: 90);
+
+  /// A submenu's line pops the menu with its value as any line does; the
+  /// menu stays and opens the submenu instead.
+  @override
+  bool didPop(T? result) {
+    final onSubmenu = this.onSubmenu;
+    if (onSubmenu == null || result == null || !submenus.contains(result)) {
+      return super.didPop(result);
+    }
+    // The navigator is mid-pop here, so the list opens once it is done.
+    if (!_inSubmenu) {
+      _inSubmenu = true;
+      scheduleMicrotask(() => unawaited(_openSubmenu(result, onSubmenu)));
+    }
+    return false;
+  }
+
+  Future<void> _openSubmenu(
+    T value,
+    Future<bool> Function(T value, MenuSpot beside) onSubmenu,
+  ) async {
+    final menu = surface.currentContext?.findRenderObject() as RenderBox?;
+    if (!isActive || menu == null || !menu.hasSize) {
+      _inSubmenu = false;
+      return;
+    }
+    final bounds = menu.localToGlobal(Offset.zero) & menu.size;
+    final line = _lineOf(value);
+    final top = line == null ? bounds.top : line.localToGlobal(Offset.zero).dy;
+    final close = await onSubmenu(value, (
+      bounds: Rect.fromLTRB(
+        bounds.left,
+        top - PopoverAtSpot.besideInset,
+        bounds.right,
+        math.max(bounds.bottom, top - PopoverAtSpot.besideInset + 1),
+      ),
+      corner: Alignment.topLeft,
+      within: null,
+    ));
+    _inSubmenu = false;
+    final navigator = this.navigator;
+    if (!isActive || navigator == null) return;
+    if (!close) {
+      if (surface.currentContext case final context? when context.mounted) {
+        FocusScope.of(context).requestFocus();
+      }
+    } else if (isCurrent) {
+      navigator.pop();
+    } else {
+      navigator.removeRoute(this);
+    }
+  }
+
+  /// The menu's line for [value].
+  RenderBox? _lineOf(T value) {
+    RenderBox? found;
+    void visit(Element element) {
+      if (found != null) return;
+      if (element.widget case PopupMenuItem<T>(
+        value: final each,
+      ) when each == value) {
+        found = element.findRenderObject() as RenderBox?;
+        return;
+      }
+      element.visitChildElements(visit);
+    }
+
+    if (surface.currentContext case final Element element) visit(element);
+    return found;
+  }
 
   @override
   Duration get reverseTransitionDuration => const Duration(milliseconds: 65);
@@ -393,10 +482,11 @@ MenuSpot spotAt(Offset point) =>
 /// spot's pane when the pane is wide enough to hold it.
 ///
 /// With [beside], a list a menu's line opens, such as Move to…, sits beside
-/// where the menu was, as a submenu does: level with its top, on the side
-/// the menu grew towards, or the other side where only that one has room.
-/// Where neither side has room, it keeps to the window's edge on the roomier
-/// side, over as little of the menu's place as it can.
+/// the menu as a submenu does: level with the spot's top, on the side the
+/// menu grew towards, or the other side where only that one has room. Where
+/// neither side has room, it keeps to the window's edge on the roomier side
+/// and over the menu, narrowed where it must be to leave [besidePeek] of
+/// the menu showing, so it never takes the menu's place.
 class PopoverAtSpot extends SingleChildLayoutDelegate {
   const PopoverAtSpot(
     this.spot, {
@@ -411,14 +501,33 @@ class PopoverAtSpot extends SingleChildLayoutDelegate {
   /// Between a menu's edge and the list beside it, as the View menu keeps.
   static const double _besideGap = 4;
 
+  /// How much of a menu a list beside it leaves showing where the window
+  /// is too narrow for both side by side.
+  static const double besidePeek = 48;
+
+  /// How far a list beside a menu starts above the line that opened it, so
+  /// its first row sits level with that line: a [TagPopover]'s inset.
+  static const double besideInset = 6;
+
   bool get _besideMenu => beside && !spot.bounds.isEmpty;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
     if (_besideMenu) {
-      return BoxConstraints.loose(
+      final loose = BoxConstraints.loose(
         constraints.biggest,
       ).deflate(_clear(mediaPadding));
+      final safe = _clear(
+        mediaPadding,
+      ).deflateRect(Offset.zero & constraints.biggest);
+      // Over the menu, the list still leaves [besidePeek] of it showing.
+      final room = math.max(
+        safe.right - spot.bounds.left - besidePeek,
+        spot.bounds.right - besidePeek - safe.left,
+      );
+      return loose.copyWith(
+        maxWidth: room.clamp(0.0, loose.maxWidth).toDouble(),
+      );
     }
     final safe = _clear(
       mediaPadding,
@@ -496,6 +605,7 @@ class KapyMenuAction {
     this.destructive = false,
     this.enabled = true,
     this.checked,
+    this.submenu = false,
   });
 
   final String value;
@@ -508,7 +618,18 @@ class KapyMenuAction {
   /// Set for a line that turns something on or off, such as Skip pauses:
   /// a tick at its end while it is on.
   final bool? checked;
+
+  /// Set for a line that opens a list of its own beside the menu, such as
+  /// Move to…, which [showKapyContextMenu] keeps open under it.
+  final bool submenu;
 }
+
+/// The values of [actions]' lines that open a submenu, for
+/// [showKapyContextMenu]'s submenus.
+Set<String> submenusOf(Iterable<KapyMenuAction> actions) => {
+  for (final action in actions)
+    if (action.submenu) action.value,
+};
 
 /// A note's actions menu: a heading that names what it acts on, where that
 /// isn't plain, then its groups, each set off from the next by a rule.

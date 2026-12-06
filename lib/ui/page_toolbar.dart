@@ -83,6 +83,7 @@ class PageToolbar extends StatelessWidget {
     this.assistant,
     this.moreActions = const [],
     this.onMore,
+    this.onSubmenu,
     this.updates,
     this.actions,
   }) : assert(path != null || crumb != null || days != null);
@@ -149,6 +150,10 @@ class PageToolbar extends StatelessWidget {
   /// page with no onMore has nothing to put there and shows no More at all.
   final List<KapyMenuAction> moreActions;
   final void Function(String value, MenuSpot at)? onMore;
+
+  /// Opens the list of a More line that has one, such as Move to…, beside
+  /// More's menu while it stays open, and says whether the menu closes.
+  final Future<bool> Function(String value, MenuSpot beside)? onSubmenu;
 
   /// Offers "Update and restart" once a release has downloaded. Null where
   /// the app does not update itself.
@@ -410,6 +415,8 @@ class PageToolbar extends StatelessWidget {
         context: context,
         globalPosition: at,
         onClosed: (placed) => spot = placed,
+        submenus: submenusOf(moreActions),
+        onSubmenu: onSubmenu,
         items: [
           for (final action in moreActions)
             PopupMenuItem(

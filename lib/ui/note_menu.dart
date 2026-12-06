@@ -116,12 +116,14 @@ List<List<KapyMenuAction>> noteMenuGroups(
           value: 'tags',
           label: 'Tags…',
           icon: KapyIcons.tagRounded,
+          submenu: true,
         ),
       if (actions.folders != null)
         const KapyMenuAction(
           value: 'folder',
           label: 'Move to folder…',
           icon: KapyIcons.folderMoveOutlined,
+          submenu: true,
         ),
       if (actions.onShare != null)
         KapyMenuAction(
@@ -189,13 +191,16 @@ List<List<KapyMenuAction>> noteMenuGroups(
 }
 
 /// Does what a line of [noteMenuGroups] names to the note [noteId]. [at] is
-/// where a list a line opens, Tags or folders, goes.
-Future<void> runNoteMenuChoice(
+/// where a list a line opens, Tags or folders, goes, or with [beside] the
+/// menu it opens beside, still open. Says whether that menu closes after,
+/// as [showKapyContextMenu]'s onSubmenu asks.
+Future<bool> runNoteMenuChoice(
   BuildContext context,
   String? choice, {
   required String noteId,
   required NoteMenuActions actions,
   required MenuSpot Function() at,
+  bool beside = false,
 }) async {
   switch (choice) {
     case 'select':
@@ -223,10 +228,13 @@ Future<void> runNoteMenuChoice(
     case 'delete':
       actions.onDelete?.call();
     case 'tags' when context.mounted:
-      await showTagPickerAt(context, at(), [noteId]);
+      return showTagPickerAt(context, at(), [noteId], beside: beside);
     case 'folder' when context.mounted:
       if (actions.folders case final folders?) {
-        await moveNotesToFolder(context, at(), folders, [noteId]);
+        return moveNotesToFolder(context, at(), folders, [
+          noteId,
+        ], beside: beside);
       }
   }
+  return true;
 }

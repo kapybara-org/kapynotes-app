@@ -520,29 +520,34 @@ class _TagPickerState extends State<TagPicker> {
 }
 
 /// The tag list for [noteIds], opened from [spot]: where a note's menu or
-/// the picked notes' sat, so it takes the menu's place.
-Future<void> showTagPickerAt(
+/// the picked notes' sat, so it takes the menu's place, or with [beside]
+/// beside that menu while it stays open. Says whether the menu closes
+/// after: not when esc came back to it.
+Future<bool> showTagPickerAt(
   BuildContext context,
   MenuSpot spot,
-  List<String> noteIds,
-) async {
+  List<String> noteIds, {
+  bool beside = false,
+}) async {
   final shelf = TagShelf.maybeOf(context);
-  if (shelf == null) return;
-  await showKapyPopover<void>(
+  if (shelf == null) return true;
+  final back = await showKapyPopover<bool>(
     context: context,
     barrierLabel: 'Close tags',
     pageBuilder: (context, _, _) => CustomSingleChildLayout(
       delegate: PopoverAtSpot(
         spot,
         mediaPadding: MediaQuery.paddingOf(context),
+        beside: beside,
       ),
       child: TagPicker(
         shelf: shelf,
         noteIds: noteIds,
-        onClose: () => Navigator.of(context).pop(),
+        onClose: () => Navigator.of(context).pop(true),
       ),
     ),
   );
+  return back != true;
 }
 
 /// Lays a popover out with its corner at [point], kept inside the window.
