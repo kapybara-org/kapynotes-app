@@ -1479,6 +1479,109 @@ void main() {
       expect(names(null), ['Clients', 'Ideas']);
     }, variant: TargetPlatformVariant.desktop());
 
+    /// Types [typed] as the desktop engine hands keys on: each goes to the
+    /// app first, and one it leaves alone goes to the field the platform's
+    /// text input is connected to, or nowhere while none is.
+    Future<void> typeAsPlatform(WidgetTester tester, String typed) async {
+      for (final character in typed.split('')) {
+        final key = switch (character) {
+          '\b' => LogicalKeyboardKey.backspace,
+          '\n' => LogicalKeyboardKey.enter,
+          _ => LogicalKeyboardKey(character.toLowerCase().codeUnitAt(0)),
+        };
+        final printable = character != '\b' && character != '\n';
+        final handled = await tester.sendKeyDownEvent(
+          key,
+          character: printable ? character : null,
+        );
+        await tester.sendKeyUpEvent(key);
+        final input = tester.testTextInput;
+        if (handled || !input.hasAnyClients) continue;
+        if (character == '\n') {
+          await input.receiveAction(TextInputAction.done);
+          continue;
+        }
+        final state = input.editingState ?? const {};
+        final text = state['text'] as String? ?? '';
+        final selection = TextSelection(
+          baseOffset: state['selectionBase'] as int? ?? text.length,
+          extentOffset: state['selectionExtent'] as int? ?? text.length,
+        );
+        final start = selection.start < 0 ? text.length : selection.start;
+        final end = selection.end < 0 ? text.length : selection.end;
+        final (before, after) = character == '\b' && start == end
+            ? (text.substring(0, math.max(0, start - 1)), text.substring(end))
+            : (text.substring(0, start), text.substring(end));
+        final added = character == '\b' ? '' : character;
+        final value = TextEditingValue(
+          text: '$before$added$after',
+          selection: TextSelection.collapsed(
+            offset: before.length + added.length,
+          ),
+        );
+        // The platform keeps its own copy, as the app only hears of it.
+        input.editingState = value.toJSON();
+        input.updateEditingValue(value);
+      }
+    }
+
+    // A first folder ever, named by keys that start a few milliseconds after
+    // the click, some before the field is built and the rest as it gets the
+    // keyboard and after, through the platform's text input (KAP-645).
+    for (final (early, late) in [
+      ('', 'Clients\n'),
+      ('C', 'lients\n'),
+      ('Cli', 'ents\n'),
+      ('Clients', '\n'),
+      ('Clientx\bs\n', ''),
+    ]) {
+      testWidgets('the first folder ever takes a name typed at once after New '
+          'folder, "${early.replaceAll('\n', '↵').replaceAll('\b', '⌫')}" '
+          'before its field is built and '
+          '"${late.replaceAll('\n', '↵').replaceAll('\b', '⌫')}" through '
+          'the text input (KAP-645)', (tester) async {
+        await pumpWindow(tester);
+        await tapKey(tester, 'notes-switch-folders');
+        expect(names(null), isEmpty, reason: 'a fresh profile');
+
+        await tester.tap(find.byKey(const ValueKey('folders-new')));
+        await typeAsPlatform(tester, early);
+        for (final character in late.split('')) {
+          await tester.pump(const Duration(milliseconds: 2));
+          await typeAsPlatform(tester, character);
+        }
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('folder-name-field')), findsNothing);
+        expect(names(null), ['Clients']);
+      }, variant: TargetPlatformVariant.desktop());
+    }
+
+    testWidgets('a name being typed inside a folder keeps what was typed, '
+        'and the keyboard, when a folder above it goes, as from another '
+        'device (KAP-645)', (tester) async {
+      await pumpWindow(tester);
+      final alpha = goldenFolders.create('Alpha')!;
+      final work = goldenFolders.create('Work')!;
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'notes-switch-folders');
+      await rightClick(tester, find.byKey(ValueKey('folder-${work.id}')));
+      await tapKey(tester, 'new-folder-${work.id}');
+      await typeAsPlatform(tester, 'Cli');
+
+      goldenFolders.delete(alpha.id);
+      await tester.pumpAndSettle();
+      final field = find.descendant(
+        of: find.byKey(const ValueKey('folder-name-field')),
+        matching: find.byType(EditableText),
+      );
+      expect(tester.widget<EditableText>(field).controller.text, 'Cli');
+      expect(tester.widget<EditableText>(field).focusNode.hasFocus, isTrue);
+
+      await typeAsPlatform(tester, 'ents\n');
+      await tester.pumpAndSettle();
+      expect(names(work.id), ['Clients']);
+    }, variant: TargetPlatformVariant.desktop());
+
     testWidgets('New folder with the list scrolled away from its field leaves '
         'the keyboard alone (KAP-645)', (tester) async {
       await pumpWindow(tester);

@@ -360,6 +360,29 @@ class _FoldersTabState extends State<FoldersTab> {
 
   final _typedAhead = _TypedAhead();
 
+  /// The name being typed, kept here rather than in its field so a field
+  /// built afresh while it is typed, as a list that shifts under it builds
+  /// one, goes on from it (KAP-645).
+  TextEditingController? _draft;
+
+  /// Starts a name from [initial], all of it chosen, and catches what is
+  /// typed until its field has the keyboard.
+  void _startDraft([String initial = '']) {
+    _dropDraft();
+    _draft = TextEditingController(text: initial)
+      ..selection = TextSelection(baseOffset: 0, extentOffset: initial.length);
+    _typedAhead.start();
+  }
+
+  /// Lets the name go, once its field has gone with it.
+  void _dropDraft() {
+    final draft = _draft;
+    _draft = null;
+    if (draft != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => draft.dispose());
+    }
+  }
+
   FolderStore get _store => widget.store;
 
   @override
@@ -380,11 +403,13 @@ class _FoldersTabState extends State<FoldersTab> {
   void dispose() {
     widget.newFolder?.removeListener(_newFolder);
     _typedAhead.stop();
+    _dropDraft();
     super.dispose();
   }
 
   void _stopNaming() => setState(() {
     _typedAhead.stop();
+    _dropDraft();
     _renaming = null;
     _naming = false;
     _namingIn = null;
@@ -392,7 +417,7 @@ class _FoldersTabState extends State<FoldersTab> {
 
   void _newFolder([String? parentId]) {
     if (parentId != null) widget.onOpen(parentId, true);
-    _typedAhead.start();
+    _startDraft();
     setState(() {
       _renaming = null;
       _naming = true;
@@ -433,7 +458,7 @@ class _FoldersTabState extends State<FoldersTab> {
     if (!mounted) return;
     switch (choice) {
       case 'rename':
-        _typedAhead.start();
+        _startDraft(folder.name);
         setState(() {
           _naming = false;
           _renaming = folder.id;
@@ -480,11 +505,11 @@ class _FoldersTabState extends State<FoldersTab> {
         _indent(depth, phone: widget.phone) + _chevronSlot(widget.phone);
 
     if (widget.header case final header?) rows.add((_) => header);
-    Widget field(int depth, [String initial = '']) => _FolderNameField(
+    Widget field(int depth) => _FolderNameField(
       key: ValueKey(('folder-name', _typedAhead.asked)),
       inset: inset(depth),
-      initial: initial,
-      typedAhead: _typedAhead.take,
+      draft: _draft,
+      typedAhead: _typedAhead,
       onSubmit: _submit,
       onCancel: _stopNaming,
     );
@@ -523,7 +548,7 @@ class _FoldersTabState extends State<FoldersTab> {
           );
           add(
             (_) => folder.id == _renaming
-                ? field(folder.depth, folder.name)
+                ? field(folder.depth)
                 : widget.phone
                 ? row()
                 : _FolderDrop(
@@ -858,28 +883,36 @@ class NewFolderButton extends StatelessWidget {
 }
 
 /// What is typed between asking for a folder's name field and the field
-/// taking the keyboard: a frame at least, and many on a busy machine, when
+/// having the keyboard: a frame at least, and many on a busy machine, when
 /// those keys would otherwise go nowhere (KAP-645). The field starts from
 /// them, and an Enter among them keeps the name.
 class _TypedAhead {
   String _typed = '';
   bool _enter = false;
   bool _catching = false;
+  bool _built = false;
 
   /// Counts the fields asked for, so that each is built afresh and takes
   /// what was typed for it, even where one stood already.
   int asked = 0;
 
-  /// Catches keys until the field is built, and no longer than the next
-  /// frame: a field that frame doesn't build, as one at the top of a list
-  /// scrolled away from it, would never take them.
+  /// Catches keys until the field has the keyboard. A field the next frame
+  /// doesn't build, as one at the top of a list scrolled away from it,
+  /// would never take them, so then it stops there.
   void start() {
     stop();
     asked++;
     _catching = true;
+    _built = false;
     HardwareKeyboard.instance.addHandler(_key);
-    WidgetsBinding.instance.addPostFrameCallback((_) => stop());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_built) stop();
+    });
   }
+
+  /// Told by the field as it is built: keys go on being caught for it until
+  /// it [take]s them.
+  void built() => _built = true;
 
   void stop() {
     if (_catching) HardwareKeyboard.instance.removeHandler(_key);
@@ -929,6 +962,7 @@ class _FolderNameField extends StatefulWidget {
     super.key,
     required this.inset,
     this.initial = '',
+    this.draft,
     this.typedAhead,
     required this.onSubmit,
     required this.onCancel,
@@ -939,9 +973,13 @@ class _FolderNameField extends StatefulWidget {
   final double inset;
   final String initial;
 
-  /// What was typed before the field was built, taken as it is built and
-  /// started from once it has the keyboard.
-  final ({String text, bool enter}) Function()? typedAhead;
+  /// The name, where it outlives the field; else the field holds its own,
+  /// from [initial].
+  final TextEditingController? draft;
+
+  /// What was typed before the field had the keyboard, taken as it gets it
+  /// and started from.
+  final _TypedAhead? typedAhead;
   final FolderRefusal? Function(String name) onSubmit;
   final VoidCallback onCancel;
 
@@ -950,34 +988,53 @@ class _FolderNameField extends StatefulWidget {
 }
 
 class _FolderNameFieldState extends State<_FolderNameField> {
-  late final _name = TextEditingController(text: widget.initial)
-    ..selection = TextSelection(
-      baseOffset: 0,
-      extentOffset: widget.initial.length,
-    );
+  late final _name =
+      widget.draft ??
+      (TextEditingController(text: widget.initial)
+        ..selection = TextSelection(
+          baseOffset: 0,
+          extentOffset: widget.initial.length,
+        ));
   final _focus = FocusNode();
   FolderRefusal? _refusal;
+  bool _took = false;
 
   /// The field takes the keyboard once it is built, wherever it was: a menu
   /// that opened it hands the keyboard back to what it was opened from as it
-  /// closes, and autofocus gives way to that.
+  /// closes, and autofocus gives way to that. What was typed till then is
+  /// taken once it has the keyboard, or a frame after it asked for it where
+  /// something kept it.
   @override
   void initState() {
     super.initState();
-    final (:text, :enter) =
-        widget.typedAhead?.call() ?? (text: '', enter: false);
+    widget.typedAhead?.built();
+    _focus.addListener(() {
+      if (_focus.hasFocus) _takeTyped();
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _focus.requestFocus();
-      if (text.isNotEmpty) {
-        final kept = text.characters.take(folderNameMax).toString();
-        _name.value = TextEditingValue(
-          text: kept,
-          selection: TextSelection.collapsed(offset: kept.length),
-        );
-      }
-      if (enter) _submit(_name.text);
+      WidgetsBinding.instance
+        ..addPostFrameCallback((_) {
+          if (mounted) _takeTyped();
+        })
+        ..scheduleFrame();
     });
+  }
+
+  void _takeTyped() {
+    if (_took) return;
+    _took = true;
+    final (:text, :enter) =
+        widget.typedAhead?.take() ?? (text: '', enter: false);
+    if (text.isNotEmpty) {
+      final kept = text.characters.take(folderNameMax).toString();
+      _name.value = TextEditingValue(
+        text: kept,
+        selection: TextSelection.collapsed(offset: kept.length),
+      );
+    }
+    if (enter) _submit(_name.text);
   }
 
   void _submit(String name) {
@@ -987,7 +1044,7 @@ class _FolderNameFieldState extends State<_FolderNameField> {
 
   @override
   void dispose() {
-    _name.dispose();
+    if (widget.draft == null) _name.dispose();
     _focus.dispose();
     super.dispose();
   }
