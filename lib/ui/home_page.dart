@@ -2708,7 +2708,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       'Your notes are only on this\u00A0device.',
       action: 'Sign in',
       onAction: () => _showSettings(section: SettingsSection.account),
-      duration: const Duration(seconds: 5),
     );
   }
 

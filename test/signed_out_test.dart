@@ -427,6 +427,38 @@ void main() {
       }
     });
 
+    testWidgets('is an action toast with its bar and ×: it stays its five '
+        'seconds, and closing it is for good', (tester) async {
+      final app = await pumpPhone(tester, withNote: false);
+      fill(app, 2);
+      Toast.debugAnimateLifetimeInTests = true;
+      addTearDown(() => Toast.debugAnimateLifetimeInTests = false);
+      await backHome(tester);
+      await tester.tap(find.byKey(const ValueKey('phone-new')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('phone-new-note')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text(hint), findsOneWidget);
+      expect(find.byKey(const ValueKey('toast-countdown')), findsOneWidget);
+      expect(find.byKey(const ValueKey('toast-close')), findsOneWidget);
+      expect(find.byKey(const ValueKey('toast-action')), findsOneWidget);
+
+      await tester.pump(Toast.plainLifetime);
+      expect(find.text(hint), findsOneWidget, reason: 'longer than plain');
+
+      await tester.tap(find.byKey(const ValueKey('toast-close')));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text(hint), findsNothing);
+      Toast.debugAnimateLifetimeInTests = false;
+
+      for (var made = 0; made < 2; made++) {
+        fill(app, app.notes.notes.length);
+        await makeNote(tester);
+        expect(find.text(hint), findsNothing);
+      }
+    });
+
     testWidgets('never shows signed in, or on a build with no accounts', (
       tester,
     ) async {
