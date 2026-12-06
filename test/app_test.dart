@@ -6216,7 +6216,7 @@ void main() {
         await tester.pump();
         expect(recording.isRecording, isTrue);
         // A muted microphone: a level every tenth of a second, all silence.
-        for (var tenth = 0; tenth < 35; tenth++) {
+        for (var tenth = 0; tenth < 55; tenth++) {
           recorder.amplitudes.add(-160);
           await tester.pump(const Duration(milliseconds: 100));
         }
@@ -6224,10 +6224,10 @@ void main() {
           tester
               .widget<Text>(find.byKey(const ValueKey('recording-status')))
               .data,
-          'Microphone is silent',
+          'No sound coming in',
         );
         expect(find.byKey(const ValueKey('recording-elapsed')), findsOneWidget);
-        expect(find.text('0:03'), findsOneWidget);
+        expect(find.text('0:05'), findsOneWidget);
 
         await sendShortcut(tester, shortcut);
         final told = find.text('Nothing saved: the microphone was silent');
@@ -19860,6 +19860,68 @@ void main() {
       expect(tester.widget<TextField>(menuField).controller!.text, isEmpty);
     });
   });
+
+  testWidgets('"/voice" typed over a new note\'s title gives the title back, '
+      'so a discarded recording leaves no blank page', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    final temp = Directory.systemTemp.createTempSync('kapy-slash-voice-');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    notes = NotesStore(store, blobs: BlobStore(directory: temp));
+    notes.create(body: 'Groceries');
+    final recording = VoiceRecordingController(
+      recorder: FakeVoiceRecorder(writesFile: false),
+      tempDirectory: temp,
+    );
+    addTearDown(recording.dispose);
+    await pumpApp(tester, recording: recording);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('sidebar-new-note')));
+    await tester.pumpAndSettle();
+    final note = notes.allNotes.singleWhere((note) => note.isEmpty);
+    expect(openNoteField(tester).controller.text, Note.blankBody);
+
+    // Typed into the title a new note opens with selected, so "/" took its
+    // place.
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '/voice\n',
+        selection: TextSelection.collapsed(offset: 6),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const ValueKey('slash-command-menu')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    for (var wait = 0; wait < 100 && !recording.isRecording; wait++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(recording.session?.noteId, note.id);
+    expect(openNoteField(tester).controller.text, Note.blankBody);
+
+    await tester.pump();
+    await tester.tap(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is CompactIconButton &&
+            widget.tooltip == 'Discard recording',
+      ),
+    );
+    for (var wait = 0; wait < 100 && recording.isRecording; wait++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+
+    expect(recording.isRecording, isFalse);
+    expect(openNoteField(tester).controller.text, Note.blankBody);
+    expect(notes.byId(note.id)?.body, Note.blankBody);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
 
   group('a phone recording away from the app (KAP-308)', () {
     late Directory temp;

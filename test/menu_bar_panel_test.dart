@@ -583,16 +583,44 @@ void main() {
       expect(find.text('No microphone found'), findsOneWidget);
     });
 
-    testWidgets('a silent microphone is told, and Stop keeps neither clip nor '
-        'note (KAP-424)', (tester) async {
+    testWidgets('a silent microphone stops the clock and asks; Discard keeps '
+        'neither clip nor note', (tester) async {
       await pumpPanel(tester);
       await tester.tap(find.byKey(const ValueKey('menu-bar-mic')));
       await tester.pump();
-      for (var tenth = 0; tenth < 35; tenth++) {
+      for (var tenth = 0; tenth < 80; tenth++) {
         recorder._amplitude.add(-160);
         await tester.pump(const Duration(milliseconds: 100));
       }
-      expect(find.text('Microphone is silent'), findsOneWidget);
+      expect(find.text('No sound coming in'), findsOneWidget);
+      expect(find.text('0:05'), findsOneWidget);
+      expect(find.byKey(const ValueKey('menu-bar-stop')), findsNothing);
+      expect(recording.isRecording, isTrue);
+
+      await tester.tap(find.byKey(const ValueKey('menu-bar-discard-silent')));
+      for (var wait = 0; wait < 100 && notes.notes.isNotEmpty; wait++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump();
+      }
+      expect(recording.isRecording, isFalse);
+      expect(notes.notes, isEmpty);
+    });
+
+    testWidgets('a silent microphone kept on is told, and Stop keeps neither '
+        'clip nor note (KAP-424)', (tester) async {
+      await pumpPanel(tester);
+      await tester.tap(find.byKey(const ValueKey('menu-bar-mic')));
+      await tester.pump();
+      for (var tenth = 0; tenth < 60; tenth++) {
+        recorder._amplitude.add(-160);
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.tap(find.byKey(const ValueKey('menu-bar-keep')));
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('No sound coming in'), findsOneWidget);
+      expect(find.text('0:08'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('menu-bar-stop')));
       final told = find.text('Nothing saved: the microphone was silent');
@@ -614,10 +642,12 @@ void main() {
       await pumpPanel(tester);
       await tester.tap(find.byKey(const ValueKey('menu-bar-mic')));
       await tester.pump();
-      for (var tenth = 0; tenth < 35; tenth++) {
+      for (var tenth = 0; tenth < 60; tenth++) {
         recorder._amplitude.add(-160);
         await tester.pump(const Duration(milliseconds: 100));
       }
+      await tester.tap(find.byKey(const ValueKey('menu-bar-keep')));
+      await tester.pump();
       final id = notes.notes.single.id;
       notes.updateBody(id, 'Typed in the main window');
 
