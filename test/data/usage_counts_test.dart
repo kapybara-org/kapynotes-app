@@ -28,10 +28,17 @@ class _FakeApi implements UsageCountApi {
   Object? failWith;
   bool accept = true;
   Completer<bool>? hold;
+  var aborted = false;
 
   @override
-  Future<bool> send(Map<String, Object> count) async {
+  Future<bool> send(Map<String, Object> count, {Future<void>? abort}) async {
     sent.add(count);
+    unawaited(
+      abort?.then((_) {
+        aborted = true;
+        hold?.completeError(http.RequestAbortedException());
+      }),
+    );
     if (failWith case final error?) throw error;
     if (hold case final hold?) return hold.future;
     return accept;
@@ -166,6 +173,18 @@ void main() {
     expect(store.data[UsageCounts.storeKey], {'day': null, 'firstOpen': true});
   });
 
+  test('turning the switch off calls off a count on its way', () async {
+    api.hold = Completer<bool>();
+    final usage = build();
+    final going = usage.cameForward();
+    await Future<void>.delayed(Duration.zero);
+    expect(api.sent, hasLength(1));
+    prefs.shareUsageCounts = false;
+    await going;
+    expect(api.aborted, isTrue);
+    expect(store.data[UsageCounts.storeKey], {'day': null, 'firstOpen': true});
+  });
+
   test(
     'turned back on, it sends again from the next time the app comes forward',
     () async {
@@ -231,6 +250,28 @@ void main() {
     expect(UsageCounts.allowedInThisBuild, isFalse);
   });
 
+  test('sends only from a release build with a server, off CI', () {
+    bool allowed({
+      bool release = true,
+      bool sync = true,
+      bool usage = true,
+      bool test = false,
+      bool ci = false,
+    }) => UsageCounts.allowedWhere(
+      release: release,
+      sync: sync,
+      usage: usage,
+      test: test,
+      ci: ci,
+    );
+    expect(allowed(), isTrue);
+    expect(allowed(release: false), isFalse, reason: 'debug or profile');
+    expect(allowed(sync: false), isFalse, reason: 'KAPYNOTES_SYNC=false');
+    expect(allowed(usage: false), isFalse, reason: 'KAPYNOTES_USAGE=false');
+    expect(allowed(test: true), isFalse, reason: 'a test run');
+    expect(allowed(ci: true), isFalse, reason: 'CI');
+  });
+
   group('the request', () {
     test('posts the count as JSON to /usage, with no credentials', () async {
       late http.Request seen;
@@ -259,6 +300,9 @@ void main() {
         seen.headers.keys.map((k) => k.toLowerCase()),
         isNot(contains('cookie')),
       );
+      expect(seen.headers.keys.map((k) => k.toLowerCase()), [
+        'content-type',
+      ], reason: 'nothing rides along in a header');
       expect(jsonDecode(seen.body), count);
     });
 

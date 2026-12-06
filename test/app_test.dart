@@ -20397,7 +20397,7 @@ class _UsageApi implements UsageCountApi {
   Completer<bool>? hold;
 
   @override
-  Future<bool> send(Map<String, Object> count) async {
+  Future<bool> send(Map<String, Object> count, {Future<void>? abort}) async {
     calls++;
     if (fail) throw Exception('offline');
     if (hold case final hold?) return hold.future;

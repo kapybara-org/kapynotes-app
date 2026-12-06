@@ -11,9 +11,10 @@ import 'layout_prefs.dart';
 import 'local_store.dart';
 
 /// `POST /usage`: one anonymous count, mirroring `UsagePing` in the
-/// contract. True once the server has taken it (202).
+/// contract. True once the server has taken it (202). When [abort] completes
+/// first, the request is called off.
 abstract class UsageCountApi {
-  Future<bool> send(Map<String, Object> count);
+  Future<bool> send(Map<String, Object> count, {Future<void>? abort});
 }
 
 class HttpUsageCountApi implements UsageCountApi {
@@ -25,15 +26,15 @@ class HttpUsageCountApi implements UsageCountApi {
   final http.Client _client;
 
   @override
-  Future<bool> send(Map<String, Object> count) async {
+  Future<bool> send(Map<String, Object> count, {Future<void>? abort}) async {
     // No token, no device id and no account: the privacy policy says this
     // request carries nothing that could say who sent it.
+    final request = http.AbortableRequest('POST', _url, abortTrigger: abort)
+      ..headers['content-type'] = 'application/json'
+      ..body = jsonEncode(count);
     final response = await _client
-        .post(
-          _url,
-          headers: const {'content-type': 'application/json'},
-          body: jsonEncode(count),
-        )
+        .send(request)
+        .then(http.Response.fromStream)
         .timeout(const Duration(seconds: 10));
     return response.statusCode == 202;
   }
@@ -67,12 +68,23 @@ class UsageCounts {
   /// Whether this build may send at all: a release build, with a server, and
   /// not on CI. Tests, debug and profile builds, and the crew's builds made
   /// with KAPYNOTES_SYNC=false or KAPYNOTES_USAGE=false never send.
-  static bool get allowedInThisBuild =>
-      kReleaseMode &&
-      kSyncEnabled &&
-      const bool.fromEnvironment('KAPYNOTES_USAGE', defaultValue: true) &&
-      !AppPlatform.isFlutterTest &&
-      Platform.environment['CI'] != 'true';
+  static bool get allowedInThisBuild => allowedWhere(
+    release: kReleaseMode,
+    sync: kSyncEnabled,
+    usage: const bool.fromEnvironment('KAPYNOTES_USAGE', defaultValue: true),
+    test: AppPlatform.isFlutterTest,
+    ci: Platform.environment['CI'] == 'true',
+  );
+
+  /// [allowedInThisBuild] from what this build is.
+  @visibleForTesting
+  static bool allowedWhere({
+    required bool release,
+    required bool sync,
+    required bool usage,
+    required bool test,
+    required bool ci,
+  }) => release && sync && usage && !test && !ci;
 
   static String currentPlatform() => AppPlatform.isIOS
       ? 'ios'
@@ -131,11 +143,22 @@ class UsageCounts {
             saved.day == null ||
             saved.day!.substring(0, 7) != today.substring(0, 7),
       };
-      if (await _api.send(count)) {
-        _failedAt = null;
-        _store.put(storeKey, {'day': today, 'firstOpen': false});
-      } else {
-        _failedAt = _now();
+      // Turned off while it is on its way, it is called off.
+      final off = Completer<void>();
+      void turnedOff() {
+        if (!_prefs.shareUsageCounts && !off.isCompleted) off.complete();
+      }
+
+      _prefs.addListener(turnedOff);
+      try {
+        if (await _api.send(count, abort: off.future)) {
+          _failedAt = null;
+          _store.put(storeKey, {'day': today, 'firstOpen': false});
+        } else {
+          _failedAt = _now();
+        }
+      } finally {
+        _prefs.removeListener(turnedOff);
       }
     } catch (_) {
       // Offline, slow or refused: nothing waits, nothing is kept.

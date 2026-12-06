@@ -4408,12 +4408,9 @@ class _ConsentNote extends StatelessWidget {
   }
 }
 
-/// Who supplies the exchange rates, which their terms ask to be named and
-/// linked. ExchangeRate-API gives its own words for the link and leaves its
-/// look to us, so it reads as the quiet line under the number format it
-/// belongs to, and only the pointer says it opens something.
-/// A line under a card that opens a page: whose rates these are, or what
-/// the usage count sends.
+/// A quiet line under a card that opens a page: who supplies the exchange
+/// rates, whose terms ask to be named and linked, or what the usage count
+/// sends. Only the pointer says it opens something.
 class _LinkNote extends StatelessWidget {
   const _LinkNote({
     required this.linkKey,
