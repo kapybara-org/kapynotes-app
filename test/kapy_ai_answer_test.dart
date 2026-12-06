@@ -483,6 +483,44 @@ void main() {
       await tester.pump(const Duration(seconds: 3));
     });
 
+    group('the copy button on a code block', () {
+      final copy = find.byKey(const ValueKey('kapy-ai-code-copy'));
+
+      Rect firstLine(WidgetTester tester, String line) =>
+          tester.getRect(find.text(line, findRichText: true).first);
+
+      testWidgets('centres on a one-line block', (tester) async {
+        await show(tester, '```\nnpm test\n```');
+        expect(
+          tester.getCenter(copy).dy,
+          closeTo(firstLine(tester, 'npm test').center.dy, 0.1),
+        );
+      });
+
+      testWidgets('centres on a one-line block on a phone', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        await show(tester, '```\nnpm test\n```');
+        expect(
+          tester.getCenter(copy).dy,
+          closeTo(firstLine(tester, 'npm test').center.dy, 0.1),
+        );
+      });
+
+      testWidgets('keeps its place beside the first line of a longer block', (
+        tester,
+      ) async {
+        await show(tester, '```\nnpm i\nnpm test\nnpm run build\n```');
+        expect(
+          tester.getCenter(copy).dy,
+          closeTo(
+            firstLine(tester, 'npm i\nnpm test\nnpm run build').top + 9.5,
+            0.1,
+          ),
+        );
+      });
+    });
+
     testWidgets('HTML and pictures stay the characters they were', (
       tester,
     ) async {

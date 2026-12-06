@@ -400,6 +400,23 @@ void main() {
     );
   });
 
+  test('a minimised window, parked off screen, is not remembered', () async {
+    prefs.rememberWindowBounds(const Rect.fromLTWH(914, 62, 600, 720));
+    window.answers['isMinimized'] = true;
+    window.answers['getBounds'] = {
+      'x': -32000.0,
+      'y': -32000.0,
+      'width': 160.0,
+      'height': 28.0,
+    };
+
+    integration.onWindowMoved();
+    await integration.save();
+
+    expect(prefs.windowBounds, const Rect.fromLTWH(914, 62, 600, 720));
+    expect(window.calls, isNot(contains('getBounds')));
+  });
+
   test('maximized bounds do not replace the last normal placement', () async {
     prefs.rememberWindowBounds(const Rect.fromLTWH(914, 62, 600, 720));
     window.answers['isMaximized'] = true;

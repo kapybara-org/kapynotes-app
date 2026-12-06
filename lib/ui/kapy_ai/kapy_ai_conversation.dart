@@ -469,6 +469,12 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
         onEdit: widget.onEditQuestion,
       ),
     );
+    // A question nothing answered, as when the card that said why was lost
+    // on reopening the chat. The last one still has its answer coming, or
+    // its card.
+    bool unanswered(int i) => i == messages.length - 1
+        ? pending == null && !kapyAi.answering
+        : messages[i + 1].role == KapyRole.user;
     final children = [
       for (final (i, message) in messages.indexed)
         if (message.role == KapyRole.user)
@@ -486,6 +492,14 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
                         : () => kapyAi.undoMemory(message.id),
                   ),
                 ),
+              ],
+            ),
+            null when unanswered(i) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                question(message),
+                const SizedBox(height: 4),
+                const SelectionContainer.disabled(child: _NoAnswerLine()),
               ],
             ),
             null => question(message),
@@ -630,6 +644,21 @@ class _ChatLines extends StaticSelectionContainerDelegate {
     }
     return any ? SelectedContent(plainText: buffer.toString()) : null;
   }
+}
+
+/// "No answer", quiet under a question Kapy AI never replied to.
+class _NoAnswerLine extends StatelessWidget {
+  const _NoAnswerLine();
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.centerRight,
+    child: Text(
+      'No answer',
+      key: const ValueKey('kapy-ai-no-answer'),
+      style: kapyText(11.5, 16, context.palette.textTertiary),
+    ),
+  );
 }
 
 class _Question extends StatefulWidget {

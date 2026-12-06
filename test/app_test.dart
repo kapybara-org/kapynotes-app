@@ -9,6 +9,7 @@ import 'package:flutter/gestures.dart'
         kMiddleMouseButton,
         kSecondaryButton;
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:camera_platform_interface/camera_platform_interface.dart'
@@ -15708,6 +15709,234 @@ void main() {
           expect(tester.takeException(), isNull);
         });
       }
+
+      // KAP-753: Sanjay's notes in an open folder were 32 pt rows of small
+      // grey words. Every row in the tree card is now a finger's height,
+      // the Notes list's type, read whole by a screen reader, and grows
+      // rather than clips at the largest text.
+      group('the tree card on a phone', () {
+        final menuSelect = find.text('Select');
+        Finder row(Folder folder) =>
+            find.byKey(ValueKey('folder-${folder.id}'));
+        Finder chevron(Folder folder) =>
+            find.byKey(ValueKey('folder-chevron-${folder.id}'));
+        // A finger's height on iOS, and Android's 48 dp.
+        double least() => defaultTargetPlatform == TargetPlatform.iOS ? 44 : 48;
+        final phones = TargetPlatformVariant({
+          TargetPlatform.iOS,
+          TargetPlatform.android,
+        });
+
+        Future<void> pumpTree(WidgetTester tester, {double scale = 1}) async {
+          AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+          addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          await pumpFolders(tester);
+          await tap(tester, barFolders);
+          for (final folder in [work, clients, acme]) {
+            await tap(tester, chevron(folder));
+          }
+          expect(brief, findsOneWidget);
+        }
+
+        testWidgets('a note in an open folder is a full-width row a finger '
+            'tall, and each folder and its chevron are too', (tester) async {
+          await pumpTree(tester);
+          final long = notes.create(
+            body: 'Lisbon trip planning in October, flights and stays\nTAP',
+          );
+          folders.file([long.id], acme.id);
+          await tester.pumpAndSettle();
+          final card = tester.getRect(row(work));
+          final note = tester.getRect(brief);
+          expect(note.height, greaterThanOrEqualTo(least()));
+          // At the default size every row is one line of the same height, a
+          // long title ending in "…", so the tree scans evenly.
+          final lisbon = find.widgetWithText(
+            NoteRow,
+            'Lisbon trip planning in October, flights and stays',
+          );
+          expect(tester.getSize(lisbon).height, note.height);
+          expect(tester.getSize(row(acme)).height, note.height);
+          expect(note.left, card.left);
+          expect(note.right, card.right);
+          for (final folder in [work, clients, acme]) {
+            final whole = tester.getRect(row(folder));
+            final target = tester.getRect(chevron(folder));
+            expect(whole.height, greaterThanOrEqualTo(least()));
+            expect(target.width, greaterThanOrEqualTo(44));
+            expect(target.height, greaterThanOrEqualTo(least()));
+            expect(target.top, whole.top);
+            expect(target.bottom, whole.bottom);
+          }
+        }, variant: phones);
+
+        testWidgets('a screen reader reads each folder as a folder with its '
+            'notes and whether it is open, hears it open and close, and '
+            'meets a folder before its chevron', (tester) async {
+          final semantics = tester.ensureSemantics();
+          await pumpTree(tester);
+          final order = [
+            for (final node in tester.semantics.simulatedAccessibilityTraversal(
+              startNode: find.semantics.byLabel(
+                'Work, folder, 1 note, expanded',
+              ),
+            ))
+              node.label,
+          ];
+          expect(order.take(5), [
+            'Work, folder, 1 note, expanded',
+            'Hide what is in Work',
+            'Clients, folder, 1 note, expanded',
+            'Hide what is in Clients',
+            'Acme, folder, 1 note, expanded',
+          ]);
+          expect(
+            find.semantics.byLabel('Work, folder, 1 note, expanded'),
+            findsOne,
+          );
+          final folderNode = find.semantics
+              .byLabel('Work, folder, 1 note, expanded')
+              .evaluate()
+              .single;
+          expect(
+            folderNode,
+            isSemantics(
+              isButton: true,
+              hasTapAction: true,
+              hasLongPressAction: true,
+            ),
+          );
+          expect(
+            tester.getSemantics(chevron(work)),
+            isSemantics(
+              label: 'Hide what is in Work',
+              isButton: true,
+              isImage: false,
+              hasExpandedState: true,
+              isExpanded: true,
+              hasTapAction: true,
+            ),
+          );
+          // The note's own row, read as its title and day, with no "image"
+          // from its icon.
+          expect(
+            find.semantics.byLabel(RegExp('^Acme brief')).evaluate().single,
+            isSemantics(
+              isButton: true,
+              isImage: false,
+              hasTapAction: true,
+              hasLongPressAction: true,
+            ),
+          );
+
+          tester.takeAnnouncements();
+          await tap(tester, chevron(work));
+          expect(
+            find.semantics.byLabel('Work, folder, 1 note, collapsed'),
+            findsOne,
+          );
+          expect(
+            tester.getSemantics(chevron(work)),
+            isSemantics(
+              label: 'Show what is in Work',
+              hasExpandedState: true,
+              isExpanded: false,
+            ),
+          );
+          expect(
+            [for (final said in tester.takeAnnouncements()) said.message],
+            ['Work, collapsed'],
+          );
+          await tap(tester, chevron(work));
+          expect(
+            [for (final said in tester.takeAnnouncements()) said.message],
+            ['Work, expanded'],
+          );
+          semantics.dispose();
+        }, variant: phones);
+
+        testWidgets('at the largest text every name and title wraps whole '
+            'inside its row, beside its count or over its date', (
+          tester,
+        ) async {
+          await pumpTree(
+            tester,
+            scale: defaultTargetPlatform == TargetPlatform.iOS ? 3.1 : 2.0,
+          );
+          expect(tester.takeException(), isNull);
+          final rows = [row(work), row(clients), row(acme), brief];
+          Rect? above;
+          for (final each in rows) {
+            final box = tester.getRect(each);
+            expect(box.height, greaterThanOrEqualTo(least()));
+            if (above != null) {
+              expect(box.top, greaterThanOrEqualTo(above.bottom - 0.01));
+            }
+            above = box;
+            final words = find.descendant(
+              of: each,
+              matching: find.byType(RichText),
+            );
+            final drawn = <Rect>[];
+            for (final element in words.evaluate()) {
+              final text = element.renderObject! as RenderParagraph;
+              final rect = tester.getRect(find.byWidget(element.widget));
+              final room = text.getMaxIntrinsicHeight(text.size.width);
+              expect(
+                text.size.height,
+                greaterThanOrEqualTo(room - 0.01),
+                reason: '"${text.text.toPlainText()}" is cut short',
+              );
+              expect(box.contains(rect.topLeft), isTrue);
+              expect(rect.bottom, lessThanOrEqualTo(box.bottom + 0.01));
+              for (final other in drawn) {
+                expect(
+                  rect.overlaps(other),
+                  isFalse,
+                  reason: '"${text.text.toPlainText()}" overlaps',
+                );
+              }
+              drawn.add(rect);
+            }
+          }
+
+          // A title too long for one line takes a second before its "…".
+          const lisbon = 'Lisbon trip planning in October, flights and stays';
+          folders.file([notes.create(body: '$lisbon\nTAP').id], acme.id);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          final title = tester.renderObject<RenderParagraph>(find.text(lisbon));
+          final line = title.getFullHeightForCaret(
+            const TextPosition(offset: 0),
+          );
+          expect((title.size.height / line).round(), 2);
+          expect(title.didExceedMaxLines, isTrue);
+        }, variant: phones);
+
+        testWidgets("a long press anywhere on a note's row opens the note's "
+            "menu, and on a folder's row the folder's", (tester) async {
+          await pumpTree(tester);
+          final note = tester.getRect(brief);
+          final title = tester.getCenter(find.text('Acme brief'));
+          // Under the title, in the row's lower part.
+          await tester.longPressAt(Offset(title.dx, note.top + least() - 4));
+          await tester.pumpAndSettle();
+          expect(menuSelect, findsOneWidget);
+          await tester.tapAt(const Offset(4, 4));
+          await tester.pumpAndSettle();
+          expect(menuSelect, findsNothing);
+
+          final folder = tester.getRect(row(acme));
+          await tester.longPressAt(Offset(folder.center.dx, folder.bottom - 4));
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(ValueKey('rename-folder-${acme.id}')),
+            findsOneWidget,
+          );
+        }, variant: phones);
+      });
     });
 
     group("the +'s menu", () {

@@ -514,17 +514,14 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
       ),
     );
     if (sure != true || !mounted) return;
-    final messenger = ScaffoldMessenger.maybeOf(context);
+    final overlay = Overlay.maybeOf(context, rootOverlay: true);
     final undo = await _tasks.remove(item);
-    if (undo == null) return;
-    messenger?.showSnackBar(
-      SnackBar(
-        content: Text(mine ? 'Task removed' : 'Removed from your list'),
-        action: SnackBarAction(
-          label: 'Undo',
-          onPressed: () => unawaited(undo()),
-        ),
-      ),
+    if (undo == null || overlay == null) return;
+    Toast.showOn(
+      overlay,
+      mine ? 'Task removed' : 'Removed from your list',
+      action: 'Undo',
+      onAction: () => unawaited(undo()),
     );
   }
 

@@ -769,8 +769,8 @@ void main() {
             await tester.pump(const Duration(milliseconds: 400));
             expect(menuItem('Remove from this note'), findsNothing);
             expect(surface, findsOneWidget);
-            await tester.pump(const Duration(milliseconds: 2400));
-            expect(surface, findsOneWidget, reason: 'about 3 s were left');
+            await tester.pump(const Duration(milliseconds: 3400));
+            expect(surface, findsOneWidget, reason: 'about 4 s were left');
             await tester.pump(const Duration(milliseconds: 400));
             await tester.pump();
             expect(surface, findsNothing, reason: 'and no more');
@@ -846,8 +846,8 @@ void main() {
               reason: 'the stale menu asks nothing',
             );
             expect(surface, findsOneWidget, reason: 'back');
-            await tester.pump(const Duration(milliseconds: 2400));
-            expect(surface, findsOneWidget, reason: 'about 3 s were left');
+            await tester.pump(const Duration(milliseconds: 3400));
+            expect(surface, findsOneWidget, reason: 'about 4 s were left');
             await tester.pump(const Duration(milliseconds: 400));
             await tester.pump();
             expect(surface, findsNothing, reason: 'and no more');
