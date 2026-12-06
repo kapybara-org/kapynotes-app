@@ -481,7 +481,9 @@ class _KapyAiConversationState extends State<KapyAiConversation> {
                 SelectionContainer.disabled(
                   child: KapyMemoryLine(
                     line: memory.line,
-                    onUndo: () => kapyAi.undoMemory(message.id),
+                    onUndo: memory.undone
+                        ? null
+                        : () => kapyAi.undoMemory(message.id),
                   ),
                 ),
               ],

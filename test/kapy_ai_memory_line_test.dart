@@ -68,10 +68,13 @@ void main() {
         await pump(tester, ai, dark: dark);
         final line = find.byKey(const ValueKey('kapy-ai-memory-line'));
         expect(line, findsOneWidget);
-        expect(
-          tester.widget<Text>(line).data,
-          'Remembered: Gunjan is my colleague',
-        );
+        String said() => tester
+            .widget<Text>(line)
+            .textSpan!
+            .toPlainText()
+            .replaceAll('\uFFFC', '')
+            .trim();
+        expect(said(), 'Remembered: Gunjan is my colleague');
         final question = tester.getRect(
           find.text('Remember that Gunjan is my colleague'),
         );
@@ -79,11 +82,23 @@ void main() {
         final remembered = tester.getRect(line);
         expect(remembered.top, greaterThan(question.bottom));
         expect(remembered.bottom, lessThan(answer.top));
+        final undo = find.byKey(const ValueKey('kapy-ai-memory-undo'));
+        expect(
+          remembered.left,
+          greaterThanOrEqualTo(40),
+          reason: 'it keeps under the question, inset like its chips',
+        );
+        expect(
+          tester.getRect(undo).right,
+          moreOrLessEquals(question.right + 12, epsilon: 1),
+          reason: 'Undo ends where the question\'s bubble does',
+        );
 
-        await tester.tap(find.byKey(const ValueKey('kapy-ai-memory-undo')));
+        await tester.tap(undo);
         await tester.pump();
         expect(ai.calls, contains('undoMemory:q1'));
-        expect(line, findsNothing);
+        expect(said(), 'Not remembered');
+        expect(undo, findsNothing);
       },
     );
   }
@@ -145,6 +160,14 @@ void main() {
         remembered: ['Keep answers short', 'I live in Pune'],
       ).line,
       'Remembered: Keep answers short; I live in Pune',
+    );
+    expect(
+      const KapyMemoryNote(remembered: ['Keep answers short']).undo.line,
+      'Not remembered',
+    );
+    expect(
+      const KapyMemoryNote(forgot: ['I live in Pune']).undo.line,
+      'Not forgotten',
     );
   });
 }
