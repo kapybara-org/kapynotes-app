@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -133,6 +134,28 @@ void main() {
       await tester.tap(find.text('Share anonymous usage counts'));
       await tester.pumpAndSettle();
       expect(prefs.shareUsageCounts, isTrue);
+
+      // The detail lives on the privacy page, one tap away.
+      final launched = <String>[];
+      const channel = MethodChannel('plugins.flutter.io/url_launcher');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method != 'launch') return null;
+        launched.add((call.arguments as Map)['url'] as String);
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final details = find.byKey(const ValueKey('usage-counts-details'));
+      await tester.scrollUntilVisible(
+        details,
+        100,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(find.text('What’s sent, on kapynotes.com'), findsOneWidget);
+      await tester.tap(details);
+      await tester.pumpAndSettle();
+      expect(launched, ['https://kapynotes.com/privacy#usage-counts']);
       expect(tester.takeException(), isNull);
     });
   }
