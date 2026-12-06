@@ -16,15 +16,12 @@ void main() {
   setUpAll(loadTestFonts);
 
   final stories = <String, RecapStory Function()>{
-    'day': sampleDay,
-    'week': sampleWeek,
     'month': sampleMonth,
     'year': sampleYear,
   };
 
   final actions = RecapStoryActions(
     openNote: (_) {},
-    play: (_) {},
     saveAsNote: (_) {},
     shareImage: (_, _) async {},
     onRemake: () {},
@@ -127,10 +124,8 @@ void main() {
         );
         await tester.tap(find.text('My notes'));
         await tester.pump(const Duration(milliseconds: 200));
-        for (var step = 0; step < (kind == 'day' ? 2 : 1); step++) {
-          await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-          await tester.pump(const Duration(milliseconds: 200));
-        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pump(const Duration(milliseconds: 200));
         await settle(tester);
         await expectLater(
           find.byType(MaterialApp),
