@@ -394,9 +394,10 @@ void main() {
     expect(controller.isRecording, isFalse);
     expect(recorder.cancelled, isTrue);
     expect(
-      temp.listSync().map((entity) => entity.path).where(
-        (path) => path.contains('voice-'),
-      ),
+      temp
+          .listSync()
+          .map((entity) => entity.path)
+          .where((path) => path.contains('voice-')),
       isEmpty,
       reason: 'a file or marker left for the next launch to deliver',
     );
@@ -404,6 +405,34 @@ void main() {
     recorder.amplitudes.add(-20);
     await pumpEventQueue();
     expect(controller.session, isNull);
+  });
+
+  test('a recording started again while a discarded one is still starting '
+      'waits for it, and is left recording', () async {
+    final recorder = _LoggedRecorder();
+    final controller = VoiceRecordingController(
+      recorder: recorder,
+      tempDirectory: temp,
+    );
+    addTearDown(controller.dispose);
+    final gate = recorder.startGate = Completer<void>();
+    final first = controller.start(noteId: 'n1');
+    await pumpEventQueue();
+    await controller.cancel();
+    recorder.startGate = null;
+    final second = controller.start(noteId: 'n2');
+    await pumpEventQueue();
+
+    gate.complete();
+    await first;
+    expect(await second, isTrue);
+    expect(controller.isRecording, isTrue);
+    expect(controller.session!.noteId, 'n2');
+    expect(recorder.log.last, 'start', reason: 'its microphone was ended');
+    final heard = controller.session!.sampleSequence;
+    recorder.amplitudes.add(-20);
+    await pumpEventQueue();
+    expect(controller.session!.sampleSequence, heard + 1);
   });
 
   test('two callers of the finish path share one future', () async {
@@ -1148,4 +1177,22 @@ void main() {
       });
     });
   });
+}
+
+/// A [FakeVoiceRecorder] that keeps the order its microphone was started and
+/// ended in.
+class _LoggedRecorder extends FakeVoiceRecorder {
+  final log = <String>[];
+
+  @override
+  Future<void> start(String path) {
+    log.add('start');
+    return super.start(path);
+  }
+
+  @override
+  Future<void> cancel() {
+    log.add('cancel');
+    return super.cancel();
+  }
 }

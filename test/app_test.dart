@@ -6215,7 +6215,7 @@ void main() {
         await tester.pump();
         expect(recording.isRecording, isTrue);
         // A muted microphone: a level every tenth of a second, all silence.
-        for (var tenth = 0; tenth < 35; tenth++) {
+        for (var tenth = 0; tenth < 55; tenth++) {
           recorder.amplitudes.add(-160);
           await tester.pump(const Duration(milliseconds: 100));
         }
@@ -6223,10 +6223,10 @@ void main() {
           tester
               .widget<Text>(find.byKey(const ValueKey('recording-status')))
               .data,
-          'Microphone is silent',
+          'No sound coming in',
         );
         expect(find.byKey(const ValueKey('recording-elapsed')), findsOneWidget);
-        expect(find.text('0:03'), findsOneWidget);
+        expect(find.text('0:05'), findsOneWidget);
 
         await sendShortcut(tester, shortcut);
         final told = find.text('Nothing saved: the microphone was silent');

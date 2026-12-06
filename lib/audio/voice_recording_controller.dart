@@ -191,6 +191,11 @@ class VoiceRecordingController extends ChangeNotifier {
   bool _disposed = false;
   Future<bool>? _finishing;
 
+  /// A [start] still under way, which the next one waits for: one discarded
+  /// while starting still ends the microphone it was starting, and that must
+  /// not end the recording begun after it.
+  Future<bool>? _startingNow;
+
   /// A recording is never allowed past this. Thirty minutes of AAC is about
   /// 10 MB, and 20 MB on Windows — both inside the 25 MB per-file limit the
   /// attachment endpoint enforces. Past that the upload would simply be
@@ -254,6 +259,18 @@ class VoiceRecordingController extends ChangeNotifier {
   /// discarded or stopped before it had started returns true, and
   /// [isRecording] is already false.
   Future<bool> start({required String noteId}) async {
+    final earlier = _startingNow;
+    if (earlier != null) await earlier;
+    final starting = _start(noteId);
+    _startingNow = starting;
+    try {
+      return await starting;
+    } finally {
+      if (identical(_startingNow, starting)) _startingNow = null;
+    }
+  }
+
+  Future<bool> _start(String noteId) async {
     if (_session != null) return false;
     try {
       if (!await _recorder.hasPermission()) return false;
