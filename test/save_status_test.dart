@@ -264,8 +264,8 @@ void main() {
       'a server that does not answer, with the network up': (
         syncProblem(SyncStatus.unreachable),
         'Can’t sync',
-        'Saved on this device. Sync can’t be reached right now. It syncs on '
-            'its own as soon as it can.',
+        'Saved on this device. Sync can’t be reached right now, and this '
+            'note syncs on its own once it can.',
       ),
       'paused for want of Pro': (
         syncProblem(SyncStatus.idle, paused: true),
