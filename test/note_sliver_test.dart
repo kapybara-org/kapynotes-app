@@ -50,6 +50,7 @@ NoteLayout _layout(NoteLines lines) => NoteLayout(
       row: null,
       inset: 0,
       hang: 0,
+      scrolls: null,
     );
   },
   style: _style,

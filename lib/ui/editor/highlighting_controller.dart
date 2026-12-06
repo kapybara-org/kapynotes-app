@@ -421,6 +421,7 @@ class HighlightingController extends TextEditingController {
         hang: forced == null
             ? markdownLinePrefix(text, start).contentStart - start
             : 0,
+        scrolls: forced?.block,
       );
     };
   }
@@ -516,11 +517,10 @@ class HighlightingController extends TextEditingController {
   /// block's lines, its fences while they are hidden, and a table's
   /// delimiter line, which has nothing to show. A code block's lines also
   /// start [EditorMetrics.codeInset] in from the panel.
-  List<({int start, int end, double row, double inset})> _forcedRows(
-    MarkdownAnalysis analysis,
-    MarkdownConcealment concealment,
-  ) {
-    final rows = <({int start, int end, double row, double inset})>[];
+  List<({int start, int end, double row, double inset, int? block})>
+  _forcedRows(MarkdownAnalysis analysis, MarkdownConcealment concealment) {
+    final rows =
+        <({int start, int end, double row, double inset, int? block})>[];
     for (final block in analysis.blocks) {
       if (block.kind != MarkdownBlockKind.code) continue;
       final fences = analysis.fencesOf(block);
@@ -536,6 +536,7 @@ class HighlightingController extends TextEditingController {
           end: open.end,
           row: EditorMetrics.codeOpenRow,
           inset: 0,
+          block: null,
         ));
       }
       rows.add((
@@ -543,6 +544,7 @@ class HighlightingController extends TextEditingController {
         end: closeHidden ? close.start : block.end,
         row: EditorMetrics.codeRow,
         inset: EditorMetrics.codeInset,
+        block: block.start,
       ));
       if (closeHidden) {
         rows.add((
@@ -550,13 +552,20 @@ class HighlightingController extends TextEditingController {
           end: close.end,
           row: EditorMetrics.codeCloseRow,
           inset: 0,
+          block: null,
         ));
       }
     }
     for (final table in analysis.tables) {
       for (final row in table.rows) {
         if (_tableRows[row.start] case final height?) {
-          rows.add((start: row.start, end: row.end, row: height, inset: 0));
+          rows.add((
+            start: row.start,
+            end: row.end,
+            row: height,
+            inset: 0,
+            block: null,
+          ));
         }
       }
       // Hidden, the delimiter line has nothing to show and no row of its own.
@@ -567,6 +576,7 @@ class HighlightingController extends TextEditingController {
           end: table.delimiterEnd,
           row: 0.01,
           inset: 0,
+          block: null,
         ));
       }
     }
@@ -1664,7 +1674,7 @@ typedef _Styling = ({
   _Sorted<_Stretch> stretches,
   _Sorted<MarkdownMath> formulas,
   _Sorted<CodeToken> code,
-  _Sorted<({int start, int end, double row, double inset})> rows,
+  _Sorted<({int start, int end, double row, double inset, int? block})> rows,
   Map<int, int> copies,
 });
 

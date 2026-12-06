@@ -17,6 +17,9 @@ import 'note_lines.dart';
 /// line with an [inset] starts that far in from the column, and ends as far
 /// short of it. A line that wraps starts its later rows under its character
 /// at [hang], where its words begin after a list's marker or an indent.
+/// A line with [scrolls] is a code block's, whose opening fence's line
+/// starts at that offset: it runs on without wrapping, and the block's lines
+/// scroll sideways together when they run past the column (KAP-739).
 typedef LineSpan = ({
   InlineSpan span,
   List<PlaceholderDimensions> placeholders,
@@ -24,6 +27,7 @@ typedef LineSpan = ({
   double? row,
   double inset,
   int hang,
+  int? scrolls,
 });
 
 /// How the field draws its caret: [width] wide, [height] tall or a row of
@@ -289,8 +293,161 @@ class NoteLayout {
   );
   set marks(NoteMarks value) {
     if (value == _marks) return;
+    final moved = value.selection.extent != _marks.selection.extent;
     _marks = value;
+    if (moved) revealSideways(value.selection.extentOffset);
     _sliver?.markNeedsPaint();
+  }
+
+  // Code blocks scrolled sideways (KAP-739).
+
+  /// How far each code block is scrolled sideways, by its first line.
+  final Map<int, double> _sideScroll = {};
+
+  /// How far each code block can scroll sideways, by its first line, until
+  /// the next edit, restyle or width.
+  final Map<int, double> _sideExtents = {};
+
+  /// The block the pointer is over, whose scrollbar shows.
+  int? _sideHovered;
+
+  /// The block whose scrollbar is being dragged, which shows its scrollbar
+  /// wherever the pointer goes.
+  int? get sideDragged => _sideDragged;
+  int? _sideDragged;
+  set sideDragged(int? block) {
+    if (block == _sideDragged) return;
+    _sideDragged = block;
+    _sliver?.markNeedsPaint();
+  }
+
+  /// Where the scrollbar painted last, in the coordinates of the line it
+  /// was painted with, for a pointer to find.
+  ({int block, RenderNoteLine line, Rect thumb, Rect track})? _sideBar;
+
+  /// The scrollbar's colour and thickness, as the app's scrollbars have them.
+  Color sideBarColor = const Color(0x66000000);
+  double sideBarThickness = 4;
+
+  /// Told when a block scrolls sideways, as what follows the caret must be.
+  VoidCallback? onSideScrolled;
+
+  /// The code block [line] belongs to, by its opening fence's line, when its
+  /// lines scroll sideways; see [LineSpan.scrolls].
+  int? sideBlockOf(int line) => switch (spanAt(line).scrolls) {
+    final from? => lines.lineAt(from),
+    null => null,
+  };
+
+  /// How far [block] is scrolled sideways.
+  double sideScrolled(int block) => _sideScroll[block] ?? 0;
+
+  /// How far [block] can scroll sideways: how much wider than the column
+  /// its widest line runs, its inset on both sides included.
+  double sideExtent(int block) {
+    final width = _width;
+    if (width == null) return 0;
+    return _sideExtents[block] ??= () {
+      final from = lines.startOf(block);
+      var widest = 0.0;
+      // From the opening fence's line, or the code under it while the fence
+      // is hidden.
+      var line = spanAt(block).scrolls == from ? block : block + 1;
+      for (; line < length && spanAt(line).scrolls == from; line++) {
+        if (paragraphOf(line) case final SideScrollTextPainter painter) {
+          widest = math.max(widest, painter.contentWidth);
+        }
+      }
+      return math.max(0.0, widest - width);
+    }();
+  }
+
+  /// Scrolls [block] sideways [by] pixels, as far as it goes, and says
+  /// whether it moved.
+  bool scrollSideways(int block, double by) =>
+      _scrollSidewaysTo(block, sideScrolled(block) + by);
+
+  bool _scrollSidewaysTo(int block, double to) {
+    final clamped = to.clamp(0.0, sideExtent(block));
+    if (clamped == sideScrolled(block)) return false;
+    _sideScroll[block] = clamped;
+    _sliver?.markNeedsPaint();
+    onSideScrolled?.call();
+    return true;
+  }
+
+  /// Scrolls the code block holding [offset] sideways, if one does, as
+  /// little as brings the caret at [offset] inside its panel.
+  void revealSideways(int offset) {
+    final width = _width;
+    if (width == null || offset < 0 || offset > lines.textLength) return;
+    final line = lines.lineAt(offset);
+    final block = sideBlockOf(line);
+    if (block == null) return;
+    final painter = paragraphOf(line);
+    if (painter is! SideScrollTextPainter) return;
+    final scrolled = sideScrolled(block);
+    final x =
+        painter
+            .getOffsetForCaret(
+              TextPosition(offset: offset - lines.startOf(line)),
+              Rect.zero,
+            )
+            .dx +
+        scrolled;
+    final room = painter.inset;
+    if (x < scrolled + room) {
+      _scrollSidewaysTo(block, x - room);
+    } else if (x > scrolled + width - room) {
+      _scrollSidewaysTo(block, x - width + room);
+    }
+  }
+
+  /// The code block that runs past the column under [global], a point on
+  /// screen, by its first line; null where there is none.
+  int? sideBlockAt(Offset global) {
+    final sliver = _sliver;
+    if (sliver == null || !sliver.attached || _width == null) return null;
+    for (var child = sliver.firstChild; child != null;) {
+      if (child is RenderNoteLine && child.hasSize) {
+        final local = child.globalToLocal(global);
+        if (local.dy >= 0 && local.dy < child.size.height) {
+          if (local.dx < 0 || local.dx > _width!) return null;
+          final block = sideBlockOf(child.line);
+          return block != null && sideExtent(block) > 0 ? block : null;
+        }
+      }
+      child = sliver.childAfter(child);
+    }
+    return null;
+  }
+
+  /// Shows the scrollbar of the code block under [global], a point on
+  /// screen, or none for null.
+  void hoverSideways(Offset? global) {
+    final block = global == null ? null : sideBlockAt(global);
+    if (block == _sideHovered) return;
+    _sideHovered = block;
+    _sliver?.markNeedsPaint();
+  }
+
+  /// The scrollbar under [global], a point on screen, with its block and
+  /// how far the block scrolls for each pixel the thumb moves; null where
+  /// there is none.
+  ({int block, double ratio})? sideBarAt(Offset global) {
+    final bar = _sideBar;
+    if (bar == null ||
+        !bar.line.attached ||
+        (bar.block != _sideHovered && bar.block != sideDragged)) {
+      return null;
+    }
+    final local = bar.line.globalToLocal(global);
+    if (!bar.track.inflate(4).contains(local)) return null;
+    final travel = bar.track.width - bar.thumb.width;
+    return (
+      block: bar.block,
+      ratio: travel <= 0 ? 0 : sideExtent(bar.block) / travel,
+    );
   }
 
   /// How wide the writing runs, once the sliver has been laid out.
@@ -338,6 +495,22 @@ class NoteLayout {
     _spans.clear();
     _paragraphs.clear();
     _under.clear();
+    _sideExtents.clear();
+    // A block keeps its place sideways while it's written in, and follows
+    // its first line when lines above it come or go.
+    final end = edit.line + edit.removed;
+    final scrolled = Map.of(_sideScroll);
+    _sideScroll.clear();
+    for (final MapEntry(key: block, value: by) in scrolled.entries) {
+      if (block <= edit.line) {
+        _sideScroll[block] = by;
+      } else if (block >= end) {
+        _sideScroll[block - edit.removed + edit.inserted] = by;
+      }
+    }
+    if (_sideHovered case final hovered? when hovered > edit.line) {
+      _sideHovered = null;
+    }
     _heights?.apply(edit, _estimate);
     _sliver?._edited(edit);
   }
@@ -349,6 +522,7 @@ class NoteLayout {
     _spans.clear();
     _paragraphs.clear();
     _under.clear();
+    _sideExtents.clear();
     _sliver?.markNeedsLayout();
   }
 
@@ -408,6 +582,7 @@ class NoteLayout {
     _kept.clear();
     _paragraphs.clear();
     _under.clear();
+    _sideExtents.clear();
     final heights = _heights;
     if (heights == null) {
       _heights = LineHeights([
@@ -430,6 +605,7 @@ class NoteLayout {
   /// [line]'s paragraph laid out [width] wide, kept for the next time.
   TextPainter _laidOut(int line, double width) {
     final drawn = spanAt(line);
+    final block = sideBlockOf(line);
     final key = _Drawn(
       drawn.span,
       drawn.placeholders,
@@ -437,6 +613,7 @@ class NoteLayout {
       drawn.inset,
       drawn.hang,
       width,
+      block,
     );
     final kept = _kept.remove(key);
     if (kept != null) return _kept[key] = kept;
@@ -448,7 +625,21 @@ class NoteLayout {
         : drawn.span;
     final strutStyle = drawn.row == null ? strut : _forced(drawn.row!);
     final painter =
-        (drawn.inset == 0 && drawn.hang == 0
+        (block != null
+              ? SideScrollTextPainter(
+                  scrolled: () => sideScrolled(block),
+                  inset: scaler.scale(
+                    drawn.inset *
+                        strut.fontSize! *
+                        strut.height! /
+                        EditorMetrics.lineHeight,
+                  ),
+                  text: text,
+                  textDirection: TextDirection.ltr,
+                  strutStyle: strutStyle,
+                  textScaler: scaler,
+                )
+              : drawn.inset == 0 && drawn.hang == 0
               ? TextPainter(
                   text: text,
                   textDirection: TextDirection.ltr,
@@ -527,6 +718,7 @@ class _Drawn {
     this.inset,
     this.hang,
     this.width,
+    this.block,
   );
 
   final InlineSpan span;
@@ -536,6 +728,10 @@ class _Drawn {
   final int hang;
   final double width;
 
+  /// The code block whose sideways scroll the line follows, by its first
+  /// line; null for a line that wraps.
+  final int? block;
+
   @override
   bool operator ==(Object other) =>
       other is _Drawn &&
@@ -544,11 +740,19 @@ class _Drawn {
       other.inset == inset &&
       other.hang == hang &&
       other.width == width &&
+      other.block == block &&
       listEquals(other.placeholders, placeholders);
 
   @override
-  int get hashCode =>
-      Object.hash(span, row, inset, hang, width, Object.hashAll(placeholders));
+  int get hashCode => Object.hash(
+    span,
+    row,
+    inset,
+    hang,
+    width,
+    block,
+    Object.hashAll(placeholders),
+  );
 }
 
 /// A line's paragraph set [inset] in from both edges of its column: it wraps
@@ -674,6 +878,101 @@ class InsetTextPainter extends TextPainter {
         height: line.height,
         width: line.width,
         left: line.left + inset + (line.lineNumber > 0 ? _hanging : 0),
+        baseline: line.baseline,
+        lineNumber: line.lineNumber,
+      ),
+  ];
+}
+
+/// A code block's line: laid out on one row however long it runs, and
+/// moved left by how far its block is [scrolled] sideways, everywhere it is
+/// drawn or asked about, so that it answers in its column's coordinates as
+/// a line that wraps does. It is as wide as its column; [contentWidth] is
+/// how far its writing runs.
+class SideScrollTextPainter extends InsetTextPainter {
+  SideScrollTextPainter({
+    required this.scrolled,
+    super.inset,
+    super.text,
+    super.textDirection,
+    super.strutStyle,
+    super.textScaler,
+  });
+
+  /// How far the line's block is scrolled sideways now.
+  final double Function() scrolled;
+
+  double _column = 0;
+
+  Offset get _by => Offset(-scrolled(), 0);
+
+  TextBox _moved(TextBox box) {
+    final dx = _by.dx;
+    return TextBox.fromLTRBD(
+      box.left + dx,
+      box.top,
+      box.right + dx,
+      box.bottom,
+      box.direction,
+    );
+  }
+
+  /// How wide the writing runs on its one row, its inset on both sides
+  /// included.
+  double get contentWidth => super.width;
+
+  @override
+  void layout({double minWidth = 0.0, double maxWidth = double.infinity}) {
+    _column = maxWidth;
+    super.layout();
+  }
+
+  @override
+  double get width => _column;
+
+  @override
+  Size get size => Size(width, height);
+
+  @override
+  List<TextBox>? get inlinePlaceholderBoxes =>
+      super.inlinePlaceholderBoxes?.map(_moved).toList();
+
+  @override
+  void paint(Canvas canvas, Offset offset) => super.paint(canvas, offset + _by);
+
+  @override
+  TextPosition getPositionForOffset(Offset offset) =>
+      super.getPositionForOffset(offset - _by);
+
+  @override
+  Offset getOffsetForCaret(TextPosition position, Rect caretPrototype) =>
+      super.getOffsetForCaret(position, caretPrototype) + _by;
+
+  @override
+  List<TextBox> getBoxesForSelection(
+    TextSelection selection, {
+    BoxHeightStyle boxHeightStyle = BoxHeightStyle.tight,
+    BoxWidthStyle boxWidthStyle = BoxWidthStyle.tight,
+  }) => [
+    for (final box in super.getBoxesForSelection(
+      selection,
+      boxHeightStyle: boxHeightStyle,
+      boxWidthStyle: boxWidthStyle,
+    ))
+      _moved(box),
+  ];
+
+  @override
+  List<LineMetrics> computeLineMetrics() => [
+    for (final line in super.computeLineMetrics())
+      LineMetrics(
+        hardBreak: line.hardBreak,
+        ascent: line.ascent,
+        descent: line.descent,
+        unscaledAscent: line.unscaledAscent,
+        height: line.height,
+        width: line.width,
+        left: line.left + _by.dx,
         baseline: line.baseline,
         lineNumber: line.lineNumber,
       ),
@@ -1126,6 +1425,56 @@ class RenderNoteLine extends RenderBox
     );
   }
 
+  /// Under a code block's last line, while the pointer is over a block that
+  /// runs past the column: a thin scrollbar in the panel's foot, as Kapy
+  /// AI's answers show one.
+  void _paintSideBar(Canvas canvas, Offset offset) {
+    final layout = _noteLayout;
+    final block = layout.sideBlockOf(_line);
+    if (block == null ||
+        (block != layout._sideHovered && block != layout.sideDragged)) {
+      return;
+    }
+    final last =
+        _line + 1 >= layout.length ||
+        layout.spanAt(_line + 1).scrolls != _span.scrolls;
+    if (!last) return;
+    final extent = layout.sideExtent(block);
+    if (extent <= 0) return;
+    final width = layout.width!;
+    // A hidden closing fence keeps a row of the panel's foot and the gap
+    // after it; the panel's foot is the room for the bar.
+    var bottom = size.height;
+    if (_line + 1 < layout.length) {
+      final next = layout.spanAt(_line + 1);
+      if (next.scrolls == null && next.row == EditorMetrics.codeCloseRow) {
+        final row = layout.paragraphOf(_line + 1).height;
+        bottom += EditorMetrics.codePanelBottom * row / next.row!;
+      }
+    }
+    final thickness = layout.sideBarThickness;
+    const margin = 10.0;
+    final track = Rect.fromLTRB(
+      margin,
+      bottom - 3 - thickness,
+      width - margin,
+      bottom - 3,
+    );
+    final length = math.max(24.0, track.width * width / (width + extent));
+    final left =
+        track.left +
+        (track.width - length) * layout.sideScrolled(block) / extent;
+    final thumb = Rect.fromLTWH(left, track.top, length, thickness);
+    layout._sideBar = (block: block, line: this, thumb: thumb, track: track);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        thumb.shift(offset),
+        Radius.circular(thickness / 2),
+      ),
+      Paint()..color = layout.sideBarColor,
+    );
+  }
+
   @override
   void paint(PaintingContext context, Offset offset) {
     if (_span.folded) return;
@@ -1136,6 +1485,15 @@ class RenderNoteLine extends RenderBox
     final end = start + layout.lines[_line].length;
     final selection = marks.selection;
     final inked = <Rect>[];
+    // A code block's line scrolled sideways shows only inside its panel.
+    final sideways = paragraph is SideScrollTextPainter;
+    if (sideways) {
+      context.canvas
+        ..save()
+        ..clipRect(
+          Rect.fromLTWH(offset.dx, offset.dy, layout.width!, size.height),
+        );
+    }
     if (marks.wash case final wash?) {
       _paintWash(context.canvas, offset, wash, start, end);
     }
@@ -1203,6 +1561,10 @@ class RenderNoteLine extends RenderBox
       paragraph.paint(canvas, offset);
       canvas.restore();
       canvas.restore();
+    }
+    if (sideways) {
+      context.canvas.restore();
+      _paintSideBar(context.canvas, offset);
     }
     paintInlineChildren(context, offset);
     // A widget draws over whatever is under it, so the selection over one
