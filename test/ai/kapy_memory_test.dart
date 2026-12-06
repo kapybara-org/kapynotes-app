@@ -270,7 +270,14 @@ void main() {
       );
       ai.undoMemory(question.id);
       expect(ai.memories.all, hasLength(2));
-      expect(ai.memoryNote(question.id)!.line, 'Not forgotten');
+      expect(ai.memoryNote(question.id)!.line, 'Still remembered');
+
+      await ai.ask('Forget that Gunjan is my colleague');
+      expect(ai.memories.all.map((m) => m.text.v), ['I live in Pune']);
+      ai.undoMemory(question.id);
+      expect(ai.memories.all.map((m) => m.text.v), [
+        'I live in Pune',
+      ], reason: 'an undone line brings back nothing it was forgotten again');
     });
 
     test('"forget" with nothing like it says so', () async {

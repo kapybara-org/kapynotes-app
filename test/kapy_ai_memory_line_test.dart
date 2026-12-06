@@ -167,7 +167,7 @@ void main() {
     );
     expect(
       const KapyMemoryNote(forgot: ['I live in Pune']).undo.line,
-      'Not forgotten',
+      'Still remembered',
     );
   });
 }

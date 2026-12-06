@@ -846,9 +846,9 @@ class KapyMemoryNote {
       KapyMemoryNote(remembered: remembered, forgot: forgot, undone: true);
 
   /// "Remembered: Gunjan is my colleague", "Forgot: I live in Pune", or
-  /// "Forgot 12 things"; once undone, "Not remembered" or "Not forgotten".
+  /// "Forgot 12 things"; once undone, "Not remembered" or "Still remembered".
   String get line => undone
-      ? (remembered.isNotEmpty ? 'Not remembered' : 'Not forgotten')
+      ? (remembered.isNotEmpty ? 'Not remembered' : 'Still remembered')
       : [
           if (remembered.isNotEmpty) 'Remembered: ${remembered.join('; ')}',
           if (forgot.length == 1)
