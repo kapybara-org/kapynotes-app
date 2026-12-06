@@ -1515,6 +1515,11 @@ void main() {
       ai.newChat();
       await ai.ask('${'x' * 59}😀 and more');
       expect(ai.current!.title, '${'x' * 59}😀…');
+      for (final emoji in ['🇵🇹', '👍🏽', '👨‍👩‍👧']) {
+        ai.newChat();
+        await ai.ask('${'x' * 59}$emoji and more');
+        expect(ai.current!.title, '${'x' * 59}$emoji…');
+      }
     });
 
     test('picking with no chat open sets the next chat\'s model', () async {
