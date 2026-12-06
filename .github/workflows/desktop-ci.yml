@@ -88,6 +88,14 @@ jobs:
       # See dart_size_flags in packaging/release.sh.
       - run: flutter build windows --release --obfuscate --split-debug-info=build/symbols/windows --dart-define=KAPYNOTES_KAPY_AI=true
 
+      # Where the runner puts the window, on the monitor layouts that once put
+      # it past every screen (KAPY-176).
+      - name: Window placement
+        run: |
+          cmake -S tool/ci/window_bounds -B build/window_bounds
+          cmake --build build/window_bounds --config Release
+          build/window_bounds/Release/window_bounds_test.exe
+
       # Flutter's native host uses the Visual C++ runtime. Put the matching
       # app-local DLLs beside it so the installer also works on a clean PC,
       # without a prerequisite download or an administrator prompt.
@@ -126,6 +134,18 @@ jobs:
 
       - run: flutter test integration_test/voice_recording_test.dart -d windows
         timeout-minutes: 20
+
+      # The release build opens a visible window on a monitor from every saved
+      # state that once left only a taskbar button, on a 150% primary beside a
+      # 100% monitor (KAPY-176). A driver that cannot be downloaded leaves the
+      # runner's one display, with a warning, and the check still runs there.
+      - name: A second monitor at another scale
+        timeout-minutes: 8
+        run: .\tool\ci\windows_mixed_scale.ps1
+
+      - name: A visible window at start-up
+        timeout-minutes: 10
+        run: .\tool\ci\windows_startup.ps1 -Exe build\windows\x64\runner\Release\kapy_notes.exe
 
   macos:
     runs-on: xcode-27
