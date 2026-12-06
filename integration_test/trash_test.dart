@@ -68,12 +68,15 @@ void main() {
 
     final grocery = make('Grocery list\nOats, lemons, coffee');
     final draft = make('Draft for the team\nWeekly update, first pass');
-    make('Reading list\nThe Overstory, Piranesi');
-    final trip = make('Trip budget\nFlights for two, 640');
-    make('Call with Arjun\nPricing page by Friday');
     notes.trashAll([grocery]);
     clock = clock.add(const Duration(days: 12));
     notes.trashAll([draft]);
+    // The notes still in the list are today's, so the list shows them and
+    // no earlier month folds them away.
+    clock = DateTime.now().subtract(const Duration(minutes: 4));
+    make('Reading list\nThe Overstory, Piranesi');
+    final trip = make('Trip budget\nFlights for two, 640');
+    make('Call with Arjun\nPricing page by Friday');
     clock = DateTime.now();
     if (!prefs.sidebarVisible) prefs.toggleSidebar();
 
