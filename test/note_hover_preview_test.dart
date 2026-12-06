@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:kapy_notes/app.dart';
+import 'package:kapy_notes/calc/engine.dart';
+import 'package:kapy_notes/calc/value.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -21,6 +23,14 @@ import 'app_test.dart' show MemoryStore;
 import 'test_fonts.dart';
 
 final _now = DateTime(2026, 12, 5, 15);
+
+LineResult _result(int line, {bool total = false}) => LineResult(
+  line: line,
+  value: const NumberValue(12.4, 2, 2),
+  text: '12.40',
+  copyText: '12.40',
+  isTotal: total,
+);
 
 Note _note(
   String id,
@@ -847,6 +857,33 @@ void main() {
       expect(NotePreviewContent.of(many).more, isTrue);
     });
 
+    test('a line that works out an answer carries it, as the note shows it '
+        'beside the line (KAP-744)', () {
+      final note = _note(
+        'x',
+        'Budget\nCoffee: 12.40\n```\n2 + 2\n```\n- 3 + 4\ntotal',
+      );
+      final content = NotePreviewContent.of(
+        note,
+        results: {1: _result(1), 6: _result(6, total: true)},
+      );
+      final lines = content.blocks.whereType<PreviewText>().toList();
+      expect(lines.map((line) => line.text), [
+        'Coffee: 12.40',
+        '3 + 4',
+        'total',
+      ]);
+      expect(lines.map((line) => line.result), ['12.40', null, '12.40']);
+      expect(lines.map((line) => line.total), [false, false, true]);
+      expect((content.blocks[1] as PreviewCode).text, '2 + 2');
+      expect(
+        NotePreviewContent.of(
+          note,
+        ).blocks.whereType<PreviewText>().map((line) => line.result),
+        everyElement(isNull),
+      );
+    });
+
     test('an empty note says so, as the list does', () {
       final blank = NotePreviewContent.of(_note('x', 'New Note\n'));
       expect(blank.empty, isTrue);
@@ -909,6 +946,84 @@ void main() {
       );
       await mouse.moveTo(const Offset(1000, 400));
       await tester.pumpAndSettle();
+    });
+  });
+
+  group('results in the app', () {
+    late MemoryStore store;
+    late NotesStore notes;
+    late LayoutPrefs prefs;
+
+    setUp(() {
+      store = MemoryStore();
+      notes = NotesStore(store);
+      prefs = LayoutPrefs(store);
+    });
+
+    Future<void> hoverBudget(WidgetTester tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
+      store.data[Onboarding.setupKey] = true;
+      tester.view
+        ..physicalSize = const Size(1100, 760)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await notes.load();
+      for (final body in ['Budget\nRent: 180 + 232\nNotes on it', 'Other']) {
+        notes.create();
+        notes.updateBody(notes.notes.first.id, body);
+      }
+      if (!prefs.sidebarVisible) prefs.toggleSidebar();
+      await tester.pumpWidget(
+        KapyNotesApp(
+          store: store,
+          notes: notes,
+          rates: RatesRepository(store),
+          prefs: prefs,
+          shortcuts: ShortcutPrefs(store)..load(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final budget = notes.notes.firstWhere((note) => note.title == 'Budget');
+      final mouse = await _mouse(tester);
+      await _rest(tester, mouse, budget.id);
+      addTearDown(() async {
+        await mouse.moveTo(const Offset(1000, 400));
+        await tester.pumpAndSettle();
+      });
+    }
+
+    _desktop("a calculation's line shows its answer beside it, as the note "
+        'does (KAP-744)', (tester) async {
+      prefs.load();
+      await hoverBudget(tester);
+
+      expect(_inCard('Rent: 180 + 232'), findsOneWidget);
+      final result = find.descendant(
+        of: _card,
+        matching: find.byKey(const ValueKey('note-preview-result')),
+      );
+      expect(result, findsOneWidget);
+      expect(
+        find.descendant(of: result, matching: find.text('412')),
+        findsOneWidget,
+      );
+      expect(
+        tester.getCenter(result).dy,
+        closeTo(tester.getCenter(_inCard('Rent: 180 + 232')).dy, 2),
+      );
+    });
+
+    _desktop('with results turned off, the card shows none either', (
+      tester,
+    ) async {
+      prefs.load();
+      prefs.resultsVisible = false;
+      await hoverBudget(tester);
+
+      expect(_inCard('Rent: 180 + 232'), findsOneWidget);
+      expect(find.byKey(const ValueKey('note-preview-result')), findsNothing);
     });
   });
 

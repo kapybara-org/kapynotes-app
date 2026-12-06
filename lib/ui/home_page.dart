@@ -14,6 +14,7 @@ import '../audio/noise_removals.dart';
 import '../audio/voice_player.dart';
 import '../audio/voice_recording_controller.dart';
 import '../billing/note_limit.dart';
+import '../calc/engine.dart' show LineResult;
 import '../crdt/text_diff.dart';
 import '../data/voice_prefs.dart';
 import '../export/note_export.dart';
@@ -48,6 +49,7 @@ import '../files/file_picker.dart';
 import '../data/note_attachment.dart';
 import '../data/note_format.dart';
 import '../data/notes_store.dart';
+import '../data/shown_results.dart';
 import '../data/onboarding.dart';
 import 'editor/voice_chip.dart';
 import 'editor/voice_insertion.dart';
@@ -2491,6 +2493,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       return;
     }
     final folderId = _folderInFront;
+    _keepTypingForMade();
     _changeTabs(_workspace.openNoteIds, () {
       final note = widget.notes.create(
         body: Note.blankBody,
@@ -2504,7 +2507,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           Toast.show(context, folderRefusalText(refusal), isError: true);
         }
       }
-      return _workspace.openInNewTab(note.id, front: true);
+      _keepTypingForMade(note.id);
+      if (!_workspace.openInNewTab(note.id, front: true)) {
+        TypeAhead.letGo();
+        return false;
+      }
+      _focusSelectedEditorAtEnd();
+      return true;
     }, focus: false);
   }
 
@@ -2561,6 +2570,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }) {
     final recording = widget.recording;
     if (recording != null && recording.isRecording) {
+      if (!drawing) _keepTypingForMade();
       unawaited(
         recording.finishRecordingAndFlush().then((_) {
           if (mounted) {
@@ -2643,6 +2653,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final folderId = drawing ? null : _folderInFront ?? _phoneFolderShown?.id;
     final blank = drawing || body.isNotEmpty ? null : _blankNoteAlreadyOpen();
     if (blank == null && !(_noteLimit?.canCreate ?? true)) {
+      TypeAhead.letGo();
       unawaited(_explainNoteLimit(creating: true));
       return false;
     }
@@ -2662,6 +2673,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       widget.notes.startAsEmpty(blank.id);
     }
     if (!drawing && !creatingHidden) _writeOnShownDay(note.id);
+    if (!drawing) _keepTypingForMade(note.id);
     onMade?.call(note.id);
     if (folderId != null) {
       if (widget.folders?.file([note.id], folderId) case final refusal?) {
@@ -4428,13 +4440,43 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // the bottom half of it.
     if (_editorFocusSuppressed ||
         (_selectedId != null && _selectedId == _untouchedWelcomeId)) {
+      TypeAhead.letGo();
       return;
     }
-    TypeAhead.hold();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _editorFocusSuppressed) return;
       _selectedEditor?.focusAtEnd();
     });
+  }
+
+  /// What [note] shows beside its lines, for its hover card: what the
+  /// editor shows there, nothing where results are off.
+  Map<int, LineResult> _previewResults(Note note) {
+    if (!widget.prefs.resultsVisible) return const {};
+    return shownResults(
+      note,
+      noteAnalysis(note, markdown: widget.prefs.markdownEnabled),
+      engine: widget.engines.engine,
+      calculationsHidden: widget.notes.calculationsHidden(note.id),
+    );
+  }
+
+  /// The note being made, whose title what is typed meanwhile is kept for.
+  String? _typingInto;
+
+  /// Keeps what is typed from New note on for the title of the note it
+  /// makes, [made] once there is one, until that title has the keyboard
+  /// (KAP-737): no frame count or focus moving elsewhere first lets them go
+  /// astray, nor a recording that is written out before the note is made.
+  void _keepTypingForMade([String? made]) {
+    if (_editorFocusSuppressed) return;
+    _typingInto = made;
+    TypeAhead.hold(
+      ready: () => switch (_typingInto) {
+        final id? => _mountedEditorFor(id)?.hasKeyboard ?? false,
+        null => false,
+      },
+    );
   }
 
   /// Right Arrow comes after the sidebar's selection frame, so its editor is
@@ -5377,6 +5419,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                             child: LayoutBuilder(
                               builder: (_, box) => NotePreview(
                                 images: widget.notes.blobs,
+                                results: _previewResults,
                                 child: sidebar(box.maxWidth),
                               ),
                             ),

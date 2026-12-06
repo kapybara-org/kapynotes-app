@@ -479,3 +479,68 @@ class NoteGestures {
     child: child,
   );
 }
+
+/// A sideways drag by a finger, a stylus or on a trackpad that starts over
+/// something wider than its frame, a table or a code block, which [over]
+/// tells: it scrolls that sideways. A mouse drag there still selects.
+///
+/// A finger's drag is taken once it is plainly sideways, at half the touch
+/// slop: the field's own drag, which on Android moves the selection, waits
+/// for the whole slop, and a drag that goes up or down first is left to the
+/// note's scroll.
+class SidewaysDragRecognizer extends HorizontalDragGestureRecognizer {
+  SidewaysDragRecognizer({required this.over})
+    : super(
+        supportedDevices: const {
+          PointerDeviceKind.touch,
+          PointerDeviceKind.stylus,
+          PointerDeviceKind.trackpad,
+        },
+      );
+
+  final bool Function(Offset position) over;
+
+  final Map<int, Offset> _downs = {};
+  Offset _moved = Offset.zero;
+
+  @override
+  bool isPointerAllowed(PointerEvent event) =>
+      over(event.position) && super.isPointerAllowed(event);
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    _downs[event.pointer] = event.position;
+    _moved = Offset.zero;
+    super.addAllowedPointer(event);
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    if (event is PointerMoveEvent && _downs[event.pointer] != null) {
+      _moved = event.position - _downs[event.pointer]!;
+    }
+    super.handleEvent(event);
+  }
+
+  @override
+  bool hasSufficientGlobalDistanceToAccept(
+    PointerDeviceKind pointerDeviceKind,
+    double? deviceTouchSlop,
+  ) =>
+      (_moved.dx.abs() >= (deviceTouchSlop ?? kTouchSlop) / 2 &&
+          _moved.dx.abs() > _moved.dy.abs() * 2) ||
+      super.hasSufficientGlobalDistanceToAccept(
+        pointerDeviceKind,
+        deviceTouchSlop,
+      );
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {
+    _downs.clear();
+    super.didStopTrackingLastPointer(pointer);
+  }
+
+  @override
+  bool isPointerPanZoomAllowed(PointerPanZoomStartEvent event) =>
+      over(event.position) && super.isPointerPanZoomAllowed(event);
+}

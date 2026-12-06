@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/calc/highlight.dart';
 import 'package:kapy_notes/core/editor_font.dart';
@@ -158,6 +159,83 @@ void main() {
     final roomBelow = firstLine - (meta.bottom - field.dy);
     expect(roomBelow, greaterThanOrEqualTo(EditorMetrics.metaBottom));
     expect(roomBelow, lessThan(EditorMetrics.metaBottom + 10));
+  });
+
+  group('a long first line (KAP-746)', () {
+    const pasted =
+        'This is a very long single line that somebody pasted into a brand '
+        'new note from a web page and it keeps going well past where any '
+        'title would stop';
+    final cut = Note.titleCut(pasted);
+
+    testWidgets('is set at the title size only as far as a title holds, '
+        'and the meta row stays under all of it', (tester) async {
+      window(tester);
+      await tester.pumpWidget(_page('$pasted\nThe writing'));
+      await tester.pumpAndSettle();
+
+      final title = (_spanAt(tester, 2) as TextSpan).style!;
+      final rest = (_spanAt(tester, cut + 2) as TextSpan).style!;
+      final writing = (_spanAt(tester, pasted.length + 3) as TextSpan).style!;
+      expect(title.fontSize, 28);
+      expect(rest.fontSize, writing.fontSize);
+      expect(rest.fontSize, lessThan(28));
+      expect(pasted.substring(0, cut).trimRight(), endsWith('into a'));
+
+      final editable = _editable(tester);
+      final origin = editable.toGlobal(Offset.zero);
+      final last = editable.caretRect(TextPosition(offset: pasted.length));
+      final meta = tester.getRect(find.byType(NoteMetaRow));
+      expect(meta.top, greaterThanOrEqualTo(origin.dy + last.bottom - 0.5));
+      final below = editable.caretRect(TextPosition(offset: pasted.length + 1));
+      expect(origin.dy + below.top, greaterThanOrEqualTo(meta.bottom));
+    });
+
+    testWidgets('a heading counts its title past its # marks, as the list '
+        'does', (tester) async {
+      window(tester);
+      await tester.pumpWidget(_page('# $pasted\nThe writing'));
+      await tester.pumpAndSettle();
+
+      final a = 2 + pasted.indexOf('into a') + 5;
+      final title = (_spanAt(tester, a) as TextSpan).style!;
+      final rest = (_spanAt(tester, 2 + cut + 1) as TextSpan).style!;
+      expect(title.fontSize, 28);
+      expect(rest.fontSize, lessThan(28));
+    });
+
+    testWidgets('a word typed across the limit keeps the size it started '
+        'in, and the next one starts at the writing size', (tester) async {
+      window(tester);
+      await tester.pumpWidget(_page('Short\nThe writing'));
+      await tester.pumpAndSettle();
+      final controller = tester.widget<NoteField>(noteField).controller;
+      final typing = '${'word ' * 11}crossing the limit';
+      final crossing = typing.indexOf('crossing');
+      expect(crossing, lessThan(Note.titleLimit));
+      expect(crossing + 'crossing'.length, greaterThan(Note.titleLimit));
+
+      for (var typed = crossing + 1; typed <= crossing + 9; typed++) {
+        final line = typing.substring(0, typed);
+        controller.value = TextEditingValue(
+          text: '$line\nThe writing',
+          selection: TextSelection.collapsed(offset: typed),
+        );
+        await tester.pump();
+        expect(
+          (_spanAt(tester, crossing) as TextSpan).style!.fontSize,
+          28,
+          reason: '"$line" keeps "crossing" at the title size',
+        );
+      }
+      final next = crossing + 'crossing '.length;
+      controller.value = TextEditingValue(
+        text: '${typing.substring(0, next + 1)}\nThe writing',
+        selection: TextSelection.collapsed(offset: next + 1),
+      );
+      await tester.pump();
+      expect((_spanAt(tester, next) as TextSpan).style!.fontSize, lessThan(28));
+    });
   });
 
   testWidgets('an empty line under the title has a row of its own, below '
