@@ -313,7 +313,7 @@ class SidebarPeriodRow extends StatelessWidget {
       container: true,
       button: true,
       label: [
-        recapSpokenLabel(period),
+        _title,
         recapSpokenCounts(counts),
         if (holdsOpenDay) 'has the open day',
         open ? 'open' : 'folded',

@@ -221,7 +221,7 @@ void main() {
       );
       expect(
         tester.getSemantics(find.byType(SidebarDateBlock)),
-        containsSemantics(
+        isSemantics(
           label: 'Saturday, 5 December, selected day, 3 notes',
           hint: "Shows this day's notes.",
           isButton: true,
@@ -301,7 +301,7 @@ void main() {
       expect(tester.getSize(find.byType(SidebarPeriodRow)).height, 44);
       expect(
         tester.getSemantics(find.byType(SidebarPeriodRow)),
-        containsSemantics(
+        isSemantics(
           label: 'November, 14 notes, 9 tasks done, has the open day, folded',
           hint: 'Opens it.',
           isButton: true,

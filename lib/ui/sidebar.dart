@@ -1901,7 +1901,7 @@ extension on Sidebar {
       for (final (row, notes) in lines) {
         close(
           (period) => switch (row) {
-            RecapDayRow(period: RecapPeriod(:final first)) ||
+            RecapDayRow(day: final first) ||
             RecapGroupRow(
               period: RecapPeriod(:final first),
             ) => !period.contains(first),
@@ -1911,14 +1911,15 @@ extension on Sidebar {
         gap(above(before, row));
         before = row;
         switch (row) {
-          case RecapDayRow(:final period):
-            final day = period.first;
+          case RecapDayRow(:final day):
             final withMonth =
                 day.isBefore(rail.month.first) &&
                 !day.isBefore(rail.week.first);
             final date = revealing(
               SidebarDateBlock(
-                key: ValueKey('day-date-${_recapKey(period)}'),
+                key: ValueKey(
+                  'day-date-day-${day.year}-${day.month}-${day.day}',
+                ),
                 day: day,
                 today: day == rail.today,
                 withMonth: withMonth,
