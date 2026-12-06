@@ -231,7 +231,13 @@ void main() {
       }
 
       collect(
-        tester.binding.rootPipelineOwner.semanticsOwner!.rootSemanticsNode!,
+        tester
+            .binding
+            .renderViews
+            .first
+            .owner!
+            .semanticsOwner!
+            .rootSemanticsNode!,
       );
       expect(named, hasLength(1));
       expect(
