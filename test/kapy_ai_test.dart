@@ -591,8 +591,10 @@ void main() {
       );
     }, variant: TargetPlatformVariant.desktop());
 
-    testWidgets('a chat copies no chip picked for a question and no line of '
-        'what Kapy AI remembered', (tester) async {
+    testWidgets('a chat copies no chip picked for a question, no line of '
+        'what Kapy AI remembered and no line of what it left out', (
+      tester,
+    ) async {
       String? copied;
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         SystemChannels.platform,
@@ -628,7 +630,12 @@ void main() {
                   ),
                 ],
               ),
-              _answer('Two things.'),
+              _answer(
+                'Two things.',
+                leftOut: const [
+                  'Left out 4 pictures. Kapy AI looks at up to 8 in one answer.',
+                ],
+              ),
             ],
           ),
         )
@@ -638,6 +645,7 @@ void main() {
       await tester.pumpWidget(_harness(_panel(ai, controller)));
       expect(find.text('Yesterday'), findsOneWidget);
       expect(find.textContaining('Remembered'), findsOneWidget);
+      expect(find.byKey(const ValueKey('kapy-ai-left-out')), findsOneWidget);
 
       final click = await tester.startGesture(
         tester.getCenter(find.textContaining('Two things', findRichText: true)),
