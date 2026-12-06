@@ -354,6 +354,9 @@ class SidebarPeriodRow extends StatelessWidget {
                       const SizedBox(width: 6),
                     ],
                     keep: (icon == null ? 0 : 36) + 26,
+                    // An open month is its name alone, so it reads as held
+                    // inside its year, whose header carries the rule.
+                    rule: period.kind == RecapKind.year,
                   ),
                 )
               : Container(
@@ -373,16 +376,28 @@ class SidebarPeriodRow extends StatelessWidget {
                   ),
                   child: Row(
                     children: [
-                      Flexible(flex: 3, child: ExcludeSemantics(child: title)),
-                      const SizedBox(width: 8),
+                      // The name and counts as wide as they need, the
+                      // name keeping the larger share when both are cut.
                       Expanded(
-                        flex: 2,
-                        child: ExcludeSemantics(
-                          child: Text(
-                            counts.line,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: countsStyle,
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: ExcludeSemantics(
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(flex: 3, child: title),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  flex: 2,
+                                  child: Text(
+                                    counts.line,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: countsStyle,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -399,17 +414,20 @@ class SidebarPeriodRow extends StatelessWidget {
 }
 
 /// [lead] as wide as it needs, short of [keep] for [trailing] and a little
-/// of the hairline, which takes the rest of the row up to [trailing].
+/// of the hairline, which takes the rest of the row up to [trailing]; with
+/// no [rule], the room is left empty.
 class _Ruled extends StatelessWidget {
   const _Ruled({
     required this.lead,
     required this.trailing,
     required this.keep,
+    this.rule = true,
   });
 
   final Widget lead;
   final List<Widget> trailing;
   final double keep;
+  final bool rule;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -422,7 +440,7 @@ class _Ruled extends StatelessWidget {
           child: lead,
         ),
         const SizedBox(width: 12),
-        const Expanded(child: _Rule()),
+        Expanded(child: rule ? const _Rule() : const SizedBox()),
         ...trailing,
       ],
     ),

@@ -112,9 +112,13 @@ void main() {
           edge + 16 + 44 + 4 + NoteListRowFace.textStart,
         );
         expect(
-          tester.getTopLeft(today).dy,
-          tester.getTopLeft(morning).dy - 4 - 10,
-          reason: "the date's top on its card's",
+          tester
+              .getTopLeft(
+                find.descendant(of: today, matching: find.text('Today')),
+              )
+              .dy,
+          closeTo(tester.getTopLeft(morning).dy, 2),
+          reason: "the weekday level with its first row's title",
         );
       },
     );

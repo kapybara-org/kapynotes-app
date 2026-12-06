@@ -135,10 +135,25 @@ void main() {
           expect(border.top.width, increaseContrast ? 1.5 : 1);
           expect(_face(tester).borderRadius, BorderRadius.circular(8));
           if (!increaseContrast) {
-            expect(
-              palette.dayOutline,
-              dark ? const Color(0xFFE8772E) : const Color(0xFFD0662A),
-            );
+            // The accent itself in dark; in light the accent deepened to
+            // 3:1 on every surface, about the board's #D0662A.
+            double ratio(Color a, Color b) {
+              final (x, y) = (a.computeLuminance(), b.computeLuminance());
+              return ((x > y ? x : y) + 0.05) / ((x > y ? y : x) + 0.05);
+            }
+
+            if (dark) {
+              expect(palette.dayOutline, palette.accent);
+            } else {
+              expect(palette.dayOutline, const Color(0xFFCF6529));
+              for (final ground in [
+                palette.sidebarBackground,
+                palette.cardBackground,
+                palette.selectedBackground,
+              ]) {
+                expect(ratio(palette.dayOutline, ground), greaterThan(3));
+              }
+            }
           }
         });
       }

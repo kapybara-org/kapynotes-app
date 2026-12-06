@@ -1844,7 +1844,6 @@ class KapyTheme {
     onAccent: Color(0xFFFFFFFF),
     accentFill: Color(0xFFC05815),
     accentText: Color(0xFFE8772E),
-    dayOutline: Color(0xFFE8772E),
     dots: [
       Color(0xFFC9A447),
       Color(0xFFC4734F),
@@ -1887,7 +1886,6 @@ class KapyTheme {
     onAccent: Color(0xFFFFFFFF),
     accentFill: Color(0xFFBD5A22),
     accentText: Color(0xFFB9551A),
-    dayOutline: Color(0xFFD0662A),
     dots: [
       Color(0xFFA88424),
       Color(0xFFB5643F),
@@ -2578,7 +2576,6 @@ class _Tones {
     required this.timeline,
     required this.dayHover,
     required this.cardHover,
-    required this.dayOutline,
     required this.accent,
     required this.onAccent,
     required this.accentFill,
@@ -2641,9 +2638,6 @@ class _Tones {
   final Color dayHover;
   final Color cardHover;
 
-  /// The open day's outline round its date (E3, p-H-0).
-  final Color dayOutline;
-
   final Color accent;
   final Color onAccent;
   final Color accentFill;
@@ -2677,7 +2671,6 @@ class _Tones {
         timeline: move(timeline),
         dayHover: move(dayHover),
         cardHover: move(cardHover),
-        dayOutline: dayOutline,
         accent: accent,
         onAccent: onAccent,
         accentFill: accentFill,
@@ -2770,7 +2763,9 @@ CalcPalette _fromTones(_Tones t) {
     pageBorder: t.hairline,
     textDivider: t.mark,
     timelineLine: t.timeline,
-    dayOutline: t.dayOutline,
+    // The accent, deepened where a 1 px line would fall under 3:1 on a
+    // surface it can sit on: #D0662A on Riverbank light (tokens.md).
+    dayOutline: _legible(t.accent, grounds, toward: t.text, ratio: 3),
     dayHover: t.dayHover,
     cardRowHover: t.cardHover,
     switchThumb: const Color(0xFFFFFFFF),

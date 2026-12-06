@@ -1843,17 +1843,19 @@ extension on Sidebar {
           index: index,
         );
         if (index == 0 && beside != null) {
-          // The day's date sits beside its first row, and a day of one note
-          // is as tall as its date at least.
+          // The day's date sits beside its first row, its weekday level
+          // with the row's title, and a day of one note is as tall as its
+          // date at least.
+          const drop = 6.0;
           rows.add(
             (context) => Stack(
               clipBehavior: Clip.none,
               fit: StackFit.passthrough,
               children: [
                 if (list.length == 1 && besideHeight != null)
-                  SizedBox(height: besideHeight(context)),
+                  SizedBox(height: besideHeight(context) + drop),
                 card(context),
-                Positioned(left: margin, top: 0, child: beside),
+                Positioned(left: margin, top: drop, child: beside),
               ],
             ),
           );
@@ -1980,8 +1982,18 @@ extension on Sidebar {
               opened.add((
                 period: period,
                 start: rows.length,
-                header: (_) => ColoredBox(
-                  color: ground,
+                // Held only while rows scroll under it, so its foot is
+                // marked where they are cut.
+                header: (context) => DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: ground,
+                    border: Border(
+                      bottom: BorderSide(
+                        color: context.palette.controlBorder,
+                        width: AppHairline.of(context),
+                      ),
+                    ),
+                  ),
                   child: padded(periodRow('recap-held')),
                 ),
               ));
