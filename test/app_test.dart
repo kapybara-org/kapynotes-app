@@ -6382,7 +6382,7 @@ void main() {
           NotesGroupHeading() => [heading.label, ?heading.detail].join(' '),
           RecapDayTitle() => [heading.label, ?heading.date].join(' '),
           RecapSectionTitle() => heading.label,
-          RecapPeriodCard() => recapSpokenLabel(heading.period),
+          RecapPeriodCard() => heading.period.label,
           _ => throw StateError('not a heading'),
         },
     ];

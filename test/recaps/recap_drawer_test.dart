@@ -18,8 +18,6 @@ class _Calls {
 
   late final hooks = RecapDrawerHooks(
     onAsk: asked.add,
-    openNote: (id) => went.add('note:$id'),
-    play: (_) => went.add('play'),
     saveAsNote: (_) => went.add('save'),
     shareImage: (_, _) async => went.add('share'),
     onManageAccounts: () => went.add('accounts'),

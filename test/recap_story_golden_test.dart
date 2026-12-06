@@ -21,7 +21,6 @@ void main() {
   };
 
   final actions = RecapStoryActions(
-    openNote: (_) {},
     saveAsNote: (_) {},
     shareImage: (_, _) async {},
     onRemake: () {},
