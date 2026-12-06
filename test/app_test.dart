@@ -15599,6 +15599,18 @@ void main() {
               drawn.add(rect);
             }
           }
+
+          // A title too long for one line takes a second before its "…".
+          const lisbon = 'Lisbon trip planning in October, flights and stays';
+          folders.file([notes.create(body: '$lisbon\nTAP').id], acme.id);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          final title = tester.renderObject<RenderParagraph>(find.text(lisbon));
+          final line = title.getFullHeightForCaret(
+            const TextPosition(offset: 0),
+          );
+          expect((title.size.height / line).round(), 2);
+          expect(title.didExceedMaxLines, isTrue);
         }, variant: phones);
 
         testWidgets("a long press anywhere on a note's row opens the note's "
