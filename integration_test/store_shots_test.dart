@@ -255,15 +255,18 @@ class _Seed {
         pricingCallRecording(
           offset: callBody.indexOf(anchor),
           points: const [
-            'Show the annual plan first, with the monthly price under it.',
-            'Put the annual plan on the left, highlighted, and monthly as '
-                'the second option.',
+            'Go through the pricing page before Friday, so the new layout is '
+                'ready for the team to review together on that day.',
+            'Show the annual plan first, with the monthly price underneath it, '
+                'so people see the better deal before anything else.',
+            'Put annual on the left, highlighted, and monthly as the second '
+                'option, so the two plans read side by side at a glance.',
             'Ask billing whether the first invoice can be split across two '
-                'months.',
-            'Finance said the first invoice is the hard sell.',
-            'Show the 40-seat tier as a price per seat, not a total.',
-            'Send Arjun the deck tomorrow morning.',
-            'The pricing page is due Friday.',
+                'months, since Finance said the first one is the hard sell.',
+            'Show the 40-seat tier as a price per seat, not a total, so '
+                'bigger teams can compare it with the monthly plan easily.',
+            'Send Arjun the deck tomorrow morning, with the page due Friday, '
+                'so there is time to fix anything that comes back.',
           ],
         ),
       ],
@@ -344,8 +347,8 @@ RecapStory _withChart(RecapStory base, List<int> chart, int longestRun) {
 /// out, so the longest run is 10 to 21 November, 12 days, and Wednesday the
 /// 18th the busiest.
 final _november = _withChart(sampleMonth(), const [
-  3, 3, 4, 3, 2, 4, 3, 3, 0, 3, 4, 3, 4, 5, 3, 4, 5, 7, 4, 3, 2, 0, //
-  4, 3, 4, 3, 2, 3, 2, 3,
+  3, 3, 3, 3, 3, 5, 3, 3, 0, 3, 4, 3, 3, 5, 3, 4, 3, 7, 4, 3, 3, 0, //
+  4, 3, 3, 3, 3, 3, 3, 3,
 ], 12);
 
 /// 2026: 412 notes over the twelve months, March the busiest and August the
