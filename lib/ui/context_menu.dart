@@ -21,6 +21,10 @@ import 'touch_sheet.dart';
 /// the menu, and what it opens, stay inside, and [avoidGlobalBounds] is the
 /// row it was opened on, which the menu leaves uncovered.
 ///
+/// A menu and what it opens keep off whatever sits to the left of the
+/// [KapyMenuPane] that holds [context], the spaces rail, as they keep inside
+/// the window.
+///
 /// A line whose value is in [submenus] opens a submenu instead of closing
 /// the menu: [onSubmenu] opens its list beside the menu, level with that
 /// line, while the menu stays open under it, and says whether the menu
@@ -60,9 +64,12 @@ Future<T?> showKapyContextMenu<T>({
     );
   }
 
+  final pane = KapyMenuPane.boundsOf(context);
   final route = _KapyContextMenuRoute<T>(
     position: overlay.globalToLocal(globalPosition),
     preferredBounds: preferredBounds,
+    pane: pane,
+    paneLeft: pane == null ? null : overlay.globalToLocal(pane.topLeft).dx,
     avoidBounds: avoidBounds,
     items: items,
     capturedThemes: InheritedTheme.capture(
@@ -85,7 +92,7 @@ Future<T?> showKapyContextMenu<T>({
         globalPosition.dx > bounds.center.dx ? 1 : -1,
         globalPosition.dy > bounds.center.dy ? 1 : -1,
       ),
-      within: preferredGlobalBounds,
+      within: preferredGlobalBounds ?? pane,
     ));
   }
   return choice;
@@ -170,6 +177,8 @@ class _KapyContextMenuRoute<T> extends PopupRoute<T> with ToastMenuRoute<T> {
   _KapyContextMenuRoute({
     required this.position,
     required this.preferredBounds,
+    required this.pane,
+    required this.paneLeft,
     required this.avoidBounds,
     required this.items,
     required this.capturedThemes,
@@ -198,6 +207,11 @@ class _KapyContextMenuRoute<T> extends PopupRoute<T> with ToastMenuRoute<T> {
   final Offset position;
   final double minWidth;
   final Rect? preferredBounds;
+
+  /// The pane the menu keeps off the left of, in global coordinates, and its
+  /// left edge in the overlay's.
+  final Rect? pane;
+  final double? paneLeft;
   final Rect? avoidBounds;
   final List<PopupMenuEntry<T>> items;
   final CapturedThemes capturedThemes;
@@ -254,7 +268,7 @@ class _KapyContextMenuRoute<T> extends PopupRoute<T> with ToastMenuRoute<T> {
         math.max(bounds.bottom, top - PopoverAtSpot.besideInset + 1),
       ),
       corner: Alignment.topLeft,
-      within: null,
+      within: pane,
     ));
     _inSubmenu = false;
     final navigator = this.navigator;
@@ -309,6 +323,7 @@ class _KapyContextMenuRoute<T> extends PopupRoute<T> with ToastMenuRoute<T> {
         delegate: KapyMenuLayout(
           position: position,
           preferredBounds: preferredBounds,
+          paneLeft: paneLeft,
           avoidBounds: avoidBounds,
           mediaPadding: mediaPadding,
         ),
@@ -392,6 +407,7 @@ class KapyMenuLayout extends SingleChildLayoutDelegate {
     required this.position,
     required this.mediaPadding,
     this.preferredBounds,
+    this.paneLeft,
     this.avoidBounds,
   });
 
@@ -401,14 +417,19 @@ class KapyMenuLayout extends SingleChildLayoutDelegate {
 
   final Offset position;
   final Rect? preferredBounds;
+
+  /// The left edge of the pane the menu keeps to, where something beside the
+  /// pane on the left, the spaces rail, is not for a menu to cover.
+  final double? paneLeft;
   final Rect? avoidBounds;
   final EdgeInsets mediaPadding;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
-    final safe = _clear(
-      mediaPadding,
-    ).deflateRect(Offset.zero & constraints.biggest);
+    final safe = _keepOffRail(
+      _clear(mediaPadding).deflateRect(Offset.zero & constraints.biggest),
+      paneLeft,
+    );
     final right = safe.right - position.dx - _pointerGap;
     final left = position.dx - safe.left;
     final loose = BoxConstraints.loose(
@@ -430,7 +451,10 @@ class KapyMenuLayout extends SingleChildLayoutDelegate {
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
-    final safe = _clear(mediaPadding).deflateRect(Offset.zero & size);
+    final safe = _keepOffRail(
+      _clear(mediaPadding).deflateRect(Offset.zero & size),
+      paneLeft,
+    );
     final Offset(:dx, :dy) = position;
     final list = preferredBounds?.intersect(safe);
     final holds =
@@ -486,6 +510,7 @@ class KapyMenuLayout extends SingleChildLayoutDelegate {
   bool shouldRelayout(KapyMenuLayout oldDelegate) =>
       position != oldDelegate.position ||
       preferredBounds != oldDelegate.preferredBounds ||
+      paneLeft != oldDelegate.paneLeft ||
       avoidBounds != oldDelegate.avoidBounds ||
       mediaPadding != oldDelegate.mediaPadding;
 }
@@ -494,6 +519,54 @@ class KapyMenuLayout extends SingleChildLayoutDelegate {
 /// screen's insets, and 8 more inside the window.
 EdgeInsets _clear(EdgeInsets mediaPadding) =>
     mediaPadding + const EdgeInsets.all(8);
+
+/// [safe] with its left edge no further left than 8 inside the pane that
+/// starts at [paneLeft], when there is one and the window has room for it.
+Rect _keepOffRail(Rect safe, double? paneLeft) {
+  if (paneLeft == null) return safe;
+  final left = math.max(safe.left, paneLeft + 8);
+  return left >= safe.right
+      ? safe
+      : Rect.fromLTRB(left, safe.top, safe.right, safe.bottom);
+}
+
+/// Marks the pane a window's menus keep to: what sits beside it on the left,
+/// the spaces rail, stays uncovered by a menu or what it opens.
+class KapyMenuPane extends StatefulWidget {
+  const KapyMenuPane({super.key, required this.child});
+
+  final Widget child;
+
+  /// Where the pane holding [context] is on screen; null outside one.
+  static Rect? boundsOf(BuildContext context) {
+    final scope = context.getInheritedWidgetOfExactType<_MenuPaneScope>();
+    final box = scope?.pane.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.attached || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero) & box.size;
+  }
+
+  @override
+  State<KapyMenuPane> createState() => _KapyMenuPaneState();
+}
+
+class _KapyMenuPaneState extends State<KapyMenuPane> {
+  final _pane = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) => _MenuPaneScope(
+    pane: _pane,
+    child: KeyedSubtree(key: _pane, child: widget.child),
+  );
+}
+
+class _MenuPaneScope extends InheritedWidget {
+  const _MenuPaneScope({required this.pane, required super.child});
+
+  final GlobalKey pane;
+
+  @override
+  bool updateShouldNotify(_MenuPaneScope oldWidget) => false;
+}
 
 /// Where a menu sat, and the corner it hung from: the one at the point it
 /// opened at. A list or a field one of its choices opens hangs from the same
@@ -546,9 +619,10 @@ class PopoverAtSpot extends SingleChildLayoutDelegate {
       final loose = BoxConstraints.loose(
         constraints.biggest,
       ).deflate(_clear(mediaPadding));
-      final safe = _clear(
-        mediaPadding,
-      ).deflateRect(Offset.zero & constraints.biggest);
+      final safe = _keepOffRail(
+        _clear(mediaPadding).deflateRect(Offset.zero & constraints.biggest),
+        spot.within?.left,
+      );
       // Over the menu, the list still leaves [besidePeek] of it showing.
       final room = math.max(
         safe.right - spot.bounds.left - besidePeek,
@@ -584,6 +658,10 @@ class PopoverAtSpot extends SingleChildLayoutDelegate {
     final safe = _clear(mediaPadding).deflateRect(Offset.zero & size);
     final (:bounds, :corner, :within) = spot;
     if (_besideMenu) {
+      final safe = _keepOffRail(
+        _clear(mediaPadding).deflateRect(Offset.zero & size),
+        within?.left,
+      );
       final right = bounds.right + _besideGap;
       final left = bounds.left - _besideGap - childSize.width;
       final fitsRight = right + childSize.width <= safe.right;

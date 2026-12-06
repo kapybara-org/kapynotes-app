@@ -541,9 +541,9 @@ void main() {
     }
   });
 
-  testWidgets('each day hugs its label in a 26 cell, 4 from the next; only '
-      'the filled day reads in the text colour, and the dots are quiet, as '
-      '2KEM-0 draws the week (KAP-515)', (tester) async {
+  testWidgets('each day is a 26 cell as wide as the widest label, 4 from the '
+      'next; only the filled day reads in the text colour, and the dots are '
+      'quiet, as 2KEM-0 draws the week (KAP-515)', (tester) async {
     await pumpStrip(
       tester,
       notes: [note('a', 'A', thursday), note('b', 'B', DateTime(2026, 11, 18))],
@@ -565,11 +565,46 @@ void main() {
     final label = tester.getSize(
       find.descendant(of: day(19), matching: find.byType(Text)),
     );
-    expect(tester.getSize(day(19)).width, closeTo(label.width + 20, 0.01));
+    final width = tester.getSize(day(19)).width;
+    expect(width, greaterThanOrEqualTo(label.width + 20));
+    for (final date in [16, 17, 18, 20, 21, 22]) {
+      expect(tester.getSize(day(date)).width, width, reason: 'day $date');
+    }
     expect(labelOf(19), palette.tonalForeground);
     expect(labelOf(18), palette.textSecondary);
     expect(dotOf(19), palette.textSecondary);
     expect(dotOf(18), palette.textDivider);
+  });
+
+  testWidgets('the week holds still while days are picked, whatever their '
+      'weekday or how many figures their date has (KAP-745)', (tester) async {
+    await pumpStrip(tester, picked: DateTime(2026, 11, 19));
+    final back = find.byKey(const ValueKey('day-strip-back'));
+    final forward = find.byKey(const ValueKey('day-strip-forward'));
+    final left = tester.getTopLeft(back).dx;
+    final right = tester.getTopRight(forward).dx;
+    final month = tester.getTopLeft(
+      find.byKey(const ValueKey('day-strip-month')),
+    );
+    for (final pick in [day(22), day(21), day(20), day(19), day(18)]) {
+      await tap(tester, pick);
+      expect(tester.getTopLeft(back).dx, left);
+      expect(tester.getTopRight(forward).dx, right);
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('day-strip-month'))),
+        month,
+      );
+    }
+    for (var step = 0; step < 4; step++) {
+      await tap(tester, back);
+      expect(tester.getTopLeft(back).dx, left, reason: 'week $step back');
+      expect(tester.getTopRight(forward).dx, right);
+    }
+    for (var step = 0; step < 9; step++) {
+      await tap(tester, forward);
+      expect(tester.getTopLeft(back).dx, left, reason: 'week $step on');
+      expect(tester.getTopRight(forward).dx, right);
+    }
   });
 
   testWidgets('at 2× text the week gives up days rather than run past its '

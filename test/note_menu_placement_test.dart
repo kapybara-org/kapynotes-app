@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ui/context_menu.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
+import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'golden_test.dart' show goldenFolders, goldenNotes, pumpForGolden;
@@ -117,6 +118,58 @@ void main() {
       );
     }
   }
+
+  testWidgets("at 400 wide the page's More menu and its Move to folder… list, "
+      "and a right-click in the note, keep off the spaces rail (KAP-743)", (
+    tester,
+  ) async {
+    await pumpForGolden(
+      tester,
+      size: const Size(400, 800),
+      brightness: Brightness.light,
+      platform: TargetPlatform.linux,
+    );
+    goldenFolders.create('Work');
+    await tester.pumpAndSettle();
+    final rail = tester.getRect(find.byType(SpacesRail));
+    expect(rail.left, 0);
+
+    await tester.tap(find.byKey(const ValueKey('page-more')));
+    await tester.pumpAndSettle();
+    final menu = tester.getRect(
+      find.byKey(const ValueKey('kapy-context-menu')),
+    );
+    expect(menu.left, greaterThanOrEqualTo(rail.right));
+    await tester.tap(find.byKey(const ValueKey('page-more-folder')));
+    await tester.pumpAndSettle();
+    final picker = tester.getRect(find.byKey(const ValueKey('folder-picker')));
+    expect(picker.left, greaterThanOrEqualTo(rail.right), reason: '$picker');
+    expect(picker.right, lessThanOrEqualTo(400));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+
+    for (final x in [120.0, 200.0, 260.0, 300.0, 380.0]) {
+      await tester.tapAt(
+        Offset(x, 300),
+        buttons: kSecondaryButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      final shown = find.byKey(const ValueKey('kapy-context-menu'));
+      if (shown.evaluate().isEmpty) continue;
+      final box = tester.getRect(shown);
+      expect(
+        box.left,
+        greaterThanOrEqualTo(rail.right),
+        reason: 'a click at x $x opened $box',
+      );
+      expect(box.right, lessThanOrEqualTo(400));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+    }
+  });
 
   testWidgets('a row near the bottom opens its menu above it, and a row near '
       'the top opens it below', (tester) async {
