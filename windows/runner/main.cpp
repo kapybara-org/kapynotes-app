@@ -15,8 +15,8 @@ namespace {
 constexpr wchar_t kInstanceMutexName[] = L"Local\\KapyNotes.SingleInstance";
 
 // How long a launch waits for a copy that holds the lock but shows no window
-// before starting anyway, and how often it looks for that window meanwhile.
-constexpr DWORD kStaleInstanceMs = 5000;
+// to let go, and how often it looks for that window meanwhile.
+constexpr DWORD kClosingInstanceMs = 30000;
 constexpr DWORD kInstancePollMs = 100;
 
 // Wakes the copy that is already running and reports whether there was one.
@@ -36,16 +36,20 @@ bool HandOverToRunningInstance() {
   // Taken, but perhaps with no window to hand over to yet: the previous copy
   // is on its way out — the installer closes it before putting it back — or
   // still on its way in. An owner that dies holding the mutex hands it over
-  // abandoned; that counts as let go. One that neither lets go nor shows a
-  // window in time is stuck on its way out, and its notes were written before
-  // its window went, so this launch starts rather than leave nothing on
-  // screen. Its mutex handle stays open, so the lock passes to this copy
-  // when the stuck one finally ends.
+  // abandoned; that counts as let go. Until it lets go it may still be
+  // writing the notes, so this launch never starts beside it. One that is
+  // still closing after the wait gets a message rather than a silent exit,
+  // so a click on the icon always puts something on screen.
   HWND running = ::FindWindowW(Win32Window::WindowClassName(), nullptr);
   for (DWORD waited = 0; running == nullptr; waited += kInstancePollMs) {
-    if (waited >= kStaleInstanceMs) {
-      startup_log::Mark("instance", "stale lock, starting anyway");
-      return false;
+    if (waited >= kClosingInstanceMs) {
+      startup_log::Mark("instance", "previous copy still closing");
+      ::CloseHandle(lock);
+      ::MessageBoxW(nullptr,
+                    L"Kapy Notes is still closing. Try again in a moment.",
+                    L"Kapy Notes",
+                    MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+      return true;
     }
     const DWORD wait = ::WaitForSingleObject(lock, kInstancePollMs);
     if (wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED) {

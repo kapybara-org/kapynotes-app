@@ -137,11 +137,10 @@ jobs:
 
       # The release build opens a visible window on a monitor from every saved
       # state that once left only a taskbar button, on a 150% primary beside a
-      # 100% monitor (KAPY-176). A virtual display that will not install leaves
-      # the runner's one display, and the check still runs there.
+      # 100% monitor (KAPY-176). A driver that cannot be downloaded leaves the
+      # runner's one display, with a warning, and the check still runs there.
       - name: A second monitor at another scale
-        continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 8
         run: .\tool\ci\windows_mixed_scale.ps1
 
       - name: A visible window at start-up

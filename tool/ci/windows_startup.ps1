@@ -45,7 +45,9 @@ public static class KapyWindow {
 
   public static void PerMonitorAware() { SetProcessDpiAwarenessContext(new IntPtr(-4)); }
 
-  public static IntPtr Find(int pid) {
+  public static IntPtr Find(int pid) { return Find(pid, "FLUTTER_RUNNER_WIN32_WINDOW"); }
+
+  public static IntPtr Find(int pid, string className) {
     IntPtr found = IntPtr.Zero;
     EnumWindows((hwnd, l) => {
       uint owner;
@@ -53,7 +55,7 @@ public static class KapyWindow {
       if (owner != (uint)pid) return true;
       var name = new StringBuilder(64);
       GetClassName(hwnd, name, name.Capacity);
-      if (name.ToString() != "FLUTTER_RUNNER_WIN32_WINDOW") return true;
+      if (name.ToString() != className) return true;
       found = hwnd;
       return false;
     }, IntPtr.Zero);
@@ -114,7 +116,8 @@ $scenarios = [ordered]@{
   'saved-on-screen'        = @{ store = @{ 'windowX.v1' = $beyond; 'windowY.v1' = 180; 'windowWidth.v1' = 600; 'windowHeight.v1' = 720 } }
   'saved-minimised'        = @{ store = @{ 'windowX.v1' = -32000; 'windowY.v1' = -32000; 'windowWidth.v1' = 160; 'windowHeight.v1' = 28 } }
   'saved-zero-size'        = @{ store = @{ 'windowX.v1' = 100; 'windowY.v1' = 100; 'windowWidth.v1' = 0; 'windowHeight.v1' = 0 } }
-  'stale-instance-lock'    = @{ store = $null; stale = $true }
+  'previous-copy-closing'  = @{ store = $null; holdSeconds = 8 }
+  'previous-copy-stuck'    = @{ store = $null; holdSeconds = 300; expectMessage = $true }
 }
 
 # With a monitor scaled less than the primary, the window is created on the
@@ -151,22 +154,29 @@ foreach ($name in $scenarios.Keys) {
   [void][KapyWindow]::SetCursorPos($cursor[0], $cursor[1])
 
   $holder = $null
-  if ($scenario.stale) {
+  if ($scenario.holdSeconds) {
     # A process that holds the single-instance lock and shows no window, as a
-    # copy stuck on its way out does.
+    # copy on its way out does, until it ends.
     $holder = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList @(
       '-NoProfile', '-Command',
-      '$m = [System.Threading.Mutex]::new($true, ''Local\KapyNotes.SingleInstance''); Start-Sleep 120')
+      "`$m = [System.Threading.Mutex]::new(`$true, 'Local\KapyNotes.SingleInstance'); Start-Sleep $($scenario.holdSeconds)")
     Start-Sleep -Seconds 3
   }
+  $limit = if ($scenario.expectMessage) { 45 } else { $TimeoutSeconds }
 
   $started = Get-Date
   $app = Start-Process -FilePath $exePath -PassThru
   $result = 'no window'
   $hwnd = [IntPtr]::Zero
-  while (((Get-Date) - $started).TotalSeconds -lt $TimeoutSeconds) {
+  while (((Get-Date) - $started).TotalSeconds -lt $limit) {
     Start-Sleep -Milliseconds 500
     if ($app.HasExited) { $result = "exited with $($app.ExitCode)"; break }
+    if ($scenario.expectMessage) {
+      if ([KapyWindow]::Find($app.Id) -ne [IntPtr]::Zero) { $result = 'started beside a copy that holds the lock'; break }
+      $dialog = [KapyWindow]::Find($app.Id, '#32770')
+      if ($dialog -ne [IntPtr]::Zero -and [KapyWindow]::IsWindowVisible($dialog)) { $result = 'ok: told the person the previous copy is still closing'; break }
+      continue
+    }
     $hwnd = [KapyWindow]::Find($app.Id)
     if ($hwnd -eq [IntPtr]::Zero) { continue }
     $rect = New-Object KapyWindow+RECT
