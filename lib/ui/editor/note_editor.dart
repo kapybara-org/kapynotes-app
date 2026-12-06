@@ -1463,6 +1463,22 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// up within a round trip to the platform; this is generous for a slow one.
   static const _staleInputWindow = Duration(seconds: 2);
 
+  /// Whether [newValue] reads as typing over the selection [oldValue] shows,
+  /// which only an edit built on what is shown can know of: a title chosen
+  /// to type over as New note starts the blank note open over (KAP-761).
+  static bool _typesOverSelection(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final selection = oldValue.selection;
+    if (!selection.isValid || selection.isCollapsed) return false;
+    final before = oldValue.text.substring(0, selection.start);
+    final after = oldValue.text.substring(selection.end);
+    return newValue.text.length >= before.length + after.length &&
+        newValue.text.startsWith(before) &&
+        newValue.text.endsWith(after);
+  }
+
   /// The first input formatter: an edit from the keyboard built on the text
   /// the editor showed before it last took the store's.
   ///
@@ -1490,7 +1506,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       return newValue;
     }
     if (oldValue.text != take.to ||
-        DateTime.now().difference(take.at) > _staleInputWindow) {
+        DateTime.now().difference(take.at) > _staleInputWindow ||
+        _typesOverSelection(oldValue, newValue)) {
       _lastTake = null;
       return newValue;
     }

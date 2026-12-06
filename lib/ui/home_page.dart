@@ -4456,6 +4456,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _editorFocusSuppressed) return;
       _selectedEditor?.focusAtEnd();
+      if (_typingInto == _selectedId && !_typingShown) {
+        _typingShown = true;
+        if (_typingReachesMade()) TypeAhead.letGo();
+      }
     });
   }
 
@@ -4474,20 +4478,27 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// The note being made, whose title what is typed meanwhile is kept for.
   String? _typingInto;
 
+  /// Whether [_typingInto] has been shown as made, its caret put in its
+  /// title. Till then its editor may have the keyboard and still hold what
+  /// it held: New note starts over the blank note already being typed in.
+  bool _typingShown = false;
+
   /// Keeps what is typed from New note on for the title of the note it
   /// makes, [made] once there is one, until that title has the keyboard
   /// (KAP-737): no frame count or focus moving elsewhere first lets them go
-  /// astray, nor a recording that is written out before the note is made.
+  /// astray, nor a recording that is written out before the note is made,
+  /// nor a blank note made new again before its editor shows it (KAP-761).
   void _keepTypingForMade([String? made]) {
     if (_editorFocusSuppressed) return;
     _typingInto = made;
-    TypeAhead.hold(
-      ready: () => switch (_typingInto) {
-        final id? => _mountedEditorFor(id)?.hasKeyboard ?? false,
-        null => false,
-      },
-    );
+    _typingShown = false;
+    TypeAhead.hold(ready: _typingReachesMade);
   }
+
+  bool _typingReachesMade() => switch (_typingInto) {
+    final id? when _typingShown => _mountedEditorFor(id)?.hasKeyboard ?? false,
+    _ => false,
+  };
 
   /// Right Arrow comes after the sidebar's selection frame, so its editor is
   /// already mounted and can take the caret immediately. Unlike the deferred

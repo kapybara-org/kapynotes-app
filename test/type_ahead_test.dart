@@ -416,6 +416,49 @@ void main() {
     );
   }
 
+  for (final (pace, typing) in <(String, Future<void> Function(WidgetTester))>[
+    (
+      'at once',
+      (tester) async {
+        await type(tester, 'Table first');
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await type(tester, '/table');
+      },
+    ),
+    ('a key a frame', (tester) => typeFramed(tester, 'Table first\n/table')),
+  ]) {
+    testOnBothMacAndLinux(
+      'what is typed $pace after New note starts the blank note open over '
+      'names it, and nothing of the blank note is left (KAP-761)',
+      (tester) async {
+        await pump(tester);
+        await selectAllOfTheList(tester);
+        await press(tester, ShortcutAction.newNote);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await type(tester, '/table');
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        final blank = notes.notes.firstWhere((note) => note.id != listId).id;
+
+        await press(tester, ShortcutAction.newNote);
+        await typing(tester);
+        await tester.pumpAndSettle();
+
+        expect(
+          notes.notes.map((note) => note.id),
+          unorderedEquals([listId, blank]),
+        );
+        expect(
+          find.byKey(const ValueKey('slash-command-menu')),
+          findsOneWidget,
+        );
+        expect(notes.byId(blank)!.body, 'Table first\n\n');
+        expect(notes.byId(listId)!.body, _list);
+      },
+    );
+  }
+
   testOnBothMacAndLinux(
     'what is typed right after Tasks opens from its key goes into its add '
     'row (KAP-761)',
