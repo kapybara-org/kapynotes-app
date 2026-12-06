@@ -18,29 +18,41 @@ void main() {
   String answer(RecapPeriod period) => recapAnswer(w.maker.chatOf(period)!)!;
 
   group('making', () {
-    test('a day costs what it quoted, 1, and is kept as a recap', () async {
-      final ai = ScriptedEngine([dayAnswer]);
+    test('a month costs what it quoted, 2, and is kept as a recap', () async {
+      final ai = ScriptedEngine([monthDigest, monthAnswer]);
       await w.start(engine: ai);
-      final quote = w.maker.quote(w.day);
-      expect(quote.credits, 1);
-      expect(quote.digest.counts.notes, 3);
+      final quote = w.maker.quote(w.month);
+      expect(quote.credits, 2);
+      expect(quote.digest.counts.notes, 10);
 
       expect(await w.maker.make(quote), isTrue);
 
       expect(ai.paid, quote.credits);
-      expect(w.maker.hasRecap(w.day), isTrue);
-      expect(w.maker.runOf(w.day), isNull);
-      expect(w.maker.recordOf(w.day)!.numbers.counts.notes, 3);
+      expect(w.maker.hasRecap(w.month), isTrue);
+      expect(w.maker.runOf(w.month), isNull);
+      expect(w.maker.recordOf(w.month)!.numbers.counts.notes, 10);
     });
 
-    test('a week costs what it quoted, 2', () async {
-      final ai = ScriptedEngine(['A digest.', 'TITLE: Your week']);
-      await w.start(engine: ai);
-      final quote = w.maker.quote(w.week);
-      expect(quote.credits, 2);
+    test('a year costs what it quoted, a digest and the recap', () async {
+      final ai = ScriptedEngine(['A digest.', 'TITLE: Your year']);
+      await w.start(
+        engine: ai,
+        more: (world) {
+          for (var day = 1; day <= 25; day++) {
+            world.note(
+              'y$day',
+              '2026-03-${day.toString().padLeft(2, '0')}T09:00:00Z',
+            );
+          }
+        },
+      );
+      final year = periodOf(DateTime(2026, 11, 16), RecapKind.year);
+      final quote = w.maker.quote(year);
+      expect(quote.tooLittle, isFalse);
+      expect(quote.credits, 3);
       await w.maker.make(quote);
-      expect(ai.paid, 2);
-      expect(w.maker.hasRecap(w.week), isTrue);
+      expect(ai.paid, 3);
+      expect(w.maker.hasRecap(year), isTrue);
     });
 
     test('spends nothing when it would now cost more than it quoted', () async {
@@ -72,14 +84,14 @@ void main() {
     });
 
     test('spends nothing when the model changed since the quote', () async {
-      final ai = ScriptedEngine([dayAnswer]);
+      final ai = ScriptedEngine([monthDigest, monthAnswer]);
       await w.start(engine: ai);
       w.ai.defaultModel = const KapyModel(
         kind: KapyModelKind.codex,
         id: 'gpt',
         label: 'GPT',
       );
-      final own = w.maker.quote(w.day);
+      final own = w.maker.quote(w.month);
       expect(own.credits, 0);
       w.ai.defaultModel = KapyModel.cloud;
       expect(await w.maker.make(own), isFalse);
@@ -89,44 +101,56 @@ void main() {
     test('shows its progress while it keeps going without a drawer', () async {
       final ai = GatedEngine();
       await w.start(engine: ai);
-      final made = w.make(w.week);
+      final made = w.make(w.month);
       await pumpEventQueue();
-      expect(w.maker.progressOf(w.week), (made: 0, parts: 2));
-      expect(w.maker.making!.period, w.week);
-      expect(w.maker.progressOf(w.day), isNull);
+      expect(w.maker.progressOf(w.month), (made: 0, parts: 2));
+      expect(w.maker.making!.period, w.month);
 
       ai.reply('A digest.');
       await pumpEventQueue();
-      expect(w.maker.progressOf(w.week), (made: 1, parts: 2));
+      expect(w.maker.progressOf(w.month), (made: 1, parts: 2));
 
-      ai.reply('TITLE: Your week');
+      ai.reply('TITLE: Your month');
       expect(await made, isTrue);
-      expect(w.maker.progressOf(w.week), isNull);
+      expect(w.maker.progressOf(w.month), isNull);
       expect(w.maker.making, isNull);
-      expect(w.maker.hasRecap(w.week), isTrue);
+      expect(w.maker.hasRecap(w.month), isTrue);
     });
 
     test('makes one recap at a time', () async {
       final ai = GatedEngine();
-      await w.start(engine: ai);
-      final made = w.make(w.week);
+      await w.start(
+        engine: ai,
+        more: (world) {
+          for (var day = 1; day <= 10; day++) {
+            world.note(
+              'o$day',
+              '2026-10-${day.toString().padLeft(2, '0')}T09:00:00Z',
+            );
+          }
+        },
+      );
+      final october = periodOf(DateTime(2026, 10, 16), RecapKind.month);
+      final made = w.make(w.month);
       await pumpEventQueue();
-      expect(await w.make(w.day), isFalse);
+      expect(await w.make(october), isFalse);
       ai.reply('A digest.');
       await pumpEventQueue();
-      ai.reply('TITLE: Your week');
+      ai.reply('TITLE: Your month');
       await made;
     });
 
     test('counts the numbers once the calls are back', () async {
       final ai = GatedEngine();
       await w.start(engine: ai);
-      final made = w.make(w.day);
+      final made = w.make(w.month);
+      await pumpEventQueue();
+      ai.reply(monthDigest);
       await pumpEventQueue();
       w.world.store.hide('c');
-      ai.reply(dayAnswer);
+      ai.reply(monthAnswer);
       await made;
-      expect(w.maker.recordOf(w.day)!.numbers.counts.notes, 2);
+      expect(w.maker.recordOf(w.month)!.numbers.counts.notes, 9);
     });
   });
 
@@ -136,24 +160,24 @@ void main() {
       () async {
         final ai = GatedEngine();
         await w.start(engine: ai);
-        final made = w.make(w.week);
+        final made = w.make(w.month);
         await pumpEventQueue();
-        w.maker.stop(w.week);
-        expect(w.maker.runOf(w.week)!.stopping, isTrue);
+        w.maker.stop(w.month);
+        expect(w.maker.runOf(w.month)!.stopping, isTrue);
         ai.reply('A digest.');
         await made;
 
         expect(ai.waiting, isEmpty);
         expect(ai.paid, 1);
-        expect(w.maker.runOf(w.week), isNull);
-        expect(w.maker.hasRecap(w.week), isFalse);
-        expect(w.maker.quote(w.week).credits, 1);
+        expect(w.maker.runOf(w.month), isNull);
+        expect(w.maker.hasRecap(w.month), isFalse);
+        expect(w.maker.quote(w.month).credits, 1);
 
-        final again = ScriptedEngine(['TITLE: Your week']);
+        final again = ScriptedEngine(['TITLE: Your month']);
         w.ai.engine = again;
-        await w.make(w.week);
+        await w.make(w.month);
         expect(again.paid, 1);
-        expect(w.maker.hasRecap(w.week), isTrue);
+        expect(w.maker.hasRecap(w.month), isTrue);
       },
     );
 
@@ -162,58 +186,58 @@ void main() {
       () async {
         final ai = GatedEngine();
         await w.start(engine: ai);
-        final made = w.make(w.week);
+        final made = w.make(w.month);
         await pumpEventQueue();
         ai.reply('A digest.');
         await pumpEventQueue();
         ai.fail(const AnswerFailed('Kapy AI is busy.'));
         await made;
 
-        final run = w.maker.runOf(w.week)!;
+        final run = w.maker.runOf(w.month)!;
         expect(run.end, RecapEnd.failed);
         expect((run.failedPart, run.parts), (2, 2));
-        expect(w.maker.quote(w.week).credits, 1);
+        expect(w.maker.quote(w.month).credits, 1);
 
-        final again = ScriptedEngine(['TITLE: Your week']);
+        final again = ScriptedEngine(['TITLE: Your month']);
         w.ai.engine = again;
-        await w.make(w.week);
+        await w.make(w.month);
         expect(ai.paid + again.paid, 2);
-        expect(w.maker.runOf(w.week), isNull);
-        expect(w.maker.hasRecap(w.week), isTrue);
+        expect(w.maker.runOf(w.month), isNull);
+        expect(w.maker.hasRecap(w.month), isTrue);
       },
     );
 
     test('offline before anything came back used nothing', () async {
       final ai = GatedEngine();
       await w.start(engine: ai);
-      final made = w.make(w.day);
+      final made = w.make(w.month);
       await pumpEventQueue();
       ai.fail(const AnswerOffline());
       await made;
-      expect(w.maker.runOf(w.day)!.end, RecapEnd.offline);
+      expect(w.maker.runOf(w.month)!.end, RecapEnd.offline);
       expect(ai.paid, 0);
     });
 
     test('offline after a part came back is an error that resumes', () async {
       final ai = GatedEngine();
       await w.start(engine: ai);
-      final made = w.make(w.week);
+      final made = w.make(w.month);
       await pumpEventQueue();
       ai.reply('A digest.');
       await pumpEventQueue();
       ai.fail(const AnswerOffline());
       await made;
-      expect(w.maker.runOf(w.week)!.end, RecapEnd.failed);
+      expect(w.maker.runOf(w.month)!.end, RecapEnd.failed);
     });
 
     test('anything else that goes wrong is an error, not a crash', () async {
       final ai = GatedEngine();
       await w.start(engine: ai);
-      final made = w.make(w.day);
+      final made = w.make(w.month);
       await pumpEventQueue();
       ai.fail(StateError('boom'));
       await made;
-      expect(w.maker.runOf(w.day)!.end, RecapEnd.failed);
+      expect(w.maker.runOf(w.month)!.end, RecapEnd.failed);
       expect(w.maker.making, isNull);
     });
   });
@@ -222,9 +246,9 @@ void main() {
     test('too few left asks nothing', () async {
       final ai = ScriptedEngine();
       await w.start(engine: ai, left: 1);
-      expect(await w.make(w.week), isFalse);
+      expect(await w.make(w.month), isFalse);
       expect(ai.asked, isEmpty);
-      final run = w.maker.runOf(w.week)!;
+      final run = w.maker.runOf(w.month)!;
       expect(run.end, RecapEnd.noCredits);
       expect(run.usage!.remaining, 1);
     });
@@ -232,7 +256,7 @@ void main() {
     test('running out partway keeps the parts and says so', () async {
       final ai = GatedEngine();
       await w.start(engine: ai);
-      final made = w.make(w.week);
+      final made = w.make(w.month);
       await pumpEventQueue();
       ai.reply('A digest.');
       await pumpEventQueue();
@@ -242,33 +266,33 @@ void main() {
         ),
       );
       await made;
-      final run = w.maker.runOf(w.week)!;
+      final run = w.maker.runOf(w.month)!;
       expect(run.end, RecapEnd.noCredits);
       expect(run.usage!.limit, 50);
-      expect(w.maker.quote(w.week).credits, 1);
+      expect(w.maker.quote(w.month).credits, 1);
     });
 
     test('Kapy AI Cloud locked asks to sign in or to upgrade', () async {
       final ai = ScriptedEngine();
       await w.start(engine: ai);
       w.ai.held = const KapyCloudLocked(signIn: true, upgrade: true);
-      await w.make(w.day);
-      expect(w.maker.runOf(w.day)!.end, RecapEnd.signIn);
+      await w.make(w.month);
+      expect(w.maker.runOf(w.month)!.end, RecapEnd.signIn);
       w.ai.held = const KapyCloudLocked(signIn: false, upgrade: true);
-      await w.make(w.day);
-      expect(w.maker.runOf(w.day)!.end, RecapEnd.upgrade);
+      await w.make(w.month);
+      expect(w.maker.runOf(w.month)!.end, RecapEnd.upgrade);
       expect(ai.asked, isEmpty);
     });
 
     test('a session that ended partway asks to sign in', () async {
       final ai = ScriptedEngine([const AnswerSignInNeeded()]);
       await w.start(engine: ai);
-      await w.make(w.day);
-      expect(w.maker.runOf(w.day)!.end, RecapEnd.signIn);
+      await w.make(w.month);
+      expect(w.maker.runOf(w.month)!.end, RecapEnd.signIn);
     });
 
     test('an account of their own costs nothing and needs no usage', () async {
-      final ai = ScriptedEngine([dayAnswer]);
+      final ai = ScriptedEngine([monthDigest, monthAnswer]);
       await w.start(engine: ai, left: null, pro: false);
       w.ai.set(
         accounts: [
@@ -282,21 +306,25 @@ void main() {
         ],
       );
       expect(w.maker.model.kind, KapyModelKind.claudeCode);
-      expect(w.maker.quote(w.day).credits, 0);
-      expect(await w.make(w.day), isTrue);
-      expect(w.maker.hasRecap(w.day), isTrue);
+      expect(w.maker.quote(w.month).credits, 0);
+      expect(await w.make(w.month), isTrue);
+      expect(w.maker.hasRecap(w.month), isTrue);
     });
   });
 
   group('takes words out', () {
     setUp(() async {
-      await w.start(engine: ScriptedEngine([dayAnswer]));
-      await w.make(w.day);
-      expect(answer(w.day), contains('Alpha plan'));
+      await w.start(
+        engine: ScriptedEngine([monthDigest, monthAnswer]),
+        more: (world) =>
+            world.note('z', '2026-10-30T09:00:00Z', body: 'Zulu\nOctober'),
+      );
+      await w.make(w.month);
+      expect(answer(w.month), contains('Alpha plan'));
     });
 
     void expectPruned(String id) {
-      expect(answer(w.day), isNot(contains('Alpha plan')));
+      expect(answer(w.month), isNot(contains('Alpha plan')));
       expect(w.maker.handled, contains(id));
       expect(w.local.data[RecapMaker.handledKey], contains(id));
     }
@@ -327,10 +355,10 @@ void main() {
 
     test('a delete held for Undo takes nothing out until it is final', () {
       w.world.store.holdDelete(['a']);
-      expect(answer(w.day), contains('Alpha plan'));
+      expect(answer(w.month), contains('Alpha plan'));
       expect(w.maker.handled, isEmpty);
       w.world.store.undoDelete(['a']);
-      expect(answer(w.day), contains('Alpha plan'));
+      expect(answer(w.month), contains('Alpha plan'));
       w.world.store.holdDelete(['a']);
       w.world.store.deleteAll(['a']);
       expectPruned('a');
@@ -338,10 +366,10 @@ void main() {
 
     test('a note in Recently deleted is left out where it is read, and taken '
         'out for good only once it is deleted for good', () {
-      String read() => w.maker.story(w.day)!.lines.text;
+      String read() => w.maker.story(w.month)!.lines.text;
       final before = w.world.store.trashAll(['a']);
       expect(read(), isNot(contains('Beta call')));
-      expect(answer(w.day), contains('Alpha plan'));
+      expect(answer(w.month), contains('Alpha plan'));
       expect(w.maker.handled, isEmpty);
       w.world.store.undoTrash(before);
       expect(read(), contains('Alpha plan'));
@@ -349,7 +377,7 @@ void main() {
       w.world.store.trashAll(['a']);
       w.world.store.putBackAll(['a']);
       expect(read(), contains('Beta call'));
-      expect(read(), isNot(contains('Alpha plan')), reason: 'edited today');
+      expect(read(), contains('Alpha plan'), reason: 'still in the month');
       expect(w.maker.handled, isEmpty);
 
       w.world.store.trashAll(['a']);
@@ -367,29 +395,29 @@ void main() {
     });
 
     test('a note the recap never read is left alone', () {
-      w.world.store.hide('d');
-      expect(answer(w.day), contains('Alpha plan'));
+      w.world.store.hide('z');
+      expect(answer(w.month), contains('Alpha plan'));
       expect(w.maker.handled, isEmpty);
     });
 
     test('reopening passes what was handled, and keeps it', () {
       w.world.store.hide('a');
-      final pruned = w.maker.chatOf(w.day)!;
+      final pruned = w.maker.chatOf(w.month)!;
       w.maker.dispose();
       w.maker = w.build();
       expect(w.maker.handled, {'a'});
-      expect(w.maker.chatOf(w.day), same(pruned));
-      expect(w.maker.story(w.day)!.dropped, isFalse);
+      expect(w.maker.chatOf(w.month), same(pruned));
+      expect(w.maker.story(w.month)!.dropped, isFalse);
     });
 
     test('reopening takes out a hide no path saw', () {
       w.maker.dispose();
       w.world.store.hide('b');
-      final story = w.maker.story(w.day)!;
+      final story = w.maker.story(w.month)!;
       expect(story.dropped, isTrue);
       expect(story.lines.text, isNot(contains('Beta call')));
       w.maker = w.build();
-      expect(answer(w.day), isNot(contains('Beta call')));
+      expect(answer(w.month), isNot(contains('Beta call')));
       expect(w.maker.handled, {'b'});
     });
 
