@@ -4,7 +4,9 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/sync/account.dart';
-import 'package:kapy_notes/ui/spaces_rail.dart' show AccountAvatar;
+import 'package:kapy_notes/ui/page_toolbar.dart' show PageToolbar;
+import 'package:kapy_notes/ui/spaces_rail.dart'
+    show AccountAvatar, SignedOutFace;
 import 'package:material_ui/material_ui.dart';
 
 import 'golden_test.dart' show pumpForGolden;
@@ -14,7 +16,7 @@ import 'support/onboarding_account.dart';
 void main() {
   const iphone = Size(393, 852);
   const notOnline = 'Not signed in. Notes are only on this device.';
-  const hint = 'Your notes are only on this device.';
+  const hint = 'Your notes are only on this\u00A0device.';
   final phoneAccount = find.byKey(const ValueKey('phone-account'));
   final railAccount = find.byKey(const ValueKey('rail-account'));
   Finder mark(Finder spot) => find.descendant(
@@ -131,6 +133,10 @@ void main() {
       expect(mark(railAccount), findsOneWidget);
       expect(find.byTooltip(notOnline), findsOneWidget);
       expect(
+        tester.widget<PageToolbar>(find.byType(PageToolbar)).save?.onlyHere,
+        isTrue,
+      );
+      expect(
         find.bySemanticsLabel('Account & sync. $notOnline'),
         findsOneWidget,
       );
@@ -146,6 +152,25 @@ void main() {
       );
       expect(find.text('Email me a code'), findsOneWidget);
       semantics.dispose();
+    });
+    testWidgets('signed in on a desktop, the rail and the save status are as '
+        'before', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1280, 800),
+        brightness: Brightness.light,
+        signedIn: true,
+      );
+      expect(mark(railAccount), findsNothing);
+      expect(
+        find.descendant(of: railAccount, matching: find.text('S')),
+        findsOneWidget,
+      );
+      expect(find.byTooltip(notOnline), findsNothing);
+      expect(
+        tester.widget<PageToolbar>(find.byType(PageToolbar)).save?.onlyHere,
+        isFalse,
+      );
     });
   });
 
@@ -176,6 +201,10 @@ void main() {
       ]) {
         expect(find.descendant(of: row, matching: find.text(text)), findsOne);
       }
+      expect(
+        find.descendant(of: row, matching: find.byType(SignedOutFace)),
+        findsOneWidget,
+      );
       final signIn = find.descendant(
         of: row,
         matching: find.byKey(const ValueKey('account-row-sign-in')),
@@ -210,6 +239,38 @@ void main() {
       expect(find.text('Account & sync · Pro'), findsOneWidget);
       expect(find.text("You're not signed in"), findsNothing);
       expect(find.byKey(const ValueKey('account-row-sign-in')), findsNothing);
+      expect(find.byType(SignedOutFace), findsNothing);
+    });
+
+    testWidgets('at large text, Sign in goes under the words, in line with '
+        'them, and grows with its word', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await pumpPhone(tester);
+      await tester.tap(phoneAccount);
+      await tester.pumpAndSettle();
+
+      final row = find.byKey(const ValueKey('settings-section-account'));
+      final subtitle = find.descendant(
+        of: row,
+        matching: find.text('Notes are only on this device'),
+      );
+      final signIn = find.byKey(const ValueKey('account-row-sign-in'));
+      final word = find.descendant(of: signIn, matching: find.text('Sign in'));
+      expect(
+        tester.getTopLeft(signIn).dy,
+        greaterThan(tester.getBottomLeft(subtitle).dy),
+      );
+      expect(tester.getTopLeft(signIn).dx, tester.getTopLeft(subtitle).dx);
+      expect(
+        tester.getSize(signIn).height,
+        greaterThanOrEqualTo(tester.getSize(word).height + 12),
+      );
+      expect(
+        tester.getRect(signIn).right,
+        lessThanOrEqualTo(tester.getRect(row).right),
+      );
+      expect(tester.takeException(), isNull);
     });
   });
 

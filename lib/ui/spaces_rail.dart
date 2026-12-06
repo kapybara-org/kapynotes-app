@@ -661,7 +661,10 @@ class AccountAvatar extends StatelessWidget {
 
     final Widget face;
     if (signedOut) {
-      face = _SignedOutFace(extent: extent);
+      face = SignedOutFace(
+        key: const ValueKey('account-signed-out'),
+        extent: extent,
+      );
     } else if (user != null &&
         photo != null &&
         photo.startsWith('data:image/')) {
@@ -745,8 +748,8 @@ class AccountAvatar extends StatelessWidget {
 /// and on the circle's edge at half past four a small cloud struck through,
 /// in a notch cut from the circle so it reads on any background. Shape tells
 /// it, not colour.
-class _SignedOutFace extends StatelessWidget {
-  const _SignedOutFace({required this.extent});
+class SignedOutFace extends StatelessWidget {
+  const SignedOutFace({super.key, required this.extent});
 
   final double extent;
 
@@ -756,7 +759,6 @@ class _SignedOutFace extends StatelessWidget {
     final badge = (extent * 0.34).roundToDouble();
     final centre = extent / 2 * (1 + math.sqrt1_2);
     return SizedBox.square(
-      key: const ValueKey('account-signed-out'),
       dimension: extent,
       child: Stack(
         clipBehavior: Clip.none,

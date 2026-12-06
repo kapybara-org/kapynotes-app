@@ -2702,8 +2702,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.prefs.markSignedOutHintShown();
     Toast.show(
       context,
-      'Your notes are only on this device.',
-      icon: KapyIcons.cloudOffRounded,
+      // Held to "this device", so a narrow phone breaks it into two
+      // full lines rather than leaving a word alone on the second.
+      'Your notes are only on this\u00A0device.',
       action: 'Sign in',
       onAction: () => _showSettings(section: SettingsSection.account),
       duration: const Duration(seconds: 5),
@@ -5609,6 +5610,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   account.state == AccountState.signedOut &&
                   account.signedOutReason != null,
             ),
+      onlyHere: _signedOut,
     );
   }
 

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/rendering.dart' show RenderAnimatedOpacity;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/sync/sync_service.dart' show SyncStatus;
@@ -47,7 +48,9 @@ void main() {
       status.dispose();
       store.dispose();
     });
-    await tester.pumpWidget(harness((status: status, problem: problem)));
+    await tester.pumpWidget(
+      harness((status: status, problem: problem, onlyHere: false)),
+    );
     addTearDown(() => tester.pumpWidget(const SizedBox()));
     return (store, status);
   }
@@ -168,12 +171,67 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   });
 
+  for (final (onlyHere, platform, glyph) in [
+    (false, TargetPlatform.macOS, KapyIcons.cloudRounded),
+    (false, TargetPlatform.iOS, KapyIcons.cloudRounded),
+    (true, TargetPlatform.macOS, KapyIcons.laptopOutlined),
+    (true, TargetPlatform.iOS, KapyIcons.smartPhoneOutlined),
+  ]) {
+    testWidgets(
+      '${onlyHere ? 'signed out' : 'signed in'} on ${platform.name}, saving '
+      'shows ${onlyHere ? 'the device and says "Saved on this device"' : ''
+                'the cloud and says "Saved", as before'}',
+      (tester) async {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        final semantics = tester.ensureSemantics();
+        final writes = ValueNotifier(StoreWrite.written);
+        final status = SaveStatus(writes);
+        addTearDown(status.dispose);
+        await tester.pumpWidget(
+          harness((status: status, problem: null, onlyHere: onlyHere)),
+        );
+        addTearDown(() => tester.pumpWidget(const SizedBox()));
+        Finder icon(KapyIconData data) => find.descendant(
+          of: label,
+          matching: find.byWidgetPredicate(
+            (widget) => widget is KapyIcon && widget.icon == data,
+          ),
+        );
+
+        status.edited();
+        writes.value = StoreWrite.pending;
+        await tester.pump();
+        expect(shown(tester), 'Saving…');
+        expect(icon(glyph), findsOneWidget);
+
+        writes.value = StoreWrite.written;
+        await tester.pump(const Duration(seconds: 1));
+        expect(shown(tester), 'Saved');
+        expect(icon(glyph), findsOneWidget);
+        if (onlyHere) {
+          expect(icon(KapyIcons.cloudRounded), findsNothing);
+          expect(find.byTooltip('Saved on this device'), findsOneWidget);
+          expect(find.bySemanticsLabel('Saved on this device'), findsOneWidget);
+        } else {
+          expect(find.byType(Tooltip), findsNothing);
+          expect(find.bySemanticsLabel('Saved'), findsOneWidget);
+          expect(find.bySemanticsLabel(RegExp('this device')), findsNothing);
+        }
+        await tester.pump(const Duration(seconds: 4));
+        semantics.dispose();
+      },
+    );
+  }
+
   testWidgets("a write the disk refuses says \"Couldn't save\" until a retry "
       'lands, then "Saved"', (tester) async {
     final writes = ValueNotifier(StoreWrite.written);
     final status = SaveStatus(writes);
     addTearDown(status.dispose);
-    await tester.pumpWidget(harness((status: status, problem: null)));
+    await tester.pumpWidget(
+      harness((status: status, problem: null, onlyHere: false)),
+    );
     addTearDown(() => tester.pumpWidget(const SizedBox()));
 
     status.edited();

@@ -56,6 +56,7 @@ import 'mobile_data_sheet.dart';
 import 'model_terms_sheet.dart';
 import 'notebook_paper.dart';
 import 'profile_avatar.dart';
+import 'spaces_rail.dart' show SignedOutFace;
 import 'settings/sharing_section.dart';
 import 'settings_rows.dart';
 import 'theme_cards.dart';
@@ -4937,6 +4938,28 @@ class _AccountRow extends StatelessWidget {
       ),
       AccountState.ready => (label, 'Signed in'),
     };
+    // Sign in ends the line while the words beside it have room, and goes
+    // under them, in line with them, once large text leaves them a few words
+    // a line. The pill grows with its word either way.
+    final stacked = MediaQuery.textScalerOf(context).scale(15) > 20;
+    final signIn = Container(
+      key: const ValueKey('account-row-sign-in'),
+      constraints: const BoxConstraints(minHeight: 30),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      decoration: BoxDecoration(
+        color: palette.tonalBackground,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+      ),
+      child: Text(
+        'Sign in',
+        style: chromeStyle(
+          size: 14,
+          line: 18,
+          weight: AppWeight.semibold,
+          color: palette.tonalForeground,
+        ),
+      ),
+    );
     return Semantics(
       button: true,
       label: signedOut ? '$title. $subtitle. Sign in' : null,
@@ -4955,6 +4978,8 @@ class _AccountRow extends StatelessWidget {
                   image: user.image,
                   extent: 40,
                 )
+              else if (signedOut)
+                const SignedOutFace(extent: 40)
               else
                 Container(
                   width: 40,
@@ -4994,38 +5019,22 @@ class _AccountRow extends StatelessWidget {
                         color: palette.textTertiary,
                       ),
                     ),
+                    if (signedOut && stacked) ...[
+                      const SizedBox(height: 8),
+                      signIn,
+                    ],
                   ],
                 ),
               ),
               const SizedBox(width: 12),
-              if (signedOut)
-                ExcludeSemantics(
-                  child: Container(
-                    key: const ValueKey('account-row-sign-in'),
-                    height: 30,
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: palette.tonalBackground,
-                      borderRadius: BorderRadius.circular(AppRadii.pill),
-                    ),
-                    child: Text(
-                      'Sign in',
-                      style: chromeStyle(
-                        size: 14,
-                        line: 18,
-                        weight: AppWeight.semibold,
-                        color: palette.tonalForeground,
-                      ),
-                    ),
-                  ),
-                )
-              else
+              if (!signedOut)
                 KapyIcon(
                   KapyIcons.chevronRightRounded,
                   size: 14,
                   color: palette.textTertiary,
-                ),
+                )
+              else if (!stacked)
+                signIn,
             ],
           ),
         ),
