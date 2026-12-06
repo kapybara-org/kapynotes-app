@@ -1,0 +1,236 @@
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/note.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_mentions.dart';
+import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'fake_kapy_ai.dart';
+import 'test_fonts.dart';
+
+final _today = DateTime(2026, 12, 5);
+final _field = find.byKey(const ValueKey('kapy-ai-field'));
+final _card = find
+    .ancestor(of: _field, matching: find.byType(DecoratedBox))
+    .first;
+
+Future<FakeKapyAi> _pump(
+  WidgetTester tester, {
+  required TargetPlatform platform,
+  required Size size,
+  KapyModel model = KapyModel.cloud,
+}) async {
+  AppPlatform.debugTargetPlatformOverride = platform;
+  addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+  addTearDown(tester.view.reset);
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  final ai = FakeKapyAi(
+    pro: true,
+    usage: CloudUsage(remaining: 450, limit: 500, resetsAt: DateTime(2026, 12)),
+  )..set(model: model);
+  final controller = KapyAiPanelController()..open();
+  addTearDown(controller.dispose);
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: KapyTheme.light(),
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.bottomRight,
+          child: SizedBox(
+            width: 380,
+            height: 600,
+            child: KapyAiPanel(
+              kapyAi: ai,
+              controller: controller,
+              noteOf: (id) => (title: 'Note $id', archived: false),
+              onOpenNote: (_) {},
+              onManageAccounts: () {},
+              onClose: controller.close,
+              now: () => DateTime(2026, 12, 5, 12),
+              mentionPlace: () => KapyMentionPlace(
+                notes: [
+                  Note(
+                    id: 'a',
+                    body: 'Trip',
+                    createdAt: _today,
+                    updatedAt: _today,
+                  ),
+                ],
+                today: _today,
+                notesOnDay: (_) => const [],
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  FocusManager.instance.primaryFocus?.unfocus();
+  await tester.pump();
+  return ai;
+}
+
+Key _key(String name) => ValueKey(name);
+
+bool _hits(WidgetTester tester, Finder control, Offset at) {
+  final result = HitTestResult();
+  tester.binding.hitTestInView(result, at, tester.view.viewId);
+  final target = tester.renderObject(control);
+  return result.path.any((entry) => entry.target == target);
+}
+
+const _probe = 0.1;
+
+/// The area a touch lands on the control in, found by walking out from its
+/// centre in steps of [_probe] until a touch no longer reaches it.
+Rect _area(WidgetTester tester, Finder control) {
+  final centre = tester.getCenter(control);
+  double walk(Offset step) {
+    var from = 0.0;
+    while (from < 80 &&
+        _hits(tester, control, centre + step * (from + _probe))) {
+      from += _probe;
+    }
+    return from + _probe / 2;
+  }
+
+  return Rect.fromLTRB(
+    centre.dx - walk(const Offset(-1, 0)),
+    centre.dy - walk(const Offset(0, -1)),
+    centre.dx + walk(const Offset(1, 0)),
+    centre.dy + walk(const Offset(0, 1)),
+  );
+}
+
+const _sideways = Size(844, 390);
+const _tablet = Size(1024, 768);
+
+void main() {
+  setUpAll(loadTestFonts);
+
+  for (final (name, size) in [
+    ('a phone on its side', _sideways),
+    ('a tablet', _tablet),
+  ]) {
+    group('on $name', () {
+      testWidgets('every control takes a 44 pt touch, drawn at 28', (
+        tester,
+      ) async {
+        await _pump(tester, platform: TargetPlatform.iOS, size: size);
+        final model = find.byKey(_key('kapy-ai-model-button'));
+        final add = find.byKey(_key('kapy-ai-add'));
+        final send = find.byKey(_key('kapy-ai-send'));
+        expect(tester.getSize(add), const Size(28, 28));
+        expect(tester.getSize(send), const Size(28, 28));
+        expect(tester.getSize(model).height, lessThanOrEqualTo(28));
+        for (final control in [model, add, send]) {
+          final area = _area(tester, control);
+          expect(
+            area.width,
+            greaterThanOrEqualTo(44 - _probe),
+            reason: '$control',
+          );
+          expect(
+            area.height,
+            greaterThanOrEqualTo(44 - _probe),
+            reason: '$control',
+          );
+        }
+        final ring = _area(tester, find.byKey(_key('kapy-ai-credits-ring')));
+        expect(ring.height, greaterThanOrEqualTo(44 - _probe));
+        expect(ring.width, greaterThanOrEqualTo(36 - _probe));
+      });
+
+      testWidgets('Stop takes the same 44 pt as Ask', (tester) async {
+        final ai = await _pump(
+          tester,
+          platform: TargetPlatform.iOS,
+          size: size,
+        );
+        ai.writing = (chatId: 'c', text: 'Working on it');
+        ai.set(answering: true);
+        await tester.pump();
+        final area = _area(tester, find.byKey(_key('kapy-ai-stop')));
+        expect(area.width, greaterThanOrEqualTo(44 - _probe));
+        expect(area.height, greaterThanOrEqualTo(44 - _probe));
+      });
+
+      testWidgets(
+        "no two areas overlap, and none covers a neighbour's centre",
+        (tester) async {
+          await _pump(tester, platform: TargetPlatform.iOS, size: size);
+          final controls = [
+            for (final name in [
+              'kapy-ai-model-button',
+              'kapy-ai-add',
+              'kapy-ai-send',
+              'kapy-ai-credits-ring',
+            ])
+              find.byKey(_key(name)),
+          ];
+          for (final control in controls) {
+            final area = _area(tester, control);
+            for (final other in controls) {
+              if (other == control) continue;
+              expect(
+                area.deflate(0.5).overlaps(_area(tester, other).deflate(0.5)),
+                isFalse,
+                reason: '$control and $other',
+              );
+              expect(
+                area.contains(tester.getCenter(other)),
+                isFalse,
+                reason: '$control covers $other',
+              );
+            }
+          }
+        },
+      );
+
+      testWidgets('a tap in the reach, beside the drawing, lands', (
+        tester,
+      ) async {
+        final ai = await _pump(
+          tester,
+          platform: TargetPlatform.iOS,
+          size: size,
+        );
+        await tester.tap(_field);
+        await tester.enterText(_field, 'Hello');
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pump();
+        final send = tester.getRect(find.byKey(_key('kapy-ai-send')));
+        await tester.tapAt(Offset(send.right + 7, send.bottom + 7));
+        await tester.pump();
+        expect(ai.calls, ['ask:Hello:']);
+      });
+
+      testWidgets('is as tall as it was, 74', (tester) async {
+        await _pump(tester, platform: TargetPlatform.iOS, size: size);
+        expect(tester.getSize(_card).height, 74);
+      });
+    });
+  }
+
+  group('with a pointer', () {
+    testWidgets('keeps the 74 px composer and the drawn hit areas', (
+      tester,
+    ) async {
+      await _pump(tester, platform: TargetPlatform.macOS, size: _tablet);
+      expect(tester.getSize(_card).height, 74);
+      for (final name in ['kapy-ai-add', 'kapy-ai-send']) {
+        final control = find.byKey(_key(name));
+        expect(
+          _area(tester, control).size,
+          within(distance: _probe, from: const Size(28, 28)),
+          reason: name,
+        );
+      }
+    });
+  });
+}

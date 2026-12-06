@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/window_placement.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -113,6 +114,76 @@ void main() {
 
     expect(nativeBounds, const Rect.fromLTWH(840, 102, 600, 720));
     expect(prefs.windowBounds, nativeBounds);
+  });
+
+  group('on Windows', () {
+    late List<MethodCall> placeCalls;
+    late Object? Function(MethodCall call) placeAnswer;
+
+    setUp(() {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      placeCalls = [];
+      placeAnswer = (_) => {
+        'x': 1280.0,
+        'y': 180.0,
+        'width': 600.0,
+        'height': 720.0,
+      };
+      messenger.setMockMethodCallHandler(windowsPlacementChannel, (call) async {
+        placeCalls.add(call);
+        final answer = placeAnswer(call);
+        if (answer is Exception) throw answer;
+        return answer;
+      });
+    });
+
+    tearDown(() {
+      AppPlatform.debugTargetPlatformOverride = null;
+      messenger.setMockMethodCallHandler(windowsPlacementChannel, null);
+    });
+
+    test('the runner places a saved window and its answer is kept', () async {
+      final prefs = LayoutPrefs(_MemoryStore())..load();
+      // Saved on a 100% monitor to the right of a 150% laptop screen.
+      prefs.rememberWindowBounds(const Rect.fromLTWH(3000, 180, 600, 720));
+
+      await placeInitialDesktopWindow(prefs);
+
+      expect(placeCalls.single.method, 'place');
+      expect(placeCalls.single.arguments, {
+        'x': 3000.0,
+        'y': 180.0,
+        'width': 600.0,
+        'height': 720.0,
+      });
+      expect(prefs.windowBounds, const Rect.fromLTWH(1280, 180, 600, 720));
+      expect(
+        windowCalls.map((call) => call.method),
+        isNot(contains('setBounds')),
+      );
+    });
+
+    test('a first launch sends only the size', () async {
+      final prefs = LayoutPrefs(_MemoryStore())..load();
+
+      await placeInitialDesktopWindow(prefs);
+
+      expect(placeCalls.single.arguments, {
+        'width': LayoutPrefs.defaultWindowSize.width,
+        'height': LayoutPrefs.defaultWindowSize.height,
+      });
+      expect(prefs.windowBounds, const Rect.fromLTWH(1280, 180, 600, 720));
+    });
+
+    test('a runner that cannot place falls back to the plugin', () async {
+      placeAnswer = (_) => PlatformException(code: 'unavailable');
+      final prefs = LayoutPrefs(_MemoryStore())..load();
+
+      await placeInitialDesktopWindow(prefs);
+
+      expect(nativeBounds, const Rect.fromLTWH(840, 102, 600, 720));
+      expect(prefs.windowBounds, nativeBounds);
+    });
   });
 
   test('a partly clipped window stays exact while its top is reachable', () {

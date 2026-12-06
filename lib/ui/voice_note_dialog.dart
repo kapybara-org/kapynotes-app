@@ -661,9 +661,7 @@ class _VoiceNoteViewState extends State<VoiceNoteView> {
     );
   }
 
-  void _say(String message) => ScaffoldMessenger.maybeOf(
-    context,
-  )?.showSnackBar(SnackBar(content: Text(message)));
+  void _say(String message) => Toast.show(context, message);
 
   Future<void> _copy(String text) async {
     await Clipboard.setData(ClipboardData(text: text));

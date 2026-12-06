@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -16,7 +17,7 @@ import 'editor_panes.dart' show NoteDragData, NoteDraggable;
 import 'note_tabs.dart' show clickOpensTabBehind;
 import 'notes_grouping.dart' show NoteGroup;
 import 'notes_list.dart' show NotesFilterChip, NotesGroupHeading, PickBox;
-import 'notes_list.dart' show NoteListRowFace;
+import 'notes_list.dart' show NoteListRowFace, PhoneCardFace;
 import 'sidebar.dart' show PhoneDayHeading;
 import 'tag_ui.dart' show TagPopover, notesCount;
 import 'tonal_button.dart';
@@ -36,16 +37,53 @@ TextStyle _chrome(
   color: color,
 );
 
-/// Where a tree row at [depth] starts: 8 in, 4 in a phone's card, and 16 more
-/// a level.
+/// Where a tree row at [depth] starts: 8 in beside the rail, at a phone's
+/// card edge, then 16 more a level, or 24 on a phone (1ZG9-0).
 double _indent(int depth, {bool phone = false}) =>
-    (phone ? 4 : 8) + (depth - 1) * 16.0;
+    phone ? (depth - 1) * 24.0 : 8 + (depth - 1) * 16.0;
 
 /// The room a tree row keeps before its icon for the chevron that opens a
-/// folder, its gap included: a 44 pt target on a phone, 12 and 8 beside the
-/// rail. A folder with nothing in it, a note and the naming field keep it
-/// too, so every icon at one depth lines up.
-double _chevronSlot(bool phone) => phone ? 44 : 12 + 8;
+/// folder, its gap included: on a phone the chevron's own target, 49 wide so
+/// the icon sits 49 in and the glyph's middle 27 in, as 1ZG9-0 measures;
+/// 12 and 8 beside the rail. A folder with nothing in it, a note and the
+/// naming field keep it too, so every icon at one depth lines up.
+double _chevronSlot(bool phone) => phone ? 49 : 12 + 8;
+
+/// A phone tree row's least height, a finger's, and the room over and under
+/// its words, which make one line of them 48 tall.
+const _phoneRowHeight = 48.0;
+const _phoneRowPad = 13.0;
+
+/// A phone tree row's names and titles: the touch row type, regular.
+TextStyle _phoneTitle(CalcPalette palette) =>
+    _chrome(AppTypeScale.row, 22, FontWeight.w400, palette.textPrimary);
+
+/// A phone tree row's count or date: quiet, with figures of one width.
+TextStyle _phoneMeta(CalcPalette palette) => chromeStyle(
+  size: 13,
+  line: 16,
+  weight: AppWeight.regular,
+  color: palette.textQuiet,
+  tabular: true,
+);
+
+/// The first line of a phone tree row's words, as tall as the reader's text
+/// size draws it, which the row's icon, chevron, count and date sit beside.
+double _phoneFirstLine(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(AppTypeScale.row) *
+    22 /
+    AppTypeScale.row;
+
+/// How many lines a phone tree row's name or title takes before it ends in
+/// "…": one, as the Notes list's rows, and two at a large text size.
+int _phoneTitleLines(BuildContext context) =>
+    PhoneCardFace.largeText(context) ? 2 : 1;
+
+/// [child] centred on a phone tree row's first line, [line] tall.
+Widget _onLine(double line, Widget child) => SizedBox(
+  height: line,
+  child: Center(child: child),
+);
 
 /// What a refused folder action says.
 String folderRefusalText(FolderRefusal refusal) => switch (refusal) {
@@ -655,18 +693,180 @@ class _FolderRowState extends State<_FolderRow> {
   bool _hovering = false;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      widget.phone ? _phoneRow(context) : _desktopRow(context);
+
+  /// Opens or closes the folder, and on a phone tells VoiceOver and TalkBack
+  /// which it did.
+  void _toggle() {
+    final line = widget.line;
+    widget.onToggle();
+    if (!widget.phone) return;
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        '${line.folder.name}, ${line.open ? 'collapsed' : 'expanded'}',
+        Directionality.of(context),
+      ),
+    );
+  }
+
+  /// A phone's row, 1ZG9-0's: the chevron's own target from the row's start
+  /// to just short of the folder icon, then the icon, the name, on two lines
+  /// at a large text size, and the quiet count, the whole row a finger's height or more.
+  /// A tap opens the folder, and a long press its actions. A screen reader
+  /// reads it as "Work, folder, 3 notes, expanded", then its chevron.
+  Widget _phoneRow(BuildContext context) {
+    final palette = context.palette;
+    final line = widget.line;
+    final folder = line.folder;
+    final onTab = widget.onTab;
+    final indent = _indent(folder.depth, phone: true);
+    final first = _phoneFirstLine(context);
+    final VoidCallback? onTap = onTab != null
+        ? () => onTab(behind: false)
+        : line.empty
+        ? null
+        : _toggle;
+    Offset middle() {
+      final box = context.findRenderObject() as RenderBox?;
+      return box == null
+          ? Offset.zero
+          : box.localToGlobal(box.size.center(Offset.zero));
+    }
+
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTap: onTap,
+        onSecondaryTapUp: (details) => widget.onMenu(details.globalPosition),
+        onLongPressStart: (details) => widget.onMenu(details.globalPosition),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: _phoneRowHeight),
+          decoration: BoxDecoration(
+            color: widget.dropping || widget.selected
+                ? palette.selectedBackground
+                : null,
+            borderRadius: BorderRadius.circular(AppRadii.control),
+          ),
+          child: Stack(
+            children: [
+              Semantics(
+                sortKey: const OrdinalSortKey(0),
+                button: true,
+                selected: widget.selected,
+                label: [
+                  folder.name,
+                  'folder',
+                  if (line.count > 0) notesCount(line.count),
+                  if (!line.empty) line.open ? 'expanded' : 'collapsed',
+                ].join(', '),
+                onTap: onTap,
+                onLongPress: () => widget.onMenu(middle()),
+                child: ExcludeSemantics(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      indent + _chevronSlot(true),
+                      _phoneRowPad,
+                      16,
+                      _phoneRowPad,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _onLine(
+                          first,
+                          KapyIcon(
+                            KapyIcons.folderOutlined,
+                            size: 20,
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            folder.name,
+                            maxLines: _phoneTitleLines(context),
+                            overflow: TextOverflow.ellipsis,
+                            style: _phoneTitle(palette),
+                          ),
+                        ),
+                        if (line.count > 0) ...[
+                          const SizedBox(width: 12),
+                          _onLine(
+                            first,
+                            Text('${line.count}', style: _phoneMeta(palette)),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (!line.empty)
+                Positioned(
+                  left: indent,
+                  top: 0,
+                  bottom: 0,
+                  width: _chevronSlot(true),
+                  child: Semantics(
+                    sortKey: const OrdinalSortKey(1),
+                    button: true,
+                    expanded: line.open,
+                    label: line.open
+                        ? 'Hide what is in ${folder.name}'
+                        : 'Show what is in ${folder.name}',
+                    onTap: _toggle,
+                    child: GestureDetector(
+                      key: ValueKey('folder-chevron-${folder.id}'),
+                      behavior: HitTestBehavior.opaque,
+                      excludeFromSemantics: true,
+                      onTap: _toggle,
+                      child: Padding(
+                        padding: const EdgeInsets.only(
+                          left: 21,
+                          top: _phoneRowPad,
+                        ),
+                        child: Align(
+                          alignment: Alignment.topLeft,
+                          child: _onLine(
+                            first,
+                            ExcludeSemantics(
+                              child: KapyIcon(
+                                line.open
+                                    ? KapyIcons.chevronDownRounded
+                                    : KapyIcons.chevronRightRounded,
+                                size: 12,
+                                color: palette.textTertiary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _desktopRow(BuildContext context) {
     final palette = context.palette;
     final line = widget.line;
     final folder = line.folder;
     final onTab = widget.onTab;
     final selected = widget.selected;
     final dropping = widget.dropping;
-    final phone = widget.phone;
     // While notes are carried, a row answers the drag rather than the pointer.
     final hovering = _hovering && NoteDraggable.carrying.value == null;
     final chevron = SizedBox(
-      width: _chevronSlot(phone),
+      width: _chevronSlot(false),
       height: double.infinity,
       child: line.empty
           ? null
@@ -697,17 +897,14 @@ class _FolderRowState extends State<_FolderRow> {
               ? () => onTab(behind: clickOpensTabBehind())
               : line.empty
               ? null
-              : widget.onToggle,
+              : _toggle,
           onTertiaryTapUp: onTab == null ? null : (_) => onTab(behind: true),
           onSecondaryTapUp: (details) => widget.onMenu(details.globalPosition),
-          onLongPressStart: phone
-              ? (details) => widget.onMenu(details.globalPosition)
-              : null,
           child: Container(
-            height: AppControlMetrics.scaleBar(context, phone ? 48 : 32),
+            height: AppControlMetrics.scaleBar(context, 32),
             padding: EdgeInsets.only(
-              left: _indent(folder.depth, phone: phone),
-              right: phone ? 16 : (hovering ? 4 : 8),
+              left: _indent(folder.depth),
+              right: hovering ? 4 : 8,
             ),
             decoration: BoxDecoration(
               color: dropping || selected
@@ -730,27 +927,27 @@ class _FolderRowState extends State<_FolderRow> {
                     child: GestureDetector(
                       key: ValueKey('folder-chevron-${folder.id}'),
                       behavior: HitTestBehavior.opaque,
-                      onTap: widget.onToggle,
+                      onTap: _toggle,
                       child: chevron,
                     ),
                   ),
                 KapyIcon(
                   KapyIcons.folderOutlined,
-                  size: phone ? 20 : 16,
+                  size: 16,
                   color: palette.textSecondary,
                 ),
-                SizedBox(width: phone ? 10 : 8),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     folder.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: _chrome(
-                      phone ? 16 : 13,
-                      phone ? 22 : 16,
+                      13,
+                      16,
                       FontWeight.w400,
                       palette.textPrimary,
-                      axis: selected ? AppWeight.regular : AppWeight.regular,
+                      axis: AppWeight.regular,
                     ),
                   ),
                 ),
@@ -785,7 +982,7 @@ class _FolderRowState extends State<_FolderRow> {
                         '${line.count}',
                         style:
                             _chrome(
-                              phone ? 13 : 12,
+                              12,
                               16,
                               FontWeight.w400,
                               palette.textQuiet,
@@ -821,16 +1018,50 @@ class _CardSlice extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 20),
-    child: ClipRRect(
-      borderRadius: BorderRadius.vertical(
-        top: Radius.circular(first ? AppRadii.phoneList : 0),
-        bottom: Radius.circular(last ? AppRadii.phoneList : 0),
+  Widget build(BuildContext context) {
+    final corners = BorderRadius.vertical(
+      top: Radius.circular(first ? AppRadii.phoneList : 0),
+      bottom: Radius.circular(last ? AppRadii.phoneList : 0),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: CustomPaint(
+        painter: _SliceFill(
+          colour: context.palette.cardBackground,
+          corners: corners,
+          bleed: !last,
+        ),
+        child: ClipRRect(borderRadius: corners, child: child),
       ),
-      child: ColoredBox(color: context.palette.cardBackground, child: child),
+    );
+  }
+}
+
+/// A [_CardSlice]'s fill. One that isn't the last runs a pixel on under the
+/// slice after it, so rows that end part-way through a pixel, as they do at
+/// a large text size, leave no faint line between them.
+class _SliceFill extends CustomPainter {
+  const _SliceFill({
+    required this.colour,
+    required this.corners,
+    required this.bleed,
+  });
+
+  final Color colour;
+  final BorderRadius corners;
+  final bool bleed;
+
+  @override
+  void paint(Canvas canvas, Size size) => canvas.drawRRect(
+    corners.toRRect(
+      Offset.zero & Size(size.width, size.height + (bleed ? 1 : 0)),
     ),
+    Paint()..color = colour,
   );
+
+  @override
+  bool shouldRepaint(_SliceFill old) =>
+      old.colour != colour || old.corners != corners || old.bleed != bleed;
 }
 
 /// New folder, under the search field while the list shows the folders: as
@@ -1094,6 +1325,74 @@ class TreeNoteFace extends StatelessWidget {
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A note inside an open folder on a phone, 1ZG9-0's note row: a tree step
+/// under its folder, its 20 pt icon where a folder inside would put its own
+/// and its title where that folder's name would start, in the folder names'
+/// type, and the day it changed in the counts' quiet column. The whole row,
+/// a finger's height or more, is the target. At a large text size the title
+/// takes up to two lines and the day goes under it.
+class PhoneTreeNoteFace extends StatelessWidget {
+  const PhoneTreeNoteFace({
+    super.key,
+    required this.note,
+    required this.inset,
+    required this.date,
+    required this.selected,
+  });
+
+  final Note note;
+  final double inset;
+  final String date;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final first = _phoneFirstLine(context);
+    final below = PhoneCardFace.largeText(context);
+    final day = Text(date, maxLines: 1, style: _phoneMeta(palette));
+    return Container(
+      constraints: const BoxConstraints(minHeight: _phoneRowHeight),
+      padding: EdgeInsets.fromLTRB(inset, _phoneRowPad, 16, _phoneRowPad),
+      decoration: BoxDecoration(
+        color: selected ? palette.selectedBackground : null,
+        borderRadius: BorderRadius.circular(AppRadii.control),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _onLine(
+            first,
+            ExcludeSemantics(
+              child: KapyIcon(
+                KapyIcons.noteOutlined,
+                size: 20,
+                color: palette.textSecondary,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  note.title,
+                  maxLines: _phoneTitleLines(context),
+                  overflow: TextOverflow.ellipsis,
+                  style: _phoneTitle(palette),
+                ),
+                if (below) ...[const SizedBox(height: 2), day],
+              ],
+            ),
+          ),
+          if (!below) ...[const SizedBox(width: 12), _onLine(first, day)],
         ],
       ),
     );
