@@ -290,6 +290,31 @@ void main() {
       semantics.dispose();
     });
 
+    testWidgets('on a desktop a month opened with none open before stays '
+        'where it was, its card under the pointer', (tester) async {
+      final app = TimelineApp()..sample();
+      await app.pump(tester, phone: false);
+      final september = _key('recap-card-month-2026-9-1');
+      await _reach(tester, september);
+      expect(find.byType(SidebarPeriodRow), findsWidgets);
+      expect(
+        tester
+            .widgetList<SidebarPeriodRow>(find.byType(SidebarPeriodRow))
+            .where((row) => row.open),
+        isEmpty,
+      );
+      final before = tester.getTopLeft(september).dy;
+      await tester.tap(september);
+      await tester.pumpAndSettle();
+      expect(tester.widget<SidebarPeriodRow>(september).open, isTrue);
+      expect(tester.getTopLeft(september).dy, before);
+
+      await tester.tap(september);
+      await tester.pumpAndSettle();
+      expect(tester.widget<SidebarPeriodRow>(september).open, isFalse);
+      expect(tester.getTopLeft(september).dy, before);
+    });
+
     testWidgets('on a desktop the open note leaves its month folded, the card '
         'outlined as holding the open day, and a note found by search is '
         'revealed, its cards opened around it (E3)', (tester) async {

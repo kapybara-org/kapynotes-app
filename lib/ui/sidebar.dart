@@ -2386,7 +2386,7 @@ extension on Sidebar {
   Widget _list(
     List<WidgetBuilder> rows, {
     int? revealAt,
-    List<_Held> held = const [],
+    List<_Held>? held,
   }) {
     final list = ListView.builder(
       physics: phone ? const AlwaysScrollableScrollPhysics() : null,
@@ -2399,7 +2399,7 @@ extension on Sidebar {
       index: revealAt,
       id: revealId,
       inset: _headingTop,
-      child: held.isEmpty ? list : _HeldHeaders(held: held, child: list),
+      child: held == null ? list : _HeldHeaders(held: held, child: list),
     );
   }
 
@@ -3959,7 +3959,9 @@ typedef _Held = ({int start, int end, WidgetBuilder header});
 /// A desktop's list with the header of the open month or year its top rows
 /// belong to held at its top once the header itself has scrolled off, so
 /// the dates under it still say which month they are in. The innermost
-/// open period wins: a month opened inside a year.
+/// open period wins: a month opened inside a year. It wraps the list with
+/// nothing open too, so opening the first card or folding the last keeps the
+/// list where it was.
 class _HeldHeaders extends StatefulWidget {
   const _HeldHeaders({required this.held, required this.child});
 
