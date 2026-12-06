@@ -10,7 +10,6 @@ import 'package:flutter/gestures.dart'
         Drag,
         GestureBinding,
         HitTestResult,
-        HorizontalDragGestureRecognizer,
         PointerDeviceKind,
         PointerPanZoomStartEvent,
         PointerScrollEvent,
@@ -119,6 +118,7 @@ import 'video_shrink_card.dart';
 import 'paste_feedback.dart';
 import 'remote_carets.dart';
 import 'note_field.dart';
+import 'note_gestures.dart';
 import 'note_sliver.dart'
     show LineSpan, LineTrailing, NoteFound, NoteWash, lineTrailingGap;
 import 'task_details_chrome.dart';
@@ -1140,6 +1140,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// Lets go of the keyboard, and of the one a closing menu is about to hand
   /// back to this editor.
   void releaseKeyboard() => _focusNode.unfocus();
+
+  /// Whether what is typed comes here: the note's text has the keyboard, and
+  /// with it the platform's text input.
+  bool get hasKeyboard => mounted && _focusNode.hasPrimaryFocus;
 
   /// Places the caret after the note's final character and brings it on
   /// screen. A new note the person names opens with its title selected.
@@ -5205,6 +5209,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         row: span.row,
         inset: span.inset,
         hang: span.hang,
+        scrolls: span.scrolls,
       );
     }
     return (
@@ -5214,6 +5219,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       row: EditorMetrics.page ? 22 : 44,
       inset: span.inset,
       hang: 0,
+      scrolls: null,
     );
   }
 
@@ -10549,9 +10555,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           child: RawGestureDetector(
             behavior: HitTestBehavior.translucent,
             gestures: {
-              _TableScrollRecognizer:
-                  GestureRecognizerFactoryWithHandlers<_TableScrollRecognizer>(
-                    () => _TableScrollRecognizer(
+              SidewaysDragRecognizer:
+                  GestureRecognizerFactoryWithHandlers<SidewaysDragRecognizer>(
+                    () => SidewaysDragRecognizer(
                       over: (position) => _scrollableTableAt(position) != null,
                     ),
                     (recognizer) => recognizer
@@ -11727,68 +11733,4 @@ class _PageDragRecognizer extends VerticalDragGestureRecognizer {
   @override
   bool isPointerPanZoomAllowed(PointerPanZoomStartEvent event) =>
       super.isPointerPanZoomAllowed(event) && allowed(event.position);
-}
-
-/// A sideways drag by a finger or on a trackpad that starts on a table wider
-/// than its frame: it scrolls the table. A mouse drag there still selects.
-///
-/// A finger's drag is taken once it is plainly sideways, at half the touch
-/// slop: the field's own drag, which on Android moves the selection, waits
-/// for the whole slop, and a drag that goes up or down first is left to the
-/// note's scroll.
-class _TableScrollRecognizer extends HorizontalDragGestureRecognizer {
-  _TableScrollRecognizer({required this.over})
-    : super(
-        supportedDevices: const {
-          PointerDeviceKind.touch,
-          PointerDeviceKind.stylus,
-          PointerDeviceKind.trackpad,
-        },
-      );
-
-  final bool Function(Offset position) over;
-
-  final Map<int, Offset> _downs = {};
-  Offset _moved = Offset.zero;
-
-  @override
-  bool isPointerAllowed(PointerEvent event) =>
-      over(event.position) && super.isPointerAllowed(event);
-
-  @override
-  void addAllowedPointer(PointerDownEvent event) {
-    _downs[event.pointer] = event.position;
-    _moved = Offset.zero;
-    super.addAllowedPointer(event);
-  }
-
-  @override
-  void handleEvent(PointerEvent event) {
-    if (event is PointerMoveEvent && _downs[event.pointer] != null) {
-      _moved = event.position - _downs[event.pointer]!;
-    }
-    super.handleEvent(event);
-  }
-
-  @override
-  bool hasSufficientGlobalDistanceToAccept(
-    PointerDeviceKind pointerDeviceKind,
-    double? deviceTouchSlop,
-  ) =>
-      (_moved.dx.abs() >= (deviceTouchSlop ?? kTouchSlop) / 2 &&
-          _moved.dx.abs() > _moved.dy.abs() * 2) ||
-      super.hasSufficientGlobalDistanceToAccept(
-        pointerDeviceKind,
-        deviceTouchSlop,
-      );
-
-  @override
-  void didStopTrackingLastPointer(int pointer) {
-    _downs.clear();
-    super.didStopTrackingLastPointer(pointer);
-  }
-
-  @override
-  bool isPointerPanZoomAllowed(PointerPanZoomStartEvent event) =>
-      over(event.position) && super.isPointerPanZoomAllowed(event);
 }

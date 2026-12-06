@@ -414,7 +414,27 @@ class NoteFieldState extends State<NoteField>
             caretRoom: caretRoom,
           )
           ..coveredBelow = _coveredIn
-          ..onEndKept = _tellScrolled;
+          ..onEndKept = _tellScrolled
+          ..onSideScrolled = _scheduleAfterFrame;
+  }
+
+  /// A wheel turned with Shift, or a sideways swipe's scroll, over a code
+  /// block that runs past the column scrolls the block, not the note.
+  void _sidewaysSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    final delta = event.scrollDelta;
+    final by = delta.dx != 0
+        ? delta.dx
+        : HardwareKeyboard.instance.isShiftPressed
+        ? delta.dy
+        : 0.0;
+    if (by == 0) return;
+    final block = layout.sideBlockAt(event.position);
+    if (block == null) return;
+    GestureBinding.instance.pointerSignalResolver.register(
+      event,
+      (_) => layout.scrollSideways(block, by),
+    );
   }
 
   /// Tells what follows the scroll offset, once the frame is done, that the
@@ -450,9 +470,9 @@ class NoteFieldState extends State<NoteField>
       }
       final oldEnd = _text.length - end;
       final newEnd = text.length - end;
-      _layout?.edited(
-        _lines.replace(start, oldEnd, text.substring(start, newEnd)),
-      );
+      final sideScroll = _layout?.sideScrollAfter(start, oldEnd, newEnd);
+      final edit = _lines.replace(start, oldEnd, text.substring(start, newEnd));
+      if (sideScroll != null) _layout?.edited(edit, sideScroll);
       _shiftWindow(start, oldEnd, newEnd);
     }
     _text = text;
@@ -2588,7 +2608,12 @@ class NoteFieldState extends State<NoteField>
     _spansIn = adjust == null
         ? spans
         : (start, end) => adjust(start, end, spans(start, end));
+    final scrollbar = ScrollbarTheme.of(context);
     layout
+      ..sideBarColor =
+          scrollbar.thumbColor?.resolve(const {}) ??
+          Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.4)
+      ..sideBarThickness = scrollbar.thickness?.resolve(const {}) ?? 4
       ..columnWidth = widget.columnWidth
       ..trailingOf = widget.trailingOf
       ..selectionOf = widget.selectionOf
@@ -2645,30 +2670,38 @@ class NoteFieldState extends State<NoteField>
               onTapOutside: widget.focusNode.hasFocus ? _tappedOutside : null,
               child: MouseRegion(
                 cursor: widget.mouseCursor,
+                onHover: (event) => layout.hoverSideways(event.position),
+                onExit: (_) => layout.hoverSideways(null),
                 child: CompositedTransformTarget(
                   link: _toolbarLink,
-                  child: _gestures.build(
-                    child: ClipRect(
-                      clipper: const _RowsClip(),
-                      child: CustomScrollView(
-                        clipBehavior: Clip.none,
-                        controller: widget.scrollController,
-                        scrollBehavior: ScrollConfiguration.of(
-                          context,
-                        ).copyWith(overscroll: false),
-                        slivers: [
-                          NoteSliver(layout: layout),
-                          SliverLayoutBuilder(
-                            builder: (context, constraints) =>
-                                SliverToBoxAdapter(
-                                  child: SizedBox(
-                                    height: _roomBelow(
-                                      constraints.viewportMainAxisExtent,
+                  child: RawGestureDetector(
+                    gestures: _sidewaysGestures,
+                    child: Listener(
+                      onPointerSignal: _sidewaysSignal,
+                      child: _gestures.build(
+                        child: ClipRect(
+                          clipper: const _RowsClip(),
+                          child: CustomScrollView(
+                            clipBehavior: Clip.none,
+                            controller: widget.scrollController,
+                            scrollBehavior: ScrollConfiguration.of(
+                              context,
+                            ).copyWith(overscroll: false),
+                            slivers: [
+                              NoteSliver(layout: layout),
+                              SliverLayoutBuilder(
+                                builder: (context, constraints) =>
+                                    SliverToBoxAdapter(
+                                      child: SizedBox(
+                                        height: _roomBelow(
+                                          constraints.viewportMainAxisExtent,
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                ),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -2680,6 +2713,85 @@ class NoteFieldState extends State<NoteField>
       ),
     );
   }
+
+  /// A finger's or a trackpad's sideways drag over a code block that runs
+  /// past the column scrolls it, and so does a mouse dragging its
+  /// scrollbar; a mouse dragging over the code selects, as anywhere else.
+  /// The code block a finger's sideways drag scrolls.
+  int? _sideDragging;
+
+  late final Map<Type, GestureRecognizerFactory> _sidewaysGestures = {
+    SidewaysDragRecognizer:
+        GestureRecognizerFactoryWithHandlers<SidewaysDragRecognizer>(
+          () => SidewaysDragRecognizer(
+            over: (position) =>
+                (_sideDragging = layout.sideBlockAt(position)) != null,
+          ),
+          (recognizer) => recognizer
+            ..onUpdate = (details) {
+              if (_sideDragging case final block?) {
+                layout.scrollSideways(block, -details.delta.dx);
+              }
+            },
+        ),
+    _SideBarDrag: GestureRecognizerFactoryWithHandlers<_SideBarDrag>(
+      () => _SideBarDrag(layout: () => layout),
+      (_) {},
+    ),
+  };
+}
+
+/// A mouse pressed on a code block's scrollbar: it takes the press at once,
+/// before the selection can, and scrolls the block as it moves.
+class _SideBarDrag extends OneSequenceGestureRecognizer {
+  _SideBarDrag({required this.layout})
+    : super(supportedDevices: const {PointerDeviceKind.mouse});
+
+  final NoteLayout Function() layout;
+  ({int block, double ratio})? _bar;
+
+  @override
+  bool isPointerAllowed(PointerDownEvent event) {
+    if (event.buttons != kPrimaryButton) return false;
+    _bar = layout().sideBarAt(event.position);
+    return _bar != null && super.isPointerAllowed(event);
+  }
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    resolve(GestureDisposition.accepted);
+    layout().sideDragged = _bar?.block;
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    final bar = _bar;
+    if (bar == null) return;
+    if (event is PointerMoveEvent) {
+      layout().scrollSideways(bar.block, event.localDelta.dx * bar.ratio);
+    } else if (event is PointerUpEvent || event is PointerCancelEvent) {
+      _end();
+      stopTrackingPointer(event.pointer);
+    }
+  }
+
+  void _end() {
+    _bar = null;
+    layout().sideDragged = null;
+  }
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {}
+
+  @override
+  void rejectGesture(int pointer) {
+    _end();
+    super.rejectGesture(pointer);
+  }
+
+  @override
+  String get debugDescription => 'code block scrollbar drag';
 }
 
 /// Cuts the lines off where the field ends above and below, and lets them
