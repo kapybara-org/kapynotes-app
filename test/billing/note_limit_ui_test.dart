@@ -236,13 +236,21 @@ void main() {
     await pumpOverTheLimit(tester, size: const Size(1600, 900), days: days);
     final before = notes.allNotes.length;
     final now = DateTime.now();
-    final later = DateTime(now.year, now.month, now.day + 2);
+    // The first later day the week shows: how many it has room for depends
+    // on the widest day's label in this test's font.
+    final later =
+        [
+              for (var ahead = 1; ahead <= 3; ahead++)
+                DateTime(now.year, now.month, now.day + ahead),
+            ]
+            .map(
+              (day) => find.byKey(
+                ValueKey('day-strip-${day.year}-${day.month}-${day.day}'),
+              ),
+            )
+            .firstWhere((day) => day.evaluate().isNotEmpty);
 
-    await tester.tap(
-      find.byKey(
-        ValueKey('day-strip-${later.year}-${later.month}-${later.day}'),
-      ),
-    );
+    await tester.tap(later);
     await tester.pumpAndSettle();
     final newNote = find.byKey(const ValueKey('empty-new-note'));
     expect(newNote, findsOneWidget, reason: 'the day shows its own page');

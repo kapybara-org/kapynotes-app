@@ -22,6 +22,7 @@ import 'package:kapy_notes/ui/folders_ui.dart';
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
 import 'package:kapy_notes/ui/notes_list.dart'
     show NoteCardFace, NoteListRowFace, NotesFilterChip, NotesGroupHeading;
+import 'package:kapy_notes/ui/spaces_rail.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -903,7 +904,7 @@ void main() {
           return (menu, line, opened);
         }
 
-        final window = Rect.fromLTRB(8, 8, width - 8, 792);
+        final window = Rect.fromLTRB(SpacesRail.width + 8, 8, width - 8, 792);
         for (final click in [
           row.centerLeft + const Offset(16, 0),
           row.centerRight - const Offset(16, 0),

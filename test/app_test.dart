@@ -49,6 +49,7 @@ import 'package:kapy_notes/print/print_fonts.dart';
 import 'package:pdf/pdf.dart' show PdfPageFormat;
 import 'package:kapy_notes/core/system_region.dart';
 import 'package:kapy_notes/data/stamped.dart';
+import 'package:kapy_notes/data/time_zones.dart';
 import 'package:kapy_notes/data/writing_streak.dart';
 import 'package:kapy_notes/images/camera_capture.dart';
 import 'package:kapy_notes/images/image_picker.dart';
@@ -5286,6 +5287,87 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    /// The lines of the menu on screen, in order.
+    List<String> menuLines(WidgetTester tester) => [
+      for (final row in tester.widgetList<KapyMenuActionRow>(
+        find.descendant(
+          of: find.byKey(const ValueKey('kapy-context-menu')),
+          matching: find.byType(KapyMenuActionRow),
+        ),
+      ))
+        row.action.label,
+    ];
+
+    Future<void> rightClick(WidgetTester tester, Finder target) async {
+      await tester.tapAt(
+        tester.getCenter(target),
+        buttons: kSecondaryButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets("a tab's right-click opens its note's menu from the notes "
+        "list, the same lines in the same order, with the tab's own under it "
+        '(KAP-751)', (tester) async {
+      await threeNotes(tester);
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Second note'));
+      expect(tabTitles(tester), ['First note', 'Second note']);
+
+      await rightClick(tester, find.widgetWithText(NoteRow, 'Second note'));
+      final row = menuLines(tester);
+      expect(row, containsAll(['Pin note', 'Export…', 'Archive note']));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      await rightClick(tester, tab('Second note'));
+      final shown = menuLines(tester);
+      expect(shown, [...row, 'Pin tab', 'Close tab', 'Close other tabs']);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      // The note's own lines work from the tab: Pin note pins the note.
+      final second = notes.notes.firstWhere((n) => n.title == 'Second note');
+      await rightClick(tester, tab('Second note'));
+      await tester.tap(find.byKey(ValueKey('pin-note-${second.id}')));
+      await tester.pumpAndSettle();
+      expect(notes.isPinned(second.id), isTrue);
+
+      // And the tab's own: Close tab closes it.
+      await rightClick(tester, tab('Second note'));
+      await tester.tap(find.byKey(const ValueKey('tab-menu-close')));
+      await tester.pumpAndSettle();
+      expect(tabTitles(tester), ['First note']);
+    });
+
+    testWidgets('a focused tab opens the same menu from the keyboard, the '
+        'menu key or Shift+F10 (KAP-751)', (tester) async {
+      await threeNotes(tester);
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Second note'));
+      Focus.of(tester.element(tab('Second note'))).requestFocus();
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+      await tester.pumpAndSettle();
+      expect(menuLines(tester), isEmpty, reason: 'F10 alone opens nothing');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+      await tester.pumpAndSettle();
+      expect(menuLines(tester), contains('Pin note'));
+      expect(menuLines(tester), contains('Close tab'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(menuLines(tester), isEmpty);
+
+      Focus.of(tester.element(tab('Second note'))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(menuLines(tester), contains('Export…'));
+    });
+
     testWidgets('a middle click opens a note in a tab right behind the one in '
         'front, and the row shows from the first tab on', (tester) async {
       await threeNotes(tester);
@@ -5780,6 +5862,158 @@ void main() {
 
       await tester.runAsync(recording.cancel);
       await tester.pump(const Duration(seconds: 10));
+    });
+
+    group('coming back on a later day, as a launch would open it', () {
+      late DateTime clock;
+
+      Future<void> away(WidgetTester tester, DateTime back) async {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        clock = back;
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Future<Note> pumpOnEighteenth(WidgetTester tester) async {
+        clock = DateTime(2026, 11, 18, 22);
+        notes = NotesStore(store, now: () => clock);
+        final note = notes.create(body: 'Written on the 18th');
+        await pumpApp(tester, size: const Size(1400, 800));
+        expect(openNoteBody(tester), 'Written on the 18th');
+        return note;
+      }
+
+      testWidgets("after midnight today's notes open, with no blank note, and "
+          "the 18th's tabs wait in its own row", (tester) async {
+        await pumpOnEighteenth(tester);
+        clock = DateTime(2026, 11, 19, 7);
+        final today = notes.create(body: 'Written on the 19th');
+        await away(tester, DateTime(2026, 11, 19, 8));
+
+        expect(tabTitles(tester), ['Written on the 19th']);
+        expect(openNoteBody(tester), 'Written on the 19th');
+        expect(notes.notes, hasLength(2), reason: 'no blank note is made');
+        expect(notes.byId(today.id), isNotNull);
+        expect(
+          tester.widget<DayStrip>(find.byType(DayStrip)).today,
+          DateTime(2026, 11, 19),
+        );
+
+        await tester.tap(find.byKey(const ValueKey('day-strip-2026-11-18')));
+        await tester.pumpAndSettle();
+        expect(tabTitles(tester), ['Written on the 18th']);
+      });
+
+      testWidgets("after midnight with nothing written today, today's own "
+          'page opens and no note is made', (tester) async {
+        await pumpOnEighteenth(tester);
+        await away(tester, DateTime(2026, 11, 19, 8));
+
+        final row = find.byType(NoteTabRow);
+        expect(
+          row.evaluate().isEmpty || tester.widget<NoteTabRow>(row).tabs.isEmpty,
+          isTrue,
+          reason: "the 18th's tab is not on the 19th's row",
+        );
+        expect(notes.notes, hasLength(1), reason: 'no blank note is made');
+        expect(
+          tester.widget<DayStrip>(find.byType(DayStrip)).today,
+          DateTime(2026, 11, 19),
+        );
+        await tester.tap(find.byKey(const ValueKey('day-strip-2026-11-18')));
+        await tester.pumpAndSettle();
+        expect(tabTitles(tester), ['Written on the 18th']);
+      });
+
+      testWidgets('the note chosen to open on launch comes forward, as on a '
+          'launch', (tester) async {
+        final first = await pumpOnEighteenth(tester);
+        final chosen = notes.create(body: 'Chosen to open');
+        prefs.defaultNoteId = chosen.id;
+        await away(tester, DateTime(2026, 11, 19, 8));
+        expect(openNoteBody(tester), 'Chosen to open');
+        expect(notes.byId(first.id), isNotNull);
+      });
+
+      testWidgets('the same day, coming back changes nothing', (tester) async {
+        await pumpOnEighteenth(tester);
+        clock = DateTime(2026, 11, 18, 22, 5);
+        final second = notes.create(body: 'Second on the 18th');
+        await tester.pumpAndSettle();
+        await tester.tap(tab('Written on the 18th'));
+        await tester.pumpAndSettle();
+        expect(notes.byId(second.id), isNotNull);
+        final shown = tabTitles(tester);
+        await away(tester, DateTime(2026, 11, 18, 23, 30));
+        expect(tabTitles(tester), shown);
+        expect(openNoteBody(tester), 'Written on the 18th');
+      });
+
+      test('the week moves at midnight where notes keep their time, '
+          "behind the device's zone or ahead of it", () {
+        for (final (zone, at, wait) in [
+          ('America/New_York', DateTime.utc(2026, 11, 19, 3), 2 * 60),
+          ('Asia/Kolkata', DateTime.utc(2026, 11, 18, 17), 90),
+          ('UTC', DateTime.utc(2026, 11, 18, 22), 2 * 60),
+        ]) {
+          expect(
+            untilNextDay(AppTimeZones.convert(at, zone)),
+            Duration(minutes: wait, seconds: 1),
+            reason: zone,
+          );
+        }
+      });
+
+      testWidgets('keeping on in the app across midnight moves the week to '
+          'the new day and leaves the note being written where it is', (
+        tester,
+      ) async {
+        await pumpOnEighteenth(tester);
+        clock = DateTime(2026, 11, 19, 0, 5);
+        notes.create(body: 'Written on the 19th');
+        await tester.pump(const Duration(hours: 3));
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.widget<DayStrip>(find.byType(DayStrip)).today,
+          DateTime(2026, 11, 19),
+        );
+        expect(tabTitles(tester), ['Written on the 18th']);
+        expect(openNoteBody(tester), 'Written on the 18th');
+      });
+
+      testWidgets('keeping on in the app, the week moves at midnight where '
+          'notes keep their time, not where the device is', (tester) async {
+        const zone = 'Pacific/Kiritimati';
+        store.data['timeZone.v1'] = zone;
+        clock = AppTimeZones.fromWallClock(
+          year: 2026,
+          month: 11,
+          day: 18,
+          hour: 22,
+          locationId: zone,
+        );
+        notes = NotesStore(store, now: () => clock);
+        notes.create(body: 'Written on the 18th');
+        await pumpApp(tester, size: const Size(1400, 800));
+        expect(
+          tester.widget<DayStrip>(find.byType(DayStrip)).today,
+          DateTime(2026, 11, 18),
+        );
+
+        clock = clock.add(const Duration(hours: 2, minutes: 5));
+        await tester.pump(const Duration(hours: 3));
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.widget<DayStrip>(find.byType(DayStrip)).today,
+          DateTime(2026, 11, 19),
+        );
+      });
     });
 
     /// Holds the tab titled [title] with a mouse and moves it a little, so
@@ -12937,6 +13171,74 @@ void main() {
   group('phone home', () {
     setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS);
     tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
+    testWidgets("a phone's tab held and let go opens its note's menu, the "
+        "one its row in the list has, with Pin tab and Close tab under it "
+        '(KAP-751)', (tester) async {
+      final alpha = notes.create(body: 'Alpha');
+      final beta = notes.create(body: 'Beta');
+      await pumpApp(tester, size: const Size(420, 800));
+      await showNotesList(tester);
+      await tester.tap(find.text('Alpha').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('note-back')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Beta').first);
+      await tester.pumpAndSettle();
+
+      await tester.longPress(find.byKey(ValueKey('phone-tab-${alpha.id}')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey('pin-note-${alpha.id}')), findsOneWidget);
+      expect(find.byKey(ValueKey('archive-note-${alpha.id}')), findsOneWidget);
+      expect(find.byKey(const ValueKey('phone-tab-menu-pin')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('phone-tab-menu-close')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(ValueKey('phone-tab-${alpha.id}')),
+        findsNothing,
+        reason: 'Close tab closed it',
+      );
+      expect(notes.byId(beta.id), isNotNull);
+    });
+
+    testWidgets("coming back on a later day, a phone's note page shows "
+        "today's note, or today's own page, as a launch would, and the "
+        "day before keeps its tabs", (tester) async {
+      var clock = DateTime(2026, 11, 18, 22);
+      notes = NotesStore(store, now: () => clock);
+      notes.create(body: 'Written on the 18th');
+      await pumpApp(tester, size: const Size(390, 844));
+      expect(openNoteBody(tester), 'Written on the 18th');
+
+      Future<void> away(DateTime back) async {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        clock = back;
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      clock = DateTime(2026, 11, 19, 7);
+      notes.create(body: 'Written on the 19th');
+      await away(DateTime(2026, 11, 19, 8));
+      expect(openNoteBody(tester), 'Written on the 19th');
+      expect(notes.notes, hasLength(2), reason: 'no blank note is made');
+      expect(
+        tester.widget<DayStrip>(find.byType(DayStrip)).today,
+        DateTime(2026, 11, 19),
+      );
+
+      await away(DateTime(2026, 11, 19, 20));
+      expect(openNoteBody(tester), 'Written on the 19th');
+
+      await away(DateTime(2026, 11, 20, 8));
+      expect(find.byType(NoteEditor), findsNothing);
+      expect(notes.notes, hasLength(2), reason: 'no blank note is made');
+      await tester.pump(const Duration(seconds: 30));
+    });
 
     group("Home's Pinned", () {
       final heading = find.byKey(const ValueKey('sidebar-pinned-heading'));

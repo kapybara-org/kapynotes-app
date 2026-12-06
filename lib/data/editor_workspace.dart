@@ -528,11 +528,14 @@ class EditorWorkspace {
   /// new day since the last start, when the app opens on today's row rather
   /// than the day it was left on.
   bool startDay(int today) {
-    if (_started == today) return false;
+    if (!startsNewDay(today)) return false;
     _started = today;
     _persist();
     return true;
   }
+
+  /// Whether [today] is a day other than the one the app last started on.
+  bool startsNewDay(int today) => _started != today;
 
   /// Puts [day]'s row on screen, and the day shown before keeps its own for
   /// when it is shown again. The row comes back as it was left, the same tab

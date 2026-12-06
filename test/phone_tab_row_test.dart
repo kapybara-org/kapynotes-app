@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/note.dart';
+import 'package:kapy_notes/ui/context_menu.dart';
 import 'package:kapy_notes/ui/phone_tab_row.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -45,6 +46,16 @@ void main() {
               onPin: (id, {required pin}) =>
                   calls.add(pin ? 'pin $id' : 'unpin $id'),
               onMove: (id, to) => calls.add('move $id $to'),
+              onMenu: (context, note, at, own, ownKey) =>
+                  showKapyContextMenu<String>(
+                    context: context,
+                    globalPosition: at,
+                    items: kapyMenuItems(
+                      (heading: null, groups: own),
+                      key: ownKey,
+                      height: 44,
+                    ),
+                  ),
             ),
           ),
         ),
