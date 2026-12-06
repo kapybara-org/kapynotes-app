@@ -4,6 +4,7 @@
 
 #include "app_links/app_links_plugin_c_api.h"
 #include "flutter_window.h"
+#include "startup_log.h"
 #include "utils.h"
 #include "win32_window.h"
 
@@ -12,6 +13,11 @@ namespace {
 // Per-user, because the installer is: two people signed in at once each get
 // their own notes file and so may each run their own copy.
 constexpr wchar_t kInstanceMutexName[] = L"Local\\KapyNotes.SingleInstance";
+
+// How long a launch waits for a copy that holds the lock but shows no window
+// to let go, and how often it looks for that window meanwhile.
+constexpr DWORD kClosingInstanceMs = 30000;
+constexpr DWORD kInstancePollMs = 100;
 
 // Wakes the copy that is already running and reports whether there was one.
 //
@@ -27,22 +33,34 @@ bool HandOverToRunningInstance() {
     return false;
   }
 
+  // Taken, but perhaps with no window to hand over to yet: the previous copy
+  // is on its way out — the installer closes it before putting it back — or
+  // still on its way in. An owner that dies holding the mutex hands it over
+  // abandoned; that counts as let go. Until it lets go it may still be
+  // writing the notes, so this launch never starts beside it. One that is
+  // still closing after the wait gets a message rather than a silent exit,
+  // so a click on the icon always puts something on screen.
   HWND running = ::FindWindowW(Win32Window::WindowClassName(), nullptr);
-  if (running == nullptr) {
-    // Taken, but with no window to hand over to: the previous copy is on its
-    // way out — the installer closes it before putting it back — or still on
-    // its way in. Waiting for it to let go beats exiting, which would leave
-    // an update finishing with no app on screen at all. An owner that dies
-    // holding the mutex hands it over abandoned; that counts.
-    const DWORD wait = ::WaitForSingleObject(lock, 3000);
+  for (DWORD waited = 0; running == nullptr; waited += kInstancePollMs) {
+    if (waited >= kClosingInstanceMs) {
+      startup_log::Mark("instance", "previous copy still closing");
+      ::CloseHandle(lock);
+      ::MessageBoxW(nullptr,
+                    L"Kapy Notes is still closing. Try again in a moment.",
+                    L"Kapy Notes",
+                    MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+      return true;
+    }
+    const DWORD wait = ::WaitForSingleObject(lock, kInstancePollMs);
     if (wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED) {
+      startup_log::Mark("instance", "took over from a copy that ended");
       return false;
     }
-    ::CloseHandle(lock);
-    return true;
+    running = ::FindWindowW(Win32Window::WindowClassName(), nullptr);
   }
 
   ::CloseHandle(lock);
+  startup_log::Mark("instance", "handed over to the running copy");
   // A copy started by a kapynotes:// link — an invitation, or a space's link
   // opened from the browser — carries it on its command line, and is about
   // to exit. app_links hands it to the running window, whose own copy of the
@@ -60,6 +78,8 @@ bool HandOverToRunningInstance() {
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
+  startup_log::Begin();
+  startup_log::Mark("launch", "version " FLUTTER_VERSION);
   if (HandOverToRunningInstance()) {
     return EXIT_SUCCESS;
   }
@@ -85,6 +105,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(600, 630);
   if (!window.Create(L"Kapy Notes", origin, size)) {
+    startup_log::Mark("window-failed");
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);
@@ -95,6 +116,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     ::DispatchMessage(&msg);
   }
 
+  startup_log::Mark("exit");
   ::CoUninitialize();
   return EXIT_SUCCESS;
 }

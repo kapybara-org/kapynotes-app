@@ -51,6 +51,10 @@ class FlutterWindow : public Win32Window {
       ai_media_channel_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       system_region_channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      startup_log_channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      window_placement_channel_;
 
   // Carries the one message the runner sends without being asked: Windows —
   // or, far more often, the installer's Restart Manager — wants this process
@@ -61,6 +65,9 @@ class FlutterWindow : public Win32Window {
   // Whether we have already been told to leave, so the three messages Restart
   // Manager sends in sequence start one quit between them rather than three.
   bool leaving_ = false;
+
+  // Whether the start-up log has had its "showing" line.
+  bool shown_ = false;
 
   // Starts the orderly quit and sets the deadline by which this process
   // leaves whether Dart answered or not.
