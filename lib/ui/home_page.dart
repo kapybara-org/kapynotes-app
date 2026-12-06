@@ -14,6 +14,7 @@ import '../audio/noise_removals.dart';
 import '../audio/voice_player.dart';
 import '../audio/voice_recording_controller.dart';
 import '../billing/note_limit.dart';
+import '../calc/engine.dart' show LineResult;
 import '../crdt/text_diff.dart';
 import '../data/voice_prefs.dart';
 import '../export/note_export.dart';
@@ -48,6 +49,7 @@ import '../files/file_picker.dart';
 import '../data/note_attachment.dart';
 import '../data/note_format.dart';
 import '../data/notes_store.dart';
+import '../data/shown_results.dart';
 import '../data/onboarding.dart';
 import 'editor/voice_chip.dart';
 import 'editor/voice_insertion.dart';
@@ -4447,6 +4449,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     });
   }
 
+  /// What [note] shows beside its lines, for its hover card: what the
+  /// editor shows there, nothing where results are off.
+  Map<int, LineResult> _previewResults(Note note) {
+    if (!widget.prefs.resultsVisible) return const {};
+    return shownResults(
+      note,
+      noteAnalysis(note, markdown: widget.prefs.markdownEnabled),
+      engine: widget.engines.engine,
+      calculationsHidden: widget.notes.calculationsHidden(note.id),
+    );
+  }
+
   /// The note being made, whose title what is typed meanwhile is kept for.
   String? _typingInto;
 
@@ -5405,6 +5419,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                             child: LayoutBuilder(
                               builder: (_, box) => NotePreview(
                                 images: widget.notes.blobs,
+                                results: _previewResults,
                                 child: sidebar(box.maxWidth),
                               ),
                             ),
