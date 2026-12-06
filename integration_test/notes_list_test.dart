@@ -25,6 +25,8 @@
 //   the match esc leaves selected.
 // - KAP-408's calm list: the View menu beside the search, the one chip for
 //   what narrows the list, the checklist pie, and the list at 400 px.
+// - The sidebar's hover preview (#540, KAP-715): a note's card beside its
+//   row while the pointer rests on it.
 // Each state is taken light and dark, as screenshots in build/screenshots;
 // the boards' states dark only, as the boards draw them, with d1 and d3
 // light too.
@@ -58,6 +60,7 @@ import 'package:kapy_notes/ui/editor/note_header.dart' show NoteMetaRow;
 import 'package:kapy_notes/ui/editor_panes.dart'
     show EditorPaneFrame, NoteDragFeedback;
 import 'package:kapy_notes/ui/folders_ui.dart' show FolderPage, TreeNoteFace;
+import 'package:kapy_notes/ui/note_hover_preview.dart' show NotePreview;
 import 'package:kapy_notes/ui/note_tabs.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:kapy_notes/ui/page_toolbar.dart';
@@ -1266,6 +1269,32 @@ void main() {
     expect(remove.hitTestable(), findsOneWidget);
     expect(tester.getRect(remove).right, lessThanOrEqualTo(400));
     await shot(tester, 'kap378-400-hover');
+    await pointer.removePointer();
+  });
+
+  testWidgets("KAP-715: resting the pointer on a sidebar note shows its "
+      'preview card beside the row', (tester) async {
+    await launch(
+      tester,
+      bodies: const [
+        'Reading list\n- Piranesi\n- The Overstory',
+        'Trip plan\n# Day one\n☐ Book the ferry\n☐ Pack the charger',
+        'Groceries\nOat milk\nCoffee beans',
+      ],
+    );
+    final card = find.byKey(NotePreview.cardKey);
+    expect(card, findsNothing);
+    final pointer = await hover(tester, row('Trip plan'));
+    expect(card, findsOneWidget);
+    expect(
+      find.descendant(
+        of: card,
+        matching: find.text('Trip plan', findRichText: true),
+      ),
+      findsOneWidget,
+    );
+    await shot(tester, 'hover-preview');
+    expect(card, findsOneWidget);
     await pointer.removePointer();
   });
 
