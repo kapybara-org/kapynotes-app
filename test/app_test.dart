@@ -29,6 +29,7 @@ import 'package:kapy_notes/core/status_bar.dart';
 import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
+import 'package:kapy_notes/data/usage_counts.dart';
 import 'package:kapy_notes/data/auto_titles.dart';
 import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -192,6 +193,7 @@ Future<void> pumpApp(
   VoiceRecordingController? recording,
   TaskLibrary? tasks,
   TextScaler? textScaler,
+  UsageCounts? usage,
 }) async {
   // Almost everything here speaks for somebody who has opened the app before,
   // and they have already met the welcome note. The tests about a genuinely
@@ -229,6 +231,7 @@ Future<void> pumpApp(
     titleModel: titleModel,
     recording: recording,
     tasks: tasks,
+    usage: usage,
   );
   await tester.pumpWidget(
     textScaler == null
@@ -605,6 +608,62 @@ void main() {
       expect(tester.testTextInput.isVisible, isTrue);
     },
   );
+
+  group('the daily usage count', () {
+    UsageCounts usageWith(_UsageApi api) => UsageCounts(
+      store: store,
+      prefs: prefs,
+      api: api,
+      platform: 'macos',
+      version: () async => '1.35.23',
+    );
+
+    testWidgets(
+      'goes once the app is open, and a failing one changes nothing',
+      (tester) async {
+        final api = _UsageApi()..fail = true;
+        await pumpApp(tester, usage: usageWith(api));
+        await tester.pumpAndSettle();
+        expect(api.calls, 1);
+        expect(tester.takeException(), isNull);
+        expect(find.byType(HomePage), findsOneWidget);
+
+        // Coming back soon after does not ask again; nothing was queued.
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+        expect(api.calls, 1);
+      },
+    );
+
+    testWidgets('one that never answers holds nothing up', (tester) async {
+      final api = _UsageApi()..hold = Completer<bool>();
+      await pumpApp(tester, usage: usageWith(api));
+      await tester.pumpAndSettle();
+      expect(api.calls, 1);
+      expect(find.byType(HomePage), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(api.calls, 1);
+      api.hold!.complete(false);
+    });
+
+    testWidgets('sends nothing with the switch off', (tester) async {
+      final api = _UsageApi();
+      prefs.load();
+      prefs.shareUsageCounts = false;
+      await pumpApp(tester, usage: usageWith(api));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(api.calls, 0);
+    });
+  });
 
   group('a widget launch puts the caret in first', () {
     late DeferredMemoryStore deferredStore;
@@ -20922,5 +20981,19 @@ class _HeldLibrary extends ImagePickerPlatform with MockPlatformInterfaceMixin {
   Future<List<XFile>> getMedia({required MediaOptions options}) {
     opened++;
     return held.future;
+  }
+}
+
+class _UsageApi implements UsageCountApi {
+  int calls = 0;
+  bool fail = false;
+  Completer<bool>? hold;
+
+  @override
+  Future<bool> send(Map<String, Object> count, {Future<void>? abort}) async {
+    calls++;
+    if (fail) throw Exception('offline');
+    if (hold case final hold?) return hold.future;
+    return true;
   }
 }

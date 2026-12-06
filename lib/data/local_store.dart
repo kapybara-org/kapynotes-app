@@ -75,6 +75,11 @@ class LocalStore {
 
   Future<void> load() => _loadFuture ??= _load();
 
+  /// Whether [load] found a file from an earlier run, rather than starting
+  /// a new install's store.
+  bool get foundOnDisk => _foundOnDisk;
+  bool _foundOnDisk = false;
+
   Future<void> _load() async {
     try {
       final dir = await getApplicationSupportDirectory();
@@ -83,6 +88,7 @@ class LocalStore {
       if (!await file.exists()) return;
       final text = await file.readAsString();
       if (text.trim().isEmpty) return;
+      _foundOnDisk = true;
       // Small files are cheaper inline. Large note histories parse elsewhere
       // so storage hydration never stalls the launch editor's input isolate.
       final decoded = text.length < 64 * 1024
