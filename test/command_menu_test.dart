@@ -228,13 +228,13 @@ void main() {
     expect(keycapOn(tester, 'New task'), '⇧⌘N');
   });
 
-  testWidgets('words that match nothing say No notes match above what they '
+  testWidgets('words that match nothing say Nothing matches above what they '
       'can become, and only then (KAP-728)', (tester) async {
     await setUpNotes(tester);
     await pumpMenu(tester);
     await type(tester, 'zebracrossing');
 
-    final none = find.text('No notes match');
+    final none = find.text('Nothing matches');
     final use = find.text('Use “zebracrossing”');
     expect(none, findsOneWidget);
     expect(use, findsOneWidget);
@@ -259,7 +259,12 @@ void main() {
     await setUpNotes(tester);
     await pumpMenu(tester, phone: true);
     await type(tester, 'zebracrossing');
+    expect(find.text('Nothing matches'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('command-scope-notes')));
+    await tester.pumpAndSettle();
     expect(find.text('No notes match'), findsOneWidget);
+    expect(find.text('Nothing matches'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('command-scope-tasks')));
     await tester.pumpAndSettle();
@@ -269,6 +274,22 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('command-scope-drawings')));
     await tester.pumpAndSettle();
     expect(find.text('No drawings match'), findsOneWidget);
+  });
+
+  testWidgets('a scope that matches nothing says so even when a setting '
+      'matches, as Settings shows only across everything (KAP-728)', (
+    tester,
+  ) async {
+    await setUpNotes(tester);
+    await pumpMenu(tester, phone: true, withSettings: true);
+    await type(tester, 'text size');
+    expect(find.text('Settings'), findsOneWidget);
+    expect(find.text('Nothing matches'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('command-scope-tasks')));
+    await tester.pumpAndSettle();
+    expect(find.text('Settings'), findsNothing);
+    expect(find.text('No tasks match'), findsOneWidget);
   });
 
   testWidgets('typing searches notes, tasks and drawings, offers the words '

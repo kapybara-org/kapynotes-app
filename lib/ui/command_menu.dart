@@ -670,7 +670,7 @@ class _CommandMenuState extends State<CommandMenu> {
     final make = widget.phone;
     final anything =
         (all && actions.isNotEmpty) ||
-        settingsLines.isNotEmpty ||
+        (all && settingsLines.isNotEmpty) ||
         (_shows(_Scope.notes) && (written.isNotEmpty || archived > 0)) ||
         (all && tree != null && folders.isNotEmpty) ||
         (_shows(_Scope.tasks) && tasks.isNotEmpty) ||
@@ -712,9 +712,10 @@ class _CommandMenuState extends State<CommandMenu> {
       if (all && !settingsFirst) ...settingsLines,
       if (!anything)
         _Line.heading(switch (_scope) {
+          _Scope.all => 'Nothing matches',
+          _Scope.notes => 'No notes match',
           _Scope.tasks => 'No tasks match',
           _Scope.drawings => 'No drawings match',
-          _ => 'No notes match',
         }),
       _Line.heading(make ? 'Make' : 'Use “$text”'),
       if (widget.tasks != null && (make ? _scope == _Scope.tasks : true))
