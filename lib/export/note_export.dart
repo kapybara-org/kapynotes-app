@@ -75,6 +75,16 @@ class NoteExportRequest {
     day: day,
   );
 
+  /// [read] on another isolate, for a PDF, which takes the longest.
+  Future<NotePrint> readAway() => NotePrint.readAway(
+    note,
+    markdown: markdown,
+    showResults: showResults,
+    calculationsHidden: calculationsHidden,
+    engine: engine,
+    day: day,
+  );
+
   /// The title as the page sets it, read from the first line alone, so
   /// naming the file costs nothing however long the note is.
   String title() {
@@ -353,7 +363,11 @@ class NoteExporter {
     Map<String, Uint8List> attachments,
     String name,
   ) async {
-    final print = format == NoteExportFormat.markdown ? null : request.read();
+    final print = switch (format) {
+      NoteExportFormat.markdown => null,
+      NoteExportFormat.pdf => await request.readAway(),
+      _ => request.read(),
+    };
     switch (format) {
       case NoteExportFormat.pdf:
         final bytes = await buildNotePdf(

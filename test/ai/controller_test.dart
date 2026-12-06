@@ -404,6 +404,197 @@ void main() {
     });
   });
 
+  group('what a question picks with @', () {
+    Future<({KapyAiController ai, Map<String, Object?> body})> ask(
+      List<KapyMention> mentions, {
+      String? noteId = 'trip',
+    }) async {
+      store.data['kapyAi.v1'] = {'cloudMediaConsent': true};
+      final ai = await build(
+        billing: await billingOn(pro: true),
+        notes: [
+          noteJson('trip', 'Trip budget\nFlights 420'),
+          noteJson('est', 'Estimates\n${'kitchen ' * 3000}'),
+          noteJson('menu', 'Dinner menu\nPasta'),
+          noteJson('lisbon', 'Lisbon trip\nflights'),
+          for (var i = 0; i < 13; i++) noteJson('n$i', 'Note $i'),
+        ],
+      );
+      await ai.ask('Compare these', noteId: noteId, mentions: mentions);
+      final call = sent.lastWhere((r) => r.url.path.endsWith('/ai/answer'));
+      return (ai: ai, body: jsonDecode(call.body) as Map<String, Object?>);
+    }
+
+    List<Object?> titles(Map<String, Object?> body) => [
+      for (final note in body['notes']! as List)
+        (note as Map<String, Object?>)['title'],
+    ];
+
+    test('reads This note and each pick, says what it read only in part, '
+        'and the question keeps its picks', () async {
+      const est = KapyMention(
+        kind: KapyMentionKind.note,
+        id: 'est',
+        label: 'Estimates',
+      );
+      final (:ai, :body) = await ask([est]);
+      expect(titles(body), ['Trip budget', 'Estimates']);
+      expect(body['leftOut'], ['Read the first part of “Estimates”.']);
+      final [question, answer] = ai.current!.messages;
+      expect(question.mentions, [
+        const KapyMention(
+          kind: KapyMentionKind.note,
+          id: 'trip',
+          label: 'Trip budget',
+        ),
+        est,
+      ]);
+      expect(answer.leftOut, ['Read the first part of “Estimates”.']);
+    });
+
+    test('asked again on this device, the question keeps its picks', () async {
+      const est = KapyMention(
+        kind: KapyMentionKind.note,
+        id: 'est',
+        label: 'Estimates',
+      );
+      final (:ai, body: _) = await ask([est]);
+      await ai.answerWith(FakeDeviceModel.apple);
+      final question = ai.current!.messages.lastWhere(
+        (message) => message.role == KapyRole.user,
+      );
+      expect(question.mentions.map((mention) => mention.id), ['trip', 'est']);
+      expect(ai.current!.messages.last.text, 'device answer');
+      expect(
+        ai.current!.messages.last.read.map((note) => note.noteId),
+        containsAll(['trip', 'est']),
+      );
+    });
+
+    test('Try again reads the same picks again', () async {
+      const est = KapyMention(
+        kind: KapyMentionKind.note,
+        id: 'est',
+        label: 'Estimates',
+      );
+      final (:ai, body: _) = await ask([est]);
+      await ai.tryAgain();
+      final call = sent.lastWhere((r) => r.url.path.endsWith('/ai/answer'));
+      final again = jsonDecode(call.body) as Map<String, Object?>;
+      expect(titles(again), ['Trip budget', 'Estimates']);
+      expect(again['leftOut'], ['Read the first part of “Estimates”.']);
+      final messages = ai.current!.messages;
+      expect(
+        [for (final message in messages) message.role],
+        [KapyRole.user, KapyRole.assistant, KapyRole.assistant],
+      );
+      expect(messages.first.mentions.map((mention) => mention.id), [
+        'trip',
+        'est',
+      ]);
+      expect(messages.last.leftOut, ['Read the first part of “Estimates”.']);
+    });
+
+    test('a day or a folder reads the notes it held when picked', () async {
+      final (ai: _, :body) = await ask([
+        const KapyMention(
+          kind: KapyMentionKind.day,
+          id: '2026-11-17',
+          label: 'Today',
+          noteIds: ['menu', 'lisbon'],
+        ),
+      ], noteId: null);
+      expect(titles(body), ['Dinner menu', 'Lisbon trip']);
+      expect(body['leftOut'], isNull);
+    });
+
+    test('more than one answer reads: the answer says how many it left '
+        'out', () async {
+      final (ai: _, :body) = await ask([
+        KapyMention(
+          kind: KapyMentionKind.folder,
+          id: 'f1',
+          label: 'Work',
+          noteIds: [for (var i = 0; i < 13; i++) 'n$i'],
+        ),
+      ]);
+      expect(titles(body), [
+        'Trip budget',
+        for (var i = 0; i < 11; i++) 'Note $i',
+      ]);
+      expect(body['leftOut'], [
+        'Left out 2 notes you picked. Kapy AI reads up to 12 at once.',
+      ]);
+    });
+
+    test('a folder past the most one pick brings counts every note it left '
+        'out', () async {
+      final (ai: _, :body) = await ask([
+        KapyMention(
+          kind: KapyMentionKind.folder,
+          id: 'f1',
+          label: 'Work',
+          noteIds: [for (var i = 0; i < 13; i++) 'n$i'],
+          beyond: 15,
+        ),
+      ]);
+      expect(body['leftOut'], [
+        'Left out 17 notes you picked. Kapy AI reads up to 12 at once.',
+      ]);
+    });
+  });
+
+  group('when no note holds the question’s words', () {
+    Future<Map<String, Object?>> ask(
+      String question, {
+      String? onScreen,
+    }) async {
+      store.data['kapyAi.v1'] = {'cloudMediaConsent': true};
+      final ai = await build(
+        billing: await billingOn(pro: true),
+        notes: [
+          noteJson('standup', 'Standup\nShip the beta'),
+          noteJson('groceries', 'Groceries\nMilk'),
+        ],
+      );
+      await ai.ask(question, onScreen: onScreen);
+      final call = sent.lastWhere((r) => r.url.path.endsWith('/ai/answer'));
+      final body = jsonDecode(call.body) as Map<String, Object?>;
+      expect(ai.current!.messages.last.leftOut, body['leftOut'] ?? isEmpty);
+      return body;
+    }
+
+    test('it reads nothing, not even the note on screen, and says what it '
+        'looked for', () async {
+      final body = await ask('What did the Dentist say?', onScreen: 'standup');
+      expect(body['notes'], isEmpty);
+      expect(body['leftOut'], [
+        'No note mentions “Dentist”. Type @ to pick the notes to ask about.',
+      ]);
+    });
+
+    test('the note on screen ranks first when it matches', () async {
+      final body = await ask('What about the beta?', onScreen: 'standup');
+      expect(
+        [
+          for (final note in body['notes']! as List)
+            (note as Map<String, Object?>)['title'],
+        ],
+        ['Standup'],
+      );
+      expect(body['leftOut'], isNull);
+    });
+
+    test('a question of a place and a topic names its own words', () async {
+      final body = await ask('How much is the Lisbon trip so far?');
+      expect(body['notes'], isEmpty);
+      expect(body['leftOut'], [
+        'No note mentions “Lisbon” or “trip”. Type @ to pick the notes to ask '
+            'about.',
+      ]);
+    });
+  });
+
   group('what a note holds beyond its words', () {
     final picture = Uint8List.fromList([0xff, 0xd8, 0xff, 9]);
 

@@ -114,6 +114,7 @@ import 'images/fake_camera.dart';
 import 'note_editor_test.dart' show sendShortcut;
 import 'quick_capture_test.dart' show stubLaunchIntent;
 import 'support/back_forward.dart';
+import 'support/clock.dart';
 import 'support/confirm_buttons.dart';
 import 'support/note_driver.dart';
 import 'sync/fake_server.dart';
@@ -1206,6 +1207,89 @@ void main() {
     },
     variant: TargetPlatformVariant.desktop(),
   );
+
+  group('a note\'s place in a long note (KAP-699)', () {
+    Finder tabOf(String title) => find.descendant(
+      of: find.byType(NoteTabRow),
+      matching: find.text(title),
+    );
+
+    ScrollPosition scrollOf(WidgetTester tester) => tester
+        .state<NoteFieldState>(find.byType(NoteField))
+        .widget
+        .scrollController
+        .position;
+
+    Future<void> openAlphaScrolledWithBetaInATab(WidgetTester tester) async {
+      asDesktop();
+      await pumpApp(tester, size: const Size(1400, 800));
+      notes.create(
+        body: 'Alpha\n${[for (var i = 1; i <= 200; i++) 'Line $i'].join('\n')}',
+      );
+      notes.create(body: 'Beta\nShort');
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(NoteRow, 'Alpha'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(NoteRow, 'Beta'),
+        buttons: kMiddleMouseButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      scrollOf(tester).jumpTo(1200);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets(
+      'a note comes back from another tab at the place it was scrolled to, '
+      'with the caret where it was',
+      (tester) async {
+        await openAlphaScrolledWithBetaInATab(tester);
+        NoteFieldState field() =>
+            tester.state<NoteFieldState>(find.byType(NoteField));
+        ScrollPosition position() => field().widget.scrollController.position;
+        final left = field().layout.heights!.lineAt(position().pixels);
+        double into() =>
+            position().pixels - field().layout.heights!.topOf(left);
+        final seen = into();
+        final caret = openNoteField(tester).controller.selection;
+
+        await tester.tap(tabOf('Beta'));
+        await tester.pumpAndSettle();
+        expect(openNoteBody(tester), startsWith('Beta'));
+        await tester.tap(tabOf('Alpha'));
+        await tester.pumpAndSettle();
+
+        expect(openNoteBody(tester), startsWith('Alpha'));
+        expect(field().layout.heights!.lineAt(position().pixels), left);
+        expect(into(), moreOrLessEquals(seen, epsilon: 2));
+        expect(openNoteField(tester).controller.selection, caret);
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+
+    testWidgets(
+      'a note whose tab was closed and is opened again from the list is at '
+      'its caret, not where it was scrolled to',
+      (tester) async {
+        await openAlphaScrolledWithBetaInATab(tester);
+        final scrolledTo = scrollOf(tester).pixels;
+        expect(scrolledTo, 1200);
+
+        await pressShortcut(
+          tester,
+          shortcuts.bindingFor(ShortcutAction.closeTab)!,
+        );
+        expect(openNoteBody(tester), startsWith('Beta'));
+        await tester.tap(find.widgetWithText(NoteRow, 'Alpha'));
+        await tester.pumpAndSettle();
+
+        expect(openNoteBody(tester), startsWith('Alpha'));
+        expect(scrollOf(tester).pixels, lessThan(300));
+      },
+      variant: TargetPlatformVariant.desktop(),
+    );
+  });
 
   group('everything new opens in a new tab and leaves the tab in front '
       'alone (KAP-563)', () {
@@ -5297,6 +5381,7 @@ void main() {
         'the last, and the last one closed leaves a calm page (KAPY-129)', (
       tester,
     ) async {
+      notes = NotesStore(store, now: noonClock());
       await threeNotes(tester);
       for (final title in ['Second note', 'Third note']) {
         await tester.tap(find.widgetWithText(NoteRow, title));
@@ -5323,7 +5408,7 @@ void main() {
       await closeFront();
       expect(tabRow(), findsNothing);
       expect(emptyPage, findsOneWidget);
-      final now = DateTime.now();
+      final now = notes.now();
       expect(
         find.text(
           SidebarTimestamp.fullDay(DateTime(now.year, now.month, now.day)),
@@ -5384,6 +5469,7 @@ void main() {
     testWidgets(
       'a launch brings back the tabs left, on the tab left (KAPY-129)',
       (tester) async {
+        notes = NotesStore(store, now: noonClock());
         final first = notes.create(body: 'First note');
         final second = notes.create(body: 'Second note');
         final third = notes.create(body: 'Third note');
@@ -5395,7 +5481,7 @@ void main() {
               },
           ],
           'tab': 1,
-          'day': WritingStreak.dayOf(DateTime.now()),
+          'day': WritingStreak.dayOf(notes.now()),
         };
         await pumpApp(tester, size: const Size(1400, 800));
         expect(tabTitles(tester), ['First note', 'Second note', 'Third note']);
@@ -5604,7 +5690,14 @@ void main() {
       "a new day opens today's notes in today's own tabs, and makes no "
       'blank note',
       (tester) async {
+        // A minute apart, early today: on the real clock the two could share
+        // a millisecond, which the store keeps, or not, and which one comes
+        // in front turned on that.
+        final now = DateTime.now();
+        var clock = DateTime(now.year, now.month, now.day);
+        notes = NotesStore(store, now: () => clock);
         final first = notes.create(body: 'First note');
+        clock = clock.add(const Duration(minutes: 1));
         final second = notes.create(body: 'Second note');
         store.data[EditorWorkspace.storeKey] = {
           'tabs': [
@@ -5616,15 +5709,13 @@ void main() {
             },
           ],
           'tab': 1,
-          'day': WritingStreak.dayOf(DateTime.now()) - 1,
+          'day': WritingStreak.dayOf(now) - 1,
         };
         await pumpApp(tester, size: const Size(1400, 800));
         expect(notes.notes.where((note) => note.isEmpty), isEmpty);
-        expect(
-          tabTitles(tester),
-          unorderedEquals(['First note', 'Second note']),
-        );
-        expect(openNoteBody(tester), tabTitles(tester).first);
+        // The earliest started first, the one edited last in front.
+        expect(tabTitles(tester), ['First note', 'Second note']);
+        expect(openNoteBody(tester), 'Second note');
         expect(notes.notes.map((note) => note.id), [second.id, first.id]);
       },
     );
@@ -5632,6 +5723,7 @@ void main() {
     testWidgets('a new day starts on the note chosen to open on launch', (
       tester,
     ) async {
+      notes = NotesStore(store, now: noonClock());
       final first = notes.create(body: 'First note');
       final second = notes.create(body: 'Second note');
       prefs.defaultNoteId = first.id;
@@ -5641,7 +5733,7 @@ void main() {
             'panes': [second.id],
           },
         ],
-        'day': WritingStreak.dayOf(DateTime.now()) - 1,
+        'day': WritingStreak.dayOf(notes.now()) - 1,
       };
       await pumpApp(tester, size: const Size(1400, 800));
       expect(openNoteBody(tester), 'First note');
@@ -7571,6 +7663,43 @@ void main() {
         expect(pageDate('Pricing ideas'), 'Tue');
       });
 
+      testWidgets('on $device, a note given another day reads as the rows '
+          'of that day do: its weekday under an earlier day, its time under '
+          'Today', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+        final days = NoteDayStore(store);
+        await days.load();
+        await library(tester, days: days);
+        Finder row(String title) => find.byWidgetPredicate(
+          (widget) => widget is NoteListRowFace && widget.note.title == title,
+        );
+        String rowDate(String title) =>
+            tester.widget<NoteListRowFace>(row(title)).date;
+        expect(rowDate('Call with Arjun'), '11:00');
+        expect(rowDate('Standup notes'), 'Wed');
+        final standup = SidebarTimestamp.clock(
+          prefs.displayTime(
+            notes.allNotes.firstWhere((n) => n.id == 'Standup notes').updatedAt,
+          ),
+        );
+
+        days
+          ..setDay('Call with Arjun', DateTime(2026, 11, 18))
+          ..setDay('Standup notes', DateTime(2026, 11, 19));
+        await tester.pumpAndSettle();
+        expect(
+          rowDate('Call with Arjun'),
+          'Wed',
+          reason: 'edited today, given Wednesday, it sits under Yesterday',
+        );
+        expect(
+          rowDate('Standup notes'),
+          standup,
+          reason: 'edited Wednesday, given today, it sits under Today',
+        );
+      });
+
       testWidgets('on $device, someone in a shared note under a day heading '
           'shows where its time would be', (tester) async {
         AppPlatform.debugTargetPlatformOverride = platform;
@@ -7787,13 +7916,14 @@ void main() {
   // pane's edge, cut with no ellipsis, and + Tag sat past it.
   testWidgets("split at 600, a note's meta line keeps to its column, and what "
       'has no room there steps aside whole', (tester) async {
+    notes = NotesStore(store, now: noonClock());
     await notes.load();
     final tags = TagStore(store);
     await tags.load();
     notes.create(body: 'Right note');
     final left = notes.create(body: 'Left note\n☑ One\n☐ Two\n☐ Three');
     store.data[EditorWorkspace.storeKey] = {
-      'shown': WritingStreak.dayOf(DateTime.now()),
+      'shown': WritingStreak.dayOf(notes.now()),
       'tabs': [
         {
           'panes': [left.id],
@@ -10419,6 +10549,7 @@ void main() {
 
   testWidgets('Hidden shows no tabs, and leaving it brings the tabs back as '
       'they were (KAPY-129)', (tester) async {
+    notes = NotesStore(store, now: noonClock());
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     await notes.load();
@@ -10433,7 +10564,7 @@ void main() {
           },
       ],
       'tab': 0,
-      'day': WritingStreak.dayOf(DateTime.now()),
+      'day': WritingStreak.dayOf(notes.now()),
     };
     await pumpApp(
       tester,
@@ -11296,6 +11427,20 @@ void main() {
       return jobs;
     }
 
+    /// Waits for the note to be read away from the app, which takes real time,
+    /// and handed to the print window.
+    Future<void> printed(
+      WidgetTester tester,
+      List<Map<Object?, Object?>> jobs,
+    ) async {
+      await tester.runAsync(() async {
+        for (var wait = 0; wait < 500 && jobs.isEmpty; wait++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      });
+      await tester.pumpAndSettle();
+    }
+
     Future<void> openNote(WidgetTester tester, TargetPlatform platform) async {
       AppPlatform.debugTargetPlatformOverride = platform;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -11326,7 +11471,7 @@ void main() {
         expect(binding.control, platform != TargetPlatform.macOS);
 
         await pressShortcut(tester, binding);
-        await tester.pumpAndSettle();
+        await printed(tester, jobs);
         expect(jobs.map((job) => job['name']), ['Lisbon trip']);
       });
     }
@@ -11355,7 +11500,7 @@ void main() {
       );
 
       await tester.tap(item);
-      await tester.pumpAndSettle();
+      await printed(tester, jobs);
       expect(jobs.map((job) => job['name']), ['Lisbon trip']);
     });
 
@@ -11402,7 +11547,7 @@ void main() {
           tester,
           shortcuts.bindingFor(ShortcutAction.printNote)!,
         );
-        await tester.pumpAndSettle();
+        await printed(tester, jobs);
         expect(jobs.single['width'], paper.width);
         expect(jobs.single['height'], paper.height);
       });
@@ -14023,6 +14168,7 @@ void main() {
 
       testWidgets("Tasks' title counts the open tasks, and Today shows its "
           'date', (tester) async {
+        notes = NotesStore(store, now: noonClock());
         await notes.load();
         notes.create(
           body: 'Errands\n☐ Post the parcel\n☐ Call the bank\n☐ Book flights',
@@ -15672,6 +15818,9 @@ void main() {
       testWidgets("a note started on a past day's page, with the page's tab "
           "row + or from Home's +, is on that day: in its tab row and its "
           'list, and written with its first words', (tester) async {
+        // A Wednesday: the strip shows the locale's week, and on a Sunday
+        // the day before is in the week before, off the strip.
+        notes = NotesStore(store, now: () => DateTime(2026, 11, 18, 12));
         await pumpLater(tester);
         final past = inDays(-1);
         final standup = notes.allNotes.singleWhere(
@@ -16172,6 +16321,47 @@ void main() {
           find.descendant(of: row(title), matching: find.text(stamp)),
           findsOneWidget,
           reason: "today's rows give the time and earlier days' the weekday",
+        );
+      }
+    });
+
+    testWidgets('a note given another day reads as that day\'s rows do: its '
+        'weekday under an earlier day, its time under Today', (tester) async {
+      int at(int day, int hour) =>
+          DateTime(2026, 11, day, hour).millisecondsSinceEpoch;
+      store.data['notes.v1'] = [
+        for (final (id, body, day, hour) in [
+          ('moved', 'Call with Arjun', 19, 9),
+          ('kept', 'Quote for the deck', 18, 17),
+          ('later', 'Renewal notes', 18, 11),
+        ])
+          {
+            'id': id,
+            'body': body,
+            'createdAt': at(day, hour),
+            'updatedAt': at(day, hour),
+          },
+      ];
+      notes = NotesStore(store, now: () => DateTime(2026, 11, 19, 12));
+      final days = NoteDayStore(store);
+      await notes.load();
+      await days.load();
+      days
+        ..setDay('moved', DateTime(2026, 11, 18))
+        ..setDay('later', DateTime(2026, 11, 19));
+      await pumpApp(tester, size: const Size(393, 852), days: days);
+      await showNotesList(tester);
+
+      Finder row(String title) => find.widgetWithText(NoteRow, title);
+      for (final (title, stamp) in [
+        ('Call with Arjun', 'Wed'),
+        ('Quote for the deck', 'Wed'),
+        ('Renewal notes', '11:00'),
+      ]) {
+        expect(
+          find.descendant(of: row(title), matching: find.text(stamp)),
+          findsOneWidget,
+          reason: title,
         );
       }
     });

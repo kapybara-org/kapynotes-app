@@ -91,6 +91,7 @@ import '../video/video_picker.dart';
 import '../video/video_shrink.dart';
 import 'desktop_camera_window.dart';
 import 'editor/note_editor.dart';
+import 'editor/note_field.dart' show ScrollSpot;
 import 'editor/note_header.dart' show DateLineSaved, NoteFolders;
 import 'editor/image_insertion.dart';
 import 'editor/slash_commands.dart';
@@ -117,6 +118,7 @@ import 'note_menu.dart';
 import 'day_strip.dart';
 import 'phone_tab_row.dart';
 import 'hidden_notes_gate.dart';
+import 'kapy_ai/kapy_ai_mentions.dart' show KapyMentionPlace;
 import 'kapy_ai/kapy_ai_page.dart';
 import 'kapy_ai/kapy_ai_panel.dart';
 import 'kapy_ai/kapy_ai_settings.dart';
@@ -1824,6 +1826,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _selectedId = next;
     final open = _workspace.openNoteIds;
     _paneEditorKeys.removeWhere((id, _) => !open.contains(id));
+    final held = _workspace.heldNoteIds;
+    _scrolled.removeWhere((id, _) => !held.contains(id) && id != next);
     if (!selectionPreview) _scheduleDiscardAbandonedBlanks();
   }
 
@@ -3591,6 +3595,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   int? _resumeCaretIn(Note note) =>
       _readyToTypeIn(note) ? widget.prefs.caretIn(note.id) : null;
 
+  /// Where each note was scrolled to when it was last open, for as long as
+  /// a note is open: a tab or a day switched back to shows its note there,
+  /// not at the caret. A tab closing or a phone's note page closing lets its
+  /// note's place go, so a note opened again from the list is at its caret,
+  /// as it was.
+  final Map<String, ScrollSpot> _scrolled = {};
+
   bool _canEditNote(Note? note) {
     if (note == null) return false;
     if (!note.isShared) return true;
@@ -4232,6 +4243,37 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       addToNoteTitle: widget.notes.byId(_selectedId ?? '')?.title,
       onClose: onClose,
       now: widget.notes.now,
+      mentionPlace: _kapyMentionPlace,
+    );
+  }
+
+  /// Where the person is, for what Kapy AI's @ and Add offer: every note it
+  /// may read, theirs and those shared with them, newest first, the note on
+  /// screen, the open tabs, the notes opened lately, the folders and each
+  /// day's notes as the list shows them.
+  KapyMentionPlace _kapyMentionPlace() {
+    final tree = widget.folders?.tree;
+    final notes = [
+      for (final note in widget.notes.allNotes)
+        if (_kapyNoteOf(note.id) != null) note,
+    ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return KapyMentionPlace(
+      notes: notes,
+      today: _todayShown,
+      notesOnDay: (day) => [
+        for (final note in _notesOn(day))
+          if (_kapyNoteOf(note.id) != null) note,
+      ],
+      onScreen: _kapyNoteOnScreen,
+      open: [
+        for (final tab in _workspace.tabs)
+          if (tab.folderId == null) ...tab.noteIds,
+      ],
+      recent: widget.prefs.recentlyOpenedNoteIds,
+      folders: tree == null ? const [] : tree.folders.toList(),
+      notesInFolder: tree == null
+          ? null
+          : (id) => tree.notesIn(notes, id, deep: true),
     );
   }
 
@@ -6558,6 +6600,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _closePhonePage() {
     if (!_phonePageOpen) return;
     FocusManager.instance.primaryFocus?.unfocus();
+    _scrolled.clear();
     setState(() => _phonePageOpen = false);
     _scheduleDiscardAbandonedBlanks();
     final find = _findOnBack;
@@ -7798,6 +7841,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           initialCaret: _resumeCaretIn(note),
           onCaretChanged: (offset) =>
               widget.prefs.rememberCaret(note.id, offset),
+          initialScroll: _scrolled[note.id],
+          onScrolled: (spot) {
+            if (_phonePageOpen || _windowLayout == WindowLayout.regular) {
+              _scrolled[note.id] = spot;
+            }
+          },
           keyboardRoom: widget.prefs.keyboardRoom,
           onKeyboardRoom: widget.prefs.rememberKeyboardRoom,
           ensureKeyboardVisible:
@@ -7907,6 +7956,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           initialCaret: _resumeCaretIn(note),
           onCaretChanged: (offset) =>
               widget.prefs.rememberCaret(note.id, offset),
+          initialScroll: _scrolled[note.id],
+          onScrolled: (spot) => _scrolled[note.id] = spot,
           keyboardRoom: widget.prefs.keyboardRoom,
           onKeyboardRoom: widget.prefs.rememberKeyboardRoom,
           ensureKeyboardVisible:

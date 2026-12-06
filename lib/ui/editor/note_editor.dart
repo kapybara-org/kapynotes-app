@@ -236,6 +236,8 @@ class NoteEditor extends StatefulWidget {
     this.namedByPerson = true,
     this.onDefaultTitleEntered,
     this.initialCaret,
+    this.initialScroll,
+    this.onScrolled,
     this.onCaretChanged,
     this.keyboardRoom,
     this.onKeyboardRoom,
@@ -471,6 +473,11 @@ class NoteEditor extends StatefulWidget {
   /// Fires on every move, like the body does on every keystroke, and is meant
   /// to be written through a coalescing store rather than straight to disk.
   final ValueChanged<int>? onCaretChanged;
+
+  /// Where the note was scrolled to when it was last open, which it opens at
+  /// rather than at the caret, and [onScrolled] reports as it moves.
+  final ScrollSpot? initialScroll;
+  final ValueChanged<ScrollSpot>? onScrolled;
 
   /// See [NoteField.keyboardRoom] and [NoteField.onKeyboardRoom].
   final double? Function(double width)? keyboardRoom;
@@ -1154,6 +1161,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     _focusNode.requestFocus();
     _recordKapyPeekActivity();
     _scheduleKeyboardRetry();
+    if (widget.initialScroll != null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _field?.bringIntoView(TextPosition(offset: _controller.text.length));
@@ -10708,6 +10716,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                 autofocus: !widget.readOnly && widget.autofocus,
                 revealOnOpen:
                     AppPlatform.isMobile && widget.ensureKeyboardVisible,
+                initialScroll: widget.initialScroll,
+                onScrolled: widget.onScrolled,
                 readOnly: widget.readOnly,
                 style: textStyle,
                 strut: strut,

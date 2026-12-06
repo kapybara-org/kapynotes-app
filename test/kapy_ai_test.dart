@@ -591,6 +591,72 @@ void main() {
       );
     }, variant: TargetPlatformVariant.desktop());
 
+    testWidgets('a chat copies no chip picked for a question and no line of '
+        'what Kapy AI remembered', (tester) async {
+      String? copied;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = (call.arguments as Map)['text'] as String;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Packing',
+            messages: [
+              KapyMessage(
+                id: 'q',
+                role: KapyRole.user,
+                text: 'What is left to pack?',
+                at: _now,
+                mentions: const [
+                  KapyMention(
+                    kind: KapyMentionKind.day,
+                    id: '2026-12-05',
+                    label: 'Yesterday',
+                  ),
+                ],
+              ),
+              _answer('Two things.'),
+            ],
+          ),
+        )
+        ..memoryNotes['q'] = const KapyMemoryNote(remembered: ['I pack light']);
+      final controller = KapyAiPanelController()..open();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+      expect(find.text('Yesterday'), findsOneWidget);
+      expect(find.textContaining('Remembered'), findsOneWidget);
+
+      final click = await tester.startGesture(
+        tester.getCenter(find.textContaining('Two things', findRichText: true)),
+        kind: PointerDeviceKind.mouse,
+      );
+      await click.up();
+      await tester.pumpAndSettle();
+      final modifier = defaultTargetPlatform == TargetPlatform.macOS
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+      await tester.sendKeyDownEvent(modifier);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(modifier);
+      await tester.pumpAndSettle();
+
+      expect(copied, 'What is left to pack?\nTwo things.');
+    }, variant: TargetPlatformVariant.desktop());
+
     testWidgets('the chip’s ✕ asks across every note', (tester) async {
       final ai = FakeKapyAi();
       final controller = KapyAiPanelController()..open(noteId: 'n1');
@@ -921,6 +987,35 @@ void main() {
         expect(opened, ['n1']);
       },
     );
+
+    testWidgets('an answer that read nothing says what it looked for', (
+      tester,
+    ) async {
+      const line =
+          'No note mentions “Lisbon” or “trip”. Type @ to pick the notes to '
+          'ask about.';
+      final ai = FakeKapyAi()
+        ..set(
+          current: _chat(
+            'c1',
+            'Trip',
+            messages: [
+              _question('How much is my Lisbon trip so far?'),
+              _answer('Your notes don’t say.', leftOut: const [line]),
+            ],
+          ),
+        );
+      final controller = KapyAiPanelController()..open();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_harness(_panel(ai, controller)));
+
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('kapy-ai-left-out')))
+            .data,
+        line,
+      );
+    });
 
     testWidgets(
       'an answer says what it looked at beyond the words, what it left out, '
