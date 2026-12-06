@@ -2,7 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/period_scope.dart';
 import 'package:kapy_notes/core/iconography.dart' show KapyIcon;
-import 'package:kapy_notes/core/theme.dart' show AppTimeline;
+import 'package:kapy_notes/core/theme.dart' show AppTimeline, CalcPalette;
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/tags.dart';
@@ -372,6 +372,100 @@ void main() {
         matching: find.byType(CustomPaint),
       );
       expect(painted, findsWidgets);
+    });
+  });
+
+  group("an open month's header", () {
+    testWidgets('stays at the top of a desktop list while its days scroll '
+        'under it, and goes once they have', (tester) async {
+      final app = TimelineApp()..sample();
+      await app.pump(tester, phone: false);
+      final october = _key('recap-card-month-2026-10-1');
+      await _reach(tester, october);
+      await tester.tap(october);
+      await tester.pumpAndSettle();
+      final held = _key('recap-held-card-month-2026-10-1');
+      expect(held, findsNothing);
+
+      await _reach(
+        tester,
+        find.descendant(
+          of: find.byType(Sidebar),
+          matching: find.text('October 1'),
+        ),
+      );
+      expect(held, findsOneWidget);
+      expect(
+        tester.getTopLeft(held).dy,
+        lessThan(tester.getTopLeft(find.text('October 1').last).dy),
+      );
+      await tester.tap(held);
+      await tester.pumpAndSettle();
+      expect(find.text('October 1'), findsNothing, reason: 'folded from it');
+
+      await _reach(tester, _key('recap-card-year-2024-1-1'));
+      expect(held, findsNothing);
+    });
+  });
+
+  group('a row changed elsewhere', () {
+    testWidgets('on a desktop sets its time in the title ink, says so on '
+        'hover and aloud, and reads as seen once it has been open', (
+      tester,
+    ) async {
+      final app = TimelineApp()..sample();
+      await app.pump(tester, phone: false);
+      final semantics = tester.ensureSemantics();
+      final standup = app.notes.byId('standup')!;
+      app.notes.applyRemote(
+        notes: [
+          standup.copyWith(
+            body: 'Standup notes\nMoved to Friday',
+            updatedAt: DateTime(2026, 11, 18, 17, 30).toUtc(),
+          ),
+        ],
+      );
+      await tester.pumpAndSettle();
+      expect(app.notes.changedElsewhere('standup'), isTrue);
+
+      final palette = Theme.of(
+        tester.element(find.byType(Sidebar)),
+      ).extension<CalcPalette>()!;
+      Text time() => tester.widget<Text>(
+        find.descendant(of: find.byType(Sidebar), matching: find.text('17:30')),
+      );
+      expect(time().style!.color, palette.textPrimary);
+      expect(time().semanticsLabel, 'changed on another device, 17:30');
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Tooltip &&
+              widget.message == 'Changed on another device',
+        ),
+        findsOneWidget,
+      );
+      final quiet = tester.widget<Text>(
+        find.descendant(of: find.byType(Sidebar), matching: find.text('6:10')),
+      );
+      expect(quiet.style!.color, palette.textTertiary);
+      double weight(Text text) => text.style!.fontVariations!
+          .firstWhere((variation) => variation.axis == 'wght')
+          .value;
+      expect(weight(time()), greaterThan(weight(quiet)));
+
+      await tester.tap(find.text('Moved to Friday'));
+      await tester.pumpAndSettle();
+      expect(time().style!.color, palette.textTertiary, reason: 'open');
+      await tester.tap(
+        find.descendant(
+          of: find.byType(Sidebar),
+          matching: find.text('Gym plan'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(app.notes.changedElsewhere('standup'), isFalse);
+      expect(time().style!.color, palette.textTertiary);
+      semantics.dispose();
     });
   });
 
