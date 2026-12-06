@@ -1284,7 +1284,12 @@ void main() {
     );
     final card = find.byKey(NotePreview.cardKey);
     expect(card, findsNothing);
-    final pointer = await hover(tester, row('Trip plan'));
+    final spot = tester.getCenter(row('Trip plan'));
+    final pointer = await tester.createGesture(kind: mouse);
+    await pointer.addPointer(location: spot - const Offset(24, 0));
+    await pointer.moveTo(spot);
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
     expect(card, findsOneWidget);
     expect(
       find.descendant(
