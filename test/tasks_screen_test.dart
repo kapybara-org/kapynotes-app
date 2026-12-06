@@ -1198,6 +1198,91 @@ void main() {
       },
     );
 
+    testWidgets('a task card opens its menu on the first right-click, as a '
+        'row does: either side of the pair, and Do now (KAP-725)', (
+      tester,
+    ) async {
+      await setUpTasks(tester, errands);
+      await pumpScreen(tester);
+
+      Future<void> rightClick(Finder finder) async {
+        final mouse = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+          buttons: kSecondaryMouseButton,
+        );
+        await mouse.addPointer(location: tester.getCenter(finder));
+        await mouse.down(tester.getCenter(finder));
+        await mouse.up();
+        await mouse.removePointer();
+        await tester.pumpAndSettle();
+      }
+
+      const rowMenu = [
+        'Show note',
+        'Open in Notes',
+        'Do now',
+        'Add to Up next',
+        'Move to the end',
+        'Mark done',
+        'Copy text',
+        'Details',
+        'Remove…',
+      ];
+      for (final side in ['left', 'right']) {
+        await rightClick(find.byKey(ValueKey('tasks-pair-$side')));
+        for (final entry in rowMenu) {
+          expect(find.byKey(ValueKey('task-menu-$entry')), findsOneWidget);
+        }
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('task-menu-Do now')), findsNothing);
+        expect(find.byKey(const ValueKey('tasks-pair')), findsOneWidget);
+      }
+
+      await rightClick(find.byKey(const ValueKey('tasks-pair-right')));
+      await tester.tap(find.byKey(const ValueKey('task-menu-Add to Up next')));
+      await settle(tester);
+      expect(item('Book flights').dotted, isTrue);
+
+      final left = find.byKey(const ValueKey('tasks-pair-left'));
+      final open = tasks.read().open.map((item) => item.words).toSet();
+      final picked = tester
+          .widgetList<Text>(
+            find.descendant(of: left, matching: find.byType(Text)),
+          )
+          .map((text) => text.data)
+          .firstWhere(open.contains)!;
+      await rightClick(left);
+      await tester.tap(find.byKey(const ValueKey('task-menu-Do now')));
+      await settle(tester);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('tasks-do-now')),
+          matching: find.text(picked),
+        ),
+        findsOneWidget,
+      );
+
+      await rightClick(
+        find.descendant(
+          of: find.byKey(const ValueKey('tasks-do-now')),
+          matching: find.text('Do now'),
+        ),
+      );
+      for (final entry in rowMenu) {
+        expect(find.byKey(ValueKey('task-menu-$entry')), switch (entry) {
+          'Do now' || 'Add to Up next' || 'Move to the end' => findsNothing,
+          _ => findsOneWidget,
+        }, reason: 'Not finished already sets where Do now goes');
+      }
+      await tester.tap(find.byKey(const ValueKey('task-menu-Mark done')));
+      await settle(tester);
+      expect(
+        tasks.read().open.map((item) => item.words),
+        isNot(contains(picked)),
+      );
+    }, variant: TargetPlatformVariant.desktop());
+
     testWidgets('the menu reads out to screen readers as actions', (
       tester,
     ) async {
