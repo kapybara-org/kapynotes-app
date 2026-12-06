@@ -52,6 +52,15 @@ void main() {
     expect(note.matchSnippet('[x]'), isNull, reason: 'the box is not shown');
   });
 
+  test("a # with no space is no heading's mark, and stays", () {
+    final note = noteWith(body: 'Trip\n#launch with Priya\n## Plan B');
+
+    expect(note.matchSnippet('priya'), '#launch with Priya');
+    expect(note.matchSnippet('#launch'), '#launch with Priya');
+    expect(note.matchSnippet('plan'), 'Plan B');
+    expect(noteLineWords('#1 priority'), '#1 priority');
+  });
+
   test("a note that opens with a table is titled by its header's words", () {
     expect(
       noteWith(body: '| Day | Place |\n| --- | --- |\n| Mon | Lisbon |').title,

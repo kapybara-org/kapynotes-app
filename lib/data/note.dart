@@ -611,12 +611,13 @@ List<String>? tableRowCells(String line) {
 }
 
 final RegExp _lineMarks = RegExp(
-  r'^(?:#{1,6}\s*|[•◦▪☐☑]\s*|(?:[-*+]|[0-9]{1,9}[.)])(?:\s+\[[ xX]\])?(?:\s+|$))',
+  r'^(?:#{1,6}(?:\s+|$)|[•◦▪☐☑]\s*|(?:[-*+]|[0-9]{1,9}[.)])(?:\s+\[[ xX]\])?(?:\s+|$))',
 );
 
 /// [line] as a note's snippet shows it: a table's row as its cells' words,
 /// and any other line without the heading, list or task mark in front of
-/// its words.
+/// its words. A `#` with no space after it, as in `#launch`, marks no
+/// heading, so it stays as the editor shows it.
 String noteLineWords(String line) {
   final text = line.trim();
   return tableRowWords(text) ?? text.replaceFirst(_lineMarks, '');
