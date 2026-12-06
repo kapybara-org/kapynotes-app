@@ -180,6 +180,30 @@ void main() {
       );
     });
 
+    test('folders that fit alike stay in their own order, however many', () {
+      final place = KapyMentionPlace(
+        notes: _notes,
+        today: _today,
+        notesOnDay: (_) => const [],
+        folders: [
+          for (var i = 0; i < 60; i++)
+            Folder(
+              id: 'f$i',
+              name: 'Work ${59 - i}',
+              parentId: null,
+              depth: 0,
+              createdAt: 0,
+            ),
+        ],
+        notesInFolder: (_) => const [],
+      );
+      final found = kapyMentionOffers('work', place, max: 60);
+      expect(
+        [for (final offer in found) offer.mention.id],
+        [for (var i = 0; i < 60; i++) 'f$i'],
+      );
+    });
+
     test('names days: Today, Yesterday, a weekday and a date', () {
       final yesterday = kapyMentionOffers('yest', _place()).single.mention;
       expect(yesterday.kind, KapyMentionKind.day);
