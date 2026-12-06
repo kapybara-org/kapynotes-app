@@ -15668,6 +15668,9 @@ void main() {
       testWidgets("a note started on a past day's page, with the page's tab "
           "row + or from Home's +, is on that day: in its tab row and its "
           'list, and written with its first words', (tester) async {
+        // A Wednesday: the strip shows the locale's week, and on a Sunday
+        // the day before is in the week before, off the strip.
+        notes = NotesStore(store, now: () => DateTime(2026, 11, 18, 12));
         await pumpLater(tester);
         final past = inDays(-1);
         final standup = notes.allNotes.singleWhere(
