@@ -21,6 +21,7 @@ import '../editor/editor_context_menu.dart';
 import '../editor_panes.dart' show NoteDragData;
 import '../regular_width.dart';
 import '../side_panel.dart';
+import '../touch_reach.dart';
 import 'kapy_ai_chats.dart';
 import 'kapy_ai_conversation.dart';
 import 'kapy_ai_credits.dart';
@@ -827,6 +828,9 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
     ),
   );
 
+  Widget _reach(EdgeInsets reach, Widget child) =>
+      AppPlatform.hasPointer ? child : TouchReach(reach: reach, child: child);
+
   Widget _compactComposer() {
     final palette = context.palette;
     final canSend = _field.text.trim().isNotEmpty && !_ai.answering;
@@ -1354,156 +1358,197 @@ class _KapyAiPanelState extends State<KapyAiPanel> {
             child: DecoratedBox(
               decoration: kapyCard(palette),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 8, 8),
+                padding: const EdgeInsets.fromLTRB(12, 10, 0, 0),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (period != null) ...[
-                      _ScopeChip(
-                        key: const ValueKey('kapy-ai-period-chip'),
-                        removeKey: const ValueKey('kapy-ai-period-chip-remove'),
-                        icon: KapyIcons.calendarOutlined,
-                        label: period.label,
-                        onRemove: widget.controller.detachPeriod,
-                      ),
-                      const SizedBox(height: 8),
-                    ] else if (noteId != null || mentions.isNotEmpty) ...[
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (noteId != null)
+                          if (period != null) ...[
                             _ScopeChip(
-                              key: const ValueKey('kapy-ai-chip'),
-                              removeKey: const ValueKey('kapy-ai-chip-remove'),
-                              icon: KapyIcons.noteOutlined,
-                              label:
-                                  'This note · ${widget.noteOf(noteId)!.title}',
-                              onRemove: widget.controller.detachNote,
-                            ),
-                          ..._pickedChips(),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    Focus(
-                      onKeyEvent: _onFieldKey,
-                      child: TextField(
-                        key: const ValueKey('kapy-ai-field'),
-                        contextMenuBuilder: kapyTextFieldMenu,
-                        controller: _field,
-                        focusNode: _fieldFocus,
-                        minLines: 1,
-                        maxLines: 6,
-                        keyboardType: TextInputType.multiline,
-                        cursorColor: palette.accent,
-                        style: kapyText(13.5, 20, palette.textPrimary),
-                        decoration: InputDecoration.collapsed(
-                          hintText: hint,
-                          hintStyle: kapyText(13.5, 20, palette.textTertiary),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        KapyAiModelButton(
-                          kapyAi: _ai,
-                          open: _picking,
-                          onPressed: () => setState(() => _picking = !_picking),
-                        ),
-                        if (widget.mentionPlace != null && period == null)
-                          Padding(
-                            padding: const EdgeInsets.only(left: 4),
-                            child: CompactIconButton(
-                              key: const ValueKey('kapy-ai-add'),
-                              extent: 28,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              icon: KapyIcon(
-                                KapyIcons.addRounded,
-                                size: 15,
-                                color: palette.textSecondary,
+                              key: const ValueKey('kapy-ai-period-chip'),
+                              removeKey: const ValueKey(
+                                'kapy-ai-period-chip-remove',
                               ),
-                              tooltip: 'Add a note, day or folder',
-                              onPressed: () => unawaited(_add()),
+                              icon: KapyIcons.calendarOutlined,
+                              label: period.label,
+                              onRemove: widget.controller.detachPeriod,
+                            ),
+                            const SizedBox(height: 8),
+                          ] else if (noteId != null || mentions.isNotEmpty) ...[
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                if (noteId != null)
+                                  _ScopeChip(
+                                    key: const ValueKey('kapy-ai-chip'),
+                                    removeKey: const ValueKey(
+                                      'kapy-ai-chip-remove',
+                                    ),
+                                    icon: KapyIcons.noteOutlined,
+                                    label:
+                                        'This note · ${widget.noteOf(noteId)!.title}',
+                                    onRemove: widget.controller.detachNote,
+                                  ),
+                                ..._pickedChips(),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                          ],
+                          Focus(
+                            onKeyEvent: _onFieldKey,
+                            child: TextField(
+                              key: const ValueKey('kapy-ai-field'),
+                              contextMenuBuilder: kapyTextFieldMenu,
+                              controller: _field,
+                              focusNode: _fieldFocus,
+                              minLines: 1,
+                              maxLines: 6,
+                              keyboardType: TextInputType.multiline,
+                              cursorColor: palette.accent,
+                              style: kapyText(13.5, 20, palette.textPrimary),
+                              decoration: InputDecoration.collapsed(
+                                hintText: hint,
+                                hintStyle: kapyText(
+                                  13.5,
+                                  20,
+                                  palette.textTertiary,
+                                ),
+                              ),
                             ),
                           ),
-                        Expanded(
-                          child: usage == null
-                              ? const SizedBox.shrink()
-                              : Row(
-                                  mainAxisAlignment: MainAxisAlignment.end,
-                                  children: [
-                                    if (usage.remaining > 0)
-                                      Flexible(
-                                        child: Padding(
-                                          padding: const EdgeInsets.only(
-                                            left: 12,
-                                          ),
-                                          child: Text(
-                                            'From 1 credit',
-                                            key: const ValueKey(
-                                              'kapy-ai-credits',
+                        ],
+                      ),
+                    ),
+                    SizedBox(
+                      height: 44,
+                      child: Row(
+                        children: [
+                          _reach(
+                            const EdgeInsets.symmetric(vertical: 9),
+                            KapyAiModelButton(
+                              kapyAi: _ai,
+                              open: _picking,
+                              onPressed: () =>
+                                  setState(() => _picking = !_picking),
+                            ),
+                          ),
+                          if (widget.mentionPlace != null &&
+                              period == null) ...[
+                            const SizedBox(width: 4),
+                            _reach(
+                              const EdgeInsets.fromLTRB(4, 8, 12, 8),
+                              CompactIconButton(
+                                key: const ValueKey('kapy-ai-add'),
+                                extent: 28,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                icon: KapyIcon(
+                                  KapyIcons.addRounded,
+                                  size: 15,
+                                  color: palette.textSecondary,
+                                ),
+                                tooltip: 'Add a note, day or folder',
+                                onPressed: () => unawaited(_add()),
+                              ),
+                            ),
+                          ],
+                          Expanded(
+                            child: usage == null
+                                ? const SizedBox.shrink()
+                                : SizedBox(
+                                    height: 44,
+                                    child: Row(
+                                      mainAxisAlignment: MainAxisAlignment.end,
+                                      children: [
+                                        if (usage.remaining > 0)
+                                          Flexible(
+                                            child: Padding(
+                                              padding: const EdgeInsets.only(
+                                                left: 12,
+                                              ),
+                                              child: Text(
+                                                'From 1 credit',
+                                                key: const ValueKey(
+                                                  'kapy-ai-credits',
+                                                ),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: kapyText(
+                                                  11.5,
+                                                  16,
+                                                  palette.textTertiary,
+                                                ),
+                                              ),
                                             ),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: kapyText(
-                                              11.5,
-                                              16,
-                                              palette.textTertiary,
+                                          ),
+                                        _reach(
+                                          const EdgeInsets.fromLTRB(
+                                            16,
+                                            8,
+                                            -8,
+                                            8,
+                                          ),
+                                          KapyAiCredits(
+                                            remaining: usage.remaining,
+                                            limit: usage.limit,
+                                            resetsAt: usage.resetsAt,
+                                            onPlan: widget.onUpgrade,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                          ),
+                          _reach(
+                            const EdgeInsets.all(8),
+                            _ai.streamed != null
+                                ? _stopButton(
+                                    fill: palette.totalPillBackground,
+                                    ink: palette.totalPillText,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadii.control,
+                                      ),
+                                    ),
+                                  )
+                                : Tooltip(
+                                    message: 'Ask',
+                                    child: Material(
+                                      color: canSend
+                                          ? palette.totalPillBackground
+                                          : palette.controlBackground,
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadii.control,
+                                      ),
+                                      clipBehavior: Clip.antiAlias,
+                                      child: InkWell(
+                                        key: const ValueKey('kapy-ai-send'),
+                                        onTap: canSend
+                                            ? () => _ask(_field.text)
+                                            : null,
+                                        child: SizedBox.square(
+                                          dimension: 28,
+                                          child: Center(
+                                            child: KapyIcon(
+                                              KapyIcons.sendRounded,
+                                              size: 16,
+                                              color: canSend
+                                                  ? palette.totalPillText
+                                                  : palette.textTertiary,
                                             ),
                                           ),
                                         ),
                                       ),
-                                    KapyAiCredits(
-                                      remaining: usage.remaining,
-                                      limit: usage.limit,
-                                      resetsAt: usage.resetsAt,
-                                      onPlan: widget.onUpgrade,
-                                    ),
-                                  ],
-                                ),
-                        ),
-                        if (_ai.streamed != null)
-                          _stopButton(
-                            fill: palette.totalPillBackground,
-                            ink: palette.totalPillText,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(
-                                AppRadii.control,
-                              ),
-                            ),
-                          )
-                        else
-                          Tooltip(
-                            message: 'Ask',
-                            child: Material(
-                              color: canSend
-                                  ? palette.totalPillBackground
-                                  : palette.controlBackground,
-                              borderRadius: BorderRadius.circular(
-                                AppRadii.control,
-                              ),
-                              clipBehavior: Clip.antiAlias,
-                              child: InkWell(
-                                key: const ValueKey('kapy-ai-send'),
-                                onTap: canSend ? () => _ask(_field.text) : null,
-                                child: SizedBox.square(
-                                  dimension: 28,
-                                  child: Center(
-                                    child: KapyIcon(
-                                      KapyIcons.sendRounded,
-                                      size: 16,
-                                      color: canSend
-                                          ? palette.totalPillText
-                                          : palette.textTertiary,
                                     ),
                                   ),
-                                ),
-                              ),
-                            ),
                           ),
-                      ],
+                          const SizedBox(width: 8),
+                        ],
+                      ),
                     ),
                   ],
                 ),
