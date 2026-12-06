@@ -240,6 +240,20 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
   });
 
+  test("the bar keeps no more room than \"Couldn't save\" takes, so the "
+      'week beside it keeps its days', () {
+    const style = TextStyle(fontSize: 13);
+    final painter = TextPainter(
+      text: const TextSpan(text: "Couldn't save", style: style),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    addTearDown(painter.dispose);
+    expect(
+      SaveStatusLabel.slotWidth(style, TextScaler.noScaling),
+      painter.width + 20,
+    );
+  });
+
   group('a problem in the way of sync stays until it clears', () {
     final cases = <String, (SaveNotice?, String, String)>{
       'offline': (
@@ -249,8 +263,9 @@ void main() {
       ),
       'a server that does not answer, with the network up': (
         syncProblem(SyncStatus.unreachable),
-        'Can’t reach sync',
-        'Saved on this device. It syncs on its own as soon as it can.',
+        'Can’t sync',
+        'Saved on this device. Sync can’t be reached right now. It syncs on '
+            'its own as soon as it can.',
       ),
       'paused for want of Pro': (
         syncProblem(SyncStatus.idle, paused: true),
