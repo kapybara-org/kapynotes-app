@@ -468,6 +468,7 @@ void main() {
       expect(app.notes.notes, hasLength(3));
       expect(find.text(hint), findsNothing);
       expect(app.prefs.wasSignedIn, isTrue);
+      expect((LayoutPrefs(app.store)..load()).wasSignedIn, isTrue);
     });
 
     testWidgets('a new note that goes back to the blank one on screen makes '
