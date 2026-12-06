@@ -21,6 +21,7 @@ import 'core/focus_hold.dart';
 import 'core/font_licenses.dart';
 import 'core/platform.dart';
 import 'core/quick_capture.dart';
+import 'core/startup_log.dart';
 import 'core/window_placement.dart';
 import 'data/folders.dart';
 import 'data/note_days.dart';
@@ -48,6 +49,7 @@ Future<void> main([List<String> args = const []]) async {
   } else {
     WidgetsFlutterBinding.ensureInitialized();
   }
+  StartupLog.mark('main');
   QuickCapture.startedWith(args);
   registerFontLicenses();
   registerVadLicense();
@@ -179,12 +181,14 @@ Future<void> main([List<String> args = const []]) async {
     // immediately and hydrates behind an editable first frame inside
     // KapyNotesApp.
     await Future.wait([notes.load(), windowManager.ensureInitialized()]);
+    StartupLog.mark('notes-loaded');
     prefs.load();
     shortcuts.load();
     if (WidgetsBinding.instance case final AppZoomBinding binding) {
       binding.follow(prefs.zoomListenable);
     }
     await _configureWindow(prefs);
+    StartupLog.mark('window-shown');
     desktopIntegration = DesktopIntegration(layoutPrefs: prefs);
   }
 
@@ -215,7 +219,11 @@ Future<void> main([List<String> args = const []]) async {
   // is anything the user can see at the moment the window appears. runApp
   // has already queued the frame by this line, so the replies land after it.
   if (desktopIntegration != null) {
-    unawaited(desktopIntegration.initialize(shortcuts));
+    unawaited(
+      desktopIntegration
+          .initialize(shortcuts)
+          .whenComplete(() => StartupLog.mark('desktop-ready')),
+    );
   }
   unawaited(tags.load());
   unawaited(folders.load());
@@ -240,6 +248,7 @@ Future<void> _configureWindow(LayoutPrefs prefs) async {
   );
 
   await windowManager.waitUntilReadyToShow(options);
+  StartupLog.mark('window-ready');
   await placeInitialDesktopWindow(prefs);
   await windowManager.show();
   await windowManager.focus();

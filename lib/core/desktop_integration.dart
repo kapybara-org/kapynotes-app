@@ -670,7 +670,10 @@ class DesktopIntegration extends ChangeNotifier with WindowListener {
   Future<void> _rememberWindowBounds() async {
     if (_temporaryWindowResizeDepth > 0) return;
     try {
-      if (await windowManager.isMaximized() ||
+      // Minimised, Windows parks a window at -32000,-32000, the size of its
+      // caption; a quit from the tray in that state would save that.
+      if (await windowManager.isMinimized() ||
+          await windowManager.isMaximized() ||
           await windowManager.isFullScreen()) {
         return;
       }
