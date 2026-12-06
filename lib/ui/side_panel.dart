@@ -46,6 +46,10 @@ class SidePanelDock extends StatefulWidget {
   final VoidCallback? onDismiss;
   final Key? overlayKey;
 
+  /// Whether what [context] holds lies over the page, on the floating card's
+  /// well, rather than in a column of its own.
+  static bool floats(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_Floating>() != null;
   @override
   State<SidePanelDock> createState() => _SidePanelDockState();
 }
@@ -181,7 +185,7 @@ class _SidePanelDockState extends State<SidePanelDock> {
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(AppRadii.surface),
-                  child: widget.panel,
+                  child: _Floating(child: widget.panel),
                 ),
               ),
             ),
@@ -190,6 +194,13 @@ class _SidePanelDockState extends State<SidePanelDock> {
       ),
     );
   }
+}
+
+class _Floating extends InheritedWidget {
+  const _Floating({required super.child});
+
+  @override
+  bool updateShouldNotify(_Floating oldWidget) => false;
 }
 
 /// A side panel's header: its name in the hand the panels are titled in,

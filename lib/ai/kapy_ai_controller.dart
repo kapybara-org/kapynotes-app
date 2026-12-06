@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show TextRange;
+import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
@@ -656,13 +657,19 @@ class KapyAiController extends KapyAi {
     );
   }
 
-  /// A chat is named by its first question, on one line and no longer than
-  /// a note's title.
+  /// A chat is named by its first question on one line, cut after its last
+  /// whole word that fits, or within the word when one word alone runs past
+  /// the limit, and never inside a character.
   static String _titleFor(String question) {
-    final line = _oneLine(question);
-    return line.length > _titleLimit
-        ? '${line.substring(0, _titleLimit).trimRight()}…'
-        : line;
+    final shown = _oneLine(question).characters.toList();
+    if (shown.length <= _titleLimit) return shown.join();
+    var cut = _titleLimit;
+    if (shown[cut] != ' ') {
+      final space = shown.sublist(0, cut).lastIndexOf(' ');
+      if (space >= _titleLimit ~/ 2) cut = space;
+    }
+    final head = shown.take(cut).join().trimRight();
+    return '${head.replaceFirst(RegExp(r'[\s,;:–—-]+$'), '')}…';
   }
 
   static const int _titleLimit = 60;

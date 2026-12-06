@@ -776,7 +776,7 @@ class _QuestionState extends State<_Question> {
           Flexible(
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: palette.controlBackground,
+                color: kapyRaisedFill(context),
                 borderRadius: const BorderRadius.only(
                   topLeft: Radius.circular(AppRadii.card),
                   topRight: Radius.circular(AppRadii.card),
@@ -1313,7 +1313,7 @@ class _MentionChip extends StatelessWidget {
     final note = mention.kind == KapyMentionKind.note;
     final title = note ? noteOf(mention.id)?.title : mention.label;
     return Material(
-      color: palette.controlBackground,
+      color: kapyRaisedFill(context),
       borderRadius: BorderRadius.circular(AppRadii.control),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
