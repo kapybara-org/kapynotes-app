@@ -220,8 +220,8 @@ void main() {
         expect(buttonHovered, apartFrom(buttonRest));
       }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-      testWidgets('on the recap rail, for a period folded and open and for a '
-          'recap icon', (tester) async {
+      testWidgets('on the recap rail, for a period folded and for a recap '
+          'icon, and not for one open', (tester) async {
         final app = TimelineApp()..sample();
         await app.pump(tester, phone: false, brightness: brightness);
         tester.view.physicalSize = const Size(1440, 6000);
@@ -237,7 +237,7 @@ void main() {
         await tester.tap(card);
         await tester.pumpAndSettle();
         final (openRest, openHovered) = await hoverOver(tester, card);
-        expect(openHovered, apartFrom(openRest));
+        expect(openHovered, sameAs(openRest), reason: 'an open header is bare');
       }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
       testWidgets('on a Kapy AI button, by its fill alone', (tester) async {
