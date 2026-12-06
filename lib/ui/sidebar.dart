@@ -1872,6 +1872,11 @@ extension on Sidebar {
       final openDay = this.openDay;
       final ground = palette.sidebarColor;
       final dates = SidebarDateBlock.widthOf(context) + 4;
+      // A list too narrow for a card beside the dates puts each date over
+      // its card instead, so a row keeps room for its title and time.
+      final over =
+          width - margin - end - dates <
+          MediaQuery.textScalerOf(context).scale(DesktopPinnedRow.minCard);
       double above(RecapRow? before, RecapRow row) => switch ((before, row)) {
         (null, _) => rows.isEmpty ? 0 : 24,
         (_, RecapSectionRow()) => 28,
@@ -1911,24 +1916,32 @@ extension on Sidebar {
             final withMonth =
                 day.isBefore(rail.month.first) &&
                 !day.isBefore(rail.week.first);
+            final date = revealing(
+              SidebarDateBlock(
+                key: ValueKey('day-date-${_recapKey(period)}'),
+                day: day,
+                today: day == rail.today,
+                withMonth: withMonth,
+                open: day == openDay,
+                notes: notes.length,
+                onTap: _pickDayOf(day, notes),
+              ),
+              notes,
+            );
+            if (over) {
+              rows.add(
+                (_) => padded(Align(alignment: .centerLeft, child: date)),
+              );
+              if (date is RevealAtTop) revealAt = rows.length - 1;
+              gap(4);
+            }
             section(
               notes,
               clockOnly: true,
-              lead: dates,
+              lead: over ? 0 : dates,
               headed: true,
               ringsPicked: false,
-              beside: revealing(
-                SidebarDateBlock(
-                  key: ValueKey('day-date-${_recapKey(period)}'),
-                  day: day,
-                  today: day == rail.today,
-                  withMonth: withMonth,
-                  open: day == openDay,
-                  notes: notes.length,
-                  onTap: _pickDayOf(day, notes),
-                ),
-                notes,
-              ),
+              beside: over ? null : date,
               besideHeight: (context) =>
                   SidebarDateBlock.heightOf(context, withMonth: withMonth),
             );

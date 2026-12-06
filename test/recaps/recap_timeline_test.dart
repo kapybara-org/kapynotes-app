@@ -43,7 +43,9 @@ List<String> _lay(List<RecapRow> rows) {
         }(),
         RecapSectionRow(:final period) => () {
           open.clear();
-          return period == null
+          return row.thisWeek
+              ? 'earlier this week'
+              : period == null
               ? 'earlier years'
               : 'earlier ${period.kind.name} ${_iso(period.first)}';
         }(),
@@ -805,5 +807,85 @@ void main() {
       5000,
     );
     expect(watch.elapsedMilliseconds, lessThan(2000));
+  });
+
+  group("a desktop's layout, today apart (E3)", () {
+    test('a week that starts in this month goes under Earlier in the month, '
+        'with the month\'s own days before the week', () {
+      world
+        ..note('dec6', '2026-12-06T05:00:00Z')
+        ..note('dec5', '2026-12-05T06:00:00Z')
+        ..note('dec3', '2026-12-03T06:00:00Z')
+        ..note('dec1', '2026-12-01T06:00:00Z')
+        ..note('nov20', '2026-11-20T06:00:00Z')
+        ..note('jun1', '2025-06-01T06:00:00Z');
+      final made = timeline(
+        '2026-12-06T06:00:00Z',
+        firstWeekday: DateTime.sunday,
+      );
+      expect(_lay(made.rows(RecapFolds(), todayApart: true)), [
+        'day 2026-12-06 dec6',
+        'earlier month 2026-12-01',
+        'day 2026-12-05 dec5',
+        'day 2026-12-03 dec3',
+        'day 2026-12-01 dec1',
+        'earlier year 2026-01-01',
+        '+ month 2026-11-01',
+        'earlier years',
+        '+ year 2025-01-01',
+      ]);
+    });
+
+    test('a week reaching into last month goes under Earlier this week, and '
+        'last year rolls up whole under Earlier years', () {
+      world
+        ..note('jan2', '2027-01-02T05:00:00Z')
+        ..note('jan1', '2027-01-01T06:00:00Z')
+        ..note('dec31', '2026-12-31T06:00:00Z')
+        ..note('dec28', '2026-12-28T06:00:00Z')
+        ..note('dec20', '2026-12-20T06:00:00Z')
+        ..note('jun1', '2025-06-01T06:00:00Z');
+      final made = timeline('2027-01-02T06:00:00Z');
+      final rows = made.rows(RecapFolds(), todayApart: true);
+      expect(_lay(rows), [
+        'day 2027-01-02 jan2',
+        'earlier this week',
+        'day 2027-01-01 jan1',
+        'day 2026-12-31 dec31',
+        'day 2026-12-28 dec28',
+        'earlier years',
+        '+ year 2026-01-01',
+        '+ year 2025-01-01',
+      ]);
+      final week = rows.whereType<RecapSectionRow>().first;
+      expect((week.period, week.counts, week.state), (null, null, null));
+      final year = rows.whereType<RecapGroupRow>().first;
+      expect(year.counts, const RecapCounts(notes: 3));
+      expect(made.holding('dec31'), isEmpty);
+      expect(made.holding('dec20'), [
+        _of(2026, 1, 1, RecapKind.year),
+        _of(2026, 12, 1, RecapKind.month),
+      ]);
+    });
+
+    test('no notes today leaves Today out, and the rest stays', () {
+      world
+        ..note('dec5', '2026-12-05T06:00:00Z')
+        ..note('nov20', '2026-11-20T06:00:00Z');
+      expect(
+        _lay(
+          timeline(
+            '2026-12-06T06:00:00Z',
+            firstWeekday: DateTime.sunday,
+          ).rows(RecapFolds(), todayApart: true),
+        ),
+        [
+          'earlier month 2026-12-01',
+          'day 2026-12-05 dec5',
+          'earlier year 2026-01-01',
+          '+ month 2026-11-01',
+        ],
+      );
+    });
   });
 }

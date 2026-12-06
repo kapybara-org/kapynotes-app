@@ -5,6 +5,7 @@ import '../core/theme.dart';
 import '../recaps/recap_digest.dart';
 import '../recaps/recap_period.dart';
 import '../recaps/recap_timeline.dart';
+import 'focus_ring.dart';
 import 'recaps/recap_rail.dart';
 import 'sidebar_timestamp.dart';
 
@@ -57,6 +58,16 @@ class SidebarDateBlock extends StatefulWidget {
 class _SidebarDateBlockState extends State<SidebarDateBlock> {
   bool _hovered = false;
   bool _focused = false;
+
+  /// The date draws its own ring, in the outline's orange, so the app's grey
+  /// one leaves it alone.
+  final _focus = NoRingFocusNode(debugLabel: 'sidebar date');
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -128,11 +139,11 @@ class _SidebarDateBlockState extends State<SidebarDateBlock> {
       onTap: onTap,
       excludeSemantics: true,
       child: FocusableActionDetector(
+        focusNode: _focus,
         enabled: onTap != null,
         mouseCursor: onTap == null
             ? MouseCursor.defer
             : SystemMouseCursors.click,
-        onShowHoverHighlight: (on) => setState(() => _hovered = on),
         onShowFocusHighlight: (on) => setState(() => _focused = on),
         shortcuts: const {
           SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
@@ -146,14 +157,18 @@ class _SidebarDateBlockState extends State<SidebarDateBlock> {
             },
           ),
         },
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTap,
-          child: CustomPaint(
-            foregroundPainter: _focused
-                ? _RingPainter(palette.dayOutline)
-                : null,
-            child: face,
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: CustomPaint(
+              foregroundPainter: _focused
+                  ? _RingPainter(palette.dayOutline)
+                  : null,
+              child: face,
+            ),
           ),
         ),
       ),
