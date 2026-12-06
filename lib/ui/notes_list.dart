@@ -101,6 +101,7 @@ class NoteGlance {
     int? at;
     var atStart = 0;
     var start = 0;
+    String? cells;
     for (var i = 0; i < lines.length; i++) {
       final text = lines[i]
           .replaceAll(NoteAttachmentRef.placeholder, '')
@@ -109,14 +110,19 @@ class NoteGlance {
         if (!titled) {
           titled = true;
         } else if (at == null) {
-          at = i;
-          atStart = start;
+          // A table's row is its words, and the rule under its header has
+          // none to show.
+          cells = tableRowWords(text);
+          if (cells == null || cells.isNotEmpty) {
+            at = i;
+            atStart = start;
+          }
         }
       }
       start += lines[i].length + 1;
     }
-    String? line;
-    if (at != null) {
+    String? line = at == null ? null : cells;
+    if (at != null && cells == null) {
       final task = tasks.where((task) => task.start == atStart).firstOrNull;
       final text =
           (task == null
@@ -126,7 +132,7 @@ class NoteGlance {
               .trim();
       line = task == null ? text.replaceFirst(_marks, '') : text;
     }
-    final answer = at == null || engine == null
+    final answer = at == null || engine == null || cells != null
         ? null
         : engine.evaluateDocument(
             lines.take(at + 1).join('\n'),

@@ -346,21 +346,27 @@ class Note {
     }
 
     final phrase = terms.join(' ');
-    _NoteSearchCandidate? best;
+    String? best;
     var bestScore = -1;
     for (final candidate in candidates) {
-      final matched = terms.where(candidate.normalized.contains).length;
+      // A table's row is shown as its words, so it is chosen for them too:
+      // never for its pipes or a <br> that would not be shown.
+      final words = tableRowWords(candidate.display);
+      final normalized = words == null
+          ? candidate.normalized
+          : _normalizeNoteSearch(words);
+      final matched = terms.where(normalized.contains).length;
       if (matched == 0) continue;
       final score =
           matched * 1000 +
-          (candidate.normalized.contains(phrase) ? 100 : 0) +
+          (normalized.contains(phrase) ? 100 : 0) +
           candidate.priority;
       if (score > bestScore) {
-        best = candidate;
+        best = words ?? candidate.display;
         bestScore = score;
       }
     }
-    return best?.display;
+    return best;
   }
 
   /// Everything [matches] searches, one line each, as the note shows it: its
@@ -574,6 +580,46 @@ List<String> noteSearchTerms(String query) {
   }
   return terms;
 }
+
+final RegExp _tableRule = RegExp(r'^:?-+:?$');
+final RegExp _cellBreak = RegExp(r'\s*<br\s*/?>\s*', caseSensitive: false);
+
+/// The cells of [line] when it is a row of a markdown table, as a person
+/// reads them: without the pipes between them, with `\|` as the pipe it
+/// stands for, and a `<br>` as the space between a cell's lines. Empty for
+/// the rule under a header, and null for a line that is no table row.
+List<String>? tableRowCells(String line) {
+  final row = line.trim();
+  if (row.length < 2 ||
+      !row.startsWith('|') ||
+      !row.endsWith('|') ||
+      row.endsWith(r'\|')) {
+    return null;
+  }
+  final cells = <String>[];
+  final cell = StringBuffer();
+  for (var i = 1; i < row.length - 1; i++) {
+    final char = row[i];
+    if (char == r'\' && row[i + 1] == '|') {
+      cell.write('|');
+      i++;
+    } else if (char == '|') {
+      cells.add(cell.toString().trim());
+      cell.clear();
+    } else {
+      cell.write(char);
+    }
+  }
+  cells.add(cell.toString().trim());
+  if (cells.every(_tableRule.hasMatch)) return const [];
+  return [for (final words in cells) words.replaceAll(_cellBreak, ' ').trim()];
+}
+
+/// [line]'s cells, when it is a table's row, as one line of words: what a
+/// note's snippet shows of it. Empty for a row with no words, as the rule
+/// under a header is, and null for a line that is no table row.
+String? tableRowWords(String line) =>
+    tableRowCells(line)?.where((cell) => cell.isNotEmpty).join(' · ');
 
 String _normalizeNoteSearch(String value) =>
     value.toLowerCase().replaceAll(_noteSearchWhitespace, ' ').trim();

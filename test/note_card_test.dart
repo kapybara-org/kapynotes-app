@@ -583,6 +583,28 @@ void main() {
       ),
     );
 
+    test("a table's row shows its cells' words, never its pipes or <br>", () {
+      final engine = CalcEngine(ratesPerUsd: const {});
+      NoteGlance glance(String body) => NoteGlance.of(note(body), engine);
+      final joined = glance(
+        'Table test\n| line one<br>line twoItem |\n| --- |',
+      );
+      expect(joined.listed, 'line one line twoItem');
+      expect(joined.carded, 'line one line twoItem');
+      expect(
+        glance('Shop\n| Item | Price \\| tax |\n|:--|--:|\n| Tea | 4 |').listed,
+        'Item · Price | tax',
+      );
+      expect(
+        glance('Shop\n|  |  |\n| --- | --- |\n| Tea | 2 + 3 |').listed,
+        'Tea · 2 + 3',
+        reason:
+            'an empty header and the rule have no words, and a row never '
+            'works a sum out',
+      );
+      expect(glance('Shop\n|  |\n| --- |').listed, isNull);
+    });
+
     test('a money sum reads in its currency, and again once the rates '
         'arrive (KAP-548)', () {
       final budget = note('Lisbon budget\n180 EUR + 232 EUR');

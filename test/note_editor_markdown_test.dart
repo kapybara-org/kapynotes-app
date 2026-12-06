@@ -14,6 +14,7 @@ import 'package:kapy_notes/data/note_format.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/celebrate.dart';
 import 'package:kapy_notes/ui/editor/highlighting_controller.dart';
+import 'package:kapy_notes/ui/editor/markdown_syntax.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/editor/note_sliver.dart';
@@ -373,6 +374,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(controllerOf(tester).text, '1. first\n');
     });
+
+    testWidgets('"- " on the bullet Return left keeps it one bullet, at the '
+        'margin', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await tester.pumpWidget(harness('- milk'));
+      await tester.pumpAndSettle();
+      controllerOf(tester).selection = const TextSelection.collapsed(offset: 6);
+      await tester.pump();
+
+      for (final typed in ['- milk\n', '- milk\n- -', '- milk\n- - ']) {
+        await tester.enterNote(typed);
+        await tester.pumpAndSettle();
+      }
+      expect(controllerOf(tester).text, '- milk\n- ');
+
+      await tester.enterNote('- milk\n- eggs');
+      await tester.pumpAndSettle();
+      final items = MarkdownAnalyzer.analyzeWhole(
+        controllerOf(tester).text,
+      ).listItems;
+      expect([for (final item in items) item.depth], [0, 0]);
+    }, variant: TargetPlatformVariant.all());
 
     testWidgets('inside a code block, Enter is only a new line', (
       tester,
@@ -1389,6 +1413,44 @@ void main() {
       expect(latest, '| a | b |\n| --- | --- |\n| Tea | 4 |\n|  |  |');
       expect(editing(), isEmpty, reason: 'the new row\'s first cell');
     });
+
+    testWidgets('what is typed straight after Tab adds a row goes into the '
+        'new cell alone', (tester) async {
+      // The Linux pass on 1.35.21: Tab off a header with two lines, then
+      // "Item" before the next frame, wrote "line one<br>line twoItem": the
+      // field still held the cell it had left, and its words went with the
+      // typing into the new row.
+      AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      const body = 'Table\n\n| line one<br>line two |\n| --- |';
+      String? latest;
+      await tester.pumpWidget(
+        harness(body, onBodyChanged: (value) => latest = value),
+      );
+      await tester.pumpAndSettle();
+      final header = body.indexOf('| line');
+      await tester.tapAt(centerOfRange(tester, header, header + 1));
+      await tester.pumpAndSettle();
+      final cell = find.byKey(const ValueKey('table-cell-editor'));
+      TextEditingController field() =>
+          tester.widget<TextField>(cell).controller!;
+      expect(field().text, 'line one\nline two');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      // The keys that follow, as the text input sends them: onto whatever the
+      // field holds now, before a frame has placed it over the new cell.
+      final typed = '${field().text}Item';
+      tester.testTextInput.updateEditingValue(
+        TextEditingValue(
+          text: typed,
+          selection: TextSelection.collapsed(offset: typed.length),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(latest, '$body\n| Item |');
+      expect(field().text, 'Item');
+    }, variant: TargetPlatformVariant.desktop());
 
     testWidgets('Return starts a new line in the cell, kept as <br>', (
       tester,

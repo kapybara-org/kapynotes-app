@@ -8639,6 +8639,19 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     setState(() {
       _editingCell = (tableStart: tableStart, row: row, column: column);
     });
+    // An open field still holds the cell it is leaving until the frame moves
+    // it, and the next keys, typed onto what it holds, would carry those words
+    // into this cell. So it takes this cell's words now.
+    if (_cellEditor.isVisible) {
+      final active = _activeTableCell();
+      final words = active == null
+          ? ''
+          : _cellSource(active.table, active.row, active.column);
+      _cellEditor.field.value = TextEditingValue(
+        text: words,
+        selection: TextSelection.collapsed(offset: words.length),
+      );
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _restoreTableCellEditor();
@@ -8835,6 +8848,14 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     );
   }
 
+  /// What the field over the cell at [row] and [column] of [table] holds.
+  String _cellSource(MarkdownTable table, int row, int column) {
+    final cells = table.rows[row].cells;
+    return column < cells.length
+        ? _cellLines(cells[column].start, cells[column].end)
+        : '';
+  }
+
   void _showCellEditor(
     MarkdownTable table,
     int row,
@@ -8842,10 +8863,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     Rect rect, {
     bool caretAtStart = false,
   }) {
-    final cells = table.rows[row].cells;
-    final source = column < cells.length
-        ? _cellLines(cells[column].start, cells[column].end)
-        : '';
+    final source = _cellSource(table, row, column);
     final target = (tableStart: table.start, row: row, column: column);
     final moved = _editingCell != target;
     if (moved) setState(() => _editingCell = target);

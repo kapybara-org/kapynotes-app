@@ -27,6 +27,15 @@ void main() {
     expect(note.matches('launch missing'), isFalse);
   });
 
+  test("a table's row is shown and found by its cells' words", () {
+    final note = noteWith(
+      body: 'Table test\n| line one<br>line two | Item |\n| --- | --- |',
+    );
+
+    expect(note.matchSnippet('two'), 'line one line two · Item');
+    expect(note.matchSnippet('br'), isNull, reason: 'the tag is not shown');
+  });
+
   test('quotes keep an exact phrase together', () {
     final note = noteWith(
       body: 'Launch plan\n- Ask Priya about final contrast tokens',

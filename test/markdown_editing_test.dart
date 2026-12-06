@@ -580,7 +580,6 @@ void main() {
       expect(type('7) milk\n8) |', '[ ] '), '7) milk\n- [ ] |');
       expect(type('  - |', '- [ ] '), '  - [ ] |', reason: 'nested');
       expect(type('> - |', '- [ ] '), '> - [ ] |', reason: 'quoted');
-      expect(type('- |', '- '), '- - |', reason: 'a bullet alone nests');
       expect(
         type('- milk|', ' [ ] '),
         '- milk [ ] |',
@@ -592,7 +591,29 @@ void main() {
 
     test('Backspace straight after one in a list item gives back the box '
         'as typed', () {
-      expect(typeThenBackspace('- |', '- [ ] '), '- - \\[ ] |');
+      expect(typeThenBackspace('2. |', '[ ] '), '2. \\[ ] |');
+    });
+
+    test('a bullet or a number typed at the start of a list item makes it '
+        'that kind of item at its own depth, never a list inside it', () {
+      // The Linux pass on 1.35.21: "- " on the empty bullet Return left made
+      // a bullet nested inside it.
+      expect(type('- milk\n- |', '- '), '- milk\n- |');
+      expect(type('* milk\n* |', '+ '), '* milk\n- |');
+      expect(type('1. milk\n2. |', '- '), '1. milk\n- |');
+      expect(type('- milk\n- |', '1. '), '- milk\n1. |');
+      expect(type('- milk\n- |', '3) '), '- milk\n3) |');
+      expect(type('  - |', '- '), '  - |', reason: 'nested stays as deep');
+      expect(type('> - |', '- '), '> - |', reason: 'quoted');
+      expect(type('- |milk', '- '), '- |milk', reason: 'before its words');
+      expect(type('- milk |', '- '), '- milk - |', reason: 'not at the start');
+      expect(type('- [ ] |', '- '), '- [ ] - |', reason: 'a task keeps it');
+      expect(typeThenBackspace('- |', '- '), '- \\- |');
+      expect(
+        type('```\n- |', '- '),
+        '```\n- - |',
+        reason: 'in a code block it is words',
+      );
     });
 
     test('outside a list, typed as before', () {
