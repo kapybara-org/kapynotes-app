@@ -234,14 +234,24 @@ void main() {
       },
     );
 
-    test('Undo takes the memory back, and the line goes', () async {
+    test('Undo takes the memory back, and the line says so', () async {
       final ai = await build();
       await ai.ask('Keep answers short');
       final question = ai.current!.messages.first;
       expect(ai.memories.all, hasLength(1));
       ai.undoMemory(question.id);
       expect(ai.memories.all, isEmpty);
-      expect(ai.memoryNote(question.id), isNull);
+      expect(ai.memoryNote(question.id)!.undone, isTrue);
+      expect(ai.memoryNote(question.id)!.line, 'Not remembered');
+
+      await ai.ask('Keep answers short');
+      expect(ai.memories.all, hasLength(1));
+      ai.undoMemory(question.id);
+      expect(
+        ai.memories.all,
+        hasLength(1),
+        reason: 'a second Undo on the same line takes nothing back',
+      );
     });
 
     test('"forget" removes the memory it means, with Undo', () async {
@@ -260,6 +270,14 @@ void main() {
       );
       ai.undoMemory(question.id);
       expect(ai.memories.all, hasLength(2));
+      expect(ai.memoryNote(question.id)!.line, 'Still remembered');
+
+      await ai.ask('Forget that Gunjan is my colleague');
+      expect(ai.memories.all.map((m) => m.text.v), ['I live in Pune']);
+      ai.undoMemory(question.id);
+      expect(ai.memories.all.map((m) => m.text.v), [
+        'I live in Pune',
+      ], reason: 'an undone line brings back nothing it was forgotten again');
     });
 
     test('"forget" with nothing like it says so', () async {

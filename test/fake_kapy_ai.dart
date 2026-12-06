@@ -215,7 +215,9 @@ class FakeKapyAi extends KapyAi {
   @override
   void undoMemory(String messageId) {
     calls.add('undoMemory:$messageId');
-    memoryNotes.remove(messageId);
+    if (memoryNotes[messageId] case final note?) {
+      memoryNotes[messageId] = note.undo;
+    }
     notifyListeners();
   }
 

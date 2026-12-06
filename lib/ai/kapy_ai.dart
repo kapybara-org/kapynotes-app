@@ -826,23 +826,36 @@ class KapyTranslationDraft {
 
 /// Kapy AI: chats, models, accounts and answers.
 /// What Kapy AI remembered or forgot from one of the person's messages, for
-/// the quiet line under it, with Undo.
+/// the quiet line under it, with Undo until it is undone.
 @immutable
 class KapyMemoryNote {
-  const KapyMemoryNote({this.remembered = const [], this.forgot = const []});
+  const KapyMemoryNote({
+    this.remembered = const [],
+    this.forgot = const [],
+    this.undone = false,
+  });
 
   final List<String> remembered;
   final List<String> forgot;
 
+  /// Whether Undo took it back, so the line says so in place of what the
+  /// answer above it still claims.
+  final bool undone;
+
+  KapyMemoryNote get undo =>
+      KapyMemoryNote(remembered: remembered, forgot: forgot, undone: true);
+
   /// "Remembered: Gunjan is my colleague", "Forgot: I live in Pune", or
-  /// "Forgot 12 things".
-  String get line => [
-    if (remembered.isNotEmpty) 'Remembered: ${remembered.join('; ')}',
-    if (forgot.length == 1)
-      'Forgot: ${forgot.single}'
-    else if (forgot.isNotEmpty)
-      'Forgot ${forgot.length} things',
-  ].join(' · ');
+  /// "Forgot 12 things"; once undone, "Not remembered" or "Still remembered".
+  String get line => undone
+      ? (remembered.isNotEmpty ? 'Not remembered' : 'Still remembered')
+      : [
+          if (remembered.isNotEmpty) 'Remembered: ${remembered.join('; ')}',
+          if (forgot.length == 1)
+            'Forgot: ${forgot.single}'
+          else if (forgot.isNotEmpty)
+            'Forgot ${forgot.length} things',
+        ].join(' · ');
 }
 
 abstract class KapyAi extends ChangeNotifier {

@@ -787,8 +787,13 @@ class KapyAiController extends KapyAi {
 
   @override
   void undoMemory(String messageId) {
-    final done = _memoryNotes.remove(messageId);
-    if (done == null) return;
+    final done = _memoryNotes[messageId];
+    if (done == null || done.note.undone) return;
+    _memoryNotes[messageId] = (
+      note: done.note.undo,
+      saved: const [],
+      gone: const [],
+    );
     _memories
       ..forget([for (final memory in done.saved) memory.id])
       ..bringBack(done.gone);
