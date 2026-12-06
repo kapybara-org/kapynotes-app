@@ -5985,6 +5985,35 @@ void main() {
         expect(tabTitles(tester), ['Written on the 18th']);
         expect(openNoteBody(tester), 'Written on the 18th');
       });
+
+      testWidgets('keeping on in the app, the week moves at midnight where '
+          'notes keep their time, not where the device is', (tester) async {
+        const zone = 'Pacific/Kiritimati';
+        store.data['timeZone.v1'] = zone;
+        clock = AppTimeZones.fromWallClock(
+          year: 2026,
+          month: 11,
+          day: 18,
+          hour: 22,
+          locationId: zone,
+        );
+        notes = NotesStore(store, now: () => clock);
+        notes.create(body: 'Written on the 18th');
+        await pumpApp(tester, size: const Size(1400, 800));
+        expect(
+          tester.widget<DayStrip>(find.byType(DayStrip)).today,
+          DateTime(2026, 11, 18),
+        );
+
+        clock = clock.add(const Duration(hours: 2, minutes: 5));
+        await tester.pump(const Duration(hours: 3));
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.widget<DayStrip>(find.byType(DayStrip)).today,
+          DateTime(2026, 11, 19),
+        );
+      });
     });
 
     /// Holds the tab titled [title] with a mouse and moves it a little, so
