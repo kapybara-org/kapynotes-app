@@ -1792,6 +1792,7 @@ extension on Sidebar {
         );
       }
 
+      final start = rows.length;
       for (final (index, each) in list.indexed) {
         if (index > 0 && phone) {
           rows.add(
@@ -1842,28 +1843,38 @@ extension on Sidebar {
           last: index == list.length - 1,
           index: index,
         );
-        if (index == 0 && beside != null) {
-          // The day's date sits beside its first row, its weekday level
-          // with the row's title, and a day of one note is as tall as its
-          // date at least.
-          const drop = 6.0;
-          rows.add(
-            (context) => Stack(
-              clipBehavior: Clip.none,
-              fit: StackFit.passthrough,
-              children: [
-                if (list.length == 1 && besideHeight != null)
-                  SizedBox(height: besideHeight(context) + drop),
-                card(context),
-                Positioned(left: margin, top: drop, child: beside),
-              ],
-            ),
-          );
-          if (beside is RevealAtTop) revealAt = rows.length - 1;
-        } else {
-          rows.add(card);
-        }
+        rows.add(card);
       }
+      if (beside == null) return;
+      // A day beside its date is one row of the list, its card and the
+      // date over its left edge, the weekday level with the first title, so
+      // the whole date takes clicks, and the day is as tall as its date at
+      // least.
+      // A day picked comes to the list's top by its card's top, not the
+      // date's.
+      const drop = 6.0;
+      final day = rows.sublist(start);
+      final date = beside is RevealAtTop ? beside.child : beside;
+      Widget whole(BuildContext context) => Stack(
+        fit: StackFit.passthrough,
+        children: [
+          if (besideHeight != null)
+            SizedBox(height: besideHeight(context) + drop),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [for (final row in day) row(context)],
+          ),
+          Positioned(left: margin, top: drop, child: date),
+        ],
+      );
+      rows
+        ..removeRange(start, rows.length)
+        ..add(
+          beside is RevealAtTop
+              ? (context) => RevealAtTop(id: beside.id, child: whole(context))
+              : whole,
+        );
+      if (beside is RevealAtTop) revealAt = rows.length - 1;
     }
 
     // Home by date on a desktop (E3, p-H-0): each day's date beside its

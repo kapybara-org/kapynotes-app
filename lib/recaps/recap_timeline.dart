@@ -139,11 +139,13 @@ class RecapFolds extends ChangeNotifier {
   /// asked for that note, so the list being built shows the note that search,
   /// a link or a new selection opened. Listeners aren't told: the caller is
   /// building what they would build. Folding one of those cards afterwards
-  /// keeps it folded until another note is revealed.
+  /// keeps it folded until another note is revealed, or until the list asks
+  /// for none and then for this note again.
   void reveal(
     String? noteId,
     List<RecapPeriod> Function(String noteId) holding,
   ) {
+    if (noteId == null) _revealed = null;
     if (noteId == null || noteId == _revealed) return;
     _revealed = noteId;
     _open.addAll(holding(noteId));

@@ -160,7 +160,7 @@ void main() {
 
   testWidgets(
     'each day on the rail is one card of 54 high rows, the title 16 in from '
-    "the card's edge",
+    "the card's edge, the row itself 4 in from it",
     (tester) async {
       await home(tester);
       final titles = ['Morning pages', 'Call with Arjun', 'Quote for the deck'];
@@ -174,7 +174,7 @@ void main() {
         if (at > 0) expect(rect.top, rows[at - 1].bottom, reason: titles[at]);
         expect(
           tester.getTopLeft(inside(row(titles[at]), find.text(titles[at]))).dx,
-          rect.left + 16,
+          rect.left - NoteListRowFace.inset + 16,
           reason: titles[at],
         );
       }
@@ -194,15 +194,18 @@ void main() {
   }, variant: macOS);
 
   testWidgets(
-    "a row's time is the clock for today and the weekday for any other day",
+    "a row's time is its clock on every day, the day's date standing beside "
+    'its card (E3)',
     (tester) async {
       await home(tester);
       String date(String title) =>
           tester.widget<NoteListRowFace>(row(title)).date;
 
       expect(date('Call with Arjun'), '8:55');
-      expect(date('Standup notes'), 'Wed');
-      expect(date('Pricing ideas'), 'Mon');
+      expect(date('Standup notes'), '17:05');
+      expect(date('Pricing ideas'), '12:00');
+      expect(key('day-date-day-2026-11-18'), findsOneWidget);
+      expect(key('day-date-day-2026-11-16'), findsOneWidget);
     },
     variant: macOS,
   );
@@ -230,7 +233,10 @@ void main() {
       expect(dots.left, greaterThanOrEqualTo(title.right));
       expect(dots.right, lessThan(time.left));
       expect(dots.width, 3 * TagDots.size + 2 * 6, reason: 'spaced 6 apart');
-      expect(title.left, tester.getRect(row(arjun)).left + 16);
+      expect(
+        title.left,
+        tester.getRect(row(arjun)).left - NoteListRowFace.inset + 16,
+      );
       expect(inside(row('Morning pages'), find.byType(TagDot)), findsNothing);
     },
     variant: macOS,

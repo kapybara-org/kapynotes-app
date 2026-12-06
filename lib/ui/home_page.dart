@@ -1787,7 +1787,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (previous != id) {
         _archiveEditorKey = GlobalKey<NoteEditorState>();
         _phoneEditorKey = _phoneEditorFor(id);
-        _leaveSeen(previous);
+        _leaveSeen(previous, id);
         widget.account?.sync?.leaveNote(previous);
         _namer?.left(previous);
         _scheduleDiscardAbandonedBlanks();
@@ -1810,9 +1810,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// Clears the note being left of any change from elsewhere, which it has
-  /// shown while it was open.
-  void _leaveSeen(String? id) {
+  /// shown while it was open, and lets go of the list's reveal unless [next]
+  /// is the note it was asked for, so asking for that note again reveals it.
+  void _leaveSeen(String? id, String? next) {
     if (id != null) widget.notes.markSeen(id);
+    if (next != _listReveal) _listReveal = null;
   }
 
   /// Takes up whatever the panes now have focused, after any change to them,
@@ -1826,7 +1828,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final next = _workspace.selectedNoteId;
     if (next != null) _phoneDayPage = false;
     if (previous != next) {
-      _leaveSeen(previous);
+      _leaveSeen(previous, next);
       widget.account?.sync?.leaveNote(previous);
       _namer?.left(previous);
       _phoneEditorKey = _phoneEditorFor(next);

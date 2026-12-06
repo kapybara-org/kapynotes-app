@@ -381,6 +381,7 @@ class SidebarPeriodRow extends StatelessWidget {
                       Expanded(
                         child: Align(
                           alignment: AlignmentDirectional.centerStart,
+                          heightFactor: 1,
                           child: ExcludeSemantics(
                             child: Row(
                               mainAxisSize: MainAxisSize.min,

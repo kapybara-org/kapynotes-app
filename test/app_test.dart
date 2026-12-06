@@ -7736,7 +7736,7 @@ void main() {
         );
         expect(rowDate('Standup notes'), standup);
         expect(
-          top(row('Call with Arjun')),
+          tester.getCenter(row('Call with Arjun')).dy,
           inInclusiveRange(top(dayDate(18)), top(dayDate(17))),
           reason: 'edited today, given Wednesday, it sits by Wed 18',
         );

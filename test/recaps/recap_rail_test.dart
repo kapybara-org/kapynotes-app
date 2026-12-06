@@ -345,6 +345,75 @@ void main() {
       semantics.dispose();
     });
 
+    testWidgets('on a desktop a note found by search again, after another '
+        'was opened from the list, has its folded month opened again', (
+      tester,
+    ) async {
+      final app = TimelineApp()..sample();
+      await app.pump(tester, phone: false, opened: 'oct-4');
+      Future<void> search(String title) async {
+        final binding = (ShortcutPrefs(
+          app.store,
+        )..load()).bindingFor(ShortcutAction.findNotes)!;
+        final modifiers = [
+          if (binding.meta) LogicalKeyboardKey.metaLeft,
+          if (binding.control) LogicalKeyboardKey.controlLeft,
+          if (binding.alt) LogicalKeyboardKey.altLeft,
+          if (binding.shift) LogicalKeyboardKey.shiftLeft,
+        ];
+        for (final key in modifiers) {
+          await tester.sendKeyDownEvent(key);
+        }
+        await tester.sendKeyEvent(binding.logicalKey);
+        for (final key in modifiers.reversed) {
+          await tester.sendKeyUpEvent(key);
+        }
+        await tester.pumpAndSettle();
+        await tester.enterText(_key('command-menu-field'), title);
+        await tester.pumpAndSettle();
+        await tester.tap(_key('command-menu-row-$title'));
+        await tester.pumpAndSettle();
+      }
+
+      final semantics = tester.ensureSemantics();
+      final september = _key('recap-card-month-2026-9-1');
+      await search('September 14');
+      await _reach(tester, september);
+      expect(tester.getSemantics(september).label, endsWith(', open'));
+      await tester.tap(september);
+      await tester.pumpAndSettle();
+      await _reach(tester, september);
+      expect(tester.widget<SidebarPeriodRow>(september).open, isFalse);
+
+      final list = find
+          .ancestor(
+            of: find.byType(SidebarDateBlock).first,
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await tester.scrollUntilVisible(
+        find.descendant(
+          of: find.byType(Sidebar),
+          matching: find.text('Gym plan'),
+        ),
+        -120,
+        scrollable: list,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byType(Sidebar),
+          matching: find.text('Gym plan'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await search('September 14');
+      await _reach(tester, september);
+      expect(tester.widget<SidebarPeriodRow>(september).open, isTrue);
+      semantics.dispose();
+    });
+
     testWidgets('on a phone, the note left is revealed back on Home', (
       tester,
     ) async {
