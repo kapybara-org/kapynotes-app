@@ -73,6 +73,11 @@ double _phoneFirstLine(BuildContext context) =>
     22 /
     AppTypeScale.row;
 
+/// How many lines a phone tree row's name or title takes before it ends in
+/// "…": one, as the Notes list's rows, and two at a large text size.
+int _phoneTitleLines(BuildContext context) =>
+    PhoneCardFace.largeText(context) ? 2 : 1;
+
 /// [child] centred on a phone tree row's first line, [line] tall.
 Widget _onLine(double line, Widget child) => SizedBox(
   height: line,
@@ -706,8 +711,8 @@ class _FolderRowState extends State<_FolderRow> {
   }
 
   /// A phone's row, 1ZG9-0's: the chevron's own target from the row's start
-  /// to just short of the folder icon, then the icon, a name of up to two
-  /// lines and the quiet count, the whole row a finger's height or more.
+  /// to just short of the folder icon, then the icon, the name, on two lines
+  /// at a large text size, and the quiet count, the whole row a finger's height or more.
   /// A tap opens the folder, and a long press its actions. A screen reader
   /// reads it as "Work, folder, 3 notes, expanded", then its chevron.
   Widget _phoneRow(BuildContext context) {
@@ -783,7 +788,7 @@ class _FolderRowState extends State<_FolderRow> {
                         Expanded(
                           child: Text(
                             folder.name,
-                            maxLines: 2,
+                            maxLines: _phoneTitleLines(context),
                             overflow: TextOverflow.ellipsis,
                             style: _phoneTitle(palette),
                           ),
@@ -1433,8 +1438,8 @@ class TreeNoteFace extends StatelessWidget {
 /// under its folder, its 20 pt icon where a folder inside would put its own
 /// and its title where that folder's name would start, in the folder names'
 /// type, and the day it changed in the counts' quiet column. The whole row,
-/// a finger's height or more, is the target. A title takes up to two lines,
-/// and at a large text size the day goes under it.
+/// a finger's height or more, is the target. At a large text size the title
+/// takes up to two lines and the day goes under it.
 class PhoneTreeNoteFace extends StatelessWidget {
   const PhoneTreeNoteFace({
     super.key,
@@ -1482,7 +1487,7 @@ class PhoneTreeNoteFace extends StatelessWidget {
               children: [
                 Text(
                   note.title,
-                  maxLines: 2,
+                  maxLines: _phoneTitleLines(context),
                   overflow: TextOverflow.ellipsis,
                   style: _phoneTitle(palette),
                 ),

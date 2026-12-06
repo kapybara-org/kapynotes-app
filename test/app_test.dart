@@ -15441,9 +15441,22 @@ void main() {
         testWidgets('a note in an open folder is a full-width row a finger '
             'tall, and each folder and its chevron are too', (tester) async {
           await pumpTree(tester);
+          final long = notes.create(
+            body: 'Lisbon trip planning in October, flights and stays\nTAP',
+          );
+          folders.file([long.id], acme.id);
+          await tester.pumpAndSettle();
           final card = tester.getRect(row(work));
           final note = tester.getRect(brief);
           expect(note.height, greaterThanOrEqualTo(least()));
+          // At the default size every row is one line of the same height, a
+          // long title ending in "…", so the tree scans evenly.
+          final lisbon = find.widgetWithText(
+            NoteRow,
+            'Lisbon trip planning in October, flights and stays',
+          );
+          expect(tester.getSize(lisbon).height, note.height);
+          expect(tester.getSize(row(acme)).height, note.height);
           expect(note.left, card.left);
           expect(note.right, card.right);
           for (final folder in [work, clients, acme]) {
