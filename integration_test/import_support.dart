@@ -103,21 +103,21 @@ Future<void> waitFor(
   await tester.pumpAndSettle();
 }
 
-/// For [waitFor]'s meanwhile on an iPhone: answers the system's question
-/// about Reminders with [button] whenever it covers the app, which the app
-/// sees as going inactive. tool/ci/phone_screenshots.sh sets the app's
+/// For [waitFor]'s meanwhile on an iPhone: once the read has waited a few
+/// seconds, presses [button] on the system's question about Reminders, if it
+/// is there, every few seconds. tool/ci/phone_screenshots.sh sets the app's
 /// Reminders before the file starts, but on a slow simulator that has come
 /// undone by the time the app asks, and a question nobody answers keeps the
 /// read waiting and the app inactive for the rest of the run, through every
-/// file after this one (KAP-703). Answered, it says so in the run's log.
+/// file after this one (KAP-703). The app is not told it went inactive while
+/// the question is up, so the wait alone decides. Answered, it says so in the
+/// run's log; with no question up, the log says the button wasn't there.
 Future<void> Function() answerReminders(String button) {
+  const every = Duration(seconds: 3);
   var tried = Duration.zero;
   final watch = Stopwatch()..start();
   return () async {
-    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.inactive ||
-        watch.elapsed - tried < const Duration(seconds: 2)) {
-      return;
-    }
+    if (watch.elapsed - tried < every) return;
     tried = watch.elapsed;
     if (await deviceAction('answer:$button') == null) {
       await deviceAction(
