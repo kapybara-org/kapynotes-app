@@ -1434,6 +1434,13 @@ final _shortcutMarker = RegExp(
   r'^[ \t]*(?:> ?)*(#{1,6}|[-*+]|[0-9]{1,9}[.)]|>|\[[ xX]?\])$',
 );
 
+/// A bullet or a number typed at the start of a list item: `- -`, `2. -`,
+/// `- 1.`. It turns the item into one of its own kind, at the same depth,
+/// rather than nesting a list inside it; Tab is how an item goes deeper.
+final _markerInItem = RegExp(
+  r'^([ \t]*(?:> ?)*)(?:[-*+]|[0-9]{1,9}[.)]) ([-*+]|[0-9]{1,9}[.)])$',
+);
+
 /// A task's box typed at the start of a numbered item, or of a bullet typed
 /// at the start of a bulleted one: `2. [ ]`, `2. - [x]`, `- - [ ]`.
 final _taskInItem = RegExp(
@@ -1460,7 +1467,9 @@ String _escaped(String marker) {
 ///   as structure. `[] `, `[ ] ` and `[x] ` become a task, ticked for `x`.
 ///   Typed at the start of a list item, as `- [ ] ` is on the line Return
 ///   continued a list with, they make that item the task, in place of its
-///   bullet or number, rather than a task inside it.
+///   bullet or number, rather than a task inside it. A bullet or a number
+///   typed there does the same: `- ` on the empty item Return left keeps it
+///   one bullet at its own depth, and `1. ` makes it a numbered one.
 /// * Return at the end of a code fence the writer has just typed writes the
 ///   closing fence too, with the caret between, so the rest of the note does
 ///   not turn into code.
@@ -1555,17 +1564,30 @@ TextEditingValue? _markerTyped(
 ) {
   final old = oldValue.text;
   final line = old.substring(lineStart, caret);
-  final item = _taskInItem.firstMatch(line);
+  final typedInItem =
+      _taskInItem.firstMatch(line) ?? _markerInItem.firstMatch(line);
+  // Only an item markdown reads as one: in a code block the line is words.
+  final item =
+      typedInItem != null &&
+          markdown(old).listItems.any((each) => each.lineStart == lineStart)
+      ? typedInItem
+      : null;
   final marker = item?[2] ?? _shortcutMarker.firstMatch(line)?[1];
   if (marker == null) return null;
   final markerStart = caret - marker.length;
   final from = item == null ? markerStart : lineStart + item[1]!.length;
+  final replacement = marker.startsWith('[')
+      ? (marker.length == 3 && marker[1] != ' ' ? '- [x] ' : '- [ ] ')
+      : item == null
+      ? null
+      : _isDigit(marker.codeUnitAt(0))
+      ? '$marker '
+      : '- ';
   var made = newValue;
-  if (marker.startsWith('[')) {
-    final task = marker.length == 3 && marker[1] != ' ' ? '- [x] ' : '- [ ] ';
+  if (replacement != null) {
     made = TextEditingValue(
-      text: old.replaceRange(from, caret, task),
-      selection: TextSelection.collapsed(offset: from + task.length),
+      text: old.replaceRange(from, caret, replacement),
+      selection: TextSelection.collapsed(offset: from + replacement.length),
     );
   }
   final at = made.selection.baseOffset;

@@ -640,8 +640,6 @@ class NotePreviewContent {
   static final _number = RegExp(r'^([ \t]*)(\d{1,4}[.)])[ \t]+(.*)$');
   static final _quote = RegExp(r'^\s*>\s?(.*)$');
   static final _rule = RegExp(r'^\s{0,3}([-*_])(?:\s*\1){2,}\s*$');
-  static final _tableRow = RegExp(r'^\s*\|.*\|\s*$');
-  static final _tableRule = RegExp(r'^\s*\|?(\s*:?-+:?\s*\|)+\s*(:?-+:?\s*)?$');
 
   static NotePreviewContent _build(Note note) {
     if (note.isDrawing) {
@@ -706,13 +704,9 @@ class NotePreviewContent {
         }
         continue;
       }
-      if (_tableRow.hasMatch(words)) {
-        if (!_tableRule.hasMatch(words)) {
-          final cells = words.trim();
-          (table ??= []).add([
-            for (final cell in cells.substring(1, cells.length - 1).split('|'))
-              _plain(cell.trim()),
-          ]);
+      if (tableRowCells(words) case final cells?) {
+        if (cells.isNotEmpty) {
+          (table ??= []).add([for (final cell in cells) _plain(cell)]);
         }
         continue;
       }

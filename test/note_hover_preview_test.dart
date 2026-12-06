@@ -770,6 +770,15 @@ void main() {
       },
     );
 
+    test("a table's cells read as words, without a <br> or an escape", () {
+      final blocks = NotePreviewContent.of(
+        _note('x', 'Plan\n| line one<br>line two | a \\| b |\n| --- | --- |'),
+      ).blocks;
+      final rows = (blocks.single as PreviewTable).rows;
+      String words(List<PreviewRun> runs) => runs.map((run) => run.text).join();
+      expect(rows.single.map(words), ['line one line two', 'a | b']);
+    });
+
     test('a rule, and slanted words', () {
       final blocks = NotePreviewContent.of(
         _note('x', 'Rule\n---\nPlain *words*'),
