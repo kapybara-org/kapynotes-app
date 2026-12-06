@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/audio/voice_recording_controller.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -19,6 +20,7 @@ import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fake_kapy_ai.dart';
 import 'test_fonts.dart';
 
 class _Store extends LocalStore {
@@ -82,6 +84,7 @@ void main() {
   Future<void> pump(
     WidgetTester tester, {
     VoiceRecordingController? recording,
+    FakeKapyAi? kapyAi,
   }) async {
     AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -106,6 +109,7 @@ void main() {
         shortcuts: shortcuts,
         tasks: tasks,
         recording: recording,
+        kapyAi: kapyAi,
       ),
     );
     await tester.pumpAndSettle();
@@ -135,15 +139,38 @@ void main() {
     await chord(tester, binding.logicalKey, shift: binding.shift);
   }
 
-  /// Types [text] with no frame in between.
+  /// Presses [action]'s keys, whichever modifiers it takes.
+  Future<void> pressAny(WidgetTester tester, ShortcutAction action) async {
+    final binding = shortcuts.bindingFor(action)!;
+    final modifiers = [
+      if (binding.meta) LogicalKeyboardKey.metaLeft,
+      if (binding.control) LogicalKeyboardKey.controlLeft,
+      if (binding.alt) LogicalKeyboardKey.altLeft,
+      if (binding.shift) LogicalKeyboardKey.shiftLeft,
+    ];
+    for (final key in modifiers) {
+      await tester.sendKeyDownEvent(key);
+    }
+    await tester.sendKeyEvent(binding.logicalKey);
+    for (final key in modifiers.reversed) {
+      await tester.sendKeyUpEvent(key);
+    }
+  }
+
+  /// Types [text] with no frame in between. A new line in it is ⇧↵.
   Future<void> type(WidgetTester tester, String text) async {
     for (final character in text.split('')) {
+      final newLine = character == '\n';
+      if (newLine) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
       final handled = await tester.sendKeyEvent(
-        character == ' '
+        newLine
+            ? LogicalKeyboardKey.enter
+            : character == ' '
             ? LogicalKeyboardKey.space
             : LogicalKeyboardKey(character.toLowerCase().codeUnitAt(0)),
-        character: character,
+        character: newLine ? null : character,
       );
+      if (newLine) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       final input = tester.testTextInput;
       final state = input.editingState;
       if (handled || state == null) continue;
@@ -357,6 +384,84 @@ void main() {
 
       expect(notes.byId(listId)!.body, _list);
       expect(madeBody(), startsWith('Code\ntest'));
+    },
+  );
+
+  for (final (pace, typing) in <(String, Future<void> Function(WidgetTester))>[
+    ('at once', (tester) => type(tester, '/table')),
+    ('a key a frame', (tester) => typeFramed(tester, '/table')),
+  ]) {
+    testOnBothMacAndLinux(
+      'a / typed $pace after New note and ↵ starts a command, which esc '
+      'takes back out (KAP-761)',
+      (tester) async {
+        await pump(tester);
+        await selectAllOfTheList(tester);
+
+        await press(tester, ShortcutAction.newNote);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await typing(tester);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('slash-command-menu')),
+          findsOneWidget,
+        );
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('slash-command-menu')), findsNothing);
+        expect(madeBody(), '\n\n');
+        expect(notes.byId(listId)!.body, _list);
+      },
+    );
+  }
+
+  testOnBothMacAndLinux(
+    'what is typed right after Tasks opens from its key goes into its add '
+    'row (KAP-761)',
+    (tester) async {
+      await pump(tester);
+      await selectAllOfTheList(tester);
+
+      await pressAny(tester, ShortcutAction.showTasks);
+      await type(tester, 'call');
+      await tester.pumpAndSettle();
+
+      expect(FocusManager.instance.primaryFocus?.debugLabel, 'Add a task');
+      expect(focusedText(tester), 'call');
+      expect(notes.byId(listId)!.body, _list);
+    },
+  );
+
+  testOnBothMacAndLinux(
+    'a question typed right after a new Kapy AI chat, its lines with ⇧↵, is '
+    'asked whole and in order, and leaves the field empty (KAP-764)',
+    (tester) async {
+      final wasAvailable = kapyAiAvailable;
+      kapyAiAvailable = true;
+      addTearDown(() => kapyAiAvailable = wasAvailable);
+      final ai = FakeKapyAi();
+      await pump(tester, kapyAi: ai);
+      await selectAllOfTheList(tester);
+
+      await press(tester, ShortcutAction.newKapyChat);
+      await type(tester, 'first line\nsecond line\nthird line');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(
+        [
+          for (final call in ai.calls)
+            if (call.startsWith('ask:')) call,
+        ],
+        [startsWith('ask:first line\nsecond line\nthird line:')],
+      );
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'kapy-ai-composer',
+      );
+      expect(focusedText(tester), isEmpty);
+      expect(notes.byId(listId)!.body, _list);
     },
   );
 

@@ -1539,6 +1539,42 @@ void main() {
       }
     }
 
+    testWidgets('a name typed at once after New folder, ↵ and all, makes the '
+        'folder and nothing else: no note from the empty page behind '
+        '(KAP-761)', (tester) async {
+      await pumpWindow(tester);
+      await tapKey(tester, 'notes-switch-folders');
+      final notesBefore = goldenNotes.notes.length;
+
+      await tester.tap(find.byKey(const ValueKey('folders-new')));
+      await typeAsPlatform(tester, 'Clients\n');
+      await tester.pumpAndSettle();
+
+      expect(names(null), ['Clients']);
+      expect(goldenNotes.notes, hasLength(notesBefore));
+    }, variant: TargetPlatformVariant.desktop());
+
+    for (final (choice, key, typed, named) in [
+      ('New folder inside', 'new-folder', 'Inner\n', ['Work', 'Inner']),
+      ('Rename', 'rename-folder', 'Clients\n', ['Clients']),
+    ]) {
+      testWidgets('a name typed at once after $choice from a folder row\'s '
+          'menu goes into its field in order (KAP-761)', (tester) async {
+        await pumpWindow(tester);
+        final work = goldenFolders.create('Work')!;
+        await tester.pumpAndSettle();
+        await tapKey(tester, 'notes-switch-folders');
+        await rightClick(tester, find.byKey(ValueKey('folder-${work.id}')));
+
+        await tester.tap(find.byKey(ValueKey('$key-${work.id}')));
+        await typeAsPlatform(tester, typed);
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('folder-name-field')), findsNothing);
+        expect([...names(null), ...names(work.id)], named);
+      }, variant: TargetPlatformVariant.desktop());
+    }
+
     // A first folder ever, named by keys that start a few milliseconds after
     // the click, some before the field is built and the rest as it gets the
     // keyboard and after, through the platform's text input (KAP-645).

@@ -4040,6 +4040,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     ai.newChat();
     _openKapyAi(fromNote: true, typing: true);
     if (_windowLayout == WindowLayout.phone) return;
+    _keepTypingForComposer();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _kapyPanel.isOpen) _kapyPanel.composerFocus.requestFocus();
     });
@@ -4182,6 +4183,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       unawaited(ai.ask(question, noteId: noteId));
     }
     if (_windowLayout != WindowLayout.phone) {
+      if (!_kapyPanel.isOpen && _windowLayout != WindowLayout.regular) {
+        _keepTypingForComposer();
+      }
       _kapyPanel.open(noteId: noteId, period: period, draft: draft);
       return;
     }
@@ -4189,6 +4193,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _kapyPanel.open(noteId: noteId, period: period, draft: draft);
     _showKapySheet(ai, rest: fromNote && noteId != null, typing: typing);
   }
+
+  /// Keeps what is typed as Kapy AI opens for its field, which takes the
+  /// keyboard a frame or more later: before then it would land in the note,
+  /// and a question typed at once be split between the two (KAP-764).
+  void _keepTypingForComposer() =>
+      TypeAhead.hold(ready: () => _kapyPanel.composerFocus.hasPrimaryFocus);
 
   /// Kapy AI's sheet over a phone, while it is up. It is the only place
   /// Kapy AI is drawn then: a fold that opens the window takes it away, with
@@ -4753,7 +4763,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       unawaited(tasks.add(text));
       return;
     }
-    TypeAhead.hold();
+    TypeAhead.hold(ready: () => _taskAddFocus.hasPrimaryFocus);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _taskAddFocus.requestFocus();
     });
@@ -4849,6 +4859,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ? _listedByDay(notes).length
         : notes.length;
   }
+
+  /// A space from its shortcut. Tasks opens on its add row, ready to type
+  /// in, as a new task does (KAP-761).
+  void _showSpaceByKey(LibrarySpace space) =>
+      space == LibrarySpace.tasks ? _newTask() : _showSpace(space);
 
   /// Opens [space] from the rail with nothing narrowed, the way the tabs it
   /// replaces did. Choosing the space already open is how the list goes back
@@ -5092,7 +5107,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onFindInNote: _tasksMode ? null : () => _selectedEditor?.openFind(),
             onNewTask: _taskController == null ? null : _newTask,
             onNewDrawing: () => _createNote(drawing: true),
-            onShowSpace: _showSpace,
+            onShowSpace: _showSpaceByKey,
             onShowArchive: () => _showNotes(NotesShow.archive),
             showsTasks: _taskController != null,
             showsShared: widget.account?.sharing != null,

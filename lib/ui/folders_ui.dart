@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
 import '../core/toast.dart';
+import '../core/type_ahead.dart';
 import '../data/folders.dart';
 import '../data/note.dart';
 import 'compact_icon_button.dart';
@@ -358,20 +359,23 @@ class _FoldersTabState extends State<FoldersTab> {
   bool _naming = false;
   String? _namingIn;
 
-  final _typedAhead = _TypedAhead();
+  /// Counts the fields asked for, so that each is built afresh, even where
+  /// one stood already.
+  int _asked = 0;
 
   /// The name being typed, kept here rather than in its field so a field
   /// built afresh while it is typed, as a list that shifts under it builds
   /// one, goes on from it (KAP-645).
   TextEditingController? _draft;
 
-  /// Starts a name from [initial], all of it chosen, and catches what is
+  /// Starts a name from [initial], all of it chosen, and keeps what is
   /// typed until its field has the keyboard.
   void _startDraft([String initial = '']) {
     _dropDraft();
     _draft = TextEditingController(text: initial)
       ..selection = TextSelection(baseOffset: 0, extentOffset: initial.length);
-    _typedAhead.start();
+    _asked++;
+    TypeAhead.hold(ready: _namingHasKeyboard);
   }
 
   /// Lets the name go, once its field has gone with it.
@@ -402,13 +406,11 @@ class _FoldersTabState extends State<FoldersTab> {
   @override
   void dispose() {
     widget.newFolder?.removeListener(_newFolder);
-    _typedAhead.stop();
     _dropDraft();
     super.dispose();
   }
 
   void _stopNaming() => setState(() {
-    _typedAhead.stop();
     _dropDraft();
     _renaming = null;
     _naming = false;
@@ -506,10 +508,9 @@ class _FoldersTabState extends State<FoldersTab> {
 
     if (widget.header case final header?) rows.add((_) => header);
     Widget field(int depth) => _FolderNameField(
-      key: ValueKey(('folder-name', _typedAhead.asked)),
+      key: ValueKey(('folder-name', _asked)),
       inset: inset(depth),
       draft: _draft,
-      typedAhead: _typedAhead,
       onSubmit: _submit,
       onCancel: _stopNaming,
     );
@@ -882,78 +883,6 @@ class NewFolderButton extends StatelessWidget {
   }
 }
 
-/// What is typed between asking for a folder's name field and the field
-/// having the keyboard: a frame at least, and many on a busy machine, when
-/// those keys would otherwise go nowhere (KAP-645). The field starts from
-/// them, and an Enter among them keeps the name.
-class _TypedAhead {
-  String _typed = '';
-  bool _enter = false;
-  bool _catching = false;
-  bool _built = false;
-
-  /// Counts the fields asked for, so that each is built afresh and takes
-  /// what was typed for it, even where one stood already.
-  int asked = 0;
-
-  /// Catches keys until the field has the keyboard. A field the next frame
-  /// doesn't build, as one at the top of a list scrolled away from it,
-  /// would never take them, so then it stops there.
-  void start() {
-    stop();
-    asked++;
-    _catching = true;
-    _built = false;
-    HardwareKeyboard.instance.addHandler(_key);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_built) stop();
-    });
-  }
-
-  /// Told by the field as it is built: keys go on being caught for it until
-  /// it [take]s them.
-  void built() => _built = true;
-
-  void stop() {
-    if (_catching) HardwareKeyboard.instance.removeHandler(_key);
-    _catching = false;
-    _typed = '';
-    _enter = false;
-  }
-
-  ({String text, bool enter}) take() {
-    final taken = (text: _typed, enter: _enter);
-    stop();
-    return taken;
-  }
-
-  bool _key(KeyEvent event) {
-    final keys = HardwareKeyboard.instance;
-    if (event is KeyUpEvent ||
-        _enter ||
-        keys.isControlPressed ||
-        keys.isMetaPressed ||
-        keys.isAltPressed) {
-      return false;
-    }
-    switch (event.logicalKey) {
-      case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter:
-        _enter = true;
-        return true;
-      case LogicalKeyboardKey.backspace when _typed.isNotEmpty:
-        _typed = _typed.characters.skipLast(1).toString();
-        return true;
-    }
-    final character = event.character;
-    if (character == null ||
-        character.runes.any((rune) => rune < 0x20 || rune == 0x7f)) {
-      return false;
-    }
-    _typed += character;
-    return true;
-  }
-}
-
 /// A folder's name as a field, in place of its row or of New folder: ↵
 /// keeps it, esc or a click elsewhere leaves it, and a refused name says why
 /// under it.
@@ -963,7 +892,6 @@ class _FolderNameField extends StatefulWidget {
     required this.inset,
     this.initial = '',
     this.draft,
-    this.typedAhead,
     required this.onSubmit,
     required this.onCancel,
   });
@@ -977,9 +905,6 @@ class _FolderNameField extends StatefulWidget {
   /// from [initial].
   final TextEditingController? draft;
 
-  /// What was typed before the field had the keyboard, taken as it gets it
-  /// and started from.
-  final _TypedAhead? typedAhead;
   final FolderRefusal? Function(String name) onSubmit;
   final VoidCallback onCancel;
 
@@ -997,44 +922,16 @@ class _FolderNameFieldState extends State<_FolderNameField> {
         ));
   final _focus = FocusNode();
   FolderRefusal? _refusal;
-  bool _took = false;
 
   /// The field takes the keyboard once it is built, wherever it was: a menu
   /// that opened it hands the keyboard back to what it was opened from as it
-  /// closes, and autofocus gives way to that. What was typed till then is
-  /// taken once it has the keyboard, or a frame after it asked for it where
-  /// something kept it.
+  /// closes, and autofocus gives way to that.
   @override
   void initState() {
     super.initState();
-    widget.typedAhead?.built();
-    _focus.addListener(() {
-      if (_focus.hasFocus) _takeTyped();
-    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _focus.requestFocus();
-      WidgetsBinding.instance
-        ..addPostFrameCallback((_) {
-          if (mounted) _takeTyped();
-        })
-        ..scheduleFrame();
+      if (mounted) _focus.requestFocus();
     });
-  }
-
-  void _takeTyped() {
-    if (_took) return;
-    _took = true;
-    final (:text, :enter) =
-        widget.typedAhead?.take() ?? (text: '', enter: false);
-    if (text.isNotEmpty) {
-      final kept = text.characters.take(folderNameMax).toString();
-      _name.value = TextEditingValue(
-        text: kept,
-        selection: TextSelection.collapsed(offset: kept.length),
-      );
-    }
-    if (enter) _submit(_name.text);
   }
 
   void _submit(String name) {
@@ -1377,35 +1274,49 @@ Future<bool> runFolderAction(
   return true;
 }
 
+/// Whether a folder's name field has the keyboard, which what is typed
+/// straight after asking for one waits for (KAP-761).
+bool _namingHasKeyboard() =>
+    FocusManager.instance.primaryFocus?.context
+        ?.findAncestorWidgetOfExactType<_FolderNameField>() !=
+    null;
+
 /// A field from [spot] that names a folder, starting from [initial]. ↵
 /// hands the name to [submit] and closes, unless [submit] says why not; esc
-/// or a click outside closes it.
+/// or a click outside closes it. What is typed straight after asking goes
+/// into it.
 Future<void> _nameFolderAt(
   BuildContext context,
   MenuSpot spot, {
   String initial = '',
   required FolderRefusal? Function(String name) submit,
-}) => showKapyPopover<void>(
-  context: context,
-  barrierDismissible: false,
-  barrierLabel: 'Close',
-  pageBuilder: (context, _, _) => CustomSingleChildLayout(
-    delegate: PopoverAtSpot(spot, mediaPadding: MediaQuery.paddingOf(context)),
-    child: TagPopover(
-      key: const ValueKey('folder-name-popover'),
-      child: _FolderNameField(
-        inset: 9,
-        initial: initial,
-        onSubmit: (name) {
-          final refusal = submit(name);
-          if (refusal == null) Navigator.of(context).pop();
-          return refusal;
-        },
-        onCancel: () => Navigator.of(context).pop(),
+}) {
+  TypeAhead.hold(ready: _namingHasKeyboard);
+  return showKapyPopover<void>(
+    context: context,
+    barrierDismissible: false,
+    barrierLabel: 'Close',
+    pageBuilder: (context, _, _) => CustomSingleChildLayout(
+      delegate: PopoverAtSpot(
+        spot,
+        mediaPadding: MediaQuery.paddingOf(context),
+      ),
+      child: TagPopover(
+        key: const ValueKey('folder-name-popover'),
+        child: _FolderNameField(
+          inset: 9,
+          initial: initial,
+          onSubmit: (name) {
+            final refusal = submit(name);
+            if (refusal == null) Navigator.of(context).pop();
+            return refusal;
+          },
+          onCancel: () => Navigator.of(context).pop(),
+        ),
       ),
     ),
-  ),
-);
+  );
+}
 
 /// Asks once, deletes, and offers Undo, which puts the folder back with
 /// whatever is still in it. Nothing in it is deleted: it moves up a level.

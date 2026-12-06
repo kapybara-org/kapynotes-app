@@ -35,13 +35,15 @@ TextEditingValue typedInto(TextEditingValue value, String text) {
 /// same frame.
 ///
 /// [hold] takes those keys before the focused field sees them. Letters,
-/// spaces, ↵ and ⌫ are kept, as are a paste and esc, which are done in the
-/// new field in their turn; other plain keys are dropped. ↵ in a one-line
-/// field submits it, as it would have. Chords with ⌘ or Ctrl still reach the
-/// shortcuts, apart from the ones that edit (cut, undo, redo, delete), which
-/// are dropped. Once the keyboard has moved, or after a few frames when it
-/// stays where it was, everything kept goes into the field that has it, in
-/// the order it was typed.
+/// spaces, ↵, ⇧↵ and ⌫ are kept, as are a paste and esc, which are done in
+/// the new field in their turn; other plain keys are dropped. Chords with ⌘
+/// or Ctrl still reach the shortcuts, apart from the ones that edit (cut,
+/// undo, redo, delete), which are dropped. Once the keyboard has moved, or
+/// after a few frames when it stays where it was, everything kept goes into
+/// the field that has it, in the order it was typed, a key at a time as
+/// typing it would have: a `/` starts a command there, and ↵ goes first to
+/// what the field answers it with, as asking in Kapy AI, and is a new line,
+/// or submits a one-line field, only where nothing does. ⇧↵ is a new line.
 ///
 /// A field that says when it is [ready] is waited for instead, however many
 /// frames that takes, and up to [readyWait] (KAP-737): a new note's title
@@ -89,7 +91,7 @@ final class _Hold {
   /// Where the keyboard was when the hold began.
   final FocusNode? from;
 
-  /// What was typed, in order: text, [_paste] or [_escape].
+  /// What was typed, in order: text, [_paste], [_enter] or [_escape].
   final List<Object> typed = [];
   var _frames = 0;
   var _releasing = false;
@@ -122,6 +124,7 @@ final class _Hold {
   }
 
   static const _paste = _Kept.paste;
+  static const _enter = _Kept.enter;
   static const _escape = _Kept.escape;
   static const _maxFrames = 4;
   static const _pasteWait = Duration(seconds: 1);
@@ -152,7 +155,7 @@ final class _Hold {
     }
     if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {
-      typed.add('\n');
+      typed.add(keys.isShiftPressed ? '\n' : _enter);
       return KeyEventResult.handled;
     }
     final character = event.character;
@@ -205,8 +208,13 @@ final class _Hold {
       while (i < typed.length) {
         if (context == null || !context.mounted) break;
         if (identical(typed[i], _escape)) {
-          _escapeFrom(focused!);
+          _press(focused!, LogicalKeyboardKey.escape);
           break;
+        }
+        if (identical(typed[i], _enter)) {
+          i++;
+          if (!_press(focused!, LogicalKeyboardKey.enter)) _type(context, '\n');
+          continue;
         }
         if (identical(typed[i], _paste)) {
           i++;
@@ -224,11 +232,10 @@ final class _Hold {
           }
           continue;
         }
-        final text = StringBuffer();
-        while (i < typed.length && typed[i] is String) {
-          text.write(typed[i++]);
+        for (final character in (typed[i++] as String).characters) {
+          if (!context.mounted) break;
+          _type(context, character);
         }
-        _type(context, text.toString());
       }
     } finally {
       FocusManager.instance.removeEarlyKeyEventHandler(key);
@@ -238,29 +245,35 @@ final class _Hold {
     }
   }
 
-  /// Presses esc where the keyboard now is, as the focus tree would have
-  /// passed it on: from [focused] up, until something takes it. A text field
-  /// on a Mac hands esc to the system, which answers it with its cancel
-  /// selector, and Flutter turns that into Dismiss, so this does the same.
-  static void _escapeFrom(FocusNode focused) {
-    const event = KeyDownEvent(
-      physicalKey: PhysicalKeyboardKey.escape,
-      logicalKey: LogicalKeyboardKey.escape,
+  /// Presses [key], esc or ↵, where the keyboard now is, as the focus tree
+  /// would have passed it on: from [focused] up, until something takes it.
+  /// Says whether something did; a text field passes ↵ on to its text input.
+  /// A text field on a Mac hands esc to the system, which answers it with
+  /// its cancel selector, and Flutter turns that into Dismiss, so this does
+  /// the same.
+  static bool _press(FocusNode focused, LogicalKeyboardKey key) {
+    final event = KeyDownEvent(
+      physicalKey: key == LogicalKeyboardKey.escape
+          ? PhysicalKeyboardKey.escape
+          : PhysicalKeyboardKey.enter,
+      logicalKey: key,
       timeStamp: Duration.zero,
     );
     for (final node in [focused, ...focused.ancestors]) {
       final result = node.onKeyEvent?.call(node, event);
-      if (result == KeyEventResult.handled) return;
+      if (result == KeyEventResult.handled) return true;
       if (result == KeyEventResult.skipRemainingHandlers) {
         final context = focused.context;
-        if (defaultTargetPlatform == TargetPlatform.macOS &&
+        if (key == LogicalKeyboardKey.escape &&
+            defaultTargetPlatform == TargetPlatform.macOS &&
             context != null &&
             context.mounted) {
           Actions.maybeInvoke(context, const DismissIntent());
         }
-        return;
+        return false;
       }
     }
+    return false;
   }
 
   /// Puts [text] into the field [context], the keyboard's focus, belongs to.
@@ -296,4 +309,4 @@ final class _Hold {
 }
 
 /// A key kept as itself rather than as text.
-enum _Kept { paste, escape }
+enum _Kept { paste, enter, escape }
