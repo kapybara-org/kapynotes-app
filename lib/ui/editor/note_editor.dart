@@ -78,6 +78,7 @@ import '../note_day_scope.dart';
 import 'note_header.dart';
 import '../tag_ui.dart';
 import '../../data/note_attachment.dart';
+
 import 'package:file_selector/file_selector.dart';
 
 import '../../images/camera_capture.dart';
@@ -3665,7 +3666,6 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           libraryFailedMessage(what),
           icon: KapyIcons.errorOutlined,
           isError: true,
-          duration: Toast.longLifetime,
         );
       }
       return const [];
@@ -3812,15 +3812,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           ? ''
           : ' ${rejected - 1} more could not be added.';
       if (added == 0) {
-        progress.error(
-          why == null ? 'Could not add that file' : '$why$rest',
-          duration: Toast.longLifetime,
-        );
+        progress.error(why == null ? 'Could not add that file' : '$why$rest');
       } else if (rejected > 0) {
         progress.success(
           'Added $added ${added == 1 ? 'file' : 'files'}. $why$rest',
           icon: KapyIcons.warningRounded,
-          duration: Toast.longLifetime,
         );
       } else {
         progress.success(added == 1 ? 'File added' : '$added files added');
@@ -3986,7 +3982,6 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         ),
         icon: KapyIcons.errorOutlined,
         isError: true,
-        duration: Toast.longLifetime,
       );
     }
     final jobs = await shrinks.prepare(
@@ -4070,15 +4065,11 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           ? ''
           : ' ${rejected - 1} more could not be added.';
       if (added == 0) {
-        progress.error(
-          why == null ? 'Could not add that video' : '$why$rest',
-          duration: Toast.longLifetime,
-        );
+        progress.error(why == null ? 'Could not add that video' : '$why$rest');
       } else if (rejected > 0) {
         progress.success(
           'Added $added ${added == 1 ? 'video' : 'videos'}. $why$rest',
           icon: KapyIcons.warningRounded,
-          duration: Toast.longLifetime,
         );
       } else {
         progress.success(added == 1 ? 'Video added' : '$added videos added');

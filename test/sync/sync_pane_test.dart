@@ -267,7 +267,7 @@ void main() {
     expect(find.text(libraryFailedMessage('photo')), findsOneWidget);
     expect(find.text('Preparing profile photo…'), findsNothing);
     expect(find.text('Add photo'), findsOneWidget);
-    await tester.pump(Toast.longLifetime);
+    await tester.pump(Toast.plainLifetime);
     await tester.pumpAndSettle();
     app.account.dispose();
   });
