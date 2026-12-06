@@ -29,6 +29,10 @@ on:
         description: The only tests to run, such as phone_recording_away; empty runs them all. A run of some tests names them in its title, fails on a name that isn't one of the phone tests, and runs beside a run of them all on the same branch instead of cancelling it
         required: false
         default: ''
+      devices:
+        description: 'KAPY-183 scratch: which devices to run, from phone, tab10, tab7 (Android emulators on Linux), and ios, ipad (iOS simulators on macOS). Default: phone'
+        required: false
+        default: phone
       release_check:
         description: Run only the release build check of live translation on Android, instead of the phone tests
         type: boolean
@@ -41,7 +45,7 @@ permissions:
 # for another label, which skips its jobs, never cancels a phones run. It
 # names a dispatch's tests too, so a run of some never cancels one of them all.
 concurrency:
-  group: phones-${{ github.ref }}-${{ github.event.label.name }}-${{ inputs.tests }}${{ inputs.release_check && '-release' || '' }}
+  group: phones-${{ github.ref }}-${{ github.event.label.name }}-${{ inputs.tests }}-${{ inputs.devices }}${{ inputs.release_check && '-release' || '' }}
   cancel-in-progress: true
 
 env:
@@ -73,9 +77,36 @@ jobs:
           persist-credentials: false
       - run: bash tool/ci/phone_screenshots_test.sh
 
-  android:
-    needs: names
+  pick:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'phones'
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+      any: ${{ steps.pick.outputs.any }}
+    steps:
+      - id: pick
+        env:
+          DEVICES: ${{ inputs.devices || 'phone' }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          every = [
+              {"key": "phone", "profile": "pixel_6", "ram": "2048M", "artifact": "android-screenshots"},
+              {"key": "tab10", "profile": "pixel_tablet", "ram": "4096M", "artifact": "android-tablet-10-screenshots"},
+              {"key": "tab7", "profile": "Nexus 7 2013", "ram": "3072M", "artifact": "android-tablet-7-screenshots"},
+          ]
+          want = os.environ["DEVICES"].replace(",", " ").split()
+          include = [d for d in every if d["key"] in want]
+          print("matrix=" + json.dumps({"include": include}))
+          print("any=" + ("true" if include else "false"))
+          PY
+
+  android:
+    needs: [names, pick]
+    if: needs.pick.outputs.any == 'true' && (github.event_name == 'workflow_dispatch' || github.event.label.name == 'phones')
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.pick.outputs.matrix) }}
     runs-on: ubuntu-latest
     # The two steps with limits of their own add up to 75 minutes, which
     # leaves room around them for the setup, and for the steps after them to
@@ -139,7 +170,8 @@ jobs:
           api-level: 36
           target: google_apis
           arch: x86_64
-          profile: pixel_6
+          profile: ${{ matrix.profile }}
+          ram-size: ${{ matrix.ram }}
           emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: false
           script: bash tool/ci/phone_screenshots.sh emulator-5554
@@ -157,7 +189,7 @@ jobs:
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: android-screenshots
+          name: ${{ matrix.artifact }}
           path: build/screenshots/
           if-no-files-found: error
 
@@ -257,7 +289,7 @@ jobs:
 
   ios:
     needs: names
-    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'phones'
+    if: github.event.label.name == 'phones' || (github.event_name == 'workflow_dispatch' && (contains(inputs.devices, 'ios') || contains(inputs.devices, 'ipad')))
     runs-on: xcode-27
     timeout-minutes: 150
     env:
@@ -283,9 +315,11 @@ jobs:
       # keyboard is connected.
       - name: Create an iOS 27.2 iPhone
         id: simulator
+        env:
+          DEVICE_TYPE: ${{ contains(inputs.devices, 'ipad') && 'iPad Pro 13-inch (M5)' || contains(inputs.devices, 'ios') && 'iPhone 17 Pro Max' || 'iPhone 17' }}
         run: |
           defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
-          udid=$(xcrun simctl create phones "iPhone 17" com.apple.CoreSimulator.SimRuntime.iOS-27-2)
+          udid=$(xcrun simctl create phones "$DEVICE_TYPE" com.apple.CoreSimulator.SimRuntime.iOS-27-2)
           xcrun simctl boot "$udid" >/dev/null 2>&1 &
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
 
@@ -366,6 +400,6 @@ jobs:
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: ios-screenshots
+          name: ${{ contains(inputs.devices, 'ipad') && 'ipad' || 'ios' }}-screenshots
           path: build/screenshots/
           if-no-files-found: error

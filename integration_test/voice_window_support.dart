@@ -69,6 +69,101 @@ const recordingConsent =
 
 final _now = DateTime(2026, 11, 19, 9, 41);
 
+/// The recording of the pricing call, anchored at [offset] in its note: its
+/// transcript, its summary and two posts.
+NoteVoiceRef pricingCallRecording({required int offset}) => NoteVoiceRef(
+  offset: offset,
+  hash: 'pricing-call',
+  key: Uint8List(32),
+  bytes: 2048,
+  durationMs: 123000,
+  peaks: Uint8List.fromList(List.generate(100, (i) => 40 + (i * 37) % 180)),
+  transcript: VoiceTranscript(
+    lang: 'en',
+    engine: 'test',
+    at: 1,
+    speakers: const {0: 'Me', 1: 'Arjun'},
+    segments: const [
+      TranscriptSegment(
+        s: 0,
+        e: 6000,
+        t:
+            'Thanks for jumping on. I wanted to go through the pricing '
+            'page before Friday.',
+        speaker: 0,
+      ),
+      TranscriptSegment(
+        s: 8000,
+        e: 15000,
+        t:
+            'Sure. The main thing is the annual plan. People should see '
+            'it first, with the monthly price underneath.',
+        speaker: 1,
+      ),
+      TranscriptSegment(
+        s: 31000,
+        e: 36000,
+        t:
+            'So annual on the left, highlighted, and monthly as the '
+            'second option?',
+        speaker: 0,
+      ),
+      TranscriptSegment(
+        s: 38000,
+        e: 46000,
+        t:
+            'Yes. And can we split the first invoice across two months? '
+            'Finance said the first one is the hard sell.',
+        speaker: 1,
+      ),
+      TranscriptSegment(
+        s: 75000,
+        e: 82000,
+        t: 'The 40-seat tier should show a price per seat, not a total.',
+        speaker: 1,
+      ),
+      TranscriptSegment(
+        s: 102000,
+        e: 110000,
+        t:
+            "I'll send you the deck tomorrow morning. The page is due "
+            'Friday.',
+        speaker: 0,
+      ),
+    ],
+  ),
+  summary: VoiceSummary(
+    engine: 'test',
+    at: 1,
+    title: voiceTitle,
+    points: const [
+      'Show the annual plan first, with the monthly price under it.',
+      'Ask billing whether the first invoice can be split across two '
+          'months.',
+      'Show the 40-seat tier as a price per seat, not a total.',
+      'Send Arjun the deck tomorrow morning; the page is due Friday.',
+    ],
+  ),
+  takes: [
+    VoiceTake(
+      kind: VoiceTakeKind.x,
+      text: xPostText,
+      engine: 'test',
+      at: DateTime(2026, 11, 19, 10, 2).millisecondsSinceEpoch,
+    ),
+    VoiceTake(
+      kind: VoiceTakeKind.custom,
+      instruction: ownWordsInstruction,
+      text:
+          'Quick update: the pricing page leads with the annual plan, '
+          'the 40-seat tier shows a price per seat, and it goes live '
+          'on Friday.',
+      engine: 'test',
+      at: DateTime(2026, 11, 19, 10, 31).millisecondsSinceEpoch,
+    ),
+  ],
+);
+
 /// What the window is opened over, and what Kapy AI tried to send.
 class VoiceWindowSeed {
   VoiceWindowSeed._(this.store, this.prefs, this.notes, this.kapyAi, this.sent);
@@ -99,100 +194,7 @@ class VoiceWindowSeed {
     const anchor = NoteAttachmentRef.placeholder;
     const body = 'Call with Arjun\n$anchor\nPricing page by Friday';
     notes.updateDocument(notes.create().id, body, const [], [
-      NoteVoiceRef(
-        offset: body.indexOf(anchor),
-        hash: 'pricing-call',
-        key: Uint8List(32),
-        bytes: 2048,
-        durationMs: 123000,
-        peaks: Uint8List.fromList(
-          List.generate(100, (i) => 40 + (i * 37) % 180),
-        ),
-        transcript: VoiceTranscript(
-          lang: 'en',
-          engine: 'test',
-          at: 1,
-          speakers: const {0: 'Me', 1: 'Arjun'},
-          segments: const [
-            TranscriptSegment(
-              s: 0,
-              e: 6000,
-              t:
-                  'Thanks for jumping on. I wanted to go through the pricing '
-                  'page before Friday.',
-              speaker: 0,
-            ),
-            TranscriptSegment(
-              s: 8000,
-              e: 15000,
-              t:
-                  'Sure. The main thing is the annual plan. People should see '
-                  'it first, with the monthly price underneath.',
-              speaker: 1,
-            ),
-            TranscriptSegment(
-              s: 31000,
-              e: 36000,
-              t:
-                  'So annual on the left, highlighted, and monthly as the '
-                  'second option?',
-              speaker: 0,
-            ),
-            TranscriptSegment(
-              s: 38000,
-              e: 46000,
-              t:
-                  'Yes. And can we split the first invoice across two months? '
-                  'Finance said the first one is the hard sell.',
-              speaker: 1,
-            ),
-            TranscriptSegment(
-              s: 75000,
-              e: 82000,
-              t: 'The 40-seat tier should show a price per seat, not a total.',
-              speaker: 1,
-            ),
-            TranscriptSegment(
-              s: 102000,
-              e: 110000,
-              t:
-                  "I'll send you the deck tomorrow morning. The page is due "
-                  'Friday.',
-              speaker: 0,
-            ),
-          ],
-        ),
-        summary: VoiceSummary(
-          engine: 'test',
-          at: 1,
-          title: voiceTitle,
-          points: const [
-            'Show the annual plan first, with the monthly price under it.',
-            'Ask billing whether the first invoice can be split across two '
-                'months.',
-            'Show the 40-seat tier as a price per seat, not a total.',
-            'Send Arjun the deck tomorrow morning; the page is due Friday.',
-          ],
-        ),
-        takes: [
-          VoiceTake(
-            kind: VoiceTakeKind.x,
-            text: xPostText,
-            engine: 'test',
-            at: DateTime(2026, 11, 19, 10, 2).millisecondsSinceEpoch,
-          ),
-          VoiceTake(
-            kind: VoiceTakeKind.custom,
-            instruction: ownWordsInstruction,
-            text:
-                'Quick update: the pricing page leads with the annual plan, '
-                'the 40-seat tier shows a price per seat, and it goes live '
-                'on Friday.',
-            engine: 'test',
-            at: DateTime(2026, 11, 19, 10, 31).millisecondsSinceEpoch,
-          ),
-        ],
-      ),
+      pricingCallRecording(offset: body.indexOf(anchor)),
     ]);
 
     final sent = <http.Request>[];

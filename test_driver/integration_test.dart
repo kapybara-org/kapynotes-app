@@ -284,6 +284,23 @@ Future<String?> _act(String device, String action) async {
       'other-app' => simctl(['launch', device, 'com.apple.Preferences']),
       'back' => simctl(['launch', device, _app]),
       'light' || 'dark' => appearance(action),
+      'clean-bar' => simctl([
+        'status_bar',
+        device,
+        'override',
+        '--time',
+        '9:41',
+        '--batteryState',
+        'charged',
+        '--batteryLevel',
+        '100',
+        '--wifiBars',
+        '3',
+        '--cellularBars',
+        '4',
+        '--operatorName',
+        '',
+      ]),
       'system-log' => _systemLog(device),
       _ => Future.value('a simulator cannot $action'),
     };
@@ -299,7 +316,14 @@ Future<String?> _act(String device, String action) async {
   if (action.startsWith('notification:')) {
     return _notified(device, action.substring(13));
   }
+  if (action.startsWith('rotate:')) {
+    return adbBoth(
+      ['settings', 'put', 'system', 'accelerometer_rotation', '0'],
+      ['settings', 'put', 'system', 'user_rotation', action.substring(7)],
+    );
+  }
   return switch (action) {
+    'clean-bar' => _cleanBar(device),
     'keyboard-shown' => _keyboardShown(device),
     'grant' => adbBoth(
       ['pm', 'grant', _app, 'android.permission.RECORD_AUDIO'],
@@ -322,6 +346,99 @@ Future<String?> _act(String device, String action) async {
     ]),
     _ => Future.value('no such action: $action'),
   };
+}
+
+/// Puts the emulator's status bar in demo mode: 9:41, a full battery, full
+/// signal and no notification icons. Null once it is, else why not.
+Future<String?> _cleanBar(String device) async {
+  for (final step in [
+    ['settings', 'put', 'global', 'sysui_demo_allowed', '1'],
+    [
+      'am',
+      'broadcast',
+      '-a',
+      'com.android.systemui.demo',
+      '-e',
+      'command',
+      'enter',
+    ],
+    [
+      'am',
+      'broadcast',
+      '-a',
+      'com.android.systemui.demo',
+      '-e',
+      'command',
+      'clock',
+      '-e',
+      'hhmm',
+      '0941',
+    ],
+    [
+      'am',
+      'broadcast',
+      '-a',
+      'com.android.systemui.demo',
+      '-e',
+      'command',
+      'battery',
+      '-e',
+      'level',
+      '100',
+      '-e',
+      'plugged',
+      'false',
+    ],
+    [
+      'am',
+      'broadcast',
+      '-a',
+      'com.android.systemui.demo',
+      '-e',
+      'command',
+      'network',
+      '-e',
+      'wifi',
+      'show',
+      '-e',
+      'level',
+      '4',
+    ],
+    [
+      'am',
+      'broadcast',
+      '-a',
+      'com.android.systemui.demo',
+      '-e',
+      'command',
+      'network',
+      '-e',
+      'mobile',
+      'show',
+      '-e',
+      'datatype',
+      'none',
+      '-e',
+      'level',
+      '4',
+    ],
+    [
+      'am',
+      'broadcast',
+      '-a',
+      'com.android.systemui.demo',
+      '-e',
+      'command',
+      'notifications',
+      '-e',
+      'visible',
+      'false',
+    ],
+  ]) {
+    final result = await _adbShell(device, step);
+    if (result.exitCode != 0) return '${result.stderr}'.trim();
+  }
+  return null;
 }
 
 /// Null when the app's [service] is running in the foreground on [device],

@@ -62,6 +62,7 @@ import 'phone_video_test.dart' as phone_video;
 import 'phone_video_shrink_test.dart' as phone_video_shrink;
 import 'phone_voice_chip_test.dart' as phone_voice_chip;
 import 'phone_voice_window_test.dart' as phone_voice_window;
+import 'store_shots_test.dart' as store_shots;
 
 const _tests = <String, void Function()>{
   'ai_media_native': ai_media_native.main,
@@ -96,6 +97,7 @@ const _tests = <String, void Function()>{
   'phone_video_shrink': phone_video_shrink.main,
   'phone_voice_chip': phone_voice_chip.main,
   'phone_voice_window': phone_voice_window.main,
+  'store_shots': store_shots.main,
 };
 
 const _pick = String.fromEnvironment('KAPYNOTES_PHONE_TEST_FILE');
