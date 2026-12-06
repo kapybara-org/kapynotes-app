@@ -3097,39 +3097,63 @@ class _SettingsDialogState extends State<SettingsDialog>
 
   List<_Group> _aboutGroups() {
     final updates = widget.updates;
-    if (updates == null) return const [];
     return [
-      _Group(
-        'Kapy Notes',
-        [
-          _Setting(
-            'app-version',
-            'Version',
-            keywords: ['build', 'about', 'release'],
-            value: updates.currentVersion,
-            row: _VersionRow(updates: updates),
-          ),
-          if (!AppPlatform.isFlatpak)
+      if (updates != null)
+        _Group(
+          'Kapy Notes',
+          [
             _Setting(
-              'update-row',
-              'Check for updates',
-              keywords: ['update', 'upgrade', 'new version'],
-              row: _UpdateRow(updates: updates),
+              'app-version',
+              'Version',
+              keywords: ['build', 'about', 'release'],
+              value: updates.currentVersion,
+              row: _VersionRow(updates: updates),
             ),
-          if (AppPlatform.hasAutoUpdate)
-            _toggle(
-              'update-auto-download',
-              'Download updates automatically',
-              'So updating takes one click',
-              value: updates.autoDownload,
-              onChanged: (value) => updates.autoDownload = value,
-              byDefault: true,
-              keywords: ['auto update', 'automatic', 'background', 'restart'],
-            ),
-        ],
-        after: [SettingsNote(_updatesNote(updates))],
-      ),
+            if (!AppPlatform.isFlatpak)
+              _Setting(
+                'update-row',
+                'Check for updates',
+                keywords: ['update', 'upgrade', 'new version'],
+                row: _UpdateRow(updates: updates),
+              ),
+            if (AppPlatform.hasAutoUpdate)
+              _toggle(
+                'update-auto-download',
+                'Download updates automatically',
+                'So updating takes one click',
+                value: updates.autoDownload,
+                onChanged: (value) => updates.autoDownload = value,
+                byDefault: true,
+                keywords: ['auto update', 'automatic', 'background', 'restart'],
+              ),
+          ],
+          after: [SettingsNote(_updatesNote(updates))],
+        ),
+      _privacyGroup(),
     ];
+  }
+
+  /// The one setting about what the app itself sends. Its wording is the
+  /// privacy page's, at kapynotes.com/privacy, in a line.
+  _Group _privacyGroup() {
+    final prefs = widget.layoutPrefs;
+    return _Group('Privacy', [
+      _toggle(
+        'share-usage-counts',
+        'Share anonymous usage counts',
+        'A daily count, with nothing about you or your notes',
+        value: prefs.shareUsageCounts,
+        onChanged: (value) => prefs.shareUsageCounts = value,
+        byDefault: true,
+        keywords: const [
+          'analytics',
+          'statistics',
+          'telemetry',
+          'tracking',
+          'usage data',
+        ],
+      ),
+    ]);
   }
 
   /// When the update actually happens, which is not the same on the two
@@ -3857,7 +3881,11 @@ class _SettingsDialogState extends State<SettingsDialog>
     ],
     SettingsSection.about =>
       widget.updates == null
-          ? [_StoreAboutPane(updates: widget.storeUpdates!)]
+          ? [
+              _StoreAboutPane(updates: widget.storeUpdates!),
+              SizedBox(height: SettingsMetrics.groupGap),
+              ..._fromGroups(_aboutGroups()),
+            ]
           : [
               ..._fromGroups(_aboutGroups()),
               SizedBox(height: SettingsMetrics.groupGap),

@@ -61,6 +61,7 @@ import 'data/rates.dart';
 import 'data/shortcut_prefs.dart';
 import 'data/store_updates.dart';
 import 'data/update_checker.dart';
+import 'data/usage_counts.dart';
 import 'images/image_picker.dart';
 import 'mcp/mcp_library.dart';
 import 'mcp/mcp_service.dart';
@@ -118,6 +119,7 @@ class KapyNotesApp extends StatefulWidget {
     this.lostImageRetriever,
     this.hiddenNotesGate,
     this.deepLinks,
+    this.usage,
   });
 
   final LocalStore store;
@@ -136,6 +138,10 @@ class KapyNotesApp extends StatefulWidget {
 
   /// Null when the build has no server to sync with.
   final Account? account;
+
+  /// The anonymous daily usage count. Null wherever this build may not send
+  /// one (UsageCounts.allowedInThisBuild), tests included.
+  final UsageCounts? usage;
 
   /// Every checklist line as a task, for Tasks; null leaves Tasks out.
   final TaskLibrary? tasks;
@@ -693,9 +699,20 @@ class _KapyNotesAppState extends State<KapyNotesApp>
           unawaited(_recording.recoverInterrupted());
         }
         _scheduleBackgroundFetches();
+        _countUsage();
       });
       binding.ensureVisualUpdate();
     });
+  }
+
+  /// The day's usage count goes when the app is in front, never when it was
+  /// started behind other windows or at login, and never before the store
+  /// has loaded.
+  void _countUsage() {
+    if (!_ready) return;
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (state != null && state != AppLifecycleState.resumed) return;
+    unawaited(widget.usage?.cameForward() ?? Future<void>.value());
   }
 
   void _scheduleBackgroundFetches() {
@@ -930,6 +947,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     if (state == AppLifecycleState.resumed) {
       _mcp?.markActive();
       _scheduleBackgroundFetches();
+      _countUsage();
       // A suspended phone fires no timers, so the night may have begun or
       // ended while nothing was running to notice.
       _followNight();

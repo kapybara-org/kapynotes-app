@@ -117,6 +117,7 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _taskNoteWidthKey = 'taskNoteWidth.v1';
   static const String _hiddenFolderVisibleKey = 'hiddenFolderVisible.v1';
   static const String _askBeforeDeletingKey = 'askBeforeDeleting.v1';
+  static const String _shareUsageCountsKey = 'shareUsageCounts.v1';
   static const String _notesGroupingKey = 'notesGrouping.v1';
   static const String _foldersShownKey = 'foldersShown.v1';
   static const String _openFoldersKey = 'openFolders.v1';
@@ -185,6 +186,7 @@ class LayoutPrefs extends ChangeNotifier {
   bool _sidebarVisible = false;
   bool _hiddenFolderVisible = true;
   bool _askBeforeDeleting = true;
+  bool _shareUsageCounts = true;
   NotesGrouping _notesGrouping = NotesGrouping.byDate;
   bool _foldersShown = false;
   Set<String> _openFolders = const {};
@@ -257,6 +259,10 @@ class LayoutPrefs extends ChangeNotifier {
   /// once asks whatever this says. Kept on this device, as every other
   /// preference here is.
   bool get askBeforeDeleting => _askBeforeDeleting;
+
+  /// Whether the app sends its anonymous daily usage count (UsageCounts).
+  /// On until somebody turns it off.
+  bool get shareUsageCounts => _shareUsageCounts;
 
   /// How the notes list groups its notes: by date until another way is
   /// picked.
@@ -472,6 +478,7 @@ class LayoutPrefs extends ChangeNotifier {
     _sidebarVisible = false;
     _hiddenFolderVisible = _store.read<bool>(_hiddenFolderVisibleKey) ?? true;
     _askBeforeDeleting = _store.read<bool>(_askBeforeDeletingKey) ?? true;
+    _shareUsageCounts = _store.read<bool>(_shareUsageCountsKey) ?? true;
     final grouping = _store.read<String>(_notesGroupingKey);
     _notesGrouping = NotesGrouping.values.firstWhere(
       (each) => each.name == grouping,
@@ -1080,6 +1087,13 @@ class LayoutPrefs extends ChangeNotifier {
     if (value == _askBeforeDeleting) return;
     _askBeforeDeleting = value;
     _store.putNow(_askBeforeDeletingKey, value);
+    notifyListeners();
+  }
+
+  set shareUsageCounts(bool value) {
+    if (value == _shareUsageCounts) return;
+    _shareUsageCounts = value;
+    _store.putNow(_shareUsageCountsKey, value);
     notifyListeners();
   }
 
