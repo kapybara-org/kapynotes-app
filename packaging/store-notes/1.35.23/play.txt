@@ -1,0 +1,7 @@
+A tidier notes list and search, and fixes for tables and lists.
+
+- The notes list and search show your words, without list marks or task boxes.
+- A note that starts with a table is named after its first row.
+- Typing “- ” on an empty bullet keeps it a bullet.
+- After Undo, Kapy AI’s “Remembered” line says “Not remembered”.
+- A Kapy AI chat’s title ends on a whole word.
