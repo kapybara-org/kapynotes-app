@@ -46,13 +46,18 @@ class Device {
     required this.userId,
     required this.device,
     Directory? media,
+    DateTime Function()? now,
     Duration typingIdle = const Duration(milliseconds: 1500),
   }) {
     server.seedBundle(userId);
     store = MemoryStore();
     notes = media == null
-        ? NotesStore(store)
-        : NotesStore(store, blobs: BlobStore(directory: media));
+        ? NotesStore(store, now: now)
+        : NotesStore(
+            store,
+            now: now,
+            blobs: BlobStore(directory: media),
+          );
     final api = FakeApi(server, device: device, userId: userId);
     images = media == null
         ? null

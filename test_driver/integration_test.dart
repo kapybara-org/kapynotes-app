@@ -291,7 +291,7 @@ Future<String?> _act(String device, String action) async {
         '--time',
         '9:41',
         '--batteryState',
-        'charged',
+        'discharging',
         '--batteryLevel',
         '100',
         '--wifiBars',

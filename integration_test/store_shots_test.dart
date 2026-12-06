@@ -113,7 +113,9 @@ class _Seed {
       ),
     );
     final tags = TagStore(store);
-    final prefs = LayoutPrefs(store)..load();
+    final prefs = LayoutPrefs(store)
+      ..load()
+      ..spellCheckEnabled = false;
     final folders = FolderStore(store, now: () => clock);
     final ai = FakeKapyAi(pro: true)..set(model: KapyModel.cloud);
     final seed = _Seed._(store, notes, tags, prefs, folders, ai);
@@ -678,7 +680,15 @@ void main() {
     await launch(tester, seed);
     await openNote(tester, 'Call with Arjun');
     await openVoice(tester);
-    await both(tester, seed, 'voice-summary');
+    Future<void> chipsToEnd() async {
+      await tester.drag(
+        find.byKey(const ValueKey('voice-ask-starters')),
+        const Offset(-1500, 0),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await both(tester, seed, 'voice-summary', show: chipsToEnd);
     await tester.tap(
       find.descendant(
         of: find.byType(VoiceNoteView),
@@ -687,7 +697,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.textContaining('Finance said the first one'), findsOneWidget);
-    await both(tester, seed, 'voice-transcript');
+    await both(tester, seed, 'voice-transcript', show: chipsToEnd);
   });
 
   shots('rewind', _Kind.phone, (tester) async {
@@ -728,20 +738,38 @@ void main() {
   });
 
   shots('shared', _Kind.phone, (tester) async {
+    var clock = _today;
+    DateTime at(int daysAgo, int hour, int minute) =>
+        DateTime(_today.year, _today.month, _today.day - daysAgo, hour, minute);
     final server = FakeServer();
     namePeople(server);
     server.user('user-4')
       ..name = 'Marcus Lee'
       ..email = 'marcus.lee@example.com';
-    final priya = Device(server, userId: 'user-2', device: 'priya');
-    final carol = Device(server, userId: 'user-3', device: 'carol');
-    final marcus = Device(server, userId: 'user-4', device: 'marcus');
+    final priya = Device(
+      server,
+      userId: 'user-2',
+      device: 'priya',
+      now: () => clock,
+    );
+    final carol = Device(
+      server,
+      userId: 'user-3',
+      device: 'carol',
+      now: () => clock,
+    );
+    final marcus = Device(
+      server,
+      userId: 'user-4',
+      device: 'marcus',
+      now: () => clock,
+    );
     addTearDown(priya.dispose);
     addTearDown(carol.dispose);
     addTearDown(marcus.dispose);
     final store = _MemoryStore();
     store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
-    final notes = NotesStore(store);
+    final notes = NotesStore(store, now: () => clock);
     final state = SyncState(store);
     final sam = server.user('user-1');
     final account = Account(
@@ -772,15 +800,14 @@ void main() {
       await priya.boot();
       await carol.boot();
       await marcus.boot();
+      server.now = () => clock;
+      clock = at(3, 9, 0);
       notes.create(body: 'Morning pages\nSlept well.');
-      tripId = notes
-          .create(body: 'Lisbon trip budget\nFlights \$620\nHotel 4 × \$95')
-          .id;
-      final offsite = notes
-          .create(body: 'Offsite agenda\nRoom, lunch, the deck')
-          .id;
-      await sync.syncNow();
-      for (final id in [tripId, offsite]) {
+      Future<void> mine(DateTime when, String body) async {
+        clock = when;
+        final id = notes.create(body: body).id;
+        if (body.startsWith('Lisbon')) tripId = id;
+        await sync.syncNow();
         await sharing.shareNoteWithPeople(id, {
           priya.email: SpaceRole.member,
           carol.email: SpaceRole.viewer,
@@ -792,8 +819,17 @@ void main() {
             // Already in the space.
           }
         }
+        await sharing.refresh();
+        await sync.syncNow();
       }
-      Future<void> share(Device from, String body, SpaceRole role) async {
+
+      Future<void> theirs(
+        Device from,
+        DateTime when,
+        String body,
+        SpaceRole role,
+      ) async {
+        clock = when;
         final note = from.notes.create(body: body);
         await from.sync.syncNow();
         await from.sharing.shareNoteWith(note.id, email: sam.email, role: role);
@@ -804,27 +840,38 @@ void main() {
         }
       }
 
-      await share(
-        priya,
-        'Packing list\nPassport, charger, sunscreen, the good shoes',
-        SpaceRole.viewer,
-      );
-      await share(
-        priya,
-        'Dinner reservations\nFriday 8pm at the harbour, table for six',
-        SpaceRole.viewer,
-      );
-      await share(
+      await theirs(
         marcus,
+        at(2, 14, 20),
         'Reading club picks\nThe Overstory, Braiding Sweetgrass, Klara and '
         'the Sun',
         SpaceRole.viewer,
       );
-      await share(
+      await mine(at(1, 10, 0), 'Offsite agenda\nRoom, lunch, the deck');
+      await theirs(
+        priya,
+        at(1, 17, 30),
+        'Packing list\nPassport, charger, sunscreen, the good shoes',
+        SpaceRole.viewer,
+      );
+      await theirs(
+        priya,
+        at(0, 7, 50),
+        'Dinner reservations\nFriday 8pm at the harbour, table for six',
+        SpaceRole.viewer,
+      );
+      await mine(
+        at(0, 8, 5),
+        'Lisbon trip budget\nFlights \$620\nHotel 4 × \$95',
+      );
+      await theirs(
         marcus,
+        at(0, 8, 40),
         'Team lunch on Friday\nBooked the long table, twelve of us',
         SpaceRole.member,
       );
+      clock = at(0, 9, 4);
+      server.now = () => clock = clock.add(const Duration(minutes: 11));
       for (final device in [priya, carol, marcus]) {
         await device.sharing.refresh();
         await device.sync.syncNow();
