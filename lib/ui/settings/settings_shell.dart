@@ -907,33 +907,3 @@ Widget _withFlash(
     ],
   );
 }
-
-/// A few words in a note that open something, in the sage a link in a note
-/// is drawn in. Nothing in this app is underlined.
-class _NoteLink extends StatelessWidget {
-  const _NoteLink({
-    super.key,
-    required this.label,
-    required this.style,
-    required this.onTap,
-  });
-
-  final String label;
-  final TextStyle style;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    link: true,
-    child: MouseRegion(
-      cursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: onTap,
-        child: Text(
-          label,
-          style: style.copyWith(color: context.palette.accentText),
-        ),
-      ),
-    ),
-  );
-}

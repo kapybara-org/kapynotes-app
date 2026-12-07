@@ -525,7 +525,10 @@ Future<void> openSettings(
   await showNotesList(tester);
   await tester.tap(settingsAffordance().first);
   await tester.pumpAndSettle();
-  await tester.tap(find.byKey(ValueKey('settings-section-${section.name}')));
+  // A narrow window stacks every section in one list, with no sidebar.
+  final row = find.byKey(ValueKey('settings-section-${section.name}'));
+  if (row.evaluate().isEmpty) return;
+  await tester.tap(row);
   await tester.pumpAndSettle();
 }
 
@@ -3910,7 +3913,10 @@ void main() {
     await tester.ensureVisible(advanced);
     await tester.tap(advanced);
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('settings-advanced-sheet')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('settings-advanced-sheet')),
+      findsOneWidget,
+    );
     await tester.tap(find.byKey(const ValueKey('reset-panel-widths')));
     await tester.pumpAndSettle();
     expect(prefs.sidebarWidth, LayoutPrefs.defaultSidebarWidth);
@@ -3981,9 +3987,10 @@ void main() {
     );
     expect(styleOf('A date line each day').fontFamily, isNot('Shantell Sans'));
     expect(
-      styleOf('Deleted notes wait in Recently deleted for 30 days. Deleting '
-                  'several at once always asks.')
-              .fontWeight ??
+      styleOf(
+            'Deleted notes wait in Recently deleted for 30 days. Deleting '
+            'several at once always asks.',
+          ).fontWeight ??
           FontWeight.w400,
       FontWeight.w400,
     );
@@ -4015,7 +4022,9 @@ void main() {
       ),
       findsOneWidget,
     );
-    await tester.tap(find.byKey(const ValueKey('settings-advanced-sheet')).first);
+    await tester.tap(
+      find.byKey(const ValueKey('settings-advanced-sheet')).first,
+    );
     await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(of: setting, matching: find.byType(SettingsMenuButton)),
@@ -4055,7 +4064,11 @@ void main() {
 
     await openSettings(tester, section: SettingsSection.general);
     final setting = find.byKey(const ValueKey('default-note-setting'));
-    await tester.tap(setting);
+    final button = find.descendant(
+      of: setting,
+      matching: find.byType(SettingsMenuButton),
+    );
+    await tester.tap(button);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(ValueKey('default-note-option-$id')));
     await tester.pumpAndSettle();
@@ -4063,7 +4076,7 @@ void main() {
     expect(prefs.defaultNoteId, id);
     expect(find.text('Daily log'), findsWidgets);
 
-    await tester.tap(setting);
+    await tester.tap(button);
     await tester.pumpAndSettle();
     await tester.tap(
       find.byKey(const ValueKey('default-note-option-last-opened')),
@@ -4261,7 +4274,7 @@ void main() {
   Future<void> openPhoneSettings(
     WidgetTester tester,
     double width, {
-    SettingsSection section = SettingsSection.appearance,
+    SettingsSection section = SettingsSection.notes,
   }) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -4290,7 +4303,7 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    if (section != SettingsSection.appearance) return;
+    if (section != SettingsSection.notes) return;
     await tester.ensureVisible(
       find.byKey(const ValueKey('writing-font-pixel')),
     );
@@ -4312,50 +4325,45 @@ void main() {
     }, hasLength(1));
   });
 
-  testWidgets('a phone puts the time zone under its name, so neither line is '
-      'cut', (tester) async {
+  testWidgets('a phone names the time zone it follows in a word, so neither '
+      'line is cut', (tester) async {
     for (final width in [320.0, 390.0]) {
-      await openPhoneSettings(tester, width, section: SettingsSection.notes);
+      await openPhoneSettings(tester, width, section: SettingsSection.general);
       final row = find.byKey(const ValueKey('time-zone-setting'));
       await tester.ensureVisible(row);
       await tester.pumpAndSettle();
-      for (final words in ['Time zone for dates', 'Used by separators']) {
-        final text = find.descendant(
-          of: row,
-          matching: find.textContaining(words),
-        );
+      for (final words in ['Time zone', 'This phone']) {
+        final text = find.descendant(of: row, matching: find.text(words));
         expect(
           tester.renderObject<RenderParagraph>(text).didExceedMaxLines,
           isFalse,
           reason: '$words at $width',
         );
       }
-      final menu = find.descendant(
-        of: row,
-        matching: find.byType(SettingsMenuButton),
-      );
       expect(
-        tester.getRect(menu).top,
-        greaterThan(tester.getRect(find.text('Time zone for dates')).bottom),
+        find.text(
+          'For note dates and times. Follows this phone unless you pick one.',
+        ),
+        findsOneWidget,
       );
       await tester.pumpWidget(const SizedBox());
     }
   });
 
-  testWidgets('on a 320 pt phone all five writing styles keep their letters', (
+  testWidgets('on a 320 pt phone all five writing styles keep their names', (
     tester,
   ) async {
     await openPhoneSettings(tester, 320);
     for (final font in WritingFont.values) {
-      final segment = find.byKey(ValueKey('writing-font-${font.name}'));
-      final label = find.descendant(of: segment, matching: find.byType(Text));
-      final shown = find.descendant(
-        of: segment,
-        matching: find.byType(FittedBox),
-      );
+      final label = find
+          .descendant(
+            of: find.byKey(ValueKey('writing-font-${font.name}')),
+            matching: find.byType(Text),
+          )
+          .last;
       expect(
-        tester.getSize(shown).width / tester.getSize(label).width,
-        greaterThan(0.9),
+        tester.renderObject<RenderParagraph>(label).didExceedMaxLines,
+        isFalse,
         reason: font.name,
       );
     }
@@ -4499,7 +4507,7 @@ void main() {
           final zoomRow = find.byKey(const ValueKey('zoom-setting'));
           await tester.ensureVisible(zoomRow);
           await tester.pumpAndSettle();
-          for (final words in ['Zoom', 'The whole window']) {
+          for (final words in ['Zoom', '${(zoom * 100).round()}%']) {
             final text = find.descendant(
               of: zoomRow,
               matching: find.text(words),
@@ -11314,7 +11322,7 @@ void main() {
           shortcuts: shortcuts,
           rates: rates,
           notes: notes,
-          section: SettingsSection.notes,
+          section: SettingsSection.general,
         ),
       ),
     );

@@ -333,7 +333,6 @@ class _Setting {
     this.control,
     this.leading,
     this.wide = false,
-    this.below,
     this.onTap,
     this.destructive = false,
     this.row,
@@ -358,7 +357,6 @@ class _Setting {
   final Widget? control;
   final Widget? leading;
   final bool wide;
-  final Widget? below;
   final VoidCallback? onTap;
   final bool destructive;
 
@@ -378,7 +376,6 @@ class _Setting {
           trailing: control,
           leading: leading,
           wide: wide,
-          below: below,
           onTap: onTap,
           destructive: destructive,
         ),

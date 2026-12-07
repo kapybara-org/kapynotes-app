@@ -410,9 +410,35 @@ class _PictureChoices<T> extends StatelessWidget {
   /// much room all round for the ring to sit inside its own bounds.
   static const double ring = 2;
 
+  TextStyle _labelStyle(Color color, {required bool chosen}) => chromeStyle(
+    size: 12,
+    line: 16,
+    weight: chosen ? AppWeight.medium : AppWeight.regular,
+    color: color,
+  );
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final scaler = MediaQuery.textScalerOf(context);
+    // On a phone, where they scroll sideways under their name, every choice
+    // is as wide as the widest name, set as if chosen, so they share the row
+    // equally and none moves when another is picked. Beside a pointer each
+    // is as wide as its own name, as the boards set them.
+    double? width;
+    for (final option in AppPlatform.hasPointer ? <T>[] : options) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: labelFor(option),
+          style: _labelStyle(palette.textPrimary, chosen: true),
+        ),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      width = math.max(width ?? size.width, painter.width.ceilToDouble());
+      painter.dispose();
+    }
     Widget choice(T option) {
       final chosen = option == selected;
       final label = labelFor(option);
@@ -429,42 +455,41 @@ class _PictureChoices<T> extends StatelessWidget {
           borderRadius: BorderRadius.circular(9),
           child: Padding(
             padding: const EdgeInsets.all(ring),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: size.width,
-                  height: size.height,
-                  clipBehavior: Clip.antiAlias,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(7),
+            child: SizedBox(
+              width: width,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: size.width,
+                    height: size.height,
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(7),
+                    ),
+                    foregroundDecoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(7),
+                      border: Border.all(
+                        color: chosen ? palette.accent : palette.separator,
+                        width: chosen ? ring : 1,
+                        strokeAlign: BorderSide.strokeAlignOutside,
+                      ),
+                    ),
+                    child: picture(option),
                   ),
-                  foregroundDecoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(7),
-                    border: Border.all(
-                      color: chosen ? palette.accent : palette.separator,
-                      width: chosen ? ring : 1,
-                      strokeAlign: BorderSide.strokeAlignOutside,
+                  const SizedBox(height: 6),
+                  ExcludeSemantics(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      style: _labelStyle(
+                        chosen ? palette.textPrimary : palette.textSecondary,
+                        chosen: chosen,
+                      ),
                     ),
                   ),
-                  child: picture(option),
-                ),
-                const SizedBox(height: 6),
-                ExcludeSemantics(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    style: chromeStyle(
-                      size: 12,
-                      line: 16,
-                      weight: chosen ? AppWeight.medium : AppWeight.regular,
-                      color: chosen
-                          ? palette.textPrimary
-                          : palette.textSecondary,
-                    ),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
