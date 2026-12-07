@@ -1770,10 +1770,9 @@ class _SettingsDialogState extends State<SettingsDialog>
                   : sidebar
                   ? 'Settings'
                   : _paneTitle,
-              onBack: _searching || !sidebar
-                  ? () => _stepNarrow(BackForwardStep.back)
-                  : null,
+              onBack: () => _stepNarrow(BackForwardStep.back),
               onForward: null,
+              back: _searching || !sidebar,
               forward: false,
             ),
             Expanded(

@@ -475,12 +475,16 @@ class _SettingsToolbar extends StatelessWidget {
     required this.title,
     required this.onBack,
     required this.onForward,
+    this.back = true,
     this.forward = true,
   });
 
   final String title;
   final VoidCallback? onBack;
   final VoidCallback? onForward;
+
+  /// Whether ‹ shows. The narrow dialog's sections have nothing above them.
+  final bool back;
 
   /// Whether › shows. The narrow dialog only ever goes back up.
   final bool forward;
@@ -523,12 +527,13 @@ class _SettingsToolbar extends StatelessWidget {
       padding: const EdgeInsets.only(left: 16, right: 14),
       child: Row(
         children: [
-          step(
-            SettingsGlyph.back,
-            'Back',
-            const ValueKey('settings-back'),
-            onBack,
-          ),
+          if (back)
+            step(
+              SettingsGlyph.back,
+              'Back',
+              const ValueKey('settings-back'),
+              onBack,
+            ),
           if (forward) ...[
             const SizedBox(width: 4),
             step(
@@ -538,7 +543,7 @@ class _SettingsToolbar extends StatelessWidget {
               onForward,
             ),
           ],
-          const SizedBox(width: 12),
+          if (back || forward) const SizedBox(width: 12),
           Expanded(
             child: Text(
               title,

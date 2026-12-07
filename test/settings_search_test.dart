@@ -258,6 +258,7 @@ void main() {
           'is a tap away and ‹ comes back from it', (tester) async {
         await _open(tester, platform: platform, size: narrow);
         expect(title('Settings'), findsOneWidget);
+        expect(find.byKey(const ValueKey('settings-back')), findsNothing);
         expect(find.byKey(const ValueKey('settings-forward')), findsNothing);
         final sections = [
           for (final section in SettingsSection.values)
