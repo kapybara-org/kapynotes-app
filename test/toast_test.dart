@@ -78,7 +78,7 @@ void main() {
     expect(find.text('Copied'), findsNothing);
   });
 
-  testWidgets('a toast with an action closes after five seconds', (
+  testWidgets('a toast with an action closes after eight seconds', (
     tester,
   ) async {
     late BuildContext context;
@@ -91,7 +91,7 @@ void main() {
       onAction: () {},
     );
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 4900));
+    await tester.pump(const Duration(milliseconds: 7900));
     expect(find.text('Reopen'), findsOneWidget);
 
     await tester.pump(const Duration(milliseconds: 200));
@@ -376,7 +376,7 @@ void main() {
       expect(find.text('Copied'), findsNothing);
     });
 
-    testWidgets('a long result stays five seconds, as an action does', (
+    testWidgets('a long result stays five seconds, less than an action', (
       tester,
     ) async {
       late BuildContext context;
@@ -457,8 +457,8 @@ void main() {
 
     await mouse.moveTo(Offset.zero);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 2900));
-    expect(find.text('Reopen'), findsOneWidget, reason: '3 of 5 s left');
+    await tester.pump(const Duration(milliseconds: 5900));
+    expect(find.text('Reopen'), findsOneWidget, reason: '6 of 8 s left');
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('Reopen'), findsNothing);
   });
@@ -486,8 +486,8 @@ void main() {
     FocusManager.instance.primaryFocus!.unfocus();
     await tester.pump();
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 2900));
-    expect(find.text('Reopen'), findsOneWidget, reason: '3 of 5 s left');
+    await tester.pump(const Duration(milliseconds: 5900));
+    expect(find.text('Reopen'), findsOneWidget, reason: '6 of 8 s left');
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('Reopen'), findsNothing);
   });
@@ -503,7 +503,7 @@ void main() {
 
     Toast.show(context, 'Removed Priya', action: 'Undo', onAction: () {});
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 4900));
+    await tester.pump(const Duration(milliseconds: 7900));
     expect(find.text('Undo'), findsOneWidget);
 
     await tester.pump(const Duration(milliseconds: 200));

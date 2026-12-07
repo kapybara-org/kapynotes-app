@@ -64,10 +64,13 @@ class Toast {
   /// closes it at once.
   static const Duration plainLifetime = Duration(seconds: 3);
 
-  /// How long a toast with an action stays, or one marked `long`: time
-  /// enough to reach the action, or to read what to do about a result of
-  /// several sentences on a phone, where nothing holds it.
-  static const Duration actionLifetime = Duration(seconds: 5);
+  /// How long a toast with an action stays: time enough to see it and reach
+  /// its Undo, its bar waiting meanwhile as the pointer or focus holds it.
+  static const Duration actionLifetime = Duration(seconds: 8);
+
+  /// How long one marked `long` stays: time enough to read what to do about
+  /// a result of several sentences on a phone, where nothing holds it.
+  static const Duration longLifetime = Duration(seconds: 5);
 
   /// How wide a phone's card grows. A phone's is narrower, so its card runs
   /// the width of its bar and +; from 720 pt, two panes and no bar, the card
@@ -90,7 +93,7 @@ class Toast {
   static const double _phoneRow = 44;
 
   /// [action] names a button at the toast's end that runs [onAction], such
-  /// as View after a note is filed away. A toast with one stays longer, so
+  /// as Undo after a note is deleted. A toast with one stays longer, so
   /// there is time to reach it: see [actionLifetime].
   ///
   /// [onGone] runs once the toast goes without its action: its time up, its
@@ -212,9 +215,11 @@ class Toast {
             progress ||
                 AppPlatform.isFlutterTest && !debugAnimateLifetimeInTests
             ? null
-            : action == null && !long
-            ? plainLifetime
-            : actionLifetime,
+            : action != null
+            ? actionLifetime
+            : long
+            ? longLifetime
+            : plainLifetime,
         onEnd: () {
           if (_generation == generation) _dismiss();
         },
@@ -295,8 +300,7 @@ class ToastProgress {
   final OverlayState? _overlay;
   final int _generation;
 
-  /// [long] keeps the result as long as a toast with an action: see
-  /// [Toast.actionLifetime].
+  /// [long] keeps the result longer: see [Toast.longLifetime].
   void success(String message, {KapyIconData? icon, bool long = false}) =>
       Toast._complete(
         _overlay,

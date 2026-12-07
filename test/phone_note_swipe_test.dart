@@ -956,8 +956,8 @@ void main() {
       final before = notes.byId('offsite')!;
       expect(before.isDirty, isFalse);
 
-      notes.archiveAll(['offsite']);
-      notes.undoArchive(before, index);
+      final archived = notes.archiveAll(['offsite']);
+      notes.undoArchive(archived);
       final back = notes.byId('offsite')!;
       expect(back.isArchived, isFalse);
       expect(notes.indexOf('offsite'), index);
@@ -971,26 +971,35 @@ void main() {
     test('keeps the exact time when the server holds another', () async {
       await notes.load();
       final before = notes.byId('offsite')!;
-      final index = notes.indexOf('offsite');
-      notes.archiveAll(['offsite']);
+      final archived = notes.archiveAll(['offsite']);
       notes.markSynced(notes: [notes.byId('offsite')!]);
-      notes.undoArchive(before, index);
+      notes.undoArchive(archived);
       final back = notes.byId('offsite')!;
       expect(back.updatedAt, before.updatedAt);
       expect(back.isDirty, isTrue);
     });
 
+    test('puts several back at once, each at its own place', () async {
+      await notes.load();
+      final order = [for (final note in notes.notes) note.id];
+      final archived = notes.archiveAll(['offsite', 'budget']);
+      expect(archived, hasLength(2));
+      expect(notes.byId('budget')!.isArchived, isTrue);
+      notes.undoArchive(archived);
+      expect([for (final note in notes.notes) note.id], order);
+      expect(notes.byId('budget')!.isArchived, isFalse);
+      expect(notes.byId('offsite')!.isArchived, isFalse);
+    });
+
     test('leaves a note restored or deleted since', () async {
       await notes.load();
-      final before = notes.byId('offsite')!;
-      final index = notes.indexOf('offsite');
-      notes.archiveAll(['offsite']);
+      final archived = notes.archiveAll(['offsite']);
       notes.restoreAll(['offsite']);
       final restored = notes.byId('offsite')!;
-      notes.undoArchive(before, index);
+      notes.undoArchive(archived);
       expect(notes.byId('offsite')!.updatedAt, restored.updatedAt);
       notes.deleteAll({'offsite'});
-      notes.undoArchive(before, index);
+      notes.undoArchive(archived);
       expect(notes.byId('offsite'), isNull);
     });
   });
