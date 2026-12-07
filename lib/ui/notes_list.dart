@@ -765,11 +765,18 @@ class NoteListRowFace extends StatelessWidget {
     this.picking,
     this.touch = false,
     this.onPage = false,
+    this.changedElsewhere = false,
+    this.carded = false,
   });
 
   final Note note;
   final NoteGlance glance;
   final String date;
+
+  /// Whether the note changed on another device, or someone it is shared
+  /// with changed it, since it was last open here: a desktop's row sets its
+  /// time in the title's ink, and says so on hover and to a screen reader.
+  final bool changedElsewhere;
   final String? snippet;
 
   /// Who is typing in the note, or in it, which a phone's row says first on
@@ -807,6 +814,15 @@ class NoteListRowFace extends StatelessWidget {
   /// hairline between two rows and a heading start too.
   static const double textStart = 16;
 
+  /// How far a desktop's row sits in from its card's edges, so the open
+  /// row's fill is a rounded slip inside the card (E3, p-H-0).
+  static const double inset = 4;
+
+  /// Whether a desktop's row sits [inset] in from its card's edges in the
+  /// notes list, its fill a rounded slip; elsewhere, as on a day's page or a
+  /// folder's, it runs the width it is given.
+  final bool carded;
+
   @override
   Widget build(BuildContext context) =>
       touch ? _phoneRow(context) : _desktopRow(context);
@@ -818,35 +834,58 @@ class NoteListRowFace extends StatelessWidget {
     final picking = this.picking;
     final marked = selected || picking == true;
     final tags = TagMarks.of(context, note.id);
-    // What the note holds shows while the row is under the pointer or open;
-    // whether it is locked or shared always does.
-    final marks = _marksOf(
-      hovering || selected ? glance.media : const {},
-      locked: locked,
-      shared: shared,
-    );
+    // What the note holds, a picture or a voice note, goes before the time;
+    // whether it is locked or shared starts the line under it.
+    final media = _marksOf(glance.media, locked: false, shared: false);
+    final marks = _marksOf(const {}, locked: locked, shared: shared);
     final summary = snippet ?? (note.isEmpty ? 'Empty' : glance.listed ?? '');
-    TextStyle meta(Color color) => chromeStyle(
-      size: AppTypeScale.caption,
-      line: 14,
-      weight: AppWeight.axisOf(FontWeight.w400),
-      color: color,
-      tabular: true,
-      letterSpacing: 0.15,
-    );
+    TextStyle meta(Color color, [FontWeight weight = FontWeight.w400]) =>
+        chromeStyle(
+          size: AppTypeScale.caption,
+          line: 14,
+          weight: AppWeight.axisOf(weight),
+          color: color,
+          tabular: true,
+          letterSpacing: 0.15,
+        );
     // A finished checklist is a plain disc, a step brighter.
     final pie = glance.boxes > 0 && glance.done == glance.boxes
         ? palette.textSecondary
         : palette.textTertiary;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(textStart, 10, 14, 10),
-      color: marked
-          ? palette.selectedBackground
-          : hovering
-          ? palette.hover
+    final changedNote = shared
+        ? 'Changed on another device or by someone you share it with'
+        : 'Changed on another device';
+    final time = Text(
+      date,
+      maxLines: 1,
+      semanticsLabel: changedElsewhere
+          ? '${changedNote.toLowerCase()}, $date'
           : null,
+      style: changedElsewhere
+          ? meta(palette.textPrimary, FontWeight.w500)
+          : meta(palette.textTertiary),
+    );
+    final radius = carded ? BorderRadius.circular(AppRadii.control) : null;
+    return Container(
+      padding: carded
+          ? const EdgeInsets.fromLTRB(
+              textStart - inset,
+              10,
+              textStart - inset,
+              10,
+            )
+          : const EdgeInsets.fromLTRB(textStart, 10, 14, 10),
+      decoration: BoxDecoration(
+        color: marked
+            ? palette.selectedBackground
+            : hovering
+            ? (carded ? palette.cardRowHover : palette.hover)
+            : null,
+        borderRadius: radius,
+      ),
       foregroundDecoration: ringed
           ? BoxDecoration(
+              borderRadius: radius,
               border: Border.all(
                 color: palette.selectedBorder.withValues(alpha: 0.5),
                 width: 1.5,
@@ -897,7 +936,16 @@ class NoteListRowFace extends StatelessWidget {
                           ),
                         ),
                       ),
-                    Text(date, maxLines: 1, style: meta(palette.textTertiary)),
+                    for (final mark in media)
+                      KapyIcon(mark, size: 14, color: palette.textTertiary),
+                    if (changedElsewhere)
+                      Tooltip(
+                        message: changedNote,
+                        excludeFromSemantics: true,
+                        child: time,
+                      )
+                    else
+                      time,
                   ],
                 ),
                 const SizedBox(height: 4),

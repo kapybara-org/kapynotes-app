@@ -2,17 +2,17 @@ import 'package:flutter/foundation.dart';
 
 import '../ui/sidebar_timestamp.dart';
 
-/// How long a recap reaches over. Notes, tasks done and voice notes together
-/// fewer than [least] are too little for one.
+/// How long a period reaches over. Kapy AI answers about any of them; a
+/// recap covers only a month or a year.
 enum RecapKind {
-  day(3),
-  week(5),
-  month(10),
-  year(30);
+  day,
+  week,
+  month,
+  year;
 
-  const RecapKind(this.least);
-
-  final int least;
+  /// Notes, tasks done and voice notes together fewer than this are too
+  /// little for a recap of a month or a year.
+  int get least => this == year ? 30 : 10;
 }
 
 /// The days a recap covers, [first] to [last] and both included, as calendar

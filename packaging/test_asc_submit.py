@@ -557,5 +557,76 @@ class SwapTest(unittest.TestCase):
         self.assertEqual(self.asc.writes(), [])
 
 
+class HoldTest(unittest.TestCase):
+    """HOLD=true: prepare the version, leave it in Prepare for Submission, and
+    never touch an earlier version's review."""
+
+    patch = AscSubmitTest.patch
+    run_modes = SwapTest.run_modes
+    assert_untouched = SwapTest.assert_untouched
+
+    def setUp(self):
+        SwapTest.setUp(self)
+        self.addCleanup(os.environ.pop, "HOLD", None)
+        os.environ["HOLD"] = "true"
+
+    def release_the_earlier_version(self):
+        self.asc.set_state("v135", "READY_FOR_SALE")
+        self.asc.submissions["s1"]["state"] = "COMPLETE"
+
+    def test_hold_prepares_the_version_and_sends_nothing_for_review(self):
+        self.release_the_earlier_version()
+        code, printed = self.run_modes("prepare", "status")
+        self.assertIsNone(code, printed)
+        self.assertEqual(self.asc.writes(), [
+            ("POST", "/v1/appStoreVersions"), ("PATCH", "/v1/appStoreVersions/v-new/relationships/build"),
+            ("PATCH", "/v1/appStoreVersionLocalizations/l-new")])
+        self.assertIn("held: 1.35.1 stays in Prepare for Submission", printed)
+        report = json.loads(printed.strip().splitlines()[-1])
+        self.assertEqual(report["state"], ["PREPARE_FOR_SUBMISSION"])
+        self.assertEqual(report["build"], "43")
+        self.assertTrue(report["whatsNew_matches"])
+
+    def test_hold_never_swaps_a_version_waiting_for_review(self):
+        code, printed = self.run_modes("prepare")
+        self.assertEqual(code, asc_submit.DEFERRED_EXIT)
+        self.assertEqual(self.asc.writes(), [])
+        self.assertIn("a held run never swaps it out", printed)
+        self.assert_untouched()
+        self.assertEqual(self.asc.submissions["s1"]["state"], "WAITING_FOR_REVIEW")
+
+    def test_hold_still_defers_when_the_earlier_version_is_in_review(self):
+        self.asc.set_state("v135", "IN_REVIEW")
+        code, _ = self.run_modes("prepare")
+        self.assertEqual(code, asc_submit.DEFERRED_EXIT)
+        self.assertEqual(self.asc.writes(), [])
+
+    def test_submit_refuses_while_held(self):
+        self.release_the_earlier_version()
+        self.run_modes("prepare")
+        before = self.asc.writes()
+        code, _ = self.run_modes("submit")
+        self.assertIn("HOLD is set", str(code))
+        self.assertEqual(self.asc.writes(), before)
+
+    def test_held_status_fails_once_the_version_is_waiting_for_review(self):
+        self.asc.versions["v135"].update(versionString="1.35.1", build="b43")
+        self.asc.localizations["v135"]["loc1"][1] = "Faster search."
+        code, _ = self.run_modes("status")
+        self.assertIn("does not match", str(code))
+
+    def test_a_later_run_without_hold_submits_the_held_version_and_keeps_its_listing(self):
+        self.release_the_earlier_version()
+        self.run_modes("prepare")
+        os.environ.pop("HOLD")
+        held_writes = len(self.asc.writes())
+        code, printed = self.run_modes("prepare", "submit", "status")
+        self.assertIsNone(code, printed)
+        self.assertEqual(self.asc.writes()[held_writes:], [
+            ("PATCH", "/v1/appStoreVersions/v-new/relationships/build"),
+            ("PATCH", "/v1/appStoreVersionLocalizations/l-new"), NEW_SUBMISSION, ITEM, sent("s2")])
+        self.assertEqual(json.loads(printed.strip().splitlines()[-1])["state"], ["WAITING_FOR_REVIEW"])
+
+
 if __name__ == "__main__":
     unittest.main()

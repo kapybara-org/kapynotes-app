@@ -18,8 +18,6 @@ class _Calls {
 
   late final hooks = RecapDrawerHooks(
     onAsk: asked.add,
-    openNote: (id) => went.add('note:$id'),
-    play: (_) => went.add('play'),
     saveAsNote: (_) => went.add('save'),
     shareImage: (_, _) async => went.add('share'),
     onManageAccounts: () => went.add('accounts'),
@@ -37,12 +35,28 @@ void main() {
     AppPlatform.debugTargetPlatformOverride = null;
   });
 
+  /// With [fullYear], twenty notes in March too, so 2026 has enough for a
+  /// recap and a first note long before November.
   Future<void> start(
     WidgetTester tester, {
     AnswerEngine? engine,
     int? left = 412,
+    bool fullYear = false,
   }) => tester.runAsync(
-    () => w.start(engine: engine ?? ScriptedEngine([dayAnswer]), left: left),
+    () => w.start(
+      engine: engine ?? ScriptedEngine([monthDigest, monthAnswer]),
+      left: left,
+      more: fullYear
+          ? (world) {
+              for (var day = 1; day <= 20; day++) {
+                world.note(
+                  'mar$day',
+                  '2026-03-${day.toString().padLeft(2, '0')}T09:00:00Z',
+                );
+              }
+            }
+          : null,
+    ),
   );
 
   /// Opens the drawer on [period] from a page, on a phone unless [desktop].
@@ -91,42 +105,50 @@ void main() {
   testWidgets('quotes the cost and what goes in before anything is spent', (
     tester,
   ) async {
-    final ai = ScriptedEngine([dayAnswer]);
+    final ai = ScriptedEngine([monthDigest, monthAnswer]);
     await start(tester, engine: ai);
-    await open(tester, w.day);
+    await open(tester, w.month);
 
-    expect(text('Mon 16 recap'), findsOneWidget);
-    expect(text('Yesterday · Monday, 16 November'), findsOneWidget);
-    for (final label in ['Mon 16', '15–21 Nov', 'November', '2026']) {
+    expect(text('November recap'), findsOneWidget);
+    expect(text('This month so far · 1 to 30\u00A0November'), findsOneWidget);
+    for (final label in ['November', '2026']) {
       expect(text(label), findsOneWidget);
     }
+    expect(find.textContaining('Today'), findsNothing);
+    expect(find.textContaining('Week'), findsNothing);
     expect(text('Notes'), findsOneWidget);
-    expect(text('3'), findsOneWidget);
-    expect(text('Hidden notes are never used.'), findsOneWidget);
-    expect(text('Uses 1 Kapy AI credit'), findsOneWidget);
+    expect(text('10'), findsOneWidget);
+    expect(
+      text(
+        'Hidden notes are never used. The month isn’t over, so you can '
+        'make it again later.',
+      ),
+      findsOneWidget,
+    );
+    expect(text('Uses 2 Kapy AI credits'), findsOneWidget);
     expect(text('412 of 500 left'), findsOneWidget);
     expect(
       sentence(
-        'sends the notes, tasks and voice notes from this day through '
+        'sends the notes, tasks and voice notes from this month through '
         'Kapy cloud',
       ),
       findsOneWidget,
     );
-    expect(text('Ask Kapy AI about Mon 16'), findsOneWidget);
+    expect(text('Ask Kapy AI about this month'), findsOneWidget);
     expect(sentence('each answer uses 1 credit'), findsOneWidget);
     expect(ai.asked, isEmpty);
 
     await tester.tap(text('Create recap'));
     await tester.pumpAndSettle();
-    expect(ai.paid, 1);
+    expect(ai.paid, 2);
     expect(text('Ready to watch'), findsOneWidget);
   });
 
   testWidgets('Create recap is 52 tall and Ask Kapy AI 50, both stadiums', (
     tester,
   ) async {
-    await start(tester, engine: ScriptedEngine([dayAnswer]));
-    await open(tester, w.day);
+    await start(tester, engine: ScriptedEngine([monthDigest, monthAnswer]));
+    await open(tester, w.month);
     final create = find.byKey(const ValueKey('recap-create'));
     final ask = find.byKey(const ValueKey('recap-ask'));
     expect(tester.getSize(create).height, 52);
@@ -142,64 +164,83 @@ void main() {
   });
 
   testWidgets('the period switch quotes each period', (tester) async {
-    await start(tester);
-    await open(tester, w.day);
-    await tester.tap(text('15–21 Nov'));
+    await start(tester, fullYear: true);
+    await open(tester, w.month);
+    await tester.tap(text('2026'));
     await tester.pumpAndSettle();
-    expect(text('15–21 Nov recap'), findsOneWidget);
+    expect(text('2026 recap'), findsOneWidget);
+    expect(text('Uses 3 Kapy AI credits'), findsOneWidget);
+    expect(
+      text('This year so far · 1\u00A0January to 31\u00A0December'),
+      findsOneWidget,
+    );
+    await tester.tap(text('November'));
+    await tester.pumpAndSettle();
+    expect(text('November recap'), findsOneWidget);
     expect(text('Uses 2 Kapy AI credits'), findsOneWidget);
+  });
+
+  testWidgets('the switch is only a month and a year', (tester) async {
+    await start(tester);
+    await open(tester, w.month);
+    expect(key('recap-period-month'), findsOneWidget);
+    expect(key('recap-period-year'), findsOneWidget);
+    expect(key('recap-period-day'), findsNothing);
+    expect(key('recap-period-week'), findsNothing);
   });
 
   testWidgets('‹ › step the chosen period, no further than the first note '
       'and the period still going', (tester) async {
-    await start(tester);
-    await open(tester, w.day);
+    await start(tester, fullYear: true);
+    await open(tester, w.month);
     bool live(String it) => tester.widget<InkResponse>(key(it)).onTap != null;
-    expect(live('recap-step-previous'), isFalse, reason: 'Mon 16 is the first');
-    expect(live('recap-step-next'), isTrue);
-    expect(find.bySemanticsLabel('Previous day'), findsOneWidget);
-    expect(find.bySemanticsLabel('Next day'), findsOneWidget);
-
-    await tester.tap(key('recap-step-next'));
-    await tester.pumpAndSettle();
-    expect(text('Today so far · Tuesday, 17 November'), findsOneWidget);
-    expect(live('recap-step-next'), isFalse, reason: 'today is still going');
     expect(live('recap-step-previous'), isTrue);
+    expect(live('recap-step-next'), isFalse, reason: 'November is going');
+    expect(find.bySemanticsLabel('Previous month'), findsOneWidget);
+    expect(find.bySemanticsLabel('Next month'), findsOneWidget);
 
     await tester.tap(key('recap-step-previous'));
     await tester.pumpAndSettle();
-    expect(text('Mon 16 recap'), findsOneWidget);
-    await tester.tap(text('15–21 Nov'));
+    expect(text('October'), findsNWidgets(2));
+    expect(live('recap-step-next'), isTrue);
+
+    await tester.tap(key('recap-step-next'));
     await tester.pumpAndSettle();
-    expect(find.bySemanticsLabel('Previous week'), findsOneWidget);
-    expect(live('recap-step-previous'), isFalse);
+    expect(text('November recap'), findsOneWidget);
+    await tester.tap(text('2026'));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Previous year'), findsOneWidget);
+    expect(live('recap-step-previous'), isFalse, reason: 'March is the first');
     expect(live('recap-step-next'), isFalse);
   });
 
   testWidgets('a screen reader can press the step buttons', (tester) async {
     await start(tester);
-    await open(tester, w.day);
+    await open(tester, periodOf(DateTime(2026, 10, 16), RecapKind.month));
     expect(
-      tester.getSemantics(find.bySemanticsLabel('Next day')),
+      tester.getSemantics(find.bySemanticsLabel('Next month')),
       isSemantics(isButton: true, hasTapAction: true),
     );
-    tester.semantics.tap(find.semantics.byLabel('Next day'));
+    tester.semantics.tap(find.semantics.byLabel('Next month'));
     await tester.pumpAndSettle();
-    expect(text('Today so far · Tuesday, 17 November'), findsOneWidget);
+    expect(text('November recap'), findsOneWidget);
   });
 
   testWidgets('a long span keeps each day with its month', (tester) async {
     await start(tester);
     expect(
       recapSpan(
-        RecapPeriod.containing(
-          DateTime(2026, 12, 2),
-          RecapKind.week,
-          firstWeekday: DateTime.monday,
-        ),
+        periodOf(DateTime(2026, 12, 2), RecapKind.year),
         today: DateTime(2026, 12, 2),
       ),
-      'This week so far · 30\u00A0November to 6\u00A0December',
+      'This year so far · 1\u00A0January to 31\u00A0December',
+    );
+    expect(
+      recapSpan(
+        periodOf(DateTime(2026, 10, 2), RecapKind.month),
+        today: DateTime(2026, 12, 2),
+      ),
+      '1 to 31\u00A0October',
     );
   });
 
@@ -208,13 +249,13 @@ void main() {
   ) async {
     final ai = GatedEngine();
     await start(tester, engine: ai);
-    await open(tester, w.week);
+    await open(tester, w.month);
     await tester.tap(text('Create recap'));
     await tester.pump();
 
     expect(text('Making your recap'), findsOneWidget);
     expect(text('Part 1 of 2'), findsOneWidget);
-    expect(sentence('Reading 5 notes'), findsOneWidget);
+    expect(sentence('Reading 10 notes'), findsOneWidget);
     ai.reply('A digest.');
     await tester.pump();
     expect(text('Part 2 of 2'), findsOneWidget);
@@ -222,16 +263,16 @@ void main() {
     await tester.tap(key('recap-drawer-close'));
     await tester.pumpAndSettle();
     expect(key('recap-drawer'), findsNothing);
-    expect(w.maker.progressOf(w.week), (made: 1, parts: 2));
+    expect(w.maker.progressOf(w.month), (made: 1, parts: 2));
 
     await tester.tap(text('Recap icon'));
     await tester.pumpAndSettle();
     await tester.tap(text('Stop'));
     await tester.pump();
     expect(text('Stopping…'), findsOneWidget);
-    ai.reply('TITLE: Your week');
+    ai.reply('TITLE: Your month');
     await tester.pumpAndSettle();
-    expect(w.maker.hasRecap(w.week), isTrue);
+    expect(w.maker.hasRecap(w.month), isTrue);
   });
 
   testWidgets('Stop before the last part goes back to Create, for less', (
@@ -239,7 +280,7 @@ void main() {
   ) async {
     final ai = GatedEngine();
     await start(tester, engine: ai);
-    await open(tester, w.week);
+    await open(tester, w.month);
     await tester.tap(text('Create recap'));
     await tester.pump();
     await tester.tap(text('Stop'));
@@ -251,15 +292,15 @@ void main() {
 
   testWidgets('made: Watch is free, and again quotes its cost', (tester) async {
     await start(tester);
-    await tester.runAsync(() => w.make(w.day));
+    await tester.runAsync(() => w.make(w.month));
     w.world.store.updateBody('a', 'Alpha plan\nShipped');
-    final calls = await open(tester, w.day);
+    final calls = await open(tester, w.month);
 
     expect(text('Ready to watch'), findsOneWidget);
     expect(sentence('It opens free, as often as you like.'), findsOneWidget);
-    expect(text('Make it again · 1 credit'), findsOneWidget);
-    expect(text('1 note changed since then'), findsOneWidget);
-    expect(text('Ask Kapy AI about Mon 16'), findsOneWidget);
+    expect(text('Make it again · 2 credits'), findsOneWidget);
+    expect(sentence('changed since then'), findsOneWidget);
+    expect(text('Ask Kapy AI about this month'), findsOneWidget);
 
     await tester.tap(text('Watch recap'));
     await tester.pumpAndSettle();
@@ -272,18 +313,19 @@ void main() {
     tester,
   ) async {
     await start(tester);
-    final friday = dayOf(DateTime(2026, 11, 20));
-    final calls = await open(tester, friday);
+    final october = periodOf(DateTime(2026, 10, 16), RecapKind.month);
+    final calls = await open(tester, october);
 
-    expect(text('Fri 20'), findsNWidgets(2));
+    expect(text('October'), findsNWidgets(2));
     expect(text('Too little for a recap'), findsOneWidget);
-    expect(sentence('Fri 20 has 2 notes'), findsOneWidget);
+    expect(sentence('A month recap needs at least 10 notes'), findsOneWidget);
+    expect(sentence('October has nothing yet'), findsOneWidget);
     expect(text('Create recap'), findsNothing);
     expect(text('Each answer uses 1 credit · 412 of 500 left'), findsOneWidget);
 
-    await tester.tap(text('Ask Kapy AI about Fri 20'));
+    await tester.tap(text('Ask Kapy AI about October'));
     await tester.pumpAndSettle();
-    expect(calls.asked, [friday]);
+    expect(calls.asked, [october]);
     expect(key('recap-drawer'), findsNothing);
   });
 
@@ -292,12 +334,12 @@ void main() {
   ) async {
     await start(tester, left: 0);
     w.ai.trial = true;
-    final calls = await open(tester, w.day);
+    final calls = await open(tester, w.month);
 
     expect(text('Not enough credits for this one'), findsOneWidget);
     expect(
       sentence(
-        'A day recap uses 1 credit, and you have 0 credits left until 1 Dec.',
+        'A month recap uses 2 credits, and you have 0 credits left until 1 Dec.',
       ),
       findsOneWidget,
     );
@@ -310,12 +352,12 @@ void main() {
 
   testWidgets('one credit short says credit in the singular', (tester) async {
     await start(tester, left: 1);
-    await open(tester, w.week);
+    await open(tester, w.month);
 
     expect(text('Not enough credits for this one'), findsOneWidget);
     expect(
       sentence(
-        'A week recap uses 2 credits, and you have 1 credit left until 1 Dec.',
+        'A month recap uses 2 credits, and you have 1 credit left until 1 Dec.',
       ),
       findsOneWidget,
     );
@@ -326,7 +368,7 @@ void main() {
   ) async {
     await start(tester);
     w.ai.held = const KapyCloudLocked(signIn: true, upgrade: true);
-    final calls = await open(tester, w.day);
+    final calls = await open(tester, w.month);
 
     expect(text('Kapy AI Cloud is part of Pro'), findsOneWidget);
     expect(text('Sign in'), findsOneWidget);
@@ -337,9 +379,13 @@ void main() {
   });
 
   testWidgets('offline: nothing was used, and Try again', (tester) async {
-    final ai = ScriptedEngine([const AnswerOffline(), dayAnswer]);
+    final ai = ScriptedEngine([
+      const AnswerOffline(),
+      monthDigest,
+      monthAnswer,
+    ]);
     await start(tester, engine: ai);
-    await open(tester, w.day);
+    await open(tester, w.month);
     await tester.tap(text('Create recap'));
     await tester.pumpAndSettle();
 
@@ -348,7 +394,7 @@ void main() {
     await tester.tap(text('Try again'));
     await tester.pumpAndSettle();
     expect(text('Ready to watch'), findsOneWidget);
-    expect(ai.paid, 1);
+    expect(ai.paid, 2);
   });
 
   testWidgets('an error keeps its parts, and Try again quotes what is left', (
@@ -356,7 +402,7 @@ void main() {
   ) async {
     final ai = GatedEngine();
     await start(tester, engine: ai);
-    await open(tester, w.week);
+    await open(tester, w.month);
     await tester.tap(text('Create recap'));
     await tester.pump();
     ai.reply('A digest.');
@@ -367,7 +413,7 @@ void main() {
     expect(text('Couldn’t finish the recap'), findsOneWidget);
     expect(sentence('Part 2 of 2 couldn’t be made.'), findsOneWidget);
     expect(sentence('Try again only makes what’s left'), findsOneWidget);
-    w.ai.engine = ScriptedEngine(['TITLE: Your week']);
+    w.ai.engine = ScriptedEngine(['TITLE: Your month']);
     await tester.tap(text('Try again · 1 credit'));
     await tester.pumpAndSettle();
     expect(text('Ready to watch'), findsOneWidget);
@@ -383,7 +429,7 @@ void main() {
       id: 's',
       label: 'Claude Sonnet',
     );
-    await open(tester, w.day);
+    await open(tester, w.month);
     expect(text('Uses your own account'), findsOneWidget);
     expect(
       sentence('through Claude Code. Hidden notes never leave.'),
@@ -398,21 +444,23 @@ void main() {
       account: KapyAccountKind.codex,
       model: KapyModel(kind: KapyModelKind.codex, id: 'g', label: 'G'),
     );
-    await open(tester, w.day);
+    await open(tester, w.month);
     expect(text('Codex is signed out'), findsOneWidget);
     expect(text('Open Settings'), findsOneWidget);
   });
 
   testWidgets('one recap at a time: another period waits', (tester) async {
     final ai = GatedEngine();
-    await start(tester, engine: ai);
-    await open(tester, w.day);
+    await start(tester, engine: ai, fullYear: true);
+    await open(tester, w.month);
     await tester.tap(text('Create recap'));
     await tester.pump();
-    await tester.tap(text('15–21 Nov'));
+    await tester.tap(text('2026'));
     await tester.pump();
     expect(
-      text('One recap is made at a time. The Mon 16 recap is being made now.'),
+      text(
+        'One recap is made at a time. The November recap is being made now.',
+      ),
       findsOneWidget,
     );
     VoidCallback? create() => tester
@@ -424,7 +472,9 @@ void main() {
         )
         .onPressed;
     expect(create(), isNull);
-    ai.reply(dayAnswer);
+    ai.reply(monthDigest);
+    await tester.pump();
+    ai.reply(monthAnswer);
     await tester.pumpAndSettle();
     expect(create(), isNotNull);
   });
@@ -433,7 +483,7 @@ void main() {
     tester,
   ) async {
     await start(tester);
-    await open(tester, w.week, desktop: true);
+    await open(tester, w.month, desktop: true);
     final box = tester.getRect(key('recap-drawer'));
     expect(box.width, recapPopoverWidth);
     expect(box.left, 332);
@@ -442,14 +492,14 @@ void main() {
       tester.getTopLeft(text('Ask Kapy AI')).dy,
       closeTo(tester.getTopLeft(text('Create recap')).dy, 1),
     );
-    expect(text('This week so far · 16 to 22\u00A0November'), findsOneWidget);
+    expect(text('This month so far · 1 to 30\u00A0November'), findsOneWidget);
   });
 
   testWidgets('on a desktop its buttons lift by their fill alone', (
     tester,
   ) async {
     await start(tester);
-    await open(tester, w.week, desktop: true);
+    await open(tester, w.month, desktop: true);
     for (final button in ['recap-ask', 'recap-create']) {
       final style = tester
           .widget<TextButton>(
