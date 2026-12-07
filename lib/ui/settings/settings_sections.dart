@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../../core/iconography.dart';
 import '../../core/platform.dart';
 import '../../core/theme.dart';
 import 'settings_glyphs.dart';

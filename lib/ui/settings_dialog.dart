@@ -331,7 +331,6 @@ class _Setting {
     this.value,
     this.changed = false,
     this.control,
-    this.leading,
     this.wide = false,
     this.onTap,
     this.destructive = false,
@@ -355,7 +354,6 @@ class _Setting {
   final String? value;
   final bool changed;
   final Widget? control;
-  final Widget? leading;
   final bool wide;
   final VoidCallback? onTap;
   final bool destructive;
@@ -374,7 +372,6 @@ class _Setting {
           title: title,
           subtitle: subtitle,
           trailing: control,
-          leading: leading,
           wide: wide,
           onTap: onTap,
           destructive: destructive,
