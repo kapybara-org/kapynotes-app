@@ -18,14 +18,14 @@ import 'package:material_ui/material_ui.dart';
 import '../test_fonts.dart';
 import 'mcp_test_helpers.dart';
 
-/// Settings › Voice & AI › AI apps on a Mac, with an app on this computer
+/// Settings › Connected apps on a Mac, with an app on this computer
 /// that may change notes, one that may only read, two assistants on the
 /// web, and what they changed.
 void main() {
   setUpAll(loadTestFonts);
 
   for (final brightness in Brightness.values) {
-    testWidgets('AI apps, ${brightness.name}', (tester) async {
+    testWidgets('Connected apps, ${brightness.name}', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
       tester.view.physicalSize = const Size(860, 900);
@@ -118,7 +118,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('settings-section-voice')));
+      await tester.tap(find.byKey(const ValueKey('settings-rail-connectedApps')));
       await tester.pumpAndSettle();
       for (final (target, shot) in const [
         ('mcp-enabled', ''),

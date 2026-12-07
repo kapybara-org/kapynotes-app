@@ -99,8 +99,9 @@ void main() {
     expect(find.text('Connecting…'), findsOneWidget);
     web.socket.receive({'t': 'ready'});
     await tester.pump();
+    expect(find.text('Connecting…'), findsNothing);
     expect(
-      find.textContaining('They reach your notes while Kapy Notes is open on'),
+      find.textContaining('add a connector with this address'),
       findsOneWidget,
     );
 
@@ -111,7 +112,8 @@ void main() {
     await tester.pump();
     expect(clipboard, 'https://api.kapynotes.com/mcp');
     expect(find.text('ChatGPT'), findsOneWidget);
-    expect(find.text('chatgpt.com · not used yet'), findsOneWidget);
+    expect(find.text('chatgpt.com'), findsOneWidget);
+    expect(find.text('Not used yet'), findsOneWidget);
     final level = find.byKey(const ValueKey('mcp-level-web-g1'));
     await tester.ensureVisible(level);
     await tester.pumpAndSettle();
@@ -123,7 +125,7 @@ void main() {
     expect(web.levels, {'g1': 'read'});
     await tester.tap(level);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('mcp-web-g1-revoke')));
+    await tester.tap(find.byKey(const ValueKey('mcp-web-g1-remove')));
     await tester.runAsync(pumpEventQueue);
     await tester.pumpAndSettle();
     expect(web.revoked, ['g1']);
@@ -141,7 +143,7 @@ void main() {
   testWidgets('is off until turned on, then shows its address', (tester) async {
     await pumpPane(tester);
     expect(
-      find.text('Off. Apps on this Mac can’t reach your notes'),
+      find.textContaining('Off, so apps on this Mac can’t reach your notes.'),
       findsOneWidget,
     );
     final copy = find.byKey(const ValueKey('mcp-connect-claudeCode'));
@@ -156,7 +158,13 @@ void main() {
 
     await tester.runAsync(() => service.setEnabled(true));
     await tester.pump();
-    expect(find.text('For apps on this Mac'), findsOneWidget);
+    expect(find.textContaining('Off, so apps on this Mac'), findsNothing);
+    expect(
+      find.textContaining(
+        'Kapy Notes needs to be open; it can stay in the menu bar.',
+      ),
+      findsOneWidget,
+    );
     await tester.runAsync(() => service.setEnabled(false));
   });
 
@@ -165,7 +173,7 @@ void main() {
   ) async {
     await tester.runAsync(() => service.setEnabled(true));
     await pumpPane(tester);
-    await tester.tap(find.text('Copy command'));
+    await tester.tap(find.byKey(const ValueKey('mcp-connect-claudeCode')));
     await tester.pumpAndSettle();
 
     expect(
@@ -200,7 +208,7 @@ void main() {
       );
       await tester.runAsync(() => service.setEnabled(true));
       await pumpPane(tester);
-      final add = find.text('Add to Claude');
+      final add = find.byKey(const ValueKey('mcp-connect-claudeDesktop'));
       await tester.ensureVisible(add);
       await tester.pumpAndSettle();
       await tester.runAsync(() async {
@@ -227,11 +235,11 @@ void main() {
   );
 
   testWidgets('a connected app reads and changes until it is set to read '
-      'only, and can be revoked', (tester) async {
+      'only, and can be removed', (tester) async {
     await tester.runAsync(() => service.setEnabled(true));
     await tester.runAsync(() => service.connect(McpClientKind.cursor));
     await pumpPane(tester);
-    expect(find.text('Waiting for the app to connect'), findsOneWidget);
+    expect(find.text('Waiting to connect'), findsOneWidget);
     final level = find.byKey(const ValueKey('mcp-level-cursor'));
     expect(
       find.descendant(of: level, matching: find.text('Read and change')),
@@ -248,10 +256,10 @@ void main() {
     );
     await tester.tap(level);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('mcp-cursor-revoke')));
+    await tester.tap(find.byKey(const ValueKey('mcp-cursor-remove')));
     await tester.pumpAndSettle();
     expect(service.connections, isEmpty);
-    expect(find.text('Add to Cursor'), findsOneWidget);
+    expect(find.byKey(const ValueKey('mcp-connect-cursor')), findsOneWidget);
     await tester.runAsync(() => service.setEnabled(false));
   });
 
@@ -286,8 +294,8 @@ void main() {
     });
     await pumpPane(tester);
     expect(find.text('Recent changes'), findsOneWidget);
-    expect(find.text('Pinned “Trip budget”'), findsOneWidget);
-    expect(find.textContaining('Connected · used'), findsOneWidget);
+    expect(find.text('Codex pinned “Trip budget”'), findsOneWidget);
+    expect(find.textContaining('Used '), findsOneWidget);
     final clear = find.byKey(const ValueKey('mcp-clear-activity'));
     await tester.ensureVisible(clear);
     await tester.pumpAndSettle();
@@ -327,7 +335,7 @@ void main() {
       }, _RealHttp());
     });
     await pumpPane(tester);
-    expect(find.text('Archived “Trip budget”'), findsOneWidget);
+    expect(find.text('Codex archived “Trip budget”'), findsOneWidget);
     final undo = find.text('Undo');
     await tester.ensureVisible(undo);
     await tester.pumpAndSettle();
@@ -353,47 +361,6 @@ void main() {
       mcpSearchEntries(null).single.description,
       'Assistants connect through Kapy Notes on your Mac, Windows PC or '
       'Linux computer',
-    );
-  });
-
-  testWidgets('a phone has the AI apps at the end of Voice & AI, and says '
-      'where they connect', (tester) async {
-    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
-    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: KapyTheme.dark(),
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => TextButton(
-              onPressed: () => showSettings(
-                context,
-                layoutPrefs: LayoutPrefs(f.store),
-                shortcuts: ShortcutPrefs(f.store),
-                rates: RatesRepository(f.store),
-                notes: f.notes,
-              ),
-              child: const Text('open'),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
-    expect(find.text('AI apps'), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('settings-section-voice')));
-    await tester.pumpAndSettle();
-    expect(find.text('AI apps'), findsOneWidget);
-    expect(
-      find.text(
-        'Assistants connect through Kapy Notes on your Mac, Windows PC or '
-        'Linux computer.',
-      ),
-      findsOneWidget,
     );
   });
 
@@ -433,9 +400,14 @@ void main() {
     for (final (query, target) in [
       ('assistants', 'mcp-enabled'),
       ('AI', 'mcp-enabled'),
-      ('Claude', 'mcp-connect'),
-      ('Cursor', 'mcp-connect'),
-      ('Codex', 'mcp-connect'),
+      ('Claude', 'mcp-app-claudeCode'),
+      ('Cursor', 'mcp-app-cursor'),
+      ('Codex', 'mcp-app-codex'),
+      ('Another app', 'mcp-app-other'),
+      ('Connect an app', 'mcp-app-vsCode'),
+      ('Let assistants use Kapy Notes', 'mcp-enabled'),
+      ('Assistants on the web', 'mcp-web-enabled'),
+      ('Revoke', 'mcp-app-codex'),
     ]) {
       await tester.enterText(field, query);
       await tester.pumpAndSettle();
