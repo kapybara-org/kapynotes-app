@@ -975,6 +975,14 @@ void main() {
             const Offset(-1500, 0),
           );
           await tester.pumpAndSettle();
+          final size = tester.view.physicalSize / tester.view.devicePixelRatio;
+          if (size.shortestSide < 700) {
+            await tester.drag(
+              find.textContaining('Go through the pricing page'),
+              const Offset(0, -22),
+            );
+            await tester.pumpAndSettle();
+          }
         },
       );
     });
