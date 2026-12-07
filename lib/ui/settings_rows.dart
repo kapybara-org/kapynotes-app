@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/platform.dart';
 import '../core/theme.dart';
-import 'settings/settings_glyphs.dart';
 
 /// The parts every settings pane is built from.
 ///
@@ -325,8 +324,8 @@ class SettingsLink extends StatelessWidget {
           children: [
             Flexible(child: Text(label, style: style)),
             const SizedBox(width: 4),
-            SettingsGlyphIcon(
-              SettingsGlyph.external,
+            KapyIcon(
+              KapyIcons.openExternalRounded,
               size: (style.fontSize ?? 12) + 1,
               color: style.color ?? context.palette.textTertiary,
             ),
@@ -778,8 +777,8 @@ class _SettingsMenuButtonState extends State<SettingsMenuButton> {
                   ),
                   if (widget.chevron) ...[
                     const SizedBox(width: 4),
-                    SettingsGlyphIcon(
-                      SettingsGlyph.popUp,
+                    KapyIcon(
+                      KapyIcons.unfoldRounded,
                       size: 13,
                       color: palette.textSecondary,
                     ),
@@ -826,8 +825,8 @@ class SettingsValue extends StatelessWidget {
           ),
         if (chevron) ...[
           if (label.isNotEmpty) const SizedBox(width: 10),
-          SettingsGlyphIcon(
-            SettingsGlyph.drill,
+          KapyIcon(
+            KapyIcons.chevronRightRounded,
             size: SettingsMetrics.chevronSize,
             color: palette.textTertiary,
           ),
@@ -938,8 +937,8 @@ class SettingsSegmented<T> extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (chosen) ...[
-                    SettingsGlyphIcon(
-                      SettingsGlyph.check,
+                    KapyIcon(
+                      KapyIcons.checkRounded,
                       size: 16,
                       color: palette.textPrimary,
                     ),
@@ -1118,16 +1117,13 @@ class SettingsStepper extends StatelessWidget {
   final VoidCallback? onDecrease;
   final VoidCallback? onIncrease;
 
-  static const _minus = SettingsGlyph(['M6 12h12']);
-  static const _plus = SettingsGlyph(['M6 12h12M12 6v12']);
-
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final pointer = AppPlatform.hasPointer;
     final height = SettingsMetrics.controlHeight;
     Widget step(
-      SettingsGlyph glyph,
+      KapyIconData glyph,
       String tooltip,
       Key key,
       VoidCallback? onTap,
@@ -1141,7 +1137,7 @@ class SettingsStepper extends StatelessWidget {
           width: pointer ? 26 : 46,
           height: height,
           child: Center(
-            child: SettingsGlyphIcon(
+            child: KapyIcon(
               glyph,
               size: pointer ? 13 : 16,
               color: onTap == null
@@ -1165,13 +1161,13 @@ class SettingsStepper extends StatelessWidget {
       ),
     );
     final minus = step(
-      _minus,
+      KapyIcons.removeRounded,
       'Smaller',
       const ValueKey('stepper-down'),
       onDecrease,
     );
     final plus = step(
-      _plus,
+      KapyIcons.addRounded,
       'Larger',
       const ValueKey('stepper-up'),
       onIncrease,
@@ -1334,8 +1330,8 @@ class SettingsSwitch extends StatelessWidget {
                 shape: BoxShape.circle,
               ),
               child: value
-                  ? SettingsGlyphIcon(
-                      SettingsGlyph.check,
+                  ? KapyIcon(
+                      KapyIcons.checkRounded,
                       size: 16,
                       color: palette.accentFill,
                     )

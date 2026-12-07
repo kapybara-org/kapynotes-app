@@ -194,8 +194,8 @@ class _WhatsNewCard extends StatelessWidget {
                   width: 20,
                   height: 20,
                 ),
-                icon: SettingsGlyphIcon(
-                  SettingsGlyph.close,
+                icon: KapyIcon(
+                  KapyIcons.closeRounded,
                   size: 11,
                   color: palette.textTertiary,
                 ),
@@ -235,10 +235,14 @@ class _SidebarAccountHead extends StatelessWidget {
         final user = account.user;
         final signedIn = account.state == AccountState.ready && user != null;
         final face = signedIn
-            ? ProfileAvatar(
-                name: user.displayName,
-                image: user.image,
+            ? CrownedFace(
                 extent: 34,
+                pro: ownsPro(account),
+                child: ProfileAvatar(
+                  name: user.displayName,
+                  image: user.image,
+                  extent: 34,
+                ),
               )
             : const SignedOutFace(extent: 34);
         return Semantics(
@@ -277,16 +281,19 @@ class _SidebarAccountHead extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 1),
-                            Text(
-                              line,
+                            Text.rich(
+                              _planWords(
+                                context,
+                                line,
+                                chromeStyle(
+                                  size: 12,
+                                  line: 15,
+                                  weight: AppWeight.regular,
+                                  color: palette.textSecondary,
+                                ),
+                              ),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: chromeStyle(
-                                size: 12,
-                                line: 15,
-                                weight: AppWeight.regular,
-                                color: palette.textSecondary,
-                              ),
                             ),
                           ],
                         ),
@@ -302,6 +309,12 @@ class _SidebarAccountHead extends StatelessWidget {
     );
   }
 }
+
+/// The account line, with Pro in gold while the account has it.
+TextSpan _planWords(BuildContext context, String line, TextStyle style) =>
+    line.contains('Pro · ')
+    ? proInGold(context, line, style)
+    : TextSpan(text: line, style: style);
 
 /// What the account head and the phone's account card say: a name and its
 /// plan and sync, or how far signing in has got.
@@ -388,7 +401,7 @@ class _SidebarRow extends StatelessWidget {
             padding: const EdgeInsets.only(left: 5, right: 7),
             child: Row(
               children: [
-                SettingsTile.of(section, dimmed: dimmed),
+                SettingsTile(section, dimmed: dimmed),
                 const SizedBox(width: 9),
                 Expanded(
                   child: Text(
@@ -492,36 +505,32 @@ class _SettingsToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    Widget step(
-      SettingsGlyph glyph,
-      String tip,
-      Key key,
-      VoidCallback? onTap,
-    ) => Tooltip(
-      message: tip,
-      child: Opacity(
-        opacity: onTap == null ? 0.35 : 1,
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            key: key,
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(6),
-            hoverColor: palette.hoverWash,
-            child: SizedBox.square(
-              dimension: 26,
-              child: Center(
-                child: SettingsGlyphIcon(
-                  glyph,
-                  size: 16,
-                  color: palette.textPrimary,
+    Widget step(KapyIconData glyph, String tip, Key key, VoidCallback? onTap) =>
+        Tooltip(
+          message: tip,
+          child: Opacity(
+            opacity: onTap == null ? 0.35 : 1,
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                key: key,
+                onTap: onTap,
+                borderRadius: BorderRadius.circular(6),
+                hoverColor: palette.hoverWash,
+                child: SizedBox.square(
+                  dimension: 26,
+                  child: Center(
+                    child: KapyIcon(
+                      glyph,
+                      size: 16,
+                      color: palette.textPrimary,
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      ),
-    );
+        );
     return Container(
       height: 52,
       padding: const EdgeInsets.only(left: 16, right: 14),
@@ -529,7 +538,7 @@ class _SettingsToolbar extends StatelessWidget {
         children: [
           if (back)
             step(
-              SettingsGlyph.back,
+              KapyIcons.chevronLeftRounded,
               'Back',
               const ValueKey('settings-back'),
               onBack,
@@ -537,7 +546,7 @@ class _SettingsToolbar extends StatelessWidget {
           if (forward) ...[
             const SizedBox(width: 4),
             step(
-              SettingsGlyph.forward,
+              KapyIcons.chevronRightRounded,
               'Forward',
               const ValueKey('settings-forward'),
               onForward,
@@ -573,8 +582,8 @@ class _SettingsToolbar extends StatelessWidget {
                   child: Center(
                     child: Semantics(
                       label: 'Close',
-                      child: SettingsGlyphIcon(
-                        SettingsGlyph.close,
+                      child: KapyIcon(
+                        KapyIcons.closeRounded,
                         size: 12,
                         color: palette.textSecondary,
                       ),
@@ -635,13 +644,16 @@ class _PhoneAccountCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 1),
-            Text(
-              line,
-              style: chromeStyle(
-                size: 14,
-                line: 19,
-                weight: AppWeight.regular,
-                color: palette.textTertiary,
+            Text.rich(
+              _planWords(
+                context,
+                line,
+                chromeStyle(
+                  size: 14,
+                  line: 19,
+                  weight: AppWeight.regular,
+                  color: palette.textTertiary,
+                ),
               ),
             ),
             if (signIn != null && stacked) ...[
@@ -668,10 +680,14 @@ class _PhoneAccountCard extends StatelessWidget {
                   child: Row(
                     children: [
                       if (signedIn)
-                        ProfileAvatar(
-                          name: user.displayName,
-                          image: user.image,
+                        CrownedFace(
                           extent: 56,
+                          pro: ownsPro(account),
+                          child: ProfileAvatar(
+                            name: user.displayName,
+                            image: user.image,
+                            extent: 56,
+                          ),
                         )
                       else
                         const SignedOutFace(extent: 56),
@@ -680,8 +696,8 @@ class _PhoneAccountCard extends StatelessWidget {
                       if (signIn == null || !stacked) ...[
                         const SizedBox(width: 12),
                         signIn ??
-                            SettingsGlyphIcon(
-                              SettingsGlyph.drill,
+                            KapyIcon(
+                              KapyIcons.chevronRightRounded,
                               size: SettingsMetrics.chevronSize,
                               color: palette.textTertiary,
                             ),
@@ -757,7 +773,7 @@ class _PhoneSectionRow extends StatelessWidget {
       return SettingsRow(
         title: section.label,
         subtitle: this.value ?? section.summary,
-        leading: SettingsTile.of(section, size: 40),
+        leading: SettingsTile(section, size: 40),
         onTap: onTap,
         trailing: badge > 0 ? _CountBadge(badge) : null,
       );
@@ -768,7 +784,7 @@ class _PhoneSectionRow extends StatelessWidget {
     return SettingsRow(
       title: section.label,
       subtitle: large ? this.value : null,
-      leading: SettingsTile.of(section, size: 30),
+      leading: SettingsTile(section, size: 30),
       onTap: onTap,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
@@ -777,8 +793,8 @@ class _PhoneSectionRow extends StatelessWidget {
           if (value != null)
             SettingsValue(value)
           else
-            SettingsGlyphIcon(
-              SettingsGlyph.drill,
+            KapyIcon(
+              KapyIcons.chevronRightRounded,
               size: SettingsMetrics.chevronSize,
               color: palette.textTertiary,
             ),
@@ -889,8 +905,8 @@ class _SheetPage extends StatelessWidget {
                     label: 'Back',
                     round: true,
                     onTap: () => Navigator.of(context).maybePop(),
-                    child: SettingsGlyphIcon(
-                      SettingsGlyph.back,
+                    child: KapyIcon(
+                      KapyIcons.chevronLeftRounded,
                       size: 22,
                       color: palette.textPrimary,
                     ),
@@ -973,8 +989,8 @@ class _SheetPage extends StatelessWidget {
                   key: const ValueKey('settings-sheet-back'),
                   tooltip: 'Back',
                   onPressed: () => Navigator.of(context).maybePop(),
-                  icon: SettingsGlyphIcon(
-                    SettingsGlyph.arrowBack,
+                  icon: KapyIcon(
+                    KapyIcons.arrowBackRounded,
                     size: 24,
                     color: palette.textPrimary,
                   ),

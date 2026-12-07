@@ -4,7 +4,6 @@ import 'package:kapy_notes/ui/checklist_pie.dart';
 import 'package:kapy_notes/ui/hugged_text.dart';
 import 'package:kapy_notes/ui/keycap.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
-import 'package:kapy_notes/ui/settings/settings_glyphs.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'golden_test.dart' show goldenNotes, pumpForGolden, tapSettings;
@@ -162,7 +161,7 @@ void main() {
               of: find.byKey(ValueKey(row)),
               matching: find.byKey(ValueKey(key)),
             ),
-            matching: find.byType(SettingsGlyphIcon),
+            matching: find.byType(KapyIcon),
           ),
           findsOneWidget,
           reason: '$row $key',

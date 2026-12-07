@@ -151,7 +151,7 @@ class OnboardingFlow extends StatefulWidget {
   State<OnboardingFlow> createState() => _OnboardingFlowState();
 }
 
-enum _SignIn { email, code, password }
+enum _SignIn { password, email, code }
 
 class _OnboardingFlowState extends State<OnboardingFlow> {
   OnboardingStep _step = OnboardingStep.welcome;
@@ -170,7 +170,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
   late final bool _offerSignIn;
   AccountState? _seen;
 
-  _SignIn _signIn = _SignIn.email;
+  _SignIn _signIn = _SignIn.password;
   bool _busy = false;
   final _email = TextEditingController();
   final _code = TextEditingController();
@@ -714,11 +714,13 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       Key? key,
       bool obscure = false,
       TextInputType? keyboard,
+      List<String>? autofill,
     }) => Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: TextField(
         key: key,
         controller: controller,
+        autofillHints: autofill,
         contextMenuBuilder: kapyTextFieldMenu,
         obscureText: obscure,
         keyboardType: keyboard,
@@ -752,75 +754,86 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       ),
     );
     final quiet = switch (_signIn) {
-      _SignIn.email => ('Use a password', () => _moveSignIn(_SignIn.password)),
+      _SignIn.email => (
+        'Sign in with your password',
+        () => _moveSignIn(_SignIn.password),
+      ),
+      // Accounts are made by code, so a newcomer is told that's the way in.
       _SignIn.password => (
-        'Email me a code instead',
+        'New here, or no password? Email me a code',
         () => _moveSignIn(_SignIn.email),
       ),
       _SignIn.code => ('Send another', _sendCode),
     };
     return SizedBox(
       width: phone ? double.infinity : 320,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (_signIn == _SignIn.code)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Text(
-                'Enter the 6-digit code sent to ${_email.text.trim()}.',
-                textAlign: TextAlign.center,
-                style: chromeStyle(
-                  size: phone ? 14 : 12,
-                  line: 18,
-                  weight: 400,
-                  color: p.textSecondary,
+      // Saved only on a sign-in that worked: leaving the form offers nothing.
+      child: AutofillGroup(
+        onDisposeAction: AutofillContextAction.cancel,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_signIn == _SignIn.code)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Text(
+                  'Enter the 6-digit code sent to ${_email.text.trim()}.',
+                  textAlign: TextAlign.center,
+                  style: chromeStyle(
+                    size: phone ? 14 : 12,
+                    line: 18,
+                    weight: 400,
+                    color: p.textSecondary,
+                  ),
                 ),
               ),
-            ),
-          if (_signIn != _SignIn.code)
-            field(
-              _email,
-              'Email',
-              key: const ValueKey('onboarding-email'),
-              keyboard: TextInputType.emailAddress,
-            ),
-          if (_signIn == _SignIn.password)
-            field(
-              _password,
-              'Password',
-              key: const ValueKey('onboarding-password'),
-              obscure: true,
-            ),
-          if (_signIn == _SignIn.code)
-            field(
-              _code,
-              '6-digit code',
-              key: const ValueKey('onboarding-code'),
-              keyboard: TextInputType.number,
-            ),
-          if (error != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Text(
-                error,
-                textAlign: TextAlign.center,
-                style: chromeStyle(
-                  size: phone ? 14 : 12,
-                  line: 18,
-                  weight: 400,
-                  color: p.textSecondary,
+            if (_signIn != _SignIn.code)
+              field(
+                _email,
+                'Email',
+                key: const ValueKey('onboarding-email'),
+                keyboard: TextInputType.emailAddress,
+                autofill: const [AutofillHints.email, AutofillHints.username],
+              ),
+            if (_signIn == _SignIn.password)
+              field(
+                _password,
+                'Password',
+                key: const ValueKey('onboarding-password'),
+                obscure: true,
+                autofill: const [AutofillHints.password],
+              ),
+            if (_signIn == _SignIn.code)
+              field(
+                _code,
+                '6-digit code',
+                key: const ValueKey('onboarding-code'),
+                keyboard: TextInputType.number,
+                autofill: const [AutofillHints.oneTimeCode],
+              ),
+            if (error != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Text(
+                  error,
+                  textAlign: TextAlign.center,
+                  style: chromeStyle(
+                    size: phone ? 14 : 12,
+                    line: 18,
+                    weight: 400,
+                    color: p.textSecondary,
+                  ),
                 ),
               ),
+            Align(
+              child: TextButton(
+                onPressed: _busy ? null : quiet.$2,
+                style: TextButton.styleFrom(foregroundColor: p.textSecondary),
+                child: Text(quiet.$1, textAlign: TextAlign.center),
+              ),
             ),
-          Align(
-            child: TextButton(
-              onPressed: _busy ? null : quiet.$2,
-              style: TextButton.styleFrom(foregroundColor: p.textSecondary),
-              child: Text(quiet.$1),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -854,9 +867,11 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       _SignIn.code => _busyWith(
         () => account.signInWithCode(email: email, code: _code.text.trim()),
       ),
-      _SignIn.password => _busyWith(
-        () => account.signIn(email: email, password: _password.text),
-      ),
+      _SignIn.password => _busyWith(() async {
+        await account.signIn(email: email, password: _password.text);
+        // Offers to save the password, or to update a saved one.
+        if (account.lastError == null) TextInput.finishAutofillContext();
+      }),
     });
   }
 

@@ -6,9 +6,9 @@ at its exact upload size, and each folder is in upload order.
 | Folder or file | Size | Store slot |
 |---|---|---|
 | `app-store/iphone-6.9/01–08.png` | 1320 × 2868 | iPhone 6.9" (`APP_IPHONE_67`) |
-| `app-store/ipad-13/01–03.png` | 2064 × 2752 | iPad 13" (`APP_IPAD_PRO_3GEN_129`) |
+| `app-store/ipad-13/01–04.png` | 2064 × 2752 | iPad 13" (`APP_IPAD_PRO_3GEN_129`) |
 | `play-store/phone/01–08.png` | 1080 × 1920 | Phone screenshots |
-| `play-store/tablet-10/01–03.png`, `play-store/tablet-7/01–04.png` | 1920 × 1080 (16:9) | 10-inch and 7-inch tablets |
+| `play-store/tablet-10/01–04.png`, `play-store/tablet-7/01–04.png` | 1920 × 1080 (16:9) | 10-inch and 7-inch tablets |
 | `play-store/feature-graphic.png` | 1024 × 500, no alpha | Feature graphic |
 | `play-store/icon-512.png` | 512 × 512, with alpha | Store icon, `assets/branding/kapynotes_app_icon.png` downscaled |
 

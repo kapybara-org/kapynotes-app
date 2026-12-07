@@ -47,6 +47,7 @@ import '../sync/account.dart';
 import '../sync/config.dart';
 import 'account/encryption_pane.dart';
 import 'account/password_row.dart';
+import 'account/add_ons_group.dart';
 import 'account/plan_group.dart';
 import 'account/sign_out_others_row.dart';
 import 'account/sync_pane.dart';
@@ -63,8 +64,8 @@ import 'mcp_pane.dart';
 import 'mobile_data_sheet.dart';
 import 'model_terms_sheet.dart';
 import 'notebook_paper.dart';
+import 'pro_crown.dart';
 import 'profile_avatar.dart';
-import 'settings/settings_glyphs.dart';
 import 'settings/settings_sections.dart';
 import 'settings/sharing_section.dart';
 import 'settings_rows.dart';
@@ -545,7 +546,11 @@ class _SettingsDialogState extends State<SettingsDialog>
     _loadSpeechState();
     _readPermissions();
     _lifecycle = AppLifecycleListener(onResume: _readPermissions);
-    unawaited(widget.account?.billing?.refresh());
+    // After the frame: refreshing notifies at once, and the account's face
+    // behind the dialog listens for Pro's crown.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(widget.account?.billing?.refresh());
+    });
     unawaited(widget.namer?.check());
     // The only disk read this dialog does, and only in a build that offers
     // models: a handful of `stat` calls to see which are already here.
@@ -1109,7 +1114,7 @@ class _SettingsDialogState extends State<SettingsDialog>
     marked: _resultIndex,
     onOpen: _openResult,
     tileFor: (section) =>
-        SettingsTile.of(section, size: AppPlatform.hasPointer ? 16 : 22),
+        SettingsTile(section, size: AppPlatform.hasPointer ? 16 : 22),
   );
 
   // ---------------------------------------------------------------------------

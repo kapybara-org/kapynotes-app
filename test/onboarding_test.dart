@@ -427,7 +427,25 @@ void main() {
       expect(_dots(tester), 6);
       await _tap(tester, _primary);
       expect(find.text('Your notes, everywhere'), findsOneWidget);
+      // Email and password first, filled by the password manager, with the
+      // one-time code as the other way.
+      final email = tester.widget<TextField>(
+        find.byKey(const ValueKey('onboarding-email')),
+      );
+      final password = tester.widget<TextField>(
+        find.byKey(const ValueKey('onboarding-password')),
+      );
+      expect(email.autofillHints, [
+        AutofillHints.email,
+        AutofillHints.username,
+      ]);
+      expect(password.autofillHints, [AutofillHints.password]);
+      const byCode = 'New here, or no password? Email me a code';
+      expect(find.text(byCode), findsOneWidget);
+      await _tap(tester, find.text(byCode));
       expect(find.text('Email me a code'), findsOneWidget);
+      expect(find.byKey(const ValueKey('onboarding-password')), findsNothing);
+      await _tap(tester, find.text('Sign in with your password'));
 
       await _tap(tester, find.byKey(const ValueKey('onboarding-no-account')));
       await _tap(tester, _primary);
