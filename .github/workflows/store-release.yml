@@ -382,12 +382,13 @@ jobs:
           if [ "$code" -eq 3 ]; then
             echo "deferred=true" >> "$GITHUB_OUTPUT"
             again="ios_submit_only"
-            [ "$HOLD" = true ] && again="ios_submit_only and ios_hold_submit"
-            echo "::warning title=Submission deferred::Build $BUILD of $VER is uploaded, but an earlier version is waiting for review or later, so nothing was changed. Once it is released, run Store release again with stores ios and $again."
+            where="in review or later"
+            if [ "$HOLD" = true ]; then again="ios_submit_only and ios_hold_submit"; where="waiting for review or later"; fi
+            echo "::warning title=Submission deferred::Build $BUILD of $VER is uploaded, but an earlier version is $where, so nothing was changed. Once it is released, run Store release again with stores ios and $again."
             {
               echo "### App Store submission deferred"
               echo
-              echo "Build $BUILD of $VER is uploaded and processed. An earlier version is waiting for review or later, so nothing was changed in App Store Connect. Once that version is released, run Store release again from this branch with stores \`ios\` and $again checked."
+              echo "Build $BUILD of $VER is uploaded and processed. An earlier version is $where, so nothing was changed in App Store Connect. Once that version is released, run Store release again from this branch with stores \`ios\` and $again checked."
             } >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
