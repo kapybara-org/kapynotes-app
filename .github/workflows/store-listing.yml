@@ -1,0 +1,183 @@
+name: Store listing
+
+# Writes the store listings from the repository: the Play copy and graphics,
+# the App Store promotional text, and the App Store listing of a version that
+# is still in Prepare for Submission. It never uploads a build and never sends
+# anything for review.
+#
+#   play               packaging/upload_play.py listing: packaging/play_listing.json
+#                      and packaging/store-assets/play-store. Play's commit is made
+#                      with ERROR_IF_IN_REVIEW, so a release still with Google is
+#                      never cancelled or resubmitted; the run stops instead.
+#                      Google reviews a listing change too, and until it has, a
+#                      Store release Android commit is refused the same way.
+#   app_store_promo    packaging/asc_listing.py promo: the promotional text from
+#                      metadata/version/<version>, on the version that is live.
+#   app_store_version  packaging/asc_listing.py version: name, subtitle,
+#                      description, keywords and the iPhone 6.9" and iPad 13"
+#                      screenshots, on App Store version <version>, only while it
+#                      is in Prepare for Submission.
+#   dry_run            each chosen part prints what would change and writes nothing.
+#
+# Every part reads back what it wrote. The secrets are store-release's (see
+# store-release.yml), so every run waits for that environment's approval.
+
+on:
+  workflow_dispatch:
+    inputs:
+      play:
+        description: Push the Google Play listing (copy, icon, feature graphic, screenshots)
+        type: boolean
+        default: false
+      app_store_promo:
+        description: Set the App Store promotional text on the live version
+        type: boolean
+        default: false
+      app_store_version:
+        description: Write the App Store listing of <version>, which must be in Prepare for Submission
+        type: boolean
+        default: false
+      version:
+        description: The metadata/version folder, for example 1.35.24. app_store_version writes the App Store version of the same number
+        type: string
+        required: false
+      dry_run:
+        description: Print what would change, write nothing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# One listing run at a time. A second waits rather than cancelling the first,
+# which may be halfway through replacing a screenshot set.
+concurrency:
+  group: store-listing
+  cancel-in-progress: false
+
+env:
+  VER: ${{ inputs.version }}
+
+jobs:
+  # No secrets and no approval: a wrong input, copy over a limit or art of the
+  # wrong size fails here, before anyone is asked to approve a run.
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Inputs
+        env:
+          PLAY: ${{ inputs.play }}
+          PROMO: ${{ inputs.app_store_promo }}
+          ASC_VERSION: ${{ inputs.app_store_version }}
+        run: |
+          set -euo pipefail
+          if [ "$PLAY" != true ] && [ "$PROMO" != true ] && [ "$ASC_VERSION" != true ]; then
+            echo "::error::Choose at least one of play, app_store_promo and app_store_version"
+            exit 1
+          fi
+          if [ "$PROMO" = true ] || [ "$ASC_VERSION" = true ]; then
+            if ! [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || [ ! -f "metadata/version/$VER/en-US.json" ]; then
+              echo "::error::version must name a folder in metadata/version, for example 1.35.24"
+              exit 1
+            fi
+          fi
+
+      - name: Tests
+        run: |
+          set -euo pipefail
+          python3 packaging/test_asc_listing.py
+          python3 packaging/test_upload_play.py
+          python3 packaging/test_asc_submit.py
+
+      - name: The App Store copy and art are within Apple's limits
+        if: ${{ inputs.app_store_promo || inputs.app_store_version }}
+        run: python3 packaging/asc_listing.py check
+
+  listing:
+    needs: verify
+    environment: store-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DRY_RUN: ${{ inputs.dry_run && 'true' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Write the Play service account key
+        if: ${{ inputs.play }}
+        env:
+          PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PLAY_JSON:-}" ]; then
+            echo "::error::PLAY_SERVICE_ACCOUNT_JSON is not set on the store-release environment"
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$PLAY_JSON" > "$RUNNER_TEMP/play-service-account.json"
+          python3 - "$RUNNER_TEMP/play-service-account.json" <<'EOF' || { echo "::error::PLAY_SERVICE_ACCOUNT_JSON is not a service account key"; exit 1; }
+          import json, sys
+          key = json.load(open(sys.argv[1]))
+          sys.exit(0 if key.get("client_email") and key.get("private_key") else 1)
+          EOF
+
+      - name: Write the App Store Connect API key
+        if: ${{ inputs.app_store_promo || inputs.app_store_version }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_APPSTORE_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ASC_KEY_ID:-}" ] || [ -z "${ASC_ISSUER_ID:-}" ] || [ -z "${ASC_KEY_P8:-}" ]; then
+            echo "::error::ASC_APPSTORE_KEY_ID, ASC_APPSTORE_ISSUER_ID or ASC_APPSTORE_KEY_P8 is not set on the store-release environment"
+            exit 1
+          fi
+          if ! [[ "$ASC_KEY_ID" =~ ^[A-Z0-9]+$ ]]; then
+            echo "::error::ASC_APPSTORE_KEY_ID is not a key ID"
+            exit 1
+          fi
+          umask 077
+          key="$RUNNER_TEMP/AuthKey.p8"
+          if [[ "$ASC_KEY_P8" == "-----BEGIN"* ]]; then
+            printf '%s\n' "$ASC_KEY_P8" > "$key"
+          else
+            printf '%s' "$ASC_KEY_P8" | base64 --decode > "$key" 2>/dev/null || true
+          fi
+          if ! openssl pkey -in "$key" -noout 2>/dev/null; then
+            echo "::error::ASC_APPSTORE_KEY_P8 is not a .p8 private key"
+            exit 1
+          fi
+
+      # Each store's part runs even when another failed, so a Play review in
+      # progress does not hold back the App Store, and the job still fails.
+      - name: Google Play listing
+        if: ${{ !cancelled() && inputs.play }}
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT: ${{ runner.temp }}/play-service-account.json
+        run: python3 packaging/upload_play.py listing ${DRY_RUN:+--dry-run}
+
+      - name: App Store promotional text
+        if: ${{ !cancelled() && inputs.app_store_promo }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
+        run: ASC_KEY_PATH="$RUNNER_TEMP/AuthKey.p8" python3 packaging/asc_listing.py promo ${DRY_RUN:+--dry-run}
+
+      - name: App Store version listing
+        if: ${{ !cancelled() && inputs.app_store_version }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_APPSTORE_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_APPSTORE_ISSUER_ID }}
+        run: ASC_KEY_PATH="$RUNNER_TEMP/AuthKey.p8" python3 packaging/asc_listing.py version ${DRY_RUN:+--dry-run}
+
+      - name: Remove the keys
+        if: always()
+        run: rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/play-service-account.json"

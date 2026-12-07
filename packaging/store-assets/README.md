@@ -12,12 +12,14 @@ at its exact upload size, and each folder is in upload order.
 | `play-store/feature-graphic.png` | 1024 × 500, no alpha | Feature graphic |
 | `play-store/icon-512.png` | 512 × 512, with alpha | Store icon, `assets/branding/kapynotes_app_icon.png` downscaled |
 
-`packaging/upload_play.py listing` uploads `play-store/` with the copy in
-`packaging/play_listing.json`, and replaces every slot. Until the tablet
-folders exist, push only the copy with `--text-only` and add the images in
-Play Console. `packaging/preflight_android.sh --submission` checks the sizes,
-the alpha channel and the counts. App Store screenshots are added by hand in
-App Store Connect on a new version, next to the copy in `metadata/`.
+The Store listing workflow uploads these with the copy:
+`packaging/upload_play.py listing` pushes `play-store/` with
+`packaging/play_listing.json`, and `packaging/asc_listing.py version` pushes
+`app-store/` with `metadata/` to an App Store version in Prepare for
+Submission. Each replaces a set only when it differs from these files, keeps
+the order of the filenames, and leaves a slot alone while its folder doesn't
+exist. `packaging/preflight_android.sh --submission` checks the Play sizes,
+alpha channel and counts, and `packaging/asc_listing.py check` the App Store's.
 
 ## Where they come from
 
