@@ -657,7 +657,7 @@ class _PhoneSectionRow extends StatelessWidget {
     if (AppPlatform.isAndroid) {
       return SettingsRow(
         title: section.label,
-        subtitle: value ?? section.summary,
+        subtitle: this.value ?? section.summary,
         leading: SettingsTile.of(section, size: 40),
         onTap: onTap,
         trailing: badge > 0 ? _CountBadge(badge) : null,
