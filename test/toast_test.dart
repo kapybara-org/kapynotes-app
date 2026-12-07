@@ -133,7 +133,7 @@ void main() {
               Toast.show(context, 'Copied 1,234');
             }
             await tester.pump();
-            await tester.pump(Duration(milliseconds: undo ? 2000 : 1200));
+            await tester.pump(Duration(milliseconds: undo ? 3200 : 1200));
 
             expect(
               tester
