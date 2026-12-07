@@ -20,13 +20,6 @@ Future<void> showProSheet(BuildContext context, {required Billing billing}) =>
       builder: (asSheet) => ProSheet(billing: billing, asSheet: asSheet),
     );
 
-/// The one plan, what it adds today, and the packs that top it up.
-///
-/// Says what Pro changes *now*, in this build, rather than what it will change
-/// one day. Until plans are enforced every account syncs, shares and keeps as
-/// many notes as it likes, and a sheet promising those as if they were locked
-/// would be selling something already given away — so that line reads from
-/// the server's answer instead of from a script.
 /// Buys [sku] and says how it went. Completed-but-not-arrived and pending
 /// both leave [Billing.notice], which the Pro sheet shows in place and
 /// which, from anywhere else ([inSheet] false), is said as a toast; a cancel
@@ -59,6 +52,13 @@ Future<void> buyAndSay(
   }
 }
 
+/// The one plan, what it adds today, and the packs that top it up.
+///
+/// Says what Pro changes *now*, in this build, rather than what it will change
+/// one day. Until plans are enforced every account syncs, shares and keeps as
+/// many notes as it likes, and a sheet promising those as if they were locked
+/// would be selling something already given away — so that line reads from
+/// the server's answer instead of from a script.
 class ProSheet extends StatefulWidget {
   const ProSheet({super.key, required this.billing, this.asSheet = false});
 

@@ -194,6 +194,36 @@ void main() {
     app.account.dispose();
   });
 
+  testWidgets('a refused password is never offered to the password manager, '
+      'even as the form goes', (tester) async {
+    final auth = FakeAuth()
+      ..nextResult = const AuthRejected('Wrong email or password.');
+    final app = build(auth: auth);
+    await app.notes.load();
+    await app.account.restore();
+    await tester.pumpWidget(harness(app.account));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).first, 'someone@example.com');
+    await tester.enterText(find.byType(TextField).last, 'a wrong password');
+    tester.testTextInput.log.clear();
+    await tester.tap(find.byKey(const ValueKey('sign-in-continue')));
+    await tester.pumpAndSettle();
+    expect(app.account.lastError, isNotNull);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.testTextInput.log.where(
+        (call) =>
+            call.method == 'TextInput.finishAutofillContext' &&
+            call.arguments == true,
+      ),
+      isEmpty,
+    );
+    app.account.dispose();
+  });
+
   testWidgets('email and password sign in, filled and saved by the password '
       'manager', (tester) async {
     final app = build();

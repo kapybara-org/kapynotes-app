@@ -19,6 +19,7 @@ import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
 import 'package:kapy_notes/ui/account/add_ons_group.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
+import 'package:kapy_notes/ui/spaces_rail.dart' show AccountAvatar;
 
 import '../sync/fake_server.dart';
 import 'billing_fakes.dart';
@@ -200,6 +201,42 @@ void main() {
     await pumpSettings(tester, purchases: FakePurchaseStore(supported: false));
 
     expect(find.byKey(const ValueKey('plan-get-pro')), findsOneWidget);
+  });
+
+  testWidgets('opening Settings asks for the plan after its first frame, so '
+      'the face behind it, waiting for Pro’s crown, builds cleanly', (
+    tester,
+  ) async {
+    final account = await pumpSettings(tester, purchases: FakePurchaseStore());
+    final dialog = tester.widget<SettingsDialog>(find.byType(SettingsDialog));
+    Widget behind({Widget? settings}) => MaterialApp(
+      theme: KapyTheme.dark(),
+      home: Scaffold(
+        body: Column(
+          children: [
+            AccountAvatar(
+              onPressed: () {},
+              user: account.user,
+              billing: account.billing,
+            ),
+            if (settings != null) Expanded(child: settings),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpWidget(behind());
+    await tester.pumpWidget(
+      behind(
+        settings: KeyedSubtree(key: UniqueKey(), child: dialog),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('plan-current')), findsOneWidget);
+
+    final billing = account.billing;
+    account.billing = null;
+    billing?.dispose();
   });
 
   group('add-ons', () {

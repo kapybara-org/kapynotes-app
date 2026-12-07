@@ -503,7 +503,9 @@ class _SignInFormState extends State<_SignInForm> {
     final resetting =
         _step == _SignInStep.resetRequest || _step == _SignInStep.resetCode;
     final fields = _fields();
+    // Saved only on a sign-in that worked: leaving the form offers nothing.
     return AutofillGroup(
+      onDisposeAction: AutofillContextAction.cancel,
       child: _Panel(
         mark: const SignedOutFace(extent: 72),
         title: resetting ? 'Reset your password' : "You're not signed in",

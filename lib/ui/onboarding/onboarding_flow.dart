@@ -767,7 +767,9 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
     };
     return SizedBox(
       width: phone ? double.infinity : 320,
+      // Saved only on a sign-in that worked: leaving the form offers nothing.
       child: AutofillGroup(
+        onDisposeAction: AutofillContextAction.cancel,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
