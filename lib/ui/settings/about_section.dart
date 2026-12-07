@@ -226,35 +226,47 @@ class _UpdateRow extends StatelessWidget {
       final line = ready && updates.downloadError == null ? null : _subtitle();
       return SettingsRow(
         title: _title(),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (line != null) ...[
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 220),
-                child: Text(
-                  line,
-                  key: const ValueKey('update-status'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: chromeStyle(
-                    size: SettingsMetrics.subtitleSize,
-                    line: SettingsMetrics.subtitleLine,
-                    weight: AppWeight.regular,
-                    color: context.palette.textTertiary,
-                    tabular: true,
-                  ),
+        // Beside the words the status takes at most 220; under them, where
+        // the row bounds it, whatever the button leaves.
+        trailing: LayoutBuilder(
+          builder: (context, constraints) {
+            final status = line == null
+                ? null
+                : Text(
+                    line,
+                    key: const ValueKey('update-status'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: chromeStyle(
+                      size: SettingsMetrics.subtitleSize,
+                      line: SettingsMetrics.subtitleLine,
+                      weight: AppWeight.regular,
+                      color: context.palette.textTertiary,
+                      tabular: true,
+                    ),
+                  );
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (status != null) ...[
+                  if (constraints.hasBoundedWidth)
+                    Flexible(child: status)
+                  else
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 220),
+                      child: status,
+                    ),
+                  const SizedBox(width: 10),
+                ],
+                SettingsRowButton(
+                  key: const ValueKey('update-action'),
+                  label: label,
+                  prominent: ready || available != null,
+                  onPressed: busy ? null : () => unawaited(_runAction(context)),
                 ),
-              ),
-              const SizedBox(width: 10),
-            ],
-            SettingsRowButton(
-              key: const ValueKey('update-action'),
-              label: label,
-              prominent: ready || available != null,
-              onPressed: busy ? null : () => unawaited(_runAction(context)),
-            ),
-          ],
+              ],
+            );
+          },
         ),
       );
     },

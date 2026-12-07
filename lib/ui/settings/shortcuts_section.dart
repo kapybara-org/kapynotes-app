@@ -168,9 +168,14 @@ extension _ShortcutsSection on _SettingsDialogState {
       SizedBox(height: SettingsMetrics.groupGap),
       Padding(
         padding: EdgeInsets.only(left: SettingsMetrics.inset),
-        child: Row(
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 8,
           children: [
-            Expanded(
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
               child: Text(
                 changed == 0
                     ? 'Every shortcut is as it came'

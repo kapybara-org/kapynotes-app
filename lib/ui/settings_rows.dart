@@ -431,14 +431,13 @@ class SettingsRow extends StatelessWidget {
   /// Red words, for an action that deletes or can't be undone. It asks first.
   final bool destructive;
 
+  /// A [wide] control goes under the words below 420; any other, only where
+  /// the row is too narrow to hold both.
   @override
-  Widget build(BuildContext context) {
-    if (!wide) return _row(context, under: false);
-    return LayoutBuilder(
-      builder: (context, constraints) =>
-          _row(context, under: constraints.maxWidth < 420),
-    );
-  }
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) =>
+        _row(context, under: constraints.maxWidth < (wide ? 420 : 340)),
+  );
 
   Widget _row(BuildContext context, {required bool under}) {
     final palette = context.palette;
