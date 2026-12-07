@@ -162,9 +162,9 @@ void main() {
     expect(store.persisted['appTextSize.v1'], 'large');
   });
 
-  test('sidebar visibility resets on every launch', () {
+  test('the notes list remembers whether it was shown, and ignores the '
+      'value older builds left behind', () {
     final store = _MemoryStore();
-    // Older builds persisted this. The launch rule deliberately ignores it.
     store.data['sidebarVisible.v1'] = true;
     final prefs = LayoutPrefs(store)..load();
     expect(prefs.sidebarVisible, isFalse);
@@ -174,7 +174,9 @@ void main() {
 
     // A second instance over the same storage is the next launch.
     final restarted = LayoutPrefs(store)..load();
-    expect(restarted.sidebarVisible, isFalse);
+    expect(restarted.sidebarVisible, isTrue);
+    restarted.toggleSidebar();
+    expect((LayoutPrefs(store)..load()).sidebarVisible, isFalse);
   });
 
   test('the Hidden Notes folder visibility survives a launch', () {
@@ -254,7 +256,7 @@ void main() {
     final indian = prefsIn(const Locale('en', 'IN'));
     expect(indian.numberSystem, NumberSystem.auto);
     expect(indian.digitGrouping, DigitGrouping.indian);
-    expect(indian.exampleFor(NumberSystem.auto), '1,23,45,678');
+    expect(indian.exampleFor(NumberSystem.auto), '12,34,567');
 
     // A South Asian language with no region attached still means lakh.
     expect(prefsIn(const Locale('hi')).digitGrouping, DigitGrouping.indian);
@@ -268,7 +270,7 @@ void main() {
     final restored = prefsIn(const Locale('en', 'IN'));
     expect(restored.numberSystem, NumberSystem.international);
     expect(restored.digitGrouping, DigitGrouping.international);
-    expect(restored.exampleFor(NumberSystem.indian), '1,23,45,678');
+    expect(restored.exampleFor(NumberSystem.indian), '12,34,567');
   });
 
   test('the device region outranks the language it is read in', () async {
@@ -287,7 +289,7 @@ void main() {
     expect(prefs.digitGrouping, DigitGrouping.international);
     await pumpEventQueue();
     expect(prefs.digitGrouping, DigitGrouping.indian);
-    expect(prefs.exampleFor(NumberSystem.auto), '1,23,45,678');
+    expect(prefs.exampleFor(NumberSystem.auto), '12,34,567');
   });
 
   test(
@@ -1965,13 +1967,6 @@ void main() {
     expect(prefs.writingFont, WritingFont.clean);
   });
 
-  test('an opened sidebar is only open for the current session', () {
-    final store = _MemoryStore();
-    final prefs = LayoutPrefs(store)..load();
-    prefs.toggleSidebar();
-    expect(prefs.sidebarVisible, isTrue);
-    expect((LayoutPrefs(store)..load()).sidebarVisible, isFalse);
-  });
   test('the theme, At night and Increase contrast reach the disk at once '
       'and come back on the next launch', () {
     final disk = _FlushOnlyStore();

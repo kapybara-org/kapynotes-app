@@ -138,9 +138,12 @@ void main() {
       await screenshot('phone-about-$state-list');
 
       await tap(tester, 'settings-section-about');
-      expect(find.text(releases.first['summary']! as String), findsOneWidget);
+      final highlights = releases.first['highlights']! as List<Object?>;
+      expect(find.text(highlights.first! as String), findsOneWidget);
       expect(
-        find.text(!waiting ? 'Version $version' : 'Version $version is out'),
+        find.text(
+          !waiting ? 'Version $version ($number)' : 'Version $version is out',
+        ),
         findsOneWidget,
       );
       expect(

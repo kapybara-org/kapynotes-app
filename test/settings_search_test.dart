@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -13,10 +14,12 @@ import 'package:kapy_notes/data/update_checker.dart';
 import 'package:kapy_notes/data/voice_prefs.dart';
 import 'package:kapy_notes/ui/back_forward.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
+import 'package:kapy_notes/ui/settings/settings_glyphs.dart';
 import 'package:kapy_notes/ui/settings_search.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import 'fake_kapy_ai.dart';
 import 'support/back_forward.dart';
 import 'support/store_updates.dart';
 
@@ -98,7 +101,7 @@ Future<void> _open(
 Finder get _field => find.byKey(const ValueKey('settings-search'));
 
 /// The index a phone's Search on Home borrows from settings.
-Future<SettingsIndex> _phoneIndex(WidgetTester tester) async {
+Future<SettingsIndex> _phoneIndex(WidgetTester tester, {KapyAi? kapyAi}) async {
   AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
   addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
   late SettingsIndex index;
@@ -112,6 +115,7 @@ Future<SettingsIndex> _phoneIndex(WidgetTester tester) async {
         notes: notes,
         storeUpdates: fakeStoreUpdates(store),
         voicePrefs: VoicePrefs(store)..load(),
+        kapyAi: kapyAi,
         onIndex: (lent) => index = lent,
       ),
     ),
@@ -186,8 +190,8 @@ void main() {
   });
 
   for (final by in StepBy.values) {
-    testWidgets('${by.name}: a swipe or the mouse buttons move between '
-        'categories, and Back leaves a search', (tester) async {
+    testWidgets('${by.name}: a swipe or the mouse buttons walk the pages '
+        'seen, and Back leaves a search', (tester) async {
       await _open(tester, platform: defaultTargetPlatform);
       final content = find.byKey(const ValueKey('settings-dialog-content'));
       Finder shown(SettingsSection section) => find.byWidgetPredicate(
@@ -196,8 +200,19 @@ void main() {
             widget.key == const ValueKey('settings-pane-title') &&
             widget.data == section.label,
       );
-      expect(shown(SettingsSection.appearance), findsOneWidget);
+      expect(shown(SettingsSection.general), findsOneWidget);
 
+      await stepOver(tester, content, BackForwardStep.back, by);
+      expect(shown(SettingsSection.general), findsOneWidget);
+      for (final section in [
+        SettingsSection.appearance,
+        SettingsSection.notes,
+      ]) {
+        await tester.tap(
+          find.byKey(ValueKey('settings-section-${section.name}')),
+        );
+        await tester.pumpAndSettle();
+      }
       await stepOver(tester, content, BackForwardStep.back, by);
       expect(shown(SettingsSection.appearance), findsOneWidget);
       await stepOver(tester, content, BackForwardStep.forward, by);
@@ -218,6 +233,140 @@ void main() {
       expect(shown(SettingsSection.appearance), findsOneWidget);
     }, variant: TargetPlatformVariant.desktop());
   }
+
+  group('a window too narrow for the sidebar beside the pane', () {
+    const narrow = Size(400, 560);
+    Finder title(String text) => find.byWidgetPredicate(
+      (widget) =>
+          widget is Text &&
+          widget.key == const ValueKey('settings-pane-title') &&
+          widget.data == text,
+    );
+    Finder row(SettingsSection section) =>
+        find.byKey(ValueKey('settings-section-${section.name}'));
+    Future<void> back(WidgetTester tester) async {
+      await tester.tap(find.byKey(const ValueKey('settings-back')));
+      await tester.pumpAndSettle();
+    }
+
+    for (final platform in [
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+      TargetPlatform.windows,
+    ]) {
+      testWidgets('on ${platform.name}, opens on the sections, and every one '
+          'is a tap away and ‹ comes back from it', (tester) async {
+        await _open(tester, platform: platform, size: narrow);
+        expect(title('Settings'), findsOneWidget);
+        expect(find.byKey(const ValueKey('settings-back')), findsNothing);
+        expect(find.byKey(const ValueKey('settings-forward')), findsNothing);
+        final sections = [
+          for (final section in SettingsSection.values)
+            if (row(section).evaluate().isNotEmpty) section,
+        ];
+        expect(
+          sections,
+          containsAll([
+            SettingsSection.general,
+            SettingsSection.appearance,
+            SettingsSection.notes,
+            SettingsSection.shortcuts,
+            SettingsSection.privacy,
+          ]),
+        );
+
+        for (final section in sections) {
+          await tester.ensureVisible(row(section));
+          await tester.pumpAndSettle();
+          await tester.tap(row(section));
+          await tester.pumpAndSettle();
+          expect(title(section.label), findsOneWidget, reason: section.name);
+          expect(row(section), findsNothing, reason: section.name);
+          await back(tester);
+          expect(title('Settings'), findsOneWidget, reason: section.name);
+        }
+      });
+    }
+
+    testWidgets('a page one level in steps back to its section, then to the '
+        'sections', (tester) async {
+      await _open(tester, platform: TargetPlatform.macOS, size: narrow);
+      await tester.ensureVisible(row(SettingsSection.about));
+      await tester.pumpAndSettle();
+      await tester.tap(row(SettingsSection.about));
+      await tester.pumpAndSettle();
+      final earlier = find.byKey(const ValueKey('earlier-versions'));
+      await tester.ensureVisible(earlier);
+      await tester.pumpAndSettle();
+      await tester.tap(earlier);
+      await tester.pumpAndSettle();
+      expect(title('Earlier versions'), findsOneWidget);
+
+      await back(tester);
+      expect(title(SettingsSection.about.label), findsOneWidget);
+      await back(tester);
+      expect(title('Settings'), findsOneWidget);
+    });
+
+    testWidgets('opened on a section, ‹ leads to the others', (tester) async {
+      await _open(
+        tester,
+        platform: TargetPlatform.macOS,
+        size: narrow,
+        section: SettingsSection.privacy,
+      );
+      expect(title(SettingsSection.privacy.label), findsOneWidget);
+      await back(tester);
+      expect(title('Settings'), findsOneWidget);
+      expect(row(SettingsSection.general), findsOneWidget);
+    });
+
+    testWidgets('a search shows its results, and Return goes to the match', (
+      tester,
+    ) async {
+      await _open(tester, platform: TargetPlatform.macOS, size: narrow);
+      await _type(tester, 'dark');
+      expect(title('Search'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('settings-search-results')),
+        findsOneWidget,
+      );
+      expect(tester.widget<TextField>(_field).focusNode!.hasFocus, isTrue);
+
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(title(SettingsSection.appearance.label), findsOneWidget);
+      expect(
+        _onScreen(tester, find.byKey(const ValueKey('mode-setting'))),
+        isTrue,
+      );
+
+      await back(tester);
+      expect(title('Settings'), findsOneWidget);
+    });
+
+    for (final by in StepBy.values) {
+      testWidgets('${by.name}: Back leaves a search, then goes up to the '
+          'sections', (tester) async {
+        await _open(tester, platform: defaultTargetPlatform, size: narrow);
+        final content = find.byKey(const ValueKey('settings-dialog-content'));
+        await tester.tap(row(SettingsSection.appearance));
+        await tester.pumpAndSettle();
+        await stepOver(tester, content, BackForwardStep.forward, by);
+        expect(title(SettingsSection.appearance.label), findsOneWidget);
+        await stepOver(tester, content, BackForwardStep.back, by);
+        expect(title('Settings'), findsOneWidget);
+
+        await _type(tester, 'theme');
+        await stepOver(tester, content, BackForwardStep.back, by);
+        expect(
+          find.byKey(const ValueKey('settings-search-results')),
+          findsNothing,
+        );
+        expect(title('Settings'), findsOneWidget);
+      }, variant: TargetPlatformVariant.desktop());
+    }
+  });
 
   group('the match', () {
     final entries = [
@@ -294,10 +443,12 @@ void main() {
         of: _field,
         matching: find.byWidgetPredicate(
           (widget) =>
-              widget is KapyIcon && widget.icon == KapyIcons.searchRounded,
+              widget is SettingsGlyphIcon &&
+              widget.glyph == SettingsGlyph.search,
         ),
       );
       expect(tester.getSize(icon), const Size.square(13));
+      expect(tester.getSize(_field).height, 28);
     });
 
     testWidgets('is waiting in the field when settings opens, and Return '
@@ -308,13 +459,13 @@ void main() {
 
       await _type(tester, 'dark');
       expect(_resultTargets(tester).first, 'mode-setting');
-      // Where it lives, and what it changes.
+      // Under the section it lives in.
       expect(
         find.descendant(
-          of: _result('mode-setting'),
+          of: find.byKey(const ValueKey('settings-search-results')),
           matching: find.text('Appearance'),
         ),
-        findsOneWidget,
+        findsWidgets,
       );
 
       await tester.testTextInput.receiveAction(TextInputAction.search);
@@ -326,7 +477,7 @@ void main() {
         _onScreen(tester, find.byKey(const ValueKey('mode-setting'))),
         isTrue,
       );
-      expect(find.text('Writing font'), findsOneWidget);
+      expect(find.text('Increase contrast'), findsOneWidget);
       expect(tester.widget<TextField>(_field).controller!.text, isEmpty);
     });
 
@@ -443,11 +594,12 @@ void main() {
       // would, and followed.
       final titles = <String, String>{};
       for (final section in [
+        'General',
         'Appearance',
         'Notes',
         'Voice',
-        'Window',
         'Shortcuts',
+        'Privacy',
         'About',
       ]) {
         await _type(tester, section);
@@ -486,19 +638,30 @@ void main() {
           isTrue,
           reason: '"$target" was not scrolled into view',
         );
+        // General's rarely changed settings open over Settings, in a sheet
+        // that is closed before the next search.
+        final done = find.byKey(const ValueKey('settings-advanced-done'));
+        if (done.evaluate().isNotEmpty) {
+          await tester.tap(done);
+          await tester.pumpAndSettle();
+        }
       }
     });
   });
 
   group('on a phone', () {
-    testWidgets('has no field of its own: a setting found on Home opens the '
-        'sheet on its row', (tester) async {
+    testWidgets('has a touch-sized field on the list, and a setting found on '
+        'Home opens the sheet on its row', (tester) async {
       await _open(
         tester,
         platform: TargetPlatform.iOS,
         size: const Size(390, 844),
       );
-      expect(_field, findsNothing);
+      expect(tester.getSize(_field).height, 38);
+      expect(tester.widget<TextField>(_field).focusNode!.hasFocus, isFalse);
+      await _type(tester, 'spelling');
+      expect(_result('spell-check-toggle'), findsOneWidget);
+      await _type(tester, '');
       await tester.tap(find.byKey(const ValueKey('settings-sheet-done')));
       await tester.pumpAndSettle();
 
@@ -518,11 +681,16 @@ void main() {
       expect(_found(index, "what's new"), contains('changelog'));
     });
 
-    testWidgets('Search on Home lands AI assistants on the AI apps group', (
-      tester,
-    ) async {
-      final index = await _phoneIndex(tester);
-      expect(_found(index, 'AI assistants'), contains('mcp-apps'));
+    testWidgets('Search on Home finds connected apps on the Kapy AI row, as '
+        'a phone has no page for them', (tester) async {
+      final available = kapyAiAvailable;
+      kapyAiAvailable = true;
+      addTearDown(() => kapyAiAvailable = available);
+      final index = await _phoneIndex(tester, kapyAi: FakeKapyAi());
+      expect(
+        _found(index, 'connected apps'),
+        contains('kapy-ai-connected-apps'),
+      );
     });
 
     testWidgets('offers nothing a phone does not have', (tester) async {

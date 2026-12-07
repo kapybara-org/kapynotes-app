@@ -42,7 +42,6 @@ import 'package:material_ui/material_ui.dart';
 import 'billing/billing_fakes.dart';
 import 'fake_kapy_ai.dart';
 import 'sync/fake_server.dart';
-import 'support/confirm_buttons.dart';
 import 'test_fonts.dart';
 
 /// Where Kapy AI sits in the app: the button, the shortcut, the panel beside
@@ -134,10 +133,11 @@ Future<void> _search(WidgetTester tester) =>
 Future<void> _openSettings(
   WidgetTester tester, {
   KapyAi? kapyAi,
-  SettingsSection section = SettingsSection.voice,
+  SettingsSection section = SettingsSection.kapyAi,
   String? reveal,
+  TargetPlatform platform = TargetPlatform.macOS,
 }) async {
-  AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+  AppPlatform.debugTargetPlatformOverride = platform;
   addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
   tester.view.physicalSize = const Size(1000, 1400);
   tester.view.devicePixelRatio = 1;
@@ -160,6 +160,15 @@ Future<void> _openSettings(
     ),
   );
   await tester.pumpAndSettle();
+}
+
+/// The answer of a Settings confirm sheet is a red button, so that it cannot
+/// be mistaken for the Cancel beside it.
+void expectRedSheetAction(WidgetTester tester, Finder button) {
+  expect(
+    tester.widget<TextButton>(button).style?.backgroundColor?.resolve({}),
+    const Color(0xFFC93B36),
+  );
 }
 
 void main() {
@@ -1945,7 +1954,7 @@ void main() {
     testWidgets('the Search shortcut follows the switch as it is flipped', (
       tester,
     ) async {
-      await _openSettings(tester, kapyAi: ai, section: SettingsSection.voice);
+      await _openSettings(tester, kapyAi: ai);
       ai.enabled = false;
       await tester.pumpAndSettle();
       await tester.tap(find.text('Shortcuts'));
@@ -1999,25 +2008,31 @@ void main() {
         reveal: 'kapy-account-openRouter',
       );
 
-      expect(find.text('Your accounts'), findsOneWidget);
-      expect(
-        find.text('Used for new chats. Each chat can switch in the panel'),
-        findsOneWidget,
-      );
+      expect(find.text('Answer with an app you already use'), findsOneWidget);
+      expect(find.text('Answers come from'), findsOneWidget);
+      expect(find.text(kapyDefaultModelLabel(ai.defaultModel)), findsOneWidget);
+      expect(find.text('Kapy AI online comes with Pro'), findsNothing);
       expect(
         find.text(
-          'Models from a plan or key you already have. Hidden notes never go '
-          'to them',
+          'Kapy AI online is quickest, and your chats aren’t kept there.',
         ),
         findsOneWidget,
       );
       expect(
-        find.text('Deletes every Kapy AI chat on all your devices'),
+        find.text(
+          'Kapy AI can answer through apps on this Mac, or with an AI account '
+          'you already pay for.',
+        ),
         findsOneWidget,
       );
+      expect(find.text('Clear chat history…'), findsOneWidget);
+      expect(find.text('Each asks first and says what goes.'), findsOneWidget);
+      expect(find.text('Use Kapy AI without the internet'), findsOneWidget);
+      expect(find.text('2.6 GB'), findsOneWidget);
       expect(find.byKey(const ValueKey('kapy-device-remove')), findsOneWidget);
-      expect(find.text('Found on this Mac'), findsNWidgets(2));
-      expect(find.text('Key ending 4f2a, kept on this Mac'), findsOneWidget);
+      expect(find.text('Found'), findsNWidgets(2));
+      expect(find.text('Your own AI account'), findsOneWidget);
+      expect(find.text('Key ending 4f2a'), findsOneWidget);
       expect(find.textContaining('ChatGPT sign'), findsNothing);
     });
 
@@ -2051,23 +2066,20 @@ void main() {
         reveal: 'kapy-account-openRouter',
       );
 
-      expect(find.text('Kapy AI Cloud is part of Pro'), findsOneWidget);
-      expect(
-        find.text('Deletes every Kapy AI chat on this Mac'),
-        findsOneWidget,
-      );
-      expect(
-        find.text(
-          'Not found on this Mac. Install it, sign in, then check again',
-        ),
-        findsNWidgets(2),
-      );
+      expect(find.text('Kapy AI online comes with Pro'), findsOneWidget);
+      expect(find.byKey(const ValueKey('kapy-ai-see-plans')), findsOneWidget);
+      expect(find.text('See plans'), findsOneWidget);
+      expect(find.text('Kapy AI online'), findsNothing);
       expect(
         find.text(
-          'Get a key, then add it here, for answers from a plan you pay for',
+          'This Mac answers offline. Kapy AI online is quicker for bigger '
+          'questions.',
         ),
         findsOneWidget,
       );
+      expect(find.text('Not found'), findsNWidgets(2));
+      expect(find.text('Check again'), findsNWidgets(2));
+      expect(find.text('Add key…'), findsOneWidget);
       final codex = tester.getTopLeft(
         find.byKey(const ValueKey('kapy-account-codex')),
       );
@@ -2114,13 +2126,8 @@ void main() {
           reveal: 'kapy-account-openRouter',
         );
 
-        expect(
-          find.text(
-            'Get a key, then add it here, for answers from a plan you pay for',
-          ),
-          findsOneWidget,
-        );
-        expect(find.text('Add key'), findsOneWidget);
+        await tester.tap(find.text('Add key…'));
+        await tester.pump();
         await tester.tap(find.byKey(const ValueKey('kapy-openrouter-get-key')));
         await tester.pump();
         expect(launched, ['https://openrouter.ai/keys']);
@@ -2273,6 +2280,26 @@ void main() {
       );
     });
 
+    testWidgets(
+      'a phone says where Connected apps are, and has no page for it',
+      (tester) async {
+        ai = FakeKapyAi(
+          accountList: const [
+            KapyAccountState(
+              kind: KapyAccountKind.openRouter,
+              status: KapyAccountStatus.notConnected,
+            ),
+          ],
+        );
+        await _openSettings(tester, kapyAi: ai, platform: TargetPlatform.iOS);
+
+        expect(find.text('Accounts and apps'), findsOneWidget);
+        expect(find.text('Connected apps'), findsOneWidget);
+        expect(find.text('On your computer'), findsOneWidget);
+        expect(find.text('Answer with an app you already use'), findsNothing);
+      },
+    );
+
     testWidgets('the key is typed masked, validated, and never echoed', (
       tester,
     ) async {
@@ -2290,7 +2317,7 @@ void main() {
         reveal: 'kapy-account-openRouter',
       );
 
-      await tester.tap(find.text('Add key'));
+      await tester.tap(find.text('Add key…'));
       await tester.pumpAndSettle();
       expect(
         find.text('Kept only on this $kapyDeviceWord, never synced'),
@@ -2316,24 +2343,26 @@ void main() {
       ai = FakeKapyAi(pro: true)..syncing = false;
       await _openSettings(tester, kapyAi: ai, reveal: 'kapy-ai-clear-history');
 
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-clear-history')));
+      await tester.pumpAndSettle();
       expect(
-        find.text('Deletes every Kapy AI chat on all your devices'),
-        findsNothing,
-      );
-      expect(
-        find.text('Deletes every Kapy AI chat on this Mac'),
+        find.text(
+          'Every Kapy AI chat on this Mac is deleted. This can’t be undone.',
+        ),
         findsOneWidget,
       );
+      expect(find.textContaining('all your devices'), findsNothing);
     });
 
     testWidgets('Clear… asks once before it clears', (tester) async {
       ai = FakeKapyAi(pro: true);
       await _openSettings(tester, kapyAi: ai, reveal: 'kapy-ai-clear-history');
 
-      await tester.tap(find.byKey(const ValueKey('kapy-ai-clear')));
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-clear-history')));
       await tester.pumpAndSettle();
       expect(ai.calls, isNot(contains('clearHistory')));
 
+      expect(find.text('Clear chat history?'), findsOneWidget);
       expect(
         find.text(
           'Every Kapy AI chat is deleted on all your devices. This can’t be '
@@ -2342,11 +2371,11 @@ void main() {
         findsOneWidget,
       );
 
-      expectDestructive(
+      expectRedSheetAction(
         tester,
         find.byKey(const ValueKey('kapy-ai-clear-confirm')),
       );
-      await tester.tap(find.text('Clear').last);
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-clear-confirm')));
       await tester.pumpAndSettle();
       expect(ai.calls, contains('clearHistory'));
     });
@@ -2368,23 +2397,25 @@ void main() {
         ai = FakeKapyAi(pro: true)..memoryStore = memories;
         await _openSettings(tester, kapyAi: ai, reveal: 'kapy-ai-forget-all');
 
-        expect(find.text('Memory'), findsWidgets);
+        expect(find.text('Memory'), findsOneWidget);
         expect(
           find.text(
-            'Remembers what you tell Kapy AI, like your name or how you '
-            'like answers',
+            'Short facts you tell it, used in later chats. Kept on this Mac.',
           ),
           findsOneWidget,
         );
-        expect(find.text('Nothing yet'), findsOneWidget);
-        final forget = tester.widget<SettingsRowButton>(
-          find.byKey(const ValueKey('kapy-ai-forget-all-button')),
+        expect(find.text('None'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('kapy-ai-forget-all')));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Forget what Kapy AI remembers?'),
+          findsNothing,
+          reason: 'nothing to forget',
         );
-        expect(forget.onPressed, isNull, reason: 'nothing to forget');
 
         await tester.tap(
           find.byWidgetPredicate(
-            (w) => w is SettingsToggleRow && w.title == 'Memory',
+            (w) => w is SettingsToggleRow && w.title == 'Remember what matters',
           ),
         );
         await tester.pumpAndSettle();
@@ -2399,7 +2430,7 @@ void main() {
         memories.syncing = true;
         ai = FakeKapyAi(pro: true)..memoryStore = memories;
         await _openSettings(tester, kapyAi: ai, reveal: 'kapy-ai-memories');
-        expect(find.text('2 things, kept on all your devices'), findsOneWidget);
+        expect(find.text('2'), findsOneWidget);
 
         await tester.tap(find.byKey(const ValueKey('kapy-ai-memories-open')));
         await tester.pumpAndSettle();
@@ -2427,7 +2458,7 @@ void main() {
 
         await tester.tap(find.byKey(const ValueKey('kapy-ai-memories-done')));
         await tester.pumpAndSettle();
-        expect(find.text('1 thing, kept on all your devices'), findsOneWidget);
+        expect(find.text('1'), findsOneWidget);
       });
 
       testWidgets('Forget everything asks once, and says where', (
@@ -2436,16 +2467,12 @@ void main() {
         final memories = await memoriesWith(['Keep answers short']);
         ai = FakeKapyAi(pro: true)..memoryStore = memories;
         await _openSettings(tester, kapyAi: ai, reveal: 'kapy-ai-forget-all');
-        expect(
-          find.text('Deletes everything Kapy AI remembers, on this Mac'),
-          findsOneWidget,
-        );
+        expect(find.text('Forget what Kapy AI remembers…'), findsOneWidget);
 
-        await tester.tap(
-          find.byKey(const ValueKey('kapy-ai-forget-all-button')),
-        );
+        await tester.tap(find.byKey(const ValueKey('kapy-ai-forget-all')));
         await tester.pumpAndSettle();
         expect(memories.all, hasLength(1));
+        expect(find.text('Forget what Kapy AI remembers?'), findsOneWidget);
         expect(
           find.text(
             'Kapy AI forgets everything it remembers, on this Mac. This '
@@ -2453,7 +2480,7 @@ void main() {
           ),
           findsOneWidget,
         );
-        expectDestructive(
+        expectRedSheetAction(
           tester,
           find.byKey(const ValueKey('kapy-ai-forget-all-confirm')),
         );
@@ -2462,7 +2489,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(memories.all, isEmpty);
-        expect(find.text('Nothing yet'), findsOneWidget);
+        expect(find.text('None'), findsOneWidget);
       });
 
       testWidgets('search finds it', (tester) async {
@@ -2478,7 +2505,7 @@ void main() {
       ai = FakeKapyAi(pro: true)..recaps = true;
       await _openSettings(tester, kapyAi: ai, reveal: 'kapy-ai-clear-history');
 
-      await tester.tap(find.byKey(const ValueKey('kapy-ai-clear')));
+      await tester.tap(find.byKey(const ValueKey('kapy-ai-clear-history')));
       await tester.pumpAndSettle();
       expect(
         find.text(
@@ -2503,7 +2530,7 @@ void main() {
       await _openSettings(tester, kapyAi: ai);
       await tester.enterText(
         find.byKey(const ValueKey('settings-search')),
-        'gemma',
+        'without the internet',
       );
       await tester.pumpAndSettle();
       expect(
@@ -2520,7 +2547,7 @@ void main() {
       kapyAiAvailable = false;
       await _openSettings(tester, kapyAi: ai);
 
-      expect(find.text('Your accounts'), findsNothing);
+      expect(find.text('Answer with an app you already use'), findsNothing);
       expect(find.byKey(const ValueKey('kapy-ai-toggle')), findsNothing);
 
       await _openSettings(
@@ -2728,6 +2755,17 @@ void main() {
         reveal: 'kapy-account-openRouter',
       );
       await settle(tester);
+      // Claude Code was found but is signed out: its status says so, the
+      // same as the line under it.
+      final claude = find.byKey(const ValueKey('kapy-account-claudeCode'));
+      expect(
+        find.descendant(of: claude, matching: find.text('Signed out')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: claude, matching: find.text('Not found')),
+        findsNothing,
+      );
 
       await expectLater(
         find.byKey(const ValueKey('settings-dialog-content')),

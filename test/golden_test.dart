@@ -448,9 +448,13 @@ Future<void> pumpForGolden(
     unawaited(tester.binding.reassembleApplication());
     await tester.pump();
   }
-  // The mark is decoded at the size it is drawn, which is a cache entry of
-  // its own: warming the asset itself leaves the first image to draw it
-  // without one, and so an image that depends on which test ran before.
+  await warmAppLogo(tester);
+}
+
+/// The mark is decoded at the size it is drawn, which is a cache entry of
+/// its own: warming the asset itself leaves the first image to draw it
+/// without one, and so an image that depends on which test ran before.
+Future<void> warmAppLogo(WidgetTester tester) async {
   await tester.runAsync(
     () => Future.wait([
       for (final image in tester.widgetList<Image>(find.byType(Image)))
@@ -2141,14 +2145,15 @@ void main() {
     );
     await tapSettings(tester);
     await tester.pumpAndSettle();
+    await warmAppLogo(tester);
+    expect(find.byType(AppLogo), findsOneWidget);
     await expectLater(
       find.byType(KapyNotesApp),
       matchesGoldenFile('goldens/desktop_windows_dark_update.png'),
     );
   });
 
-  // The bottom of the Notes pane, where number format and the rates credit
-  // sit.
+  // The bottom of the Notes pane, scrolled to its end.
   testWidgets('desktop dark settings, notes scrolled', (tester) async {
     await pumpForGolden(
       tester,
@@ -2159,7 +2164,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('settings-section-notes')));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const ValueKey('rate-attribution')));
+    final pane = tester.state<ScrollableState>(
+      find
+          .ancestor(
+            of: find.byKey(const ValueKey('paper-setting')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    pane.position.jumpTo(pane.position.maxScrollExtent);
     await tester.pumpAndSettle();
     await expectLater(
       find.byType(KapyNotesApp),
@@ -2198,18 +2211,18 @@ void main() {
       tester
           .widget<Text>(find.byKey(const ValueKey('settings-pane-title')))
           .data,
-      'About & updates',
+      'About',
       reason: 'the tap reached About, so the golden shows its pane',
     );
+    await warmAppLogo(tester);
     await expectLater(
       find.byType(KapyNotesApp),
       matchesGoldenFile('goldens/desktop_dark_settings_about.png'),
     );
   });
 
-  // D13 and D12, the final boards for Settings, at the window they are drawn
-  // in: signed in, so the rail has every category, with the update card and
-  // the version at its foot.
+  // S2 and S3 of p-J-0, the boards for Settings, at the window they are
+  // drawn in: signed in, so the sidebar has every category.
   for (final (pane, brightness) in const [
     ('appearance', Brightness.light),
     ('appearance', Brightness.dark),
@@ -2231,7 +2244,6 @@ void main() {
         'settings-section-account',
         'settings-section-sharing',
         'settings-section-about',
-        'settings-version-status',
       ]) {
         expect(find.byKey(ValueKey(key)), findsOneWidget);
       }
@@ -2647,13 +2659,22 @@ void main() {
         await tapAndSettle(tester, 'phone-account');
         for (final text in [
           'Sam',
-          'Account & sync · Pro',
-          '2 invitations waiting',
+          platform == TargetPlatform.android
+              ? 'Pro · Synced'
+              : 'Account & sync · Pro · Synced',
           "What's new",
           'Version 1.34.0',
         ]) {
           expect(find.text(text), findsOneWidget);
         }
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('settings-section-sharing')),
+            matching: find.text('2'),
+          ),
+          findsOneWidget,
+          reason: 'the two invitations waiting are a badge on Sharing',
+        );
         await matches('settings');
       });
 
@@ -2696,7 +2717,7 @@ void main() {
               find.text(
                 waiting
                     ? 'Version 1.35.5 is out'
-                    : '23 Nov 2026 · You have the latest version',
+                    : 'Released 23 Nov 2026 · You have the latest version',
               ),
               findsOneWidget,
             );

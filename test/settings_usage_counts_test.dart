@@ -86,7 +86,7 @@ void main() {
             storeUpdates: phone
                 ? fakeStoreUpdates(store, installed: '1.0.0')
                 : null,
-            section: SettingsSection.about,
+            section: SettingsSection.privacy,
             asSheet: phone,
           ),
         ),
@@ -103,7 +103,7 @@ void main() {
     TargetPlatform.iOS,
     TargetPlatform.android,
   ]) {
-    testWidgets('on ${platform.name}, About & updates has the switch, on by '
+    testWidgets('on ${platform.name}, Privacy & data has the switch, on by '
         'default, and turning it off is kept', (tester) async {
       AppPlatform.debugTargetPlatformOverride = platform;
       final phone =
@@ -117,12 +117,9 @@ void main() {
         scrollable: find.byType(Scrollable).last,
       );
       await tester.pumpAndSettle();
-      expect(find.text('Privacy'), findsOneWidget);
+      expect(find.textContaining('What leaves this '), findsOneWidget);
       expect(find.text('Share anonymous usage counts'), findsOneWidget);
-      expect(
-        find.text('A daily count, with nothing about you or your notes'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('One number a day'), findsOneWidget);
       expect(prefs.shareUsageCounts, isTrue);
 
       await tester.tap(find.text('Share anonymous usage counts'));

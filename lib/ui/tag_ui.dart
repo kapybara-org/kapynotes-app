@@ -1027,20 +1027,28 @@ Future<void> deleteTag(BuildContext context, TagStore store, TagEntry entry) {
   );
 }
 
-/// Settings › Notes › Tags: Your tags with New tag, then a row per tag to
-/// drag, rename, recolour or delete. The order here is the order everywhere.
+/// Settings › Notes › Tags: a row per tag to drag, rename, recolour or
+/// delete, and the field for a new one while [creating]. The order here is
+/// the order everywhere. New tag itself sits at the group's heading.
 class TagSettings extends StatefulWidget {
-  const TagSettings({super.key, required this.store, required this.listed});
+  const TagSettings({
+    super.key,
+    required this.store,
+    required this.listed,
+    required this.creating,
+    required this.onCreatingChanged,
+  });
 
   final TagStore store;
   final List<TagEntry> Function() listed;
+  final bool creating;
+  final ValueChanged<bool> onCreatingChanged;
 
   @override
   State<TagSettings> createState() => _TagSettingsState();
 }
 
 class _TagSettingsState extends State<TagSettings> {
-  bool _creating = false;
   String? _renaming;
 
   TagStore get _store => widget.store;
@@ -1064,29 +1072,150 @@ class _TagSettingsState extends State<TagSettings> {
     listenable: _store,
     builder: (context, _) {
       final palette = context.palette;
+      final touch = !AppPlatform.hasPointer;
       final entries = widget.listed();
-      Widget line({Key? key, required List<Widget> children}) => Container(
+      final words = chromeStyle(
+        size: SettingsMetrics.titleSize,
+        line: SettingsMetrics.titleLine,
+        weight: AppWeight.regular,
+        color: palette.textPrimary,
+      );
+      Widget line({
+        Key? key,
+        required bool last,
+        required List<Widget> children,
+      }) => Container(
         key: key,
-        height: 40,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        height: SettingsMetrics.minRowHeight,
+        padding: EdgeInsets.only(
+          left: touch ? SettingsMetrics.inset : 6,
+          right: touch ? SettingsMetrics.inset : 8,
+        ),
+        foregroundDecoration: last
+            ? null
+            : _Hairline(touch ? palette.separator : palette.pageBorder),
         child: Row(children: children),
       );
+
+      void actions(TagEntry entry, Offset position) => showTagActions(
+        context,
+        store: _store,
+        entry: entry,
+        position: position,
+        onRename: () => setState(() => _renaming = entry.tag.id),
+      );
+
+      Widget name(TagEntry entry) => _renaming == entry.tag.id
+          ? TagNameField(
+              initial: entry.tag.name.v,
+              onSubmit: (name) {
+                final kept = _store.rename(entry.tag.id, name);
+                if (kept) setState(() => _renaming = null);
+                return kept;
+              },
+              onCancel: () => setState(() => _renaming = null),
+            )
+          : Text(
+              entry.tag.name.v,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: words,
+            );
+
+      Widget row(int index, TagEntry entry) {
+        final last = index == entries.length - 1 && !widget.creating;
+        final count = Text(
+          notesCount(entry.count),
+          style: words.copyWith(
+            color: palette.textTertiary,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        );
+        if (touch) {
+          return ReorderableDelayedDragStartListener(
+            key: ValueKey('settings-tag-${entry.tag.id}'),
+            index: index,
+            child: InkWell(
+              key: ValueKey('settings-tag-more-${entry.tag.id}'),
+              onTapUp: (details) => actions(entry, details.globalPosition),
+              child: line(
+                last: last,
+                children: [
+                  TagDot(tagColourOf(entry.tag.colour.v), size: 10),
+                  const SizedBox(width: 12),
+                  Expanded(child: name(entry)),
+                  const SizedBox(width: 12),
+                  count,
+                  const SizedBox(width: 8),
+                  KapyIcon(
+                    KapyIcons.chevronRightRounded,
+                    size: SettingsMetrics.chevronSize,
+                    color: palette.textTertiary,
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+        return line(
+          key: ValueKey('settings-tag-${entry.tag.id}'),
+          last: last,
+          children: [
+            ReorderableDragStartListener(
+              index: index,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.grab,
+                child: KapyIcon(
+                  KapyIcons.dragRounded,
+                  size: 14,
+                  color: palette.textTertiary,
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            TagDot(tagColourOf(entry.tag.colour.v), size: 9),
+            const SizedBox(width: 10),
+            Expanded(child: name(entry)),
+            const SizedBox(width: 10),
+            count,
+            const SizedBox(width: 10),
+            Tooltip(
+              message: 'Rename, colour or delete',
+              child: InkLayer(
+                child: InkWell(
+                  key: ValueKey('settings-tag-more-${entry.tag.id}'),
+                  borderRadius: BorderRadius.circular(AppRadii.control),
+                  onTapUp: (details) => actions(entry, details.globalPosition),
+                  child: SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: KapyIcon(
+                      KapyIcons.moreHorizontalRounded,
+                      size: 16,
+                      color: palette.textTertiary,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      }
+
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SettingsRow(
-            title: 'Your tags',
-            subtitle:
-                "A note takes its first tag's colour. Drag to change the "
-                'order everywhere. Only you see your tags.',
-            trailing: SettingsRowButton(
-              key: const ValueKey('settings-new-tag'),
-              label: 'New tag',
-              onPressed: () => setState(() => _creating = true),
+          if (entries.isEmpty && !widget.creating)
+            line(
+              last: true,
+              children: [
+                SizedBox(width: touch ? 0 : 6),
+                Text(
+                  'No tags yet',
+                  style: words.copyWith(color: palette.textTertiary),
+                ),
+              ],
             ),
-          ),
-          if (entries.isNotEmpty || _creating)
-            Divider(height: 1, thickness: 1, color: palette.separator),
           ReorderableListView(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
@@ -1094,94 +1223,25 @@ class _TagSettingsState extends State<TagSettings> {
             onReorderItem: (from, to) =>
                 _reorder([for (final entry in entries) entry.tag.id], from, to),
             children: [
-              for (final (index, entry) in entries.indexed)
-                line(
-                  key: ValueKey('settings-tag-${entry.tag.id}'),
-                  children: [
-                    ReorderableDragStartListener(
-                      index: index,
-                      child: MouseRegion(
-                        cursor: SystemMouseCursors.grab,
-                        child: KapyIcon(
-                          KapyIcons.dragRounded,
-                          size: 14,
-                          color: palette.textTertiary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    TagDot(tagColourOf(entry.tag.colour.v), size: 10),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _renaming == entry.tag.id
-                          ? TagNameField(
-                              initial: entry.tag.name.v,
-                              onSubmit: (name) {
-                                final kept = _store.rename(entry.tag.id, name);
-                                if (kept) setState(() => _renaming = null);
-                                return kept;
-                              },
-                              onCancel: () => setState(() => _renaming = null),
-                            )
-                          : Text(
-                              entry.tag.name.v,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: _text(
-                                13,
-                                FontWeight.w400,
-                                palette.textPrimary,
-                              ),
-                            ),
-                    ),
-                    Text(
-                      notesCount(entry.count),
-                      style: _text(12, FontWeight.w400, palette.textTertiary),
-                    ),
-                    const SizedBox(width: 6),
-                    Builder(
-                      builder: (context) => InkLayer(
-                        child: InkWell(
-                          key: ValueKey('settings-tag-more-${entry.tag.id}'),
-                          borderRadius: BorderRadius.circular(AppRadii.control),
-                          onTapUp: (details) => showTagActions(
-                            context,
-                            store: _store,
-                            entry: entry,
-                            position: details.globalPosition,
-                            onRename: () =>
-                                setState(() => _renaming = entry.tag.id),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(4),
-                            child: KapyIcon(
-                              KapyIcons.moreVerticalRounded,
-                              size: 16,
-                              color: palette.textSecondary,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+              for (final (index, entry) in entries.indexed) row(index, entry),
             ],
           ),
-          if (_creating)
+          if (widget.creating)
             line(
+              last: true,
               children: [
-                const SizedBox(width: 24),
-                const TagDot(null, size: 10),
-                const SizedBox(width: 10),
+                if (!touch) const SizedBox(width: 24),
+                TagDot(null, size: touch ? 10 : 9),
+                SizedBox(width: touch ? 12 : 10),
                 Expanded(
                   child: TagNameField(
                     onSubmit: (name) {
                       if (_store.named(name) != null) return false;
                       final made = _store.create(name) != null;
-                      if (made) setState(() => _creating = false);
+                      if (made) widget.onCreatingChanged(false);
                       return made;
                     },
-                    onCancel: () => setState(() => _creating = false),
+                    onCancel: () => widget.onCreatingChanged(false),
                   ),
                 ),
               ],
@@ -1190,4 +1250,39 @@ class _TagSettingsState extends State<TagSettings> {
       );
     },
   );
+}
+
+/// The hairline under a tag's row, as a card draws between its rows: inset
+/// from both edges beside a pointer, from the leading edge on a phone.
+class _Hairline extends Decoration {
+  const _Hairline(this.color);
+
+  final Color color;
+
+  @override
+  BoxPainter createBoxPainter([VoidCallback? onChanged]) =>
+      _HairlinePainter(color);
+}
+
+class _HairlinePainter extends BoxPainter {
+  _HairlinePainter(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Offset offset, ImageConfiguration configuration) {
+    final size = configuration.size!;
+    final pointer = AppPlatform.hasPointer;
+    final inset = SettingsMetrics.inset;
+    final thickness = pointer ? 1.0 : 0.5;
+    canvas.drawRect(
+      Rect.fromLTWH(
+        offset.dx + inset,
+        offset.dy + size.height - thickness,
+        size.width - inset * (pointer ? 2 : 1),
+        thickness,
+      ),
+      Paint()..color = color,
+    );
+  }
 }

@@ -19,6 +19,12 @@ void main() {
   const hint = 'Your notes are only on this\u00A0device.';
   final phoneAccount = find.byKey(const ValueKey('phone-account'));
   final railAccount = find.byKey(const ValueKey('rail-account'));
+
+  /// Signing in starts with an address and Continue, which emails a code.
+  Finder continueWithEmail() => find.descendant(
+    of: find.byKey(const ValueKey('sign-in-continue')),
+    matching: find.text('Continue'),
+  );
   Finder mark(Finder spot) => find.descendant(
     of: spot,
     matching: find.byKey(const ValueKey('account-signed-out')),
@@ -143,14 +149,15 @@ void main() {
 
       await tester.tap(railAccount);
       await tester.pumpAndSettle();
+      expect(find.text("You're not signed in"), findsWidgets);
       expect(
         find.text(
-          "You're not signed in. Notes are only on this device. Sign in to "
-          'sync them across your devices, encrypted.',
+          'Notes are only on this device. Sign in to keep them on every '
+          'device, encrypted.',
         ),
         findsOneWidget,
       );
-      expect(find.text('Email me a code'), findsOneWidget);
+      expect(continueWithEmail(), findsOneWidget);
       semantics.dispose();
     });
     testWidgets('signed in on a desktop, the rail and the save status are as '
@@ -225,11 +232,11 @@ void main() {
       expect(
         find.descendant(
           of: row,
-          matching: find.text('New changes are only on this device'),
+          matching: find.text('New changes are only on this phone'),
         ),
         findsOneWidget,
       );
-      expect(find.text('Notes are only on this device'), findsNothing);
+      expect(find.text('Notes are only on this phone'), findsNothing);
       semantics.dispose();
     });
 
@@ -251,8 +258,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.text(
-          "You're not signed in. New changes are only on this device. Sign "
-          'in again to sync them.',
+          'New changes are only on this device. Sign in again to keep them '
+          'on every device.',
         ),
         findsOneWidget,
       );
@@ -283,7 +290,7 @@ void main() {
       expect(tester.getTopLeft(row).dy, tops.reduce((a, b) => a < b ? a : b));
       for (final text in [
         "You're not signed in",
-        'Notes are only on this device',
+        'Notes are only on this phone',
       ]) {
         expect(find.descendant(of: row, matching: find.text(text)), findsOne);
       }
@@ -302,7 +309,7 @@ void main() {
       expect(
         tester.getSemantics(row),
         matchesSemantics(
-          label: "You're not signed in. Notes are only on this device. Sign in",
+          label: "You're not signed in. Notes are only on this phone. Sign in",
           isButton: true,
           hasTapAction: true,
         ),
@@ -311,8 +318,30 @@ void main() {
 
       await tester.tap(signIn);
       await tester.pumpAndSettle();
-      expect(find.text('Email me a code'), findsOneWidget);
+      expect(continueWithEmail(), findsOneWidget);
       semantics.dispose();
+    });
+
+    testWidgets('Suggestions offer signing in, and Sign in there signs in', (
+      tester,
+    ) async {
+      await pumpPhone(tester);
+      await tester.tap(phoneAccount);
+      await tester.pumpAndSettle();
+      expect(find.text('Sign in to sync your notes'), findsOneWidget);
+      final action = find.byKey(const ValueKey('suggestion-sign-in-action'));
+      await tester.ensureVisible(action);
+      await tester.pumpAndSettle();
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(continueWithEmail(), findsOneWidget);
+    });
+
+    testWidgets('signed in, there is no sign-in suggestion', (tester) async {
+      await pumpPhone(tester, signedOut: false, signedIn: true);
+      await tester.tap(phoneAccount);
+      await tester.pumpAndSettle();
+      expect(find.text('Sign in to sync your notes'), findsNothing);
     });
 
     testWidgets('signed in, the row is still who and their plan', (
@@ -322,7 +351,7 @@ void main() {
       await tester.tap(phoneAccount);
       await tester.pumpAndSettle();
       expect(find.text('Sam'), findsOneWidget);
-      expect(find.text('Account & sync · Pro'), findsOneWidget);
+      expect(find.text('Account & sync · Pro · Synced'), findsOneWidget);
       expect(find.text("You're not signed in"), findsNothing);
       expect(find.byKey(const ValueKey('account-row-sign-in')), findsNothing);
       expect(find.byType(SignedOutFace), findsNothing);
@@ -339,7 +368,7 @@ void main() {
       final row = find.byKey(const ValueKey('settings-section-account'));
       final subtitle = find.descendant(
         of: row,
-        matching: find.text('Notes are only on this device'),
+        matching: find.text('Notes are only on this phone'),
       );
       final signIn = find.byKey(const ValueKey('account-row-sign-in'));
       final word = find.descendant(of: signIn, matching: find.text('Sign in'));
@@ -408,7 +437,7 @@ void main() {
 
       await tester.tap(find.text('Sign in'));
       await tester.pumpAndSettle();
-      expect(find.text('Email me a code'), findsOneWidget);
+      expect(continueWithEmail(), findsOneWidget);
     });
 
     testWidgets('once it has gone it stays gone', (tester) async {

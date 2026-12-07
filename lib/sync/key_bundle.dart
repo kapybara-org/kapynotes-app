@@ -193,6 +193,55 @@ class ResetDevice {
   }
 }
 
+/// One of the account's signed-in devices. Mirrors `SyncDevices`.
+class SyncDevice {
+  const SyncDevice({
+    this.name,
+    this.platform,
+    required this.lastSeenAt,
+    this.current = false,
+  });
+
+  /// What the device called itself: untrusted text, shown only as plain
+  /// text. Null for a build that never said.
+  final String? name;
+
+  /// `macos`, `windows`, `linux`, `ios` or `android`; null when unknown.
+  final String? platform;
+  final DateTime lastSeenAt;
+
+  /// The device asking.
+  final bool current;
+
+  static const platforms = {'macos', 'windows', 'linux', 'ios', 'android'};
+
+  static SyncDevice? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final seen = raw['lastSeenAt'] is String
+        ? DateTime.tryParse(raw['lastSeenAt'] as String)
+        : null;
+    if (seen == null) return null;
+    final name = raw['name'];
+    final platform = raw['platform'];
+    return SyncDevice(
+      name: name is String && name.trim().isNotEmpty ? name.trim() : null,
+      platform: platforms.contains(platform) ? platform as String : null,
+      lastSeenAt: seen.toLocal(),
+      current: raw['current'] == true,
+    );
+  }
+
+  /// The list in the order the server sent it, this device first; null for
+  /// a body that is not a list of devices, which is a server without the
+  /// list as far as anyone showing it is concerned.
+  static List<SyncDevice>? listFromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final devices = raw['devices'];
+    if (devices is! List) return null;
+    return [for (final device in devices) ?SyncDevice.fromJson(device)];
+  }
+}
+
 /// The seals from before the last reset, kept for 30 days so a device can
 /// tell somebody that what they typed is the old passphrase.
 class KeyArchive {

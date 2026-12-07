@@ -145,7 +145,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('local-transcription-line')),
-          matching: find.text('Not available on this device'),
+          matching: find.textContaining('Not available on this '),
         ),
         findsOneWidget,
       );
@@ -233,7 +233,7 @@ void main() {
       );
 
       expect(
-        find.text('Cloud needs you signed in. This device works offline'),
+        find.textContaining('Online is quicker and needs you signed in. On this'),
         findsOneWidget,
       );
     });

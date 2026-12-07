@@ -265,7 +265,7 @@ void main() {
       if (_outOfSight(_focus) case final where?) unseen.add(where);
     }
     expect(
-      stops.where((name) => name == 'Note opened at launch').length,
+      stops.where((name) => name == 'Plain').length,
       greaterThanOrEqualTo(2),
       reason: 'the lap never came round to the top of the pane',
     );

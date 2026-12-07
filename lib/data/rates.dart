@@ -31,22 +31,30 @@ enum RateProvider {
     cacheValue: 'frankfurter',
     attributionLabel: 'Rates by Frankfurter',
     attributionUrlValue: 'https://frankfurter.dev',
+    attributionRequired: false,
   ),
   exchangeRateApi(
     cacheValue: 'exchange-rate-api',
     attributionLabel: 'Rates By Exchange Rate API',
     attributionUrlValue: 'https://www.exchangerate-api.com',
+    attributionRequired: true,
   );
 
   const RateProvider({
     required this.cacheValue,
     required this.attributionLabel,
     required this.attributionUrlValue,
+    required this.attributionRequired,
   });
 
   final String cacheValue;
   final String attributionLabel;
   final String attributionUrlValue;
+
+  /// Whether the service's terms ask to be named and linked wherever its
+  /// rates are used. Frankfurter's don't; ExchangeRate-API's open access
+  /// does.
+  final bool attributionRequired;
 
   Uri get attributionUrl => Uri.parse(attributionUrlValue);
 
@@ -156,6 +164,7 @@ class RatesRepository extends ChangeNotifier {
   RateProvider get provider => _snapshot?.provider ?? RateProvider.frankfurter;
   String get attributionLabel => provider.attributionLabel;
   Uri get attributionUrl => provider.attributionUrl;
+  bool get attributionRequired => provider.attributionRequired;
   String get refreshedDate => _snapshot?.refreshedDate ?? '';
 
   bool get isStale {

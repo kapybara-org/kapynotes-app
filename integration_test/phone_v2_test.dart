@@ -129,7 +129,12 @@ void main() {
     await check('drawings');
     await tap(tester, 'phone-account');
     await check('settings');
-    await tap(tester, 'settings-sheet-done');
+    if (find.byKey(const ValueKey('settings-sheet-done')).evaluate().isEmpty) {
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    } else {
+      await tap(tester, 'settings-sheet-done');
+    }
     await tap(tester, 'bar-notes');
     // The menu's route cancels the press it opens under, and the live
     // binding hands that cancel to its finder printer unless device pointer
