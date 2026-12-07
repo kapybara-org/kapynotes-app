@@ -25,7 +25,6 @@ import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/spaces.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
-import 'package:kapy_notes/ui/control_surface.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:kapy_notes/ui/settings_search.dart';
@@ -440,9 +439,9 @@ void main() {
     expect(find.byKey(const ValueKey('join-code')), findsOneWidget);
   });
 
-  // The crisp boards draw Settings' filled cards, search field and segment
-  // tracks with no edge. Increase contrast gives each its border back, and
-  // rings the chosen theme card in the accent.
+  // The crisp boards draw Settings' filled cards and search field with no
+  // edge. Increase contrast gives each its border back. The chosen theme
+  // card is ringed in the accent either way.
   for (final increaseContrast in const [false, true]) {
     testWidgets('Appearance with Increase contrast '
         '${increaseContrast ? 'on' : 'off'}', (tester) async {
@@ -458,14 +457,22 @@ void main() {
           ? palette.controlBorder
           : const Color(0x00000000);
 
-      final groups = tester.widgetList<KapyControlSurface>(
-        find.descendant(
-          of: find.byType(SettingsGroup),
-          matching: find.byType(KapyControlSurface),
-        ),
-      );
+      final groups = [
+        for (final element in find.byType(SettingsGroup).evaluate())
+          tester.widget<DecoratedBox>(
+            find
+                .descendant(
+                  of: find.byWidget(element.widget),
+                  matching: find.byType(DecoratedBox),
+                )
+                .first,
+          ),
+      ];
       expect(groups, isNotEmpty);
-      expect(groups.map((group) => group.borderColor), everyElement(edge));
+      expect(
+        groups.map((group) => (group.decoration as BoxDecoration).border),
+        everyElement(increaseContrast ? Border.all(color: edge) : isNull),
+      );
 
       final field = tester.widget<TextField>(
         find.descendant(
@@ -481,21 +488,8 @@ void main() {
         edge,
       );
 
-      final track = tester.widget<Container>(
-        find
-            .descendant(
-              of: find.byWidgetPredicate((w) => w is SettingsSegmented).first,
-              matching: find.byType(Container),
-            )
-            .first,
-      );
-      expect(
-        (track.decoration! as BoxDecoration).border,
-        increaseContrast ? Border.all(color: edge) : isNull,
-      );
-
-      BoxDecoration ring(String theme) {
-        final mark = tester.widget<Container>(
+      Color ring(String theme) {
+        final picture = tester.widget<Container>(
           find
               .descendant(
                 of: find.byKey(ValueKey('theme-$theme')),
@@ -503,11 +497,14 @@ void main() {
               )
               .first,
         );
-        return mark.decoration! as BoxDecoration;
+        return (picture.foregroundDecoration! as BoxDecoration)
+            .border!
+            .top
+            .color;
       }
 
-      expect(ring('riverbank').border!.top.color, palette.selectedBorder);
-      expect(ring('graphite').border!.top.color, Colors.transparent);
+      expect(ring('riverbank'), palette.accent);
+      expect(ring('graphite'), palette.separator);
     });
   }
 

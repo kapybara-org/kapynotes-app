@@ -3979,11 +3979,11 @@ void main() {
     }
 
     expect(styleOf('Typing').fontFamily, isNot('Shantell Sans'));
-    // Beside a pointer a group's heading is the one step set at medium, over
-    // regular row titles; a phone keeps it regular (KAP-493).
+    // p-J-0 sets a group's heading at regular, 12 in a quieter grey, over
+    // regular row titles.
     expect(
       styleOf('Typing').fontVariations,
-      AppWeight.variations(AppWeight.medium),
+      AppWeight.variations(AppWeight.regular),
     );
     expect(styleOf('A date line each day').fontFamily, isNot('Shantell Sans'));
     expect(
@@ -4436,20 +4436,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.descendant(of: row, matching: find.text('The whole window')),
+      find.descendant(of: row, matching: find.text('Zoom')),
       findsOneWidget,
     );
     expect(
       find.descendant(of: row, matching: find.text('100%')),
       findsOneWidget,
     );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('note-text-size-setting')),
-        matching: find.text('Text inside notes'),
-      ),
-      findsOneWidget,
-    );
+    // The note text size has its own row, in Notes.
+    expect(find.byKey(const ValueKey('note-text-size-setting')), findsNothing);
 
     await tester.tap(
       find.descendant(
@@ -5021,11 +5016,15 @@ void main() {
       final binding = shortcuts.bindingFor(ShortcutAction.toggleResults)!;
       final keys = find.byKey(const ValueKey('shortcut-toggleResults'));
       await tester.ensureVisible(keys);
-      expect(
-        find.descendant(of: keys, matching: find.text(binding.keycapLabel)),
-        findsOneWidget,
-      );
-      expect(binding.keycapLabel, glyphs ? contains('⌘') : startsWith('Ctrl'));
+      // One cap per key: ⌘ and R on a Mac, Ctrl and R elsewhere.
+      final caps = tester
+          .widgetList<Text>(
+            find.descendant(of: keys, matching: find.byType(Text)),
+          )
+          .map((text) => text.data)
+          .toList();
+      expect(caps, glyphs ? ['⌘', 'R'] : ['Ctrl', 'R']);
+      expect(binding.keycapLabel, glyphs ? '⌘R' : 'Ctrl+R');
       expect(find.textContaining(' + '), findsNothing);
       expect(find.textContaining('Option'), findsNothing);
     });
@@ -10990,13 +10989,11 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('notes-filter-all')));
     await tester.pumpAndSettle();
 
-    await openSettings(tester, section: SettingsSection.notes);
+    await openSettings(tester, section: SettingsSection.privacy);
     final toggle = find.byKey(const ValueKey('hidden-notes-sidebar-toggle'));
-    final settingsScrollable = find.descendant(
-      of: find.byType(Scrollbar),
-      matching: find.byType(Scrollable),
-    );
-    expect(settingsScrollable, findsOneWidget);
+    final settingsScrollable = find
+        .ancestor(of: toggle, matching: find.byType(Scrollable))
+        .first;
     await tester.scrollUntilVisible(
       toggle,
       180,

@@ -13,6 +13,7 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/voice_prefs.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
+import 'package:kapy_notes/ui/theme_cards.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/store_updates.dart';
@@ -572,40 +573,53 @@ void main() {
     );
 
     await _openCategory(tester, 'appearance');
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('mode-setting')),
-        matching: find.byType(SettingsSegmented<AppearanceMode>),
-      ),
-      findsOneWidget,
-      reason: 'Mode is a segmented control, not three pictures',
-    );
+    // p-J-0's phone Appearance draws Light or dark and Theme as small window
+    // pictures under their names.
+    for (final mode in AppearanceMode.values) {
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('mode-setting')),
+          matching: find.byKey(ValueKey('appearance-${mode.name}')),
+        ),
+        findsOneWidget,
+      );
+    }
     expect(
       find.byKey(const ValueKey('appearance-window-system')),
       findsNothing,
     );
-    for (final key in ['mode-setting', 'theme-setting', 'paper-setting']) {
+    for (final (key, title) in [
+      ('mode-setting', 'Light or dark'),
+      ('theme-setting', 'Theme'),
+    ]) {
+      final name = find.descendant(
+        of: find.byKey(ValueKey(key)),
+        matching: find.text(title),
+      );
+      final picture = find
+          .descendant(
+            of: find.byKey(ValueKey(key)),
+            matching: find.byType(KapyWindowPicture),
+          )
+          .first;
       expect(
+        tester.getTopLeft(name).dx,
         tester
             .getTopLeft(
               find.descendant(
-                of: find.byKey(ValueKey(key)),
+                of: find.byKey(const ValueKey('increase-contrast-setting')),
                 matching: find.byType(SettingsRowCopy),
               ),
             )
             .dx,
-        34,
-        reason: '$key starts its words 14 inside a card, with no icon',
+        reason: '$key starts its words where the rows below do',
+      );
+      expect(
+        tester.getBottomLeft(name).dy,
+        lessThan(tester.getTopLeft(picture).dy),
+        reason: 'on a phone the pictures go under the name',
       );
     }
-    expect(find.text('The background behind your writing'), findsOneWidget);
     expect(find.byKey(const ValueKey('appearance-preview')), findsNothing);
-    final mode = tester.getSize(
-      find.descendant(
-        of: find.byKey(const ValueKey('mode-setting')),
-        matching: find.byType(SettingsSegmented<AppearanceMode>),
-      ),
-    );
-    expect(mode.height, 32);
   });
 }

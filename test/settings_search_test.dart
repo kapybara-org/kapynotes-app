@@ -504,6 +504,13 @@ void main() {
           isTrue,
           reason: '"$target" was not scrolled into view',
         );
+        // General's rarely changed settings open over Settings, in a sheet
+        // that is closed before the next search.
+        final done = find.byKey(const ValueKey('settings-advanced-done'));
+        if (done.evaluate().isNotEmpty) {
+          await tester.tap(done);
+          await tester.pumpAndSettle();
+        }
       }
     });
   });
