@@ -985,7 +985,7 @@ void main() {
                   )
                   .first,
             );
-            summary.position.jumpTo(summary.position.pixels + 20);
+            summary.position.jumpTo(summary.position.pixels + 14);
             await tester.pumpAndSettle();
           }
         },
