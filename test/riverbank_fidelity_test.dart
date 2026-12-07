@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/checklist_pie.dart';
+import 'package:kapy_notes/ui/hugged_text.dart';
 import 'package:kapy_notes/ui/keycap.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:kapy_notes/ui/settings/settings_glyphs.dart';
@@ -58,7 +59,15 @@ void main() {
       return box.localToGlobal(Offset.zero, ancestor: card) & box.size;
     }
 
-    final heading = inCard(onCard(title, find.text(title)));
+    final heading = inCard(
+      onCard(
+        title,
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is HuggedText && widget.span.toPlainText() == title,
+        ),
+      ),
+    );
     final pie = inCard(onCard(title, find.byType(ChecklistPie)));
     // Every card keeps three fixed lines, so the title takes one.
     expect(heading.height, 18);

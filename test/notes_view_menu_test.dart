@@ -701,10 +701,22 @@ void main() {
         (widget) => widget is KapyIcon && widget.icon == KapyIcons.lockRounded,
       );
       expect(lock, findsOneWidget);
+      final title = tester.getRect(find.text('Moodboard'));
+      final lockRect = tester.getRect(lock);
       expect(
-        tester.getRect(lock).top,
-        greaterThanOrEqualTo(tester.getRect(find.text('Moodboard')).bottom),
-        reason: 'it starts the line under the title',
+        lockRect.center.dy,
+        moreOrLessEquals(title.center.dy, epsilon: 1),
+        reason: 'it sits on the title line',
+      );
+      expect(
+        lockRect.right,
+        lessThanOrEqualTo(tester.getRect(find.text('11:15')).left),
+        reason: 'before the time',
+      );
+      expect(
+        tester.getRect(find.text('Warm light, linen')).left,
+        title.left,
+        reason: 'so the preview starts on the title edge',
       );
       debugDefaultTargetPlatformOverride = null;
     });
