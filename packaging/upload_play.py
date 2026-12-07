@@ -232,9 +232,9 @@ def confirm(track):
 
 
 LISTING_JSON = os.path.join(ROOT, "packaging", "play_listing.json")
-PLAY_ASSETS = os.path.join(ROOT, "build", "store-listing", "play-store")
+PLAY_ASSETS = os.path.join(ROOT, "packaging", "store-assets", "play-store")
 
-# Play's own names for the image slots, mapped to where the renderer puts them.
+# Play's own names for the image slots, mapped to where the committed art lives.
 # A directory means every PNG in it, in filename order, which is the order Play
 # shows them in; that is why the files are numbered.
 IMAGE_SLOTS = [
@@ -323,9 +323,9 @@ def push_listing(text_only=False):
                 # back fewer. Refusing is the only safe answer; --text-only is
                 # the way past it when only the copy has changed.
                 die(
-                    f"missing {slot} asset at {source}; run node "
-                    "packaging/play_graphics.mjs, or pass --text-only to "
-                    "push the copy and leave the graphics as they are"
+                    f"missing {slot} asset at {source}; export it from Paper "
+                    "(packaging/store-assets/README.md), or pass --text-only "
+                    "to push the copy and leave the graphics as they are"
                 )
 
             # Replace rather than append, so re-running does not stack up

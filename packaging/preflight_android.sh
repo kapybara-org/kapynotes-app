@@ -27,7 +27,7 @@ FLUTTER="${FLUTTER:-$HOME/development/flutter/bin/flutter}"
 APPLICATION_ID="com.kapybara.kapynotes"
 GRADLE="$ROOT/android/app/build.gradle.kts"
 KEY_PROPERTIES="$ROOT/android/key.properties"
-PLAY_ASSETS="$ROOT/build/store-listing/play-store"
+PLAY_ASSETS="$ROOT/packaging/store-assets/play-store"
 
 case "$MODE" in
   ""|--archive|--submission|--bundle) ;;
@@ -235,16 +235,15 @@ if [[ "$MODE" == "--submission" ]]; then
     fi
   done
 
-  # The icon and the feature graphic are the two listing assets the app build
-  # never produces, so they are the two most likely to be missing on the day.
-  # Both come from packaging/play_graphics.mjs. Play is strict about the alpha
+  # The icon and the feature graphic are committed with the screenshots under
+  # packaging/store-assets/play-store. Play is strict about the alpha
   # channel in opposite directions: the icon must carry one, the feature
   # graphic must not.
   check_graphic() {
     local file="$1" label="$2" want_w="$3" want_h="$4" want_alpha="$5" max_kb="$6"
 
     if [[ ! -f "$file" ]]; then
-      fail "no $label; run: node packaging/play_graphics.mjs"
+      fail "no $label; export it from Paper (packaging/store-assets/README.md)"
       return
     fi
 

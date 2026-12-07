@@ -217,18 +217,6 @@ if grep -q 'PrivacyInfo\.xcprivacy in Resources' ios/Runner.xcodeproj/project.pb
 else
   fail "Runner target does not embed PrivacyInfo.xcprivacy"
 fi
-if SEED_SELECTED=math python3 packaging/screenshot_seed.py | python3 -c '
-import json, sys, time
-seed = json.load(sys.stdin)
-rates = seed["rates.v1"]
-fresh = abs((time.time() * 1000) - rates["fetchedAt"]) < 60_000
-frozen = rates["rates"].get("EUR") == 0.861401
-raise SystemExit(0 if fresh and frozen else 1)
-'; then
-  pass "screenshot seed keeps its frozen rates fresh without a network refresh"
-else
-  fail "screenshot seed rates are stale or changed"
-fi
 
 LAUNCH_COMPILE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/kapynotes-launch.XXXXXX")"
 trap 'rm -rf "$LAUNCH_COMPILE_DIR"' EXIT

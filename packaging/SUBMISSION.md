@@ -338,29 +338,19 @@ reads as "not configured" when the resource is really there:
 
 ### Screenshots
 
-Both sets are required because the app is Universal.
+Both sets are required because the app is Universal. The approved sets live in
+`packaging/store-assets/app-store/`, exported from Paper (see
+`packaging/store-assets/README.md`):
 
-    packaging/screenshots.sh all
+- `iphone-6.9/` — 1320 × 2868, eight shots in upload order
+- `ipad-13/` — 2064 × 2752, added once the tablet sidebar ships
 
-That builds the simulator app and writes PNGs at the exact sizes App Store
-Connect expects:
-
-- `build/screenshots/iphone-6.9/` — 1320 × 2868, from iPhone 16 Pro Max
-- `build/screenshots/ipad-13/` — 2064 × 2752, from iPad Pro 13-inch
-
-Uploaded, all eight accepted with no errors. Apple files these two sizes under
-the older display-type enums, `APP_IPHONE_67` and `APP_IPAD_PRO_3GEN_129`; the
-6.9-inch and 13-inch enums do not exist in the API.
-
-Four scenes per device — a currency budget, a percentage estimate, a scaled
-recipe and an invoice in dark mode — each one a seeded store written into the
-simulator's container by `packaging/screenshot_seed.py` and captured after a
-relaunch. Nothing demo-only is compiled into the app. Rates in the seed are
-frozen, so a rerun produces the same figures without the network.
-
-The iPhone scenes keep the full note visible; the caret shows that the compact
-editor is ready to type. Re-run a single device with `screenshots.sh iphone`
-or `screenshots.sh ipad`.
+Apple files these two sizes under the older display-type enums,
+`APP_IPHONE_67` and `APP_IPAD_PRO_3GEN_129`; the 6.9-inch and 13-inch enums do
+not exist in the API. Screenshots, like the description and keywords, change
+only with a new version, and each new version starts with the previous
+version's set, so a set is uploaded once in App Store Connect and then carries
+over.
 
 ### Build and upload
 
@@ -534,7 +524,6 @@ way to see what the Console actually holds:
     alpha        no builds              draft
     internal     5                      completed
 
-    node packaging/play_graphics.mjs              icon and feature graphic
     packaging/preflight_android.sh --submission   repo, signing and listing art
     packaging/release.sh android                  signed AAB to build/release/
     packaging/upload_play.py                      confirm, validate, deliver
@@ -624,16 +613,17 @@ description.
 
 ### Listing graphics
 
-`node packaging/play_graphics.mjs` renders the two assets the app build never
-produces, into `build/store-listing/play-store/`:
+The listing art is committed under `packaging/store-assets/play-store/`, which
+is where `upload_play.py listing` and `preflight_android.sh --submission` read
+it from:
 
 | Asset | Spec | File |
 |---|---|---|
 | App icon | 512 x 512, 32-bit PNG, **alpha required**, under 1 MB | `icon-512.png` |
 | Feature graphic | 1024 x 500, 24-bit PNG, **no alpha**, JPEG also accepted | `feature-graphic.png` |
-| Phone screenshots | 5 at 1080 x 1920, 9:16, no alpha | `phone/` |
-| 7-inch tablet | 5 at 1080 x 1920 | `tablet-7/` |
-| 10-inch tablet | 5 at 1080 x 1920 | `tablet-10/` |
+| Phone screenshots | 8 at 1080 x 1920, 9:16, no alpha | `phone/` |
+| 7-inch tablet | 2 to 8, no alpha | `tablet-7/` |
+| 10-inch tablet | 2 to 8, no alpha | `tablet-10/` |
 
 The alpha rule runs in opposite directions for the two graphics, which is the
 easy thing to get wrong; `preflight_android.sh --submission` now checks the
@@ -852,8 +842,8 @@ mistake. Promote from the Console after checking the build on a device.
 
     packaging/upload_play.py --track internal
 
-The listing screenshots are already generated for all three form factors under
-`build/store-listing/play-store/`, from the same scenes as the App Store set.
+The listing screenshots are committed under `packaging/store-assets/play-store/`,
+from the same scenes as the App Store set.
 
 ### Shipping 1.7.0, the first Play build with sync
 
