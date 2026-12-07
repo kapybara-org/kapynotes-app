@@ -1492,13 +1492,19 @@ class RenderNoteLine extends RenderBox
     final end = start + layout.lines[_line].length;
     final selection = marks.selection;
     final inked = <Rect>[];
-    // A code block's line scrolled sideways shows only inside its panel.
+    // A code block's line scrolled sideways shows its writing only between
+    // the panel's paddings, which stay where they are as it goes under them.
     final sideways = paragraph is SideScrollTextPainter;
     if (sideways) {
       context.canvas
         ..save()
         ..clipRect(
-          Rect.fromLTWH(offset.dx, offset.dy, layout.width!, size.height),
+          Rect.fromLTWH(
+            offset.dx + paragraph.inset,
+            offset.dy,
+            math.max(0.0, layout.width! - 2 * paragraph.inset),
+            size.height,
+          ),
         );
     }
     if (marks.wash case final wash?) {
@@ -1539,7 +1545,7 @@ class RenderNoteLine extends RenderBox
             layout.width!,
           )
         : null;
-    if (caret != null && !marks.caret.aboveText) {
+    if (caret != null && !marks.caret.aboveText && !sideways) {
       _paintCaret(context.canvas, caret, offset, marks.caret, caretColor!);
     }
     if (inked.isEmpty) {
@@ -1599,8 +1605,18 @@ class RenderNoteLine extends RenderBox
         fill!,
       );
     }
-    if (caret != null && marks.caret.aboveText) {
+    if (caret != null && (marks.caret.aboveText || sideways)) {
+      // A caret at either end of a code line sits in its padding, so it is
+      // clipped to the column rather than to the writing's room.
+      if (sideways) {
+        context.canvas
+          ..save()
+          ..clipRect(
+            Rect.fromLTWH(offset.dx, offset.dy, layout.width!, size.height),
+          );
+      }
       _paintCaret(context.canvas, caret, offset, marks.caret, caretColor!);
+      if (sideways) context.canvas.restore();
     }
     if (_leaderChild case final leader?) {
       context.paintChild(leader, offset + _leaderAt!);

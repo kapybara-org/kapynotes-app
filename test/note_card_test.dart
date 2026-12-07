@@ -605,8 +605,8 @@ void main() {
       expect(glance('Shop\n|  |\n| --- |').listed, isNull);
     });
 
-    group('a table is shown by its words after it, else its first row, never '
-        'its header or rule (KAP-762)', () {
+    group('a table is shown by its words after it, else its first row, else '
+        'its header unless that is the title (KAP-762)', () {
       final engine = CalcEngine(ratesPerUsd: const {});
       NoteGlance glance(String body) => NoteGlance.of(note(body), engine);
       const table =
@@ -640,13 +640,34 @@ void main() {
         expect(glance(table).listed, 'Tea · 4');
       });
 
-      test('a header and its rule alone show nothing', () {
+      test('a header and its rule alone show the header, unless it is the '
+          'title', () {
         expect(
           glance('Groceries\n| Item | Price |\n| --- | --- |').listed,
-          isNull,
+          'Item · Price',
         );
         expect(glance('| Item | Price |\n| --- | --- |').listed, isNull);
       });
+
+      test(
+        'a table with empty rows shows its header, but never over words',
+        () {
+          const bare = '| Item | Price |\n| --- | --- |\n|  |  |';
+          expect(glance('Groceries\n$bare').listed, 'Item · Price');
+          expect(
+            glance('Groceries\n$bare\n\nBuy before Friday').listed,
+            'Buy before Friday',
+          );
+          expect(glance('Groceries\n$bare\n\n').listed, 'Item · Price');
+          expect(glance(bare).listed, isNull);
+          expect(
+            glance('Groceries\n|  |  |\n| --- | --- |\n|  |  |').listed,
+            isNull,
+          );
+          expect(glance('Groceries\n$bare').carded, 'Item · Price');
+          expect(glance('Groceries\n$bare').result, isNull);
+        },
+      );
 
       test('words before the table stay the line', () {
         expect(glance('Groceries\nFor Friday\n$table').listed, 'For Friday');

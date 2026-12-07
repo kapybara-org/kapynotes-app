@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, PointerScrollEvent;
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -2679,6 +2680,107 @@ void main() {
           expect(field.value.selection.baseOffset, target);
           expect(layout.sideScrolled(block), 200);
         });
+
+        /// The columns of the long line that hold anything but the panel's
+        /// colour, inside its 1px border, as the screen draws them.
+        Future<List<int>> inkOnLong(
+          WidgetTester tester,
+          NoteDriver field,
+        ) async {
+          final panel = tester.element(noteField).palette.codePanel;
+          final first = field
+              .boxesFor(
+                TextSelection(
+                  baseOffset: at(tester, long),
+                  extentOffset: at(tester, long) + 1,
+                ),
+              )
+              .single;
+          final top = field.toGlobal(Offset(0, first.top + 2));
+          final bottom = field.toGlobal(Offset(0, first.bottom - 2));
+          final left = field.toGlobal(Offset.zero).dx;
+          final boundary = tester.renderObject<RenderRepaintBoundary>(
+            find.byType(RepaintBoundary).first,
+          );
+          final origin = boundary.localToGlobal(Offset.zero);
+          final image = await tester.runAsync(boundary.toImage);
+          final data = await tester.runAsync(image!.toByteData);
+          bool inked(int x, int y) {
+            final at =
+                ((y - origin.dy.round()) * image.width +
+                    (left.round() + x - origin.dx.round())) *
+                4;
+            return data!.getUint8(at) != (panel.toARGB32() >> 16) & 0xFF ||
+                data.getUint8(at + 1) != (panel.toARGB32() >> 8) & 0xFF ||
+                data.getUint8(at + 2) != panel.toARGB32() & 0xFF;
+          }
+
+          return [
+            for (var x = 2; x < field.columnWidth.floor() - 2; x++)
+              if ([
+                for (var y = top.dy.round(); y < bottom.dy.round(); y++) y,
+              ].any((y) => inked(x, y)))
+                x,
+          ];
+        }
+
+        testWidgets(
+          'scrolled sideways, the code keeps the padding on both sides',
+          (tester) async {
+            AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+            addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+            final field = await pump(tester, body);
+            final layout = field.state.layout;
+            final block = layout.sideBlockOf(2)!;
+
+            layout.scrollSideways(block, 200);
+            await tester.pump();
+            final scrolled = await inkOnLong(tester, field);
+            expect(scrolled, isNotEmpty);
+            expect(
+              scrolled.first,
+              greaterThanOrEqualTo(inset.floor()),
+              reason: 'no writing in the padding on the left',
+            );
+
+            layout.scrollSideways(block, 100000);
+            await tester.pump();
+            final end = await inkOnLong(tester, field);
+            expect(end.first, greaterThanOrEqualTo(inset.floor()));
+            expect(
+              end.last,
+              lessThanOrEqualTo((field.columnWidth - inset).ceil()),
+              reason: 'no writing in the padding on the right at the end',
+            );
+          },
+          variant: TargetPlatformVariant.desktop(),
+        );
+
+        testWidgets(
+          'the caret at the end of a long line shows whole beside the padding',
+          (tester) async {
+            AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+            addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+            final field = await pump(tester, body);
+            await tester.tapAt(onLong(field, tester));
+            await tester.pump();
+            field.controller.selection = TextSelection.collapsed(
+              offset: at(tester, long) + long.length,
+            );
+            await tester.pump();
+            final column = field.columnWidth;
+            final shown = await inkOnLong(tester, field);
+            expect(
+              shown.where((x) => x > column - inset.ceil()),
+              isNotEmpty,
+              reason: 'the caret reaches into the right padding',
+            );
+          },
+          variant: const TargetPlatformVariant({
+            TargetPlatform.linux,
+            TargetPlatform.windows,
+          }),
+        );
 
         testWidgets('a wheel without Shift leaves the block where it is', (
           tester,
