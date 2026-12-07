@@ -151,9 +151,8 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// headings, at [AppTimeline.rail] and [AppTimeline.rowLine].
   final Color timelineLine;
 
-  /// The outline round the date of the day whose notes are the page's tabs,
-  /// and the ring a focused date takes: the accent, a step deeper in light
-  /// so a 1 px line holds on the window.
+  /// The ring a focused date takes on a desktop's notes list: the accent, a
+  /// step deeper in light so the ring holds on the window.
   final Color dayOutline;
 
   /// A date under the pointer, straight on the window: a step off it.

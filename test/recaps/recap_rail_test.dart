@@ -109,7 +109,7 @@ void main() {
         expect(tester.getSize(today).width, 44);
         expect(
           tester.getTopLeft(morning).dx,
-          edge + 16 + 44 + 4 + NoteListRowFace.textStart,
+          edge + 16 + 44 + SidebarDateBlock.gap + NoteListRowFace.textStart,
         );
         expect(
           tester
@@ -327,12 +327,15 @@ void main() {
         tester.getSemantics(october).label,
         'October, 10 notes, has the open day, folded',
       );
-      expect(tester.widget<SidebarPeriodRow>(october).holdsOpenDay, isTrue);
+      expect(
+        tester.widget<SidebarPeriodRow>(october).openDay,
+        DateTime(2026, 10, 4),
+      );
       expect(
         tester
             .widget<SidebarPeriodRow>(_key('recap-card-month-2026-9-1'))
-            .holdsOpenDay,
-        isFalse,
+            .openDay,
+        isNull,
       );
 
       final search = (ShortcutPrefs(

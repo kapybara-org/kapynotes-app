@@ -221,14 +221,14 @@ void main() {
     'a list whose cards have 240 beside the dates keeps each date beside its '
     'card; one a point narrower puts it over its card, on one line',
     (tester) async {
-      // 16 in, 17 short of the edge, and the 44 column with its 4.
-      await home(tester, width: 16 + 48 + 240 + 17);
+      // 16 in, 17 short of the edge, and the 44 column with its 8.
+      await home(tester, width: 16 + 52 + 240 + 17);
       var (:date, row: first) = dated(tester);
       expect(date.right, lessThan(first.left));
       expect(date.top, closeTo(first.top, 8));
       expect(date.width, 44);
 
-      await home(tester, width: 16 + 48 + 239 + 17);
+      await home(tester, width: 16 + 52 + 239 + 17);
       (:date, row: first) = dated(tester);
       expect(date.bottom, lessThanOrEqualTo(first.top));
       expect(date.height, lessThan(32));

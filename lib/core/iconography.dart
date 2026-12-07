@@ -694,10 +694,10 @@ class KapyIcons {
     HugeIcons.strokeRoundedTranslate,
   );
 
-  /// A recap: three stacked cards.
+  /// A recap: a circling arrow round a play mark, a period played back.
   static const recapOutlined = KapyIconData(
     0xE0F5,
-    HugeIcons.strokeRoundedLayersLogo,
+    HugeIcons.strokeRoundedReplay,
   );
 
   /// A note's calculations, shown or hidden (KAP-601).
