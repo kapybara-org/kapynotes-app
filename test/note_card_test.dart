@@ -587,13 +587,13 @@ void main() {
       final engine = CalcEngine(ratesPerUsd: const {});
       NoteGlance glance(String body) => NoteGlance.of(note(body), engine);
       final joined = glance(
-        'Table test\n| line one<br>line twoItem |\n| --- |',
+        'Table test\n| Item |\n| --- |\n| line one<br>line twoItem |',
       );
       expect(joined.listed, 'line one line twoItem');
       expect(joined.carded, 'line one line twoItem');
       expect(
-        glance('Shop\n| Item | Price \\| tax |\n|:--|--:|\n| Tea | 4 |').listed,
-        'Item · Price | tax',
+        glance('Shop\n| Item | Price |\n|:--|--:|\n| Tea | 4 \\| tax |').listed,
+        'Tea · 4 | tax',
       );
       expect(
         glance('Shop\n|  |  |\n| --- | --- |\n| Tea | 2 + 3 |').listed,
@@ -603,6 +603,55 @@ void main() {
             'works a sum out',
       );
       expect(glance('Shop\n|  |\n| --- |').listed, isNull);
+    });
+
+    group('a table is shown by its words after it, else its first row, never '
+        'its header or rule (KAP-762)', () {
+      final engine = CalcEngine(ratesPerUsd: const {});
+      NoteGlance glance(String body) => NoteGlance.of(note(body), engine);
+      const table =
+          '| Item | Price |\n| --- | --- |\n| Tea | 4 |\n| Milk | 2 |';
+
+      test('under a title, with words after the table', () {
+        final after = glance('Groceries\n$table\n\nBuy before Friday\nMore');
+        expect(after.listed, 'Buy before Friday');
+        expect(after.carded, 'Buy before Friday');
+        expect(
+          glance('Groceries\n$table\nBuy before Friday').listed,
+          'Buy before Friday',
+        );
+        expect(
+          glance('Groceries\n$table\n\n- [ ] Pay rent').listed,
+          'Pay rent',
+        );
+        expect(glance('Groceries\n$table\n\n2 + 3').result, '5');
+      });
+
+      test('under a title, with nothing after the table', () {
+        expect(glance('Groceries\n$table').listed, 'Tea · 4');
+        expect(glance('Groceries\n$table\n\n- \n').listed, 'Tea · 4');
+      });
+
+      test('opening the note, as its title is the header row', () {
+        expect(
+          glance('$table\n\nBuy before Friday').listed,
+          'Buy before Friday',
+        );
+        expect(glance(table).listed, 'Tea · 4');
+      });
+
+      test('a header and its rule alone show nothing', () {
+        expect(
+          glance('Groceries\n| Item | Price |\n| --- | --- |').listed,
+          isNull,
+        );
+        expect(glance('| Item | Price |\n| --- | --- |').listed, isNull);
+      });
+
+      test('words before the table stay the line', () {
+        expect(glance('Groceries\nFor Friday\n$table').listed, 'For Friday');
+        expect(glance('Groceries\n\n- milk\n$table').listed, 'milk');
+      });
     });
 
     test("a list's marker and a task's box stay out of the line, and an "
