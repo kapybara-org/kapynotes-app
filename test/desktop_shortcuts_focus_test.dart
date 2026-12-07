@@ -298,6 +298,16 @@ void main() {
           await control.arrive(tester);
           final before = panelShown();
           await press(tester, ShortcutAction.toggleKapyAi);
+          if (before) {
+            // Open beside what was clicked, the key goes to its field first,
+            // and closes it from there.
+            expect(panelShown(), isTrue, reason: 'toggleKapyAi');
+            expect(
+              FocusManager.instance.primaryFocus?.debugLabel,
+              'kapy-ai-composer',
+            );
+            await press(tester, ShortcutAction.toggleKapyAi);
+          }
           expect(panelShown(), !before, reason: 'toggleKapyAi');
         });
       }
