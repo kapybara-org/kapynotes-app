@@ -17,12 +17,12 @@ import '../../sync/key_bundle.dart';
 import '../../sync/recovery_key.dart';
 import '../../sync/sync_service.dart';
 import '../editor/editor_context_menu.dart';
-import 'encryption_pane.dart';
-import 'password_row.dart';
-import 'recovery_key_dialog.dart';
-import 'sign_out_others_row.dart';
 import '../profile_avatar.dart';
+import '../settings/settings_glyphs.dart';
 import '../settings_rows.dart';
+import '../spaces_rail.dart' show SignedOutFace;
+import 'encryption_pane.dart';
+import 'recovery_key_dialog.dart';
 
 /// Everything about the account, in one settings pane.
 ///
@@ -36,6 +36,7 @@ class SyncPane extends StatelessWidget {
     required this.account,
     this.wasSignedIn = false,
     this.middle = const [],
+    this.onSecurity,
     this.saveTextFile,
     this.passphraseGenerator,
   });
@@ -46,9 +47,11 @@ class SyncPane extends StatelessWidget {
   /// its notes syncing.
   final bool wasSignedIn;
 
-  /// Groups between the account's own and the way out of it: the plan and
-  /// sharing, in settings.
+  /// Groups between the header and sync: the plan, in settings.
   final List<Widget> middle;
+
+  /// Opens Sign-in and security, one level in. Null leaves its row out.
+  final VoidCallback? onSecurity;
   final TextFileSaver? saveTextFile;
   final String Function()? passphraseGenerator;
 
@@ -77,13 +80,16 @@ class SyncPane extends StatelessWidget {
         AccountState.ready => _Ready(
           account: account,
           middle: middle,
-          saveTextFile: saveTextFile,
-          passphraseGenerator: passphraseGenerator,
+          onSecurity: onSecurity,
         ),
       },
     );
   }
 }
+
+/// "this Mac", "this PC", "this iPhone": the device a sentence is shown on.
+String get _thisDevice =>
+    'this ${AppPlatform.isWindows ? 'PC' : thisDeviceKind}';
 
 class _Busy extends StatelessWidget {
   const _Busy();
@@ -101,48 +107,123 @@ class _Busy extends StatelessWidget {
   );
 }
 
-/// The shared frame: a sentence saying where things stand, then the controls.
+/// The head of the pane: a picture, a name in large type, and the words
+/// under it, centred, as System Settings heads an account.
+class _Hero extends StatelessWidget {
+  const _Hero({
+    super.key,
+    required this.title,
+    this.mark,
+    this.lines = const [],
+    this.below = const [],
+  });
+
+  final Widget? mark;
+  final String title;
+  final List<String> lines;
+  final List<Widget> below;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Padding(
+      padding: const EdgeInsets.only(top: 18, bottom: 4),
+      child: Column(
+        children: [
+          if (mark case final mark?) ...[mark, const SizedBox(height: 10)],
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: chromeStyle(
+              size: 20,
+              line: 26,
+              weight: AppWeight.semibold,
+              color: palette.textPrimary,
+            ),
+          ),
+          for (final line in lines) ...[
+            const SizedBox(height: 6),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Text(
+                line,
+                textAlign: TextAlign.center,
+                style: chromeStyle(
+                  size: 13,
+                  line: 18,
+                  weight: AppWeight.regular,
+                  color: palette.textTertiary,
+                ),
+              ),
+            ),
+          ],
+          for (final widget in below) ...[const SizedBox(height: 12), widget],
+        ],
+      ),
+    );
+  }
+}
+
+/// A form: where things stand at the top, then the card that asks, then the
+/// other ways on as rows of their own.
 class _Panel extends StatelessWidget {
   const _Panel({
     super.key,
     required this.title,
     required this.blurb,
-    required this.children,
+    required this.body,
+    this.mark,
+    this.rows = const [],
   });
 
   final String title;
   final String blurb;
-  final List<Widget> children;
+  final Widget? mark;
+
+  /// What goes in the card that asks.
+  final List<Widget> body;
+  final List<Widget> rows;
 
   @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: AppTypeScale.title,
-            fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
-            color: palette.textPrimary,
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _Hero(mark: mark, title: title, lines: [blurb]),
+      SizedBox(height: SettingsMetrics.groupGap),
+      SettingsGroup(
+        children: [
+          Padding(
+            padding: EdgeInsets.all(SettingsMetrics.inset + 4),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: body,
+            ),
           ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          blurb,
-          style: TextStyle(
-            fontSize: AppTypeScale.body,
-            color: palette.textSecondary,
-            height: 1.4,
-          ),
-        ),
-        const SizedBox(height: 14),
-        ...children,
+        ],
+      ),
+      if (rows.isNotEmpty) ...[
+        SizedBox(height: SettingsMetrics.groupGap),
+        SettingsGroup(children: rows),
       ],
-    );
-  }
+    ],
+  );
+}
+
+/// A row that goes somewhere: its words and the chevron.
+class _Way extends StatelessWidget {
+  const _Way(this.title, {super.key, this.onTap, this.destructive = false});
+
+  final String title;
+  final VoidCallback? onTap;
+  final bool destructive;
+
+  @override
+  Widget build(BuildContext context) => SettingsRow(
+    title: title,
+    destructive: destructive,
+    trailing: destructive ? null : const SettingsValue(''),
+    onTap: onTap,
+  );
 }
 
 class _Field extends StatelessWidget {
@@ -165,36 +246,110 @@ class _Field extends StatelessWidget {
   final VoidCallback? onSubmitted;
 
   @override
+  Widget build(BuildContext context) => SettingsField(
+    controller: controller,
+    hint: hint,
+    obscure: obscure,
+    autofocus: autofocus,
+    keyboardType: keyboardType,
+    onSubmitted: onSubmitted,
+  );
+}
+
+/// A filled well to type into, ringed in the accent while it has focus.
+class SettingsField extends StatelessWidget {
+  const SettingsField({
+    super.key,
+    required this.controller,
+    required this.hint,
+    this.obscure = false,
+    this.autofocus = false,
+    this.keyboardType,
+    this.onSubmitted,
+    this.maxLength,
+    this.inputFormatters,
+    this.capitalization = TextCapitalization.none,
+  });
+
+  final TextEditingController controller;
+  final String hint;
+  final bool obscure;
+  final bool autofocus;
+  final TextInputType? keyboardType;
+  final VoidCallback? onSubmitted;
+  final int? maxLength;
+  final List<TextInputFormatter>? inputFormatters;
+  final TextCapitalization capitalization;
+
+  @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: TextField(
-        contextMenuBuilder: kapyTextFieldMenu,
-        controller: controller,
-        obscureText: obscure,
-        autofocus: autofocus,
-        keyboardType: keyboardType,
-        autocorrect: false,
-        enableSuggestions: false,
-        style: TextStyle(
-          fontSize: AppTypeScale.control,
-          color: palette.textPrimary,
+    final touch = !AppPlatform.hasPointer;
+    OutlineInputBorder ring(Color? color) => OutlineInputBorder(
+      borderRadius: BorderRadius.circular(touch ? 10 : 6),
+      borderSide: color == null
+          ? BorderSide.none
+          : BorderSide(color: color, width: 1.5),
+    );
+    return TextField(
+      contextMenuBuilder: kapyTextFieldMenu,
+      controller: controller,
+      obscureText: obscure,
+      autofocus: autofocus,
+      keyboardType: keyboardType,
+      autocorrect: false,
+      enableSuggestions: false,
+      maxLength: maxLength,
+      inputFormatters: inputFormatters,
+      textCapitalization: capitalization,
+      style: chromeStyle(
+        size: SettingsMetrics.titleSize,
+        line: SettingsMetrics.titleLine,
+        weight: AppWeight.regular,
+        color: palette.textPrimary,
+      ),
+      onSubmitted: (_) => onSubmitted?.call(),
+      decoration: InputDecoration(
+        hintText: hint,
+        hintStyle: chromeStyle(
+          size: SettingsMetrics.titleSize,
+          line: SettingsMetrics.titleLine,
+          weight: AppWeight.regular,
+          color: palette.textTertiary,
         ),
-        onSubmitted: (_) => onSubmitted?.call(),
-        decoration: InputDecoration(
-          hintText: hint,
-          isDense: true,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 10,
-            vertical: 11,
-          ),
-          filled: true,
-          fillColor: palette.controlBackground,
+        isDense: true,
+        counterText: '',
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: touch ? 13 : 8,
         ),
+        filled: true,
+        fillColor: palette.controlBackground,
+        border: ring(null),
+        enabledBorder: ring(null),
+        disabledBorder: ring(null),
+        focusedBorder: ring(palette.accent),
       ),
     );
   }
+}
+
+/// A form's last field with its button beside it, as a search field and its
+/// Go sit together.
+class _FieldWithAction extends StatelessWidget {
+  const _FieldWithAction({required this.field, required this.action});
+
+  final Widget field;
+  final Widget action;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Expanded(child: field),
+      const SizedBox(width: 8),
+      action,
+    ],
+  );
 }
 
 class _Message extends StatelessWidget {
@@ -206,10 +361,11 @@ class _Message extends StatelessWidget {
     padding: const EdgeInsets.only(top: 10),
     child: Text(
       text,
-      style: TextStyle(
-        fontSize: AppTypeScale.small,
-        color: context.palette.textSecondary,
-        height: 1.4,
+      style: chromeStyle(
+        size: SettingsMetrics.noteSize,
+        line: SettingsMetrics.noteLine,
+        weight: AppWeight.regular,
+        color: context.palette.textTertiary,
       ),
     ),
   );
@@ -322,10 +478,12 @@ class _SignInFormState extends State<_SignInForm> {
 
   @override
   Widget build(BuildContext context) {
+    final resetting =
+        _step == _SignInStep.resetRequest || _step == _SignInStep.resetCode;
+    final fields = _fields();
     return _Panel(
-      title: _step == _SignInStep.resetRequest || _step == _SignInStep.resetCode
-          ? 'Reset your password'
-          : 'Sign in',
+      mark: const SignedOutFace(extent: 72),
+      title: resetting ? 'Reset your password' : "You're not signed in",
       blurb: switch (_step) {
         _SignInStep.code =>
           'Enter the 6-digit code sent to $_address. It expires in 10 minutes.',
@@ -336,28 +494,43 @@ class _SignInFormState extends State<_SignInForm> {
         _ =>
           widget.account.signedOutReason ??
               (widget.wasSignedIn
-                  ? "You're not signed in. New changes are only on this "
-                        'device. Sign in again to sync them.'
-                  : "You're not signed in. Notes are only on this device. "
-                        'Sign in to sync them across your devices, encrypted.'),
+                  ? 'New changes are only on this device. Sign in again to '
+                        'keep them on every device.'
+                  : 'Notes are only on this device. Sign in to keep them on '
+                        'every device, encrypted.'),
       },
-      children: [
+      body: [
+        for (final field in fields.take(fields.length - 1)) ...[
+          field,
+          const SizedBox(height: 8),
+        ],
+        _FieldWithAction(
+          field: fields.last,
+          action: SettingsRowButton(
+            key: const ValueKey('sign-in-continue'),
+            label: _primaryLabel,
+            prominent: true,
+            onPressed: _busy ? null : _primaryAction,
+          ),
+        ),
+        if (_step == _SignInStep.email)
+          const _Message('We email you a 6-digit code. No password needed.'),
         if (!KeyringStatus.instance.available)
           const _Message(KeyringNotice.signIn),
-        ..._fields(),
-        ..._actions(),
         if (_note != null) _Message(_note!),
         if (widget.account.lastError != null)
           _Message(widget.account.lastError!),
       ],
+      rows: _ways(),
     );
   }
 
   List<Widget> _fields() => switch (_step) {
     _SignInStep.email || _SignInStep.resetRequest => [
       _Field(
+        key: const ValueKey('sign-in-email'),
         controller: _email,
-        hint: 'Email',
+        hint: 'you@example.com',
         autofocus: true,
         keyboardType: TextInputType.emailAddress,
         onSubmitted: _busy ? null : _primaryAction,
@@ -365,11 +538,13 @@ class _SignInFormState extends State<_SignInForm> {
     ],
     _SignInStep.password => [
       _Field(
+        key: const ValueKey('sign-in-email'),
         controller: _email,
-        hint: 'Email',
+        hint: 'you@example.com',
         keyboardType: TextInputType.emailAddress,
       ),
       _Field(
+        key: const ValueKey('sign-in-password'),
         controller: _password,
         hint: 'Password',
         obscure: true,
@@ -395,6 +570,7 @@ class _SignInFormState extends State<_SignInForm> {
         keyboardType: TextInputType.number,
       ),
       _Field(
+        key: const ValueKey('reset-password'),
         controller: _password,
         hint: 'New password',
         obscure: true,
@@ -404,7 +580,7 @@ class _SignInFormState extends State<_SignInForm> {
   };
 
   String get _primaryLabel => switch (_step) {
-    _SignInStep.email => 'Email me a code',
+    _SignInStep.email => 'Continue',
     _SignInStep.code => 'Sign in',
     _SignInStep.password => 'Sign in',
     _SignInStep.resetRequest => 'Email me a code',
@@ -432,54 +608,32 @@ class _SignInFormState extends State<_SignInForm> {
     ),
   };
 
-  List<Widget> _actions() => [
-    FilledButton(
-      onPressed: _busy ? null : _primaryAction,
-      child: Text(_primaryLabel),
-    ),
-    const SizedBox(height: 6),
-    Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: switch (_step) {
-        _SignInStep.email => [
-          TextButton(
-            onPressed: _busy ? null : () => _goTo(_SignInStep.password),
-            child: const Text('Use a password'),
-          ),
-        ],
-        _SignInStep.password => [
-          TextButton(
-            onPressed: _busy ? null : () => _goTo(_SignInStep.email),
-            child: const Text('Email me a code instead'),
-          ),
-          TextButton(
-            onPressed: _busy ? null : () => _goTo(_SignInStep.resetRequest),
-            child: const Text('Forgot password?'),
-          ),
-        ],
-        _SignInStep.code || _SignInStep.resetCode => [
-          TextButton(
-            onPressed: _busy ? null : () => _goTo(_SignInStep.email),
-            child: const Text('Start over'),
-          ),
-          TextButton(
-            onPressed: _busy
-                ? null
-                : _step == _SignInStep.code
-                ? _sendSignInCode
-                : _sendResetCode,
-            child: const Text('Send another'),
-          ),
-        ],
-        _SignInStep.resetRequest => [
-          TextButton(
-            onPressed: _busy ? null : () => _goTo(_SignInStep.password),
-            child: const Text('Back'),
-          ),
-        ],
-      },
-    ),
-  ];
+  List<Widget> _ways() {
+    VoidCallback? go(_SignInStep step) => _busy ? null : () => _goTo(step);
+    return switch (_step) {
+      _SignInStep.email => [
+        _Way('Use a password instead', onTap: go(_SignInStep.password)),
+      ],
+      _SignInStep.password => [
+        _Way('Email me a code instead', onTap: go(_SignInStep.email)),
+        _Way('Forgot password?', onTap: go(_SignInStep.resetRequest)),
+      ],
+      _SignInStep.code || _SignInStep.resetCode => [
+        _Way(
+          'Send another code',
+          onTap: _busy
+              ? null
+              : _step == _SignInStep.code
+              ? _sendSignInCode
+              : _sendResetCode,
+        ),
+        _Way('Start over', onTap: go(_SignInStep.email)),
+      ],
+      _SignInStep.resetRequest => [
+        _Way('Back to signing in', onTap: go(_SignInStep.password)),
+      ],
+    };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -493,7 +647,7 @@ class _ProfileSetup extends StatelessWidget {
   Widget build(BuildContext context) => _Panel(
     title: 'What should people call you?',
     blurb: 'This name appears when you share notes.',
-    children: [_ProfileEditor(account: account, firstRun: true)],
+    body: [_ProfileEditor(account: account, firstRun: true)],
   );
 }
 
@@ -614,7 +768,12 @@ class _ProfileEditorState extends State<_ProfileEditor> {
   Widget build(BuildContext context) {
     final user = widget.account.user;
     if (user == null) return const SizedBox.shrink();
-    final palette = context.palette;
+    final save = SettingsRowButton(
+      key: const ValueKey('save-profile'),
+      label: widget.firstRun ? 'Continue' : 'Save',
+      prominent: true,
+      onPressed: _busy || !_valid ? null : _save,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -624,79 +783,62 @@ class _ProfileEditorState extends State<_ProfileEditor> {
               key: const ValueKey('profile-avatar'),
               name: _name.text.trim().isEmpty ? user.displayName : _name.text,
               image: _image,
-              extent: 64,
+              extent: 56,
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  OutlinedButton.icon(
-                    key: const ValueKey('choose-profile-photo'),
-                    onPressed: _busy ? null : _pickImage,
-                    icon: const KapyIcon(KapyIcons.addAPhotoOutlined, size: 17),
-                    label: Text(_image == null ? 'Add photo' : 'Change photo'),
-                  ),
-                  if (_image != null)
-                    TextButton(
-                      key: const ValueKey('remove-profile-photo'),
-                      onPressed: _busy
-                          ? null
-                          : () => setState(() {
-                              _image = null;
-                              _imageChanged = true;
-                            }),
-                      child: const Text('Use default avatar'),
-                    ),
-                ],
-              ),
+            const SizedBox(width: 14),
+            SettingsRowButton(
+              key: const ValueKey('choose-profile-photo'),
+              label: _image == null ? 'Add photo…' : 'Change photo…',
+              onPressed: _busy ? null : _pickImage,
             ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          key: const ValueKey('profile-name'),
-          contextMenuBuilder: kapyTextFieldMenu,
-          controller: _name,
-          autofocus: widget.firstRun,
-          maxLength: 50,
-          textCapitalization: TextCapitalization.words,
-          inputFormatters: [
-            LengthLimitingTextInputFormatter(50),
-            FilteringTextInputFormatter.deny(RegExp(r'[\u0000-\u001f\u007f]')),
-          ],
-          decoration: InputDecoration(
-            labelText: 'Name',
-            helperText: 'Shown to people you share notes with',
-            filled: true,
-            fillColor: palette.controlBackground,
-          ),
-          onSubmitted: (_) => _save(),
-        ),
-        const SizedBox(height: 4),
-        if (widget.onClose case final close?)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              TextButton(
-                key: const ValueKey('cancel-profile'),
-                onPressed: _busy ? null : close,
-                child: const Text('Cancel'),
-              ),
+            if (_image != null) ...[
               const SizedBox(width: 8),
-              FilledButton(
-                key: const ValueKey('save-profile'),
-                onPressed: _busy || !_valid ? null : _save,
-                child: const Text('Save'),
+              SettingsRowButton(
+                key: const ValueKey('remove-profile-photo'),
+                label: 'Use default picture',
+                onPressed: _busy
+                    ? null
+                    : () => setState(() {
+                        _image = null;
+                        _imageChanged = true;
+                      }),
               ),
             ],
-          )
-        else
-          FilledButton(
-            key: const ValueKey('save-profile'),
-            onPressed: _busy || !_valid ? null : _save,
-            child: Text(widget.firstRun ? 'Continue' : 'Save profile'),
+          ],
+        ),
+        const SizedBox(height: 14),
+        _FieldWithAction(
+          field: SettingsField(
+            key: const ValueKey('profile-name'),
+            controller: _name,
+            hint: 'Your name',
+            autofocus: widget.firstRun,
+            maxLength: 50,
+            capitalization: TextCapitalization.words,
+            inputFormatters: [
+              LengthLimitingTextInputFormatter(50),
+              FilteringTextInputFormatter.deny(
+                RegExp(r'[\u0000-\u001f\u007f]'),
+              ),
+            ],
+            onSubmitted: _save,
           ),
+          action: widget.onClose == null
+              ? save
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SettingsRowButton(
+                      key: const ValueKey('cancel-profile'),
+                      label: 'Cancel',
+                      onPressed: _busy ? null : widget.onClose,
+                    ),
+                    const SizedBox(width: 8),
+                    save,
+                  ],
+                ),
+        ),
+        const _Message('Shown to people you share notes with.'),
         if (widget.account.lastError case final error?) _Message(error),
       ],
     );
@@ -757,9 +899,7 @@ class _PassphraseFormState extends State<_PassphraseForm> {
     key: const ValueKey('passphrase-setup'),
     title: 'Save your passphrase',
     blurb: 'Use it to unlock your notes on other devices.',
-    children: [
-      if (!KeyringStatus.instance.available)
-        const _Message(KeyringNotice.passphrase),
+    body: [
       GeneratedPassphrase(
         passphrase: _passphrase,
         saveTextFile: widget.saveTextFile,
@@ -767,13 +907,18 @@ class _PassphraseFormState extends State<_PassphraseForm> {
         onSaving: (saving) => setState(() => _savingFile = saving),
         onProblem: (problem) => setState(() => _problem = problem),
       ),
-      const SizedBox(height: 12),
-      FilledButton.icon(
-        key: const ValueKey('confirm-passphrase-saved'),
-        onPressed: _busy || _savingFile ? null : _create,
-        icon: const KapyIcon(KapyIcons.checkRounded),
-        label: const Text("I've saved my passphrase"),
+      const SizedBox(height: 14),
+      Align(
+        alignment: Alignment.centerRight,
+        child: SettingsRowButton(
+          key: const ValueKey('confirm-passphrase-saved'),
+          label: "I've saved my passphrase",
+          prominent: true,
+          onPressed: _busy || _savingFile ? null : _create,
+        ),
       ),
+      if (!KeyringStatus.instance.available)
+        const _Message(KeyringNotice.passphrase),
       if (_problem != null) _Message(_problem!),
     ],
   );
@@ -881,7 +1026,15 @@ class _UnlockFormState extends State<_UnlockForm> {
     final reset = widget.account.state == AccountState.keysChanged
         ? widget.account.resetElsewhere
         : null;
+    final user = widget.account.user;
     return _Panel(
+      mark: user == null
+          ? null
+          : ProfileAvatar(
+              name: user.displayName,
+              image: user.image,
+              extent: 72,
+            ),
       title: reset != null ? 'Enter your new passphrase' : 'Unlock your notes',
       blurb: reset != null
           ? 'Encryption was reset on ${changeDate(reset.at)} from '
@@ -898,65 +1051,68 @@ class _UnlockFormState extends State<_UnlockForm> {
                     'keep syncing.',
               null => 'Enter your passphrase to unlock notes on this device.',
             },
-      children: [
-        if (!KeyringStatus.instance.available)
-          const _Message(KeyringNotice.unlock),
-        _Field(
-          key: ValueKey(_usingRecoveryKey),
-          controller: _input,
-          hint: _usingRecoveryKey ? 'Recovery key' : 'Passphrase',
-          obscure: !_usingRecoveryKey,
-          autofocus: true,
-          onSubmitted: _busy ? null : _unlock,
-        ),
-        const SizedBox(height: 4),
-        FilledButton(
-          onPressed: _busy ? null : _unlock,
-          child: const Text('Unlock'),
-        ),
-        const SizedBox(height: 6),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            TextButton(
-              onPressed: _busy
-                  ? null
-                  : () => setState(() {
-                      _usingRecoveryKey = !_usingRecoveryKey;
-                      _input.clear();
-                      _problem = null;
-                    }),
-              child: Text(
-                _usingRecoveryKey ? 'Use my passphrase' : 'Use my recovery key',
-              ),
-            ),
-            TextButton(
-              onPressed: _busy
-                  ? null
-                  : () => unawaited(
-                      _runAccountAction(
-                        context,
-                        waiting: 'Signing out…',
-                        done: 'Signed out',
-                        action: widget.account.signOut,
-                      ),
-                    ),
-              child: const Text('Sign out'),
-            ),
-          ],
-        ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton(
-            key: const ValueKey('reset-encryption'),
-            onPressed: _busy ? null : _reset,
-            child: const Text('Lost both? Reset encryption'),
+      body: [
+        _FieldWithAction(
+          field: _Field(
+            key: ValueKey(_usingRecoveryKey),
+            controller: _input,
+            hint: _usingRecoveryKey ? 'Recovery key' : 'Passphrase',
+            obscure: !_usingRecoveryKey,
+            autofocus: true,
+            onSubmitted: _busy ? null : _unlock,
+          ),
+          action: SettingsRowButton(
+            key: const ValueKey('unlock'),
+            label: 'Unlock',
+            prominent: true,
+            onPressed: _busy ? null : _unlock,
           ),
         ),
+        if (!KeyringStatus.instance.available)
+          const _Message(KeyringNotice.unlock),
         if (_problem != null) _Message(_problem!),
+      ],
+      rows: [
+        _Way(
+          _usingRecoveryKey ? 'Use my passphrase' : 'Use my recovery key',
+          key: const ValueKey('unlock-switch'),
+          onTap: _busy
+              ? null
+              : () => setState(() {
+                  _usingRecoveryKey = !_usingRecoveryKey;
+                  _input.clear();
+                  _problem = null;
+                }),
+        ),
+        _Way(
+          'Lost both? Reset encryption',
+          key: const ValueKey('reset-encryption'),
+          onTap: _busy ? null : _reset,
+        ),
+        _Way(
+          'Sign out',
+          key: const ValueKey('unlock-sign-out'),
+          onTap: _busy
+              ? null
+              : () => unawaited(
+                  _runAccountAction(
+                    context,
+                    waiting: 'Signing out…',
+                    done: 'Signed out',
+                    action: widget.account.signOut,
+                  ),
+                ),
+        ),
         // Still here whatever the lock state, as the stores require: closing
         // an account never needs the key.
-        _DeleteAccount(account: widget.account, enabled: !_busy),
+        _Way(
+          'Delete account…',
+          key: const ValueKey('delete-account'),
+          destructive: true,
+          onTap: _busy
+              ? null
+              : () => confirmDeleteAccount(context, widget.account),
+        ),
       ],
     );
   }
@@ -976,29 +1132,40 @@ class _AccountSwitch extends StatelessWidget {
       blurb:
           'Add them to $email to sync them, or discard them from this device. '
           'Discarded notes cannot be recovered.',
-      children: [
-        FilledButton(
-          onPressed: () => unawaited(
-            _runAccountAction(
-              context,
-              waiting: 'Adding notes to this account…',
-              done: 'Notes added to this account',
-              action: () => account.resolveAccountSwitch(keepLocalNotes: true),
+      body: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            SettingsRowButton(
+              key: const ValueKey('discard-local-notes'),
+              label: 'Discard local notes',
+              destructive: true,
+              onPressed: () => unawaited(
+                _runAccountAction(
+                  context,
+                  waiting: 'Removing local notes…',
+                  done: 'Local notes removed',
+                  action: () =>
+                      account.resolveAccountSwitch(keepLocalNotes: false),
+                ),
+              ),
             ),
-          ),
-          child: const Text('Add and sync'),
-        ),
-        const SizedBox(height: 6),
-        TextButton(
-          onPressed: () => unawaited(
-            _runAccountAction(
-              context,
-              waiting: 'Removing local notes…',
-              done: 'Local notes removed',
-              action: () => account.resolveAccountSwitch(keepLocalNotes: false),
+            const SizedBox(width: 8),
+            SettingsRowButton(
+              key: const ValueKey('keep-local-notes'),
+              label: 'Add and sync',
+              prominent: true,
+              onPressed: () => unawaited(
+                _runAccountAction(
+                  context,
+                  waiting: 'Adding notes to this account…',
+                  done: 'Notes added to this account',
+                  action: () =>
+                      account.resolveAccountSwitch(keepLocalNotes: true),
+                ),
+              ),
             ),
-          ),
-          child: const Text('Discard local notes'),
+          ],
         ),
       ],
     );
@@ -1007,9 +1174,10 @@ class _AccountSwitch extends StatelessWidget {
 
 // ---------------------------------------------------------------------------
 
-/// Signed in and unlocked: who you are, and the account's few controls.
+/// Signed in and unlocked: who you are, the plan, sync, the devices, and the
+/// ways out.
 ///
-/// The profile is a card with an Edit button rather than a form left open.
+/// The profile is a head with an Edit button rather than a form left open.
 /// A name field waiting to be typed into, over a full-width Save, made the
 /// pane read as a page to fill in every time it was visited — when a name is
 /// set once and the pane is mostly opened to sync, share or sign out.
@@ -1017,13 +1185,11 @@ class _Ready extends StatefulWidget {
   const _Ready({
     required this.account,
     required this.middle,
-    required this.saveTextFile,
-    required this.passphraseGenerator,
+    required this.onSecurity,
   });
   final Account account;
   final List<Widget> middle;
-  final TextFileSaver? saveTextFile;
-  final String Function()? passphraseGenerator;
+  final VoidCallback? onSecurity;
 
   @override
   State<_Ready> createState() => _ReadyState();
@@ -1032,12 +1198,25 @@ class _Ready extends StatefulWidget {
 class _ReadyState extends State<_Ready> {
   bool _editing = false;
 
+  /// The account's devices; null hides them, for a server without the list.
+  List<SyncDevice>? _devices;
+
   Account get account => widget.account;
 
-  String get _status => account.sync?.personalNeedsPro ?? false
-      ? 'Sync paused · Upgrade to Pro to resume'
-      : _syncStatus;
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadDevices());
+  }
 
+  Future<void> _loadDevices() async {
+    final devices = await account.devices();
+    if (mounted) setState(() => _devices = devices);
+  }
+
+  bool get _paused => account.sync?.personalNeedsPro ?? false;
+
+  /// Where sync stands, said after "Sync": Just now, Syncing…, Offline.
   String get _syncStatus => switch (account.sync?.status) {
     SyncStatus.syncing => 'Syncing…',
     SyncStatus.offline => 'Offline. Will retry',
@@ -1045,18 +1224,27 @@ class _ReadyState extends State<_Ready> {
     SyncStatus.signedOut => 'Checking your sign-in. Will retry',
     SyncStatus.failed => account.sync?.lastError ?? 'Sync failed',
     SyncStatus.locked => 'Locked',
-    _ => _lastSynced,
+    _ => switch (account.sync?.lastSyncedAt) {
+      final at? => seenAgo(at),
+      null => 'Not synced yet',
+    },
   };
 
-  String get _lastSynced {
-    final at = account.sync?.lastSyncedAt;
-    if (at == null) return 'Not synced yet';
-    final ago = DateTime.now().difference(at);
-    if (ago.inSeconds < 60) return 'Synced just now';
-    if (ago.inMinutes < 60) return 'Synced ${ago.inMinutes}m ago';
-    if (ago.inHours < 24) return 'Synced ${ago.inHours}h ago';
-    return 'Synced ${ago.inDays}d ago';
-  }
+  /// The same, for the chip under the name.
+  String get _chip => _paused
+      ? 'Sync paused'
+      : switch (account.sync?.status) {
+          SyncStatus.syncing ||
+          SyncStatus.offline ||
+          SyncStatus.unreachable ||
+          SyncStatus.signedOut ||
+          SyncStatus.failed ||
+          SyncStatus.locked => _syncStatus,
+          _ => switch (account.sync?.lastSyncedAt) {
+            final at? => 'Synced ${seenAgo(at).toLowerCase()}',
+            null => 'Not synced yet',
+          },
+        };
 
   Future<void> _syncNow() async {
     final sync = account.sync;
@@ -1083,165 +1271,346 @@ class _ReadyState extends State<_Ready> {
     }
   }
 
+  Future<void> _signOut() async {
+    // A tap on a phone's row is easier to make by mistake than a press on a
+    // button, and signing out forgets the key.
+    if (!AppPlatform.hasPointer) {
+      final sure = await showSettingsConfirm(
+        context,
+        title: 'Sign out?',
+        body:
+            'Your notes stay on $_thisDevice. Signing in again needs your '
+            'passphrase.',
+        action: 'Sign out',
+        actionKey: const ValueKey('sign-out-confirm'),
+      );
+      if (!sure || !mounted) return;
+    }
+    if (!mounted) return;
+    await _runAccountAction(
+      context,
+      waiting: 'Signing out…',
+      done: 'Signed out',
+      action: account.signOut,
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      if (!KeyringStatus.instance.available)
-        const SettingsNote(KeyringNotice.syncing),
-      SettingsGroup(
-        children: [
-          if (_editing)
-            Padding(
-              padding: const EdgeInsets.all(12),
-              child: _ProfileEditor(
-                account: account,
-                onClose: () => setState(() => _editing = false),
-              ),
-            )
-          else
-            _ProfileRow(
-              account: account,
-              onEdit: () => setState(() => _editing = true),
-            ),
-          PasswordRow(account: account),
-          SettingsRow(
-            key: const ValueKey('sync-status'),
-            title: 'Sync',
-            subtitle: _status,
-            trailing: SettingsRowButton(
-              key: const ValueKey('sync-now'),
-              label: 'Sync now',
-              onPressed: account.isSyncing ? null : () => unawaited(_syncNow()),
-            ),
-          ),
-        ],
-      ),
-      for (final group in widget.middle) ...[
-        SizedBox(height: SettingsMetrics.groupGap),
-        group,
-      ],
-      SizedBox(height: SettingsMetrics.groupGap),
-      EncryptionGroup(
-        account: account,
-        saveTextFile: widget.saveTextFile,
-        passphraseGenerator: widget.passphraseGenerator,
-      ),
-      SizedBox(height: SettingsMetrics.groupGap),
-      const SettingsLabel('Sign out or delete'),
-      SettingsGroup(
-        children: [
-          // The row is not the button, because signing out forgets the key,
-          // and a stray click should not cost a passphrase.
-          SettingsRow(
-            key: const ValueKey('sign-out-row'),
-            title: 'Sign out',
-            subtitle: 'Your notes stay on this device',
-            trailing: SettingsRowButton(
-              key: const ValueKey('sign-out'),
-              label: 'Sign out',
-              onPressed: () => unawaited(
-                _runAccountAction(
-                  context,
-                  waiting: 'Signing out…',
-                  done: 'Signed out',
-                  action: account.signOut,
+  Widget build(BuildContext context) {
+    final pointer = AppPlatform.hasPointer;
+    final devices = _devices;
+    final gap = SizedBox(height: SettingsMetrics.groupGap);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_editing)
+          SettingsGroup(
+            children: [
+              Padding(
+                padding: EdgeInsets.all(SettingsMetrics.inset + 4),
+                child: _ProfileEditor(
+                  account: account,
+                  onClose: () => setState(() => _editing = false),
                 ),
               ),
-            ),
+            ],
+          )
+        else
+          _ProfileHead(
+            account: account,
+            chip: _chip,
+            onEdit: () => setState(() => _editing = true),
           ),
-          SignOutOthersRow(account: account),
-          SettingsRow(
-            title: 'Delete account',
-            subtitle: 'Deletes synced notes from Kapy cloud, for good',
-            destructive: true,
-            trailing: SettingsRowButton(
-              key: const ValueKey('delete-account'),
-              label: 'Delete account…',
-              destructive: true,
-              onPressed: () => _confirm(context, account),
+        if (!KeyringStatus.instance.available)
+          const SettingsNote(KeyringNotice.syncing),
+        for (final group in widget.middle) ...[gap, group],
+        gap,
+        const SettingsLabel('Sync'),
+        SettingsGroup(
+          children: [
+            SettingsRow(
+              key: const ValueKey('sync-status'),
+              title: 'Sync',
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 260),
+                    child: SettingsValue(
+                      _paused ? 'Paused' : _syncStatus,
+                      chevron: false,
+                    ),
+                  ),
+                  if (!_paused) ...[
+                    const SizedBox(width: 10),
+                    SettingsRowButton(
+                      key: const ValueKey('sync-now'),
+                      label: 'Sync now',
+                      onPressed: account.isSyncing
+                          ? null
+                          : () => unawaited(_syncNow()),
+                    ),
+                  ],
+                ],
+              ),
             ),
+          ],
+        ),
+        if (devices != null && devices.isNotEmpty) ...[
+          gap,
+          DevicesGroup(key: const ValueKey('devices'), devices: devices),
+        ],
+        if (widget.onSecurity case final open?) ...[
+          gap,
+          SettingsGroup(
+            children: [
+              SettingsRow(
+                key: const ValueKey('sign-in-security'),
+                leading: const RowMark(_lock),
+                title: 'Sign-in and security',
+                trailing: const SettingsValue(''),
+                onTap: open,
+              ),
+            ],
+          ),
+          const SettingsNote(
+            'Password, passphrase, recovery key and signing out other devices.',
           ),
         ],
-      ),
-    ],
-  );
+        gap,
+        SettingsGroup(
+          children: [
+            // Beside a pointer the row is not the button, because signing
+            // out forgets the key, and a stray click should not cost a
+            // passphrase. A phone's row asks first instead.
+            SettingsRow(
+              key: const ValueKey('sign-out-row'),
+              title: 'Sign out',
+              onTap: pointer ? null : () => unawaited(_signOut()),
+              trailing: pointer
+                  ? SettingsRowButton(
+                      key: const ValueKey('sign-out'),
+                      label: 'Sign out',
+                      onPressed: () => unawaited(_signOut()),
+                    )
+                  : null,
+            ),
+            SettingsRow(
+              key: const ValueKey('delete-account'),
+              title: 'Delete account…',
+              destructive: true,
+              onTap: () => confirmDeleteAccount(context, account),
+            ),
+          ],
+        ),
+        SettingsNote('Signing out keeps your notes on $_thisDevice.'),
+      ],
+    );
+  }
 }
 
-/// Who is signed in, the picture beside the name, and the way to change both.
-class _ProfileRow extends StatelessWidget {
-  const _ProfileRow({required this.account, required this.onEdit});
+/// Who is signed in: the picture, the name over the address, the plan and
+/// sync as two chips, and Edit profile.
+class _ProfileHead extends StatelessWidget {
+  const _ProfileHead({
+    required this.account,
+    required this.chip,
+    required this.onEdit,
+  });
 
   final Account account;
+  final String chip;
   final VoidCallback onEdit;
 
   @override
   Widget build(BuildContext context) {
     final user = account.user;
     if (user == null) return const SizedBox.shrink();
-    return Padding(
+    final billing = account.billing;
+    final plan = billing?.entitlements;
+    final planChip = switch (plan) {
+      null => null,
+      _ when billing?.trialRunning ?? false => 'Pro trial',
+      final plan when plan.isPro => 'Pro',
+      _ => 'Free plan',
+    };
+    return _Hero(
       key: const ValueKey('profile-card'),
-      padding: EdgeInsets.symmetric(horizontal: SettingsMetrics.inset),
-      child: Row(
-        children: [
-          ProfileAvatar(
-            key: const ValueKey('profile-avatar'),
-            name: user.displayName,
-            image: user.image,
-            extent: 36,
+      mark: ProfileAvatar(
+        key: const ValueKey('profile-avatar'),
+        name: user.displayName,
+        image: user.image,
+        extent: 72,
+      ),
+      title: user.displayName,
+      lines: [user.email],
+      below: [
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          alignment: WrapAlignment.center,
+          children: [
+            if (planChip != null) _Chip(planChip, strong: true),
+            _Chip(chip),
+          ],
+        ),
+        SettingsRowButton(
+          key: const ValueKey('edit-profile'),
+          label: 'Edit profile',
+          onPressed: onEdit,
+        ),
+      ],
+    );
+  }
+}
+
+/// A word in a pill: the plan, or where sync stands.
+class _Chip extends StatelessWidget {
+  const _Chip(this.label, {this.strong = false});
+
+  final String label;
+  final bool strong;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: palette.controlBackground,
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: chromeStyle(
+            size: 12,
+            line: 18,
+            weight: strong ? AppWeight.medium : AppWeight.regular,
+            color: strong ? palette.textPrimary : palette.textSecondary,
           ),
-          SizedBox(width: SettingsMetrics.gap),
-          Expanded(
-            child: SettingsRowCopy(
-              title: user.displayName,
-              subtitle: user.email,
-            ),
-          ),
-          const SizedBox(width: 10),
-          SettingsRowButton(
-            key: const ValueKey('edit-profile'),
-            label: 'Edit profile',
-            onPressed: onEdit,
-          ),
-        ],
+        ),
       ),
     );
   }
 }
 
-// ---------------------------------------------------------------------------
+/// The account's signed-in devices: each one's mark, its name, and when it
+/// was last seen, or that it is this one.
+class DevicesGroup extends StatelessWidget {
+  const DevicesGroup({super.key, required this.devices, this.now});
 
-/// The way out of the account entirely, and the last thing in the pane.
-///
-/// Deliberately quiet — a text button, not a filled one — and deliberately
-/// present in every signed-in state. Both stores require it of an app that can
-/// create an account, and someone locked out of their own notes has no other
-/// move to make.
-class _DeleteAccount extends StatelessWidget {
-  const _DeleteAccount({required this.account, this.enabled = true});
+  final List<SyncDevice> devices;
 
-  final Account account;
-  final bool enabled;
+  /// For a test; the clock otherwise.
+  final DateTime? now;
 
   @override
-  Widget build(BuildContext context) => Align(
-    alignment: Alignment.centerLeft,
-    child: TextButton(
-      onPressed: enabled ? () => _confirm(context, account) : null,
-      style: TextButton.styleFrom(
-        foregroundColor: Theme.of(context).colorScheme.error,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const SettingsLabel('Devices'),
+      SettingsGroup(
+        children: [
+          for (final (index, device) in devices.indexed)
+            SettingsRow(
+              key: ValueKey('device-$index'),
+              leading: RowMark(_markFor(device.platform)),
+              title: device.name ?? _unnamed(device.platform),
+              trailing: SettingsValue(
+                device.current
+                    ? 'This ${AppPlatform.isWindows ? 'PC' : thisDeviceKind}'
+                    : seenAgo(device.lastSeenAt, now: now),
+                chevron: false,
+              ),
+            ),
+        ],
       ),
-      child: const Text('Delete account'),
-    ),
+    ],
   );
+
+  static SettingsGlyph _markFor(String? platform) => switch (platform) {
+    'macos' => _laptop,
+    'ios' || 'android' => _phone,
+    _ => _desktop,
+  };
+
+  static String _unnamed(String? platform) => switch (platform) {
+    'macos' => 'Mac',
+    'windows' => 'Windows PC',
+    'linux' => 'Linux computer',
+    'ios' => 'iPhone or iPad',
+    'android' => 'Android device',
+    _ => 'Unknown device',
+  };
 }
 
-Future<void> _confirm(BuildContext context, Account account) =>
-    showDialog<void>(
-      context: context,
-      builder: (context) => _DeleteAccountDialog(account: account),
+/// When something last happened, coarsely: Just now, 5 min ago, 2 hr ago,
+/// Yesterday, 3 days ago, then the date.
+String seenAgo(DateTime at, {DateTime? now}) {
+  final clock = (now ?? DateTime.now()).toLocal();
+  final local = at.toLocal();
+  final ago = clock.difference(local);
+  if (ago.inMinutes < 1) return 'Just now';
+  if (ago.inHours < 1) return '${ago.inMinutes} min ago';
+  final today = DateTime(clock.year, clock.month, clock.day);
+  final day = DateTime(local.year, local.month, local.day);
+  final days = today.difference(day).inDays;
+  if (days < 1) return '${ago.inHours} hr ago';
+  if (days == 1) return 'Yesterday';
+  if (days < 7) return '$days days ago';
+  return changeDate(local, now: clock);
+}
+
+/// A row's mark: a line drawing on a small raised square.
+class RowMark extends StatelessWidget {
+  const RowMark(this.glyph, {super.key});
+
+  final SettingsGlyph glyph;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final touch = !AppPlatform.hasPointer;
+    return Container(
+      width: touch ? 30 : 26,
+      height: touch ? 30 : 26,
+      decoration: BoxDecoration(
+        color: palette.controlBackground,
+        borderRadius: BorderRadius.circular(touch ? 8 : 6),
+      ),
+      alignment: Alignment.center,
+      child: SettingsGlyphIcon(
+        glyph,
+        size: touch ? 17 : 15,
+        color: palette.textSecondary,
+      ),
     );
+  }
+}
+
+const _lock = SettingsGlyph([
+  'M7.5 10.5h9a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-5.5a2 2 0 0 '
+      '1 2-2z',
+  'M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5',
+]);
+const _laptop = SettingsGlyph([
+  'M6 5.5h12a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 '
+      '4.5 14V7A1.5 1.5 0 0 1 6 5.5z',
+  'M2.5 18.5h19',
+]);
+const _phone = SettingsGlyph([
+  'M9.5 3h5A2.5 2.5 0 0 1 17 5.5v13a2.5 2.5 0 0 1-2.5 2.5h-5A2.5 2.5 0 0 1 '
+      '7 18.5v-13A2.5 2.5 0 0 1 9.5 3z',
+  'M11 17.5h2',
+]);
+const _desktop = SettingsGlyph([
+  'M5 4.5h14A1.5 1.5 0 0 1 20.5 6v8a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 '
+      '3.5 14V6A1.5 1.5 0 0 1 5 4.5z',
+  'M9 19.5h6M12 15.5v4',
+]);
 
 Future<void> _runAccountAction(
   BuildContext context, {
@@ -1258,134 +1627,78 @@ Future<void> _runAccountAction(
   }
 }
 
-class _DeleteAccountDialog extends StatefulWidget {
-  const _DeleteAccountDialog({required this.account});
-  final Account account;
-
-  @override
-  State<_DeleteAccountDialog> createState() => _DeleteAccountDialogState();
+/// Deletes the account, once the address typed matches its own: the sheet
+/// says what goes and what stays, and the red button repeats the action.
+Future<void> confirmDeleteAccount(BuildContext context, Account account) async {
+  final email = account.user?.email ?? '';
+  final typed = ValueNotifier('');
+  final matches = ValueNotifier(false);
+  final sure = await showSettingsConfirm(
+    context,
+    title: 'Delete this account?',
+    body:
+        'This deletes your account, your synced notes and attachments, and '
+        'your encryption key, for good. Notes on $_thisDevice stay here. '
+        'Type your email to confirm.',
+    action: 'Delete account',
+    cancel: 'Keep my account',
+    actionKey: const ValueKey('delete-account-confirm'),
+    field: _EmailField(email: email, typed: typed, matches: matches),
+    ready: matches,
+  );
+  if (!sure || !context.mounted) return;
+  final progress = Toast.showProgress(context, 'Deleting account…');
+  if (await account.deleteAccount(typed.value.trim())) {
+    progress.success('Account deleted');
+  } else {
+    progress.error(account.lastError ?? 'Could not delete account');
+  }
 }
 
-class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
-  final _typed = TextEditingController();
-  bool _busy = false;
-  String? _problem;
+/// Delete account's field: the address typed, and whether it is the
+/// account's own.
+class _EmailField extends StatefulWidget {
+  const _EmailField({
+    required this.email,
+    required this.typed,
+    required this.matches,
+  });
+
+  final String email;
+  final ValueNotifier<String> typed;
+  final ValueNotifier<bool> matches;
+
+  @override
+  State<_EmailField> createState() => _EmailFieldState();
+}
+
+class _EmailFieldState extends State<_EmailField> {
+  final _controller = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    // The button enables itself the moment the address matches, so the field
-    // has to be listened to rather than read on submit.
-    _typed.addListener(() => setState(() {}));
+    _controller.addListener(() {
+      final text = _controller.text;
+      widget.typed.value = text;
+      widget.matches.value =
+          widget.email.isNotEmpty &&
+          text.trim().toLowerCase() == widget.email.trim().toLowerCase();
+    });
   }
 
   @override
   void dispose() {
-    _typed.dispose();
+    _controller.dispose();
     super.dispose();
   }
 
-  String get _email => widget.account.user?.email ?? '';
-
-  bool get _matches =>
-      _typed.text.trim().toLowerCase() == _email.trim().toLowerCase() &&
-      _email.isNotEmpty;
-
-  Future<void> _delete() async {
-    setState(() {
-      _busy = true;
-      _problem = null;
-    });
-    final progress = Toast.showProgress(context, 'Deleting account…');
-
-    final ok = await widget.account.deleteAccount(_typed.text.trim());
-    if (!mounted) {
-      if (ok) {
-        progress.success('Account deleted');
-      } else {
-        progress.dismiss();
-      }
-      return;
-    }
-
-    if (ok) {
-      Navigator.of(context).pop();
-      progress.success('Account deleted');
-      return;
-    }
-    final message = widget.account.lastError ?? 'That did not work.';
-    setState(() {
-      _busy = false;
-      _problem = message;
-    });
-    progress.error('Could not delete account');
-  }
-
   @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-
-    return AlertDialog(
-      title: const Text('Delete this account'),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 400),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'This permanently deletes your account, synced notes, '
-              'attachments, and encryption key.',
-              style: TextStyle(
-                fontSize: AppTypeScale.control,
-                color: palette.textPrimary,
-                height: 1.4,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              // The honest version. Nobody can undo this, and saying so is
-              // the same fact the passphrase design has been saying all along.
-              'Notes stored on this device stay here. Everything deleted '
-              'from Kapy cloud cannot be recovered.',
-              style: TextStyle(
-                fontSize: AppTypeScale.control,
-                color: palette.textSecondary,
-                height: 1.4,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Type $_email to confirm.',
-              style: TextStyle(
-                fontSize: AppTypeScale.body,
-                color: palette.textSecondary,
-                height: 1.4,
-              ),
-            ),
-            const SizedBox(height: 8),
-            _Field(
-              controller: _typed,
-              hint: 'Your email address',
-              autofocus: true,
-              keyboardType: TextInputType.emailAddress,
-              onSubmitted: _busy || !_matches ? null : _delete,
-            ),
-            if (_problem != null) _Message(_problem!),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _busy ? null : () => Navigator.of(context).pop(),
-          child: const Text('Keep my account'),
-        ),
-        FilledButton(
-          onPressed: _busy || !_matches ? null : _delete,
-          style: KapyTheme.destructiveButton(context),
-          child: Text(_busy ? 'Deleting…' : 'Delete account'),
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => SettingsField(
+    key: const ValueKey('delete-account-email'),
+    controller: _controller,
+    hint: widget.email,
+    autofocus: true,
+    keyboardType: TextInputType.emailAddress,
+  );
 }

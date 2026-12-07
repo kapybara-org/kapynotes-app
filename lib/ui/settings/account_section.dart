@@ -12,25 +12,138 @@ extension _AccountSection on _SettingsDialogState {
       middle: [
         PlanGroup(account: widget.account!, cloudAccess: widget.cloudAccess),
       ],
+      onSecurity: () => _openSubpage(_securityPage),
     ),
   ];
 
-  ({String title, List<Widget> children})? _accountSubpage(String page) => null;
+  ({String title, List<Widget> children})? _accountSubpage(String page) {
+    if (page != _securityPage) return null;
+    final account = widget.account!;
+    return (
+      title: 'Sign-in and security',
+      children: [
+        ListenableBuilder(
+          listenable: account,
+          builder: (context, _) {
+            // Signed out or locked from elsewhere: the page has nothing left.
+            if (account.state != AccountState.ready) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted && _subpage == _securityPage) _closeSubpage();
+              });
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: _fromGroups(_accountSubpageGroups(page)),
+            );
+          },
+        ),
+      ],
+    );
+  }
 
-  List<_Group> _accountSubpageGroups(String page) => const [];
+  /// Sign-in and security's groups, which search reads too.
+  List<_Group> _accountSubpageGroups(String page) {
+    final account = widget.account;
+    if (page != _securityPage ||
+        account == null ||
+        account.state != AccountState.ready) {
+      return const [];
+    }
+    return [
+      _Group(
+        null,
+        [
+          _Setting(
+            'password-row',
+            'Password',
+            about: 'For signing in without an emailed code',
+            keywords: const ['sign in', 'log in', 'login', 'change password'],
+            row: PasswordRow(account: account),
+          ),
+        ],
+        note: passwordNote(account.hasPassword),
+      ),
+      _Group(
+        null,
+        [
+          _Setting(
+            'passphrase-row',
+            'Passphrase',
+            about: 'Locks your notes so only you can read them',
+            keywords: const [
+              'encryption',
+              'change passphrase',
+              'unlock',
+              'key',
+            ],
+            row: PassphraseRow(account: account),
+          ),
+          _Setting(
+            'recovery-key-row',
+            'Recovery key',
+            about: 'Gets you back in if you forget the passphrase',
+            keywords: const ['recovery', 'lost passphrase', 'backup key'],
+            row: RecoveryKeyRow(account: account),
+          ),
+        ],
+        note: encryptionNote(account),
+      ),
+      if (account.canRestore)
+        _Group(
+          null,
+          [
+            _Setting(
+              'restore-row',
+              'Notes from before the reset',
+              about: 'Brings back what the old passphrase locked',
+              keywords: const ['restore', 'reset', 'old passphrase'],
+              row: RestoreRow(account: account),
+            ),
+          ],
+          note: restoreNote(account),
+        ),
+      _Group(
+        null,
+        [
+          _Setting(
+            'sign-out-others-row',
+            'Sign out other devices',
+            about: 'Every device but this one signs out',
+            keywords: const [
+              'other devices',
+              'sessions',
+              'log out everywhere',
+            ],
+            row: SignOutOthersRow(account: account),
+          ),
+        ],
+        note: 'Every device but this one signs out.',
+      ),
+    ];
+  }
 
-  List<Widget> _sharingPane() => [
-    SharingSection(
-      account: widget.account!,
-      notes: widget.notes,
-      displayTime: widget.layoutPrefs.displayTime,
-      start: widget.section == SettingsSection.sharing
-          ? widget.sharingStart
-          : null,
-      onOpenNote: widget.onOpenNote == null ? null : _openNote,
-      onShowPlan: _showPlan,
-    ),
-  ];
+  List<Widget> _sharingPane() => [_sharing(null)];
+
+  Widget _sharing(String? page) => SharingSection(
+    account: widget.account!,
+    notes: widget.notes,
+    displayTime: widget.layoutPrefs.displayTime,
+    page: page,
+    start: page == null && widget.section == SettingsSection.sharing
+        ? _sharingStart
+        : null,
+    onStarted: () => _sharingStart = null,
+    onOpen: _openSubpage,
+    onBack: _closeSubpage,
+    onOpenNote: widget.onOpenNote == null ? null : _openNote,
+    onShowPlan: _showPlan,
+  );
+
+  ({String title, List<Widget> children})? _sharingSubpage(String page) {
+    final title = SharingPages.title(widget.account?.sharing, page);
+    if (title == null) return null;
+    return (title: title, children: [_sharing(page)]);
+  }
 
   /// Sharing's rows are there only once the account can share; until then
   /// the category itself is the place, and it says what is missing.
@@ -71,10 +184,7 @@ extension _AccountSection on _SettingsDialogState {
         'add person',
         'email',
       ]),
-      if (sharing.teams.any(
-        (space) => space.isOwner && space.invites.isNotEmpty,
-      ))
-        entry('Invitations you sent', 'sharing-sent', const [
+      entry('Invitations you sent', 'sharing-sent', const [
           'pending',
           'cancel invitation',
           'invite link',
@@ -120,32 +230,9 @@ extension _AccountSection on _SettingsDialogState {
           keywords: ['profile', 'display name', 'photo', 'avatar', 'email'],
         ),
         entry(
-          'Password',
-          target: 'password-row',
-          page: _securityPage,
-          group: 'Sign-in and security',
-          keywords: ['sign in', 'log in', 'login'],
-        ),
-        entry(
-          'Passphrase',
-          target: 'passphrase-row',
-          page: _securityPage,
-          group: 'Sign-in and security',
-          keywords: ['encryption', 'change passphrase', 'unlock', 'key'],
-        ),
-        entry(
-          'Recovery key',
-          target: 'recovery-key-row',
-          page: _securityPage,
-          group: 'Sign-in and security',
-          keywords: ['recovery', 'lost passphrase', 'backup key'],
-        ),
-        entry(
-          'Sign out other devices',
-          target: 'sign-out-others-row',
-          page: _securityPage,
-          group: 'Sign-in and security',
-          keywords: ['other devices', 'sessions', 'log out everywhere'],
+          'Sign-in and security',
+          target: 'sign-in-security',
+          keywords: ['security', 'password', 'passphrase', 'recovery key'],
         ),
         entry(
           'Devices',
@@ -185,13 +272,11 @@ extension _AccountSection on _SettingsDialogState {
         entry(
           'Sign out',
           target: 'sign-out-row',
-          group: 'Sign out or delete',
           keywords: ['log out', 'logout', 'account'],
         ),
         entry(
           'Delete account',
           target: 'delete-account',
-          group: 'Sign out or delete',
           keywords: ['remove account', 'close account', 'erase'],
         ),
       ],

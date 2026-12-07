@@ -207,12 +207,20 @@ void main() {
       withCloudAccess: true,
     );
 
-    expect(find.text('Free plan'), findsOneWidget);
     expect(
-      find.text(
-        'Voice notes and summaries run on this device. Cloud transcription '
-        'only for languages it has no engine for: 15 min a month. Sync and '
-        'shared notes are on Pro.',
+      find.descendant(
+        of: find.byKey(const ValueKey('plan-current')),
+        matching: find.text('Free plan'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining(
+        RegExp(
+          r'^Voice notes and summaries run on this \w+, '
+          r'and sync and sharing come with Pro\. Online speech to text covers '
+          r'a language this \w+ can’t do, for 15 min a month\.$',
+        ),
       ),
       findsOneWidget,
     );
@@ -223,7 +231,7 @@ void main() {
       findsNothing,
     );
     expect(find.byKey(const ValueKey('plan-summary-usage')), findsNothing);
-    expect(find.text('0 / 100 MB'), findsOneWidget);
+    expect(find.text('0 of 100 MB'), findsOneWidget);
   });
 
   testWidgets('the free line says only what the plan restricts', (
@@ -246,7 +254,9 @@ void main() {
     );
 
     expect(
-      find.text('Voice notes and summaries run on this device.'),
+      find.textContaining(
+        RegExp(r'^Voice notes and summaries run on this \w+\.$'),
+      ),
       findsOneWidget,
     );
   });
@@ -324,14 +334,16 @@ void main() {
       entitlements: _freePlan,
     );
 
-    expect(find.text('Sharing is part of Pro'), findsOneWidget);
-    final share = tester.widget<TextButton>(
-      find.descendant(
-        of: find.byKey(const ValueKey('share-with-someone')),
-        matching: find.byType(TextButton),
-      ),
+    expect(find.text('Sharing comes with Pro'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sharing-see-plans')), findsOneWidget);
+    expect(
+      tester
+          .widget<SettingsLabelAction>(
+            find.byKey(const ValueKey('share-with-someone')),
+          )
+          .onPressed,
+      isNull,
     );
-    expect(share.onPressed, isNull);
   });
 
   testWidgets('searching for a password lands on its row', (tester) async {
@@ -379,11 +391,25 @@ void main() {
       ),
     );
 
-    expect(find.text('Pro'), findsOneWidget);
-    expect(find.text('7.5 / 120 min'), findsOneWidget);
-    expect(find.text('Resets on 1 Oct · 10 min extra'), findsOneWidget);
-    expect(find.text('34 / 1,000'), findsOneWidget);
-    expect(find.text('0.3 / 1 GB'), findsOneWidget);
+    final plan = find.byKey(const ValueKey('plan-current'));
+    expect(
+      find.descendant(of: plan, matching: find.text('Pro')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: plan, matching: find.text('Lifetime')),
+      findsOneWidget,
+    );
+    expect(find.text('7.5 of 120 min'), findsOneWidget);
+    expect(find.text('34 of 1,000'), findsOneWidget);
+    expect(find.text('0.3 of 1 GB'), findsOneWidget);
+    expect(
+      find.text(
+        'Minutes and summaries start again on 1 Oct, and rewriting a summary '
+        'counts as one. Your 10 extra minutes never run out.',
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('the phone list opens Sharing on its own', (tester) async {
