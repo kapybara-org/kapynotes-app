@@ -1306,6 +1306,7 @@ extension on Sidebar {
     required bool shared,
     NoteRowStyle style = NoteRowStyle.row,
     double inset = 0,
+    bool carded = false,
     bool clockOnly = false,
     String? placeUnder,
     bool reveals = true,
@@ -1316,6 +1317,7 @@ extension on Sidebar {
       shared: shared,
       style: style,
       inset: inset,
+      carded: carded,
       clockOnly: clockOnly,
       placeUnder: placeUnder,
       reveals: reveals,
@@ -1327,6 +1329,7 @@ extension on Sidebar {
     required bool shared,
     required NoteRowStyle style,
     required double inset,
+    bool carded = false,
     bool clockOnly = false,
     String? placeUnder,
     bool reveals = true,
@@ -1335,6 +1338,7 @@ extension on Sidebar {
     note: note,
     style: style,
     inset: inset,
+    carded: carded,
     clockOnly: clockOnly,
     placeUnder: placeUnder,
     onPage: phone && pinnedOnly,
@@ -1716,6 +1720,7 @@ extension on Sidebar {
         note,
         shared: sharing != null && note.isShared,
         style: style,
+        carded: !phone,
         clockOnly: clockOnly,
         reveals: !headed,
       );
@@ -2383,11 +2388,7 @@ extension on Sidebar {
 
   double get _listTop => phone ? 4 : 3;
 
-  Widget _list(
-    List<WidgetBuilder> rows, {
-    int? revealAt,
-    List<_Held>? held,
-  }) {
+  Widget _list(List<WidgetBuilder> rows, {int? revealAt, List<_Held>? held}) {
     final list = ListView.builder(
       physics: phone ? const AlwaysScrollableScrollPhysics() : null,
       // A phone's list clears the floating bar and its +.
@@ -4108,6 +4109,7 @@ class NoteRow extends StatefulWidget {
     this.swipe = false,
     this.theirs = false,
     this.inset = 0,
+    this.carded = false,
     this.clockOnly = false,
     this.laterDay,
     this.givenDay,
@@ -4131,6 +4133,10 @@ class NoteRow extends StatefulWidget {
   /// How far in a [NoteRowStyle.filed] or [NoteRowStyle.phoneFiled] note's
   /// icon sits in the folder tree.
   final double inset;
+
+  /// Whether a desktop's [NoteRowStyle.row] sits in its group's card in the
+  /// list, as [NoteListRowFace.carded] draws it.
+  final bool carded;
 
   /// Whether the row sits under a heading that already names its day, so it
   /// gives only the time it was last changed, unless others have it open.
@@ -4590,6 +4596,7 @@ class _NoteRowState extends State<NoteRow> {
       ),
       NoteRowStyle.row || NoteRowStyle.touch => NoteListRowFace(
         touch: touch,
+        carded: widget.carded,
         onPage: widget.onPage,
         note: note,
         glance: glance,

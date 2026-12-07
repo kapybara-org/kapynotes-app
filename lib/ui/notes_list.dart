@@ -766,6 +766,7 @@ class NoteListRowFace extends StatelessWidget {
     this.touch = false,
     this.onPage = false,
     this.changedElsewhere = false,
+    this.carded = false,
   });
 
   final Note note;
@@ -817,6 +818,11 @@ class NoteListRowFace extends StatelessWidget {
   /// row's fill is a rounded slip inside the card (E3, p-H-0).
   static const double inset = 4;
 
+  /// Whether a desktop's row sits [inset] in from its card's edges in the
+  /// notes list, its fill a rounded slip; elsewhere, as on a day's page or a
+  /// folder's, it runs the width it is given.
+  final bool carded;
+
   @override
   Widget build(BuildContext context) =>
       touch ? _phoneRow(context) : _desktopRow(context);
@@ -859,19 +865,21 @@ class NoteListRowFace extends StatelessWidget {
           ? meta(palette.textPrimary, FontWeight.w500)
           : meta(palette.textTertiary),
     );
-    final radius = BorderRadius.circular(AppRadii.control);
+    final radius = carded ? BorderRadius.circular(AppRadii.control) : null;
     return Container(
-      padding: const EdgeInsets.fromLTRB(
-        textStart - inset,
-        10,
-        textStart - inset,
-        10,
-      ),
+      padding: carded
+          ? const EdgeInsets.fromLTRB(
+              textStart - inset,
+              10,
+              textStart - inset,
+              10,
+            )
+          : const EdgeInsets.fromLTRB(textStart, 10, 14, 10),
       decoration: BoxDecoration(
         color: marked
             ? palette.selectedBackground
             : hovering
-            ? palette.cardRowHover
+            ? (carded ? palette.cardRowHover : palette.hover)
             : null,
         borderRadius: radius,
       ),

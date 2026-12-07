@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kapy_notes/core/iconography.dart';
+import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_drawing.dart' show NoteDrawing;
 import 'package:kapy_notes/data/tags.dart' show TagStore;
 import 'package:kapy_notes/ui/notes_list.dart';
@@ -251,5 +252,68 @@ void main() {
       expect(inside(row('Lisbon hotel'), find.text('412.00 EUR')), findsOne);
     },
     variant: macOS,
+  );
+
+  testWidgets(
+    "away from the list, as on a day's page or a folder's, a row runs the "
+    'width it is given, its title 16 in and its time 14 from the end; in the '
+    "list's card it is a slip 4 in, its text the same 16 from the card",
+    (tester) async {
+      final now = DateTime(2026, 11, 19, 9, 12);
+      final note = Note(
+        id: 'arjun',
+        body: 'Call with Arjun\nPricing page by Friday',
+        createdAt: now,
+        updatedAt: now,
+      );
+      Future<Rect> pump({required bool carded}) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KapyTheme.dark(),
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: 320,
+                  child: NoteListRowFace(
+                    note: note,
+                    glance: NoteGlance.of(note, null),
+                    date: '09:12',
+                    selected: true,
+                    hovering: false,
+                    carded: carded,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        return tester.getRect(find.byType(NoteListRowFace));
+      }
+
+      final away = await pump(carded: false);
+      expect(
+        tester.getTopLeft(find.text('Call with Arjun')).dx - away.left,
+        NoteListRowFace.textStart,
+      );
+      expect(away.right - tester.getTopRight(find.text('09:12')).dx, 14);
+      final fill = tester.widget<Container>(
+        find
+            .descendant(
+              of: find.byType(NoteListRowFace),
+              matching: find.byType(Container),
+            )
+            .first,
+      );
+      expect((fill.decoration! as BoxDecoration).borderRadius, isNull);
+
+      final carded = await pump(carded: true);
+      expect(
+        tester.getTopLeft(find.text('Call with Arjun')).dx -
+            carded.left +
+            NoteListRowFace.inset,
+        NoteListRowFace.textStart,
+      );
+    },
   );
 }
