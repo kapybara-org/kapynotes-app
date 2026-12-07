@@ -975,6 +975,16 @@ class _SettingsDialogState extends State<SettingsDialog>
     }
   }
 
+  /// Out of the page one level in, to its section.
+  void _closeSubpage() {
+    if (_subpage == null) return;
+    if (widget.asSheet) {
+      setState(() => _subpage = null);
+    } else {
+      _showSection(_section);
+    }
+  }
+
   bool get _canGoBack => _searching || _historyAt > 0;
   bool get _canGoForward => !_searching && _historyAt < _history.length - 1;
 
