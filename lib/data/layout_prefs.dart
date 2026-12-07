@@ -476,9 +476,11 @@ class LayoutPrefs extends ChangeNotifier {
       _numberSystem.resolve(_locale(), region: _region);
 
   /// The sample the settings dialog shows beside [system], resolved against
-  /// the same device results are formatted for.
-  String exampleFor(NumberSystem system) =>
-      ResultFormatter.sample(system.resolve(_locale(), region: _region));
+  /// the same device results are formatted for: 12,34,567 or 1,234,567.
+  String exampleFor(NumberSystem system) => ResultFormatter.sample(
+    system.resolve(_locale(), region: _region),
+    1234567,
+  );
 
   void load() {
     _resultsVisible = _store.read<bool>(_resultsVisibleKey) ?? true;

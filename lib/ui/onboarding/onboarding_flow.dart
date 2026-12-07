@@ -688,7 +688,6 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
               AppearanceModes(
                 theme: widget.prefs.theme,
                 selected: widget.prefs.appearance,
-                large: true,
                 onSelected: (mode) => widget.prefs.appearance = mode,
               ),
               SizedBox(height: phone ? 22 : 20),

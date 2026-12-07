@@ -436,6 +436,9 @@ class _SettingsDialogState extends State<SettingsDialog>
 
   String? _shortcutError;
   String? _loginItemError;
+
+  /// Whether Notes › Tags is showing the field for a new tag.
+  bool _creatingTag = false;
   SettingsSection _section = SettingsSection.general;
 
   /// The page one level in that the section is showing, such as Account &
@@ -760,45 +763,6 @@ class _SettingsDialogState extends State<SettingsDialog>
     );
   }
 
-  _Setting _choice<T extends Enum>(
-    String id,
-    String title,
-    String? about, {
-    required List<T> options,
-    required T selected,
-    required String Function(T option) label,
-    required ValueChanged<T> onSelected,
-    required String keyPrefix,
-    T? byDefault,
-    TextStyle Function(T option)? styleFor,
-    bool Function(T option)? enabledFor,
-    String? subtitle,
-    Widget? below,
-    List<String> keywords = const [],
-  }) {
-    final changed = byDefault != null && selected != byDefault;
-    return _Setting(
-      id,
-      title,
-      subtitle: subtitle,
-      about: about,
-      keywords: keywords,
-      value: label(selected),
-      changed: changed,
-      wide: true,
-      below: below,
-      control: SettingsSegmented<T>(
-        options: options,
-        selected: selected,
-        labelFor: label,
-        keyFor: (option) => ValueKey('$keyPrefix-${option.name}'),
-        onSelected: onSelected,
-        styleFor: styleFor,
-        enabledFor: enabledFor,
-      ),
-    );
-  }
-
   /// A row whose value opens a list to pick from: a pop-up button beside a
   /// pointer, the value and a chevron on a phone, where the whole row taps.
   _Setting _picker(
@@ -807,6 +771,7 @@ class _SettingsDialogState extends State<SettingsDialog>
     required String value,
     required VoidCallback onPressed,
     String? about,
+    String? subtitle,
     String? hint,
     Widget? leading,
     bool changed = false,
@@ -817,6 +782,7 @@ class _SettingsDialogState extends State<SettingsDialog>
     return _Setting(
       id,
       title,
+      subtitle: subtitle,
       about: about,
       keywords: keywords,
       value: value,
@@ -1389,16 +1355,16 @@ class _SettingsDialogState extends State<SettingsDialog>
         selected: prefs.nightTheme.theme,
         label: (theme) => theme.label,
         keyFor: (theme) => 'night-theme-${theme.name}',
-        leading: (theme) =>
-            _AccentRing(KapyTheme.palette(theme, Brightness.dark).accent),
+        leading: (theme) => ThemeSwatch(theme, size: 11),
       ),
     );
     if (chosen == null || !mounted) return;
     prefs.nightTheme = prefs.nightTheme.copyWith(theme: chosen);
   }
 
-  /// The hour the night starts at, or the hour it ends at.
-  Future<void> _chooseNightHour({required bool start}) async {
+  /// The hour the night starts at, or the hour it ends at. False when
+  /// nothing was chosen.
+  Future<bool> _chooseNightHour({required bool start}) async {
     final prefs = widget.layoutPrefs;
     final night = prefs.nightTheme;
     final chosen = await showDialog<int>(
@@ -1411,11 +1377,12 @@ class _SettingsDialogState extends State<SettingsDialog>
         keyFor: (minute) => 'night-hour-$minute',
       ),
     );
-    if (chosen == null || !mounted) return;
+    if (chosen == null || !mounted) return false;
     final now = prefs.nightTheme;
     prefs.nightTheme = start
         ? now.copyWith(from: chosen)
         : now.copyWith(to: chosen);
+    return true;
   }
 
   Future<void> _changePin() async {

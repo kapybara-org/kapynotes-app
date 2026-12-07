@@ -233,9 +233,8 @@ extension _GeneralSection on _SettingsDialogState {
             'Number format',
             about: 'How numbers are grouped, and the exchange rates',
             value: prefs.numberSystem.label,
-            hint: AppPlatform.hasPointer
-                ? _numberSample(prefs.numberSystem)
-                : null,
+            subtitle: desktop ? null : _numberSample(prefs.numberSystem),
+            hint: desktop ? _numberSample(prefs.numberSystem) : null,
             changed: prefs.numberSystem != NumberSystem.auto,
             buttonKey: const ValueKey('number-system-button'),
             keywords: [
@@ -254,30 +253,25 @@ extension _GeneralSection on _SettingsDialogState {
             rates.refreshedDate.isEmpty
                 ? 'Exchange rates refresh on their own.'
                 : 'Exchange rates updated ${rates.refreshedDate}.',
-            link: rates.attributionLabel.isEmpty
-                ? null
-                : rates.attributionLabel,
+            link: rates.attributionRequired ? rates.attributionLabel : null,
             linkKey: const ValueKey('rate-attribution'),
             onLink: () => unawaited(_openRates()),
           ),
         ],
       ),
       // A phone has no Advanced sheet: its one setting there is a page row.
-      if (!desktop) _Group('Dates', [_timeZoneSetting()]),
+      if (!desktop) _Group('Dates', [_timeZoneSetting()], note: _timeZoneNote),
       if (desktop)
         _Group(
           null,
           const [],
           after: [
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: SettingsRowButton(
-                  key: const ValueKey('settings-advanced'),
-                  label: 'Advanced…',
-                  onPressed: () => unawaited(_showAdvanced()),
-                ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: SettingsRowButton(
+                key: const ValueKey('settings-advanced'),
+                label: 'Advanced…',
+                onPressed: () => unawaited(_showAdvanced()),
               ),
             ),
           ],
@@ -287,12 +281,7 @@ extension _GeneralSection on _SettingsDialogState {
 
   /// The settings General keeps behind Advanced…, rarely changed.
   List<_Group> _advancedGroups() => [
-    _Group(
-      null,
-      [_timeZoneSetting()],
-      note:
-          'For note dates and times. Follows this device unless you pick one.',
-    ),
+    _Group(null, [_timeZoneSetting()], note: _timeZoneNote),
     _Group(null, [
       _Setting(
         'panel-widths-setting',
@@ -308,10 +297,23 @@ extension _GeneralSection on _SettingsDialogState {
     ]),
   ];
 
+  /// What the time zone is for, and what it follows until one is picked.
+  String get _timeZoneNote =>
+      'For note dates and times. Follows t${_here.substring(1)} unless you '
+      'pick one.';
+
+  /// The device the time zone follows by default, in the words a phone uses
+  /// for itself: This iPhone, This phone, or This device on a computer.
+  String get _here => AppPlatform.isIOS
+      ? 'This iPhone'
+      : AppPlatform.isAndroid
+      ? 'This phone'
+      : 'This device';
+
   _Setting _timeZoneSetting() {
     final prefs = widget.layoutPrefs;
     final id = prefs.timeZoneId;
-    final here = AppPlatform.isIOS ? 'This iPhone' : 'This device';
+    final here = _here;
     final value = id == null
         ? AppPlatform.hasPointer
               ? '$here · ${AppTimeZones.displayName(null)}'
@@ -328,15 +330,59 @@ extension _GeneralSection on _SettingsDialogState {
     );
   }
 
-  /// Time zone and Notes list width, in a sheet over General.
-  Future<void> _showAdvanced() => showDialog<void>(
-    context: context,
-    builder: (context) => ListenableBuilder(
-      listenable: widget.layoutPrefs,
-      builder: (context, _) =>
-          _AdvancedSheet(children: _fromGroups(_advancedGroups())),
-    ),
-  );
+  /// Time zone and Notes list width, in a sheet that drops from the top of
+  /// the pane, the way a Mac sheet comes down from its window's title.
+  Future<void> _showAdvanced() {
+    final pane = _paneKey.currentContext?.findRenderObject();
+    final area = pane is RenderBox && pane.hasSize
+        ? pane.localToGlobal(Offset.zero) & pane.size
+        : null;
+    return showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Done',
+      barrierColor: const Color(0x80000000),
+      transitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (context, _, _) {
+        final sheet = ListenableBuilder(
+          listenable: widget.layoutPrefs,
+          builder: (context, _) =>
+              _AdvancedSheet(children: _fromGroups(_advancedGroups())),
+        );
+        if (area == null) {
+          return SafeArea(
+            child: Align(alignment: Alignment.topCenter, child: sheet),
+          );
+        }
+        return Stack(
+          children: [
+            Positioned(
+              left: area.left,
+              top: area.top,
+              width: area.width,
+              child: Align(alignment: Alignment.topCenter, child: sheet),
+            ),
+          ],
+        );
+      },
+      transitionBuilder: (context, animation, _, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: SlideTransition(
+            position: Tween(
+              begin: const Offset(0, -0.04),
+              end: Offset.zero,
+            ).animate(curved),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
 
   /// 12,34,567 or 1,234,567: what a number format comes to, said quietly
   /// beside it.
@@ -411,9 +457,9 @@ class _SuggestionRowState extends State<_SuggestionRow> {
           ),
           padding: EdgeInsets.fromLTRB(
             SettingsMetrics.inset,
-            9,
-            dismiss == null ? SettingsMetrics.inset : 8,
-            9,
+            8,
+            dismiss == null ? SettingsMetrics.inset : 10,
+            8,
           ),
           child: Row(
             children: [
@@ -428,16 +474,17 @@ class _SuggestionRowState extends State<_SuggestionRow> {
                       : AppWeight.regular,
                 ),
               ),
-              SizedBox(width: SettingsMetrics.gap),
+              const SizedBox(width: 12),
               SettingsRowButton(
                 key: ValueKey('suggestion-${suggestion.id}-action'),
                 label: suggestion.action,
                 prominent: suggestion.prominent,
                 onPressed: suggestion.onAction,
               ),
-              if (dismiss != null)
+              if (dismiss != null) ...[
+                const SizedBox(width: 12),
                 SizedBox(
-                  width: 30,
+                  width: 20,
                   child: Opacity(
                     opacity: _hovered ? 1 : 0,
                     child: IconButton(
@@ -446,8 +493,8 @@ class _SuggestionRowState extends State<_SuggestionRow> {
                       onPressed: dismiss,
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints.tightFor(
-                        width: 22,
-                        height: 22,
+                        width: 20,
+                        height: 20,
                       ),
                       icon: SettingsGlyphIcon(
                         SettingsGlyph.close,
@@ -457,6 +504,7 @@ class _SuggestionRowState extends State<_SuggestionRow> {
                     ),
                   ),
                 ),
+              ],
             ],
           ),
         ),
@@ -465,7 +513,8 @@ class _SuggestionRowState extends State<_SuggestionRow> {
   }
 }
 
-/// Advanced…: a small sheet over General with the rarely changed settings.
+/// Advanced…: a sheet over General with the rarely changed settings, square
+/// at the top where it meets the toolbar.
 class _AdvancedSheet extends StatelessWidget {
   const _AdvancedSheet({required this.children});
 
@@ -474,16 +523,35 @@ class _AdvancedSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    return Dialog(
-      backgroundColor: palette.sidebarBackground,
-      surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+    final dark = palette.brightness == Brightness.dark;
+    return Shortcuts(
+      shortcuts: const {
+        SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
+      },
+      child: Material(
+        type: MaterialType.transparency,
+        child: Container(
+          key: const ValueKey('settings-advanced-sheet'),
+          width: 470,
+          padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+          decoration: BoxDecoration(
+            color: palette.sidebarBackground,
+            borderRadius: const BorderRadius.vertical(
+              bottom: Radius.circular(12),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: dark ? const Color(0x8C000000) : const Color(0x29000000),
+                offset: const Offset(0, 12),
+                blurRadius: 32,
+              ),
+              BoxShadow(
+                color: dark ? const Color(0x1FFFFFFF) : const Color(0x1F000000),
+                spreadRadius: 0.5,
+              ),
+            ],
+          ),
           child: Column(
-            key: const ValueKey('settings-advanced-sheet'),
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -496,7 +564,7 @@ class _AdvancedSheet extends StatelessWidget {
                   color: palette.textPrimary,
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 18),
               ...children,
               const SizedBox(height: 18),
               Align(

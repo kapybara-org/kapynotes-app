@@ -951,7 +951,7 @@ class SettingsStepper extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(6),
         child: SizedBox(
-          width: pointer ? 26 : 36,
+          width: pointer ? 26 : 46,
           height: height,
           child: Center(
             child: SettingsGlyphIcon(
@@ -965,29 +965,61 @@ class SettingsStepper extends StatelessWidget {
         ),
       ),
     );
+    final text = Text(
+      label,
+      textAlign: TextAlign.center,
+      maxLines: 1,
+      style: chromeStyle(
+        size: pointer ? 12.5 : SettingsMetrics.titleSize,
+        line: pointer ? 16 : SettingsMetrics.titleLine,
+        weight: AppWeight.regular,
+        color: pointer ? palette.textPrimary : palette.textTertiary,
+        tabular: true,
+      ),
+    );
+    final minus = step(
+      _minus,
+      'Smaller',
+      const ValueKey('stepper-down'),
+      onDecrease,
+    );
+    final plus = step(
+      _plus,
+      'Larger',
+      const ValueKey('stepper-up'),
+      onIncrease,
+    );
+    if (!pointer) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          text,
+          const SizedBox(width: 10),
+          Material(
+            color: palette.controlBackground,
+            borderRadius: BorderRadius.circular(AppRadii.pill),
+            clipBehavior: Clip.antiAlias,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                minus,
+                Container(width: 1, height: 16, color: palette.separator),
+                plus,
+              ],
+            ),
+          ),
+        ],
+      );
+    }
     return Material(
       color: palette.controlBackground,
-      borderRadius: BorderRadius.circular(pointer ? 6 : AppRadii.pill),
+      borderRadius: BorderRadius.circular(6),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          step(_minus, 'Smaller', const ValueKey('stepper-down'), onDecrease),
-          SizedBox(
-            width: pointer ? 42 : 52,
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              style: chromeStyle(
-                size: pointer ? 12.5 : 15,
-                line: pointer ? 16 : 20,
-                weight: AppWeight.regular,
-                color: palette.textPrimary,
-                tabular: true,
-              ),
-            ),
-          ),
-          step(_plus, 'Larger', const ValueKey('stepper-up'), onIncrease),
+          minus,
+          SizedBox(width: 42, child: text),
+          plus,
         ],
       ),
     );

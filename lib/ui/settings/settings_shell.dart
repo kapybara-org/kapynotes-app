@@ -908,63 +908,19 @@ Widget _withFlash(
   );
 }
 
-/// A quiet line under a card that opens a page: who supplies the exchange
-/// rates, whose terms ask to be named and linked, or what the usage count
-/// sends. Only the pointer says it opens something.
-class _LinkNote extends StatelessWidget {
-  const _LinkNote({
-    required this.linkKey,
-    required this.label,
-    required this.onTap,
-  });
-
-  final Key linkKey;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(
-      SettingsMetrics.inset,
-      6,
-      SettingsMetrics.inset,
-      0,
-    ),
-    child: Align(
-      alignment: Alignment.centerLeft,
-      child: _NoteLink(
-        key: linkKey,
-        label: label,
-        quiet: true,
-        style: TextStyle(
-          fontSize: SettingsMetrics.noteSize,
-          height: 1.4,
-          color: context.palette.textTertiary,
-        ),
-        onTap: onTap,
-      ),
-    ),
-  );
-}
-
 /// A few words in a note that open something, in the sage a link in a note
-/// is drawn in, or [quiet] in the note's own colour. Nothing in this app is
-/// underlined.
+/// is drawn in. Nothing in this app is underlined.
 class _NoteLink extends StatelessWidget {
   const _NoteLink({
     super.key,
     required this.label,
     required this.style,
     required this.onTap,
-    this.quiet = false,
   });
 
   final String label;
   final TextStyle style;
   final VoidCallback? onTap;
-
-  /// Keeps the colour of [style] instead of the link's accent.
-  final bool quiet;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -975,9 +931,7 @@ class _NoteLink extends StatelessWidget {
         onTap: onTap,
         child: Text(
           label,
-          style: quiet
-              ? style
-              : style.copyWith(color: context.palette.accentText),
+          style: style.copyWith(color: context.palette.accentText),
         ),
       ),
     ),
