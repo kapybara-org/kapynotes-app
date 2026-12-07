@@ -885,6 +885,192 @@ void main() {
       expect(notes.byId(listId)!.body, _list);
     },
   );
+
+  /// The questions [ai] was asked, as its calls name them.
+  List<String> asked(FakeKapyAi ai) => [
+    for (final call in ai.calls)
+      if (call.startsWith('ask:')) call,
+  ];
+
+  testOnBothMacAndLinux(
+    'a title typed after New note and a question typed after Kapy AI, both '
+    'before the note is made, each go where they were typed for',
+    (tester) async {
+      final wasAvailable = kapyAiAvailable;
+      kapyAiAvailable = true;
+      addTearDown(() => kapyAiAvailable = wasAvailable);
+      final ai = FakeKapyAi();
+      final recording = _LateRecording();
+      addTearDown(recording.dispose);
+      await pump(tester, recording: recording, kapyAi: ai);
+      await selectAllOfTheList(tester);
+      recording.noteId = listId;
+
+      await press(tester, ShortcutAction.newNote);
+      await typeFramed(tester, 'Undo me');
+      await pressAny(tester, ShortcutAction.toggleKapyAi);
+      await typeFramed(tester, 'what is in my notes');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      recording.finish.complete();
+      await tester.pumpAndSettle();
+
+      expect(notes.byId(listId)!.body, _list);
+      expect(madeBody(), 'Undo me\n');
+      expect(asked(ai), [startsWith('ask:what is in my notes')]);
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'kapy-ai-composer',
+      );
+    },
+  );
+
+  testOnBothMacAndLinux(
+    'two New notes pressed before the first is made keep each title in its '
+    'own note',
+    (tester) async {
+      final recording = _LateRecording();
+      addTearDown(recording.dispose);
+      await pump(tester, recording: recording);
+      await selectAllOfTheList(tester);
+      recording.noteId = listId;
+
+      await press(tester, ShortcutAction.newNote);
+      await typeFramed(tester, 'First');
+      await press(tester, ShortcutAction.newNote);
+      await typeFramed(tester, 'Second');
+      recording.finish.complete();
+      await tester.pumpAndSettle();
+
+      expect(notes.byId(listId)!.body, _list);
+      expect(
+        notes.notes.where((note) => note.id != listId).map((n) => n.body),
+        unorderedEquals(['First\n', 'Second\n']),
+      );
+    },
+  );
+
+  testOnBothMacAndLinux(
+    '⌘J with Kapy AI open beside the note goes to its field, and closes it '
+    'from there',
+    (tester) async {
+      final wasAvailable = kapyAiAvailable;
+      kapyAiAvailable = true;
+      addTearDown(() => kapyAiAvailable = wasAvailable);
+      final ai = FakeKapyAi();
+      await pump(tester, kapyAi: ai);
+      await pressAny(tester, ShortcutAction.toggleKapyAi);
+      await tester.pumpAndSettle();
+      await selectAllOfTheList(tester);
+
+      await pressAny(tester, ShortcutAction.toggleKapyAi);
+      await type(tester, 'how much');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('kapy-ai-panel')), findsOneWidget);
+      expect(asked(ai), [startsWith('ask:how much')]);
+      expect(notes.byId(listId)!.body, _list);
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        'kapy-ai-composer',
+      );
+
+      await pressAny(tester, ShortcutAction.toggleKapyAi);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('kapy-ai-panel')), findsNothing);
+      expect(
+        FocusManager.instance.primaryFocus?.debugLabel,
+        isNot('kapy-ai-composer'),
+      );
+    },
+  );
+
+  group('a shortcut in turn', () {
+    final first = TextEditingController();
+    final second = TextEditingController();
+    final firstFocus = FocusNode(debugLabel: 'first');
+    final secondFocus = FocusNode(debugLabel: 'second');
+    final elsewhere = FocusNode(debugLabel: 'elsewhere');
+
+    Future<void> fields(WidgetTester tester) async {
+      first.clear();
+      second.clear();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Material(
+            child: Column(
+              children: [
+                TextField(controller: first, focusNode: firstFocus),
+                TextField(controller: second, focusNode: secondFocus),
+                Focus(focusNode: elsewhere, child: const SizedBox(height: 8)),
+              ],
+            ),
+          ),
+        ),
+      );
+      elsewhere.requestFocus();
+      await tester.pumpAndSettle();
+    }
+
+    testOnBothMacAndLinux(
+      'waits for the keys before it, and keeps those after it for its own '
+      'field, whichever field is ready first',
+      (tester) async {
+        await fields(tester);
+        TypeAhead.hold(ready: () => firstFocus.hasPrimaryFocus);
+        await type(tester, 'title');
+        TypeAhead.inTurn(() {
+          TypeAhead.hold(ready: () => secondFocus.hasPrimaryFocus);
+          secondFocus.requestFocus();
+        });
+        await type(tester, 'question');
+        await tester.pump();
+        expect(first.text, isEmpty);
+        expect(second.text, isEmpty);
+
+        firstFocus.requestFocus();
+        await tester.pumpAndSettle();
+
+        expect(first.text, 'title');
+        expect(second.text, 'question');
+        expect(secondFocus.hasPrimaryFocus, isTrue);
+      },
+    );
+
+    testOnBothMacAndLinux('runs at once when nothing is kept', (tester) async {
+      await fields(tester);
+      var ran = 0;
+      TypeAhead.inTurn(() => ran++);
+      expect(ran, 1);
+    });
+
+    testOnBothMacAndLinux(
+      'still runs when the field before it never comes, and ⌫ never takes it '
+      'back',
+      (tester) async {
+        await fields(tester);
+        var ran = 0;
+        TypeAhead.hold(ready: () => firstFocus.hasPrimaryFocus);
+        await type(tester, 'lost');
+        TypeAhead.inTurn(() {
+          ran++;
+          TypeAhead.hold(ready: () => secondFocus.hasPrimaryFocus);
+          secondFocus.requestFocus();
+        });
+        await tester.sendKeyEvent(LogicalKeyboardKey.backspace);
+        await type(tester, 'kept');
+        await tester.pump(TypeAhead.readyWait);
+        await tester.pumpAndSettle();
+
+        expect(ran, 1);
+        expect(first.text, isEmpty);
+        expect(second.text, 'kept');
+      },
+    );
+  });
 }
 
 /// A recording in [noteId] that is written out only when [finish]

@@ -223,7 +223,13 @@ void main() {
     expect(find.text('Version 1.0.1 available'), findsOneWidget);
     expect(find.text('Current 1.0.0'), findsOneWidget);
     expect(find.widgetWithText(TextButton, 'Download'), findsOneWidget);
-    expect(find.byKey(const ValueKey('update-release-notes')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('changelog')),
+        matching: find.textContaining("What's new"),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a badged gear opens straight onto the updates pane', (
@@ -247,12 +253,22 @@ void main() {
     await _pump(tester, store);
     await _openUpdates(tester);
 
-    expect(find.text('Kapy Notes 1.0.0'), findsOneWidget);
-    expect(find.text('Build 1'), findsOneWidget);
+    final header = find.byKey(const ValueKey('app-version'));
+    expect(
+      find.descendant(of: header, matching: find.text('Kapy Notes')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: header,
+        matching: find.text('Version 1.0.0 (1) · Up to date'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Up to date'), findsOneWidget);
     expect(find.text('Checked today'), findsOneWidget);
     expect(find.widgetWithText(TextButton, 'Check'), findsOneWidget);
-    expect(find.byKey(const ValueKey('update-release-notes')), findsNothing);
+    expect(find.textContaining("What's new"), findsNothing);
   });
 
   testWidgets('an app that has never checked claims nothing', (tester) async {
@@ -326,8 +342,9 @@ void main() {
     installer.finish();
     await tester.pumpAndSettle();
 
+    // The title and the button say it all, as S11 draws the row.
     expect(find.text('Version 1.0.1 is ready'), findsOneWidget);
-    expect(find.text('Ready to install'), findsOneWidget);
+    expect(find.text('Ready to install'), findsNothing);
     final action = find.byKey(const ValueKey('update-action'));
     expect(
       find.descendant(of: action, matching: find.text('Update and restart')),
@@ -651,12 +668,14 @@ void main() {
         );
         await _openUpdates(tester);
 
-        // The pane's heading, not the rail card's, which says the same.
         expect(
-          find.widgetWithText(SettingsLabel, "What's new"),
+          find.widgetWithText(SettingsLabel, "What's new in 1.0.1"),
           findsOneWidget,
         );
-        expect(find.byKey(const ValueKey('release-1.0.1')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('release-notes-1.0.1')),
+          findsOneWidget,
+        );
         expect(
           find.text('The update waiting to be installed.'),
           findsOneWidget,
@@ -668,12 +687,14 @@ void main() {
         );
         expect(find.byKey(const ValueKey('release-1.0.0')), findsNothing);
         expect(find.text('The build already installed.'), findsNothing);
-        expect(find.byKey(const ValueKey('changelog-page')), findsNothing);
+        // Every release, and the page online, are still a row away.
+        expect(find.byKey(const ValueKey('earlier-versions')), findsOneWidget);
+        expect(find.byKey(const ValueKey('changelog-page')), findsOneWidget);
       },
     );
 
-    testWidgets('lists every release, marks the one running, and opens the '
-        'newest', (tester) async {
+    testWidgets('says what the running version brought, and lists every '
+        'release one level in, marking the one running', (tester) async {
       final store = emptyStore();
       _seedUpToDate(store);
       await _pump(
@@ -695,23 +716,19 @@ void main() {
       );
       await _openUpdates(tester);
 
-      expect(find.text('Release notes'), findsOneWidget);
+      expect(find.text('Release notes · 1.0.0'), findsOneWidget);
+      expect(find.text('The first public build.'), findsOneWidget);
+      expect(find.text('A notebook that does the math.'), findsOneWidget);
+      expect(find.text('Before it had a name.'), findsNothing);
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('earlier-versions')),
+      );
+      await tester.tap(find.byKey(const ValueKey('earlier-versions')));
+      await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('release-1.0.0')), findsOneWidget);
       expect(find.byKey(const ValueKey('release-0.9.0')), findsOneWidget);
-      expect(find.text('2 Sep 2026'), findsOneWidget);
-      expect(find.text('Installed'), findsOneWidget);
-
-      // The newest is open; the one below it is a heading and nothing more.
-      expect(find.text('The first public build.'), findsOneWidget);
-      // The rail's card says the running version's lines too, so this looks
-      // only at the list, which is a group of rows.
-      expect(
-        find.descendant(
-          of: find.byType(SettingsGroup),
-          matching: find.text('A notebook that does the math.'),
-        ),
-        findsOneWidget,
-      );
+      expect(find.text('2 Sep 2026 · Installed'), findsOneWidget);
       expect(find.text('Before it had a name.'), findsNothing);
     });
 
@@ -733,6 +750,11 @@ void main() {
         ),
       );
       await _openUpdates(tester);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('earlier-versions')),
+      );
+      await tester.tap(find.byKey(const ValueKey('earlier-versions')));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const ValueKey('release-0.9.0')));
       await tester.pumpAndSettle();
@@ -769,7 +791,7 @@ void main() {
       await _openUpdates(tester);
 
       expect(find.text('Could not read the changelog'), findsOneWidget);
-      expect(find.byKey(const ValueKey('release-1.0.0')), findsNothing);
+      expect(find.byKey(const ValueKey('release-notes-1.0.0')), findsNothing);
       // The page itself is still offered, which is the whole answer here.
       expect(find.byKey(const ValueKey('changelog-page')), findsOneWidget);
 
@@ -778,7 +800,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Could not read the changelog'), findsNothing);
-      expect(find.byKey(const ValueKey('release-1.0.0')), findsOneWidget);
+      expect(find.byKey(const ValueKey('release-notes-1.0.0')), findsOneWidget);
     });
   });
 }

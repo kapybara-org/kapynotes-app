@@ -38,6 +38,10 @@ dependencies:
   # platform browser.
   url_launcher: ^6.3.2
   flutter_svg: ^2.3.0
+  # Settings draws its section tiles and small chevrons from the design's own
+  # path data, synchronously. Already present through flutter_svg; named here
+  # because this is a direct use.
+  path_parsing: ^1.1.0
   # Lets the update check compare the manifest against the running build. The
   # version is native (Info.plist / the .rc), not a Dart constant. The updater
   # itself has no package: Sparkle is a pod driven by macos/Runner/Updater.swift,

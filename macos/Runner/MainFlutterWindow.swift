@@ -21,6 +21,7 @@ class MainFlutterWindow: NSWindow {
   private var contrastChannel: FlutterMethodChannel?
   private var updaterChannel: FlutterMethodChannel?
   private var toolRunnerChannel: FlutterMethodChannel?
+  private var permissionsChannel: FlutterMethodChannel?
   private var menuBarPanel: MenuBarPanel?
   private var menuBarIcon: MenuBarIcon?
 
@@ -108,6 +109,9 @@ class MainFlutterWindow: NSWindow {
       with: flutterViewController.engine.binaryMessenger
     )
     toolRunnerChannel = ToolRunnerClient.register(
+      with: flutterViewController.engine.binaryMessenger
+    )
+    permissionsChannel = Permissions.register(
       with: flutterViewController.engine.binaryMessenger
     )
 

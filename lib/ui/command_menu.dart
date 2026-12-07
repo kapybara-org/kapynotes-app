@@ -105,12 +105,15 @@ typedef SettingsHost = Widget Function(ValueChanged<SettingsIndex> lend);
 
 /// Open Settings on a setting a search found.
 class RevealSettingChoice extends CommandChoice {
-  const RevealSettingChoice(this.section, this.reveal);
+  const RevealSettingChoice(this.section, this.reveal, {this.page});
 
   final SettingsSection section;
 
   /// The row to scroll to and light, or null for a whole category.
   final String? reveal;
+
+  /// The page one level into [section] that holds [reveal], if any.
+  final String? page;
 }
 
 /// Open Archive with the search kept.
@@ -483,7 +486,11 @@ class _CommandMenuState extends State<CommandMenu> {
           : '${entry.sectionLabel} › $heading',
       trailing: action == null ? entry.value : null,
       keycap: action == null ? null : _keycap(action),
-      choice: RevealSettingChoice(entry.section, entry.target),
+      choice: RevealSettingChoice(
+        entry.section,
+        entry.target,
+        page: entry.page,
+      ),
     );
   }
 

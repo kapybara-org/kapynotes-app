@@ -614,14 +614,17 @@ List<String> noteSearchTerms(String query) {
 }
 
 final RegExp _tableRule = RegExp(r'^:?-+:?$');
+final RegExp _pipelessRule = RegExp(r'^:?-+:?(?:\s*\|\s*:?-+:?)+$');
 final RegExp _cellBreak = RegExp(r'\s*<br\s*/?>\s*', caseSensitive: false);
 
 /// The cells of [line] when it is a row of a markdown table, as a person
 /// reads them: without the pipes between them, with `\|` as the pipe it
 /// stands for, and a `<br>` as the space between a cell's lines. Empty for
-/// the rule under a header, and null for a line that is no table row.
+/// the rule under a header, as `--- | ---` is with no pipe at its ends, and
+/// null for a line that is no table row.
 List<String>? tableRowCells(String line) {
   final row = line.trim();
+  if (_pipelessRule.hasMatch(row)) return const [];
   if (row.length < 2 ||
       !row.startsWith('|') ||
       !row.endsWith('|') ||
@@ -653,14 +656,17 @@ final RegExp _lineMarks = RegExp(
 
 final RegExp _codeFence = RegExp(r'^(?:```|~~~)');
 
+final RegExp _thematicBreak = RegExp(r'^([-*_])(?:\s*\1){2,}$');
+
 /// [line] as a note's snippet shows it: a table's row as its cells' words,
-/// a code block's fence as nothing, since the note shows none, and any
-/// other line without the heading, list or task mark in front of its words.
+/// a code block's fence and a rule between paragraphs as nothing, since the
+/// note shows no words for them, and any other line without the heading, list
+/// or task mark in front of its words.
 /// A `#` with no space after it, as in `#launch`, marks no heading, so it
 /// stays as the editor shows it.
 String noteLineWords(String line) {
   final text = line.trim();
-  if (_codeFence.hasMatch(text)) return '';
+  if (_codeFence.hasMatch(text) || _thematicBreak.hasMatch(text)) return '';
   return tableRowWords(text) ?? text.replaceFirst(_lineMarks, '');
 }
 

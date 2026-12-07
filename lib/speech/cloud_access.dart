@@ -71,7 +71,7 @@ class CloudAccess extends ChangeNotifier {
       return (
         engine: TranscriptEngine.device,
         cloudSelectable: false,
-        note: 'Cloud transcription is on Pro',
+        note: 'Online speech to text is on Pro',
       );
     }
     final engine = _prefs.transcriptEngine;
@@ -85,7 +85,7 @@ class CloudAccess extends ChangeNotifier {
       engine: engine,
       cloudSelectable: true,
       note: onlyForLanguage
-          ? 'Cloud is used for ${speechLanguages[language] ?? language}, '
+          ? 'Online is used for ${speechLanguages[language] ?? language}, '
                 "which this device can't transcribe"
           : null,
     );
@@ -96,7 +96,7 @@ class CloudAccess extends ChangeNotifier {
       : (
           engine: SummaryEngine.device,
           cloudSelectable: false,
-          note: 'Cloud summaries are on Pro',
+          note: 'Online summaries are on Pro',
         );
 
   /// Pro or its trial, or null while the plan is unknown.

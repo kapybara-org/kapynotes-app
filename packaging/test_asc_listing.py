@@ -95,9 +95,11 @@ class FakeAsc:
 
     def version(self, version_id):
         data = self.versions[version_id]
-        return {"id": version_id, "attributes": {"versionString": data["versionString"],
-                                                 "appStoreState": data["state"],
-                                                 "appVersionState": data["state"]}}
+        attributes = {"versionString": data["versionString"], "appStoreState": data["state"],
+                      "appVersionState": data.get("versionState", data["state"])}
+        if data.get("no_store_state"):
+            del attributes["appStoreState"]
+        return {"id": version_id, "attributes": attributes}
 
     def localization(self, localization_id):
         attributes = {k: v for k, v in self.localizations[localization_id].items() if k != "version"}
@@ -243,20 +245,46 @@ class AscListingTest(unittest.TestCase):
         self.assertEqual(self.api.writes(), [("PATCH", "/v1/appStoreVersionLocalizations/l-live")])
         self.assertIn("read back", out)
 
+    def test_promo_picks_the_newest_release_when_apple_keeps_every_release_on_sale(self):
+        for index, version in enumerate(("1.9.0", "1.35.22", "1.35.3")):
+            self.api.versions[f"v-old{index}"] = {"versionString": version, "state": "READY_FOR_SALE",
+                                                 "versionState": "READY_FOR_DISTRIBUTION"}
+        self.api.localizations["l-old0"] = {"version": "v-old0", "locale": "en-US",
+                                            "promotionalText": "Old promo"}
+        self.api.versions["v-review"] = {"versionString": "1.35.30", "state": "WAITING_FOR_REVIEW"}
+        out, failed = self.run_mode("promo")
+        self.assertIsNone(failed, failed)
+        self.assertIn("live version 1.35.23", out)
+        self.assertIn("the newest of 4 released", out)
+        self.assertEqual(self.api.writes(), [("PATCH", "/v1/appStoreVersionLocalizations/l-live")])
+
+    def test_promo_reads_appversionstate_when_there_is_no_store_state(self):
+        self.api.versions = {
+            "v-live": {"versionString": "1.35.23", "state": "READY_FOR_DISTRIBUTION", "no_store_state": True},
+            "v-old": {"versionString": "1.35.22", "state": "READY_FOR_DISTRIBUTION", "no_store_state": True},
+        }
+        out, failed = self.run_mode("promo")
+        self.assertIsNone(failed, failed)
+        self.assertIn("live version 1.35.23", out)
+
+    def test_promo_refuses_two_releases_with_the_same_newest_version(self):
+        self.api.versions["v-twin"] = {"versionString": "1.35.23", "state": "READY_FOR_SALE"}
+        _, failed = self.run_mode("promo")
+        self.assertIn("share the newest version string; nothing was changed", failed)
+        self.assertEqual(self.api.writes(), [])
+
     def test_promo_that_already_matches_writes_nothing(self):
         self.api.localizations["l-live"]["promotionalText"] = self.copy["promotionalText"]
         out, failed = self.run_mode("promo")
         self.assertIsNone(failed)
         self.assertEqual(self.api.writes(), [])
 
-    def test_promo_refuses_without_exactly_one_live_version(self):
-        for states in (("PREPARE_FOR_SUBMISSION",), ("READY_FOR_SALE", "READY_FOR_DISTRIBUTION")):
-            with self.subTest(states=states):
-                self.api.versions = {f"v{i}": {"versionString": f"1.{i}", "state": s}
-                                     for i, s in enumerate(states)}
-                _, failed = self.run_mode("promo")
-                self.assertIn("not one; nothing was changed", failed)
-                self.assertEqual(self.api.writes(), [])
+    def test_promo_refuses_without_a_released_version(self):
+        self.api.versions = {"v0": {"versionString": "1.0", "state": "PREPARE_FOR_SUBMISSION"},
+                             "v1": {"versionString": "1.1", "state": "WAITING_FOR_REVIEW"}}
+        _, failed = self.run_mode("promo")
+        self.assertIn("found no released App Store version; nothing was changed", failed)
+        self.assertEqual(self.api.writes(), [])
 
     def test_promo_fails_when_the_read_back_differs(self):
         self.api.ignore_patch = True

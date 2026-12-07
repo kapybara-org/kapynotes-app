@@ -349,12 +349,14 @@ void main() {
       expect(find.byType(SettingsDialog), findsOneWidget);
       expect(find.byType(SharingSection), findsOneWidget);
       expect(find.byKey(const ValueKey('person-header')), findsOneWidget);
+      // Their page is titled by name, and says their address under it.
+      expect(find.text('Priya Nair'), findsWidgets);
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('person-header')),
-          matching: find.textContaining('Priya'),
+          matching: find.textContaining(priya.email),
         ),
-        findsWidgets,
+        findsOneWidget,
       );
     });
 
@@ -823,7 +825,7 @@ void main() {
         tester.getTopLeft(find.byKey(const ValueKey('phone-bar'))).dy,
       ),
     );
-    await tester.pump(const Duration(seconds: 8));
+    await tester.pump(const Duration(seconds: 9));
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 200)),
     );

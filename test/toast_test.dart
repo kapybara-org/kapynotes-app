@@ -78,7 +78,42 @@ void main() {
     expect(find.text('Copied'), findsNothing);
   });
 
-  testWidgets('a toast with an action closes after five seconds', (
+  testWidgets('a second action follows the first, and either ends the toast '
+      'as its own and runs, without what its going would do', (tester) async {
+    late BuildContext context;
+    await tester.pumpWidget(_harness((value) => context = value));
+    final ran = <String>[];
+
+    for (final pick in ['Undo', 'View']) {
+      Toast.show(
+        context,
+        'Moved to Archive',
+        action: 'Undo',
+        onAction: () => ran.add('Undo'),
+        secondAction: 'View',
+        onSecondAction: () => ran.add('View'),
+        onGone: () => ran.add('gone'),
+      );
+      await tester.pump();
+      expect(
+        tester.getRect(find.text('Undo')).right,
+        lessThan(tester.getRect(find.text('View')).left),
+      );
+      expect(
+        tester.getRect(find.text('View')).right,
+        lessThan(
+          tester.getRect(find.byKey(const ValueKey('toast-close'))).left,
+        ),
+      );
+      await tester.tap(find.text(pick));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Moved to Archive'), findsNothing);
+    }
+    expect(ran, ['Undo', 'View']);
+  });
+
+  testWidgets('a toast with an action closes after eight seconds', (
     tester,
   ) async {
     late BuildContext context;
@@ -91,7 +126,7 @@ void main() {
       onAction: () {},
     );
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 4900));
+    await tester.pump(const Duration(milliseconds: 7900));
     expect(find.text('Reopen'), findsOneWidget);
 
     await tester.pump(const Duration(milliseconds: 200));
@@ -133,7 +168,7 @@ void main() {
               Toast.show(context, 'Copied 1,234');
             }
             await tester.pump();
-            await tester.pump(Duration(milliseconds: undo ? 2000 : 1200));
+            await tester.pump(Duration(milliseconds: undo ? 3200 : 1200));
 
             expect(
               tester
@@ -376,7 +411,7 @@ void main() {
       expect(find.text('Copied'), findsNothing);
     });
 
-    testWidgets('a long result stays five seconds, as an action does', (
+    testWidgets('a long result stays five seconds, less than an action', (
       tester,
     ) async {
       late BuildContext context;
@@ -457,8 +492,8 @@ void main() {
 
     await mouse.moveTo(Offset.zero);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 2900));
-    expect(find.text('Reopen'), findsOneWidget, reason: '3 of 5 s left');
+    await tester.pump(const Duration(milliseconds: 5900));
+    expect(find.text('Reopen'), findsOneWidget, reason: '6 of 8 s left');
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('Reopen'), findsNothing);
   });
@@ -486,8 +521,8 @@ void main() {
     FocusManager.instance.primaryFocus!.unfocus();
     await tester.pump();
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 2900));
-    expect(find.text('Reopen'), findsOneWidget, reason: '3 of 5 s left');
+    await tester.pump(const Duration(milliseconds: 5900));
+    expect(find.text('Reopen'), findsOneWidget, reason: '6 of 8 s left');
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('Reopen'), findsNothing);
   });
@@ -503,7 +538,7 @@ void main() {
 
     Toast.show(context, 'Removed Priya', action: 'Undo', onAction: () {});
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 4900));
+    await tester.pump(const Duration(milliseconds: 7900));
     expect(find.text('Undo'), findsOneWidget);
 
     await tester.pump(const Duration(milliseconds: 200));

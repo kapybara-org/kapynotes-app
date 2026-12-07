@@ -528,8 +528,10 @@ Future<void> openSettings(
   await showNotesList(tester);
   await tester.tap(settingsAffordance().first);
   await tester.pumpAndSettle();
-  if (section == SettingsSection.appearance) return;
-  await tester.tap(find.byKey(ValueKey('settings-section-${section.name}')));
+  // A narrow window stacks every section in one list, with no sidebar.
+  final row = find.byKey(ValueKey('settings-section-${section.name}'));
+  if (row.evaluate().isEmpty) return;
+  await tester.tap(row);
   await tester.pumpAndSettle();
 }
 
@@ -2000,7 +2002,7 @@ void main() {
         await press(tester, ShortcutAction.closeTab);
         expect(notes.notes, hasLength(count), reason: 'nobody wrote in it');
         expect(
-          find.text('Closed "${Note.untitled}"'),
+          find.text('Closed “${Note.untitled}”'),
           findsNothing,
           reason: 'it simply closes, with nothing to offer back',
         );
@@ -3890,8 +3892,11 @@ void main() {
       matching: find.byKey(const ValueKey('compact-switch-indicator')),
     );
     expect(prefs.dailySeparatorsEnabled, isTrue);
-    expect(tester.getSize(compactSwitch), const Size(36, 16));
+    expect(tester.getSize(compactSwitch), const Size(32, 18));
 
+    // Opening, the window and its widths are General's.
+    await tester.tap(find.byKey(const ValueKey('settings-section-general')));
+    await tester.pumpAndSettle();
     final readyToType = find.byKey(
       const ValueKey('ready-to-type-on-open-toggle'),
     );
@@ -3900,9 +3905,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(prefs.readyToTypeOnOpen, isFalse);
 
-    // The window's own rows have a pane of their own.
-    await tester.tap(find.byKey(const ValueKey('settings-section-window')));
-    await tester.pumpAndSettle();
     final sidebarToggle = find.byKey(const ValueKey('sidebar-toggle'));
     await tester.ensureVisible(sidebarToggle);
     await tester.pumpAndSettle();
@@ -3910,11 +3912,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(prefs.sidebarVisible, isFalse);
 
-    final reset = find.byKey(const ValueKey('reset-panel-widths'));
-    await tester.ensureVisible(reset);
-    await tester.tap(reset);
+    final advanced = find.byKey(const ValueKey('settings-advanced'));
+    await tester.ensureVisible(advanced);
+    await tester.tap(advanced);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('settings-advanced-sheet')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('reset-panel-widths')));
     await tester.pumpAndSettle();
     expect(prefs.sidebarWidth, LayoutPrefs.defaultSidebarWidth);
+    await tester.tap(find.byKey(const ValueKey('settings-advanced-done')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-advanced-sheet')), findsNothing);
   });
 
   testWidgets('spell check is native, subtle, and can be turned off', (
@@ -3970,16 +3981,19 @@ void main() {
       ).style.merge(tester.widget<Text>(finder.first).style);
     }
 
-    expect(styleOf('Opening').fontFamily, isNot('Shantell Sans'));
-    // Beside a pointer a group's heading is the one step set at medium, over
-    // regular row titles; a phone keeps it regular (KAP-493).
+    expect(styleOf('Typing').fontFamily, isNot('Shantell Sans'));
+    // p-J-0 sets a group's heading at regular, 12 in a quieter grey, over
+    // regular row titles.
     expect(
-      styleOf('Opening').fontVariations,
-      AppWeight.variations(AppWeight.medium),
+      styleOf('Typing').fontVariations,
+      AppWeight.variations(AppWeight.regular),
     );
-    expect(styleOf('Daily separators').fontFamily, isNot('Shantell Sans'));
+    expect(styleOf('A date line each day').fontFamily, isNot('Shantell Sans'));
     expect(
-      styleOf('Add a dated line when a new day begins').fontWeight ??
+      styleOf(
+            'Deleted notes wait in Recently deleted for 30 days. Deleting '
+            'several at once always asks.',
+          ).fontWeight ??
           FontWeight.w400,
       FontWeight.w400,
     );
@@ -3991,17 +4005,33 @@ void main() {
     await pumpApp(tester);
     await tester.tap(emptyStateNewNote());
     await tester.pumpAndSettle();
-    await openSettings(tester, section: SettingsSection.notes);
+    await openSettings(tester, section: SettingsSection.general);
 
+    // Rarely changed, so it waits behind Advanced….
+    expect(find.byKey(const ValueKey('time-zone-setting')), findsNothing);
+    final advanced = find.byKey(const ValueKey('settings-advanced'));
+    await tester.ensureVisible(advanced);
+    await tester.tap(advanced);
+    await tester.pumpAndSettle();
     final setting = find.byKey(const ValueKey('time-zone-setting'));
-    await tester.ensureVisible(setting);
-    // Named for what it is; the zone in use is on its button.
     expect(
-      find.descendant(of: setting, matching: find.text('Time zone for dates')),
+      find.descendant(of: setting, matching: find.text('Time zone')),
       findsOneWidget,
     );
-    expect(find.textContaining('System time zone · UTC'), findsOneWidget);
-    await tester.tap(setting);
+    expect(find.text('This device · System time zone'), findsOneWidget);
+    expect(
+      find.text(
+        'For note dates and times. Follows this device unless you pick one.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('settings-advanced-sheet')).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: setting, matching: find.byType(SettingsMenuButton)),
+    );
     await tester.pumpAndSettle();
 
     await tester.enterText(
@@ -4015,7 +4045,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(prefs.timeZoneId, 'Asia/Kolkata');
-    expect(find.text('Asia/Kolkata · UTC+05:30'), findsOneWidget);
+    expect(
+      find.descendant(of: setting, matching: find.textContaining('Kolkata')),
+      findsOneWidget,
+    );
     expect((LayoutPrefs(store)..load()).timeZoneId, 'Asia/Kolkata');
   });
 
@@ -4032,9 +4065,13 @@ void main() {
     await tester.pumpAndSettle();
     final id = notes.notes.single.id;
 
-    await openSettings(tester, section: SettingsSection.notes);
+    await openSettings(tester, section: SettingsSection.general);
     final setting = find.byKey(const ValueKey('default-note-setting'));
-    await tester.tap(setting);
+    final button = find.descendant(
+      of: setting,
+      matching: find.byType(SettingsMenuButton),
+    );
+    await tester.tap(button);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(ValueKey('default-note-option-$id')));
     await tester.pumpAndSettle();
@@ -4042,7 +4079,7 @@ void main() {
     expect(prefs.defaultNoteId, id);
     expect(find.text('Daily log'), findsWidgets);
 
-    await tester.tap(setting);
+    await tester.tap(button);
     await tester.pumpAndSettle();
     await tester.tap(
       find.byKey(const ValueKey('default-note-option-last-opened')),
@@ -4051,9 +4088,13 @@ void main() {
     expect(prefs.defaultNoteId, isNull);
   });
 
-  testWidgets('credits and links the provider of the active rate snapshot', (
+  testWidgets('names only a rate provider whose terms ask for it', (
     tester,
   ) async {
+    // Frankfurter asks for no credit (its FAQ: "Do I need to credit
+    // Frankfurter? No"); ExchangeRate-API's open access requires one.
+    expect(RateProvider.frankfurter.attributionRequired, isFalse);
+    expect(RateProvider.exchangeRateApi.attributionRequired, isTrue);
     expect(RateProvider.frankfurter.attributionLabel, 'Rates by Frankfurter');
     expect(
       RateProvider.frankfurter.attributionUrl.toString(),
@@ -4069,6 +4110,26 @@ void main() {
       'https://www.exchangerate-api.com',
     );
 
+    store.data['rates.v1'] = RateSnapshot(
+      base: 'USD',
+      date: '01 Sep 2026',
+      fetchedAt: DateTime(2026, 9, 1, 12),
+      rates: const {'EUR': 0.86},
+      provider: RateProvider.frankfurter,
+    ).toJson();
+
+    await pumpApp(tester);
+    await tester.tap(emptyStateNewNote());
+    await tester.pumpAndSettle();
+    await openSettings(tester, section: SettingsSection.general);
+
+    expect(find.text('Exchange rates updated 01 Sep 2026.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('rate-attribution')), findsNothing);
+    expect(find.textContaining('Frankfurter'), findsNothing);
+  });
+
+  testWidgets('the ExchangeRate-API credit keeps the provider\'s words and '
+      'reads as a quiet line, not a link in the accent', (tester) async {
     final launched = <String>[];
     const channel = MethodChannel('plugins.flutter.io/url_launcher');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
@@ -4084,34 +4145,6 @@ void main() {
         null,
       ),
     );
-
-    store.data['rates.v1'] = RateSnapshot(
-      base: 'USD',
-      date: '01 Sep 2026',
-      fetchedAt: DateTime(2026, 9, 1, 12),
-      rates: const {'EUR': 0.86},
-      provider: RateProvider.frankfurter,
-    ).toJson();
-
-    await pumpApp(tester);
-    await tester.tap(emptyStateNewNote());
-    await tester.pumpAndSettle();
-    await openSettings(tester, section: SettingsSection.notes);
-
-    final credit = find.byKey(const ValueKey('rate-attribution'));
-    await tester.ensureVisible(credit);
-    expect(find.text('Rates by Frankfurter'), findsOneWidget);
-    expect(find.text('Exchange rates updated 01 Sep 2026'), findsOneWidget);
-
-    await tester.ensureVisible(credit);
-    await tester.tap(credit);
-    await tester.pumpAndSettle();
-
-    expect(launched, ['https://frankfurter.dev']);
-  });
-
-  testWidgets('the ExchangeRate-API credit keeps the provider\'s words and '
-      'reads as a quiet line, not a link in the accent', (tester) async {
     store.data['rates.v1'] = RateSnapshot(
       base: 'USD',
       date: '01 Sep 2026',
@@ -4123,7 +4156,7 @@ void main() {
     await pumpApp(tester);
     await tester.tap(emptyStateNewNote());
     await tester.pumpAndSettle();
-    await openSettings(tester, section: SettingsSection.notes);
+    await openSettings(tester, section: SettingsSection.general);
 
     final credit = find.byKey(const ValueKey('rate-attribution'));
     await tester.ensureVisible(credit);
@@ -4144,6 +4177,11 @@ void main() {
           .cursor,
       SystemMouseCursors.click,
     );
+    expect(find.text('Exchange rates updated 01 Sep 2026.'), findsOneWidget);
+
+    await tester.tap(credit);
+    await tester.pumpAndSettle();
+    expect(launched, ['https://www.exchangerate-api.com']);
   });
 
   testWidgets('switches the number system and reformats live', (tester) async {
@@ -4155,13 +4193,17 @@ void main() {
     expect(find.widgetWithText(ResultChip, '7,000,000'), findsOneWidget);
     expect(find.byTooltip('7 million\nClick to copy'), findsOneWidget);
 
-    await openSettings(tester, section: SettingsSection.notes);
-    final indian = find.byKey(const ValueKey('number-system-indian'));
-    await tester.ensureVisible(indian);
+    await openSettings(tester, section: SettingsSection.general);
+    final button = find.byKey(const ValueKey('number-system-button'));
+    await tester.ensureVisible(button);
+    // The sample beside it is what a number comes to, before it is opened.
+    expect(find.text('1,234,567'), findsOneWidget);
+    await tester.tap(button);
     await tester.pumpAndSettle();
-    await tester.tap(indian);
+    await tester.tap(find.byKey(const ValueKey('number-system-indian')));
     await tester.pumpAndSettle();
     expect(prefs.numberSystem, NumberSystem.indian);
+    expect(find.text('12,34,567'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('settings-done')));
     await tester.pumpAndSettle();
@@ -4190,16 +4232,16 @@ void main() {
     expect(prefs.writingFont, WritingFont.clean);
     expect(editor().style.fontFamily, WritingFont.clean.fontFamily);
 
-    await openSettings(tester, section: SettingsSection.appearance);
+    await openSettings(tester, section: SettingsSection.notes);
     expect(find.text('Writing font'), findsOneWidget);
     for (final font in WritingFont.values) {
       expect(find.byKey(ValueKey('writing-font-${font.name}')), findsOneWidget);
     }
-    // Each choice is named in the type it sets.
+    // Each choice shows "Aa" in the type it sets.
     Text labelOf(WritingFont font) => tester.widget<Text>(
       find.descendant(
         of: find.byKey(ValueKey('writing-font-${font.name}')),
-        matching: find.byType(Text),
+        matching: find.text('Aa'),
       ),
     );
     expect(
@@ -4235,7 +4277,7 @@ void main() {
   Future<void> openPhoneSettings(
     WidgetTester tester,
     double width, {
-    SettingsSection section = SettingsSection.appearance,
+    SettingsSection section = SettingsSection.notes,
   }) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -4264,7 +4306,7 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    if (section != SettingsSection.appearance) return;
+    if (section != SettingsSection.notes) return;
     await tester.ensureVisible(
       find.byKey(const ValueKey('writing-font-pixel')),
     );
@@ -4286,50 +4328,45 @@ void main() {
     }, hasLength(1));
   });
 
-  testWidgets('a phone puts the time zone under its name, so neither line is '
-      'cut', (tester) async {
+  testWidgets('a phone names the time zone it follows in a word, so neither '
+      'line is cut', (tester) async {
     for (final width in [320.0, 390.0]) {
-      await openPhoneSettings(tester, width, section: SettingsSection.notes);
+      await openPhoneSettings(tester, width, section: SettingsSection.general);
       final row = find.byKey(const ValueKey('time-zone-setting'));
       await tester.ensureVisible(row);
       await tester.pumpAndSettle();
-      for (final words in ['Time zone for dates', 'Used by separators']) {
-        final text = find.descendant(
-          of: row,
-          matching: find.textContaining(words),
-        );
+      for (final words in ['Time zone', 'This phone']) {
+        final text = find.descendant(of: row, matching: find.text(words));
         expect(
           tester.renderObject<RenderParagraph>(text).didExceedMaxLines,
           isFalse,
           reason: '$words at $width',
         );
       }
-      final menu = find.descendant(
-        of: row,
-        matching: find.byType(SettingsMenuButton),
-      );
       expect(
-        tester.getRect(menu).top,
-        greaterThan(tester.getRect(find.text('Time zone for dates')).bottom),
+        find.text(
+          'For note dates and times. Follows this phone unless you pick one.',
+        ),
+        findsOneWidget,
       );
       await tester.pumpWidget(const SizedBox());
     }
   });
 
-  testWidgets('on a 320 pt phone all five writing styles keep their letters', (
+  testWidgets('on a 320 pt phone all five writing styles keep their names', (
     tester,
   ) async {
     await openPhoneSettings(tester, 320);
     for (final font in WritingFont.values) {
-      final segment = find.byKey(ValueKey('writing-font-${font.name}'));
-      final label = find.descendant(of: segment, matching: find.byType(Text));
-      final shown = find.descendant(
-        of: segment,
-        matching: find.byType(FittedBox),
-      );
+      final label = find
+          .descendant(
+            of: find.byKey(ValueKey('writing-font-${font.name}')),
+            matching: find.byType(Text),
+          )
+          .last;
       expect(
-        tester.getSize(shown).width / tester.getSize(label).width,
-        greaterThan(0.9),
+        tester.renderObject<RenderParagraph>(label).didExceedMaxLines,
+        isFalse,
         reason: font.name,
       );
     }
@@ -4402,20 +4439,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.descendant(of: row, matching: find.text('The whole window')),
+      find.descendant(of: row, matching: find.text('Zoom')),
       findsOneWidget,
     );
     expect(
       find.descendant(of: row, matching: find.text('100%')),
       findsOneWidget,
     );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('note-text-size-setting')),
-        matching: find.text('Text inside notes'),
-      ),
-      findsOneWidget,
-    );
+    // The note text size has its own row, in Notes.
+    expect(find.byKey(const ValueKey('note-text-size-setting')), findsNothing);
 
     await tester.tap(
       find.descendant(
@@ -4473,7 +4505,7 @@ void main() {
           final zoomRow = find.byKey(const ValueKey('zoom-setting'));
           await tester.ensureVisible(zoomRow);
           await tester.pumpAndSettle();
-          for (final words in ['Zoom', 'The whole window']) {
+          for (final words in ['Zoom', '${(zoom * 100).round()}%']) {
             final text = find.descendant(
               of: zoomRow,
               matching: find.text(words),
@@ -4700,7 +4732,7 @@ void main() {
 
     final integration = DesktopIntegration(layoutPrefs: prefs);
     await pumpApp(tester, desktopIntegration: integration);
-    await openSettings(tester, section: SettingsSection.window);
+    await openSettings(tester, section: SettingsSection.general);
 
     final keepRunning = find.byKey(const ValueKey('keep-running-toggle'));
     await tester.ensureVisible(keepRunning);
@@ -4743,7 +4775,7 @@ void main() {
       tester,
       desktopIntegration: DesktopIntegration(layoutPrefs: prefs),
     );
-    await openSettings(tester, section: SettingsSection.window);
+    await openSettings(tester, section: SettingsSection.general);
 
     // A switch that cannot do anything is worse than no switch.
     expect(find.byKey(const ValueKey('login-item-toggle')), findsNothing);
@@ -4987,11 +5019,15 @@ void main() {
       final binding = shortcuts.bindingFor(ShortcutAction.toggleResults)!;
       final keys = find.byKey(const ValueKey('shortcut-toggleResults'));
       await tester.ensureVisible(keys);
-      expect(
-        find.descendant(of: keys, matching: find.text(binding.keycapLabel)),
-        findsOneWidget,
-      );
-      expect(binding.keycapLabel, glyphs ? contains('⌘') : startsWith('Ctrl'));
+      // One cap per key: ⌘ and R on a Mac, Ctrl and R elsewhere.
+      final caps = tester
+          .widgetList<Text>(
+            find.descendant(of: keys, matching: find.byType(Text)),
+          )
+          .map((text) => text.data)
+          .toList();
+      expect(caps, glyphs ? ['⌘', 'R'] : ['Ctrl', 'R']);
+      expect(binding.keycapLabel, glyphs ? '⌘R' : 'Ctrl+R');
       expect(find.textContaining(' + '), findsNothing);
       expect(find.textContaining('Option'), findsNothing);
     });
@@ -5457,7 +5493,7 @@ void main() {
       await press(tester, ShortcutAction.closeTab);
       expect(openNoteBody(tester), 'First note');
       expect(tabTitles(tester), ['First note']);
-      expect(find.text('Closed "Second note"'), findsOneWidget);
+      expect(find.text('Closed “Second note”'), findsOneWidget);
       await tester.tap(find.text('Reopen'));
       await tester.pumpAndSettle();
       expect(openNoteBody(tester), 'Second note');
@@ -5660,13 +5696,13 @@ void main() {
       await tester.pumpAndSettle();
       await press(tester, ShortcutAction.closeTab);
       expect(tabTitles(tester), ['Second note', 'Fourth note']);
-      expect(find.text('Closed "First note"'), findsOneWidget);
+      expect(find.text('Closed “First note”'), findsOneWidget);
 
       await press(tester, ShortcutAction.reopenTab);
       expect(openNoteBody(tester), 'First note');
       expect(tabTitles(tester), ['First note', 'Second note', 'Fourth note']);
       expect(
-        find.text('Closed "First note"'),
+        find.text('Closed “First note”'),
         findsNothing,
         reason: 'the toast offers back a tab that is back',
       );
@@ -8745,6 +8781,19 @@ void main() {
       expect(find.byType(SettingsDialog), findsOneWidget);
     });
 
+    testWidgets('a setting in General\'s Advanced sheet opens that sheet', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
+      await tester.pumpAndSettle();
+      await search(tester, 'time zone');
+      await tester.tap(menuRow('Time zone'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsDialog), findsOneWidget);
+      expect(find.byKey(const ValueKey('time-zone-setting')), findsOneWidget);
+    });
+
     testWidgets('its shortcut opens it over a hidden list, and it finds '
         'nested content', (tester) async {
       await pumpApp(tester, sidebarVisible: false);
@@ -11007,13 +11056,11 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('notes-filter-all')));
     await tester.pumpAndSettle();
 
-    await openSettings(tester, section: SettingsSection.notes);
+    await openSettings(tester, section: SettingsSection.privacy);
     final toggle = find.byKey(const ValueKey('hidden-notes-sidebar-toggle'));
-    final settingsScrollable = find.descendant(
-      of: find.byType(Scrollbar),
-      matching: find.byType(Scrollable),
-    );
-    expect(settingsScrollable, findsOneWidget);
+    final settingsScrollable = find
+        .ancestor(of: toggle, matching: find.byType(Scrollable))
+        .first;
     await tester.scrollUntilVisible(
       toggle,
       180,
@@ -11227,7 +11274,7 @@ void main() {
       // Not the share sheet, which would have nothing to share with, and not
       // General either: the pane that signs in, and the reason it opened.
       expect(find.byType(SettingsDialog), findsOneWidget);
-      expect(find.text('Email me a code'), findsOneWidget);
+      expect(find.byKey(const ValueKey('sign-in-continue')), findsOneWidget);
       expect(find.text('Sign in first to share this note'), findsOneWidget);
     },
   );
@@ -11339,7 +11386,7 @@ void main() {
           shortcuts: shortcuts,
           rates: rates,
           notes: notes,
-          section: SettingsSection.notes,
+          section: SettingsSection.general,
         ),
       ),
     );

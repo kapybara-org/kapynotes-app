@@ -105,18 +105,24 @@ Future<Account> pumpSettings(
 }
 
 void main() {
-  testWidgets('the plan row names the plan and opens Pro', (
-    tester,
-  ) async {
+  testWidgets('the plan row names the plan and opens Pro', (tester) async {
     final purchases = FakePurchaseStore();
     await pumpSettings(tester, purchases: purchases);
 
     expect(find.byKey(const ValueKey('plan-current')), findsOneWidget);
-    expect(find.text('Free plan'), findsOneWidget);
     expect(
-      find.text(
-        'Voice notes and summaries run on this device. Cloud transcription '
-        'only for languages it has no engine for: 15 min a month.',
+      find.descendant(
+        of: find.byKey(const ValueKey('plan-current')),
+        matching: find.text('Free plan'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining(
+        RegExp(
+          r'Online speech to text covers a language this \w+ can’t do, for '
+          r'15 min a month\.$',
+        ),
       ),
       findsOneWidget,
     );
@@ -139,9 +145,17 @@ void main() {
       answer: () => trialFor(const Duration(days: 8, hours: 3)),
     );
 
-    expect(find.text('Pro trial'), findsOneWidget);
+    final plan = find.byKey(const ValueKey('plan-current'));
     expect(
-      find.text('Ends in 9 days. Then sync, sharing and cloud voice stop'),
+      find.descendant(of: plan, matching: find.text('Pro trial')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: plan, matching: find.text('Ends in 9 days')),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Then sync, sharing and online voice stop.'),
       findsOneWidget,
     );
 
@@ -162,11 +176,13 @@ void main() {
       );
 
       expect(find.byKey(const ValueKey('plan-current')), findsOneWidget);
+      // Free spends no online minutes or summaries, so only its storage
+      // is counted.
       expect(
         find.byKey(const ValueKey('plan-transcription-usage')),
-        findsOneWidget,
+        findsNothing,
       );
-      expect(find.byKey(const ValueKey('plan-summary-usage')), findsOneWidget);
+      expect(find.byKey(const ValueKey('plan-summary-usage')), findsNothing);
       expect(find.byKey(const ValueKey('plan-storage-usage')), findsOneWidget);
       // It explains usage without offering a purchase this build cannot make.
       expect(find.byKey(const ValueKey('plan-get-pro')), findsNothing);

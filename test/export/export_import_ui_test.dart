@@ -144,7 +144,7 @@ void main() {
             shortcuts: ShortcutPrefs(backing),
             rates: RatesRepository(backing),
             notes: notes,
-            section: SettingsSection.notes,
+            section: SettingsSection.privacy,
             onImportNotes: () {},
           ),
         ),
@@ -157,7 +157,7 @@ void main() {
     }
     // The plaintext warning is where the action is, not buried in a help page.
     expect(
-      find.textContaining('isn’t encrypted once saved', skipOffstage: false),
+      find.textContaining('It isn’t locked', skipOffstage: false),
       findsOneWidget,
     );
   });

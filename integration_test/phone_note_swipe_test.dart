@@ -15,6 +15,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
+import 'package:kapy_notes/core/toast.dart' show Toast;
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/notes_store.dart';
@@ -185,6 +186,7 @@ void main() {
     await screenshot('swipe-deleted-notice', device: true);
     // The note stays in Recently deleted once its notice has gone, on the
     // device's own clock, and Undo is checked on a second delete.
+    await tester.runAsync(() => Future<void>.delayed(Toast.actionLifetime));
     await pumpUntil(tester, () => deleted.evaluate().isEmpty);
     expect(deleted, findsNothing);
     expect(notes.byId('arjun')!.isTrashed, isTrue);

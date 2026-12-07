@@ -2271,7 +2271,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         if (!goes) {
           Toast.show(
             context,
-            title == null ? 'Closed the tab' : 'Closed "$title"',
+            title == null ? 'Closed the tab' : 'Closed “$title”',
             icon: KapyIcons.closeRounded,
             action: 'Reopen',
             onAction: _reopenTab,
@@ -2943,35 +2943,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (going.isEmpty) return;
     _letGo(going);
     final archivingSelected = going.contains(_selectedId);
-    // A phone's one note, archived from its row or its page, can come
-    // straight back to where it was.
-    final before = _touchLayout && going.length == 1
-        ? widget.notes.byId(going.single)
+    final reopen = archivingSelected ? _selectedId : null;
+    final place = reopen == null ? null : _workspace.placeOf(reopen);
+    final title = _touchLayout && going.length == 1
+        ? widget.notes.byId(going.single)?.title.trim()
         : null;
-    final at = before == null ? -1 : widget.notes.indexOf(before.id);
-    widget.notes.archiveAll(going);
+    final archived = widget.notes.archiveAll(going);
     _picks.clear();
-    if (before != null) {
-      final title = before.title.trim();
-      Toast.show(
-        context,
-        title.isEmpty ? 'Archived' : 'Archived “$title”',
-        icon: archiveIcon,
-        action: 'Undo',
-        onAction: () => widget.notes.undoArchive(before, at),
-      );
-    } else {
-      Toast.show(
-        context,
-        going.length == 1
-            ? 'Moved to Archive'
-            : 'Moved ${going.length} notes to Archive',
-        icon: archiveIcon,
-        action: 'View',
-        onAction: () => _viewArchived(going.first),
-      );
-    }
     if (archivingSelected) _afterOpenNoteLeft();
+    final inItsPlace = _selectedId;
+    Toast.show(
+      context,
+      switch (title) {
+        null when going.length == 1 => 'Moved to Archive',
+        null => 'Moved ${going.length} notes to Archive',
+        '' => 'Archived',
+        _ => 'Archived “$title”',
+      },
+      icon: archiveIcon,
+      action: 'Undo',
+      onAction: () {
+        widget.notes.undoArchive(archived);
+        _reopenInItsPlace(reopen, place, inItsPlace);
+      },
+      secondAction: _touchLayout ? null : 'View',
+      onSecondAction: () => _viewArchived(going.first),
+    );
   }
 
   /// Forgets what the page kept for notes that are leaving the list.
@@ -3389,21 +3386,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         notes
           ..undoDelete(forGood)
           ..undoTrash(trashed);
-        if (reopen == null || !mounted || _selectedId != inItsPlace) return;
-        setState(() {
-          if (_ownPage) return _setSelectedId(reopen);
-          final previous = _selectedId;
-          if (place == null) {
-            _workspace.open(reopen);
-          } else {
-            _workspace.restore(reopen, place);
-          }
-          _adoptWorkspaceSelection(
-            previous,
-            keepList: _touchLayout && !_phonePageOpen,
-          );
-        });
-        widget.prefs.lastOpenedNoteId = reopen;
+        _reopenInItsPlace(reopen, place, inItsPlace);
       },
       onGone: () {
         if (forGood.isEmpty) return;
@@ -3413,6 +3396,31 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         unawaited(notes.sweepBlobs());
       },
     );
+  }
+
+  /// Opens [reopen] again where it was, at [place] among the tabs, once an
+  /// Undo has brought it back: unless something else has been opened since
+  /// [inItsPlace] took its place.
+  void _reopenInItsPlace(
+    String? reopen,
+    EditorPlace? place,
+    String? inItsPlace,
+  ) {
+    if (reopen == null || !mounted || _selectedId != inItsPlace) return;
+    setState(() {
+      if (_ownPage) return _setSelectedId(reopen);
+      final previous = _selectedId;
+      if (place == null) {
+        _workspace.open(reopen);
+      } else {
+        _workspace.restore(reopen, place);
+      }
+      _adoptWorkspaceSelection(
+        previous,
+        keepList: _touchLayout && !_phonePageOpen,
+      );
+    });
+    widget.prefs.lastOpenedNoteId = reopen;
   }
 
   static String _noteCount(int count) =>
@@ -4156,6 +4164,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _openKapyAi(fromNote: true);
   }
 
+  /// ⌘J: Kapy AI's field, ready to type in, from anywhere outside it, and
+  /// the panel closed from inside it. A press with the panel open beside the
+  /// note closed it, so the question typed next went into the note.
+  void _kapyAiByKey() {
+    if (_windowLayout == WindowLayout.phone ||
+        !_kapyPanel.isOpen ||
+        _kapyPanel.composerFocus.context == null ||
+        _kapyPanel.composerFocus.hasFocus) {
+      return _toggleKapyAi();
+    }
+    _keepTypingForComposer();
+    _kapyPanel.composerFocus.requestFocus();
+  }
+
   /// ⇧⌘J: a new chat from the note on screen, the panel or sheet open and
   /// its field ready to type in.
   void _newKapyChat() {
@@ -4513,6 +4535,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     SettingsSection? section,
     String? notice,
     String? reveal,
+    String? page,
     SharingStart? sharing,
   }) {
     if (_settingsOpen) return;
@@ -4520,7 +4543,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       FocusManager.instance.primaryFocus?.unfocus();
       setState(() => _settingsOpen = true);
     }
-    unawaited(_openSettings(section, notice, reveal, sharing));
+    unawaited(_openSettings(section, notice, reveal, sharing, page));
   }
 
   Future<void> _openSettings(
@@ -4528,6 +4551,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     String? notice,
     String? reveal,
     SharingStart? sharing,
+    String? page,
   ) async {
     try {
       await showSettings(
@@ -4535,6 +4559,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         section: section,
         notice: notice,
         reveal: reveal,
+        page: page,
         sharingStart: sharing,
         kapyAi: _kapyAi,
         namer: _namer,
@@ -4875,8 +4900,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         if (!_listShown) _setListShown(true);
       case OpenSettingsChoice():
         _showSettings();
-      case RevealSettingChoice(:final section, :final reveal):
-        _showSettings(section: section, reveal: reveal);
+      case RevealSettingChoice(:final section, :final reveal, :final page):
+        _showSettings(section: section, reveal: reveal, page: page);
       case SearchArchiveChoice(:final query):
         _showNotes(NotesShow.archive);
         setState(() => _archiveQuery = query);
@@ -5279,7 +5304,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             onDeleteNote: _removeOpenNote,
             onPrintNote: _tasksMode ? null : _printOpenNote,
             onExportNote: _tasksMode ? null : _exportOpenNote,
-            onToggleKapyAi: _kapyAi == null ? null : _toggleKapyAi,
+            onToggleKapyAi: _kapyAi == null ? null : _kapyAiByKey,
             onNewKapyChat: _kapyAi == null ? null : _newKapyChat,
             child: content,
           ),
@@ -8655,104 +8680,100 @@ class _DesktopShortcuts extends StatelessWidget {
   final VoidCallback? onNewKapyChat;
   final ShortcutPrefs shortcuts;
 
+  /// A cleared shortcut leaves no entry behind: the action keeps whatever
+  /// button it has, and the keyboard simply says nothing about it.
+  Map<ShortcutActivator, VoidCallback> get _bindings => {
+    ?shortcuts.bindingFor(ShortcutAction.newNote)?.activator: onNewNote,
+    SingleActivator(
+      LogicalKeyboardKey.enter,
+      meta: AppPlatform.isMacOS,
+      control: !AppPlatform.isMacOS,
+    ): ?onCompleteTask,
+    ?shortcuts.bindingFor(ShortcutAction.findNotes)?.activator: onSearch,
+    ?shortcuts.findNotesAlias?.activator: onSearch,
+    ?shortcuts.bindingFor(ShortcutAction.findInNote)?.activator: ?onFindInNote,
+    ?shortcuts.bindingFor(ShortcutAction.newTask)?.activator: ?onNewTask,
+    ?shortcuts.bindingFor(ShortcutAction.newDrawing)?.activator: onNewDrawing,
+    ?shortcuts.bindingFor(ShortcutAction.showNotes)?.activator: () =>
+        onShowSpace(LibrarySpace.notes),
+    if (showsTasks)
+      ?shortcuts.bindingFor(ShortcutAction.showTasks)?.activator: () =>
+          onShowSpace(LibrarySpace.tasks),
+    ?shortcuts.bindingFor(ShortcutAction.showDrawings)?.activator: () =>
+        onShowSpace(LibrarySpace.drawings),
+    if (showsShared)
+      ?shortcuts.bindingFor(ShortcutAction.showShared)?.activator: () =>
+          onShowSpace(LibrarySpace.shared),
+    ?shortcuts.bindingFor(ShortcutAction.showArchive)?.activator: onShowArchive,
+    ?shortcuts.bindingFor(ShortcutAction.newNoteInNewTab)?.activator:
+        ?onNewNoteInNewTab,
+    ?shortcuts.bindingFor(ShortcutAction.nextTab)?.activator: onNextTab,
+    ?shortcuts.bindingFor(ShortcutAction.previousTab)?.activator: onPreviousTab,
+    ?shortcuts.bindingFor(ShortcutAction.splitEditor)?.activator:
+        ?onSplitEditor,
+    ?shortcuts.bindingFor(ShortcutAction.closeTab)?.activator: ?onCloseTab,
+    ?shortcuts.bindingFor(ShortcutAction.reopenTab)?.activator: ?onReopenTab,
+    ?shortcuts.bindingFor(ShortcutAction.goBack)?.activator: ?onGoBack,
+    ?shortcuts.bindingFor(ShortcutAction.goForward)?.activator: ?onGoForward,
+    ?shortcuts.bindingFor(ShortcutAction.focusFirstPane)?.activator:
+        ?onFocusPane[0],
+    ?shortcuts.bindingFor(ShortcutAction.focusSecondPane)?.activator:
+        ?onFocusPane[1],
+    ?shortcuts.bindingFor(ShortcutAction.focusThirdPane)?.activator:
+        ?onFocusPane[2],
+    ?shortcuts.bindingFor(ShortcutAction.openSettings)?.activator:
+        onOpenSettings,
+    ?shortcuts.bindingFor(ShortcutAction.importNotes)?.activator: onImportNotes,
+    ?shortcuts.bindingFor(ShortcutAction.zoomIn)?.activator: onZoomIn,
+    ?shortcuts.bindingFor(ShortcutAction.zoomOut)?.activator: onZoomOut,
+    ?shortcuts.bindingFor(ShortcutAction.resetZoom)?.activator: onResetZoom,
+    ?shortcuts.bindingFor(ShortcutAction.insertImage)?.activator: onInsertImage,
+    ?shortcuts.bindingFor(ShortcutAction.recordVoiceNote)?.activator:
+        onRecordVoice,
+    ?shortcuts.bindingFor(ShortcutAction.toggleSidebar)?.activator:
+        onToggleSidebar,
+    ?shortcuts.bindingFor(ShortcutAction.toggleHiddenFolder)?.activator:
+        onToggleHiddenFolder,
+    ?shortcuts.bindingFor(ShortcutAction.toggleResults)?.activator:
+        onToggleResults,
+    ?shortcuts.bindingFor(ShortcutAction.toggleAlwaysOnTop)?.activator:
+        ?onToggleAlwaysOnTop,
+    ?shortcuts.bindingFor(ShortcutAction.deleteNote)?.activator: ?onDeleteNote,
+    ?shortcuts.bindingFor(ShortcutAction.printNote)?.activator: ?onPrintNote,
+    ?shortcuts.bindingFor(ShortcutAction.exportNote)?.activator: ?onExportNote,
+    ?shortcuts.bindingFor(ShortcutAction.toggleKapyAi)?.activator:
+        ?onToggleKapyAi,
+    ?shortcuts.bindingFor(ShortcutAction.newKapyChat)?.activator:
+        ?onNewKapyChat,
+    // A Mac's other next and previous tab, as Safari and Xcode have it:
+    // Cmd+Shift+] and Cmd+Shift+[, which arrive as the braces they type.
+    // Not when the person gave the chord to an action, since every match
+    // runs.
+    for (final (brace, step) in [
+      (LogicalKeyboardKey.braceRight, onNextTab),
+      (LogicalKeyboardKey.braceLeft, onPreviousTab),
+    ])
+      if (AppPlatform.isMacOS &&
+          !ShortcutAction.values.any((action) {
+            final binding = shortcuts.bindingFor(action);
+            return binding != null &&
+                binding.logicalKey == brace &&
+                binding.meta &&
+                binding.shift &&
+                !binding.control &&
+                !binding.alt;
+          }))
+        SingleActivator(brace, meta: true, shift: true): step,
+  };
+
   @override
   Widget build(BuildContext context) {
-    // A cleared shortcut leaves no entry behind: the action keeps whatever
-    // button it has, and the keyboard simply says nothing about it.
+    // Each waits for keys typed before it to reach the field they were
+    // kept for, as ⌘N then a title then ⌘J: see [TypeAhead.inTurn].
     return CallbackShortcuts(
       bindings: {
-        ?shortcuts.bindingFor(ShortcutAction.newNote)?.activator: onNewNote,
-        SingleActivator(
-          LogicalKeyboardKey.enter,
-          meta: AppPlatform.isMacOS,
-          control: !AppPlatform.isMacOS,
-        ): ?onCompleteTask,
-        ?shortcuts.bindingFor(ShortcutAction.findNotes)?.activator: onSearch,
-        ?shortcuts.findNotesAlias?.activator: onSearch,
-        ?shortcuts.bindingFor(ShortcutAction.findInNote)?.activator:
-            ?onFindInNote,
-        ?shortcuts.bindingFor(ShortcutAction.newTask)?.activator: ?onNewTask,
-        ?shortcuts.bindingFor(ShortcutAction.newDrawing)?.activator:
-            onNewDrawing,
-        ?shortcuts.bindingFor(ShortcutAction.showNotes)?.activator: () =>
-            onShowSpace(LibrarySpace.notes),
-        if (showsTasks)
-          ?shortcuts.bindingFor(ShortcutAction.showTasks)?.activator: () =>
-              onShowSpace(LibrarySpace.tasks),
-        ?shortcuts.bindingFor(ShortcutAction.showDrawings)?.activator: () =>
-            onShowSpace(LibrarySpace.drawings),
-        if (showsShared)
-          ?shortcuts.bindingFor(ShortcutAction.showShared)?.activator: () =>
-              onShowSpace(LibrarySpace.shared),
-        ?shortcuts.bindingFor(ShortcutAction.showArchive)?.activator:
-            onShowArchive,
-        ?shortcuts.bindingFor(ShortcutAction.newNoteInNewTab)?.activator:
-            ?onNewNoteInNewTab,
-        ?shortcuts.bindingFor(ShortcutAction.nextTab)?.activator: onNextTab,
-        ?shortcuts.bindingFor(ShortcutAction.previousTab)?.activator:
-            onPreviousTab,
-        ?shortcuts.bindingFor(ShortcutAction.splitEditor)?.activator:
-            ?onSplitEditor,
-        ?shortcuts.bindingFor(ShortcutAction.closeTab)?.activator: ?onCloseTab,
-        ?shortcuts.bindingFor(ShortcutAction.reopenTab)?.activator:
-            ?onReopenTab,
-        ?shortcuts.bindingFor(ShortcutAction.goBack)?.activator: ?onGoBack,
-        ?shortcuts.bindingFor(ShortcutAction.goForward)?.activator:
-            ?onGoForward,
-        ?shortcuts.bindingFor(ShortcutAction.focusFirstPane)?.activator:
-            ?onFocusPane[0],
-        ?shortcuts.bindingFor(ShortcutAction.focusSecondPane)?.activator:
-            ?onFocusPane[1],
-        ?shortcuts.bindingFor(ShortcutAction.focusThirdPane)?.activator:
-            ?onFocusPane[2],
-        ?shortcuts.bindingFor(ShortcutAction.openSettings)?.activator:
-            onOpenSettings,
-        ?shortcuts.bindingFor(ShortcutAction.importNotes)?.activator:
-            onImportNotes,
-        ?shortcuts.bindingFor(ShortcutAction.zoomIn)?.activator: onZoomIn,
-        ?shortcuts.bindingFor(ShortcutAction.zoomOut)?.activator: onZoomOut,
-        ?shortcuts.bindingFor(ShortcutAction.resetZoom)?.activator: onResetZoom,
-        ?shortcuts.bindingFor(ShortcutAction.insertImage)?.activator:
-            onInsertImage,
-        ?shortcuts.bindingFor(ShortcutAction.recordVoiceNote)?.activator:
-            onRecordVoice,
-        ?shortcuts.bindingFor(ShortcutAction.toggleSidebar)?.activator:
-            onToggleSidebar,
-        ?shortcuts.bindingFor(ShortcutAction.toggleHiddenFolder)?.activator:
-            onToggleHiddenFolder,
-        ?shortcuts.bindingFor(ShortcutAction.toggleResults)?.activator:
-            onToggleResults,
-        ?shortcuts.bindingFor(ShortcutAction.toggleAlwaysOnTop)?.activator:
-            ?onToggleAlwaysOnTop,
-        ?shortcuts.bindingFor(ShortcutAction.deleteNote)?.activator:
-            ?onDeleteNote,
-        ?shortcuts.bindingFor(ShortcutAction.printNote)?.activator:
-            ?onPrintNote,
-        ?shortcuts.bindingFor(ShortcutAction.exportNote)?.activator:
-            ?onExportNote,
-        ?shortcuts.bindingFor(ShortcutAction.toggleKapyAi)?.activator:
-            ?onToggleKapyAi,
-        ?shortcuts.bindingFor(ShortcutAction.newKapyChat)?.activator:
-            ?onNewKapyChat,
-        // A Mac's other next and previous tab, as Safari and Xcode have it:
-        // Cmd+Shift+] and Cmd+Shift+[, which arrive as the braces they type.
-        // Not when the person gave the chord to an action, since every match
-        // runs.
-        for (final (brace, step) in [
-          (LogicalKeyboardKey.braceRight, onNextTab),
-          (LogicalKeyboardKey.braceLeft, onPreviousTab),
-        ])
-          if (AppPlatform.isMacOS &&
-              !ShortcutAction.values.any((action) {
-                final binding = shortcuts.bindingFor(action);
-                return binding != null &&
-                    binding.logicalKey == brace &&
-                    binding.meta &&
-                    binding.shift &&
-                    !binding.control &&
-                    !binding.alt;
-              }))
-            SingleActivator(brace, meta: true, shift: true): step,
+        for (final MapEntry(key: activator, value: action) in _bindings.entries)
+          activator: () => TypeAhead.inTurn(action),
       },
       child: FocusScope(
         node: focusNode,
