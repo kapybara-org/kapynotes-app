@@ -5,6 +5,7 @@ import 'package:kapy_notes/ui/hugged_text.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'kapy_icon_finder.dart';
 import 'test_fonts.dart';
 
 const _style = TextStyle(fontFamily: 'Arial', fontSize: 12, height: 14 / 12);
@@ -139,5 +140,60 @@ void main() {
         expect(shown, isNot(contains('\u00A0…')), reason: 'at $width');
       }
     }
+  });
+
+  testWidgets('a long right-to-left line is cut in a few measures, not one '
+      'a character', (tester) async {
+    final line = List.filled(300, 'שלום עולם ').join();
+    HuggedText.debugLayouts = 0;
+    await _pump(tester, HuggedText(line, style: _style), 200);
+    expect(_shown(tester), endsWith('…'));
+    expect(HuggedText.debugLayouts, lessThan(20));
+  });
+
+  testWidgets("a desktop row's lock and shared marks sit on the title line, "
+      'between the title and the time, so its preview starts on the title\'s '
+      'edge', (tester) async {
+    final row = Note(
+      id: 'requirements',
+      body: 'Requirements\n5 kW 3-Phase On-Grid Rooftop (Bifacial)',
+      createdAt: DateTime(2026, 12, 5, 16, 5),
+      updatedAt: DateTime(2026, 12, 5, 16, 5),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.dark(),
+        home: Material(
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 300,
+              child: NoteListRowFace(
+                note: row,
+                glance: NoteGlance.of(row, null),
+                date: '16:05',
+                selected: false,
+                hovering: false,
+                locked: true,
+                shared: true,
+                carded: true,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final title = tester.getRect(find.text('Requirements'));
+    final time = tester.getRect(find.text('16:05'));
+    final preview = tester.getRect(
+      find.text('5 kW 3-Phase On-Grid Rooftop (Bifacial)'),
+    );
+    for (final mark in [KapyIcons.lockRounded, KapyIcons.groupOutlined]) {
+      final at = tester.getRect(findKapyIcon(mark));
+      expect(at.center.dy, closeTo(title.center.dy, 1), reason: '$mark');
+      expect(at.left, greaterThan(title.left), reason: '$mark');
+      expect(at.right, lessThanOrEqualTo(time.left), reason: '$mark');
+    }
+    expect(preview.left, title.left);
   });
 }

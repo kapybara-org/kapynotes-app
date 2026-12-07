@@ -20,6 +20,10 @@ class HuggedText extends StatelessWidget {
 
   static const String _ellipsis = '…';
 
+  /// How many times a [HuggedText] has laid its words out to measure them.
+  @visibleForTesting
+  static int debugLayouts = 0;
+
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
@@ -37,12 +41,15 @@ class HuggedText extends StatelessWidget {
       final scaler = MediaQuery.textScalerOf(context);
       final direction = Directionality.of(context);
       // Laid out on one line as long as it runs, as the shown text is.
-      TextPainter laid(InlineSpan span) => TextPainter(
-        text: TextSpan(style: base, children: [span]),
-        textDirection: direction,
-        textScaler: scaler,
-        maxLines: 1,
-      )..layout();
+      TextPainter laid(InlineSpan span) {
+        debugLayouts++;
+        return TextPainter(
+          text: TextSpan(style: base, children: [span]),
+          textDirection: direction,
+          textScaler: scaler,
+          maxLines: 1,
+        )..layout();
+      }
 
       final whole = laid(span);
       if (whole.width <= box.maxWidth) {
@@ -58,19 +65,6 @@ class HuggedText extends StatelessWidget {
           .offset;
       whole.dispose();
       mark.dispose();
-      // Whole characters only, then back over any space before the "…", and
-      // further while the cut still runs over.
-      // The last whole character's end at or before [at].
-      int before(int at) {
-        var end = 0;
-        for (final character in plain.characters) {
-          if (end + character.length > at) break;
-          end += character.length;
-        }
-        return end;
-      }
-
-      var kept = before(cut);
       InlineSpan cutAt(int length) {
         var room = length;
         InlineSpan take(InlineSpan span) {
@@ -96,17 +90,45 @@ class HuggedText extends StatelessWidget {
         );
       }
 
-      while (true) {
-        while (kept > 0 && plain[kept - 1].trim().isEmpty) {
-          kept--;
+      // The ends of whole characters up to the estimate, each taken back
+      // over any space before the "…". The longest that fits with its "…" is
+      // kept: the estimate itself in a left-to-right line, and otherwise
+      // found by halves, as a right-to-left run's estimate runs long.
+      final ends = [0];
+      for (final character in plain.characters) {
+        final end = ends.last + character.length;
+        if (end > cut) break;
+        ends.add(end);
+      }
+      int trimmed(int end) {
+        while (end > 0 && plain[end - 1].trim().isEmpty) {
+          end--;
         }
-        if (kept == 0) break;
-        final trial = laid(cutAt(kept));
+        return end;
+      }
+
+      bool fits(int length) {
+        if (length == 0) return true;
+        final trial = laid(cutAt(length));
         final fits = trial.width <= box.maxWidth;
         trial.dispose();
-        if (fits) break;
-        kept = before(kept - 1);
+        return fits;
       }
+
+      var low = ends.length - 1;
+      if (!fits(trimmed(ends[low]))) {
+        var high = low - 1;
+        low = 0;
+        while (low < high) {
+          final mid = (low + high + 1) ~/ 2;
+          if (fits(trimmed(ends[mid]))) {
+            low = mid;
+          } else {
+            high = mid - 1;
+          }
+        }
+      }
+      final kept = trimmed(ends[low]);
       return shown(cutAt(kept), whole: plain);
     },
   );
