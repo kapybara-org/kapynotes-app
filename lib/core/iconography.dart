@@ -60,6 +60,22 @@ class KapyIcons {
     0xE001,
     HugeIcons.strokeRoundedUserCircle,
   );
+  static const personOutlined = KapyIconData(
+    0xE0FF,
+    HugeIcons.strokeRoundedUser,
+  );
+  static const laptopOutlined = KapyIconData(
+    0xE100,
+    HugeIcons.strokeRoundedLaptop,
+  );
+  static const smartPhoneOutlined = KapyIconData(
+    0xE101,
+    HugeIcons.strokeRoundedSmartPhone01,
+  );
+  static const tabletOutlined = KapyIconData(
+    0xE102,
+    HugeIcons.strokeRoundedTablet01,
+  );
   static const addAPhotoOutlined = KapyIconData(
     0xE002,
     HugeIcons.strokeRoundedCameraAdd01,

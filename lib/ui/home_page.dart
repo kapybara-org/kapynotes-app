@@ -679,6 +679,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.account?.noteLimit?.addListener(_onNoteLimitChanged);
     widget.account?.addListener(_offerRecoveryKey);
     widget.account?.addListener(_tellStorageFull);
+    widget.account?.addListener(_rememberSignedIn);
+    _rememberSignedIn();
     // The system-wide new-note shortcut has already raised the window by the
     // time this runs; the note itself is this page's to make.
     widget.desktopIntegration?.onNewNoteRequested = _createNote;
@@ -725,6 +727,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     widget.folders?.removeListener(_onTopicsChanged);
     widget.account?.noteLimit?.removeListener(_onNoteLimitChanged);
     widget.account?.removeListener(_offerRecoveryKey);
+    widget.account?.removeListener(_rememberSignedIn);
     widget.account?.removeListener(_tellStorageFull);
     widget.desktopIntegration?.onNewNoteRequested = null;
     widget.desktopIntegration?.onOpenRequested = null;
@@ -2583,6 +2586,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       _focusSelectedEditorAtEnd();
       return true;
     }, focus: false);
+    _hintSignedOut();
   }
 
   /// Gives the note whose page is open another day, or none at all.
@@ -2765,8 +2769,42 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     });
     widget.prefs.lastOpenedNoteId = note.id;
     if (!drawing) _focusSelectedEditorAtEnd();
+    if (blank == null) _hintSignedOut();
     return blank == null;
   }
+
+  /// Once on an install, when the third note is made while nobody is signed
+  /// in to a build with accounts: a toast that the notes are only on this
+  /// device, with Sign in. Gone, by its time or its action, it never returns.
+  void _hintSignedOut() {
+    if (!_signedOut ||
+        _wasSignedIn ||
+        widget.prefs.signedOutHintShown ||
+        widget.notes.notes.length < signedOutHintNotes) {
+      return;
+    }
+    widget.prefs.markSignedOutHintShown();
+    Toast.show(
+      context,
+      // Held to "this device", so a narrow phone breaks it into two
+      // full lines rather than leaving a word alone on the second.
+      'Your notes are only on this\u00A0device.',
+      action: 'Sign in',
+      onAction: () => _showSettings(section: SettingsSection.account),
+    );
+  }
+
+  /// A device that has been signed in had its notes in the account too, so
+  /// the hint that they are only on this device is never for it, and signed
+  /// out it asks to sign in again.
+  void _rememberSignedIn() {
+    if (widget.account?.state == AccountState.ready) {
+      widget.prefs.markWasSignedIn();
+    }
+  }
+
+  /// How many notes the signed-out hint waits for.
+  static const int signedOutHintNotes = 3;
 
   /// The note already on screen, when asking for a new one would only produce
   /// a second one exactly like it.
@@ -5461,6 +5499,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       : () => _showSettings(section: SettingsSection.account),
                   user: widget.account?.user,
                   syncStatus: widget.account?.syncStatus,
+                  signedOut: _signedOutWords,
                 ),
                 Expanded(
                   child: SplitView(
@@ -5720,6 +5759,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   account.state == AccountState.signedOut &&
                   account.signedOutReason != null,
             ),
+      onlyHere: _signedOut,
     );
   }
 
@@ -6674,16 +6714,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  TouchRail(
-                    space: _touchSpace,
-                    onSelected: _selectTouchSpace,
-                    onCreate: _createFromRail,
-                    onSettings: _showSettings,
-                    showKapyAi: _kapyAiOn,
-                    tasks: _taskController != null,
-                    foldersDot: _invitationsWaiting > 0,
-                    streak: widget.notes.streak,
-                    user: widget.account?.user,
+                  ListenableBuilder(
+                    listenable: _toolbarSources,
+                    builder: (context, _) => TouchRail(
+                      space: _touchSpace,
+                      onSelected: _selectTouchSpace,
+                      onCreate: _createFromRail,
+                      onSettings: _showSettings,
+                      showKapyAi: _kapyAiOn,
+                      tasks: _taskController != null,
+                      foldersDot: _invitationsWaiting > 0,
+                      streak: widget.notes.streak,
+                      user: widget.account?.user,
+                      signedOut: _signedOutWords,
+                    ),
                   ),
                   // The rail holds the left edge's inset, and the note the
                   // right's.
@@ -7276,6 +7320,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     onTasks: _taskController == null ? null : () => _showHome(tasks: true),
     streak: widget.notes.streak,
     user: widget.account?.user,
+    signedOut: _signedOutWords,
     onSettings: _showSettings,
   );
 
@@ -7288,8 +7333,24 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           label: 'Settings',
           target: PhoneTitleBar.avatarTarget,
           user: widget.account?.user,
+          signedOut: _signedOutWords,
           onPressed: _showSettings,
         );
+
+  /// Nobody is signed in to this build's accounts, which S shows.
+  bool get _signedOut => widget.account?.state == AccountState.signedOut;
+
+  /// This device was signed in before: signed out by the person or by the
+  /// server, its notes are in the account too.
+  bool get _wasSignedIn =>
+      widget.prefs.wasSignedIn || widget.account?.signedOutReason != null;
+
+  /// What S says while nobody is signed in, or null while someone is.
+  String? get _signedOutWords => !_signedOut
+      ? null
+      : _wasSignedIn
+      ? AccountAvatar.signedOutAgainLabel
+      : AccountAvatar.signedOutLabel;
 
   /// The phone's list for Notes, Drawings, Shared and Folders: the list
   /// beside the rail, drawn for a phone under Home's header or the page's

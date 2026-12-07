@@ -329,7 +329,7 @@ Widget _bar(
               onShowList: () {},
               onOpenFolder: (_, {required behind}) {},
               noteOpen: true,
-              save: (status: _Saying(phase), problem: problem),
+              save: (status: _Saying(phase), problem: problem, onlyHere: false),
               members: [
                 for (var i = 0; i < members; i++)
                   SpaceMember(
@@ -370,7 +370,7 @@ Widget _dateLine(SavePhase phase, SaveNotice? problem, double width) {
         child: SizedBox(
           width: width,
           child: DateLineSaved(
-            save: (status: _Saying(phase), problem: problem),
+            save: (status: _Saying(phase), problem: problem, onlyHere: false),
             child: NoteMetaRow(
               edited: DateTime(2026, 11, 19, 8, 55),
               today: DateTime(2026, 11, 19),

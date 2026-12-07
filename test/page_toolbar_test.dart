@@ -83,7 +83,9 @@ void main() {
         : (label: 'New note', tooltip: 'New note  Cmd + N', onPressed: onNew),
     onOpenFolder: onOpenFolder ?? (_, {required behind}) {},
     noteOpen: noteOpen,
-    save: save ?? (status: _Saying(SavePhase.saved), problem: null),
+    save:
+        save ??
+        (status: _Saying(SavePhase.saved), problem: null, onlyHere: false),
     unloadedPictures: unloadedPictures,
     members: members,
     currentUserId: 'me',
@@ -753,7 +755,15 @@ void main() {
     );
 
     await tester.pumpWidget(
-      harness(toolbar(save: (status: _Saying(SavePhase.rest), problem: null))),
+      harness(
+        toolbar(
+          save: (
+            status: _Saying(SavePhase.rest),
+            problem: null,
+            onlyHere: false,
+          ),
+        ),
+      ),
     );
     expect(saved, findsNothing);
     expect(find.text('Saved'), findsNothing);
@@ -764,6 +774,7 @@ void main() {
           save: (
             status: _Saying(SavePhase.rest),
             problem: syncProblem(SyncStatus.offline),
+            onlyHere: false,
           ),
         ),
       ),
@@ -968,7 +979,11 @@ void main() {
                 toolbar(
                   listVisible: width > 600,
                   members: members,
-                  save: (status: _Saying(phase), problem: null),
+                  save: (
+                    status: _Saying(phase),
+                    problem: null,
+                    onlyHere: false,
+                  ),
                   assistant: assistant
                       ? const SizedBox(key: ai, width: 28, height: 28)
                       : null,

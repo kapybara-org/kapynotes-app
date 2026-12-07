@@ -56,6 +56,7 @@ import 'mobile_data_sheet.dart';
 import 'model_terms_sheet.dart';
 import 'notebook_paper.dart';
 import 'profile_avatar.dart';
+import 'spaces_rail.dart' show SignedOutFace;
 import '../sync/config.dart';
 import 'settings/sharing_section.dart';
 import 'settings_rows.dart';
@@ -3884,6 +3885,7 @@ class _SettingsDialogState extends State<SettingsDialog>
     SettingsSection.account => [
       SyncPane(
         account: widget.account!,
+        wasSignedIn: widget.layoutPrefs.wasSignedIn,
         middle: [
           PlanGroup(account: widget.account!, cloudAccess: widget.cloudAccess),
         ],
@@ -4854,6 +4856,7 @@ class _SheetIndex extends StatelessWidget {
       SettingsSection.account => _AccountRow(
         key: key,
         account: account!,
+        wasSignedIn: prefs.wasSignedIn,
         onTap: open,
       ),
       SettingsSection.sharing => _IndexRow(
@@ -4948,11 +4951,22 @@ class _SheetIndex extends StatelessWidget {
 }
 
 /// The account at the head of the phone's list: the face and name of whoever
-/// is signed in and their plan, or how far signing in has got.
+/// is signed in and their plan, or how far signing in has got. Signed out, it
+/// says so first, that the notes are only on this device, and ends in Sign in,
+/// which the whole row does.
 class _AccountRow extends StatelessWidget {
-  const _AccountRow({super.key, required this.account, required this.onTap});
+  const _AccountRow({
+    super.key,
+    required this.account,
+    required this.wasSignedIn,
+    required this.onTap,
+  });
 
   final Account account;
+
+  /// This install was signed in before, so signed out its notes are in the
+  /// account too, and the row asks to sign in again.
+  final bool wasSignedIn;
   final VoidCallback onTap;
 
   @override
@@ -4961,32 +4975,63 @@ class _AccountRow extends StatelessWidget {
     final user = account.user;
     final signedIn = account.state == AccountState.ready && user != null;
     final label = SettingsSection.account.label;
-    final (title, subtitle) = signedIn
-        ? (
-            user.displayName,
-            switch (account.billing?.entitlements) {
-              final plan? when plan.isPro => '$label · Pro',
-              _? => '$label · Free plan',
-              null => label,
-            },
-          )
-        : (
-            label,
-            switch (account.state) {
-              AccountState.restoring => 'Checking your account',
-              AccountState.signedOut => 'Sign in to sync and share notes',
-              AccountState.needsProfile => 'Choose the name people will see',
-              AccountState.needsPassphrase =>
-                'Save your passphrase to start syncing',
-              AccountState.locked => 'Unlock to read these notes here',
-              AccountState.keysChanged => 'Waiting for your new passphrase',
-              AccountState.needsAccountDecision =>
-                'Choose what happens to local notes',
-              AccountState.ready => 'Signed in',
-            },
-          );
+    final signedOut = account.state == AccountState.signedOut;
+    final (title, subtitle) = switch (account.state) {
+      _ when signedIn => (
+        user.displayName,
+        switch (account.billing?.entitlements) {
+          final plan? when plan.isPro => '$label · Pro',
+          _? => '$label · Free plan',
+          null => label,
+        },
+      ),
+      AccountState.signedOut => (
+        "You're not signed in",
+        wasSignedIn || account.signedOutReason != null
+            ? 'New changes are only on this device'
+            : 'Notes are only on this device',
+      ),
+      AccountState.restoring => (label, 'Checking your account'),
+      AccountState.needsProfile => (label, 'Choose the name people will see'),
+      AccountState.needsPassphrase => (
+        label,
+        'Save your passphrase to start syncing',
+      ),
+      AccountState.locked => (label, 'Unlock to read these notes here'),
+      AccountState.keysChanged => (label, 'Waiting for your new passphrase'),
+      AccountState.needsAccountDecision => (
+        label,
+        'Choose what happens to local notes',
+      ),
+      AccountState.ready => (label, 'Signed in'),
+    };
+    // Sign in ends the line while the words beside it have room, and goes
+    // under them, in line with them, once large text leaves them a few words
+    // a line. The pill grows with its word either way.
+    final stacked = MediaQuery.textScalerOf(context).scale(15) > 20;
+    final signIn = Container(
+      key: const ValueKey('account-row-sign-in'),
+      constraints: const BoxConstraints(minHeight: 30),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      decoration: BoxDecoration(
+        color: palette.tonalBackground,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+      ),
+      child: Text(
+        'Sign in',
+        style: chromeStyle(
+          size: 14,
+          line: 18,
+          weight: AppWeight.semibold,
+          color: palette.tonalForeground,
+        ),
+      ),
+    );
     return Semantics(
       button: true,
+      label: signedOut ? '$title. $subtitle. Sign in' : null,
+      onTap: signedOut ? onTap : null,
+      excludeSemantics: signedOut,
       child: InkWell(
         onTap: onTap,
         child: Container(
@@ -5000,6 +5045,8 @@ class _AccountRow extends StatelessWidget {
                   image: user.image,
                   extent: 40,
                 )
+              else if (signedOut)
+                const SignedOutFace(extent: 40)
               else
                 Container(
                   width: 40,
@@ -5039,15 +5086,22 @@ class _AccountRow extends StatelessWidget {
                         color: palette.textTertiary,
                       ),
                     ),
+                    if (signedOut && stacked) ...[
+                      const SizedBox(height: 8),
+                      signIn,
+                    ],
                   ],
                 ),
               ),
               const SizedBox(width: 12),
-              KapyIcon(
-                KapyIcons.chevronRightRounded,
-                size: 14,
-                color: palette.textTertiary,
-              ),
+              if (!signedOut)
+                KapyIcon(
+                  KapyIcons.chevronRightRounded,
+                  size: 14,
+                  color: palette.textTertiary,
+                )
+              else if (!stacked)
+                signIn,
             ],
           ),
         ),
