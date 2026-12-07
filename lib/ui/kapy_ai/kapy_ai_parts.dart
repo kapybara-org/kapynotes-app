@@ -80,6 +80,10 @@ String get kapyDeviceWord => AppPlatform.isMacOS
     ? 'phone'
     : 'computer';
 
+/// "this Mac", "this PC": how a sentence names the computer or phone.
+String get kapyThisDevice =>
+    AppPlatform.isWindows ? 'this PC' : 'this $kapyDeviceWord';
+
 /// Gigabytes to one decimal, the way the download is spoken of: "2.6".
 String kapyGigabytes(int bytes) => (bytes / 1000000000).toStringAsFixed(1);
 
@@ -218,6 +222,12 @@ String kapyAccountName(KapyAccountKind kind) => switch (kind) {
   KapyAccountKind.claudeCode => 'Claude Code',
   KapyAccountKind.openRouter => 'Your key',
 };
+
+/// The account's name in Settings, where a key is "Your own AI account".
+String kapyAccountTitle(KapyAccountKind kind) =>
+    kind == KapyAccountKind.openRouter
+    ? 'Your own AI account'
+    : kapyAccountName(kind);
 
 /// The 28 px button of a notice, a confirmation and the key field: sage when
 /// it is the one thing to do, a red tint for Delete, an outline otherwise, and
