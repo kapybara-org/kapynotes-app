@@ -24,8 +24,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'billing/billing_fakes.dart';
 
-/// The rows the redesign added: Hidden Notes in Notes, engines chosen by
-/// plan, and the appearance preview.
+/// The rows the redesign added: Hidden Notes in Privacy & data, engines
+/// chosen by plan, and Notes' live preview.
 
 class _Store extends LocalStore {
   _Store() : super(fileName: 'settings-redesign-test.json');
@@ -265,19 +265,17 @@ void main() {
     expect(
       find.descendant(
         of: toggle,
-        matching: find.text('Ask before deleting notes'),
+        matching: find.text('Ask before deleting a note'),
       ),
       findsOneWidget,
     );
     expect(
-      find.descendant(
-        of: toggle,
-        matching: find.text(
-          'Deleted notes stay in Recently deleted for 30 days. Deleting several '
-          'at once always asks.',
-        ),
+      find.text(
+        'Deleted notes wait in Recently deleted for 30 days. Deleting several '
+        'at once always asks.',
       ),
       findsOneWidget,
+      reason: 'what deleting keeps is said in the group footer',
     );
     expect(
       tester
@@ -295,10 +293,9 @@ void main() {
   });
 
   group('Hidden Notes', () {
-    testWidgets('the switch moved to Notes and still shows the folder', (
-      tester,
-    ) async {
-      await _open(tester, section: SettingsSection.notes);
+    testWidgets('the switch lives in Privacy & data and still shows the '
+        'folder', (tester) async {
+      await _open(tester, section: SettingsSection.privacy);
 
       final toggle = find.byKey(const ValueKey('hidden-notes-sidebar-toggle'));
       await tester.scrollUntilVisible(
@@ -311,9 +308,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(prefs.hiddenFolderVisible, isFalse);
 
-      await tester.tap(find.byKey(const ValueKey('settings-section-window')));
+      await tester.tap(find.byKey(const ValueKey('settings-section-notes')));
       await tester.pumpAndSettle();
-      expect(toggle, findsNothing);
+      expect(toggle, findsNothing, reason: 'Notes no longer carries it');
     });
 
     testWidgets('Change PIN shows only where a PIN unlocks them', (
@@ -321,7 +318,7 @@ void main() {
     ) async {
       await _open(
         tester,
-        section: SettingsSection.notes,
+        section: SettingsSection.privacy,
         hiddenNotes: _Gate(pin: false),
       );
       expect(
@@ -331,7 +328,7 @@ void main() {
 
       await tester.pumpWidget(const SizedBox());
       final gate = _Gate(pin: true);
-      await _open(tester, section: SettingsSection.notes, hiddenNotes: gate);
+      await _open(tester, section: SettingsSection.privacy, hiddenNotes: gate);
       final button = find.byKey(const ValueKey('change-pin-button'));
       await tester.scrollUntilVisible(
         button,
@@ -406,7 +403,7 @@ void main() {
     tester,
   ) async {
     prefs.numberSystem = NumberSystem.indian;
-    await _open(tester, section: SettingsSection.appearance);
+    await _open(tester, section: SettingsSection.notes);
 
     expect(
       find.descendant(

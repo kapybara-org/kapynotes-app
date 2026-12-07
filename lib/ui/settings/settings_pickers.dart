@@ -1,22 +1,5 @@
 part of '../settings_dialog.dart';
 
-/// A theme's accent as a ring, beside its name where a theme is chosen.
-class _AccentRing extends StatelessWidget {
-  const _AccentRing(this.color);
-
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 12,
-    height: 12,
-    decoration: BoxDecoration(
-      shape: BoxShape.circle,
-      border: Border.all(color: color, width: 3),
-    ),
-  );
-}
-
 /// One of a short list, opened from a row's menu button with the current
 /// choice in view: the night theme, an hour.
 class _ListPickerDialog<T> extends StatefulWidget {
@@ -329,6 +312,203 @@ class _TimeZoneOption extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// A setting whose choices are pictures: its name, then the pictures beside
+/// it. On a phone they sit under the name and scroll sideways, the last one
+/// peeking past the card's edge.
+class _PictureRow extends StatelessWidget {
+  const _PictureRow({required this.title, required this.choices});
+
+  final String title;
+  final Widget choices;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final inset = SettingsMetrics.inset;
+    const ring = _PictureChoices.ring;
+    final name = Text(
+      title,
+      style: chromeStyle(
+        size: SettingsMetrics.titleSize,
+        line: SettingsMetrics.titleLine,
+        weight: AppWeight.regular,
+        color: palette.textPrimary,
+      ),
+    );
+    if (!AppPlatform.hasPointer) {
+      return Padding(
+        padding: EdgeInsets.fromLTRB(inset - ring, 12, 0, 14 - ring),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: ring),
+              child: name,
+            ),
+            const SizedBox(height: 10 - ring),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: EdgeInsets.only(right: inset - ring),
+              child: choices,
+            ),
+          ],
+        ),
+      );
+    }
+    return Padding(
+      padding: EdgeInsets.fromLTRB(inset, 10 - ring, inset - ring, 10 - ring),
+      child: Row(
+        children: [
+          Expanded(child: name),
+          SizedBox(width: SettingsMetrics.gap),
+          Flexible(
+            flex: 3,
+            child: Align(
+              alignment: Alignment.centerRight,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: choices,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A choice drawn as pictures, each named under it and ringed in the accent
+/// once chosen: light or dark, the themes, paper, writing font, page width.
+class _PictureChoices<T> extends StatelessWidget {
+  const _PictureChoices({
+    required this.options,
+    required this.selected,
+    required this.onSelected,
+    required this.labelFor,
+    required this.keyFor,
+    required this.picture,
+    required this.size,
+    this.gap = 10,
+    this.tooltipFor,
+  });
+
+  final List<T> options;
+  final T selected;
+  final ValueChanged<T> onSelected;
+  final String Function(T option) labelFor;
+  final Key Function(T option) keyFor;
+  final Widget Function(T option) picture;
+  final Size size;
+  final double gap;
+  final String Function(T option)? tooltipFor;
+
+  /// The chosen ring is drawn outside the picture, so each carries this
+  /// much room all round for the ring to sit inside its own bounds.
+  static const double ring = 2;
+
+  TextStyle _labelStyle(Color color, {required bool chosen}) => chromeStyle(
+    size: 12,
+    line: 16,
+    weight: chosen ? AppWeight.medium : AppWeight.regular,
+    color: color,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final scaler = MediaQuery.textScalerOf(context);
+    // On a phone, where they scroll sideways under their name, every choice
+    // is as wide as the widest name, set as if chosen, so they share the row
+    // equally and none moves when another is picked. Beside a pointer each
+    // is as wide as its own name, as the boards set them.
+    double? width;
+    for (final option in AppPlatform.hasPointer ? <T>[] : options) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: labelFor(option),
+          style: _labelStyle(palette.textPrimary, chosen: true),
+        ),
+        textDirection: TextDirection.ltr,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      width = math.max(width ?? size.width, painter.width.ceilToDouble());
+      painter.dispose();
+    }
+    Widget choice(T option) {
+      final chosen = option == selected;
+      final label = labelFor(option);
+      final button = Semantics(
+        button: true,
+        selected: chosen,
+        inMutuallyExclusiveGroup: true,
+        label: label,
+        child: InkWell(
+          key: keyFor(option),
+          onTap: () {
+            if (!chosen) onSelected(option);
+          },
+          borderRadius: BorderRadius.circular(9),
+          child: Padding(
+            padding: const EdgeInsets.all(ring),
+            child: SizedBox(
+              width: width,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: size.width,
+                    height: size.height,
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(7),
+                    ),
+                    foregroundDecoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(7),
+                      border: Border.all(
+                        color: chosen ? palette.accent : palette.separator,
+                        width: chosen ? ring : 1,
+                        strokeAlign: BorderSide.strokeAlignOutside,
+                      ),
+                    ),
+                    child: picture(option),
+                  ),
+                  const SizedBox(height: 6),
+                  ExcludeSemantics(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      style: _labelStyle(
+                        chosen ? palette.textPrimary : palette.textSecondary,
+                        chosen: chosen,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      final tooltip = tooltipFor?.call(option);
+      return tooltip == null || !AppPlatform.hasPointer
+          ? button
+          : Tooltip(message: tooltip, child: button);
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final option in options) ...[
+          if (option != options.first) SizedBox(width: gap - 2 * ring),
+          choice(option),
+        ],
+      ],
     );
   }
 }

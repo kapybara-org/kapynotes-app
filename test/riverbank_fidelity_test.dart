@@ -3,6 +3,7 @@ import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/checklist_pie.dart';
 import 'package:kapy_notes/ui/keycap.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
+import 'package:kapy_notes/ui/settings/settings_glyphs.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'golden_test.dart' show goldenNotes, pumpForGolden, tapSettings;
@@ -139,7 +140,12 @@ void main() {
     await tester.tap(clear);
     await tester.pumpAndSettle();
 
-    for (final row in const ['note-text-size-setting', 'zoom-setting']) {
+    for (final (section, row) in const [
+      ('notes', 'note-text-size-setting'),
+      ('appearance', 'zoom-setting'),
+    ]) {
+      await tester.tap(find.byKey(ValueKey('settings-section-$section')));
+      await tester.pumpAndSettle();
       for (final key in const ['stepper-down', 'stepper-up']) {
         expect(
           find.descendant(
@@ -147,7 +153,7 @@ void main() {
               of: find.byKey(ValueKey(row)),
               matching: find.byKey(ValueKey(key)),
             ),
-            matching: find.byType(KapyIcon),
+            matching: find.byType(SettingsGlyphIcon),
           ),
           findsOneWidget,
           reason: '$row $key',

@@ -208,7 +208,9 @@ void main() {
         SettingsSection.appearance,
         SettingsSection.notes,
       ]) {
-        await tester.tap(find.byKey(ValueKey('settings-section-${section.name}')));
+        await tester.tap(
+          find.byKey(ValueKey('settings-section-${section.name}')),
+        );
         await tester.pumpAndSettle();
       }
       await stepOver(tester, content, BackForwardStep.back, by);
@@ -341,7 +343,7 @@ void main() {
         _onScreen(tester, find.byKey(const ValueKey('mode-setting'))),
         isTrue,
       );
-      expect(find.text('Writing font'), findsOneWidget);
+      expect(find.text('Increase contrast'), findsOneWidget);
       expect(tester.widget<TextField>(_field).controller!.text, isEmpty);
     });
 
@@ -413,7 +415,9 @@ void main() {
     ) async {
       await _open(tester, platform: TargetPlatform.macOS);
       await _type(tester, 'export');
-      await tester.tap(find.byKey(const ValueKey('settings-section-shortcuts')));
+      await tester.tap(
+        find.byKey(const ValueKey('settings-section-shortcuts')),
+      );
       await tester.pumpAndSettle();
 
       expect(tester.widget<TextField>(_field).controller!.text, isEmpty);
