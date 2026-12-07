@@ -118,15 +118,11 @@ void main() {
       find.byKey(const ValueKey('settings-section-numbers')),
       findsNothing,
     );
-    // One line each, as M16 draws them, with the notes before their look and
-    // Appearance saying what it is set to.
-    expect(
-      find.text('How Kapy Notes looks: theme, paper, fonts and text size'),
-      findsNothing,
-    );
+    // One line each, in p-J-0's order, with Appearance saying what it is
+    // set to.
     expect(
       tester
-          .getTopLeft(find.byKey(const ValueKey('settings-section-notes')))
+          .getTopLeft(find.byKey(const ValueKey('settings-section-general')))
           .dy,
       lessThan(
         tester
@@ -137,16 +133,27 @@ void main() {
       ),
     );
     expect(
+      tester
+          .getTopLeft(find.byKey(const ValueKey('settings-section-appearance')))
+          .dy,
+      lessThan(
+        tester
+            .getTopLeft(find.byKey(const ValueKey('settings-section-notes')))
+            .dy,
+      ),
+    );
+    expect(
       find.descendant(
         of: find.byKey(const ValueKey('settings-section-appearance')),
-        matching: find.text('System'),
+        matching: find.text('Auto'),
       ),
       findsOneWidget,
     );
 
-    // Shortcuts and the window belong to a desktop. About does not: phones
-    // update through their store, but the release notes still live there.
-    for (final section in ['shortcuts', 'window']) {
+    // Shortcuts belong to a desktop, and a phone's connected apps are a row
+    // in Kapy AI. About is not: phones update through their store, but the
+    // release notes still live there.
+    for (final section in ['shortcuts', 'connectedApps']) {
       expect(
         find.byKey(ValueKey('settings-section-$section')),
         findsNothing,
@@ -161,7 +168,7 @@ void main() {
 
     // The whole point of the list: none of the panes are on this screen.
     expect(find.text('Daily separators'), findsNothing);
-    expect(find.text('Paper and text'), findsNothing);
+    expect(find.byKey(const ValueKey('mode-setting')), findsNothing);
   });
 
   testWidgets('pushes one category and comes back to the list', (tester) async {
@@ -171,36 +178,53 @@ void main() {
 
     // The title says where you are, and only that category is here.
     expect(find.text('Appearance'), findsOneWidget);
-    expect(find.text('Paper and text'), findsOneWidget);
+    expect(find.byKey(const ValueKey('mode-setting')), findsOneWidget);
     expect(find.byKey(const ValueKey('transparency-setting')), findsNothing);
     expect(find.byKey(const ValueKey('settings-section-notes')), findsNothing);
 
-    expect(find.byKey(const ValueKey('settings-sheet-back')), findsNothing);
     await _back(tester);
+    expect(find.byKey(const ValueKey('mode-setting')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('settings-section-notes')),
+      findsOneWidget,
+    );
 
-    expect(find.text('Paper and text'), findsNothing);
+    // The page's own back button goes the same way.
+    await _openCategory(tester, 'appearance');
+    await tester.tap(find.byKey(const ValueKey('settings-sheet-back')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('mode-setting')), findsNothing);
     expect(
       find.byKey(const ValueKey('settings-section-notes')),
       findsOneWidget,
     );
   });
 
-  testWidgets("a category's bar is the list's: its title at the left and the "
-      'same plain Done, with no arrow', (tester) async {
+  testWidgets('the list has a large title and Done; a category has a round '
+      'back button and its name centred, as p-J-0 draws them', (tester) async {
     await _pumpPhone(tester);
     await _openSettings(tester);
     TextStyle style(String text) =>
         tester.renderObject<RenderParagraph>(find.text(text)).text.style!;
     final palette = tester.element(find.text('Done')).palette;
     expect(style('Settings').fontFamily, AppFonts.ui);
+    expect(style('Settings').fontSize, 34);
     expect(style('Done').color, palette.textPrimary);
-    final listTitle = style('Settings').fontSize;
+    expect(find.byKey(const ValueKey('settings-sheet-back')), findsNothing);
 
     await _openCategory(tester, 'appearance');
     expect(style('Appearance').fontFamily, AppFonts.ui);
-    expect(style('Appearance').fontSize, listTitle);
-    expect(style('Done').color, palette.textPrimary);
-    expect(find.byKey(const ValueKey('settings-sheet-back')), findsNothing);
+    expect(style('Appearance').fontSize, 17);
+    expect(
+      tester.getCenter(find.text('Appearance')).dx,
+      closeTo(
+        tester.getCenter(find.byKey(const ValueKey('settings-sheet'))).dx,
+        1,
+      ),
+    );
+    final back = find.byKey(const ValueKey('settings-sheet-back'));
+    expect(tester.getSize(back), const Size.square(44));
+    expect(find.byKey(const ValueKey('settings-sheet-done')), findsNothing);
   });
 
   testWidgets('a switch inside a pushed category still changes the setting', (
@@ -275,12 +299,14 @@ void main() {
     );
   });
 
-  testWidgets('Done closes the whole sheet from inside a category', (
+  testWidgets('Done closes the whole sheet once back on the list', (
     tester,
   ) async {
     await _pumpPhone(tester);
     await _openSettings(tester);
     await _openCategory(tester, 'notes');
+    await tester.tap(find.byKey(const ValueKey('settings-sheet-back')));
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('settings-sheet-done')));
     await tester.pumpAndSettle();
@@ -375,15 +401,10 @@ void main() {
       find.byKey(const ValueKey('settings-dialog-content')),
       findsOneWidget,
     );
-    final appearance = find.byKey(
-      const ValueKey('settings-section-appearance'),
-    );
-    expect(appearance, findsOneWidget);
-    expect(find.text('Writing font'), findsOneWidget);
-    expect(
-      tester.getCenter(appearance).dx,
-      lessThan(tester.getCenter(find.text('Writing font')).dx),
-    );
+    final rail = find.byKey(const ValueKey('settings-section-appearance'));
+    expect(rail, findsOneWidget);
+    final pane = find.byKey(const ValueKey('settings-pane-title'));
+    expect(tester.getCenter(rail).dx, lessThan(tester.getCenter(pane).dx));
     // Headings are written in capitals on a phone only.
     expect(find.text('TEXT'), findsNothing);
     expect(find.byKey(const ValueKey('settings-sheet-done')), findsNothing);
@@ -411,7 +432,7 @@ void main() {
   });
 
   testWidgets('a phone gives a settings subtitle two lines', (tester) async {
-    const copy = 'How Kapy Notes looks: theme, paper, fonts and text size';
+    const copy = 'Stronger text, borders and tag labels in notes';
     await tester.pumpWidget(
       MaterialApp(
         theme: KapyTheme.dark(),
@@ -463,7 +484,8 @@ void main() {
     await _openCategory(tester, 'voice');
 
     expect(find.text('Voice notes'), findsOneWidget);
-    expect(find.text('Transcription'), findsOneWidget);
+    expect(find.text('Recording'), findsOneWidget);
+    expect(find.text('Speech to text'), findsOneWidget);
     // The cloud and this device are one mutually exclusive choice, so they
     // are two halves of one control rather than two rows.
     for (final key in ['transcribe-with-cloud', 'transcribe-with-device']) {
@@ -475,9 +497,6 @@ void main() {
         findsOneWidget,
       );
     }
-    // What this device can run is said under the choice, whether or not this
-    // build can offer anything: that line is where you look to find out.
-    expect(find.byKey(const ValueKey('local-transcription-line')), findsOne);
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('local-summary-line')),
       200,
@@ -490,7 +509,7 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     await _openCategory(tester, 'voice');
-    expect(find.text('Transcription'), findsOneWidget);
+    expect(find.text('Speech to text'), findsOneWidget);
   });
 
   testWidgets('notes settings does not offer the welcome note', (tester) async {
@@ -514,10 +533,7 @@ void main() {
       findsNothing,
       reason: 'the cloud choice is disabled, not a detour out of Voice',
     );
-    expect(
-      find.text('Cloud needs you signed in. This device works offline'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('needs you signed in'), findsOneWidget);
     final before = voice.transcriptEngine;
     await tester.tap(find.byKey(const ValueKey('transcribe-with-cloud')));
     await tester.pumpAndSettle();
@@ -551,8 +567,8 @@ void main() {
         of: find.byKey(const ValueKey('settings-sheet')),
         matching: find.byType(Divider),
       ),
-      findsNothing,
-      reason: 'the index cards have no line between their rows',
+      findsWidgets,
+      reason: 'a hairline parts the rows of each index card, as p-J-0 draws',
     );
 
     await _openCategory(tester, 'appearance');

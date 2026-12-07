@@ -295,9 +295,9 @@ void main() {
       await tester.tap(about);
       await tester.pumpAndSettle();
       final release = find.byKey(const ValueKey('changelog'));
+      expect(find.textContaining('Version 1.0.0 ('), findsOneWidget);
       for (final text in [
-        'Version 1.0.0',
-        'The build these tests are running.',
+        "What's new in 1.0.0",
         'Tasks keeps one list across every note.',
       ]) {
         expect(

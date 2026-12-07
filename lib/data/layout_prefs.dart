@@ -116,7 +116,7 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _taskNoteShownKey = 'taskNoteShown.v1';
   static const String _taskNoteWidthKey = 'taskNoteWidth.v1';
   static const String _hiddenFolderVisibleKey = 'hiddenFolderVisible.v1';
-  static const String _sidebarVisibleKey = 'sidebarVisible.v1';
+  static const String _sidebarVisibleKey = 'sidebarVisible.v2';
   static const String _settingsSuggestionsDismissedKey =
       'settingsSuggestionsDismissed.v1';
   static const String _askBeforeDeletingKey = 'askBeforeDeleting.v1';

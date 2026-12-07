@@ -11,7 +11,7 @@ import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/spaces.dart';
 import 'package:kapy_notes/sync/sync_api.dart' show SyncTransientException;
 import 'package:kapy_notes/sync/sync_state.dart';
-import 'package:kapy_notes/ui/control_surface.dart';
+import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:kapy_notes/ui/settings/sharing_section.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -68,6 +68,54 @@ Widget harness(Widget child) => MaterialApp(
   home: Scaffold(body: SingleChildScrollView(child: child)),
 );
 
+/// Sharing as Settings shows it: the list, the page one level in a row
+/// opens, and Back, which the toolbar holds in Settings.
+class Pages extends StatefulWidget {
+  const Pages({super.key, required this.builder});
+
+  final Widget Function(
+    String? page,
+    ValueChanged<String> open,
+    VoidCallback back,
+  )
+  builder;
+
+  @override
+  State<Pages> createState() => _PagesState();
+}
+
+class _PagesState extends State<Pages> {
+  String? _page;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      TextButton(
+        key: const ValueKey('pages-back'),
+        onPressed: () => setState(() => _page = null),
+        child: const Text('‹'),
+      ),
+      widget.builder(
+        _page,
+        (page) => setState(() => _page = page),
+        () => setState(() => _page = null),
+      ),
+    ],
+  );
+}
+
+/// Sharing for [account], one level in where a row goes.
+Widget section(Account account, NotesStore notes) => Pages(
+  builder: (page, open, back) => SharingSection(
+    account: account,
+    notes: notes,
+    page: page,
+    onOpen: open,
+    onBack: back,
+  ),
+);
+
 /// The fake people every sharing test and render uses: Sam reads, Priya
 /// shares.
 void namePeople(FakeServer server) {
@@ -107,11 +155,16 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       harness(
-        SharingSectionBody(
-          sharing: device.sharing,
-          notes: device.notes,
-          start: start,
-          onOpenNote: onOpenNote,
+        Pages(
+          builder: (page, open, back) => SharingSectionBody(
+            sharing: device.sharing,
+            notes: device.notes,
+            page: page,
+            start: start,
+            onOpen: open,
+            onBack: back,
+            onOpenNote: onOpenNote,
+          ),
         ),
       ),
     );
@@ -136,8 +189,12 @@ void main() {
     sam.dispose();
   }
 
-  Future<void> confirm(WidgetTester tester) =>
-      act(tester, find.byKey(const ValueKey('sharing-ask-ok')));
+  /// Says yes to the question asked: Settings' sheet by its button's [key],
+  /// or the sharing sheet's own.
+  Future<void> confirm(WidgetTester tester, [String key = 'sharing-ask-ok']) =>
+      act(tester, find.byKey(ValueKey(key)));
+
+  Finder byKey(String key) => find.byKey(ValueKey(key));
 
   ValueKey<String> person(Device device) => ValueKey('person-${device.email}');
 
@@ -161,9 +218,7 @@ void main() {
     final app = build(server);
     await app.notes.load();
     await app.account.restore();
-    await tester.pumpWidget(
-      harness(SharingSection(account: app.account, notes: app.notes)),
-    );
+    await tester.pumpWidget(harness(section(app.account, app.notes)));
     await tester.pumpAndSettle();
 
     expect(
@@ -203,28 +258,21 @@ void main() {
         await reader.account.signIn(email: 'b@b.co', password: 'x');
         await reader.account.createPassphrase('another good passphrase');
       });
-      await tester.pumpWidget(
-        harness(SharingSection(account: reader.account, notes: reader.notes)),
-      );
+      await tester.pumpWidget(harness(section(reader.account, reader.notes)));
       await tester.pumpAndSettle();
 
       // The honest sentence about what private means here, in plain words,
       // and the invitation: who it is from by name, with the address that
       // was verified, and never the space's placeholder, which names Sam.
-      expect(
-        find.textContaining(
-          'you’ll be told, so you can check it’s really them',
-        ),
-        findsOneWidget,
-      );
+      expect(find.textContaining('can read it, not even Kapy'), findsOneWidget);
       expect(find.textContaining('compare safety codes'), findsNothing);
       expect(find.text('Waiting for you'), findsOneWidget);
+      expect(find.text('Shared notes'), findsOneWidget);
+      expect(find.textContaining('With sam.rivera'), findsNothing);
       expect(
-        find.text('Priya Nair invited you to share notes'),
+        find.text('from Priya Nair · priya.nair@example.com · Can view'),
         findsOneWidget,
       );
-      expect(find.textContaining('With sam.rivera'), findsNothing);
-      expect(find.text('priya.nair@example.com · Can view'), findsOneWidget);
       expect(find.text('No one yet'), findsOneWidget);
 
       // The owner's device is open beside him: her socket hears the
@@ -242,7 +290,7 @@ void main() {
 
       expect(find.text('Waiting for you'), findsNothing);
       expect(find.text('Priya Nair'), findsOneWidget);
-      expect(find.text('Shares 1 with you'), findsOneWidget);
+      expect(find.text('1 note'), findsOneWidget);
       expect(reader.notes.notes.single.body, 'For Sam');
 
       // A pasted link that is not for this account says so, once, inline.
@@ -305,7 +353,7 @@ void main() {
     final row = find.byKey(person(priya));
     expect(row, findsOneWidget);
     expect(
-      find.text('You share 2 notes · they share 1 with you'),
+      find.descendant(of: row, matching: find.text('3 notes')),
       findsOneWidget,
     );
 
@@ -315,10 +363,13 @@ void main() {
     expect(find.text('Notes Priya shares with you'), findsOneWidget);
     expect(find.text('Groceries this week'), findsOneWidget);
     expect(find.text('Goa trip budget'), findsOneWidget);
-    expect(find.text('Invited · Can view'), findsOneWidget);
-    expect(find.text('Stop sharing with Priya'), findsOneWidget);
+    expect(find.text('Invited'), findsNWidgets(2));
+    expect(find.text('Can view'), findsOneWidget);
+    expect(find.text('Report Priya…'), findsOneWidget);
+    expect(find.text('Block Priya…'), findsOneWidget);
+    expect(find.text('Stop sharing with Priya…'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('sharing-back')));
+    await tester.tap(find.byKey(const ValueKey('pages-back')));
     await tester.pumpAndSettle();
     expect(find.byKey(person(priya)), findsOneWidget);
     expect(find.text('Notes you share with Priya'), findsNothing);
@@ -393,7 +444,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    await confirm(tester);
+    await confirm(tester, 'stop-sharing-confirm');
 
     expect(sam.notes.byId(other.id)!.isShared, isFalse);
     expect(sam.notes.byId(mine.id)!.isShared, isTrue);
@@ -435,7 +486,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Stop sharing this note'));
       await tester.pumpAndSettle();
-      await confirm(tester);
+      await confirm(tester, 'stop-sharing-confirm');
       expect(sam.notes.byId(note.id)!.isShared, isFalse);
 
       await act(tester, find.text('Undo'));
@@ -451,8 +502,8 @@ void main() {
     });
   }
 
-  testWidgets('Block on a person asks by the whole name, and no sharing '
-      'action in the section takes the warning colour', (tester) async {
+  testWidgets('Block on a person asks by the whole name, and the menus keep '
+      'the warning colour for the rows at the foot', (tester) async {
     late Note mine;
     await tester.runAsync(() async {
       await sam.boot();
@@ -473,19 +524,6 @@ void main() {
     final warning = Theme.of(
       tester.element(find.byKey(const ValueKey('stop-sharing-with'))),
     ).colorScheme.error;
-    expect(
-      tester
-          .widget<TextButton>(
-            find.descendant(
-              of: find.byKey(const ValueKey('stop-sharing-with')),
-              matching: find.byType(TextButton),
-            ),
-          )
-          .style
-          ?.foregroundColor
-          ?.resolve({}),
-      isNot(warning),
-    );
     Future<void> menuSays(Finder button, String item) async {
       await tester.tap(button);
       await tester.pumpAndSettle();
@@ -505,13 +543,34 @@ void main() {
     );
     await tester.tapAt(const Offset(2, 2));
     await tester.pumpAndSettle();
-    await menuSays(find.byKey(const ValueKey('person-menu')), 'Block Priya…');
-    await tester.tap(find.text('Block Priya…'));
+
+    // Block and Stop sharing are last on the page, in red, each behind a
+    // sheet; Report is not red.
+    expect(
+      tester.widget<SettingsRow>(byKey('block-person')).destructive,
+      isTrue,
+    );
+    expect(
+      tester.widget<SettingsRow>(byKey('stop-sharing-with')).destructive,
+      isTrue,
+    );
+    expect(
+      tester.widget<SettingsRow>(byKey('report-person')).destructive,
+      isFalse,
+    );
+    await tester.tap(byKey('block-person'));
     await tester.pumpAndSettle();
     expect(find.text('Block Priya Nair?'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('sharing-ask-cancel')));
+    await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(sam.sharing.hasBlocked(priya.email), isFalse);
+
+    await tester.tap(byKey('block-person'));
+    await tester.pumpAndSettle();
+    await confirm(tester, 'block-confirm');
+    expect(sam.sharing.hasBlocked(priya.email), isTrue);
+    // Their page goes with them.
+    expect(byKey('block-person'), findsNothing);
     await quiet(tester);
   });
 
@@ -536,7 +595,15 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('stop-sharing-with')));
     await tester.pumpAndSettle();
     expect(find.text('Stop sharing with Priya?'), findsOneWidget);
-    await confirm(tester);
+    expect(
+      find.text(
+        'Priya loses access to the 1 note you share. They stay in your '
+        "notes, with every change. Notes Priya shares with you aren't "
+        'affected.',
+      ),
+      findsOneWidget,
+    );
+    await confirm(tester, 'stop-sharing-confirm');
 
     expect(sam.notes.byId(note.id)!.isShared, isFalse);
     expect(sam.notes.byId(note.id)!.body, 'Car service checklist');
@@ -572,8 +639,16 @@ void main() {
       harness(
         ValueListenableBuilder<bool>(
           valueListenable: shown,
-          builder: (context, open, _) => open
-              ? SharingSectionBody(sharing: sam.sharing, notes: sam.notes)
+          builder: (context, shown, _) => shown
+              ? Pages(
+                  builder: (page, open, back) => SharingSectionBody(
+                    sharing: sam.sharing,
+                    notes: sam.notes,
+                    page: page,
+                    onOpen: open,
+                    onBack: back,
+                  ),
+                )
               : const SizedBox(),
         ),
       ),
@@ -586,7 +661,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('stop-sharing-with')));
     await tester.pumpAndSettle();
-    await confirm(tester);
+    await confirm(tester, 'stop-sharing-confirm');
     expect(sam.notes.byId(note.id)!.isShared, isFalse);
 
     shown.value = false;
@@ -611,12 +686,14 @@ void main() {
       await sam.sharing.shareNoteWith(note.id, email: 'tomas.lind@example.org');
     });
     await pump(tester, sam);
+    await tester.tap(byKey('sharing-sent'));
+    await tester.pumpAndSettle();
     server.failNext = const SyncTransientException('offline');
     await tester.tap(
       find.byKey(ValueKey('cancel-${server.outbox.single.token}')),
     );
     await tester.pumpAndSettle();
-    await confirm(tester);
+    await confirm(tester, 'cancel-invitation-confirm');
     expect(
       tester.getSemantics(find.byKey(const ValueKey('sharing-error'))),
       isSemantics(isLiveRegion: true),
@@ -685,7 +762,12 @@ void main() {
     await pump(tester, sam);
 
     final token = server.outbox.single.token;
-    expect(find.text('Invitations you sent'), findsOneWidget);
+    expect(
+      find.descendant(of: byKey('sharing-sent'), matching: find.text('1')),
+      findsOneWidget,
+    );
+    await tester.tap(byKey('sharing-sent'));
+    await tester.pumpAndSettle();
     expect(
       find.textContaining(
         RegExp(r'^Notes from the call · expires (in \d+ days|tomorrow|today)$'),
@@ -700,9 +782,9 @@ void main() {
       find.text('Cancel the invitation to tomas.lind@example.org?'),
       findsOneWidget,
     );
-    await confirm(tester);
+    await confirm(tester, 'cancel-invitation-confirm');
 
-    expect(find.text('Invitations you sent'), findsNothing);
+    expect(find.text('None waiting'), findsOneWidget);
     expect(sam.sharing.teams.expand((space) => space.invites), isEmpty);
   });
 
@@ -714,14 +796,14 @@ void main() {
     });
     await pump(tester, sam);
 
-    expect(find.text("1 person can't invite you"), findsOneWidget);
     expect(find.byKey(const ValueKey('unblock-$wen')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('blocked-people')));
     await tester.pumpAndSettle();
+    expect(find.text(wen), findsOneWidget);
     await act(tester, find.byKey(const ValueKey('unblock-$wen')));
 
     expect(sam.sharing.hasBlocked(wen), isFalse);
-    expect(find.text('Nobody'), findsOneWidget);
+    expect(find.text('No one'), findsOneWidget);
   });
 
   testWidgets('the picker never lists a Hidden note, and says so', (
@@ -790,13 +872,15 @@ void main() {
     });
     await pump(tester, sam);
     final token = server.outbox.single.token;
+    await tester.tap(byKey('sharing-sent'));
+    await tester.pumpAndSettle();
 
     // The server goes away while the section is open: the action fails, and
     // says so once, under its group, with no toast besides.
     server.failNext = const SyncTransientException('offline');
     await tester.tap(find.byKey(ValueKey('cancel-$token')));
     await tester.pumpAndSettle();
-    await confirm(tester);
+    await confirm(tester, 'cancel-invitation-confirm');
     expect(find.byKey(const ValueKey('sharing-error')), findsOneWidget);
     expect(
       find.text('Couldn’t reach Kapy cloud. Try again in a moment.'),
@@ -815,21 +899,20 @@ void main() {
     expect(sam.sharing.isOffline, isTrue);
     expect(find.byKey(const ValueKey('sharing-offline')), findsOneWidget);
     expect(find.text('tomas.lind@example.org'), findsOneWidget);
-    for (final key in ['cancel-$token', 'share-with-someone']) {
-      final button = tester.widget<TextButton>(
-        find.descendant(
-          of: find.byKey(ValueKey(key)),
-          matching: find.byType(TextButton),
-        ),
-      );
-      expect(button.onPressed, isNull, reason: key);
-    }
+    expect(
+      tester.widget<SettingsRowButton>(byKey('cancel-$token')).onPressed,
+      isNull,
+    );
+    await tester.tap(byKey('pages-back'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<SettingsLabelAction>(byKey('share-with-someone')).onPressed,
+      isNull,
+    );
   });
 
-  testWidgets('the pane is cards of quiet rows: no lines between rows, plain '
-      'text for Decline and Cancel, a soft fill only for Accept', (
-    tester,
-  ) async {
+  testWidgets('the pane is Settings cards: Decline quiet, Accept in the '
+      'accent, and Share with someone… at the People heading', (tester) async {
     await tester.runAsync(() async {
       await sam.boot();
       await priya.boot();
@@ -841,34 +924,28 @@ void main() {
     await pump(tester, sam);
     final token = server.outbox.single.token;
 
-    TextButton button(String key) => tester.widget<TextButton>(
+    expect(find.byType(SettingsGroup), findsWidgets);
+    expect(
+      tester.widget<SettingsRowButton>(byKey('decline-$token')).prominent,
+      isFalse,
+    );
+    expect(
+      tester.widget<SettingsRowButton>(byKey('accept-$token')).prominent,
+      isTrue,
+    );
+    expect(byKey('invite-menu-$token'), findsOneWidget);
+    expect(
       find.descendant(
-        of: find.byKey(ValueKey(key)),
-        matching: find.byType(TextButton),
-      ),
-    );
-    expect(find.byType(KapyControlSurface), findsWidgets);
-    expect(find.byType(Divider), findsNothing);
-    expect(button('decline-$token').style?.backgroundColor, isNull);
-    expect(button('accept-$token').style?.backgroundColor, isNotNull);
-    expect(
-      tester.getSize(find.byKey(ValueKey('invite-$token'))).height,
-      greaterThanOrEqualTo(52),
-    );
-    expect(
-      tester.getSize(find.byKey(const ValueKey('share-with-someone'))).height,
-      28,
-    );
-    expect(
-      find.text(
-        'The people you share notes with, and what each of them can see',
+        of: byKey('sharing-people'),
+        matching: byKey('share-with-someone'),
       ),
       findsOneWidget,
     );
+    expect(find.text('Share with someone…'), findsOneWidget);
   });
 
-  testWidgets('a person page names them at 17, says since when, and dates '
-      'each note as a list would', (tester) async {
+  testWidgets('a person page is titled by name, and says their address and '
+      'since when', (tester) async {
     await tester.runAsync(() async {
       await sam.boot();
       await priya.boot();
@@ -883,24 +960,17 @@ void main() {
     });
     await pump(tester, sam, start: SharingStart.person(priya.email));
 
-    final name = tester.widget<Text>(find.text('Priya Nair')).style!;
-    expect(name.fontSize, 17);
-    expect(name.fontWeight, FontWeight.w600);
-    expect(find.textContaining('sharing since '), findsOneWidget);
+    expect(
+      SharingPages.title(sam.sharing, SharingPages.person(priya.email)),
+      'Priya Nair',
+    );
+    final header = find.descendant(
+      of: byKey('person-header'),
+      matching: find.textContaining('priya.nair@example.com · sharing since '),
+    );
+    expect(header, findsOneWidget);
     expect(find.textContaining('Today'), findsNothing);
     expect(find.textContaining('Edited'), findsNothing);
-    expect(
-      tester
-          .widget<Text>(
-            find.descendant(
-              of: find.byKey(const ValueKey('person-header')),
-              matching: find.text('priya.nair@example.com'),
-            ),
-          )
-          .style!
-          .color,
-      isNot(tester.widget<Text>(find.text('Priya Nair')).style!.color),
-    );
   });
 
   testWidgets('the picker lists the newest note first, with its time and no '
@@ -964,20 +1034,5 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('picker-close')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('share-picker')), findsNothing);
-  });
-
-  testWidgets('on a Mac the section cards sit one step above the pane', (
-    tester,
-  ) async {
-    await tester.runAsync(() => sam.boot());
-    await pump(tester, sam);
-    final card = tester.widget<KapyControlSurface>(
-      find.byType(KapyControlSurface).first,
-    );
-    final palette = tester
-        .element(find.byType(KapyControlSurface).first)
-        .palette;
-    expect(card.color, palette.trackBackground);
-    expect(card.color, isNot(palette.cardBackground));
   });
 }

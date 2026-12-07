@@ -188,9 +188,17 @@ void main() {
     await signIn(tester);
     await pumpPane(tester);
 
-    expect(find.text('Pro trial'), findsOneWidget);
+    final plan = find.byKey(const ValueKey('plan-current'));
     expect(
-      find.text('Ends in 4 days. Then sync, sharing and cloud voice stop'),
+      find.descendant(of: plan, matching: find.text('Pro trial')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: plan, matching: find.text('Ends in 4 days')),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Then sync, sharing and online voice stop.'),
       findsOneWidget,
     );
     // Nothing to sell here, so nothing pretends to.

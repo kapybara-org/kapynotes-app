@@ -7,7 +7,12 @@ extension _AboutSection on _SettingsDialogState {
   List<Widget> _aboutPane() {
     final updates = widget.updates;
     if (updates == null) {
-      return [_StoreAboutPane(updates: widget.storeUpdates!)];
+      return [
+        _StoreAboutPane(
+          updates: widget.storeUpdates!,
+          onEarlier: () => _openSubpage(_earlierPage),
+        ),
+      ];
     }
     return [
       _AboutHeader(key: const ValueKey('app-version'), updates: updates),
@@ -24,12 +29,24 @@ extension _AboutSection on _SettingsDialogState {
 
   /// Every release, one level into About.
   ({String title, List<Widget> children})? _aboutSubpage(String page) {
-    final updates = widget.updates;
-    if (page != _earlierPage || updates == null) return null;
-    return (
-      title: 'Earlier versions',
-      children: [_ChangelogGroup(updates: updates)],
-    );
+    if (page != _earlierPage) return null;
+    final Widget group;
+    if (widget.updates case final updates?) {
+      group = _ChangelogGroup(
+        history: updates.history,
+        listenable: updates,
+        installed: () => updates.currentVersion,
+      );
+    } else if (widget.storeUpdates case final updates?) {
+      group = _ChangelogGroup(
+        history: updates.history,
+        listenable: updates,
+        installed: () => updates.installedVersion,
+      );
+    } else {
+      return null;
+    }
+    return (title: 'Earlier versions', children: [group]);
   }
 
   List<_Group> _aboutGroups() {
@@ -244,58 +261,75 @@ class _UpdateRow extends StatelessWidget {
   );
 }
 
-/// About's header: the app's icon and name, and the version that is running.
+/// About's header on a desktop: the version the checker reads, and whether
+/// it is the latest.
 class _AboutHeader extends StatelessWidget {
   const _AboutHeader({super.key, required this.updates});
 
   final UpdateChecker updates;
 
   @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return ListenableBuilder(
-      listenable: updates,
-      builder: (context, _) {
-        final version = updates.currentVersion;
-        final build = updates.currentBuild;
-        final upToDate = updates.lastChecked != null && !updates.hasUpdate;
-        final line = [
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: updates,
+    builder: (context, _) {
+      final version = updates.currentVersion;
+      final upToDate = updates.lastChecked != null && !updates.hasUpdate;
+      return _AboutTitle(
+        line: [
           if (version.isEmpty)
             'Reading the installed version'
           else
-            'Version $version${build.isEmpty ? '' : ' ($build)'}',
+            _versionLine(version, updates.currentBuild),
           if (upToDate) 'Up to date',
-        ].join(' · ');
-        return Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: Column(
-            children: [
-              const AppLogo(size: 56, excludeFromSemantics: true),
-              const SizedBox(height: 14),
-              Text(
-                'Kapy Notes',
-                style: chromeStyle(
-                  size: 18,
-                  line: 24,
-                  weight: AppWeight.semibold,
-                  color: palette.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                line,
-                style: chromeStyle(
-                  size: 12,
-                  line: 16,
-                  weight: AppWeight.regular,
-                  color: palette.textTertiary,
-                  tabular: true,
-                ),
-              ),
-            ],
+        ].join(' · '),
+      );
+    },
+  );
+}
+
+String _versionLine(String version, String build) =>
+    'Version $version${build.isEmpty ? '' : ' ($build)'}';
+
+/// The app's icon and name over [line], which says what version is running.
+class _AboutTitle extends StatelessWidget {
+  const _AboutTitle({super.key, required this.line});
+
+  final String line;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        children: [
+          const AppLogo(size: 56, excludeFromSemantics: true),
+          const SizedBox(height: 14),
+          Text(
+            'Kapy Notes',
+            style: chromeStyle(
+              size: 18,
+              line: 24,
+              weight: AppWeight.semibold,
+              color: palette.textPrimary,
+            ),
           ),
-        );
-      },
+          if (line.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              line,
+              textAlign: TextAlign.center,
+              style: chromeStyle(
+                size: 12,
+                line: 16,
+                weight: AppWeight.regular,
+                color: palette.textTertiary,
+                tabular: true,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -445,9 +479,17 @@ class _ReleaseNotesState extends State<_ReleaseNotes> {
 ///
 /// Read from the site rather than built in: see [ReleaseHistory].
 class _ChangelogGroup extends StatefulWidget {
-  const _ChangelogGroup({required this.updates});
+  const _ChangelogGroup({
+    required this.history,
+    required this.listenable,
+    required this.installed,
+  });
 
-  final UpdateChecker updates;
+  final ReleaseHistory history;
+
+  /// What tells the list the running version has been read.
+  final Listenable listenable;
+  final ValueGetter<String> installed;
 
   @override
   State<_ChangelogGroup> createState() => _ChangelogGroupState();
@@ -457,8 +499,8 @@ class _ChangelogGroupState extends State<_ChangelogGroup> {
   /// Both, because the list marks the running build: the version comes from
   /// the checker and the releases from its history.
   late final Listenable _listenable = Listenable.merge([
-    widget.updates,
-    widget.updates.history,
+    widget.listenable,
+    widget.history,
   ]);
 
   /// The versions whose notes are open.
@@ -467,7 +509,7 @@ class _ChangelogGroupState extends State<_ChangelogGroup> {
   @override
   void initState() {
     super.initState();
-    unawaited(widget.updates.history.load());
+    unawaited(widget.history.load());
   }
 
   void _toggle(ReleaseNote release) => setState(() {
@@ -478,7 +520,7 @@ class _ChangelogGroupState extends State<_ChangelogGroup> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _listenable,
     builder: (context, _) {
-      final history = widget.updates.history;
+      final history = widget.history;
       return SettingsGroup(
         children: [
           if (history.releases.isEmpty)
@@ -487,7 +529,7 @@ class _ChangelogGroupState extends State<_ChangelogGroup> {
             for (final release in history.releases)
               _ReleaseRow(
                 release: release,
-                installed: release.version == widget.updates.currentVersion,
+                installed: release.version == widget.installed(),
                 compact: false,
                 open: _open.contains(release.version),
                 onToggle: () => _toggle(release),
@@ -602,19 +644,12 @@ class _ReleaseRow extends StatelessWidget {
                   Expanded(
                     child: SettingsRowCopy(
                       title: release.version,
-                      subtitle: _day(release.date),
+                      subtitle: [
+                        ?_day(release.date),
+                        if (installed) 'Installed',
+                      ].join(' · '),
                     ),
                   ),
-                  if (installed) ...[
-                    const SizedBox(width: 10),
-                    Text(
-                      'Installed',
-                      style: TextStyle(
-                        fontSize: SettingsMetrics.subtitleSize,
-                        color: palette.textTertiary,
-                      ),
-                    ),
-                  ],
                 ],
               ),
             ),
@@ -670,9 +705,10 @@ class _ReleaseRow extends StatelessWidget {
 /// version, what it brings and the way to the store. Only the store's own
 /// answer says there is one: see [StoreUpdates].
 class _StoreAboutPane extends StatefulWidget {
-  const _StoreAboutPane({required this.updates});
+  const _StoreAboutPane({required this.updates, required this.onEarlier});
 
   final StoreUpdates updates;
+  final VoidCallback onEarlier;
 
   @override
   State<_StoreAboutPane> createState() => _StoreAboutPaneState();
@@ -687,7 +723,6 @@ class _StoreAboutPaneState extends State<_StoreAboutPane> {
   /// The release the changelog was last read for, so that a store answer
   /// arriving while this is open reads the entry it names.
   String? _readFor;
-  bool _installedOpen = false;
 
   @override
   void initState() {
@@ -726,7 +761,6 @@ class _StoreAboutPaneState extends State<_StoreAboutPane> {
       final updates = widget.updates;
       final offer = updates.update;
       final version = updates.installedVersion;
-      final installed = updates.installedNote;
       final Widget? card;
       if (offer != null) {
         final note = updates.noteFor(offer);
@@ -736,27 +770,19 @@ class _StoreAboutPaneState extends State<_StoreAboutPane> {
           title: named.isEmpty
               ? 'A new version is out'
               : 'Version $named is out',
-          subtitle: _ReleaseRow._day(note?.date ?? offer.released),
+          day: note?.date ?? offer.released,
           note: note,
           storeNotes: offer.notes,
-          // Its words wrap rather than overflow at the largest text sizes,
-          // where a tonal button's single line would not fit.
+          // Its words wrap rather than overflow at the largest text sizes.
           action: TextButton(
             key: const ValueKey('store-update-open'),
             onPressed: () => unawaited(actOnStoreUpdate(context, updates)),
             style: TextButton.styleFrom(
               minimumSize: const Size.fromHeight(44),
-              backgroundColor: palette.tonalBackground,
-              foregroundColor: palette.accentText,
-              textStyle: chromeStyle(
-                size: 15,
-                line: 20,
-                weight: AppWeight.regular,
-                color: palette.accentText,
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(AppRadii.control),
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              backgroundColor: palette.accentFill,
+              foregroundColor: palette.onAccent,
+              shape: const StadiumBorder(),
             ),
             child: Text(
               updates.downloaded
@@ -765,6 +791,12 @@ class _StoreAboutPaneState extends State<_StoreAboutPane> {
                   ? 'Update on the App Store'
                   : 'Update on Google Play',
               textAlign: TextAlign.center,
+              style: chromeStyle(
+                size: 15,
+                line: 20,
+                weight: AppWeight.semibold,
+                color: palette.onAccent,
+              ),
             ),
           ),
         );
@@ -773,14 +805,12 @@ class _StoreAboutPaneState extends State<_StoreAboutPane> {
         // it sells, which is this one when it has nothing newer.
         final latest = updates.latest;
         final sold = latest?.version == version ? latest : null;
-        final subtitle = [
-          ?_ReleaseRow._day(installed?.date ?? sold?.released ?? ''),
-          if (updates.isLatest) 'You have the latest version',
-        ];
+        final installed = updates.installedNote;
         card = _StoreReleaseCard(
           key: const ValueKey('changelog'),
-          title: 'Version $version',
-          subtitle: subtitle.isEmpty ? null : subtitle.join(' · '),
+          title: "What's new in $version",
+          day: installed?.date ?? sold?.released ?? '',
+          latest: updates.isLatest,
           note: installed,
           storeNotes: sold?.notes ?? '',
         );
@@ -790,33 +820,29 @@ class _StoreAboutPaneState extends State<_StoreAboutPane> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SizedBox(height: 4),
+          _AboutTitle(
+            key: const ValueKey('app-version'),
+            line: version.isEmpty
+                ? ''
+                : _versionLine(version, updates.installedBuild),
+          ),
+          SizedBox(height: SettingsMetrics.groupGap),
           if (card != null) ...[
             card,
             SizedBox(height: SettingsMetrics.groupGap),
           ],
           SettingsGroup(
             children: [
-              if (offer != null && installed != null)
-                _ReleaseRow(
-                  release: installed,
-                  installed: true,
-                  compact: false,
-                  open: _installedOpen,
-                  onToggle: () =>
-                      setState(() => _installedOpen = !_installedOpen),
-                )
-              else if (offer != null && version.isNotEmpty)
-                SettingsRow(
-                  title: version,
-                  trailing: Text(
-                    'Installed',
-                    style: TextStyle(
-                      fontSize: SettingsMetrics.subtitleSize,
-                      color: palette.textTertiary,
-                    ),
-                  ),
+              SettingsRow(
+                key: const ValueKey('earlier-versions'),
+                title: 'Earlier versions',
+                onTap: widget.onEarlier,
+                trailing: SettingsGlyphIcon(
+                  SettingsGlyph.drill,
+                  size: SettingsMetrics.chevronSize,
+                  color: palette.textTertiary,
                 ),
+              ),
               const _ChangelogLinkRow(),
             ],
           ),
@@ -826,20 +852,24 @@ class _StoreAboutPaneState extends State<_StoreAboutPane> {
   );
 }
 
-/// One release on About & updates: its version and day, what it brought,
-/// the rest of its changes a tap away, and [action] under it all.
-class _StoreReleaseCard extends StatefulWidget {
+/// One release on a phone's About: its version and day, what it brought,
+/// and [action] under it all.
+class _StoreReleaseCard extends StatelessWidget {
   const _StoreReleaseCard({
     super.key,
     required this.title,
-    this.subtitle,
+    required this.day,
+    this.latest = false,
     this.note,
     this.storeNotes = '',
     this.action,
   });
 
   final String title;
-  final String? subtitle;
+  final String day;
+
+  /// Whether the store has nothing newer, which the day's line then says.
+  final bool latest;
 
   /// The changelog's entry for the release, once it has one.
   final ReleaseNote? note;
@@ -848,13 +878,6 @@ class _StoreReleaseCard extends StatefulWidget {
   final String storeNotes;
 
   final Widget? action;
-
-  @override
-  State<_StoreReleaseCard> createState() => _StoreReleaseCardState();
-}
-
-class _StoreReleaseCardState extends State<_StoreReleaseCard> {
-  bool _allOpen = false;
 
   /// A line that only names the release, as the App Store's notes open, says
   /// nothing the title above them does not.
@@ -874,124 +897,63 @@ class _StoreReleaseCardState extends State<_StoreReleaseCard> {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final note = widget.note;
-    final summary = note?.summary ?? '';
-    final lines = note?.updateHighlights ?? _storeLines(widget.storeNotes);
-    // Highlights stand in for the changes. Without them the lines above are
-    // the changes, and there is nothing more to open.
-    final rest = note != null && note.highlights.isNotEmpty
-        ? note.changes
-        : const <String>[];
-    final body = TextStyle(
-      fontSize: SettingsMetrics.subtitleSize,
-      height: 19 / 13,
+    final lines = note?.updateHighlights ?? _storeLines(storeNotes);
+    final released = _ReleaseRow._day(day);
+    final subtitle = [
+      if (released != null) 'Released $released',
+      if (latest) 'You have the latest version',
+    ].join(' · ');
+    final body = chromeStyle(
+      size: SettingsMetrics.subtitleSize,
+      line: SettingsMetrics.subtitleLine,
+      weight: AppWeight.regular,
       color: palette.textSecondary,
     );
-    Widget bullets(List<String> lines) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final action = this.action;
+    return SettingsGroup(
       children: [
-        for (final line in lines)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('•', style: body),
-                const SizedBox(width: 7),
-                Expanded(child: Text(line, style: body)),
-              ],
-            ),
-          ),
-      ],
-    );
-    final sections = <Widget>[
-      Padding(
-        padding: EdgeInsets.symmetric(horizontal: SettingsMetrics.inset),
-        child: SettingsRowCopy(
-          title: widget.title,
-          subtitle: widget.subtitle,
-          subtitleColor: palette.textTertiary,
-        ),
-      ),
-      if (summary.isNotEmpty || lines.isNotEmpty)
         Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+          padding: EdgeInsets.fromLTRB(
+            SettingsMetrics.inset,
+            12,
+            SettingsMetrics.inset,
+            14,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (summary.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(
-                    summary,
-                    style: TextStyle(
-                      fontSize: 14,
-                      height: 20 / 14,
-                      color: palette.textPrimary,
-                    ),
-                  ),
+              Text(
+                title,
+                style: chromeStyle(
+                  size: SettingsMetrics.titleSize,
+                  line: SettingsMetrics.titleLine,
+                  weight: AppWeight.semibold,
+                  color: palette.textPrimary,
                 ),
-              bullets(lines),
-            ],
-          ),
-        ),
-      if (rest.isNotEmpty)
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Semantics(
-              button: true,
-              expanded: _allOpen,
-              child: InkWell(
-                key: const ValueKey('store-release-all-changes'),
-                onTap: () => setState(() => _allOpen = !_allOpen),
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: 48),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: SettingsMetrics.inset,
-                  ),
+              ),
+              if (subtitle.isNotEmpty)
+                Text(
+                  subtitle,
+                  style: body.copyWith(color: palette.textTertiary),
+                ),
+              if (lines.isNotEmpty) const SizedBox(height: 10),
+              for (final line in lines)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
                   child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Expanded(
-                        child: SettingsRowCopy(title: 'All changes'),
-                      ),
-                      AnimatedRotation(
-                        duration: const Duration(milliseconds: 140),
-                        curve: Curves.easeOutCubic,
-                        turns: _allOpen ? 0.5 : 0,
-                        child: KapyIcon(
-                          KapyIcons.chevronDownRounded,
-                          size: 14,
-                          color: palette.textTertiary,
-                        ),
-                      ),
+                      SizedBox(width: 12, child: Text('•', style: body)),
+                      Expanded(child: Text(line, style: body)),
                     ],
                   ),
                 ),
-              ),
-            ),
-            if (_allOpen)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
-                child: bullets(rest),
-              ),
-          ],
-        ),
-    ];
-    final action = widget.action;
-    if (action != null) {
-      sections.last = Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          sections.last,
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 2, 14, 14),
-            child: action,
+              if (action != null) ...[const SizedBox(height: 10), action],
+            ],
           ),
-        ],
-      );
-    }
-    return SettingsGroup(children: sections);
+        ),
+      ],
+    );
   }
 }
 

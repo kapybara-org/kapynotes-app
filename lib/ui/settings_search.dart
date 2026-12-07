@@ -106,9 +106,15 @@ List<SettingsSearchEntry<S>> searchSettings<S>(
     final score = _score(entries[index], terms, phrase);
     if (score != null) scored.add((score, index));
   }
-  // Ties keep the order the panes list them in.
+  // A setting beats the category it is in on a tie, since it is the nearer
+  // answer; other ties keep the order the panes list them in.
+  bool category(int index) => entries[index].target == null;
   scored.sort(
-    (a, b) => a.$1 != b.$1 ? b.$1.compareTo(a.$1) : a.$2.compareTo(b.$2),
+    (a, b) => a.$1 != b.$1
+        ? b.$1.compareTo(a.$1)
+        : category(a.$2) != category(b.$2)
+        ? (category(a.$2) ? 1 : -1)
+        : a.$2.compareTo(b.$2),
   );
   return [for (final (_, index) in scored.take(limit)) entries[index]];
 }

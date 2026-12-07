@@ -45,7 +45,10 @@ import '../speech/summary_instructions.dart';
 import '../speech/transcriber.dart';
 import '../sync/account.dart';
 import '../sync/config.dart';
+import 'account/encryption_pane.dart';
+import 'account/password_row.dart';
 import 'account/plan_group.dart';
+import 'account/sign_out_others_row.dart';
 import 'account/sync_pane.dart';
 import 'app_logo.dart';
 import 'back_forward.dart';
@@ -445,6 +448,9 @@ class _SettingsDialogState extends State<SettingsDialog>
   /// The page one level in that the section is showing, such as Account &
   /// sync's Sign-in and security, or null for the section itself.
   String? _subpage;
+
+  /// Where Sharing was asked to open, until it has.
+  late SharingStart? _sharingStart = widget.sharingStart;
 
   /// Where ‹ and › go: every section and page visited, oldest first.
   final List<(SettingsSection, String?)> _history = [];
@@ -854,6 +860,7 @@ class _SettingsDialogState extends State<SettingsDialog>
     String page,
   ) => switch (section) {
     SettingsSection.account => _accountSubpage(page),
+    SettingsSection.sharing => _sharingSubpage(page),
     SettingsSection.about => _aboutSubpage(page),
     _ => null,
   };
@@ -931,6 +938,16 @@ class _SettingsDialogState extends State<SettingsDialog>
       setState(() => _subpage = id);
     } else {
       _showSection(_section, subpage: id);
+    }
+  }
+
+  /// Out of the page one level in, to its section.
+  void _closeSubpage() {
+    if (_subpage == null) return;
+    if (widget.asSheet) {
+      setState(() => _subpage = null);
+    } else {
+      _showSection(_section);
     }
   }
 

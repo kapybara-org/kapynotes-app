@@ -82,7 +82,7 @@ class _SettingsSidebar extends StatelessWidget {
                     for (final section in run) ...[
                       if (section != run.first) const SizedBox(height: 1),
                       _SidebarRow(
-                        key: ValueKey('settings-rail-${section.name}'),
+                        key: ValueKey('settings-section-${section.name}'),
                         section: section,
                         selected: section == selected,
                         dimmed: matched != null && !matched!.contains(section),
@@ -139,7 +139,7 @@ class _SidebarAccountHead extends StatelessWidget {
           button: true,
           selected: selected,
           child: Material(
-            key: const ValueKey('settings-rail-account'),
+            key: const ValueKey('settings-section-account'),
             color: selected ? palette.selectedBackground : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
             child: InkWell(

@@ -1403,6 +1403,18 @@ class Account extends ChangeNotifier {
     }
   }
 
+  /// The account's signed-in devices, this one first. Null when there is no
+  /// list to show: signed out, offline, or a server without it.
+  Future<List<SyncDevice>?> devices() async {
+    final token = _token;
+    if (token == null) return null;
+    try {
+      return await _syncApiFor(token).fetchDevices();
+    } on SyncException {
+      return null;
+    }
+  }
+
   /// How many of [preview]'s personal notes this device has no copy of.
   int notesOnlyOnServer(ResetPreview preview) {
     final here = {

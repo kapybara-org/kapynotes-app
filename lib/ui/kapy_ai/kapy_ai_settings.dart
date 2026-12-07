@@ -13,64 +13,78 @@ import '../editor/editor_context_menu.dart';
 import '../settings_rows.dart';
 import 'kapy_ai_parts.dart';
 
-/// The rows of Settings › Voice & AI that are more than a title and a button:
-/// the default model's menu and each of Your accounts (kapy-ai-9/10/11).
+/// The rows of Settings › Kapy AI that are more than a title and a button:
+/// the default model's menu and each of Apps you already use.
 
 /// The key of an account's row, which "Manage accounts…" scrolls to.
 String kapyAccountRowId(KapyAccountKind kind) => 'kapy-account-${kind.name}';
 
-/// What the default model is called in Settings: the on-device one is "On
-/// this device", whichever model that is here.
-String kapyDefaultModelLabel(KapyModel model) => model.plainLabel;
+/// What the default model is called in Settings: Kapy AI online, or this
+/// Mac, PC or phone for the one that answers without the internet.
+String kapyDefaultModelLabel(KapyModel model) => switch (model.kind) {
+  KapyModelKind.cloud => 'Kapy AI online',
+  KapyModelKind.device when model.id != 'apple' =>
+    'This${kapyThisDevice.substring(4)}',
+  _ => model.plainLabel,
+};
 
-/// What a new chat can start with: this device's model, Kapy AI Cloud on
-/// Pro, and every model of a connected account Kapy may use.
+/// What a new chat can start with: Kapy AI online on Pro, this device's
+/// model, and every model of a connected account Kapy may use.
 List<KapyModel> kapyDefaultModelOptions(KapyAi kapyAi) => [
+  if (kapyAi.isPro) KapyModel.cloud,
   if (kapyAi.device case DeviceModelState(
     :final model?,
     status: != DeviceModelStatus.unavailable,
   ))
     model,
-  if (kapyAi.isPro) KapyModel.cloud,
   for (final account in kapyAi.accounts)
     if (account.status == KapyAccountStatus.connected &&
         (account.enabled || account.kind == KapyAccountKind.openRouter))
       ...account.models,
 ];
 
-/// The on-device row's line: which model, and where its download stands.
+/// The on-device row's line where its control says nothing of the state.
 String? kapyDeviceModelLine(DeviceModelState device) {
   final model = device.model;
   if (model == null) return null;
-  final word = kapyDeviceWord;
-  final size = kapyGigabytes(device.totalBytes);
   return switch (device.status) {
     DeviceModelStatus.builtIn => '${model.plainLabel} · built in',
-    DeviceModelStatus.ready =>
-      '$size GB on this $word. Answers stay on this $word',
-    DeviceModelStatus.notDownloaded =>
-      'A one-time $size GB download. Answers stay on this $word',
     DeviceModelStatus.downloading =>
-      '${kapyGigabytes(device.receivedBytes)} of $size GB',
+      '${kapyGigabytes(device.receivedBytes)} of '
+          '${kapyGigabytes(device.totalBytes)} GB',
     DeviceModelStatus.needsSystemFeature =>
       device.note ?? '${model.plainLabel} · turn it on in System Settings',
-    DeviceModelStatus.unavailable => null,
+    _ => null,
   };
 }
 
-/// The on-device row's control: Download, Remove, or Cancel beside the pie.
+/// The on-device row's end: Ready, or the size beside Download or Remove, or
+/// the pie beside Cancel.
 Widget? kapyDeviceModelControl(KapyAi kapyAi) {
   final device = kapyAi.device;
+  final size = SettingsValue(
+    '${kapyGigabytes(device.totalBytes)} GB',
+    chevron: false,
+  );
+  Widget beside(Widget button) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [size, const SizedBox(width: 14), button],
+  );
   return switch (device.status) {
-    DeviceModelStatus.notDownloaded => SettingsRowButton(
-      key: const ValueKey('kapy-device-download'),
-      label: 'Download',
-      onPressed: kapyAi.downloadDeviceModel,
+    DeviceModelStatus.builtIn => const SettingsValue('Ready', chevron: false),
+    DeviceModelStatus.notDownloaded => beside(
+      SettingsRowButton(
+        key: const ValueKey('kapy-device-download'),
+        label: 'Download',
+        onPressed: kapyAi.downloadDeviceModel,
+      ),
     ),
-    DeviceModelStatus.ready => SettingsRowButton(
-      key: const ValueKey('kapy-device-remove'),
-      label: 'Remove',
-      onPressed: () => unawaited(kapyAi.removeDeviceModel()),
+    DeviceModelStatus.ready => beside(
+      SettingsRowButton(
+        key: const ValueKey('kapy-device-remove'),
+        label: 'Remove',
+        onPressed: () => unawaited(kapyAi.removeDeviceModel()),
+      ),
     ),
     DeviceModelStatus.downloading => Row(
       mainAxisSize: MainAxisSize.min,
@@ -98,43 +112,58 @@ class KapyDefaultModelButton extends StatelessWidget {
 
   final KapyAi kapyAi;
 
+  /// The quiet word at a choice's end: Kapy AI online is Pro's, and the one
+  /// on this device works offline.
+  static String? _tag(KapyModel model) => switch (model.kind) {
+    KapyModelKind.cloud => 'Pro',
+    KapyModelKind.device => 'Offline',
+    _ => null,
+  };
+
   Future<void> _choose(BuildContext context) async {
     final box = context.findRenderObject() as RenderBox?;
     final options = kapyDefaultModelOptions(kapyAi);
     if (box == null || options.isEmpty) return;
     final palette = context.palette;
+    final firstApp = options.indexWhere(
+      (model) => model.kind.index > KapyModelKind.cloud.index,
+    );
     final chosen = await showKapyContextMenu<KapyModel>(
       context: context,
       globalPosition: box.localToGlobal(Offset(0, box.size.height + 4)),
+      minWidth: 220,
       items: [
-        for (final model in options)
+        for (final (index, model) in options.indexed) ...[
+          if (index == firstApp && index > 0) const PopupMenuDivider(height: 9),
           PopupMenuItem(
             key: ValueKey('kapy-default-${model.kind.name}-${model.id}'),
             value: model,
             height: 34,
             child: Row(
               children: [
-                KapyIcon(
-                  kapyModelIcon(model.kind),
-                  size: 14,
-                  color: palette.textSecondary,
+                SizedBox(
+                  width: 14,
+                  child: model == kapyAi.defaultModel
+                      ? KapyIcon(
+                          KapyIcons.checkRounded,
+                          size: 14,
+                          color: palette.textPrimary,
+                        )
+                      : null,
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    model.plainLabel,
+                    kapyDefaultModelLabel(model),
                     style: kapyText(13, 16, palette.textPrimary),
                   ),
                 ),
-                if (model == kapyAi.defaultModel)
-                  KapyIcon(
-                    KapyIcons.checkRounded,
-                    size: 14,
-                    color: palette.accentText,
-                  ),
+                if (_tag(model) case final tag?)
+                  Text(tag, style: kapyText(12, 16, palette.textTertiary)),
               ],
             ),
           ),
+        ],
       ],
     );
     if (chosen != null) kapyAi.defaultModel = chosen;
@@ -275,21 +304,16 @@ class _KapyAccountRowState extends State<KapyAccountRow> {
     final ai = widget.kapyAi;
     final account = widget.account;
     final kind = account.kind;
-    final name = kapyAccountName(kind);
+    final name = kapyAccountTitle(kind);
     if (_editing) return _keyField();
     final error =
         !_checking && (account.status == KapyAccountStatus.error || _rejected);
-    final line = _checking
-        ? 'Checking…'
-        : _rejected
-        ? 'This key was rejected'
-        : kapyAccountLine(account);
+    final connected = account.status == KapyAccountStatus.connected;
 
-    if (kind != KapyAccountKind.openRouter &&
-        account.status == KapyAccountStatus.connected) {
+    if (kind != KapyAccountKind.openRouter && connected) {
       return SettingsToggleRow(
         title: name,
-        subtitle: line,
+        trailing: const SettingsValue('Found', chevron: false),
         value: account.enabled,
         onChanged: kind == KapyAccountKind.codex
             ? ai.allowCodex
@@ -297,49 +321,54 @@ class _KapyAccountRowState extends State<KapyAccountRow> {
       );
     }
 
+    Widget state(String label, Widget button) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SettingsValue(label, chevron: false),
+        const SizedBox(width: 14),
+        button,
+      ],
+    );
     final control = switch (kind) {
       KapyAccountKind.openRouter => switch (account.status) {
         _ when error => SettingsRowButton(
           label: 'Replace key',
           onPressed: _edit,
         ),
-        KapyAccountStatus.connected => SettingsRowButton(
-          label: 'Remove',
-          onPressed: () => unawaited(ai.removeOpenRouterKey()),
+        KapyAccountStatus.connected => state(
+          'Key ending ${_lastFour(account.detail)}',
+          SettingsRowButton(
+            label: 'Remove',
+            onPressed: () => unawaited(ai.removeOpenRouterKey()),
+          ),
         ),
-        _ => Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SettingsRowButton(
-              key: const ValueKey('kapy-openrouter-get-key'),
-              label: 'Get a key',
-              onPressed: () => unawaited(_getKey()),
-            ),
-            const SizedBox(width: 8),
-            SettingsRowButton(label: 'Add key', onPressed: _edit),
-          ],
-        ),
+        _ => SettingsRowButton(label: 'Add key…', onPressed: _edit),
       },
-      KapyAccountKind.codex || KapyAccountKind.claudeCode => SettingsRowButton(
-        label: 'Check again',
-        onPressed: _checking
-            ? null
-            : () => unawaited(
-                _checkAgain(
-                  kind == KapyAccountKind.codex
-                      ? ai.checkCodex
-                      : ai.checkClaudeCode,
+      KapyAccountKind.codex || KapyAccountKind.claudeCode => state(
+        _checking ? 'Checking…' : 'Not found',
+        SettingsRowButton(
+          label: 'Check again',
+          onPressed: _checking
+              ? null
+              : () => unawaited(
+                  _checkAgain(
+                    kind == KapyAccountKind.codex
+                        ? ai.checkCodex
+                        : ai.checkClaudeCode,
+                  ),
                 ),
-              ),
+        ),
       ),
     };
-    if (!error) {
-      return SettingsRow(title: name, subtitle: line, trailing: control);
-    }
+    if (!error) return SettingsRow(title: name, trailing: control);
+    final line = _rejected ? 'This key was rejected' : kapyAccountLine(account);
     final palette = context.palette;
     return Container(
       constraints: BoxConstraints(minHeight: SettingsMetrics.minRowHeight),
-      padding: EdgeInsets.symmetric(horizontal: SettingsMetrics.inset),
+      padding: EdgeInsets.symmetric(
+        horizontal: SettingsMetrics.inset,
+        vertical: 8,
+      ),
       child: Row(
         children: [
           Expanded(
@@ -390,7 +419,7 @@ class _KapyAccountRowState extends State<KapyAccountRow> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SettingsRowCopy(title: kapyAccountName(widget.account.kind)),
+          SettingsRowCopy(title: kapyAccountTitle(widget.account.kind)),
           const SizedBox(height: 10),
           TextField(
             key: const ValueKey('kapy-openrouter-key-field'),
@@ -446,6 +475,12 @@ class _KapyAccountRowState extends State<KapyAccountRow> {
                 ),
               ),
               const SizedBox(width: 10),
+              KapyAiButton(
+                'Get a key',
+                key: const ValueKey('kapy-openrouter-get-key'),
+                onPressed: () => unawaited(_getKey()),
+              ),
+              const SizedBox(width: 8),
               KapyAiButton(
                 'Cancel',
                 onPressed: _saving
