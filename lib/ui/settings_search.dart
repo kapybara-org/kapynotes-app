@@ -194,8 +194,10 @@ class SettingsSearchField extends StatelessWidget {
     final palette = context.palette;
     // A phone's field is the pill iOS Settings has; beside a pointer it is
     // the sidebar's small field.
+    // Android's is its own taller bar.
     final touch = !AppPlatform.hasPointer;
-    final height = touch ? 38.0 : 28.0;
+    final android = AppPlatform.isAndroid;
+    final height = android ? 56.0 : (touch ? 38.0 : 28.0);
     final size = touch ? 17.0 : 13.0;
     final line = touch ? 22.0 : 16.0;
 
@@ -244,7 +246,7 @@ class SettingsSearchField extends StatelessWidget {
             cursorHeight: line - 2,
             decoration: kapyFieldDecoration(
               context,
-              hintText: 'Search',
+              hintText: android ? 'Search Settings' : 'Search',
               hintStyle: chromeStyle(
                 size: size,
                 line: line,
@@ -265,15 +267,15 @@ class SettingsSearchField extends StatelessWidget {
               // intended size.
               prefixIcon: Padding(
                 padding: EdgeInsets.only(
-                  left: touch ? 12 : 8,
-                  right: touch ? 7 : 6,
+                  left: android ? 20 : (touch ? 12 : 8),
+                  right: android ? 14 : (touch ? 7 : 6),
                 ),
                 child: Center(
                   widthFactor: 1,
                   heightFactor: 1,
                   child: SettingsGlyphIcon(
                     SettingsGlyph.search,
-                    size: touch ? 16 : 13,
+                    size: android ? 22 : (touch ? 16 : 13),
                     color: palette.textTertiary,
                   ),
                 ),

@@ -40,6 +40,12 @@ class SettingsGlyph {
   static const external = SettingsGlyph(['M8 16 16 8M9.5 8H16v6.5']);
 
   static final search = SettingsGlyph([circle(11, 11, 6.5), 'm20 20-4-4']);
+
+  /// Chosen, on Android's switch and segmented buttons.
+  static const check = SettingsGlyph(['m6 12.5 4 4 8-9'], weight: 2);
+
+  /// Back on Android: an arrow rather than a chevron.
+  static const arrowBack = SettingsGlyph(['M19 12H5m6-6-6 6 6 6'], weight: 2);
 }
 
 /// [glyph] at [size], in [color].

@@ -607,9 +607,17 @@ class _PhoneSectionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final value = this.value;
+    if (AppPlatform.isAndroid) {
+      return SettingsRow(
+        title: section.label,
+        subtitle: value ?? section.summary,
+        leading: SettingsTile.of(section, size: 40),
+        onTap: onTap,
+        trailing: badge > 0 ? _CountBadge(badge) : null,
+      );
+    }
     return SettingsRow(
       title: section.label,
-      subtitle: AppPlatform.isAndroid ? section.summary : null,
       leading: SettingsTile.of(section, size: 30),
       onTap: onTap,
       trailing: Row(
@@ -714,6 +722,9 @@ class _SheetPage extends StatelessWidget {
       onTap: () => Navigator.of(context, rootNavigator: true).pop(),
       child: Text('Done', style: barText),
     );
+    if (AppPlatform.isAndroid) {
+      return _androidPage(context);
+    }
     final bar = SizedBox(
       height: 44,
       child: large
@@ -776,6 +787,65 @@ class _SheetPage extends StatelessWidget {
                 ),
               ),
             ),
+          Expanded(
+            child: _withFlash(
+              SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + bottomInset),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: children,
+                ),
+              ),
+              flashTarget,
+              flash,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Android's page: the list's title large at the left with nothing over
+  /// it, and a page's back arrow over its large title, as p11 and p12 draw.
+  Widget _androidPage(BuildContext context) {
+    final palette = context.palette;
+    return ColoredBox(
+      color: palette.sidebarBackground,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!large)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: IconButton(
+                  key: const ValueKey('settings-sheet-back'),
+                  tooltip: 'Back',
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  icon: SettingsGlyphIcon(
+                    SettingsGlyph.arrowBack,
+                    size: 24,
+                    color: palette.textPrimary,
+                  ),
+                ),
+              ),
+            ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(24, large ? 28 : 12, 24, 16),
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.3,
+              child: Text(
+                title,
+                style: chromeStyle(
+                  size: 30,
+                  line: 38,
+                  weight: AppWeight.regular,
+                  color: palette.textPrimary,
+                ),
+              ),
+            ),
+          ),
           Expanded(
             child: _withFlash(
               SingleChildScrollView(

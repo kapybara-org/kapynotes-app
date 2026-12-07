@@ -1990,7 +1990,11 @@ class _SettingsDialogState extends State<SettingsDialog>
 
   /// What a section's row on the phone's list says at its end.
   String? _phoneSectionValue(SettingsSection section) => switch (section) {
-    SettingsSection.appearance => widget.layoutPrefs.appearance.label,
+    SettingsSection.appearance =>
+      AppPlatform.isAndroid
+          ? '${widget.layoutPrefs.appearance.label} · '
+                '${widget.layoutPrefs.theme.label}'
+          : widget.layoutPrefs.appearance.label,
     SettingsSection.about =>
       (widget.storeUpdates?.updateUnseen ?? false)
           ? 'Update available'

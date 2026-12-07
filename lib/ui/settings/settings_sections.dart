@@ -63,15 +63,21 @@ extension SettingsSectionCopy on SettingsSection {
   /// What is behind the label, for search and under each section on an
   /// Android phone's list.
   String get summary => switch (this) {
-    SettingsSection.general => 'Startup, opening, window and numbers',
-    SettingsSection.appearance => 'Light or dark, theme and size',
-    SettingsSection.notes => 'Paper, font, typing and tags',
-    SettingsSection.voice => 'Recording, speech to text and translation',
-    SettingsSection.kapyAi => 'Answers, memory and the apps you use',
+    SettingsSection.general =>
+      AppPlatform.isMobile
+          ? 'Opening, numbers, time zone'
+          : 'Startup, window, opening, numbers',
+    SettingsSection.appearance => 'Light or dark, theme, size',
+    SettingsSection.notes => 'Paper, font, typing, tags',
+    SettingsSection.voice => 'Recording, speech to text, translation',
+    SettingsSection.kapyAi =>
+      AppPlatform.isMobile
+          ? 'Answers, memory, your own key'
+          : 'Answers, memory, the apps you use',
     SettingsSection.connectedApps => 'Apps that can use your notes',
     SettingsSection.shortcuts => 'Every key, and changing them',
-    SettingsSection.privacy => 'Permissions, Hidden Notes and backup',
-    SettingsSection.account => 'Plan, sync, devices and security',
+    SettingsSection.privacy => 'Permissions, Hidden Notes, backup',
+    SettingsSection.account => 'Plan, sync, devices, security',
     SettingsSection.sharing => 'The people you share notes with',
     SettingsSection.about => 'Version and updates',
   };

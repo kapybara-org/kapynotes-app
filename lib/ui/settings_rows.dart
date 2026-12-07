@@ -28,8 +28,10 @@ class SettingsMetrics {
   static double get inset => _touch ? 16 : 12;
 
   /// A single line. A row with a second line is [describedRowHeight].
-  static double get minRowHeight => _touch ? 48 : 38;
-  static double get describedRowHeight => _touch ? 62 : 52;
+  static double get minRowHeight =>
+      AppPlatform.isAndroid ? 58 : (_touch ? 48 : 38);
+  static double get describedRowHeight =>
+      AppPlatform.isAndroid ? 70 : (_touch ? 62 : 52);
 
   /// Between a row's words and its control.
   static double get gap => _touch ? 12 : 16;
@@ -151,8 +153,39 @@ class SettingsGroup extends StatelessWidget {
 
   final List<Widget> children;
 
+  /// Android draws each row as its own piece of the card, 2 apart, with the
+  /// card's round corners only at its ends.
+  Widget _android(BuildContext context) {
+    final palette = context.palette;
+    const outer = Radius.circular(20);
+    const inner = Radius.circular(4);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var index = 0; index < children.length; index++) ...[
+          if (index > 0) const SizedBox(height: 2),
+          Material(
+            color: palette.cardBackground,
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(
+                top: index == 0 ? outer : inner,
+                bottom: index == children.length - 1 ? outer : inner,
+              ),
+              side: palette.increasedContrast
+                  ? BorderSide(color: palette.controlBorder)
+                  : BorderSide.none,
+            ),
+            child: children[index],
+          ),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (AppPlatform.isAndroid) return _android(context);
     final palette = context.palette;
     final dark = palette.brightness == Brightness.dark;
     final radius = BorderRadius.circular(SettingsMetrics.cardRadius);
@@ -410,7 +443,15 @@ class SettingsRow extends StatelessWidget {
   Widget _row(BuildContext context, {required bool under}) {
     final palette = context.palette;
     final danger = Theme.of(context).colorScheme.error;
-    final control = trailing;
+    // Android writes what a row is set to under its name, with no chevron.
+    final value = trailing;
+    final valueBelow =
+        AppPlatform.isAndroid &&
+        this.subtitle == null &&
+        value is SettingsValue &&
+        value.label.isNotEmpty;
+    final subtitle = valueBelow ? value.label : this.subtitle;
+    final control = valueBelow ? null : trailing;
     final below = this.below;
     final leading = this.leading;
     final stacked = below != null || (under && control != null);
@@ -576,11 +617,14 @@ class SettingsRowButton extends StatelessWidget {
             palette.controlBackground,
             destructive ? danger : palette.textPrimary,
           );
+    final android = AppPlatform.isAndroid;
     return TextButton(
       onPressed: onPressed,
       style: TextButton.styleFrom(
-        minimumSize: Size(0, SettingsMetrics.controlHeight),
-        padding: EdgeInsets.symmetric(horizontal: touch ? 14 : 10),
+        minimumSize: Size(0, android ? 40 : SettingsMetrics.controlHeight),
+        padding: EdgeInsets.symmetric(
+          horizontal: android ? 18 : (touch ? 14 : 10),
+        ),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         backgroundColor: background,
         foregroundColor: foreground,
@@ -812,8 +856,112 @@ class SettingsSegmented<T> extends StatelessWidget {
   /// "Aa", each at its own size.
   final TextStyle Function(T option)? styleFor;
 
+  /// Android's segmented buttons: one outlined pill, a hairline between the
+  /// options, and the chosen one tinted with a check before its name.
+  Widget _android(BuildContext context) {
+    final palette = context.palette;
+    final outline = palette.textTertiary.withValues(alpha: 0.7);
+    final tint = Color.alphaBlend(
+      palette.accent.withValues(alpha: 0.22),
+      palette.cardBackground,
+    );
+    Widget segment(T option, BorderRadius radius) {
+      final chosen = option == selected;
+      final enabled = enabledFor?.call(option) ?? true;
+      final base = chromeStyle(
+        size: 14,
+        line: 20,
+        weight: AppWeight.medium,
+        color: enabled
+            ? palette.textPrimary
+            : palette.textTertiary.withValues(alpha: 0.6),
+      );
+      final style = switch (styleFor) {
+        final styleFor? => base.merge(styleFor(option)),
+        null => base,
+      };
+      return Semantics(
+        button: true,
+        selected: chosen,
+        enabled: enabled,
+        inMutuallyExclusiveGroup: true,
+        child: Material(
+          color: chosen ? tint : Colors.transparent,
+          borderRadius: radius,
+          child: InkWell(
+            key: keyFor(option),
+            onTap: enabled && !chosen ? () => onSelected(option) : null,
+            borderRadius: radius,
+            child: Container(
+              height: 40,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (chosen) ...[
+                    SettingsGlyphIcon(
+                      SettingsGlyph.check,
+                      size: 16,
+                      color: palette.textPrimary,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Flexible(
+                    child: Text(
+                      labelFor(option),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: style,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final fill = constraints.hasBoundedWidth;
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: outline),
+          ),
+          child: Row(
+            mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min,
+            children: [
+              for (var index = 0; index < options.length; index++) ...[
+                if (index > 0)
+                  SizedBox(
+                    height: 40,
+                    child: VerticalDivider(width: 1, color: outline),
+                  ),
+                if (fill)
+                  Expanded(
+                    child: segment(options[index], _segmentRadius(index)),
+                  )
+                else
+                  segment(options[index], _segmentRadius(index)),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  BorderRadius _segmentRadius(int index) => BorderRadius.horizontal(
+    left: Radius.circular(index == 0 ? 19 : 0),
+    right: Radius.circular(index == options.length - 1 ? 19 : 0),
+  );
+
   @override
   Widget build(BuildContext context) {
+    if (AppPlatform.isAndroid) return _android(context);
     final palette = context.palette;
     final pointer = AppPlatform.hasPointer;
     final light = palette.brightness == Brightness.light;
@@ -1071,11 +1219,67 @@ class SettingsSwitch extends StatelessWidget {
   final bool value;
   final bool enabled;
 
-  static double get width => AppPlatform.hasPointer ? 32 : 51;
-  static double get height => AppPlatform.hasPointer ? 18 : 31;
+  static double get width =>
+      AppPlatform.isAndroid ? 52 : (AppPlatform.hasPointer ? 32 : 51);
+  static double get height =>
+      AppPlatform.isAndroid ? 32 : (AppPlatform.hasPointer ? 18 : 31);
+
+  /// Android's own: an outlined track with a small grey thumb when off, and a
+  /// filled one whose larger thumb carries a check when on.
+  Widget _android(BuildContext context) {
+    final palette = context.palette;
+    final outline = palette.textTertiary;
+    return Semantics(
+      toggled: value,
+      enabled: enabled,
+      child: Opacity(
+        opacity: enabled ? 1 : 0.45,
+        child: AnimatedContainer(
+          key: const ValueKey('compact-switch-indicator'),
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOutCubic,
+          width: width,
+          height: height,
+          decoration: BoxDecoration(
+            color: value ? palette.accentFill : palette.controlBackground,
+            borderRadius: BorderRadius.circular(height / 2),
+            border: Border.all(
+              color: value ? palette.accentFill : outline,
+              width: 2,
+            ),
+          ),
+          child: AnimatedAlign(
+            duration: const Duration(milliseconds: 140),
+            curve: Curves.easeOutCubic,
+            alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              curve: Curves.easeOutCubic,
+              margin: EdgeInsets.symmetric(horizontal: value ? 2 : 6),
+              width: value ? 24 : 16,
+              height: value ? 24 : 16,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: value ? palette.onAccent : outline,
+                shape: BoxShape.circle,
+              ),
+              child: value
+                  ? SettingsGlyphIcon(
+                      SettingsGlyph.check,
+                      size: 16,
+                      color: palette.accentFill,
+                    )
+                  : null,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    if (AppPlatform.isAndroid) return _android(context);
     final palette = context.palette;
     final dark = palette.brightness == Brightness.dark;
     final width = SettingsSwitch.width;
