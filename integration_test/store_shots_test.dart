@@ -965,7 +965,18 @@ void main() {
     await openNote(tester, 'Call with Arjun');
     await openVoice(tester);
     await eachWay(tester, (way) async {
-      await both(tester, seed, 'tablet-voice-$way');
+      await both(
+        tester,
+        seed,
+        'tablet-voice-$way',
+        show: () async {
+          await tester.drag(
+            find.byKey(const ValueKey('voice-ask-starters')),
+            const Offset(-1500, 0),
+          );
+          await tester.pumpAndSettle();
+        },
+      );
     });
   });
 
