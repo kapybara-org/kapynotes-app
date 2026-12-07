@@ -1856,22 +1856,18 @@ extension on Sidebar {
       // whole date takes clicks and the day is as tall as its date at least.
       // The rest stay rows of their own, so a long day is built as it
       // scrolls in.
-      // A day picked comes to the list's top by its card's top, not the
-      // date's.
-      const drop = 6.0;
       final day = rows.sublist(start);
       final head = day.take(2).toList();
       final date = beside is RevealAtTop ? beside.child : beside;
       Widget whole(BuildContext context) => Stack(
         fit: StackFit.passthrough,
         children: [
-          if (besideHeight != null)
-            SizedBox(height: besideHeight(context) + drop),
+          if (besideHeight != null) SizedBox(height: besideHeight(context)),
           Column(
             mainAxisSize: MainAxisSize.min,
             children: [for (final row in head) row(context)],
           ),
-          Positioned(left: margin, top: drop, child: date),
+          Positioned(left: margin, top: 0, child: date),
         ],
       );
       rows
@@ -1894,14 +1890,17 @@ extension on Sidebar {
       if (lines.isEmpty) return;
       final openDay = this.openDay;
       final ground = palette.sidebarColor;
-      final dates = SidebarDateBlock.widthOf(context) + 4;
+      final dates = SidebarDateBlock.widthOf(context) + SidebarDateBlock.gap;
       // A list too narrow for a card beside the dates puts each date over
       // its card instead, on one line, so a row keeps room for its title.
       final over =
           width - margin - end - dates < SidebarDateBlock.minCardBeside;
+      // A section's label is 24 under what comes before it and 4 over what
+      // it labels, so its words sit 28 and 8 from the cards round them.
       double above(RecapRow? before, RecapRow row) => switch ((before, row)) {
         (null, _) => rows.isEmpty ? 0 : 24,
-        (_, RecapSectionRow()) => 28,
+        (_, RecapSectionRow()) => 24,
+        (RecapSectionRow(), _) => 4,
         (RecapGroupRow(open: true), _) ||
         (RecapGroupRow(), RecapGroupRow()) => 8,
         _ => 12,
@@ -1982,8 +1981,9 @@ extension on Sidebar {
               period: period,
               counts: counts,
               open: open,
-              holdsOpenDay:
-                  !open && openDay != null && rail.folds(period, openDay),
+              openDay: !open && openDay != null && rail.folds(period, openDay)
+                  ? openDay
+                  : null,
               thisYear: rail.today.year,
               onToggle: () => timeline.folds.toggle(period),
               icon: _recapIcon(

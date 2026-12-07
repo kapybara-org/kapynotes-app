@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,14 +6,18 @@ import '../recaps/recap_digest.dart';
 import '../recaps/recap_period.dart';
 import '../recaps/recap_timeline.dart';
 import 'focus_ring.dart';
+import 'hugged_text.dart';
 import 'recaps/recap_rail.dart';
 import 'sidebar_timestamp.dart';
 
-/// A day's date beside its card on a desktop's notes list (E3, p-H-0): the
-/// weekday, or Today in bold, over the day's number, and the month's short
-/// name under it for a day of this week from last month. The day whose notes
-/// are the page's tabs is [open], outlined in [CalcPalette.dayOutline]. A
-/// click picks the day, which opens its notes with the newest in front.
+/// A day's date beside its card on a desktop's notes list (E3, refined on
+/// p-K-0): the weekday, or Today in bold, over the day's number, and the
+/// month's short name under it for a day of this week from last month. The
+/// day whose notes are the page's tabs is [open]: its number sits in a
+/// filled circle of [CalcPalette.accentFill]. The pointer fills the circle
+/// in [CalcPalette.dayHover], and the keyboard rings it in
+/// [CalcPalette.dayOutline]. A click anywhere on the date picks the day,
+/// which opens its notes with the newest in front.
 ///
 /// Over its card, on a list too narrow for the card beside it, the date is
 /// one [line]: the weekday, the number and the month after one another.
@@ -49,16 +51,29 @@ class SidebarDateBlock extends StatefulWidget {
   static double widthOf(BuildContext context) =>
       MediaQuery.textScalerOf(context).scale(44).ceilToDouble();
 
-  /// How tall a date is, with or without its month under the number.
+  /// How far a card stands off the dates beside it.
+  static const double gap = 8;
+
+  /// How tall a date beside its card is, with or without its month under
+  /// the number: from the card's top, so the weekday sits level with the
+  /// first title, to the circle's foot, which is a one-row card's foot.
   static double heightOf(BuildContext context, {required bool withMonth}) {
     final scale = MediaQuery.textScalerOf(context);
-    return 2 * _pad + scale.scale(16) * (withMonth ? 2 : 1) + scale.scale(24);
+    return top +
+        (scale.scale(16) + _between) * (withMonth ? 2 : 1) +
+        scale.scale(_circle);
   }
 
-  static const double _pad = 8;
-  static const double _radius = AppRadii.group;
+  /// The weekday's top below the card's: the card's inset and its first
+  /// row's padding.
+  static const double top = 14;
 
-  /// How far the keyboard's ring stands off the date, and how wide it is.
+  /// The circle round the number, beside a card and on one line over it.
+  static const double _circle = 30;
+  static const double _lineCircle = 28;
+  static const double _between = 2;
+
+  /// How far the keyboard's ring stands off the circle, and how wide it is.
   static const double _ringGap = 2;
   static const double _ringWidth = 2;
 
@@ -70,8 +85,8 @@ class _SidebarDateBlockState extends State<SidebarDateBlock> {
   bool _hovered = false;
   bool _focused = false;
 
-  /// The date draws its own ring, in the outline's orange, so the app's grey
-  /// one leaves it alone.
+  /// The date draws its own ring round its circle, so the app's grey one
+  /// leaves it alone.
   final _focus = NoRingFocusNode(debugLabel: 'sidebar date');
 
   @override
@@ -85,76 +100,93 @@ class _SidebarDateBlockState extends State<SidebarDateBlock> {
     final palette = context.palette;
     final day = widget.day;
     final onTap = widget.onTap;
+    final open = widget.open;
+    final line = widget.line;
     TextStyle small(double weight, Color color) => chromeStyle(
       size: AppTypeScale.small,
       line: 16,
       weight: weight,
       color: color,
     );
-    final words = [
-      Text(
-        widget.today ? 'Today' : SidebarTimestamp.shortWeekday(day),
-        maxLines: 1,
-        softWrap: false,
-        style: widget.today
-            ? small(AppWeight.semibold, palette.textPrimary)
-            : small(AppWeight.regular, palette.textTertiary),
-      ),
-      Text(
-        '${day.day}',
-        maxLines: 1,
-        style: chromeStyle(
-          size: 20,
-          line: 24,
-          weight: AppWeight.semibold,
-          color: palette.textPrimary,
-          tabular: true,
+    final circle = MediaQuery.textScalerOf(
+      context,
+    ).scale(line ? SidebarDateBlock._lineCircle : SidebarDateBlock._circle);
+    final number = CustomPaint(
+      foregroundPainter: _focused ? _RingPainter(palette.dayOutline) : null,
+      child: Container(
+        key: const ValueKey('day-date-circle'),
+        constraints: BoxConstraints(minWidth: circle),
+        height: circle,
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        decoration: ShapeDecoration(
+          color: open
+              ? palette.accentFill
+              : _hovered && onTap != null
+              ? palette.dayHover
+              : null,
+          shape: const StadiumBorder(),
+        ),
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: Text(
+            '${day.day}',
+            maxLines: 1,
+            style: chromeStyle(
+              size: 20,
+              line: 24,
+              weight: AppWeight.semibold,
+              color: open ? palette.onAccent : palette.textPrimary,
+              tabular: true,
+            ),
+          ),
         ),
       ),
-      if (widget.withMonth)
-        Text(
-          SidebarTimestamp.shortMonth(day),
-          maxLines: 1,
-          style: small(AppWeight.regular, palette.textTertiary),
-        ),
-    ];
-    final face = Container(
-      width: widget.line ? null : SidebarDateBlock.widthOf(context),
-      padding: widget.line
-          ? const EdgeInsets.symmetric(
-              horizontal: SidebarDateBlock._pad,
-              vertical: 2,
-            )
-          : const EdgeInsets.symmetric(vertical: SidebarDateBlock._pad),
-      decoration: BoxDecoration(
-        color: _hovered && onTap != null ? palette.dayHover : null,
-        borderRadius: BorderRadius.circular(SidebarDateBlock._radius),
-        border: widget.open
-            ? Border.all(
-                color: palette.dayOutline,
-                width: palette.increasedContrast ? 1.5 : 1,
-              )
-            : null,
-      ),
-      child: widget.line
-          ? Row(
+    );
+    final weekday = Text(
+      widget.today ? 'Today' : SidebarTimestamp.shortWeekday(day),
+      maxLines: 1,
+      softWrap: false,
+      style: widget.today
+          ? small(AppWeight.semibold, palette.textPrimary)
+          : small(AppWeight.regular, palette.textTertiary),
+    );
+    final month = widget.withMonth
+        ? Text(
+            SidebarTimestamp.shortMonth(day),
+            maxLines: 1,
+            style: small(AppWeight.regular, palette.textTertiary),
+          )
+        : null;
+    final face = line
+        ? Padding(
+            padding: const EdgeInsetsDirectional.only(start: 4),
+            child: Row(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.baseline,
               textBaseline: TextBaseline.alphabetic,
-              spacing: 6,
-              children: words,
-            )
-          : Column(mainAxisSize: MainAxisSize.min, children: words),
-    );
+              spacing: SidebarDateBlock._between,
+              children: [weekday, number, ?month],
+            ),
+          )
+        : Container(
+            width: SidebarDateBlock.widthOf(context),
+            padding: const EdgeInsets.only(top: SidebarDateBlock.top),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              spacing: SidebarDateBlock._between,
+              children: [weekday, number, ?month],
+            ),
+          );
     final notes = widget.notes;
     return Semantics(
       container: true,
       button: onTap != null,
-      selected: widget.open,
+      selected: open,
       label: [
         if (widget.today) 'Today',
         SidebarTimestamp.fullDay(day),
-        if (widget.open) 'selected day',
+        if (open) 'selected day',
         '$notes ${notes == 1 ? 'note' : 'notes'}',
       ].join(', '),
       hint: onTap == null ? null : "Shows this day's notes.",
@@ -185,12 +217,7 @@ class _SidebarDateBlockState extends State<SidebarDateBlock> {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: onTap,
-            child: CustomPaint(
-              foregroundPainter: _focused
-                  ? _RingPainter(palette.dayOutline)
-                  : null,
-              child: face,
-            ),
+            child: face,
           ),
         ),
       ),
@@ -198,8 +225,8 @@ class _SidebarDateBlockState extends State<SidebarDateBlock> {
   }
 }
 
-/// The keyboard's ring round a date, [SidebarDateBlock._ringGap] off its
-/// edge, so an outlined date shows its outline, the gap, then the ring.
+/// The keyboard's ring round a date's circle, [SidebarDateBlock._ringGap]
+/// off its edge, so the open day shows its circle, the gap, then the ring.
 class _RingPainter extends CustomPainter {
   _RingPainter(this.color);
 
@@ -208,11 +235,9 @@ class _RingPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     const out = SidebarDateBlock._ringGap + SidebarDateBlock._ringWidth / 2;
+    final rect = (Offset.zero & size).inflate(out);
     canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        (Offset.zero & size).inflate(out),
-        const Radius.circular(SidebarDateBlock._radius + out),
-      ),
+      RRect.fromRectAndRadius(rect, Radius.circular(rect.height / 2)),
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = SidebarDateBlock._ringWidth
@@ -226,12 +251,16 @@ class _RingPainter extends CustomPainter {
 
 /// The words over a run of a desktop's days or folded cards: "Earlier in
 /// December", "Earlier this week", "Earlier in 2026" or "Earlier years",
-/// then a hairline to the period's recap icon, if it has one.
+/// then the period's recap icon at the row's end, if it has one, with its
+/// mark's edge on the times in the cards under it.
 class SidebarSectionLabel extends StatelessWidget {
   const SidebarSectionLabel({super.key, required this.row, this.icon});
 
   final RecapSectionRow row;
   final Widget? icon;
+
+  /// How tall a label is, before the reader's text size.
+  static const double height = 24;
 
   @override
   Widget build(BuildContext context) {
@@ -239,27 +268,32 @@ class SidebarSectionLabel extends StatelessWidget {
     final icon = this.icon;
     return ConstrainedBox(
       constraints: BoxConstraints(
-        minHeight: MediaQuery.textScalerOf(context).scale(28),
+        minHeight: MediaQuery.textScalerOf(context).scale(height),
       ),
-      child: _Ruled(
-        lead: Semantics(
-          header: true,
-          child: Text(
-            row.thisWeek ? 'Earlier this week' : recapSectionLabel(row.period),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: chromeStyle(
-              size: AppTypeScale.small,
-              line: 16,
-              weight: AppWeight.regular,
-              color: palette.textTertiary,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(start: 4, end: 12),
+        child: Row(
+          spacing: 12,
+          children: [
+            Expanded(
+              child: Semantics(
+                header: true,
+                child: HuggedText(
+                  row.thisWeek
+                      ? 'Earlier this week'
+                      : recapSectionLabel(row.period),
+                  style: chromeStyle(
+                    size: AppTypeScale.small,
+                    line: 16,
+                    weight: AppWeight.medium,
+                    color: palette.textTertiary,
+                  ),
+                ),
+              ),
             ),
-          ),
+            ?icon,
+          ],
         ),
-        trailing: [
-          if (icon != null) ...[const SizedBox(width: 12), icon],
-        ],
-        keep: icon == null ? 0 : 36,
       ),
     );
   }
@@ -267,25 +301,28 @@ class SidebarSectionLabel extends StatelessWidget {
 
 /// An earlier month or year on a desktop's list: folded, a card with its
 /// counts, its recap icon and a chevron; open, its name as a header over
-/// its days or months, with a year's count, a hairline, the icon and a
-/// chevron that folds it. A folded card holding the open day takes the
-/// day's outline.
+/// its days or months, with a year's count, the icon and a chevron that
+/// folds it, each where the folded card has it. A folded card holding the
+/// open day shows that day's number in the open day's circle after its
+/// name.
 class SidebarPeriodRow extends StatelessWidget {
   const SidebarPeriodRow({
     super.key,
     required this.period,
     required this.counts,
     required this.open,
-    required this.holdsOpenDay,
     required this.thisYear,
     required this.onToggle,
+    this.openDay,
     this.icon,
   });
 
   final RecapPeriod period;
   final RecapCounts counts;
   final bool open;
-  final bool holdsOpenDay;
+
+  /// The open day, while this card is folded over it.
+  final DateTime? openDay;
 
   /// The year still going, whose months go by their names alone.
   final int thisYear;
@@ -305,11 +342,10 @@ class SidebarPeriodRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final icon = this.icon;
+    final openDay = this.openDay;
     final scale = MediaQuery.textScalerOf(context);
-    final title = Text(
+    final title = HuggedText(
       _title,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
       style: chromeStyle(
         size: 13,
         line: 16,
@@ -330,13 +366,70 @@ class SidebarPeriodRow extends StatelessWidget {
       size: 14,
       color: palette.textTertiary,
     );
+    // An open year keeps its count; an open month is its name alone, so it
+    // reads as held inside its year.
+    final clauses = open
+        ? [if (period.kind == RecapKind.year) counts.line.split(' · ').first]
+        : counts.line.split(' · ');
+    final lead = LayoutBuilder(
+      builder: (context, box) => Row(
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: box.maxWidth * 0.6),
+            child: title,
+          ),
+          if (openDay != null) ...[
+            const SizedBox(width: 8),
+            Container(
+              key: const ValueKey('period-open-day'),
+              constraints: BoxConstraints(minWidth: scale.scale(20)),
+              height: scale.scale(20),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              decoration: ShapeDecoration(
+                color: palette.accentFill,
+                shape: const StadiumBorder(),
+              ),
+              child: Center(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Text(
+                  '${openDay.day}',
+                  maxLines: 1,
+                  style: chromeStyle(
+                    size: 11,
+                    line: 12,
+                    weight: AppWeight.semibold,
+                    color: palette.onAccent,
+                    tabular: true,
+                  ),
+                ),
+              ),
+            ),
+          ],
+          if (clauses.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            Expanded(
+              child: _Clauses(clauses: clauses, style: countsStyle),
+            ),
+          ],
+        ],
+      ),
+    );
+    final row = Row(
+      children: [
+        Expanded(child: ExcludeSemantics(child: lead)),
+        if (icon != null) ...[const SizedBox(width: 8), icon],
+        const SizedBox(width: 4),
+        ExcludeSemantics(child: chevron),
+      ],
+    );
     return Semantics(
       container: true,
       button: true,
       label: [
         _title,
         recapSpokenCounts(counts),
-        if (holdsOpenDay) 'has the open day',
+        if (openDay != null) 'has the open day',
         open ? 'open' : 'folded',
       ].join(', '),
       hint: open ? 'Folds it.' : 'Opens it.',
@@ -345,137 +438,64 @@ class SidebarPeriodRow extends StatelessWidget {
         builder: (hovered) => GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onToggle,
-          child: open
-              ? ConstrainedBox(
-                  constraints: BoxConstraints(
-                    minHeight: scale.scale(headerHeight),
-                  ),
-                  child: _Ruled(
-                    lead: ExcludeSemantics(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(child: title),
-                          if (period.kind == RecapKind.year) ...[
-                            const SizedBox(width: 8),
-                            Text(
-                              counts.line.split(' · ').first,
-                              maxLines: 1,
-                              style: countsStyle,
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                    trailing: [
-                      if (icon != null) ...[const SizedBox(width: 12), icon],
-                      const SizedBox(width: 6),
-                      ExcludeSemantics(child: chevron),
-                      const SizedBox(width: 6),
-                    ],
-                    keep: (icon == null ? 0 : 36) + 26,
-                    // An open month is its name alone, so it reads as held
-                    // inside its year, whose header carries the rule.
-                    rule: period.kind == RecapKind.year,
-                  ),
-                )
-              : Container(
-                  constraints: BoxConstraints(minHeight: scale.scale(44)),
-                  padding: const EdgeInsets.only(left: 14, right: 10),
-                  decoration: BoxDecoration(
+          // Open or folded, the name, the icon and the chevron stay put; the
+          // card's fill comes and goes round them.
+          child: Container(
+            constraints: BoxConstraints(
+              minHeight: scale.scale(open ? headerHeight : 44),
+            ),
+            padding: const EdgeInsets.only(left: 16, right: 10),
+            decoration: open
+                ? null
+                : BoxDecoration(
                     color: hovered
                         ? palette.cardRowHover
                         : palette.cardBackground,
                     borderRadius: BorderRadius.circular(AppRadii.card),
-                    border: holdsOpenDay
-                        ? Border.all(
-                            color: palette.dayOutline,
-                            width: palette.increasedContrast ? 1.5 : 1,
-                          )
-                        : null,
                   ),
-                  child: Row(
-                    children: [
-                      // The name and counts as wide as they need, the
-                      // name keeping the larger share when both are cut.
-                      Expanded(
-                        child: Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          heightFactor: 1,
-                          child: ExcludeSemantics(
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Flexible(flex: 3, child: title),
-                                const SizedBox(width: 8),
-                                Flexible(
-                                  flex: 2,
-                                  child: Text(
-                                    counts.line,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: countsStyle,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (icon != null) ...[const SizedBox(width: 8), icon],
-                      const SizedBox(width: 4),
-                      ExcludeSemantics(child: chevron),
-                    ],
-                  ),
-                ),
+            child: row,
+          ),
         ),
       ),
     );
   }
 }
 
-/// [lead] as wide as it needs, short of [keep] for [trailing] and a little
-/// of the hairline, which takes the rest of the row up to [trailing]; with
-/// no [rule], the room is left empty.
-class _Ruled extends StatelessWidget {
-  const _Ruled({
-    required this.lead,
-    required this.trailing,
-    required this.keep,
-    this.rule = true,
-  });
+/// A period's counts, "14 notes · 9 tasks done", as many whole clauses as
+/// fit, so a word is never cut in half; the first is cut short only when it
+/// alone does not fit.
+class _Clauses extends StatelessWidget {
+  const _Clauses({required this.clauses, required this.style});
 
-  final Widget lead;
-  final List<Widget> trailing;
-  final double keep;
-  final bool rule;
+  final List<String> clauses;
+  final TextStyle style;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => Row(
-      children: [
-        ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: math.max(0, constraints.maxWidth - keep - 12 - 16),
-          ),
-          child: lead,
-        ),
-        const SizedBox(width: 12),
-        Expanded(child: rule ? const _Rule() : const SizedBox()),
-        ...trailing,
-      ],
-    ),
-  );
-}
+    builder: (context, box) {
+      final scaler = MediaQuery.textScalerOf(context);
+      bool fits(String words) {
+        final painter = TextPainter(
+          text: TextSpan(text: words, style: style),
+          textDirection: Directionality.of(context),
+          textScaler: scaler,
+          maxLines: 1,
+        )..layout();
+        final width = painter.width;
+        painter.dispose();
+        return width <= box.maxWidth;
+      }
 
-/// A section's hairline, in the list's divider ink.
-class _Rule extends StatelessWidget {
-  const _Rule();
-
-  @override
-  Widget build(BuildContext context) => ColoredBox(
-    color: context.palette.controlBorder,
-    child: SizedBox(height: AppHairline.of(context)),
+      var shown = clauses.first;
+      for (var count = clauses.length; count > 1; count--) {
+        final words = clauses.take(count).join(' · ');
+        if (fits(words)) {
+          shown = words;
+          break;
+        }
+      }
+      return HuggedText(shown, style: style);
+    },
   );
 }
 

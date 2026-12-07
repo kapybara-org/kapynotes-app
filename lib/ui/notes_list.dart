@@ -22,6 +22,7 @@ import 'context_menu.dart';
 import 'draw/drawing_geometry.dart';
 import 'draw/drawing_painter.dart';
 import 'editor/editor_context_menu.dart';
+import 'hugged_text.dart';
 import 'note_hover_preview.dart' show NotePreviewQuiet;
 import 'notes_grouping.dart';
 import 'sidebar.dart' show archiveIcon, hiddenIcon, trashIcon;
@@ -409,10 +410,8 @@ class NoteCardFace extends StatelessWidget {
                           padding: EdgeInsets.only(
                             right: picking == null ? 0 : PickBox.size + 6,
                           ),
-                          child: Text(
+                          child: HuggedText(
                             note.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                             style: uiStyle(
                               AppTypeScale.row,
                               small ? 16 : 18,
@@ -422,10 +421,8 @@ class NoteCardFace extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(height: 4),
-                        Text(
+                        HuggedText(
                           text ?? _noText,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style:
                               uiStyle(
                                 12,
@@ -847,10 +844,10 @@ class NoteListRowFace extends StatelessWidget {
     final picking = this.picking;
     final marked = selected || picking == true;
     final tags = TagMarks.of(context, note.id);
-    // What the note holds, a picture or a voice note, goes before the time;
-    // whether it is locked or shared starts the line under it.
-    final media = _marksOf(glance.media, locked: false, shared: false);
-    final marks = _marksOf(const {}, locked: locked, shared: shared);
+    // What the note holds, a picture or a voice note, and whether it is
+    // locked or shared go before the time, so every preview starts on the
+    // title's edge.
+    final media = _marksOf(glance.media, locked: locked, shared: shared);
     final summary = snippet ?? (note.isEmpty ? 'Empty' : glance.listed ?? '');
     TextStyle meta(Color color, [FontWeight weight = FontWeight.w400]) =>
         chromeStyle(
@@ -878,7 +875,8 @@ class NoteListRowFace extends StatelessWidget {
           ? meta(palette.textPrimary, FontWeight.w500)
           : meta(palette.textTertiary),
     );
-    final radius = carded ? BorderRadius.circular(AppRadii.control) : null;
+    // Concentric with the card round it: its radius less the inset.
+    final radius = carded ? BorderRadius.circular(AppRadii.card - inset) : null;
     return Container(
       padding: carded
           ? const EdgeInsets.fromLTRB(
@@ -922,10 +920,8 @@ class NoteListRowFace extends StatelessWidget {
                     Expanded(
                       child: Padding(
                         padding: const EdgeInsets.only(right: 2),
-                        child: Text(
+                        child: HuggedText(
                           note.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: uiStyle(
                             AppTypeScale.row,
                             16,
@@ -962,34 +958,20 @@ class NoteListRowFace extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 4),
-                Row(
-                  children: [
-                    for (final mark in marks) ...[
-                      KapyIcon(mark, size: 14, color: palette.textSecondary),
-                      const SizedBox(width: 5),
-                    ],
-                    Expanded(
-                      child: Text.rich(
+                HuggedText.rich(
+                  TextSpan(
+                    children: [
+                      if (place case final place?)
                         TextSpan(
-                          children: [
-                            if (place case final place?)
-                              TextSpan(
-                                text: '$place · ',
-                                style: TextStyle(color: palette.textTertiary),
-                              ),
-                            TextSpan(text: summary),
-                          ],
+                          text: '$place · ',
+                          style: TextStyle(color: palette.textTertiary),
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: meta(
-                          note.isEmpty
-                              ? palette.textTertiary
-                              : palette.textSecondary,
-                        ),
-                      ),
-                    ),
-                  ],
+                      TextSpan(text: summary),
+                    ],
+                  ),
+                  style: meta(
+                    note.isEmpty ? palette.textTertiary : palette.textSecondary,
+                  ),
                 ),
               ],
             ),
