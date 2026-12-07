@@ -1,0 +1,8 @@
+A new Settings, sign-in with your password, and add-ons.
+
+- Settings has a new look, with search and a page for each section.
+- Account & sync lists the devices you’re signed in on.
+- Privacy & data shows which permissions Kapy Notes has.
+- Signing in starts with your email and password, and a one-time code still works.
+- With Pro Lifetime, add 5 GB more storage or 1,000 more minutes of speech to text, each paid once.
+- Archiving a note offers Undo.
