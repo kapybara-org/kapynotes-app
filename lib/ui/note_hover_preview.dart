@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../calc/engine.dart' show LineResult;
 import '../core/theme.dart';
 import '../data/blob_store.dart';
 import '../data/note.dart';
@@ -38,10 +39,19 @@ import 'tasks/task_marks.dart' show metaStyle, uiStyle;
 /// [NotePreviewQuiet]. Without a [NotePreview] above them, as on a phone,
 /// rows show nothing.
 class NotePreview extends StatefulWidget {
-  const NotePreview({super.key, required this.child, this.images});
+  const NotePreview({
+    super.key,
+    required this.child,
+    this.images,
+    this.results,
+  });
 
   /// The list the cards stand beside.
   final Widget child;
+
+  /// What a note shows beside its lines, by line of its body from 0, for
+  /// the card to show them beside the same lines. Null shows none.
+  final Map<int, LineResult> Function(Note note)? results;
 
   /// Where a note's pictures are kept, for the thumbnail of one. Null shows
   /// a picture as a quiet frame.
@@ -322,7 +332,7 @@ class _NotePreviewState extends State<NotePreview>
         return;
       }
       _shown.value = (
-        content: NotePreviewContent.of(target.widget.note),
+        content: _contentOf(target.widget.note),
         meta: target.meta,
         private: target.widget.private,
         row: shown.row,
@@ -330,6 +340,11 @@ class _NotePreviewState extends State<NotePreview>
       );
     });
   }
+
+  NotePreviewContent _contentOf(Note note) => NotePreviewContent.of(
+    note,
+    results: widget.results?.call(note) ?? const {},
+  );
 
   /// Runs [change] now, or once the frame being built is done: the overlay
   /// takes no changes while the tree is being built or torn down.
@@ -368,7 +383,7 @@ class _NotePreviewState extends State<NotePreview>
     _cooling?.cancel();
     _warm = false;
     _shown.value = (
-      content: NotePreviewContent.of(target.widget.note),
+      content: _contentOf(target.widget.note),
       meta: target.meta,
       private: target.widget.private,
       row: row,
@@ -627,9 +642,32 @@ class NotePreviewContent {
   /// How many blocks are kept, at most. The card shows about eight lines.
   static const int maxBlocks = 10;
 
-  static final _read = Expando<NotePreviewContent>();
+  static final _read = Expando<(Map<int, LineResult>, NotePreviewContent)>();
 
-  static NotePreviewContent of(Note note) => _read[note] ??= _build(note);
+  /// [note] as the card shows it, with [results] beside the lines that
+  /// show one in the note.
+  static NotePreviewContent of(
+    Note note, {
+    Map<int, LineResult> results = const {},
+  }) {
+    if (_read[note] case (
+      final read,
+      final content,
+    ) when _sameResults(read, results)) {
+      return content;
+    }
+    final content = _build(note, results);
+    _read[note] = (results, content);
+    return content;
+  }
+
+  static bool _sameResults(Map<int, LineResult> a, Map<int, LineResult> b) =>
+      a.length == b.length &&
+      a.entries.every(
+        (entry) =>
+            b[entry.key]?.text == entry.value.text &&
+            b[entry.key]?.isTotal == entry.value.isTotal,
+      );
 
   static final _fence = RegExp(r'^\s*(```|~~~)');
   static final _heading = RegExp(r'^\s{0,3}(#{1,6})\s+(.*)$');
@@ -641,7 +679,7 @@ class NotePreviewContent {
   static final _quote = RegExp(r'^\s*>\s?(.*)$');
   static final _rule = RegExp(r'^\s{0,3}([-*_])(?:\s*\1){2,}\s*$');
 
-  static NotePreviewContent _build(Note note) {
+  static NotePreviewContent _build(Note note, Map<int, LineResult> results) {
     if (note.isDrawing) {
       return NotePreviewContent._(
         title: note.title,
@@ -716,7 +754,13 @@ class NotePreviewContent {
         continue;
       }
       final text = words.trimRight();
-      if (text.trim().isNotEmpty) blocks.add(_lineBlock(text, note, lineStart));
+      if (text.trim().isNotEmpty) {
+        final block = _lineBlock(text, note, lineStart);
+        blocks.add(switch ((block, results[i])) {
+          (final PreviewText text, final result?) => text.withResult(result),
+          _ => block,
+        });
+      }
       blocks.addAll(media);
     }
     endTable();
@@ -892,9 +936,27 @@ class PreviewText extends PreviewBlock {
     this.marker,
     this.task,
     this.quote = false,
+    this.result,
+    this.total = false,
   });
 
   final List<PreviewRun> runs;
+
+  /// What the calculator shows beside the line in the note, and whether
+  /// that is the note's total.
+  final String? result;
+  final bool total;
+
+  PreviewText withResult(LineResult line) => PreviewText(
+    runs,
+    heading: heading,
+    depth: depth,
+    marker: marker,
+    task: task,
+    quote: quote,
+    result: line.text,
+    total: line.isTotal,
+  );
 
   /// Its level, 1 to 6, when it is a heading.
   final int? heading;
@@ -1057,6 +1119,33 @@ class NotePreviewCard extends StatelessWidget {
     );
   }
 
+  /// A line's result as the note shows it beside the line: in a pill, the
+  /// note's total in its own.
+  Widget _result(BuildContext context, String text, {required bool total}) {
+    final palette = context.palette;
+    return Container(
+      key: const ValueKey('note-preview-result'),
+      padding: const EdgeInsets.symmetric(horizontal: 7),
+      decoration: BoxDecoration(
+        color: total
+            ? palette.totalPillBackground
+            : palette.resultPillBackground,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+      ),
+      child: Text(
+        text,
+        maxLines: 1,
+        style: uiStyle(
+          AppTypeScale.caption,
+          18,
+          total ? FontWeight.w500 : FontWeight.w400,
+          total ? palette.totalPillText : palette.resultPillText,
+          tabular: true,
+        ),
+      ),
+    );
+  }
+
   Widget _drawing(BuildContext context, Note note) => ClipRRect(
     borderRadius: BorderRadius.circular(_inner),
     child: DecoratedBox(
@@ -1134,6 +1223,16 @@ class NotePreviewCard extends StatelessWidget {
               ),
             ),
             child: line,
+          );
+        }
+        if (block.result case final result?) {
+          line = Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 8,
+            children: [
+              Expanded(child: line),
+              _result(context, result, total: block.total),
+            ],
           );
         }
         if (lead == null) return line;

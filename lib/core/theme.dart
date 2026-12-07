@@ -151,6 +151,18 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// headings, at [AppTimeline.rail] and [AppTimeline.rowLine].
   final Color timelineLine;
 
+  /// The outline round the date of the day whose notes are the page's tabs,
+  /// and the ring a focused date takes: the accent, a step deeper in light
+  /// so a 1 px line holds on the window.
+  final Color dayOutline;
+
+  /// A date under the pointer, straight on the window: a step off it.
+  final Color dayHover;
+
+  /// A row under the pointer inside a list's card: a step off the card,
+  /// short of [selectedBackground].
+  final Color cardRowHover;
+
   /// A switch's thumb while it is on, standing on the sage track.
   final Color switchThumb;
 
@@ -372,6 +384,7 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
       quoteBar: outline,
       accent: strongAccent,
       focusRing: _mix(focusRing, extreme, 0.18),
+      dayOutline: _mix(dayOutline, extreme, 0.18),
       accentFill: deeperFill,
       totalPillBackground: deeperFill,
       accentText: _mix(accentText, extreme, 0.3),
@@ -444,6 +457,9 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     required this.pageBorder,
     required this.textDivider,
     required this.timelineLine,
+    required this.dayOutline,
+    required this.dayHover,
+    required this.cardRowHover,
     required this.switchThumb,
     required this.wellBackground,
     required this.trackBackground,
@@ -530,6 +546,9 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     Color? pageBorder,
     Color? textDivider,
     Color? timelineLine,
+    Color? dayOutline,
+    Color? dayHover,
+    Color? cardRowHover,
     Color? switchThumb,
     Color? wellBackground,
     Color? trackBackground,
@@ -613,6 +632,9 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     pageBorder: pageBorder ?? this.pageBorder,
     textDivider: textDivider ?? this.textDivider,
     timelineLine: timelineLine ?? this.timelineLine,
+    dayOutline: dayOutline ?? this.dayOutline,
+    dayHover: dayHover ?? this.dayHover,
+    cardRowHover: cardRowHover ?? this.cardRowHover,
     switchThumb: switchThumb ?? this.switchThumb,
     wellBackground: wellBackground ?? this.wellBackground,
     trackBackground: trackBackground ?? this.trackBackground,
@@ -705,6 +727,9 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
       pageBorder: mix(pageBorder, other.pageBorder),
       textDivider: mix(textDivider, other.textDivider),
       timelineLine: mix(timelineLine, other.timelineLine),
+      dayOutline: mix(dayOutline, other.dayOutline),
+      dayHover: mix(dayHover, other.dayHover),
+      cardRowHover: mix(cardRowHover, other.cardRowHover),
       switchThumb: mix(switchThumb, other.switchThumb),
       wellBackground: mix(wellBackground, other.wellBackground),
       trackBackground: mix(trackBackground, other.trackBackground),
@@ -995,8 +1020,8 @@ class AppTimeline {
   /// A heading's line.
   static const double rowLine = 1;
 
-  /// The column the rail and its nodes take at the start of each row.
-  static double column({required bool phone}) => phone ? 24 : 20;
+  /// The column a phone's rail and its nodes take at the start of each row.
+  static const double column = 24;
 }
 
 /// Control geometry shared by every app surface, resolved per input device.
@@ -1803,6 +1828,8 @@ class KapyTheme {
     switchOff: Color(0xFF2A2A2A),
     hover: Color(0xFF1F1F1F),
     windowHover: Color(0xFF1F1F1F),
+    dayHover: Color(0xFF171717),
+    cardHover: Color(0xFF212121),
     track: Color(0xFF1E1E1E),
     segment: Color(0xFF2A2A2A),
     ring: Color(0xFF5C5C5C),
@@ -1843,6 +1870,8 @@ class KapyTheme {
     switchOff: Color(0xFFEDEDED),
     hover: Color(0xFFF2F2F2),
     windowHover: Color(0xFFEFEFEF),
+    dayHover: Color(0xFFEDEDED),
+    cardHover: Color(0xFFF5F5F5),
     track: Color(0xFFF1F1F1),
     segment: Color(0xFFFFFFFF),
     ring: Color(0xFFA3A3A3),
@@ -2545,6 +2574,8 @@ class _Tones {
     required this.quiet,
     required this.mark,
     required this.timeline,
+    required this.dayHover,
+    required this.cardHover,
     required this.accent,
     required this.onAccent,
     required this.accentFill,
@@ -2603,6 +2634,10 @@ class _Tones {
   /// #E5E5E5 there).
   final Color timeline;
 
+  /// A date under the pointer on the window, and a row under it in a card.
+  final Color dayHover;
+  final Color cardHover;
+
   final Color accent;
   final Color onAccent;
   final Color accentFill;
@@ -2634,6 +2669,8 @@ class _Tones {
         quiet: quiet,
         mark: mark,
         timeline: move(timeline),
+        dayHover: move(dayHover),
+        cardHover: move(cardHover),
         accent: accent,
         onAccent: onAccent,
         accentFill: accentFill,
@@ -2726,6 +2763,12 @@ CalcPalette _fromTones(_Tones t) {
     pageBorder: t.hairline,
     textDivider: t.mark,
     timelineLine: t.timeline,
+    // The accent, deepened where a 1 px line would fall under 3:1 on a
+    // surface it can sit on: #CF6529 on Riverbank light, about tokens.md's
+    // #D0662A.
+    dayOutline: _legible(t.accent, grounds, toward: t.text, ratio: 3),
+    dayHover: t.dayHover,
+    cardRowHover: t.cardHover,
     switchThumb: const Color(0xFFFFFFFF),
     wellBackground: t.raised,
     trackBackground: t.track,

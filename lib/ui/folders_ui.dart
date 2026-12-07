@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
 import '../core/toast.dart';
+import '../core/type_ahead.dart';
 import '../data/folders.dart';
 import '../data/note.dart';
 import 'compact_icon_button.dart';
@@ -15,7 +17,7 @@ import 'editor_panes.dart' show NoteDragData, NoteDraggable;
 import 'note_tabs.dart' show clickOpensTabBehind;
 import 'notes_grouping.dart' show NoteGroup;
 import 'notes_list.dart' show NotesFilterChip, NotesGroupHeading, PickBox;
-import 'notes_list.dart' show NoteListRowFace;
+import 'notes_list.dart' show NoteListRowFace, PhoneCardFace;
 import 'sidebar.dart' show PhoneDayHeading;
 import 'tag_ui.dart' show TagPopover, notesCount;
 import 'tonal_button.dart';
@@ -35,16 +37,53 @@ TextStyle _chrome(
   color: color,
 );
 
-/// Where a tree row at [depth] starts: 8 in, 4 in a phone's card, and 16 more
-/// a level.
+/// Where a tree row at [depth] starts: 8 in beside the rail, at a phone's
+/// card edge, then 16 more a level, or 24 on a phone (1ZG9-0).
 double _indent(int depth, {bool phone = false}) =>
-    (phone ? 4 : 8) + (depth - 1) * 16.0;
+    phone ? (depth - 1) * 24.0 : 8 + (depth - 1) * 16.0;
 
 /// The room a tree row keeps before its icon for the chevron that opens a
-/// folder, its gap included: a 44 pt target on a phone, 12 and 8 beside the
-/// rail. A folder with nothing in it, a note and the naming field keep it
-/// too, so every icon at one depth lines up.
-double _chevronSlot(bool phone) => phone ? 44 : 12 + 8;
+/// folder, its gap included: on a phone the chevron's own target, 49 wide so
+/// the icon sits 49 in and the glyph's middle 27 in, as 1ZG9-0 measures;
+/// 12 and 8 beside the rail. A folder with nothing in it, a note and the
+/// naming field keep it too, so every icon at one depth lines up.
+double _chevronSlot(bool phone) => phone ? 49 : 12 + 8;
+
+/// A phone tree row's least height, a finger's, and the room over and under
+/// its words, which make one line of them 48 tall.
+const _phoneRowHeight = 48.0;
+const _phoneRowPad = 13.0;
+
+/// A phone tree row's names and titles: the touch row type, regular.
+TextStyle _phoneTitle(CalcPalette palette) =>
+    _chrome(AppTypeScale.row, 22, FontWeight.w400, palette.textPrimary);
+
+/// A phone tree row's count or date: quiet, with figures of one width.
+TextStyle _phoneMeta(CalcPalette palette) => chromeStyle(
+  size: 13,
+  line: 16,
+  weight: AppWeight.regular,
+  color: palette.textQuiet,
+  tabular: true,
+);
+
+/// The first line of a phone tree row's words, as tall as the reader's text
+/// size draws it, which the row's icon, chevron, count and date sit beside.
+double _phoneFirstLine(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(AppTypeScale.row) *
+    22 /
+    AppTypeScale.row;
+
+/// How many lines a phone tree row's name or title takes before it ends in
+/// "…": one, as the Notes list's rows, and two at a large text size.
+int _phoneTitleLines(BuildContext context) =>
+    PhoneCardFace.largeText(context) ? 2 : 1;
+
+/// [child] centred on a phone tree row's first line, [line] tall.
+Widget _onLine(double line, Widget child) => SizedBox(
+  height: line,
+  child: Center(child: child),
+);
 
 /// What a refused folder action says.
 String folderRefusalText(FolderRefusal refusal) => switch (refusal) {
@@ -358,20 +397,23 @@ class _FoldersTabState extends State<FoldersTab> {
   bool _naming = false;
   String? _namingIn;
 
-  final _typedAhead = _TypedAhead();
+  /// Counts the fields asked for, so that each is built afresh, even where
+  /// one stood already.
+  int _asked = 0;
 
   /// The name being typed, kept here rather than in its field so a field
   /// built afresh while it is typed, as a list that shifts under it builds
   /// one, goes on from it (KAP-645).
   TextEditingController? _draft;
 
-  /// Starts a name from [initial], all of it chosen, and catches what is
+  /// Starts a name from [initial], all of it chosen, and keeps what is
   /// typed until its field has the keyboard.
   void _startDraft([String initial = '']) {
     _dropDraft();
     _draft = TextEditingController(text: initial)
       ..selection = TextSelection(baseOffset: 0, extentOffset: initial.length);
-    _typedAhead.start();
+    _asked++;
+    TypeAhead.hold(ready: _namingHasKeyboard);
   }
 
   /// Lets the name go, once its field has gone with it.
@@ -402,13 +444,11 @@ class _FoldersTabState extends State<FoldersTab> {
   @override
   void dispose() {
     widget.newFolder?.removeListener(_newFolder);
-    _typedAhead.stop();
     _dropDraft();
     super.dispose();
   }
 
   void _stopNaming() => setState(() {
-    _typedAhead.stop();
     _dropDraft();
     _renaming = null;
     _naming = false;
@@ -506,10 +546,9 @@ class _FoldersTabState extends State<FoldersTab> {
 
     if (widget.header case final header?) rows.add((_) => header);
     Widget field(int depth) => _FolderNameField(
-      key: ValueKey(('folder-name', _typedAhead.asked)),
+      key: ValueKey(('folder-name', _asked)),
       inset: inset(depth),
       draft: _draft,
-      typedAhead: _typedAhead,
       onSubmit: _submit,
       onCancel: _stopNaming,
     );
@@ -654,18 +693,180 @@ class _FolderRowState extends State<_FolderRow> {
   bool _hovering = false;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      widget.phone ? _phoneRow(context) : _desktopRow(context);
+
+  /// Opens or closes the folder, and on a phone tells VoiceOver and TalkBack
+  /// which it did.
+  void _toggle() {
+    final line = widget.line;
+    widget.onToggle();
+    if (!widget.phone) return;
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        '${line.folder.name}, ${line.open ? 'collapsed' : 'expanded'}',
+        Directionality.of(context),
+      ),
+    );
+  }
+
+  /// A phone's row, 1ZG9-0's: the chevron's own target from the row's start
+  /// to just short of the folder icon, then the icon, the name, on two lines
+  /// at a large text size, and the quiet count, the whole row a finger's height or more.
+  /// A tap opens the folder, and a long press its actions. A screen reader
+  /// reads it as "Work, folder, 3 notes, expanded", then its chevron.
+  Widget _phoneRow(BuildContext context) {
+    final palette = context.palette;
+    final line = widget.line;
+    final folder = line.folder;
+    final onTab = widget.onTab;
+    final indent = _indent(folder.depth, phone: true);
+    final first = _phoneFirstLine(context);
+    final VoidCallback? onTap = onTab != null
+        ? () => onTab(behind: false)
+        : line.empty
+        ? null
+        : _toggle;
+    Offset middle() {
+      final box = context.findRenderObject() as RenderBox?;
+      return box == null
+          ? Offset.zero
+          : box.localToGlobal(box.size.center(Offset.zero));
+    }
+
+    return Semantics(
+      container: true,
+      explicitChildNodes: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTap: onTap,
+        onSecondaryTapUp: (details) => widget.onMenu(details.globalPosition),
+        onLongPressStart: (details) => widget.onMenu(details.globalPosition),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: _phoneRowHeight),
+          decoration: BoxDecoration(
+            color: widget.dropping || widget.selected
+                ? palette.selectedBackground
+                : null,
+            borderRadius: BorderRadius.circular(AppRadii.control),
+          ),
+          child: Stack(
+            children: [
+              Semantics(
+                sortKey: const OrdinalSortKey(0),
+                button: true,
+                selected: widget.selected,
+                label: [
+                  folder.name,
+                  'folder',
+                  if (line.count > 0) notesCount(line.count),
+                  if (!line.empty) line.open ? 'expanded' : 'collapsed',
+                ].join(', '),
+                onTap: onTap,
+                onLongPress: () => widget.onMenu(middle()),
+                child: ExcludeSemantics(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      indent + _chevronSlot(true),
+                      _phoneRowPad,
+                      16,
+                      _phoneRowPad,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _onLine(
+                          first,
+                          KapyIcon(
+                            KapyIcons.folderOutlined,
+                            size: 20,
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            folder.name,
+                            maxLines: _phoneTitleLines(context),
+                            overflow: TextOverflow.ellipsis,
+                            style: _phoneTitle(palette),
+                          ),
+                        ),
+                        if (line.count > 0) ...[
+                          const SizedBox(width: 12),
+                          _onLine(
+                            first,
+                            Text('${line.count}', style: _phoneMeta(palette)),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (!line.empty)
+                Positioned(
+                  left: indent,
+                  top: 0,
+                  bottom: 0,
+                  width: _chevronSlot(true),
+                  child: Semantics(
+                    sortKey: const OrdinalSortKey(1),
+                    button: true,
+                    expanded: line.open,
+                    label: line.open
+                        ? 'Hide what is in ${folder.name}'
+                        : 'Show what is in ${folder.name}',
+                    onTap: _toggle,
+                    child: GestureDetector(
+                      key: ValueKey('folder-chevron-${folder.id}'),
+                      behavior: HitTestBehavior.opaque,
+                      excludeFromSemantics: true,
+                      onTap: _toggle,
+                      child: Padding(
+                        padding: const EdgeInsets.only(
+                          left: 21,
+                          top: _phoneRowPad,
+                        ),
+                        child: Align(
+                          alignment: Alignment.topLeft,
+                          child: _onLine(
+                            first,
+                            ExcludeSemantics(
+                              child: KapyIcon(
+                                line.open
+                                    ? KapyIcons.chevronDownRounded
+                                    : KapyIcons.chevronRightRounded,
+                                size: 12,
+                                color: palette.textTertiary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _desktopRow(BuildContext context) {
     final palette = context.palette;
     final line = widget.line;
     final folder = line.folder;
     final onTab = widget.onTab;
     final selected = widget.selected;
     final dropping = widget.dropping;
-    final phone = widget.phone;
     // While notes are carried, a row answers the drag rather than the pointer.
     final hovering = _hovering && NoteDraggable.carrying.value == null;
     final chevron = SizedBox(
-      width: _chevronSlot(phone),
+      width: _chevronSlot(false),
       height: double.infinity,
       child: line.empty
           ? null
@@ -696,17 +897,14 @@ class _FolderRowState extends State<_FolderRow> {
               ? () => onTab(behind: clickOpensTabBehind())
               : line.empty
               ? null
-              : widget.onToggle,
+              : _toggle,
           onTertiaryTapUp: onTab == null ? null : (_) => onTab(behind: true),
           onSecondaryTapUp: (details) => widget.onMenu(details.globalPosition),
-          onLongPressStart: phone
-              ? (details) => widget.onMenu(details.globalPosition)
-              : null,
           child: Container(
-            height: AppControlMetrics.scaleBar(context, phone ? 48 : 32),
+            height: AppControlMetrics.scaleBar(context, 32),
             padding: EdgeInsets.only(
-              left: _indent(folder.depth, phone: phone),
-              right: phone ? 16 : (hovering ? 4 : 8),
+              left: _indent(folder.depth),
+              right: hovering ? 4 : 8,
             ),
             decoration: BoxDecoration(
               color: dropping || selected
@@ -729,27 +927,27 @@ class _FolderRowState extends State<_FolderRow> {
                     child: GestureDetector(
                       key: ValueKey('folder-chevron-${folder.id}'),
                       behavior: HitTestBehavior.opaque,
-                      onTap: widget.onToggle,
+                      onTap: _toggle,
                       child: chevron,
                     ),
                   ),
                 KapyIcon(
                   KapyIcons.folderOutlined,
-                  size: phone ? 20 : 16,
+                  size: 16,
                   color: palette.textSecondary,
                 ),
-                SizedBox(width: phone ? 10 : 8),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     folder.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: _chrome(
-                      phone ? 16 : 13,
-                      phone ? 22 : 16,
+                      13,
+                      16,
                       FontWeight.w400,
                       palette.textPrimary,
-                      axis: selected ? AppWeight.regular : AppWeight.regular,
+                      axis: AppWeight.regular,
                     ),
                   ),
                 ),
@@ -784,7 +982,7 @@ class _FolderRowState extends State<_FolderRow> {
                         '${line.count}',
                         style:
                             _chrome(
-                              phone ? 13 : 12,
+                              12,
                               16,
                               FontWeight.w400,
                               palette.textQuiet,
@@ -820,16 +1018,50 @@ class _CardSlice extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 20),
-    child: ClipRRect(
-      borderRadius: BorderRadius.vertical(
-        top: Radius.circular(first ? AppRadii.phoneList : 0),
-        bottom: Radius.circular(last ? AppRadii.phoneList : 0),
+  Widget build(BuildContext context) {
+    final corners = BorderRadius.vertical(
+      top: Radius.circular(first ? AppRadii.phoneList : 0),
+      bottom: Radius.circular(last ? AppRadii.phoneList : 0),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: CustomPaint(
+        painter: _SliceFill(
+          colour: context.palette.cardBackground,
+          corners: corners,
+          bleed: !last,
+        ),
+        child: ClipRRect(borderRadius: corners, child: child),
       ),
-      child: ColoredBox(color: context.palette.cardBackground, child: child),
+    );
+  }
+}
+
+/// A [_CardSlice]'s fill. One that isn't the last runs a pixel on under the
+/// slice after it, so rows that end part-way through a pixel, as they do at
+/// a large text size, leave no faint line between them.
+class _SliceFill extends CustomPainter {
+  const _SliceFill({
+    required this.colour,
+    required this.corners,
+    required this.bleed,
+  });
+
+  final Color colour;
+  final BorderRadius corners;
+  final bool bleed;
+
+  @override
+  void paint(Canvas canvas, Size size) => canvas.drawRRect(
+    corners.toRRect(
+      Offset.zero & Size(size.width, size.height + (bleed ? 1 : 0)),
     ),
+    Paint()..color = colour,
   );
+
+  @override
+  bool shouldRepaint(_SliceFill old) =>
+      old.colour != colour || old.corners != corners || old.bleed != bleed;
 }
 
 /// New folder, under the search field while the list shows the folders: as
@@ -882,78 +1114,6 @@ class NewFolderButton extends StatelessWidget {
   }
 }
 
-/// What is typed between asking for a folder's name field and the field
-/// having the keyboard: a frame at least, and many on a busy machine, when
-/// those keys would otherwise go nowhere (KAP-645). The field starts from
-/// them, and an Enter among them keeps the name.
-class _TypedAhead {
-  String _typed = '';
-  bool _enter = false;
-  bool _catching = false;
-  bool _built = false;
-
-  /// Counts the fields asked for, so that each is built afresh and takes
-  /// what was typed for it, even where one stood already.
-  int asked = 0;
-
-  /// Catches keys until the field has the keyboard. A field the next frame
-  /// doesn't build, as one at the top of a list scrolled away from it,
-  /// would never take them, so then it stops there.
-  void start() {
-    stop();
-    asked++;
-    _catching = true;
-    _built = false;
-    HardwareKeyboard.instance.addHandler(_key);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_built) stop();
-    });
-  }
-
-  /// Told by the field as it is built: keys go on being caught for it until
-  /// it [take]s them.
-  void built() => _built = true;
-
-  void stop() {
-    if (_catching) HardwareKeyboard.instance.removeHandler(_key);
-    _catching = false;
-    _typed = '';
-    _enter = false;
-  }
-
-  ({String text, bool enter}) take() {
-    final taken = (text: _typed, enter: _enter);
-    stop();
-    return taken;
-  }
-
-  bool _key(KeyEvent event) {
-    final keys = HardwareKeyboard.instance;
-    if (event is KeyUpEvent ||
-        _enter ||
-        keys.isControlPressed ||
-        keys.isMetaPressed ||
-        keys.isAltPressed) {
-      return false;
-    }
-    switch (event.logicalKey) {
-      case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter:
-        _enter = true;
-        return true;
-      case LogicalKeyboardKey.backspace when _typed.isNotEmpty:
-        _typed = _typed.characters.skipLast(1).toString();
-        return true;
-    }
-    final character = event.character;
-    if (character == null ||
-        character.runes.any((rune) => rune < 0x20 || rune == 0x7f)) {
-      return false;
-    }
-    _typed += character;
-    return true;
-  }
-}
-
 /// A folder's name as a field, in place of its row or of New folder: ↵
 /// keeps it, esc or a click elsewhere leaves it, and a refused name says why
 /// under it.
@@ -963,7 +1123,6 @@ class _FolderNameField extends StatefulWidget {
     required this.inset,
     this.initial = '',
     this.draft,
-    this.typedAhead,
     required this.onSubmit,
     required this.onCancel,
   });
@@ -977,9 +1136,6 @@ class _FolderNameField extends StatefulWidget {
   /// from [initial].
   final TextEditingController? draft;
 
-  /// What was typed before the field had the keyboard, taken as it gets it
-  /// and started from.
-  final _TypedAhead? typedAhead;
   final FolderRefusal? Function(String name) onSubmit;
   final VoidCallback onCancel;
 
@@ -997,44 +1153,16 @@ class _FolderNameFieldState extends State<_FolderNameField> {
         ));
   final _focus = FocusNode();
   FolderRefusal? _refusal;
-  bool _took = false;
 
   /// The field takes the keyboard once it is built, wherever it was: a menu
   /// that opened it hands the keyboard back to what it was opened from as it
-  /// closes, and autofocus gives way to that. What was typed till then is
-  /// taken once it has the keyboard, or a frame after it asked for it where
-  /// something kept it.
+  /// closes, and autofocus gives way to that.
   @override
   void initState() {
     super.initState();
-    widget.typedAhead?.built();
-    _focus.addListener(() {
-      if (_focus.hasFocus) _takeTyped();
-    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _focus.requestFocus();
-      WidgetsBinding.instance
-        ..addPostFrameCallback((_) {
-          if (mounted) _takeTyped();
-        })
-        ..scheduleFrame();
+      if (mounted) _focus.requestFocus();
     });
-  }
-
-  void _takeTyped() {
-    if (_took) return;
-    _took = true;
-    final (:text, :enter) =
-        widget.typedAhead?.take() ?? (text: '', enter: false);
-    if (text.isNotEmpty) {
-      final kept = text.characters.take(folderNameMax).toString();
-      _name.value = TextEditingValue(
-        text: kept,
-        selection: TextSelection.collapsed(offset: kept.length),
-      );
-    }
-    if (enter) _submit(_name.text);
   }
 
   void _submit(String name) {
@@ -1197,6 +1325,74 @@ class TreeNoteFace extends StatelessWidget {
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A note inside an open folder on a phone, 1ZG9-0's note row: a tree step
+/// under its folder, its 20 pt icon where a folder inside would put its own
+/// and its title where that folder's name would start, in the folder names'
+/// type, and the day it changed in the counts' quiet column. The whole row,
+/// a finger's height or more, is the target. At a large text size the title
+/// takes up to two lines and the day goes under it.
+class PhoneTreeNoteFace extends StatelessWidget {
+  const PhoneTreeNoteFace({
+    super.key,
+    required this.note,
+    required this.inset,
+    required this.date,
+    required this.selected,
+  });
+
+  final Note note;
+  final double inset;
+  final String date;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final first = _phoneFirstLine(context);
+    final below = PhoneCardFace.largeText(context);
+    final day = Text(date, maxLines: 1, style: _phoneMeta(palette));
+    return Container(
+      constraints: const BoxConstraints(minHeight: _phoneRowHeight),
+      padding: EdgeInsets.fromLTRB(inset, _phoneRowPad, 16, _phoneRowPad),
+      decoration: BoxDecoration(
+        color: selected ? palette.selectedBackground : null,
+        borderRadius: BorderRadius.circular(AppRadii.control),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _onLine(
+            first,
+            ExcludeSemantics(
+              child: KapyIcon(
+                KapyIcons.noteOutlined,
+                size: 20,
+                color: palette.textSecondary,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  note.title,
+                  maxLines: _phoneTitleLines(context),
+                  overflow: TextOverflow.ellipsis,
+                  style: _phoneTitle(palette),
+                ),
+                if (below) ...[const SizedBox(height: 2), day],
+              ],
+            ),
+          ),
+          if (!below) ...[const SizedBox(width: 12), _onLine(first, day)],
         ],
       ),
     );
@@ -1377,35 +1573,49 @@ Future<bool> runFolderAction(
   return true;
 }
 
+/// Whether a folder's name field has the keyboard, which what is typed
+/// straight after asking for one waits for (KAP-761).
+bool _namingHasKeyboard() =>
+    FocusManager.instance.primaryFocus?.context
+        ?.findAncestorWidgetOfExactType<_FolderNameField>() !=
+    null;
+
 /// A field from [spot] that names a folder, starting from [initial]. ↵
 /// hands the name to [submit] and closes, unless [submit] says why not; esc
-/// or a click outside closes it.
+/// or a click outside closes it. What is typed straight after asking goes
+/// into it.
 Future<void> _nameFolderAt(
   BuildContext context,
   MenuSpot spot, {
   String initial = '',
   required FolderRefusal? Function(String name) submit,
-}) => showKapyPopover<void>(
-  context: context,
-  barrierDismissible: false,
-  barrierLabel: 'Close',
-  pageBuilder: (context, _, _) => CustomSingleChildLayout(
-    delegate: PopoverAtSpot(spot, mediaPadding: MediaQuery.paddingOf(context)),
-    child: TagPopover(
-      key: const ValueKey('folder-name-popover'),
-      child: _FolderNameField(
-        inset: 9,
-        initial: initial,
-        onSubmit: (name) {
-          final refusal = submit(name);
-          if (refusal == null) Navigator.of(context).pop();
-          return refusal;
-        },
-        onCancel: () => Navigator.of(context).pop(),
+}) {
+  TypeAhead.hold(ready: _namingHasKeyboard);
+  return showKapyPopover<void>(
+    context: context,
+    barrierDismissible: false,
+    barrierLabel: 'Close',
+    pageBuilder: (context, _, _) => CustomSingleChildLayout(
+      delegate: PopoverAtSpot(
+        spot,
+        mediaPadding: MediaQuery.paddingOf(context),
+      ),
+      child: TagPopover(
+        key: const ValueKey('folder-name-popover'),
+        child: _FolderNameField(
+          inset: 9,
+          initial: initial,
+          onSubmit: (name) {
+            final refusal = submit(name);
+            if (refusal == null) Navigator.of(context).pop();
+            return refusal;
+          },
+          onCancel: () => Navigator.of(context).pop(),
+        ),
       ),
     ),
-  ),
-);
+  );
+}
 
 /// Asks once, deletes, and offers Undo, which puts the folder back with
 /// whatever is still in it. Nothing in it is deleted: it moves up a level.

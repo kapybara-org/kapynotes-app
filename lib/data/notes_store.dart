@@ -39,6 +39,7 @@ class NotesStore extends ChangeNotifier {
   static const String _pinnedKey = 'pinnedNoteIds.v1';
   static const String _calculationsHiddenKey = 'calculationsHiddenNoteIds.v1';
   static const String _writingDaysKey = 'writingDays.v1';
+  static const String _changedElsewhereKey = 'changedElsewhere.v1';
   static const String _nameHereKey = 'nameHereNoteIds.v1';
   static const String _privateCopiesKey = 'privateCopies.v1';
   static const String _dismissedKey = 'dismissed.v1';
@@ -69,6 +70,11 @@ class NotesStore extends ChangeNotifier {
 
   /// The days something was written on, as [WritingStreak.dayOf] numbers.
   Set<int> _writingDays = const {};
+
+  /// The notes that changed on another device, or by someone they are
+  /// shared with, since this device last opened or wrote them. Kept on this
+  /// device and never synced.
+  Set<String> _changedElsewhere = const {};
 
   bool _loaded = false;
   Future<void>? _loadFuture;
@@ -188,6 +194,7 @@ class NotesStore extends ChangeNotifier {
     _loadDeviceMarks();
     _loadNameHere();
     _loadWritingDays();
+    _loadChangedElsewhere();
     _dropAbandonedBlanks();
     _refreshViews();
     _loaded = true;
@@ -287,6 +294,19 @@ class NotesStore extends ChangeNotifier {
     _store.putNow(_pinnedKey, _pinnedNoteIds.toList(growable: false));
     notifyListeners();
     return changed;
+  }
+
+  /// Whether [id] changed on another device, or by someone it is shared
+  /// with, since this device last opened or wrote it. Only a change that
+  /// altered its words or drawing counts, so an echo of this device's own
+  /// edits never does.
+  bool changedElsewhere(String id) => _changedElsewhere.contains(id);
+
+  /// [id] has been seen on this device: it no longer counts as
+  /// [changedElsewhere]. Does nothing, and writes nothing, for a note that
+  /// was not marked.
+  void markSeen(String id) {
+    if (_clearChangedElsewhere([id])) notifyListeners();
   }
 
   /// Whether this device keeps the note's answers and totals out of sight.
@@ -1373,6 +1393,7 @@ class NotesStore extends ChangeNotifier {
     final conflicted = <Note>[];
     final removed = <int>{};
     final written = <int>[];
+    final changedHere = <String>[];
     final now = _now();
 
     for (final incoming in notes) {
@@ -1392,6 +1413,7 @@ class NotesStore extends ChangeNotifier {
       if (index == null) {
         live.add(incoming.markSynced(incoming.updatedAt));
         written.addAll(_daysWrittenElsewhere(incoming));
+        if (!incoming.isEmpty) changedHere.add(incoming.id);
         continue;
       }
 
@@ -1420,6 +1442,9 @@ class NotesStore extends ChangeNotifier {
       }
       live[index] = incoming.markSynced(incoming.updatedAt);
       written.addAll(_daysWrittenElsewhere(incoming));
+      if (local.body != incoming.body || local.drawing != incoming.drawing) {
+        changedHere.add(incoming.id);
+      }
     }
 
     _undismiss(
@@ -1462,6 +1487,7 @@ class NotesStore extends ChangeNotifier {
     _tombstones = List.unmodifiable(stones.values);
     _purgeExpiredTombstones();
     _recordWriting(written);
+    _markChangedElsewhere(changedHere);
     _persist();
 
     return conflicted.map((note) => note.id).toList(growable: false);
@@ -1474,12 +1500,23 @@ class NotesStore extends ChangeNotifier {
   /// recency so a note somebody else just edited rises the way one edited
   /// here does. A tombstone the server has confirmed for this note in this
   /// space is dropped: the log says the note is live, and the log is later.
+  ///
+  /// The note counts as [changedElsewhere] when it was held and its words or
+  /// drawing differ, or when it is new and has something in it. A rendering
+  /// that matches what is held, as the echo of this device's own edits does,
+  /// leaves it as it was.
   void applyDoc(Note note) {
     if (isDismissed(note.id, note.spaceId)) {
       _editedWhileDismissed(note);
       return;
     }
     final index = indexOf(note.id);
+    final held = index < 0 ? null : _notes[index];
+    if (held == null
+        ? !note.isEmpty
+        : held.body != note.body || held.drawing != note.drawing) {
+      _markChangedElsewhere([note.id]);
+    }
     final remaining = index < 0
         ? List<Note>.of(_notes)
         : (List<Note>.of(_notes)..removeAt(index));
@@ -1681,6 +1718,9 @@ class NotesStore extends ChangeNotifier {
   ValueListenable<StoreWrite> get writes => _store.writes;
 
   void _replace(int index, Note replacement, {bool toFront = false}) {
+    if (replacement.updatedAt != _notes[index].updatedAt) {
+      _clearChangedElsewhere([replacement.id]);
+    }
     if (toFront) {
       final remaining = List<Note>.of(_notes)..removeAt(index);
       // This edit just happened, so moving it directly to the front avoids an
@@ -1702,15 +1742,18 @@ class NotesStore extends ChangeNotifier {
     final wanted = ids.toSet();
     final changed = <Note>[];
     final rest = <Note>[];
+    final written = <String>[];
     for (final note in _notes) {
       final replacement = wanted.contains(note.id) ? change(note) : null;
       if (replacement == null) {
         rest.add(note);
       } else {
         changed.add(replacement);
+        if (replacement.updatedAt != note.updatedAt) written.add(note.id);
       }
     }
     if (changed.isEmpty) return;
+    _clearChangedElsewhere(written);
     _notes = [...changed, ...rest];
     _persist();
   }
@@ -1742,7 +1785,11 @@ class NotesStore extends ChangeNotifier {
   }
 
   void _pruneDeviceMarks() {
-    if (_pinnedNoteIds.isEmpty && _calculationsHidden.isEmpty) return;
+    if (_pinnedNoteIds.isEmpty &&
+        _calculationsHidden.isEmpty &&
+        _changedElsewhere.isEmpty) {
+      return;
+    }
     final liveIds = _notes.map((note) => note.id).toSet();
     Set<String>? pruned(Set<String> ids, String key) {
       final remaining = ids.where(liveIds.contains).toSet();
@@ -1755,7 +1802,37 @@ class NotesStore extends ChangeNotifier {
     _calculationsHidden =
         pruned(_calculationsHidden, _calculationsHiddenKey) ??
         _calculationsHidden;
+    _changedElsewhere =
+        pruned(_changedElsewhere, _changedElsewhereKey) ?? _changedElsewhere;
   }
+
+  void _loadChangedElsewhere() {
+    final raw = _store.data[_changedElsewhereKey];
+    if (raw is! List) return;
+    final liveIds = _notes.map((note) => note.id).toSet();
+    _changedElsewhere = Set.unmodifiable(
+      raw.whereType<String>().where(liveIds.contains),
+    );
+  }
+
+  void _markChangedElsewhere(Iterable<String> ids) {
+    if (_changedElsewhere.containsAll(ids)) return;
+    _changedElsewhere = Set.unmodifiable({..._changedElsewhere, ...ids});
+    _putChangedElsewhere();
+  }
+
+  /// Whether any of [ids] was marked, and so is not now.
+  bool _clearChangedElsewhere(Iterable<String> ids) {
+    if (!ids.any(_changedElsewhere.contains)) return false;
+    _changedElsewhere = Set.unmodifiable(
+      _changedElsewhere.where((id) => !ids.contains(id)),
+    );
+    _putChangedElsewhere();
+    return true;
+  }
+
+  void _putChangedElsewhere() =>
+      _store.put(_changedElsewhereKey, _changedElsewhere.toList()..sort());
 
   /// The record of days written, or — the first time a build that keeps one
   /// opens this store — a start on it from what the notes already show, so

@@ -839,6 +839,142 @@ void main() {
       expect([for (final data in dropped) data.title], ['Alpha', 'Bravo']);
     });
 
+    group('off the row', () {
+      final dropped = <NoteDragData>[];
+
+      Future<void> pumpBeside(WidgetTester tester) async {
+        dropped.clear();
+        tester.view.physicalSize = const Size(700, 400);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: KapyTheme.dark(),
+            home: Scaffold(
+              body: Row(
+                children: [
+                  SizedBox(
+                    width: 200,
+                    child: DragTarget<NoteDragData>(
+                      onAcceptWithDetails: (details) =>
+                          dropped.add(details.data),
+                      builder: (context, _, _) => const SizedBox.expand(),
+                    ),
+                  ),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        NoteTabRow(
+                          tabs: const [
+                            NoteTab(
+                              id: 'a',
+                              title: 'Alpha',
+                              icon: KapyIcons.noteOutlined,
+                              noteId: 'note-a',
+                              fileable: true,
+                            ),
+                            NoteTab(
+                              id: 'b',
+                              title: 'Bravo',
+                              icon: KapyIcons.noteOutlined,
+                              noteId: 'note-b',
+                            ),
+                            NoteTab(
+                              id: 'c',
+                              title: 'Charlie',
+                              icon: KapyIcons.folderOutlined,
+                              fileable: true,
+                            ),
+                          ],
+                          activeId: 'a',
+                          recentIds: const ['a', 'b', 'c'],
+                          onSelect: (_) {},
+                          onClose: (_) {},
+                          onCloseOthers: (_) {},
+                          onMove: (_, _) => true,
+                        ),
+                        const Spacer(),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+
+      testWidgets('a tab carries its note to be filed only where its note '
+          'can be', (tester) async {
+        await pumpBeside(tester);
+        for (final id in ['a', 'b', 'c']) {
+          final gesture = await tester.startGesture(
+            tester.getCenter(tab(id)),
+            kind: PointerDeviceKind.mouse,
+          );
+          await gesture.moveBy(const Offset(0, 12));
+          await tester.pump();
+          await gesture.moveTo(const Offset(100, 200));
+          await tester.pump();
+          await gesture.up();
+          await tester.pumpAndSettle();
+        }
+        expect(
+          [for (final data in dropped) data.fileable],
+          [
+            ['note-a'],
+            <String>[],
+            <String>[],
+          ],
+        );
+      });
+
+      testWidgets('the copy of the tab follows the pointer once it has left '
+          'the row sideways, level with the row', (tester) async {
+        await pumpBeside(tester);
+        final gesture = await tester.startGesture(
+          tester.getCenter(tab('a')),
+          kind: PointerDeviceKind.mouse,
+        );
+        await gesture.moveBy(const Offset(-12, 0));
+        await tester.pump();
+        expect(find.byType(NoteDragFeedback), findsNothing);
+        await gesture.moveTo(Offset(100, tester.getCenter(tab('a')).dy));
+        await tester.pump();
+        expect(find.byType(NoteDragFeedback), findsOneWidget);
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect([for (final data in dropped) data.noteId], ['note-a']);
+      });
+
+      testWidgets('on touch a long press that then moves starts the drag, '
+          'and one that does not move starts none', (tester) async {
+        await pumpBeside(tester);
+        var hold = await tester.startGesture(tester.getCenter(tab('a')));
+        await tester.pump(const Duration(milliseconds: 700));
+        expect(find.byType(NoteDragFeedback), findsNothing);
+        await hold.up();
+        await tester.pumpAndSettle();
+        expect(dropped, isEmpty);
+
+        hold = await tester.startGesture(tester.getCenter(tab('a')));
+        await tester.pump(const Duration(milliseconds: 700));
+        await hold.moveBy(const Offset(0, 40));
+        await tester.pump();
+        await hold.moveTo(const Offset(100, 200));
+        await tester.pump();
+        expect(find.byType(NoteDragFeedback), findsOneWidget);
+        await hold.up();
+        await tester.pumpAndSettle();
+        expect(
+          [for (final data in dropped) data.fileable],
+          [
+            ['note-a'],
+          ],
+        );
+      });
+    });
+
     testWidgets('without onMove a tab has nothing to drag', (tester) async {
       await pumpRow(tester, tabsOf(['One', 'Two']));
       expect(

@@ -400,9 +400,6 @@ void _hear(RecapSent sent, RecapItem item) {
   }
   final title = _sentTitle(item);
   sent.notes[title] = item.note.id;
-  if (item.voice case final ref?) {
-    sent.voices[title] = (noteId: item.note.id, ref: ref);
-  }
 }
 
 DateTime _later(DateTime a, DateTime b) => a.isAfter(b) ? a : b;

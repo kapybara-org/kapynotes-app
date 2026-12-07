@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../audio/microphone_settings.dart';
 import '../audio/voice_recording_controller.dart';
 import '../billing/note_limit.dart';
 import '../core/app_tray.dart';
@@ -119,6 +120,10 @@ final class _NoMicrophone extends _Notice {
 
 final class _SilentMicrophone extends _Notice {
   const _SilentMicrophone();
+}
+
+final class _NoSoundSettings extends _Notice {
+  const _NoSoundSettings();
 }
 
 /// Two tabs, each with its own capture field and its own list, opening on the
@@ -448,6 +453,11 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
     if (mounted) _say(silent ? const _SilentMicrophone() : _Saved(id));
   }
 
+  Future<void> _chooseMicrophone() async {
+    if (await openMicrophoneSettings() || !mounted) return;
+    _say(const _NoSoundSettings());
+  }
+
   Future<void> _discardRecording() async {
     final id = _recordingNoteId;
     await widget.recording?.cancel();
@@ -743,43 +753,90 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
   Widget _recordingBar(BuildContext context) {
     final palette = context.palette;
     final session = widget.recording?.session;
-    final seconds = (session?.elapsed ?? Duration.zero).inSeconds;
+    final heldAt = (session?.paused ?? true) || session!.interrupted
+        ? null
+        : session.heldAt;
+    final seconds = (heldAt ?? session?.elapsed ?? Duration.zero).inSeconds;
+    final time = Row(
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: heldAt == null ? palette.clay : palette.textTertiary,
+            shape: BoxShape.circle,
+          ),
+          child: const SizedBox.square(dimension: 8),
+        ),
+        const SizedBox(width: 10),
+        Text(
+          '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
+          style: TextStyle(
+            fontSize: 14,
+            fontFeatures: const [FontFeature.tabularFigures()],
+            color: palette.textPrimary,
+          ),
+        ),
+        if (session?.silent ?? false) ...[
+          const SizedBox(width: 10),
+          Flexible(
+            child: Text(
+              'No sound coming in',
+              key: const ValueKey('menu-bar-silent'),
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13, color: palette.textSecondary),
+            ),
+          ),
+        ],
+      ],
+    );
+    final decoration = BoxDecoration(
+      color: palette.wellBackground,
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: palette.controlBorder),
+    );
+    if (heldAt != null) {
+      // The clock stops and the panel asks, as the note's own bar does.
+      return Container(
+        key: const ValueKey('menu-bar-recording'),
+        padding: const EdgeInsets.fromLTRB(12, 9, 6, 6),
+        decoration: decoration,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            time,
+            const SizedBox(height: 6),
+            Wrap(
+              alignment: WrapAlignment.end,
+              children: [
+                _TextButton(
+                  key: const ValueKey('menu-bar-discard-silent'),
+                  label: 'Discard',
+                  onPressed: () => unawaited(_discardRecording()),
+                ),
+                _TextButton(
+                  key: const ValueKey('menu-bar-choose-microphone'),
+                  label: 'Choose microphone',
+                  onPressed: () => unawaited(_chooseMicrophone()),
+                ),
+                _TextButton(
+                  key: const ValueKey('menu-bar-keep'),
+                  label: 'Keep recording',
+                  onPressed: widget.recording!.keepThroughSilence,
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
     return Container(
       key: const ValueKey('menu-bar-recording'),
       height: 37,
       padding: const EdgeInsets.fromLTRB(12, 0, 6, 0),
-      decoration: BoxDecoration(
-        color: palette.wellBackground,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: palette.controlBorder),
-      ),
+      decoration: decoration,
       child: Row(
         children: [
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: palette.clay,
-              shape: BoxShape.circle,
-            ),
-            child: const SizedBox.square(dimension: 8),
-          ),
-          const SizedBox(width: 10),
-          Text(
-            '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
-            style: TextStyle(
-              fontSize: 14,
-              fontFeatures: const [FontFeature.tabularFigures()],
-              color: palette.textPrimary,
-            ),
-          ),
-          if (session?.silent ?? false) ...[
-            const SizedBox(width: 10),
-            Text(
-              'Microphone is silent',
-              key: const ValueKey('menu-bar-silent'),
-              style: TextStyle(fontSize: 13, color: palette.textSecondary),
-            ),
-          ],
-          const Spacer(),
+          Expanded(child: time),
           _TextButton(
             key: const ValueKey('menu-bar-stop'),
             label: 'Stop',
@@ -953,6 +1010,11 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
       _SilentMicrophone() => _Hint(
         children: [
           Text('Nothing saved: the microphone was silent', style: style),
+        ],
+      ),
+      _NoSoundSettings() => _Hint(
+        children: [
+          Text('Choose a microphone in your sound settings', style: style),
         ],
       ),
       null when _draft.text.trim().isNotEmpty && !_isRecording => _Hint(

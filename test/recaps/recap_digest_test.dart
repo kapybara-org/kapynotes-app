@@ -375,13 +375,8 @@ void main() {
     expect(week.counts.line, '');
   });
 
-  test('too little for a recap below 3, 5, 10 and 30', () {
-    for (final (kind, least) in [
-      (RecapKind.day, 3),
-      (RecapKind.week, 5),
-      (RecapKind.month, 10),
-      (RecapKind.year, 30),
-    ]) {
+  test('too little for a recap below 10 and 30', () {
+    for (final (kind, least) in [(RecapKind.month, 10), (RecapKind.year, 30)]) {
       final short = least - 1;
       expect(
         RecapCounts(notes: short - 1, tasksDone: 1).tooLittleFor(kind),

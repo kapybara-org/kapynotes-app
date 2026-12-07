@@ -18,22 +18,22 @@ import 'offline_binding.dart';
 import 'screenshot.dart';
 
 const _eyebrows = [
-  'Thursday, 19 November',
-  'Your day in numbers',
-  'Highlights',
-  'Tasks',
-  'From a voice note',
-  'What’s next',
+  'Your year in Kapy Notes',
+  'Your year in numbers',
+  'Month by month',
+  'What your year was about',
+  'A few moments',
+  'Your line of the year',
+  'Into 2027',
 ];
 
 void main() {
   offlineBinding();
 
   for (final brightness in Brightness.values) {
-    testWidgets('a day recap steps through its cards, ${brightness.name}', (
+    testWidgets('a year recap steps through its cards, ${brightness.name}', (
       tester,
     ) async {
-      final opened = <String>[];
       await tester.pumpWidget(
         MaterialApp(
           theme: brightness == Brightness.dark
@@ -45,10 +45,8 @@ void main() {
                 child: TextButton(
                   onPressed: () => showRecapStory(
                     context,
-                    story: sampleDay(),
+                    story: sampleYear(),
                     actions: RecapStoryActions(
-                      openNote: opened.add,
-                      play: (_) {},
                       saveAsNote: (_) {},
                       shareImage: (_, _) async {},
                       onRemake: () {},
@@ -103,7 +101,7 @@ void main() {
 
       for (final (index, eyebrow) in _eyebrows.indexed) {
         expect(showing(eyebrow), isTrue, reason: 'card ${index + 1}');
-        await screenshot('recap-day-${index + 1}-${brightness.name}');
+        await screenshot('recap-year-${index + 1}-${brightness.name}');
         if (index < _eyebrows.length - 1) await tapAt(0.8);
       }
 
@@ -123,7 +121,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(RecapStoryView), findsNothing, reason: 'swiped away');
       expect(showing('Open recap'), isTrue);
-      expect(opened, isEmpty);
       expect(tester.takeException(), isNull);
     });
   }

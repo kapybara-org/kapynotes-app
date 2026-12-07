@@ -9,6 +9,7 @@ import 'package:flutter/gestures.dart'
         kMiddleMouseButton,
         kSecondaryButton;
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:camera_platform_interface/camera_platform_interface.dart'
@@ -28,6 +29,7 @@ import 'package:kapy_notes/core/status_bar.dart';
 import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
+import 'package:kapy_notes/data/usage_counts.dart';
 import 'package:kapy_notes/data/auto_titles.dart';
 import 'package:kapy_notes/data/blob_store.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -49,6 +51,7 @@ import 'package:kapy_notes/print/print_fonts.dart';
 import 'package:pdf/pdf.dart' show PdfPageFormat;
 import 'package:kapy_notes/core/system_region.dart';
 import 'package:kapy_notes/data/stamped.dart';
+import 'package:kapy_notes/data/time_zones.dart';
 import 'package:kapy_notes/data/writing_streak.dart';
 import 'package:kapy_notes/images/camera_capture.dart';
 import 'package:kapy_notes/images/image_picker.dart';
@@ -93,6 +96,7 @@ import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:kapy_notes/ui/note_tabs.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
+import 'package:kapy_notes/ui/sidebar_days.dart';
 import 'package:kapy_notes/ui/back_forward.dart';
 import 'package:kapy_notes/ui/folders_ui.dart' show FolderPage, FoldersTab;
 import 'package:kapy_notes/ui/recaps/recap_rail.dart';
@@ -190,6 +194,7 @@ Future<void> pumpApp(
   VoiceRecordingController? recording,
   TaskLibrary? tasks,
   TextScaler? textScaler,
+  UsageCounts? usage,
 }) async {
   // Almost everything here speaks for somebody who has opened the app before,
   // and they have already met the welcome note. The tests about a genuinely
@@ -227,6 +232,7 @@ Future<void> pumpApp(
     titleModel: titleModel,
     recording: recording,
     tasks: tasks,
+    usage: usage,
   );
   await tester.pumpWidget(
     textScaler == null
@@ -369,12 +375,14 @@ Finder notesToggleWithLabel(String label) => find.byWidgetPredicate(
 ///
 /// The toolbar button says which state it is in, and it is the same button on
 /// a window with the list closed and on a phone with the drawer shut.
-/// Opens every folded card on Home's timeline rail, top card first, so the
+/// Opens every folded card on Home's timeline, top card first, so the
 /// notes of earlier weeks, months and years are on the list.
 Future<void> openEarlierCards(WidgetTester tester) async {
   while (true) {
     final folded = find.byWidgetPredicate(
-      (widget) => widget is RecapPeriodCard && !widget.open,
+      (widget) =>
+          widget is RecapPeriodCard && !widget.open ||
+          widget is SidebarPeriodRow && !widget.open,
     );
     if (folded.evaluate().isEmpty) return;
     await tester.tap(folded.first);
@@ -603,6 +611,62 @@ void main() {
       expect(tester.testTextInput.isVisible, isTrue);
     },
   );
+
+  group('the daily usage count', () {
+    UsageCounts usageWith(_UsageApi api) => UsageCounts(
+      store: store,
+      prefs: prefs,
+      api: api,
+      platform: 'macos',
+      version: () async => '1.35.23',
+    );
+
+    testWidgets(
+      'goes once the app is open, and a failing one changes nothing',
+      (tester) async {
+        final api = _UsageApi()..fail = true;
+        await pumpApp(tester, usage: usageWith(api));
+        await tester.pumpAndSettle();
+        expect(api.calls, 1);
+        expect(tester.takeException(), isNull);
+        expect(find.byType(HomePage), findsOneWidget);
+
+        // Coming back soon after does not ask again; nothing was queued.
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+        expect(api.calls, 1);
+      },
+    );
+
+    testWidgets('one that never answers holds nothing up', (tester) async {
+      final api = _UsageApi()..hold = Completer<bool>();
+      await pumpApp(tester, usage: usageWith(api));
+      await tester.pumpAndSettle();
+      expect(api.calls, 1);
+      expect(find.byType(HomePage), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(api.calls, 1);
+      api.hold!.complete(false);
+    });
+
+    testWidgets('sends nothing with the switch off', (tester) async {
+      final api = _UsageApi();
+      prefs.load();
+      prefs.shareUsageCounts = false;
+      await pumpApp(tester, usage: usageWith(api));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(api.calls, 0);
+    });
+  });
 
   group('a widget launch puts the caret in first', () {
     late DeferredMemoryStore deferredStore;
@@ -5286,6 +5350,87 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    /// The lines of the menu on screen, in order.
+    List<String> menuLines(WidgetTester tester) => [
+      for (final row in tester.widgetList<KapyMenuActionRow>(
+        find.descendant(
+          of: find.byKey(const ValueKey('kapy-context-menu')),
+          matching: find.byType(KapyMenuActionRow),
+        ),
+      ))
+        row.action.label,
+    ];
+
+    Future<void> rightClick(WidgetTester tester, Finder target) async {
+      await tester.tapAt(
+        tester.getCenter(target),
+        buttons: kSecondaryButton,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets("a tab's right-click opens its note's menu from the notes "
+        "list, the same lines in the same order, with the tab's own under it "
+        '(KAP-751)', (tester) async {
+      await threeNotes(tester);
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Second note'));
+      expect(tabTitles(tester), ['First note', 'Second note']);
+
+      await rightClick(tester, find.widgetWithText(NoteRow, 'Second note'));
+      final row = menuLines(tester);
+      expect(row, containsAll(['Pin note', 'Export…', 'Archive note']));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      await rightClick(tester, tab('Second note'));
+      final shown = menuLines(tester);
+      expect(shown, [...row, 'Pin tab', 'Close tab', 'Close other tabs']);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      // The note's own lines work from the tab: Pin note pins the note.
+      final second = notes.notes.firstWhere((n) => n.title == 'Second note');
+      await rightClick(tester, tab('Second note'));
+      await tester.tap(find.byKey(ValueKey('pin-note-${second.id}')));
+      await tester.pumpAndSettle();
+      expect(notes.isPinned(second.id), isTrue);
+
+      // And the tab's own: Close tab closes it.
+      await rightClick(tester, tab('Second note'));
+      await tester.tap(find.byKey(const ValueKey('tab-menu-close')));
+      await tester.pumpAndSettle();
+      expect(tabTitles(tester), ['First note']);
+    });
+
+    testWidgets('a focused tab opens the same menu from the keyboard, the '
+        'menu key or Shift+F10 (KAP-751)', (tester) async {
+      await threeNotes(tester);
+      await openBehind(tester, find.widgetWithText(NoteRow, 'Second note'));
+      Focus.of(tester.element(tab('Second note'))).requestFocus();
+      await tester.pump();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+      await tester.pumpAndSettle();
+      expect(menuLines(tester), isEmpty, reason: 'F10 alone opens nothing');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+      await tester.pumpAndSettle();
+      expect(menuLines(tester), contains('Pin note'));
+      expect(menuLines(tester), contains('Close tab'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(menuLines(tester), isEmpty);
+
+      Focus.of(tester.element(tab('Second note'))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(menuLines(tester), contains('Export…'));
+    });
+
     testWidgets('a middle click opens a note in a tab right behind the one in '
         'front, and the row shows from the first tab on', (tester) async {
       await threeNotes(tester);
@@ -5782,6 +5927,158 @@ void main() {
       await tester.pump(const Duration(seconds: 10));
     });
 
+    group('coming back on a later day, as a launch would open it', () {
+      late DateTime clock;
+
+      Future<void> away(WidgetTester tester, DateTime back) async {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        clock = back;
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Future<Note> pumpOnEighteenth(WidgetTester tester) async {
+        clock = DateTime(2026, 11, 18, 22);
+        notes = NotesStore(store, now: () => clock);
+        final note = notes.create(body: 'Written on the 18th');
+        await pumpApp(tester, size: const Size(1400, 800));
+        expect(openNoteBody(tester), 'Written on the 18th');
+        return note;
+      }
+
+      testWidgets("after midnight today's notes open, with no blank note, and "
+          "the 18th's tabs wait in its own row", (tester) async {
+        await pumpOnEighteenth(tester);
+        clock = DateTime(2026, 11, 19, 7);
+        final today = notes.create(body: 'Written on the 19th');
+        await away(tester, DateTime(2026, 11, 19, 8));
+
+        expect(tabTitles(tester), ['Written on the 19th']);
+        expect(openNoteBody(tester), 'Written on the 19th');
+        expect(notes.notes, hasLength(2), reason: 'no blank note is made');
+        expect(notes.byId(today.id), isNotNull);
+        expect(
+          tester.widget<DayStrip>(find.byType(DayStrip)).today,
+          DateTime(2026, 11, 19),
+        );
+
+        await tester.tap(find.byKey(const ValueKey('day-strip-2026-11-18')));
+        await tester.pumpAndSettle();
+        expect(tabTitles(tester), ['Written on the 18th']);
+      });
+
+      testWidgets("after midnight with nothing written today, today's own "
+          'page opens and no note is made', (tester) async {
+        await pumpOnEighteenth(tester);
+        await away(tester, DateTime(2026, 11, 19, 8));
+
+        final row = find.byType(NoteTabRow);
+        expect(
+          row.evaluate().isEmpty || tester.widget<NoteTabRow>(row).tabs.isEmpty,
+          isTrue,
+          reason: "the 18th's tab is not on the 19th's row",
+        );
+        expect(notes.notes, hasLength(1), reason: 'no blank note is made');
+        expect(
+          tester.widget<DayStrip>(find.byType(DayStrip)).today,
+          DateTime(2026, 11, 19),
+        );
+        await tester.tap(find.byKey(const ValueKey('day-strip-2026-11-18')));
+        await tester.pumpAndSettle();
+        expect(tabTitles(tester), ['Written on the 18th']);
+      });
+
+      testWidgets('the note chosen to open on launch comes forward, as on a '
+          'launch', (tester) async {
+        final first = await pumpOnEighteenth(tester);
+        final chosen = notes.create(body: 'Chosen to open');
+        prefs.defaultNoteId = chosen.id;
+        await away(tester, DateTime(2026, 11, 19, 8));
+        expect(openNoteBody(tester), 'Chosen to open');
+        expect(notes.byId(first.id), isNotNull);
+      });
+
+      testWidgets('the same day, coming back changes nothing', (tester) async {
+        await pumpOnEighteenth(tester);
+        clock = DateTime(2026, 11, 18, 22, 5);
+        final second = notes.create(body: 'Second on the 18th');
+        await tester.pumpAndSettle();
+        await tester.tap(tab('Written on the 18th'));
+        await tester.pumpAndSettle();
+        expect(notes.byId(second.id), isNotNull);
+        final shown = tabTitles(tester);
+        await away(tester, DateTime(2026, 11, 18, 23, 30));
+        expect(tabTitles(tester), shown);
+        expect(openNoteBody(tester), 'Written on the 18th');
+      });
+
+      test('the week moves at midnight where notes keep their time, '
+          "behind the device's zone or ahead of it", () {
+        for (final (zone, at, wait) in [
+          ('America/New_York', DateTime.utc(2026, 11, 19, 3), 2 * 60),
+          ('Asia/Kolkata', DateTime.utc(2026, 11, 18, 17), 90),
+          ('UTC', DateTime.utc(2026, 11, 18, 22), 2 * 60),
+        ]) {
+          expect(
+            untilNextDay(AppTimeZones.convert(at, zone)),
+            Duration(minutes: wait, seconds: 1),
+            reason: zone,
+          );
+        }
+      });
+
+      testWidgets('keeping on in the app across midnight moves the week to '
+          'the new day and leaves the note being written where it is', (
+        tester,
+      ) async {
+        await pumpOnEighteenth(tester);
+        clock = DateTime(2026, 11, 19, 0, 5);
+        notes.create(body: 'Written on the 19th');
+        await tester.pump(const Duration(hours: 3));
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.widget<DayStrip>(find.byType(DayStrip)).today,
+          DateTime(2026, 11, 19),
+        );
+        expect(tabTitles(tester), ['Written on the 18th']);
+        expect(openNoteBody(tester), 'Written on the 18th');
+      });
+
+      testWidgets('keeping on in the app, the week moves at midnight where '
+          'notes keep their time, not where the device is', (tester) async {
+        const zone = 'Pacific/Kiritimati';
+        store.data['timeZone.v1'] = zone;
+        clock = AppTimeZones.fromWallClock(
+          year: 2026,
+          month: 11,
+          day: 18,
+          hour: 22,
+          locationId: zone,
+        );
+        notes = NotesStore(store, now: () => clock);
+        notes.create(body: 'Written on the 18th');
+        await pumpApp(tester, size: const Size(1400, 800));
+        expect(
+          tester.widget<DayStrip>(find.byType(DayStrip)).today,
+          DateTime(2026, 11, 18),
+        );
+
+        clock = clock.add(const Duration(hours: 2, minutes: 5));
+        await tester.pump(const Duration(hours: 3));
+        await tester.pumpAndSettle();
+
+        expect(
+          tester.widget<DayStrip>(find.byType(DayStrip)).today,
+          DateTime(2026, 11, 19),
+        );
+      });
+    });
+
     /// Holds the tab titled [title] with a mouse and moves it a little, so
     /// the drag has begun.
     Future<TestGesture> holdTab(WidgetTester tester, String title) async {
@@ -6215,7 +6512,7 @@ void main() {
         await tester.pump();
         expect(recording.isRecording, isTrue);
         // A muted microphone: a level every tenth of a second, all silence.
-        for (var tenth = 0; tenth < 35; tenth++) {
+        for (var tenth = 0; tenth < 55; tenth++) {
           recorder.amplitudes.add(-160);
           await tester.pump(const Duration(milliseconds: 100));
         }
@@ -6223,10 +6520,10 @@ void main() {
           tester
               .widget<Text>(find.byKey(const ValueKey('recording-status')))
               .data,
-          'Microphone is silent',
+          'No sound coming in',
         );
         expect(find.byKey(const ValueKey('recording-elapsed')), findsOneWidget);
-        expect(find.text('0:03'), findsOneWidget);
+        expect(find.text('0:05'), findsOneWidget);
 
         await sendShortcut(tester, shortcut);
         final told = find.text('Nothing saved: the microphone was silent');
@@ -6362,27 +6659,38 @@ void main() {
       );
     });
 
-    // What heads the list, top to bottom: a day's or letter's heading, and
-    // on Home's timeline rail a section's heading and each folded card.
-    // The whole library on the rail: three days, the section over October's
+    // What heads the list, top to bottom: a letter's heading, and on Home's
+    // timeline each day's date beside its card, a section's heading and each
+    // folded card. The whole library on the list: Today, the section over
+    // this month's earlier days and the two days, the section over October's
     // card, and the card.
-    const wholeList = 5;
+    const wholeList = 6;
 
     List<String> headings(WidgetTester tester) => [
       for (final heading in tester.widgetList(
         find.byWidgetPredicate(
           (widget) =>
               widget is NotesGroupHeading ||
-              widget is RecapDayTitle ||
-              widget is RecapSectionTitle ||
-              widget is RecapPeriodCard,
+              widget is SidebarDateBlock ||
+              widget is SidebarSectionLabel ||
+              widget is SidebarPeriodRow,
         ),
       ))
         switch (heading) {
           NotesGroupHeading() => [heading.label, ?heading.detail].join(' '),
           RecapDayTitle() => [heading.label, ?heading.date].join(' '),
           RecapSectionTitle() => heading.label,
-          RecapPeriodCard() => recapSpokenLabel(heading.period),
+          RecapPeriodCard() => heading.period.label,
+          SidebarDateBlock() =>
+            heading.today
+                ? 'Today'
+                : '${SidebarTimestamp.shortWeekday(heading.day)} '
+                      '${heading.day.day}',
+          SidebarSectionLabel() =>
+            heading.row.thisWeek
+                ? 'Earlier this week'
+                : recapSectionLabel(heading.row.period),
+          SidebarPeriodRow() => heading.period.label,
           _ => throw StateError('not a heading'),
         },
     ];
@@ -6391,10 +6699,12 @@ void main() {
       tester,
     ) async {
       await library(tester);
-      // October is folded into a card on the rail, under its section.
+      // Today stands alone, the month's earlier days sit under its section,
+      // and October is folded into a card under the year's.
       expect(headings(tester), [
         'Today',
-        'Yesterday',
+        'Earlier in November',
+        'Wed 18',
         'Tue 17',
         'Earlier in 2026',
         'October',
@@ -6466,6 +6776,16 @@ void main() {
     });
 
     Finder day(int date) => find.byKey(ValueKey('day-strip-2026-11-$date'));
+    Finder dayDate(int date) =>
+        find.byKey(ValueKey('day-date-day-2026-11-$date'));
+
+    /// The days whose date the list outlines: the one the page shows.
+    List<int> outlined(WidgetTester tester) => [
+      for (final block in tester.widgetList<SidebarDateBlock>(
+        find.byType(SidebarDateBlock),
+      ))
+        if (block.open) block.day.day,
+    ];
     Finder dots(int date) => find.descendant(
       of: day(date),
       matching: find.byWidgetPredicate(
@@ -6519,20 +6839,19 @@ void main() {
       expect(openNoteBody(tester), 'Call with Arjun');
       expect(tabTitles(tester), ['Call with Arjun']);
       expect(tester.getSemantics(day(19)), isSemantics(isSelected: true));
+      expect(outlined(tester), [19]);
 
       await tap(tester, day(18));
       expect(openNoteBody(tester), 'Standup notes');
       expect(tabTitles(tester), ['Standup notes']);
       expect(rowOf(tester, 'Standup notes').selected, isTrue);
       expect(lit(tester), ['Standup notes']);
+      expect(outlined(tester), [18], reason: "the day's date is outlined");
       expect(rowOf(tester, 'Standup notes').revealed, isFalse);
       expect(
-        find.ancestor(
-          of: find.text('Yesterday'),
-          matching: find.byType(RevealAtTop),
-        ),
+        find.ancestor(of: dayDate(18), matching: find.byType(RevealAtTop)),
         findsOneWidget,
-        reason: "the day's heading comes to the top, not its first note",
+        reason: "the day's date comes to the top, not its first note",
       );
       expect(headings(tester), hasLength(wholeList));
       expect(whenChip, findsNothing);
@@ -6543,6 +6862,7 @@ void main() {
       await tap(tester, day(19));
       expect(openNoteBody(tester), 'Call with Arjun');
       expect(tabTitles(tester), ['Call with Arjun']);
+      expect(outlined(tester), [19]);
       await tap(tester, day(19));
       expect(tabTitles(tester), ['Call with Arjun']);
     });
@@ -6552,17 +6872,24 @@ void main() {
       await library(tester);
       await tap(tester, day(18));
       expect(lit(tester), ['Standup notes']);
+      expect(outlined(tester), [18]);
 
       await tap(tester, find.widgetWithText(NoteRow, 'Standup notes'));
       await tester.enterNote('Standup notes\nShip it');
       await tester.pumpAndSettle();
       expect(headings(tester), [
         'Today',
+        'Earlier in November',
         'Tue 17',
         'Earlier in 2026',
         'October',
       ]);
       expect(lit(tester), isEmpty);
+      expect(
+        outlined(tester),
+        isEmpty,
+        reason: 'the day left with no note has no date to outline',
+      );
       expect(tester.getSemantics(day(18)), isSemantics(isSelected: true));
     });
 
@@ -6650,17 +6977,16 @@ void main() {
       final days = NoteDayStore(store);
       await days.load();
       await library(tester, days: days);
-      Finder heading(String label) => find.ancestor(
-        of: find.byWidgetPredicate(
-          (widget) => widget is RecapDayTitle && widget.label == label,
-        ),
-        matching: find.byType(PickDayHeading),
-      );
+      Finder heading(int date) => dayDate(date);
       DateTime? picked() =>
           tester.widget<DayStrip>(find.byType(DayStrip)).picked;
       expect(
-        tester.getSemantics(heading('Tue 17')),
-        isSemantics(isButton: true, hasTapAction: true, isHeader: true),
+        tester.getSemantics(heading(17)),
+        isSemantics(
+          isButton: true,
+          hasTapAction: true,
+          label: 'Tuesday, 17 November, 1 note',
+        ),
       );
 
       // A later day's heading over the list picks it too.
@@ -6670,26 +6996,29 @@ void main() {
       final later = find.byKey(const ValueKey('sidebar-group-picked-later'));
       expect(tester.widget<NotesGroupHeading>(later).onTap, isNotNull);
 
-      await tap(tester, heading('Tue 17'));
+      await tap(tester, heading(17));
       expect(picked(), DateTime(2026, 11, 17));
       expect(tabTitles(tester), ['Pricing ideas']);
       expect(openNoteBody(tester), 'Pricing ideas');
       expect(lit(tester), ['Pricing ideas']);
+      expect(outlined(tester), [17]);
 
-      await tap(tester, heading('Yesterday'));
+      await tap(tester, heading(18));
       expect(picked(), DateTime(2026, 11, 18));
       expect(tabTitles(tester), ['Standup notes']);
+      expect(outlined(tester), [18]);
 
       // The day shown, its tabs on screen, stays as it is.
       await tap(tester, find.widgetWithText(NoteRow, 'Pricing ideas'));
       expect(tabTitles(tester), ['Pricing ideas']);
-      await tap(tester, heading('Tue 17'));
+      await tap(tester, heading(17));
       expect(tabTitles(tester), ['Pricing ideas']);
 
       // Grouped by tag or A to Z, no heading is a day's.
       for (final grouping in [NotesGrouping.byTag, NotesGrouping.aToZ]) {
         prefs.notesGrouping = grouping;
         await tester.pumpAndSettle();
+        expect(find.byType(SidebarDateBlock), findsNothing);
         expect(
           tester
               .widgetList<PickDayHeading>(find.byType(PickDayHeading))
@@ -6736,7 +7065,7 @@ void main() {
       await tap(tester, day(17));
       expect(heading, findsOneWidget);
       expect(
-        find.descendant(of: heading, matching: find.text('Tue 17')),
+        find.descendant(of: heading, matching: dayDate(17)),
         findsOneWidget,
       );
       expect(tester.getRect(heading).top, moreOrLessEquals(list().top + 3));
@@ -7558,11 +7887,9 @@ void main() {
         );
       });
 
-      testWidgets('on $device, a row under a day heading gives its time for '
-          'today and its weekday for any other day, after its ring, and its '
-          "day and time under Pinned, by tag and on a folder's page by tag", (
-        tester,
-      ) async {
+      testWidgets('on $device, a row under a day gives its time, whichever '
+          'the day, after its ring, and its day and time under Pinned, by tag '
+          "and on a folder's page by tag", (tester) async {
         AppPlatform.debugTargetPlatformOverride = platform;
         addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
         final folders = FolderStore(store);
@@ -7587,7 +7914,8 @@ void main() {
 
         expect(headings(tester), [
           'Today',
-          'Yesterday',
+          'Earlier in November',
+          'Wed 18',
           'Tue 17',
           'Earlier in 2026',
           'October',
@@ -7598,9 +7926,14 @@ void main() {
           find.byKey(const ValueKey('recap-card-month-2026-10-1')),
         );
         expect(headings(tester).last, 'Tue 20');
+        String time(String title) => SidebarTimestamp.clock(
+          prefs.displayTime(
+            notes.allNotes.firstWhere((n) => n.id == title).updatedAt,
+          ),
+        );
         expect(rowDate('Call with Arjun'), '12:00');
-        expect(rowDate('Standup notes'), 'Wed');
-        expect(rowDate('October plan'), 'Tue');
+        expect(rowDate('Standup notes'), time('Standup notes'));
+        expect(rowDate('October plan'), time('October plan'));
         final ring = find.descendant(
           of: row('Call with Arjun'),
           matching: find.byType(ChecklistPie),
@@ -7656,7 +7989,7 @@ void main() {
             )
             .date;
         expect(pageDate('Call with Arjun'), '12:00');
-        expect(pageDate('Pricing ideas'), 'Tue');
+        expect(pageDate('Pricing ideas'), time('Pricing ideas'));
         prefs.notesGrouping = NotesGrouping.byTag;
         await tester.pumpAndSettle();
         expect(pageDate('Call with Arjun'), '12:00');
@@ -7664,8 +7997,8 @@ void main() {
       });
 
       testWidgets('on $device, a note given another day reads as the rows '
-          'of that day do: its weekday under an earlier day, its time under '
-          'Today', (tester) async {
+          'of that day do: its time, as under any day, with the date beside '
+          'its card naming the day', (tester) async {
         AppPlatform.debugTargetPlatformOverride = platform;
         addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
         final days = NoteDayStore(store);
@@ -7677,12 +8010,14 @@ void main() {
         String rowDate(String title) =>
             tester.widget<NoteListRowFace>(row(title)).date;
         expect(rowDate('Call with Arjun'), '11:00');
-        expect(rowDate('Standup notes'), 'Wed');
-        final standup = SidebarTimestamp.clock(
+        String time(String title) => SidebarTimestamp.clock(
           prefs.displayTime(
-            notes.allNotes.firstWhere((n) => n.id == 'Standup notes').updatedAt,
+            notes.allNotes.firstWhere((n) => n.id == title).updatedAt,
           ),
         );
+        final standup = time('Standup notes');
+        expect(rowDate('Standup notes'), standup);
+        double top(Finder finder) => tester.getRect(finder).top;
 
         days
           ..setDay('Call with Arjun', DateTime(2026, 11, 18))
@@ -7690,13 +8025,19 @@ void main() {
         await tester.pumpAndSettle();
         expect(
           rowDate('Call with Arjun'),
-          'Wed',
-          reason: 'edited today, given Wednesday, it sits under Yesterday',
+          '11:00',
+          reason: 'a row keeps its time, whichever day it is given',
+        );
+        expect(rowDate('Standup notes'), standup);
+        expect(
+          tester.getCenter(row('Call with Arjun')).dy,
+          inInclusiveRange(top(dayDate(18)), top(dayDate(17))),
+          reason: 'edited today, given Wednesday, it sits by Wed 18',
         );
         expect(
-          rowDate('Standup notes'),
-          standup,
-          reason: 'edited Wednesday, given today, it sits under Today',
+          top(row('Standup notes')),
+          lessThan(top(dayDate(18))),
+          reason: 'edited Wednesday, given today, it sits by Today',
         );
       });
 
@@ -8929,13 +9270,16 @@ void main() {
         await tester.pumpAndSettle();
       }
 
+      await openEarlierCards(tester);
       expect(titles(tester), ['Groceries']);
       expect(spaceCount(tester), '1');
       await showArchive();
+      await openEarlierCards(tester);
       expect(titles(tester), ['Old list']);
 
       await tester.tap(find.byKey(const ValueKey('rail-drawings')));
       await tester.pumpAndSettle();
+      await openEarlierCards(tester);
       expect(titles(tester), ['Floor plan']);
       expect(spaceCount(tester), '1');
       await showArchive();
@@ -8974,6 +9318,7 @@ void main() {
         await tester.pumpAndSettle();
       }
 
+      await openEarlierCards(tester);
       expect(titles(tester), ['Garden tools']);
       await search('Garden');
       expect(row('Garden tools'), findsOneWidget);
@@ -9073,6 +9418,7 @@ void main() {
         ),
       ]);
       await pumpApp(tester);
+      await openEarlierCards(tester);
       expect(titles(tester), ['Garden']);
       await tester.tap(find.widgetWithText(NoteRow, 'Garden'));
       await tester.pumpAndSettle();
@@ -9081,6 +9427,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('rail-drawings')));
       await tester.pumpAndSettle();
+      await openEarlierCards(tester);
       expect(titles(tester), ['Garden']);
       await tester.tap(find.widgetWithText(NoteRow, 'Garden'));
       await tester.pumpAndSettle();
@@ -9107,6 +9454,7 @@ void main() {
       tags.addTag('both', garden.id);
       await pumpApp(tester, tags: tags);
       expect(spaceTitle(tester), 'My notes');
+      await openEarlierCards(tester);
       expect(titles(tester), unorderedEquals(['Seeds', 'Garden']));
 
       await tester.tap(find.byKey(const ValueKey('notes-view')));
@@ -9393,7 +9741,8 @@ void main() {
       });
 
       testWidgets('on ${platform.name}, Go to Tasks from a note being typed '
-          'in leaves the keys with the pair', (tester) async {
+          'in puts the caret in the add row, and Escape hands the keys to '
+          'the pair (KAP-761)', (tester) async {
         AppPlatform.debugTargetPlatformOverride = platform;
         addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
         await pumpWithPair(tester);
@@ -9408,6 +9757,10 @@ void main() {
 
         await press(tester, ShortcutAction.showTasks);
         expect(find.text('First on your list'), findsOneWidget);
+        expect(FocusManager.instance.primaryFocus?.debugLabel, 'Add a task');
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
         await tester.pumpAndSettle();
         expect(find.text('Most important so far'), findsOneWidget);
@@ -9702,6 +10055,51 @@ void main() {
             find.byKey(const ValueKey('command-menu-row-Move to folder…')),
             findsNothing,
           );
+        }, variant: desktop);
+
+        testWidgets('its tab, dragged onto a folder, lights no folder and '
+            'files nothing', (tester) async {
+          asDesktop();
+          final folders = FolderStore(store);
+          await folders.load();
+          final errands = folders.create('Errands')!;
+          await pumpHome(tester, folders: folders);
+          await openFromTasks(tester, railTasks);
+          final tasks = notes.notes.firstWhere(
+            (note) => note.body.startsWith('Tasks\n'),
+          );
+          final folder = find.byKey(ValueKey('folder-${errands.id}'));
+          await tapAndSettle(
+            tester,
+            find.byKey(const ValueKey('notes-switch-folders')),
+          );
+          final tab = find.descendant(
+            of: find.byType(NoteTabRow),
+            matching: find.text('Tasks'),
+          );
+          expect(tab, findsOneWidget);
+
+          final drag = await tester.startGesture(
+            tester.getCenter(tab),
+            kind: PointerDeviceKind.mouse,
+          );
+          await drag.moveBy(const Offset(0, 60));
+          await tester.pump();
+          await drag.moveTo(tester.getCenter(folder));
+          await tester.pump();
+          expect(find.byType(NoteDragFeedback), findsOneWidget);
+          final fill = find
+              .descendant(of: folder, matching: find.byType(Container))
+              .first;
+          expect(
+            (tester.widget<Container>(fill).decoration as BoxDecoration?)
+                ?.color,
+            isNot(tester.element(fill).palette.selectedBackground),
+          );
+          await drag.up();
+          await tester.pumpAndSettle();
+          expect(folders.tree.folderOf(tasks.id), isNull);
+          expect(find.textContaining('Moved to'), findsNothing);
         }, variant: desktop);
 
         testWidgets('opened from the Tasks page it is on the page with no row, '
@@ -10287,8 +10685,8 @@ void main() {
         .map((row) => row.note.title)
         .toList();
     expect(rowTitles(), ['Latest', 'Older']);
-    expect(find.widgetWithText(NoteRow, 'Wed'), findsOneWidget);
-    expect(find.widgetWithText(NoteRow, 'Tue'), findsOneWidget);
+    expect(find.widgetWithText(NoteRow, '8:05'), findsOneWidget);
+    expect(find.widgetWithText(NoteRow, '12:00'), findsOneWidget);
     expect(find.widgetWithText(NoteRow, 'latest details'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(NoteRow, 'Older'));
@@ -10335,7 +10733,7 @@ void main() {
     );
     expect(
       find.descendant(
-        of: find.byType(RecapDayTitle),
+        of: find.byType(SidebarDateBlock),
         matching: find.text('Today'),
       ),
       findsOneWidget,
@@ -12938,6 +13336,74 @@ void main() {
     setUp(() => AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS);
     tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 
+    testWidgets("a phone's tab held and let go opens its note's menu, the "
+        "one its row in the list has, with Pin tab and Close tab under it "
+        '(KAP-751)', (tester) async {
+      final alpha = notes.create(body: 'Alpha');
+      final beta = notes.create(body: 'Beta');
+      await pumpApp(tester, size: const Size(420, 800));
+      await showNotesList(tester);
+      await tester.tap(find.text('Alpha').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('note-back')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Beta').first);
+      await tester.pumpAndSettle();
+
+      await tester.longPress(find.byKey(ValueKey('phone-tab-${alpha.id}')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey('pin-note-${alpha.id}')), findsOneWidget);
+      expect(find.byKey(ValueKey('archive-note-${alpha.id}')), findsOneWidget);
+      expect(find.byKey(const ValueKey('phone-tab-menu-pin')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('phone-tab-menu-close')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(ValueKey('phone-tab-${alpha.id}')),
+        findsNothing,
+        reason: 'Close tab closed it',
+      );
+      expect(notes.byId(beta.id), isNotNull);
+    });
+
+    testWidgets("coming back on a later day, a phone's note page shows "
+        "today's note, or today's own page, as a launch would, and the "
+        "day before keeps its tabs", (tester) async {
+      var clock = DateTime(2026, 11, 18, 22);
+      notes = NotesStore(store, now: () => clock);
+      notes.create(body: 'Written on the 18th');
+      await pumpApp(tester, size: const Size(390, 844));
+      expect(openNoteBody(tester), 'Written on the 18th');
+
+      Future<void> away(DateTime back) async {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        clock = back;
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      clock = DateTime(2026, 11, 19, 7);
+      notes.create(body: 'Written on the 19th');
+      await away(DateTime(2026, 11, 19, 8));
+      expect(openNoteBody(tester), 'Written on the 19th');
+      expect(notes.notes, hasLength(2), reason: 'no blank note is made');
+      expect(
+        tester.widget<DayStrip>(find.byType(DayStrip)).today,
+        DateTime(2026, 11, 19),
+      );
+
+      await away(DateTime(2026, 11, 19, 20));
+      expect(openNoteBody(tester), 'Written on the 19th');
+
+      await away(DateTime(2026, 11, 20, 8));
+      expect(find.byType(NoteEditor), findsNothing);
+      expect(notes.notes, hasLength(2), reason: 'no blank note is made');
+      await tester.pump(const Duration(seconds: 30));
+    });
+
     group("Home's Pinned", () {
       final heading = find.byKey(const ValueKey('sidebar-pinned-heading'));
       final scroller = find.byKey(const ValueKey('phone-pinned-cards'));
@@ -15406,6 +15872,234 @@ void main() {
           expect(tester.takeException(), isNull);
         });
       }
+
+      // KAP-753: Sanjay's notes in an open folder were 32 pt rows of small
+      // grey words. Every row in the tree card is now a finger's height,
+      // the Notes list's type, read whole by a screen reader, and grows
+      // rather than clips at the largest text.
+      group('the tree card on a phone', () {
+        final menuSelect = find.text('Select');
+        Finder row(Folder folder) =>
+            find.byKey(ValueKey('folder-${folder.id}'));
+        Finder chevron(Folder folder) =>
+            find.byKey(ValueKey('folder-chevron-${folder.id}'));
+        // A finger's height on iOS, and Android's 48 dp.
+        double least() => defaultTargetPlatform == TargetPlatform.iOS ? 44 : 48;
+        final phones = TargetPlatformVariant({
+          TargetPlatform.iOS,
+          TargetPlatform.android,
+        });
+
+        Future<void> pumpTree(WidgetTester tester, {double scale = 1}) async {
+          AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+          addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          await pumpFolders(tester);
+          await tap(tester, barFolders);
+          for (final folder in [work, clients, acme]) {
+            await tap(tester, chevron(folder));
+          }
+          expect(brief, findsOneWidget);
+        }
+
+        testWidgets('a note in an open folder is a full-width row a finger '
+            'tall, and each folder and its chevron are too', (tester) async {
+          await pumpTree(tester);
+          final long = notes.create(
+            body: 'Lisbon trip planning in October, flights and stays\nTAP',
+          );
+          folders.file([long.id], acme.id);
+          await tester.pumpAndSettle();
+          final card = tester.getRect(row(work));
+          final note = tester.getRect(brief);
+          expect(note.height, greaterThanOrEqualTo(least()));
+          // At the default size every row is one line of the same height, a
+          // long title ending in "…", so the tree scans evenly.
+          final lisbon = find.widgetWithText(
+            NoteRow,
+            'Lisbon trip planning in October, flights and stays',
+          );
+          expect(tester.getSize(lisbon).height, note.height);
+          expect(tester.getSize(row(acme)).height, note.height);
+          expect(note.left, card.left);
+          expect(note.right, card.right);
+          for (final folder in [work, clients, acme]) {
+            final whole = tester.getRect(row(folder));
+            final target = tester.getRect(chevron(folder));
+            expect(whole.height, greaterThanOrEqualTo(least()));
+            expect(target.width, greaterThanOrEqualTo(44));
+            expect(target.height, greaterThanOrEqualTo(least()));
+            expect(target.top, whole.top);
+            expect(target.bottom, whole.bottom);
+          }
+        }, variant: phones);
+
+        testWidgets('a screen reader reads each folder as a folder with its '
+            'notes and whether it is open, hears it open and close, and '
+            'meets a folder before its chevron', (tester) async {
+          final semantics = tester.ensureSemantics();
+          await pumpTree(tester);
+          final order = [
+            for (final node in tester.semantics.simulatedAccessibilityTraversal(
+              startNode: find.semantics.byLabel(
+                'Work, folder, 1 note, expanded',
+              ),
+            ))
+              node.label,
+          ];
+          expect(order.take(5), [
+            'Work, folder, 1 note, expanded',
+            'Hide what is in Work',
+            'Clients, folder, 1 note, expanded',
+            'Hide what is in Clients',
+            'Acme, folder, 1 note, expanded',
+          ]);
+          expect(
+            find.semantics.byLabel('Work, folder, 1 note, expanded'),
+            findsOne,
+          );
+          final folderNode = find.semantics
+              .byLabel('Work, folder, 1 note, expanded')
+              .evaluate()
+              .single;
+          expect(
+            folderNode,
+            isSemantics(
+              isButton: true,
+              hasTapAction: true,
+              hasLongPressAction: true,
+            ),
+          );
+          expect(
+            tester.getSemantics(chevron(work)),
+            isSemantics(
+              label: 'Hide what is in Work',
+              isButton: true,
+              isImage: false,
+              hasExpandedState: true,
+              isExpanded: true,
+              hasTapAction: true,
+            ),
+          );
+          // The note's own row, read as its title and day, with no "image"
+          // from its icon.
+          expect(
+            find.semantics.byLabel(RegExp('^Acme brief')).evaluate().single,
+            isSemantics(
+              isButton: true,
+              isImage: false,
+              hasTapAction: true,
+              hasLongPressAction: true,
+            ),
+          );
+
+          tester.takeAnnouncements();
+          await tap(tester, chevron(work));
+          expect(
+            find.semantics.byLabel('Work, folder, 1 note, collapsed'),
+            findsOne,
+          );
+          expect(
+            tester.getSemantics(chevron(work)),
+            isSemantics(
+              label: 'Show what is in Work',
+              hasExpandedState: true,
+              isExpanded: false,
+            ),
+          );
+          expect(
+            [for (final said in tester.takeAnnouncements()) said.message],
+            ['Work, collapsed'],
+          );
+          await tap(tester, chevron(work));
+          expect(
+            [for (final said in tester.takeAnnouncements()) said.message],
+            ['Work, expanded'],
+          );
+          semantics.dispose();
+        }, variant: phones);
+
+        testWidgets('at the largest text every name and title wraps whole '
+            'inside its row, beside its count or over its date', (
+          tester,
+        ) async {
+          await pumpTree(
+            tester,
+            scale: defaultTargetPlatform == TargetPlatform.iOS ? 3.1 : 2.0,
+          );
+          expect(tester.takeException(), isNull);
+          final rows = [row(work), row(clients), row(acme), brief];
+          Rect? above;
+          for (final each in rows) {
+            final box = tester.getRect(each);
+            expect(box.height, greaterThanOrEqualTo(least()));
+            if (above != null) {
+              expect(box.top, greaterThanOrEqualTo(above.bottom - 0.01));
+            }
+            above = box;
+            final words = find.descendant(
+              of: each,
+              matching: find.byType(RichText),
+            );
+            final drawn = <Rect>[];
+            for (final element in words.evaluate()) {
+              final text = element.renderObject! as RenderParagraph;
+              final rect = tester.getRect(find.byWidget(element.widget));
+              final room = text.getMaxIntrinsicHeight(text.size.width);
+              expect(
+                text.size.height,
+                greaterThanOrEqualTo(room - 0.01),
+                reason: '"${text.text.toPlainText()}" is cut short',
+              );
+              expect(box.contains(rect.topLeft), isTrue);
+              expect(rect.bottom, lessThanOrEqualTo(box.bottom + 0.01));
+              for (final other in drawn) {
+                expect(
+                  rect.overlaps(other),
+                  isFalse,
+                  reason: '"${text.text.toPlainText()}" overlaps',
+                );
+              }
+              drawn.add(rect);
+            }
+          }
+
+          // A title too long for one line takes a second before its "…".
+          const lisbon = 'Lisbon trip planning in October, flights and stays';
+          folders.file([notes.create(body: '$lisbon\nTAP').id], acme.id);
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          final title = tester.renderObject<RenderParagraph>(find.text(lisbon));
+          final line = title.getFullHeightForCaret(
+            const TextPosition(offset: 0),
+          );
+          expect((title.size.height / line).round(), 2);
+          expect(title.didExceedMaxLines, isTrue);
+        }, variant: phones);
+
+        testWidgets("a long press anywhere on a note's row opens the note's "
+            "menu, and on a folder's row the folder's", (tester) async {
+          await pumpTree(tester);
+          final note = tester.getRect(brief);
+          final title = tester.getCenter(find.text('Acme brief'));
+          // Under the title, in the row's lower part.
+          await tester.longPressAt(Offset(title.dx, note.top + least() - 4));
+          await tester.pumpAndSettle();
+          expect(menuSelect, findsOneWidget);
+          await tester.tapAt(const Offset(4, 4));
+          await tester.pumpAndSettle();
+          expect(menuSelect, findsNothing);
+
+          final folder = tester.getRect(row(acme));
+          await tester.longPressAt(Offset(folder.center.dx, folder.bottom - 4));
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(ValueKey('rename-folder-${acme.id}')),
+            findsOneWidget,
+          );
+        }, variant: phones);
+      });
     });
 
     group("the +'s menu", () {
@@ -16910,14 +17604,17 @@ void main() {
         },
       ];
       await pumpApp(tester);
+      await openEarlierCards(tester);
       expect(rowTitles(tester), ['Words']);
 
       await openSpace(tester, 'drawings');
+      await openEarlierCards(tester);
       expect(rowTitles(tester), ['Sketch']);
       expect(spaceTitle(tester), 'Drawings');
       expect(spaceCount(tester), '1');
 
       await openSpace(tester, 'notes');
+      await openEarlierCards(tester);
       expect(rowTitles(tester), ['Words']);
       expect(spaceTitle(tester), 'My notes');
 
@@ -17095,10 +17792,12 @@ void main() {
       ];
       prefs.lastOpenedNoteId = 'words';
       await pumpApp(tester);
+      await openEarlierCards(tester);
       expect(rowTitles(tester), ['Words']);
       expect(spaceCount(tester), '1');
 
       await openSpace(tester, 'drawings');
+      await openEarlierCards(tester);
       expect(rowTitles(tester), ['Sketch']);
 
       // Found from Notes, the drawing takes the list to Drawings, and the
@@ -17118,6 +17817,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(DrawingCanvas), findsOneWidget);
       expect(spaceTitle(tester), 'Drawings');
+      await openEarlierCards(tester);
       expect(rowTitles(tester), ['Sketch']);
       expect(
         tester.widget<TabRowReveal>(find.byType(TabRowReveal)).shown,
@@ -17533,6 +18233,7 @@ void main() {
           ),
         ]);
         await pumpApp(tester);
+        await openEarlierCards(tester);
         final filter = find.byKey(const ValueKey('notes-view'));
         Future<void> tick(String kind) async {
           await tester.tap(find.byKey(ValueKey('media-filter-$kind')));
@@ -19632,6 +20333,68 @@ void main() {
     });
   });
 
+  testWidgets('"/voice" typed over a new note\'s title gives the title back, '
+      'so a discarded recording leaves no blank page', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    final temp = Directory.systemTemp.createTempSync('kapy-slash-voice-');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    notes = NotesStore(store, blobs: BlobStore(directory: temp));
+    notes.create(body: 'Groceries');
+    final recording = VoiceRecordingController(
+      recorder: FakeVoiceRecorder(writesFile: false),
+      tempDirectory: temp,
+    );
+    addTearDown(recording.dispose);
+    await pumpApp(tester, recording: recording);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('sidebar-new-note')));
+    await tester.pumpAndSettle();
+    final note = notes.allNotes.singleWhere((note) => note.isEmpty);
+    expect(openNoteField(tester).controller.text, Note.blankBody);
+
+    // Typed into the title a new note opens with selected, so "/" took its
+    // place.
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: '/voice\n',
+        selection: TextSelection.collapsed(offset: 6),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const ValueKey('slash-command-menu')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    for (var wait = 0; wait < 100 && !recording.isRecording; wait++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(recording.session?.noteId, note.id);
+    expect(openNoteField(tester).controller.text, Note.blankBody);
+
+    await tester.pump();
+    await tester.tap(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is CompactIconButton &&
+            widget.tooltip == 'Discard recording',
+      ),
+    );
+    for (var wait = 0; wait < 100 && recording.isRecording; wait++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+
+    expect(recording.isRecording, isFalse);
+    expect(openNoteField(tester).controller.text, Note.blankBody);
+    expect(notes.byId(note.id)?.body, Note.blankBody);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.linux));
+
   group('a phone recording away from the app (KAP-308)', () {
     late Directory temp;
     late FakeVoiceRecorder recorder;
@@ -20329,5 +21092,19 @@ class _HeldLibrary extends ImagePickerPlatform with MockPlatformInterfaceMixin {
   Future<List<XFile>> getMedia({required MediaOptions options}) {
     opened++;
     return held.future;
+  }
+}
+
+class _UsageApi implements UsageCountApi {
+  int calls = 0;
+  bool fail = false;
+  Completer<bool>? hold;
+
+  @override
+  Future<bool> send(Map<String, Object> count, {Future<void>? abort}) async {
+    calls++;
+    if (fail) throw Exception('offline');
+    if (hold case final hold?) return hold.future;
+    return true;
   }
 }

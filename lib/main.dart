@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'ai/kapy_chat_book.dart';
@@ -21,6 +22,7 @@ import 'core/focus_hold.dart';
 import 'core/font_licenses.dart';
 import 'core/platform.dart';
 import 'core/quick_capture.dart';
+import 'core/startup_log.dart';
 import 'core/window_placement.dart';
 import 'data/folders.dart';
 import 'data/note_days.dart';
@@ -32,6 +34,7 @@ import 'data/shortcut_prefs.dart';
 import 'data/tags.dart';
 import 'data/task_library.dart';
 import 'data/update_checker.dart';
+import 'data/usage_counts.dart';
 import 'speech/sherpa_transcriber.dart';
 import 'speech/speech_api.dart';
 import 'sync/account.dart';
@@ -48,6 +51,7 @@ Future<void> main([List<String> args = const []]) async {
   } else {
     WidgetsFlutterBinding.ensureInitialized();
   }
+  StartupLog.mark('main');
   QuickCapture.startedWith(args);
   registerFontLicenses();
   registerVadLicense();
@@ -179,12 +183,14 @@ Future<void> main([List<String> args = const []]) async {
     // immediately and hydrates behind an editable first frame inside
     // KapyNotesApp.
     await Future.wait([notes.load(), windowManager.ensureInitialized()]);
+    StartupLog.mark('notes-loaded');
     prefs.load();
     shortcuts.load();
     if (WidgetsBinding.instance case final AppZoomBinding binding) {
       binding.follow(prefs.zoomListenable);
     }
     await _configureWindow(prefs);
+    StartupLog.mark('show-requested');
     desktopIntegration = DesktopIntegration(layoutPrefs: prefs);
   }
 
@@ -206,6 +212,14 @@ Future<void> main([List<String> args = const []]) async {
       memories: memories,
       // Here, where no test runs: see KapyNotesApp.deepLinks.
       deepLinks: DeepLinks.platform(),
+      usage: UsageCounts.allowedInThisBuild
+          ? UsageCounts(
+              store: store,
+              prefs: prefs,
+              api: HttpUsageCountApi(baseUrl: Uri.parse(kApiBaseUrl)),
+              version: () async => (await PackageInfo.fromPlatform()).version,
+            )
+          : null,
     ),
   );
 
@@ -215,7 +229,11 @@ Future<void> main([List<String> args = const []]) async {
   // is anything the user can see at the moment the window appears. runApp
   // has already queued the frame by this line, so the replies land after it.
   if (desktopIntegration != null) {
-    unawaited(desktopIntegration.initialize(shortcuts));
+    unawaited(
+      desktopIntegration
+          .initialize(shortcuts)
+          .whenComplete(() => StartupLog.mark('desktop-ready')),
+    );
   }
   unawaited(tags.load());
   unawaited(folders.load());
@@ -240,6 +258,7 @@ Future<void> _configureWindow(LayoutPrefs prefs) async {
   );
 
   await windowManager.waitUntilReadyToShow(options);
+  StartupLog.mark('window-ready');
   await placeInitialDesktopWindow(prefs);
   await windowManager.show();
   await windowManager.focus();

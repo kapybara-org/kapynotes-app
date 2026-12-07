@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/platform.dart';
@@ -569,12 +571,13 @@ class _PairOption extends StatefulWidget {
 
 class _PairOptionState extends State<_PairOption> {
   bool _hovered = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
     final ink = TaskInk.of(context);
     final phone = widget.phone;
-    final lit = (_hovered && !phone) || widget.marked;
+    final lit = (_hovered && !phone) || _focused || widget.marked;
     final pick = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -595,66 +598,163 @@ class _PairOptionState extends State<_PairOption> {
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onPressed,
-          onSecondaryTapUp: switch (widget.onMenu) {
-            final onMenu? => (details) => onMenu(details.globalPosition),
-            null => null,
-          },
-          child: Container(
-            constraints: BoxConstraints(minHeight: phone ? 44 : 0),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: lit && !phone ? ink.lifted : ink.fill,
-              border: phone
+        child: TaskCardMenu(
+          phone: phone,
+          onMenu: widget.onMenu,
+          onActivate: widget.onPressed,
+          onFocusChange: (focused) => setState(() => _focused = focused),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onPressed,
+            child: Container(
+              constraints: BoxConstraints(minHeight: phone ? 44 : 0),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: lit && !phone ? ink.lifted : ink.fill,
+                border: phone
+                    ? null
+                    : Border.all(color: lit ? ink.mark : ink.edge),
+                borderRadius: BorderRadius.circular(phone ? 8 : 7),
+              ),
+              foregroundDecoration: !phone
                   ? null
-                  : Border.all(color: lit ? ink.mark : ink.edge),
-              borderRadius: BorderRadius.circular(phone ? 8 : 7),
-            ),
-            foregroundDecoration: !phone
-                ? null
-                : widget.marked
-                ? BoxDecoration(
-                    border: Border.all(color: ink.mark),
-                    borderRadius: BorderRadius.circular(8),
-                  )
-                : taskContrastEdge(context, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              spacing: phone ? 2 : 4,
-              children: [
-                Text(
-                  widget.heading,
-                  style: taskText(
-                    12,
-                    16,
-                    phone ? ink.secondary : ink.quietOnLift,
+                  : widget.marked
+                  ? BoxDecoration(
+                      border: Border.all(color: ink.mark),
+                      borderRadius: BorderRadius.circular(8),
+                    )
+                  : taskContrastEdge(context, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                spacing: phone ? 2 : 4,
+                children: [
+                  Text(
+                    widget.heading,
+                    style: taskText(
+                      12,
+                      16,
+                      phone ? ink.secondary : ink.quietOnLift,
+                    ),
                   ),
-                ),
-                Text(
-                  widget.item.words,
-                  maxLines: phone ? 3 : 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: phone
-                      ? taskText(16, 22, ink.text, 500)
-                      : taskText(14, 20, ink.text),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Row(
-                    children: [
-                      Expanded(child: widget.meta),
-                      const SizedBox(width: 8),
-                      pick,
-                    ],
+                  Text(
+                    widget.item.words,
+                    maxLines: phone ? 3 : 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: phone
+                        ? taskText(16, 22, ink.text, 500)
+                        : taskText(14, 20, ink.text),
                   ),
-                ),
-              ],
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Row(
+                      children: [
+                        Expanded(child: widget.meta),
+                        const SizedBox(width: 8),
+                        pick,
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// What opens a card's task menu where it was asked for: a right-click, the
+/// menu key or Shift+F10 on the focused card, which opens it at the card's
+/// left, and on a [phone] a long press, as on a row. ↵ or space on the focused
+/// card does [onActivate], as its click does. With [ringRadius] the focused
+/// card is outlined; [onFocusChange] tells a card that outlines itself.
+class TaskCardMenu extends StatefulWidget {
+  const TaskCardMenu({
+    super.key,
+    required this.onMenu,
+    required this.child,
+    this.onActivate,
+    this.onFocusChange,
+    this.ringRadius,
+    this.phone = false,
+  });
+
+  final bool phone;
+  final ValueChanged<Offset>? onMenu;
+  final VoidCallback? onActivate;
+  final ValueChanged<bool>? onFocusChange;
+  final double? ringRadius;
+  final Widget child;
+
+  @override
+  State<TaskCardMenu> createState() => _TaskCardMenuState();
+}
+
+class _TaskCardMenuState extends State<TaskCardMenu> {
+  bool _focused = false;
+
+  KeyEventResult _key(FocusNode node, KeyEvent event) {
+    final onMenu = widget.onMenu;
+    if (onMenu == null || event is! KeyDownEvent) return KeyEventResult.ignored;
+    final keyboard = HardwareKeyboard.instance;
+    final asked =
+        event.logicalKey == LogicalKeyboardKey.contextMenu ||
+        (event.logicalKey == LogicalKeyboardKey.f10 &&
+            keyboard.isShiftPressed &&
+            !keyboard.isControlPressed &&
+            !keyboard.isAltPressed &&
+            !keyboard.isMetaPressed);
+    final box = node.context?.findRenderObject() as RenderBox?;
+    if (!asked || box == null) return KeyEventResult.ignored;
+    onMenu(box.localToGlobal(Offset(16, box.size.height / 2)));
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final onMenu = widget.onMenu;
+    final onActivate = widget.onActivate;
+    final ring = widget.ringRadius;
+    Widget child = widget.child;
+    if (ring != null && _focused) {
+      child = DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          border: Border.all(color: TaskInk.of(context).mark),
+          borderRadius: BorderRadius.circular(ring),
+        ),
+        child: child,
+      );
+    }
+    child = GestureDetector(
+      onSecondaryTapUp: onMenu == null
+          ? null
+          : (details) => onMenu(details.globalPosition),
+      onLongPressStart: onMenu == null || !widget.phone
+          ? null
+          : (details) => onMenu(details.globalPosition),
+      child: child,
+    );
+    if (onMenu == null || widget.phone) return child;
+    return Actions(
+      actions: {
+        if (onActivate != null)
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              onActivate();
+              return null;
+            },
+          ),
+      },
+      child: Focus(
+        onKeyEvent: _key,
+        onFocusChange: (focused) {
+          setState(() => _focused = focused);
+          widget.onFocusChange?.call(focused);
+        },
+        child: child,
       ),
     );
   }
@@ -1100,10 +1200,11 @@ class TaskDoNowCard extends StatelessWidget {
               },
             ),
     );
-    final onMenu = this.onMenu;
-    if (onMenu == null) return card;
-    return GestureDetector(
-      onSecondaryTapUp: (details) => onMenu(details.globalPosition),
+    return TaskCardMenu(
+      phone: phone,
+      onMenu: onMenu,
+      onActivate: onOpen,
+      ringRadius: 14,
       child: card,
     );
   }

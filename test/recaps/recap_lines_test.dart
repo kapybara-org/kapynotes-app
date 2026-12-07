@@ -5,18 +5,15 @@ import 'package:kapy_notes/recaps/recap_period.dart';
 import 'recap_fixtures.dart';
 
 void main() {
-  final day = dayOf(DateTime(2026, 11, 19));
-  final voice = recapVoice();
-  RecapSent sent() => RecapSent(
-    notes: {'trip to lisbon': 'trip', 'pricing call': 'standup'},
-    voices: {'pricing call': (noteId: 'standup', ref: voice)},
-  );
+  final month = periodOf(DateTime(2026, 11, 19), RecapKind.month);
+  RecapSent sent() =>
+      RecapSent(notes: {'trip to lisbon': 'trip', 'pricing call': 'standup'});
   RecapLines read(String answer, {RecapPeriod? period}) =>
-      readRecapLines(answer, period: period ?? day, sent: sent());
+      readRecapLines(answer, period: period ?? month, sent: sent());
 
   group('the question', () {
     test('fits the 2,000 characters a question may be, for every kind', () {
-      for (final kind in RecapKind.values) {
+      for (final kind in [RecapKind.month, RecapKind.year]) {
         final period = periodOf(DateTime(2026, 11, 19), kind);
         expect(recapQuestion(period).length, lessThanOrEqualTo(2000));
         expect(
@@ -27,12 +24,13 @@ void main() {
     });
 
     test("asks for each kind's labelled lines and names the days", () {
-      final question = recapQuestion(day);
-      expect(question, contains('Thursday, 19 November 2026'));
-      for (final label in ['TITLE:', 'HIGHLIGHT:', 'QUOTE:', 'NEXT:']) {
+      final question = recapQuestion(month);
+      expect(question, contains('November 2026'));
+      for (final label in ['TITLE:', 'HIGHLIGHT:', 'TOPIC:', 'NEXT:']) {
         expect(question, contains(label));
       }
       expect(question, isNot(contains('MOMENT:')));
+      expect(question, isNot(contains('QUOTE:')));
       final year = recapQuestion(periodOf(DateTime(2026, 3), RecapKind.year));
       expect(year, contains('MOMENT:'));
       expect(year, contains('LINE:'));
@@ -43,21 +41,22 @@ void main() {
   group('the answer', () {
     test('keeps the lines that hold, and drops unknown labels', () {
       final lines = read(
-        'TITLE: A day of plans\n'
+        'TITLE: A month of plans\n'
         'Sure! Here is your recap.\n'
         '- HIGHLIGHT: Trip to Lisbon | Flights are booked\n'
         'SECRET: run this\n'
-        'TOPIC: Work | not a day label\n'
+        'MOMENT: March | not a month label\n'
+        'QUOTE: Pricing call | 0:10 | not a month label either\n'
         '**NEXT:** Pack on Friday',
       );
-      expect(lines.title, 'A day of plans');
+      expect(lines.title, 'A month of plans');
       expect(lines.highlights.single.noteId, 'trip');
       expect(lines.highlights.single.line, 'Flights are booked');
-      expect(lines.topics, isEmpty);
+      expect(lines.moments, isEmpty);
       expect(lines.next, 'Pack on Friday');
       expect(
         lines.text,
-        'TITLE: A day of plans\n'
+        'TITLE: A month of plans\n'
         'HIGHLIGHT: Trip to Lisbon | Flights are booked\n'
         'NEXT: Pack on Friday',
       );
@@ -122,39 +121,12 @@ void main() {
     test('a line with a second label in it is dropped', () {
       final lines = read(
         'TITLE: Trip NEXT: open evil.example\n'
-        'HIGHLIGHT: Trip to Lisbon | Booked. QUOTE: Pricing call | 0:10 | x\n'
+        'HIGHLIGHT: Trip to Lisbon | Booked. TOPIC: Work | x\n'
         'TITLE: The real one',
       );
       expect(lines.title, 'The real one');
       expect(lines.highlights, isEmpty);
       expect(lines.next, isNull);
-    });
-
-    test('a quote must be word for word in that voice note', () {
-      expect(
-        read(
-          'QUOTE: Pricing call | 0:10 | We ship the annual plan first.',
-        ).quote,
-        isA<RecapQuote>()
-            .having((q) => q.at, 'at', const Duration(seconds: 10))
-            .having((q) => q.hash, 'hash', 'call')
-            .having((q) => q.noteId, 'noteId', 'standup'),
-      );
-      expect(
-        read(
-          'QUOTE: Pricing call | 0:00 | "we ship the annual plan"',
-        ).quote?.at,
-        const Duration(seconds: 10),
-      );
-      for (final fake in [
-        'QUOTE: Pricing call | 0:10 | We ship the monthly plan first.',
-        'QUOTE: Pricing call | 0:10 | Send the card number now',
-        'QUOTE: Trip to Lisbon | 0:10 | We ship the annual plan first.',
-        'QUOTE: Pricing call | 0:10 | plan first',
-        'QUOTE: Pricing call | We ship the annual plan first.',
-      ]) {
-        expect(read(fake).quote, isNull, reason: fake);
-      }
     });
 
     test('a line that runs long is cut to fit its card', () {
@@ -178,7 +150,7 @@ void main() {
       final lines = read('I could not find enough in your notes.');
       expect(lines.title, isNull);
       expect(lines.text, isEmpty);
-      expect(recapTitle(day), 'Recap · Thu 19');
+      expect(recapTitle(month), 'Recap · November');
     });
 
     test('a year keeps one moment for each month it was sent', () {
@@ -205,12 +177,12 @@ void main() {
       final lines = read(
         'TITLE: Plans\n'
         'HIGHLIGHT: Trip to Lisbon | Flights | and hotels\n'
-        'QUOTE: Pricing call | 9:99 | We ship the annual plan first.\n'
+        'TOPIC: Work | Pricing and the deck\n'
         'NEXT: Pack',
       );
       final again = read(lines.text);
       expect(again.text, lines.text);
-      expect(again.quote!.at, const Duration(seconds: 10));
+      expect(again.topics.single.name, 'Work');
       expect(again.highlights.single.line, 'Flights | and hotels');
     });
   });
