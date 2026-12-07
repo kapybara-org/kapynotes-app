@@ -50,6 +50,7 @@ NoteLayout _layout(NoteLines lines) => NoteLayout(
       row: null,
       inset: 0,
       hang: 0,
+      scrolls: null,
     );
   },
   style: _style,
@@ -172,7 +173,7 @@ void main() {
     final start = lines.startOf(10);
     final edit = lines.replace(start, start, 'One\n# Two\n\nFour\n');
     expect(edit, (line: 10, removed: 1, inserted: 5));
-    layout.edited(edit);
+    layout.edited(edit, const {});
     await tester.pumpWidget(_view(layout, scroll));
 
     expect(lines[first + 4], text);
@@ -180,7 +181,7 @@ void main() {
 
     final end = lines.endOf(12);
     final removal = lines.replace(lines.startOf(5), end, '');
-    layout.edited(removal);
+    layout.edited(removal, const {});
     await tester.pumpWidget(_view(layout, scroll));
     expect(lines[first - 3], text);
     expect(_top(tester, first - 3), moreOrLessEquals(top, epsilon: 0.01));
@@ -200,7 +201,7 @@ void main() {
       lines.endOf(3),
       ' ${'and more words ' * 30}',
     );
-    layout.edited(edit);
+    layout.edited(edit, const {});
     await tester.pumpWidget(_view(layout, scroll));
     final edited = _line(tester, 3);
     expect(edited.paragraph.plainText, lines[3]);

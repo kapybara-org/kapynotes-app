@@ -41,7 +41,7 @@ import 'package:kapy_notes/ui/app_logo.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
 import 'package:kapy_notes/ui/notes_list.dart' show PhoneCardFace;
-import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
+import 'package:kapy_notes/ui/sidebar.dart' show NoteRow, Sidebar;
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'app_test.dart' show MemoryStore, openNoteBody;
@@ -1559,6 +1559,84 @@ void main() {
     await drag.up();
     await tester.pumpAndSettle();
   });
+
+  // KAPY-75: a note's tab carried off the row onto Personal in the tree: the
+  // folder under the pointer lit, the card with the note's name following the
+  // pointer, and the tab left faint where it is. Let go, the toast says where
+  // the note went, and the tab stays open.
+  for (final brightness in [Brightness.dark, Brightness.light]) {
+    testWidgets('desktop ${brightness.name} folders, a tab dragged onto a '
+        'folder', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(1440, 900),
+        brightness: brightness,
+        withNote: false,
+      );
+      final folders = goldenFolders;
+      final work = folders.create('Work')!;
+      final clients = folders.create('Clients', parentId: work.id)!;
+      final personal = folders.create('Personal')!;
+      final ids = <String, String>{};
+      for (final (body, folder) in [
+        ('Call with Arjun\nPricing page by Friday', clients),
+        ('Gym plan\nVoice note', personal),
+        ('Dentist\nThursday 4pm', null),
+        ('Lisbon budget\n180 EUR + 232 EUR', null),
+      ]) {
+        final note = goldenNotes.create(body: body);
+        ids[note.title] = note.id;
+        if (folder != null) folders.file([note.id], folder.id);
+      }
+      goldenPrefs
+        ..setFolderOpen(work.id, true)
+        ..setFolderOpen(clients.id, true);
+      await tester.pumpAndSettle();
+      for (final title in ['Lisbon budget', 'Dentist']) {
+        await tester.tap(
+          find.descendant(
+            of: find.byType(Sidebar),
+            matching: find.byWidgetPredicate(
+              (widget) => widget is NoteRow && widget.note.id == ids[title],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+      goldenPrefs.foldersShown = true;
+      await tester.pumpAndSettle();
+      final drag = await tester.startGesture(
+        tester.getCenter(
+          find.descendant(
+            of: find.byType(NoteTabRow),
+            matching: find.text('Dentist'),
+          ),
+        ),
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveBy(const Offset(0, 60));
+      await tester.pump();
+      await drag.moveTo(
+        tester.getCenter(find.byKey(ValueKey('folder-${personal.id}'))),
+      );
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile(
+          'goldens/desktop_${brightness.name}_folders_tab_drag.png',
+        ),
+      );
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(goldenFolders.tree.folderOf(ids['Dentist']!), personal.id);
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile(
+          'goldens/desktop_${brightness.name}_folders_tab_moved.png',
+        ),
+      );
+    });
+  }
 
   // r5's folder in a tab (26IU-0) with KAPY-72's Add notes beside it (d1): a
   // note's tab and the folder's in front, the page with the folder inside as

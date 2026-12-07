@@ -72,7 +72,9 @@ class NoteGlance {
     required this.media,
   });
 
-  /// The first line under the title, without a checkbox or heading mark.
+  /// The first line under the title, without a checkbox or heading mark. A
+  /// table's header row and its rule are never it, and a table's rows only
+  /// when no words follow the table.
   final String? line;
 
   /// What [line] calculates to, when it is a calculation.
@@ -91,6 +93,8 @@ class NoteGlance {
 
   static final _read = Expando<(CalcEngine?, NoteGlance)>();
 
+  static final _fence = RegExp(r'^(?:```|~~~)');
+
   static NoteGlance of(Note note, CalcEngine? engine) {
     final cached = _read[note];
     if (cached != null && identical(cached.$1, engine)) return cached.$2;
@@ -101,20 +105,33 @@ class NoteGlance {
     var atStart = 0;
     var start = 0;
     var row = false;
+    var code = false;
+    var inCode = false;
     for (var i = 0; i < lines.length; i++) {
       final text = lines[i]
           .replaceAll(NoteAttachmentRef.placeholder, '')
           .trim();
       if (text.isNotEmpty) {
+        final fence = titled && _fence.hasMatch(text);
         if (!titled) {
           titled = true;
-        } else if (at == null && noteLineWords(text).isNotEmpty) {
-          // The first line with words to show: not an empty item, nor the
-          // rule under a table's header.
-          at = i;
-          atStart = start;
-          row = tableRowWords(text) != null;
+        } else if (noteLineWords(text).isNotEmpty) {
+          // The first line with words to show: not an empty item, a table's
+          // header or its rule, nor a code block's fence. A table's row
+          // gives way to the first words after it.
+          final isRow = tableRowWords(text) != null;
+          final header =
+              isRow &&
+              i + 1 < lines.length &&
+              (tableRowCells(lines[i + 1])?.isEmpty ?? false);
+          if (!header && (at == null || (row && !isRow))) {
+            at = i;
+            atStart = start;
+            row = isRow;
+            code = inCode;
+          }
         }
+        if (fence) inCode = !inCode;
       }
       start += lines[i].length + 1;
     }
@@ -130,7 +147,8 @@ class NoteGlance {
                 .replaceAll(NoteAttachmentRef.placeholder, '')
                 .trim();
     }
-    final answer = at == null || engine == null || row
+    // Code is shown as written, and works nothing out in the note either.
+    final answer = at == null || engine == null || row || code
         ? null
         : engine.evaluateDocument(
             lines.take(at + 1).join('\n'),

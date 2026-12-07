@@ -1283,6 +1283,121 @@ void main() {
       );
     }, variant: TargetPlatformVariant.desktop());
 
+    testWidgets('a task card opens its menu from the keyboard, the menu key or '
+        'Shift+F10 on the focused card, and ↵ on it does what its click does '
+        '(KAP-738)', (tester) async {
+      await setUpTasks(tester, errands);
+      await pumpScreen(tester);
+
+      Future<void> focus(Finder card) async {
+        bool inside() {
+          var found = false;
+          FocusManager.instance.primaryFocus?.context?.visitAncestorElements((
+            element,
+          ) {
+            found = found || element == card.evaluate().single;
+            return !found;
+          });
+          return found;
+        }
+
+        for (var press = 0; press < 30 && !inside(); press++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+        }
+        expect(inside(), isTrue, reason: 'Tab reaches the card');
+      }
+
+      Finder menu(String entry) => find.byKey(ValueKey('task-menu-$entry'));
+      final left = find.byKey(const ValueKey('tasks-pair-left'));
+      final right = find.byKey(const ValueKey('tasks-pair-right'));
+
+      await focus(left);
+      await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+      await tester.pumpAndSettle();
+      expect(menu('Do now'), findsNothing, reason: 'F10 alone is not the menu');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.f10);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(menu('Do now'), findsOneWidget);
+      expect(menu('Remove…'), findsOneWidget);
+      final card = tester.getRect(left);
+      final shown = tester.getRect(
+        find.byKey(const ValueKey('kapy-context-menu')),
+      );
+      expect(shown.overlaps(card), isTrue, reason: 'it opens at the card');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(menu('Do now'), findsNothing);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+      await tester.pumpAndSettle();
+      expect(menu('Add to Up next'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+
+      await focus(right);
+      await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+      await tester.pumpAndSettle();
+      await tester.tap(menu('Add to Up next'));
+      await settle(tester);
+      expect(item('Book flights').dotted, isTrue);
+
+      String rightWords() =>
+          (tasks.choiceIn(null).stage as PairStage).right.words;
+      final before = rightWords();
+      await focus(find.byKey(const ValueKey('tasks-pair-left')));
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await settle(tester);
+      expect(
+        rightWords(),
+        isNot(before),
+        reason: '↵ keeps it, as a click does',
+      );
+
+      tasks.doNow(tasks.read().open.first);
+      await pumpScreen(tester);
+      await focus(
+        find.ancestor(
+          of: find.byKey(const ValueKey('tasks-do-now')),
+          matching: find.byType(TaskCardMenu),
+        ),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+      await tester.pumpAndSettle();
+      expect(menu('Mark done'), findsOneWidget);
+      expect(menu('Do now'), findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets('on a phone a long press on a task card opens the row menu, '
+        'as on a row (KAP-738)', (tester) async {
+      await setUpTasks(tester, errands);
+      await pumpScreen(tester, phone: true);
+      await tester.longPress(find.byKey(const ValueKey('tasks-pair-right')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('task-menu-Add to Up next')), findsOne);
+      await tester.tap(find.byKey(const ValueKey('task-menu-Add to Up next')));
+      await settle(tester);
+      expect(item('Book flights').dotted, isTrue);
+
+      await tester.longPress(find.byKey(const ValueKey('tasks-pair-left')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('task-menu-Do now')));
+      await settle(tester);
+      await tester.longPress(
+        find.descendant(
+          of: find.byKey(const ValueKey('tasks-do-now')),
+          matching: find.text('Do now'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('task-menu-Mark done')), findsOne);
+      expect(find.byKey(const ValueKey('task-menu-Do now')), findsNothing);
+    });
+
     testWidgets('the menu reads out to screen readers as actions', (
       tester,
     ) async {

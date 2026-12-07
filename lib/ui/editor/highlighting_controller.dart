@@ -8,6 +8,7 @@ import '../../calc/highlight.dart';
 import '../../core/editor_font.dart';
 import '../../core/note_link.dart';
 import '../../core/theme.dart';
+import '../../data/note.dart' show Note;
 import '../../data/note_format.dart';
 import 'code_highlighting.dart';
 import 'editor_formatting.dart';
@@ -420,6 +421,7 @@ class HighlightingController extends TextEditingController {
         hang: forced == null
             ? markdownLinePrefix(text, start).contentStart - start
             : 0,
+        scrolls: forced?.block,
       );
     };
   }
@@ -474,6 +476,7 @@ class HighlightingController extends TextEditingController {
       base: base,
       scaler: scaler,
       titleEnd: _lineEndAt(source, 0),
+      titleSizeEnd: _titleSizeEnd(source.substring(0, _lineEndAt(source, 0))),
       // Paper's sage on the page, a step lighter than the accent in the dark.
       linkColor: _palette.accentText,
       errorColor: colors.error,
@@ -514,11 +517,10 @@ class HighlightingController extends TextEditingController {
   /// block's lines, its fences while they are hidden, and a table's
   /// delimiter line, which has nothing to show. A code block's lines also
   /// start [EditorMetrics.codeInset] in from the panel.
-  List<({int start, int end, double row, double inset})> _forcedRows(
-    MarkdownAnalysis analysis,
-    MarkdownConcealment concealment,
-  ) {
-    final rows = <({int start, int end, double row, double inset})>[];
+  List<({int start, int end, double row, double inset, int? block})>
+  _forcedRows(MarkdownAnalysis analysis, MarkdownConcealment concealment) {
+    final rows =
+        <({int start, int end, double row, double inset, int? block})>[];
     for (final block in analysis.blocks) {
       if (block.kind != MarkdownBlockKind.code) continue;
       final fences = analysis.fencesOf(block);
@@ -534,6 +536,7 @@ class HighlightingController extends TextEditingController {
           end: open.end,
           row: EditorMetrics.codeOpenRow,
           inset: 0,
+          block: null,
         ));
       }
       rows.add((
@@ -541,6 +544,7 @@ class HighlightingController extends TextEditingController {
         end: closeHidden ? close.start : block.end,
         row: EditorMetrics.codeRow,
         inset: EditorMetrics.codeInset,
+        block: block.start,
       ));
       if (closeHidden) {
         rows.add((
@@ -548,13 +552,20 @@ class HighlightingController extends TextEditingController {
           end: close.end,
           row: EditorMetrics.codeCloseRow,
           inset: 0,
+          block: null,
         ));
       }
     }
     for (final table in analysis.tables) {
       for (final row in table.rows) {
         if (_tableRows[row.start] case final height?) {
-          rows.add((start: row.start, end: row.end, row: height, inset: 0));
+          rows.add((
+            start: row.start,
+            end: row.end,
+            row: height,
+            inset: 0,
+            block: null,
+          ));
         }
       }
       // Hidden, the delimiter line has nothing to show and no row of its own.
@@ -565,6 +576,7 @@ class HighlightingController extends TextEditingController {
           end: table.delimiterEnd,
           row: 0.01,
           inset: 0,
+          block: null,
         ));
       }
     }
@@ -582,6 +594,7 @@ class HighlightingController extends TextEditingController {
     final base = styling.base;
     final scaler = styling.scaler;
     final titleEnd = styling.titleEnd;
+    final titleSizeEnd = styling.titleSizeEnd;
     final linkColor = styling.linkColor;
     final composing = styling.composing;
     final spans = styling.spans.overlapping(from, to);
@@ -616,6 +629,7 @@ class HighlightingController extends TextEditingController {
     }
 
     cut(titleEnd);
+    cut(titleSizeEnd);
     for (final span in spans) {
       cut(span.start);
       cut(span.end);
@@ -869,7 +883,7 @@ class HighlightingController extends TextEditingController {
           script == null ? '' : source.substring(script.start, script.end),
         );
       }
-      if (start < titleEnd) {
+      if (start < titleSizeEnd) {
         segmentStyle = noteTitleStyle(segmentStyle, writingFont: _writingFont);
       }
       final done = checked || marked(MarkdownStyle.doneTask);
@@ -1643,6 +1657,10 @@ typedef _Styling = ({
   TextStyle base,
   TextScaler scaler,
   int titleEnd,
+
+  /// Where the title's size ends: [titleEnd], or where a long first line
+  /// goes on at the note's own size past what a title holds.
+  int titleSizeEnd,
   Color linkColor,
   Color errorColor,
   TextRange? composing,
@@ -1656,7 +1674,7 @@ typedef _Styling = ({
   _Sorted<_Stretch> stretches,
   _Sorted<MarkdownMath> formulas,
   _Sorted<CodeToken> code,
-  _Sorted<({int start, int end, double row, double inset})> rows,
+  _Sorted<({int start, int end, double row, double inset, int? block})> rows,
   Map<int, int> copies,
 });
 
@@ -1720,3 +1738,12 @@ class _NoteSpan extends TextSpan {
   @override
   List<InlineSpanSemanticsInformation> getSemanticsInformation() => _semantics;
 }
+
+/// Where the title size ends on [line], the note's first: as far as its
+/// title holds, counted past any heading marks, as [Note.title] counts.
+int _titleSizeEnd(String line) {
+  final lead = _headingLead.matchAsPrefix(line)!.end;
+  return lead + Note.titleCut(line.substring(lead));
+}
+
+final _headingLead = RegExp(r'\s*(?:#{1,6}\s*)?');

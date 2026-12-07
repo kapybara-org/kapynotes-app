@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
 import '../core/toast.dart';
+import 'context_menu.dart';
 
 /// The notes list and the page: side by side, with a divider the user can
 /// drag, where the window has room for both, and the list over the page where
@@ -95,7 +96,9 @@ class _SplitViewState extends State<SplitView> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => KapyMenuPane(child: _panes(context));
+
+  Widget _panes(BuildContext context) {
     final palette = context.palette;
     final overlay = widget.overlay;
 

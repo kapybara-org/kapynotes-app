@@ -34,12 +34,17 @@ class SyncPane extends StatelessWidget {
   const SyncPane({
     super.key,
     required this.account,
+    this.wasSignedIn = false,
     this.middle = const [],
     this.saveTextFile,
     this.passphraseGenerator,
   });
 
   final Account account;
+
+  /// This install was signed in before, so signing in again is what keeps
+  /// its notes syncing.
+  final bool wasSignedIn;
 
   /// Groups between the account's own and the way out of it: the plan and
   /// sharing, in settings.
@@ -53,7 +58,10 @@ class SyncPane extends StatelessWidget {
       listenable: account,
       builder: (context, _) => switch (account.state) {
         AccountState.restoring => const _Busy(),
-        AccountState.signedOut => _SignInForm(account: account),
+        AccountState.signedOut => _SignInForm(
+          account: account,
+          wasSignedIn: wasSignedIn,
+        ),
         AccountState.needsProfile => _ProfileSetup(account: account),
         AccountState.needsPassphrase => _PassphraseForm(
           account: account,
@@ -217,8 +225,9 @@ class _Message extends StatelessWidget {
 enum _SignInStep { email, code, password, resetRequest, resetCode }
 
 class _SignInForm extends StatefulWidget {
-  const _SignInForm({required this.account});
+  const _SignInForm({required this.account, required this.wasSignedIn});
   final Account account;
+  final bool wasSignedIn;
 
   @override
   State<_SignInForm> createState() => _SignInFormState();
@@ -326,7 +335,11 @@ class _SignInFormState extends State<_SignInForm> {
           'We will email a reset code. Your passphrase and notes will not change.',
         _ =>
           widget.account.signedOutReason ??
-              'Sync encrypted notes across your devices.',
+              (widget.wasSignedIn
+                  ? "You're not signed in. New changes are only on this "
+                        'device. Sign in again to sync them.'
+                  : "You're not signed in. Notes are only on this device. "
+                        'Sign in to sync them across your devices, encrypted.'),
       },
       children: [
         if (!KeyringStatus.instance.available)

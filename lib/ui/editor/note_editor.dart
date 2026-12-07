@@ -10,7 +10,6 @@ import 'package:flutter/gestures.dart'
         Drag,
         GestureBinding,
         HitTestResult,
-        HorizontalDragGestureRecognizer,
         PointerDeviceKind,
         PointerPanZoomStartEvent,
         PointerScrollEvent,
@@ -94,6 +93,7 @@ import '../../sync/aead.dart' show randomKey;
 import '../../images/image_codec.dart';
 import '../../images/image_ingest.dart';
 import '../../images/image_picker.dart';
+import '../../audio/microphone_settings.dart';
 import '../../audio/voice_player.dart';
 import '../../data/blob_store.dart';
 import '../../images/note_image_provider.dart';
@@ -119,6 +119,7 @@ import 'video_shrink_card.dart';
 import 'paste_feedback.dart';
 import 'remote_carets.dart';
 import 'note_field.dart';
+import 'note_gestures.dart';
 import 'note_sliver.dart'
     show LineSpan, LineTrailing, NoteFound, NoteWash, lineTrailingGap;
 import 'task_details_chrome.dart';
@@ -1141,6 +1142,10 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// back to this editor.
   void releaseKeyboard() => _focusNode.unfocus();
 
+  /// Whether what is typed comes here: the note's text has the keyboard, and
+  /// with it the platform's text input.
+  bool get hasKeyboard => mounted && _focusNode.hasPrimaryFocus;
+
   /// Places the caret after the note's final character and brings it on
   /// screen. A new note the person names opens with its title selected.
   void focusAtEnd() {
@@ -1459,6 +1464,22 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   /// up within a round trip to the platform; this is generous for a slow one.
   static const _staleInputWindow = Duration(seconds: 2);
 
+  /// Whether [newValue] reads as typing over the selection [oldValue] shows,
+  /// which only an edit built on what is shown can know of: a title chosen
+  /// to type over as New note starts the blank note open over (KAP-761).
+  static bool _typesOverSelection(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final selection = oldValue.selection;
+    if (!selection.isValid || selection.isCollapsed) return false;
+    final before = oldValue.text.substring(0, selection.start);
+    final after = oldValue.text.substring(selection.end);
+    return newValue.text.length >= before.length + after.length &&
+        newValue.text.startsWith(before) &&
+        newValue.text.endsWith(after);
+  }
+
   /// The first input formatter: an edit from the keyboard built on the text
   /// the editor showed before it last took the store's.
   ///
@@ -1486,7 +1507,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       return newValue;
     }
     if (oldValue.text != take.to ||
-        DateTime.now().difference(take.at) > _staleInputWindow) {
+        DateTime.now().difference(take.at) > _staleInputWindow ||
+        _typesOverSelection(oldValue, newValue)) {
       _lastTake = null;
       return newValue;
     }
@@ -1822,6 +1844,16 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
   VoiceRecordingSession? get _liveSession {
     final session = widget.recording?.session;
     return session != null && session.noteId == widget.noteId ? session : null;
+  }
+
+  /// Where a silent microphone is fixed, from the bar that asks about it.
+  Future<void> _chooseMicrophone() async {
+    if (await openMicrophoneSettings() || !mounted) return;
+    Toast.show(
+      context,
+      'Choose a microphone in your sound settings',
+      isError: true,
+    );
   }
 
   NoteVoiceChip _voiceChip(NoteVoiceRef ref) {
@@ -4757,9 +4789,22 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     }
   }
 
+  /// Takes a typed command's words out once it has run. One typed over a new
+  /// note's title, as a "/" typed into its selected [Note.untitled] is, gives
+  /// the title back and leaves the caret on the line below for what it
+  /// inserts: an empty first line shows no title at all, so without it the
+  /// note was left a blank page.
   void _consumeSlashCommand(TextRange range) {
+    final value = replaceSlashCommandRange(_controller.value, range, '');
     _replaceCommandValue(
-      replaceSlashCommandRange(_controller.value, range, ''),
+      range.start == 0 && value.text.startsWith('\n')
+          ? TextEditingValue(
+              text: '${Note.untitled}${value.text}',
+              selection: const TextSelection.collapsed(
+                offset: Note.untitled.length + 1,
+              ),
+            )
+          : value,
     );
   }
 
@@ -5205,6 +5250,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
         row: span.row,
         inset: span.inset,
         hang: span.hang,
+        scrolls: span.scrolls,
       );
     }
     return (
@@ -5214,6 +5260,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
       row: EditorMetrics.page ? 22 : 44,
       inset: span.inset,
       hang: 0,
+      scrolls: null,
     );
   }
 
@@ -10459,6 +10506,8 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               onResume: widget.recording?.resume,
               onStop: widget.onRecordVoice,
               onCancel: () => unawaited(widget.recording!.cancel()),
+              onKeep: widget.recording?.keepThroughSilence,
+              onChooseMicrophone: () => unawaited(_chooseMicrophone()),
             ),
           ] else if (!AppPlatform.isMobile)
             SizedBox(height: MediaQuery.paddingOf(context).bottom)
@@ -10549,9 +10598,9 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           child: RawGestureDetector(
             behavior: HitTestBehavior.translucent,
             gestures: {
-              _TableScrollRecognizer:
-                  GestureRecognizerFactoryWithHandlers<_TableScrollRecognizer>(
-                    () => _TableScrollRecognizer(
+              SidewaysDragRecognizer:
+                  GestureRecognizerFactoryWithHandlers<SidewaysDragRecognizer>(
+                    () => SidewaysDragRecognizer(
                       over: (position) => _scrollableTableAt(position) != null,
                     ),
                     (recognizer) => recognizer
@@ -11727,68 +11776,4 @@ class _PageDragRecognizer extends VerticalDragGestureRecognizer {
   @override
   bool isPointerPanZoomAllowed(PointerPanZoomStartEvent event) =>
       super.isPointerPanZoomAllowed(event) && allowed(event.position);
-}
-
-/// A sideways drag by a finger or on a trackpad that starts on a table wider
-/// than its frame: it scrolls the table. A mouse drag there still selects.
-///
-/// A finger's drag is taken once it is plainly sideways, at half the touch
-/// slop: the field's own drag, which on Android moves the selection, waits
-/// for the whole slop, and a drag that goes up or down first is left to the
-/// note's scroll.
-class _TableScrollRecognizer extends HorizontalDragGestureRecognizer {
-  _TableScrollRecognizer({required this.over})
-    : super(
-        supportedDevices: const {
-          PointerDeviceKind.touch,
-          PointerDeviceKind.stylus,
-          PointerDeviceKind.trackpad,
-        },
-      );
-
-  final bool Function(Offset position) over;
-
-  final Map<int, Offset> _downs = {};
-  Offset _moved = Offset.zero;
-
-  @override
-  bool isPointerAllowed(PointerEvent event) =>
-      over(event.position) && super.isPointerAllowed(event);
-
-  @override
-  void addAllowedPointer(PointerDownEvent event) {
-    _downs[event.pointer] = event.position;
-    _moved = Offset.zero;
-    super.addAllowedPointer(event);
-  }
-
-  @override
-  void handleEvent(PointerEvent event) {
-    if (event is PointerMoveEvent && _downs[event.pointer] != null) {
-      _moved = event.position - _downs[event.pointer]!;
-    }
-    super.handleEvent(event);
-  }
-
-  @override
-  bool hasSufficientGlobalDistanceToAccept(
-    PointerDeviceKind pointerDeviceKind,
-    double? deviceTouchSlop,
-  ) =>
-      (_moved.dx.abs() >= (deviceTouchSlop ?? kTouchSlop) / 2 &&
-          _moved.dx.abs() > _moved.dy.abs() * 2) ||
-      super.hasSufficientGlobalDistanceToAccept(
-        pointerDeviceKind,
-        deviceTouchSlop,
-      );
-
-  @override
-  void didStopTrackingLastPointer(int pointer) {
-    _downs.clear();
-    super.didStopTrackingLastPointer(pointer);
-  }
-
-  @override
-  bool isPointerPanZoomAllowed(PointerPanZoomStartEvent event) =>
-      over(event.position) && super.isPointerPanZoomAllowed(event);
 }
