@@ -207,6 +207,9 @@ class StoreUpdates extends ChangeNotifier {
   /// The version this phone runs, empty until it has been read.
   String get installedVersion => _packageInfo?.version.trim() ?? '';
 
+  /// The running build's number, or empty before it has been read.
+  String get installedBuild => _packageInfo?.buildNumber.trim() ?? '';
+
   /// The store's last answer, whatever it says.
   StoreOffer? get latest => _latest;
 

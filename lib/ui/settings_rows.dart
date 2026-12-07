@@ -892,25 +892,26 @@ class SettingsSegmented<T> extends StatelessWidget {
             ? Border.all(color: palette.controlBorder)
             : null,
       ),
+      // A touch control fills the width it is given, and at the end of a
+      // row, where nothing bounds it, takes the width of its words.
       child: InkLayer(
-        child: pointer
-            ? Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final option in options) ...[
-                    if (option != options.first) const SizedBox(width: 2),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final fill = !pointer && constraints.hasBoundedWidth;
+            return Row(
+              mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min,
+              children: [
+                for (final option in options) ...[
+                  if (option != options.first) const SizedBox(width: 2),
+                  if (fill)
+                    Expanded(child: segment(option))
+                  else
                     Flexible(child: segment(option)),
-                  ],
                 ],
-              )
-            : Row(
-                children: [
-                  for (final option in options) ...[
-                    if (option != options.first) const SizedBox(width: 2),
-                    Expanded(child: segment(option)),
-                  ],
-                ],
-              ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }

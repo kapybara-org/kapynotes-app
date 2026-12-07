@@ -13,6 +13,7 @@ import 'package:kapy_notes/data/update_checker.dart';
 import 'package:kapy_notes/data/voice_prefs.dart';
 import 'package:kapy_notes/ui/back_forward.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
+import 'package:kapy_notes/ui/settings/settings_glyphs.dart';
 import 'package:kapy_notes/ui/settings_search.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -186,8 +187,8 @@ void main() {
   });
 
   for (final by in StepBy.values) {
-    testWidgets('${by.name}: a swipe or the mouse buttons move between '
-        'categories, and Back leaves a search', (tester) async {
+    testWidgets('${by.name}: a swipe or the mouse buttons walk the pages '
+        'seen, and Back leaves a search', (tester) async {
       await _open(tester, platform: defaultTargetPlatform);
       final content = find.byKey(const ValueKey('settings-dialog-content'));
       Finder shown(SettingsSection section) => find.byWidgetPredicate(
@@ -196,8 +197,17 @@ void main() {
             widget.key == const ValueKey('settings-pane-title') &&
             widget.data == section.label,
       );
-      expect(shown(SettingsSection.appearance), findsOneWidget);
+      expect(shown(SettingsSection.general), findsOneWidget);
 
+      await stepOver(tester, content, BackForwardStep.back, by);
+      expect(shown(SettingsSection.general), findsOneWidget);
+      for (final section in [
+        SettingsSection.appearance,
+        SettingsSection.notes,
+      ]) {
+        await tester.tap(find.byKey(ValueKey('settings-rail-${section.name}')));
+        await tester.pumpAndSettle();
+      }
       await stepOver(tester, content, BackForwardStep.back, by);
       expect(shown(SettingsSection.appearance), findsOneWidget);
       await stepOver(tester, content, BackForwardStep.forward, by);
@@ -294,10 +304,12 @@ void main() {
         of: _field,
         matching: find.byWidgetPredicate(
           (widget) =>
-              widget is KapyIcon && widget.icon == KapyIcons.searchRounded,
+              widget is SettingsGlyphIcon &&
+              widget.glyph == SettingsGlyph.search,
         ),
       );
       expect(tester.getSize(icon), const Size.square(13));
+      expect(tester.getSize(_field).height, 28);
     });
 
     testWidgets('is waiting in the field when settings opens, and Return '
@@ -308,13 +320,13 @@ void main() {
 
       await _type(tester, 'dark');
       expect(_resultTargets(tester).first, 'mode-setting');
-      // Where it lives, and what it changes.
+      // Under the section it lives in.
       expect(
         find.descendant(
-          of: _result('mode-setting'),
+          of: find.byKey(const ValueKey('settings-search-results')),
           matching: find.text('Appearance'),
         ),
-        findsOneWidget,
+        findsWidgets,
       );
 
       await tester.testTextInput.receiveAction(TextInputAction.search);
@@ -398,9 +410,7 @@ void main() {
     ) async {
       await _open(tester, platform: TargetPlatform.macOS);
       await _type(tester, 'export');
-      await tester.tap(
-        find.byKey(const ValueKey('settings-section-shortcuts')),
-      );
+      await tester.tap(find.byKey(const ValueKey('settings-rail-shortcuts')));
       await tester.pumpAndSettle();
 
       expect(tester.widget<TextField>(_field).controller!.text, isEmpty);
@@ -443,11 +453,12 @@ void main() {
       // would, and followed.
       final titles = <String, String>{};
       for (final section in [
+        'General',
         'Appearance',
         'Notes',
         'Voice',
-        'Window',
         'Shortcuts',
+        'Privacy',
         'About',
       ]) {
         await _type(tester, section);
@@ -491,14 +502,18 @@ void main() {
   });
 
   group('on a phone', () {
-    testWidgets('has no field of its own: a setting found on Home opens the '
-        'sheet on its row', (tester) async {
+    testWidgets('has a touch-sized field on the list, and a setting found on '
+        'Home opens the sheet on its row', (tester) async {
       await _open(
         tester,
         platform: TargetPlatform.iOS,
         size: const Size(390, 844),
       );
-      expect(_field, findsNothing);
+      expect(tester.getSize(_field).height, 38);
+      expect(tester.widget<TextField>(_field).focusNode!.hasFocus, isFalse);
+      await _type(tester, 'spelling');
+      expect(_result('spell-check-toggle'), findsOneWidget);
+      await _type(tester, '');
       await tester.tap(find.byKey(const ValueKey('settings-sheet-done')));
       await tester.pumpAndSettle();
 
