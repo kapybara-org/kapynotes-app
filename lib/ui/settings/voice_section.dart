@@ -59,7 +59,7 @@ extension _VoiceSection on _SettingsDialogState {
     final chosen = await showDialog<String>(
       context: context,
       builder: (context) => SimpleDialog(
-        title: const Text('Language'),
+        title: const Text('Language you speak'),
         children: [
           for (final code in [null, ...speechLanguages.keys])
             SimpleDialogOption(
@@ -306,7 +306,7 @@ extension _VoiceSection on _SettingsDialogState {
     await _loadLivePair(live);
   }
 
-  /// Settings › Voice & AI › Live translation, shown only where this device
+  /// Settings › Voice notes › Live translation, shown only where this device
   /// can hear and translate on its own.
   List<_Group> _liveGroups(VoicePrefs prefs) {
     final live = widget.liveTranslation;
@@ -327,10 +327,11 @@ extension _VoiceSection on _SettingsDialogState {
           _toggle(
             'voice-live-toggle',
             'Live translation',
-            denied
+            'See what’s said, and its translation, while you record.',
+            subtitle: denied
                 ? 'The microphone is off for Kapy Notes, so live '
                       'translation can’t start.'
-                : 'See what’s said, and its translation, while you record.',
+                : null,
             value: on,
             onChanged: _liveBusy
                 ? null
@@ -343,7 +344,7 @@ extension _VoiceSection on _SettingsDialogState {
               'voice-live-allow',
               AppPlatform.isIOS
                   ? 'Allow in iPhone Settings'
-                  : 'Allow in System Settings',
+                  : 'Open System Settings',
               keywords: keywords,
               onTap: () => unawaited(live.engine.openSettings()),
               control: KapyIcon(
@@ -353,30 +354,13 @@ extension _VoiceSection on _SettingsDialogState {
               ),
             ),
           if (on) ...[
-            _Setting(
-              'voice-live-spoken',
-              'Spoken language',
-              subtitle: 'The language you record in',
-              keywords: keywords,
-              value: _languageName(prefs.language),
-              control: SettingsMenuButton(
-                key: const ValueKey('voice-live-spoken-menu'),
-                label: _languageName(prefs.language),
-                onPressed: () => unawaited(_pickSpeechLanguage(prefs)),
-              ),
-              onTap: () => unawaited(_pickSpeechLanguage(prefs)),
-            ),
-            _Setting(
+            _picker(
               'voice-live-to',
               'Translate to',
+              value: to == null ? 'Choose' : _liveName(to),
+              onPressed: changeTarget,
+              buttonKey: const ValueKey('voice-live-to-menu'),
               keywords: keywords,
-              value: to == null ? null : _liveName(to),
-              control: SettingsMenuButton(
-                key: const ValueKey('voice-live-to-menu'),
-                label: to == null ? 'Choose' : _liveName(to),
-                onPressed: changeTarget,
-              ),
-              onTap: changeTarget,
             ),
             if (AppPlatform.isMobile)
               _toggle(
@@ -394,15 +378,12 @@ extension _VoiceSection on _SettingsDialogState {
               ),
           ],
         ],
-        after: [
-          if (_liveNote case final note?)
-            SettingsNote(note)
-          else if (on)
-            SettingsNote(
-              'Translated on this $kapyDeviceWord. It’s free, and nothing '
-              'you say leaves it.',
-            ),
-        ],
+        note:
+            _liveNote ??
+            (on
+                ? 'Translated on $kapyThisDevice. It’s free, and nothing you '
+                      'say leaves it.'
+                : 'Shows what’s said in another language as it’s spoken.'),
       ),
       if (on &&
           AppPlatform.isAndroid &&
@@ -477,7 +458,7 @@ extension _VoiceSection on _SettingsDialogState {
     final total = _deviceMemoryBytes;
     if (total == null || total >= model.minimumMemoryBytes) return null;
     return 'Needs ${fileSize(model.minimumMemoryBytes)} memory · '
-        'This device has ${fileSize(total)}';
+        '${'${kapyThisDevice[0].toUpperCase()}${kapyThisDevice.substring(1)}'} has ${fileSize(total)}';
   }
 
   /// Starts a download, asking for agreement first where the model's licence
@@ -527,17 +508,16 @@ extension _VoiceSection on _SettingsDialogState {
     ];
   }
 
-  /// What the setting says, which is where its download shows: nobody
-  /// pressed a button on a recording to start it.
-  String _removeNoiseSubtitle(NoiseRemovals noise, VoicePrefs prefs) {
-    const usual = 'From each new recording. Your original is kept';
-    if (!prefs.removeNoise) return usual;
+  /// Where the noise setting's download shows: nobody pressed a button on a
+  /// recording to start it. Null while there is nothing to say.
+  String? _removeNoiseState(NoiseRemovals noise, VoicePrefs prefs) {
+    if (!prefs.removeNoise) return null;
     final model = noise.models.stateOf(noise.model);
     if (model.isBusy) return 'Downloading… ${(model.progress * 100).floor()}%';
     if (model.status == LocalModelStatus.failed) {
       return "Couldn't download noise removal. It tries again with your next recording";
     }
-    return usual;
+    return null;
   }
 
   List<_Group> _voiceGroups() {
@@ -569,69 +549,71 @@ extension _VoiceSection on _SettingsDialogState {
     final cloudSummarises =
         signedIn &&
         (summaries?.engine ?? prefs.summaryEngine) == SummaryEngine.cloud;
+    final device = kapyThisDevice;
     String engineLabel(Enum engine) =>
-        engine.name == 'cloud' ? 'Cloud' : 'This device';
+        engine.name == 'cloud' ? 'Online' : 'On $device';
+    final language = _languageName(prefs.language);
+    final noiseState = noise == null ? null : _removeNoiseState(noise, prefs);
     return [
-      _Group('Voice notes', [
-        _toggle(
-          'voice-summary-toggle',
-          'Make a summary',
-          'A title and key points after each recording',
-          value: prefs.summarize,
-          onChanged: (value) => prefs.summarize = value,
-          byDefault: true,
-          keywords: ['summarise', 'summarize', 'recording', 'voice note'],
-        ),
-        if (noise != null)
-          _toggle(
-            'voice-remove-noise-toggle',
-            'Always remove noise from recordings',
-            _removeNoiseSubtitle(noise, prefs),
-            value: prefs.removeNoise,
-            onChanged: (value) {
-              prefs.removeNoise = value;
-              if (value) unawaited(noise.prepare());
-            },
-            byDefault: false,
-            keywords: ['noise', 'background', 'clean', 'recording'],
-          ),
-        _Setting(
-          'voice-language-row',
-          'Language',
-          subtitle: 'The language you speak in recordings',
-          keywords: ['speech', 'transcription language', 'detect'],
-          value: _languageName(prefs.language),
-          changed: prefs.language != null,
-          control: SettingsMenuButton(
-            key: const ValueKey('voice-language-menu'),
-            label: _languageName(prefs.language),
-            onPressed: () => unawaited(_pickSpeechLanguage(prefs)),
-          ),
-          onTap: () => unawaited(_pickSpeechLanguage(prefs)),
-        ),
-      ]),
-      ..._liveGroups(prefs),
       _Group(
-        'Transcription',
+        'Recording',
         [
+          _picker(
+            'voice-language-row',
+            'Language you speak',
+            about: 'The language you speak in recordings and live translation',
+            value: AppPlatform.isIOS && prefs.language == null
+                ? 'Detect'
+                : language,
+            changed: prefs.language != null,
+            onPressed: () => unawaited(_pickSpeechLanguage(prefs)),
+            buttonKey: const ValueKey('voice-language-menu'),
+            keywords: [
+              'Language',
+              'Spoken language',
+              'speech',
+              'transcription language',
+              'detect',
+            ],
+          ),
+          if (noise != null)
+            _toggle(
+              'voice-remove-noise-toggle',
+              'Remove background noise',
+              'From each new recording. Your original is kept',
+              subtitle: noiseState,
+              value: prefs.removeNoise,
+              onChanged: (value) {
+                prefs.removeNoise = value;
+                if (value) unawaited(noise.prepare());
+              },
+              byDefault: false,
+              keywords: [
+                'Always remove noise from recordings',
+                'noise',
+                'background',
+                'clean',
+                'recording',
+              ],
+            ),
           _Setting(
             'transcribe-with',
-            'Transcribe with',
-            subtitle:
+            'Speech to text',
+            about:
                 transcription?.note ??
-                (signedIn
-                    ? 'Cloud is quicker. This device works offline'
-                    : 'Cloud needs you signed in. This device works offline'),
+                'Online is quicker. On $device works offline',
             keywords: [
+              'Turn speech into text',
+              'Transcribe with',
               'transcribe',
               'transcript',
-              'speech to text',
               'dictation',
               'cloud',
+              'online',
               'offline',
               'local',
             ],
-            value: cloudTranscribes ? 'Cloud' : 'This device',
+            value: cloudTranscribes ? 'Online' : 'On $device',
             wide: true,
             control: SettingsSegmented<TranscriptEngine>(
               options: TranscriptEngine.values,
@@ -654,31 +636,34 @@ extension _VoiceSection on _SettingsDialogState {
                 widget.onTranscriptionReady?.call();
               },
             ),
-            below: builtInSpeech
-                ? null
-                : _DeviceEngineLine(
-                    key: const ValueKey('local-transcription-line'),
-                    store: store,
-                    model: speechModel,
-                    unavailableNote: switch (_deviceTranscriptState) {
-                      TranscriberReadiness.preparing =>
-                        'Preparing language support',
-                      TranscriberReadiness.needsSystemFeature =>
-                        'Allow Speech Recognition in system settings',
-                      _ => null,
-                    },
-                    onDownload: speechModel == null || store == null
-                        ? null
-                        : () => unawaited(_startDownload(store, speechModel)),
-                  ),
           ),
-        ],
-        after: [
-          if (consented && signedIn)
-            _ConsentNote(
-              busy: _speechBusy,
-              onWithdraw: () => unawaited(_setTranscription(false)),
+          if (!builtInSpeech)
+            _Setting(
+              'offline-speech',
+              'Offline speech',
+              keywords: ['speech model', 'download', 'offline', 'local'],
+              row: _OfflineModelRow(
+                key: const ValueKey('local-transcription-line'),
+                title: 'Offline speech',
+                store: store,
+                model: speechModel,
+                unavailableNote: switch (_deviceTranscriptState) {
+                  TranscriberReadiness.preparing => 'Preparing language support',
+                  TranscriberReadiness.needsSystemFeature =>
+                    'Allow Speech Recognition in system settings',
+                  _ => null,
+                },
+                onDownload: speechModel == null || store == null
+                    ? null
+                    : () => unawaited(_startDownload(store, speechModel)),
+              ),
             ),
+        ],
+        note:
+            transcription?.note ??
+            'Online is quicker and needs you signed in. On $device works '
+                'offline, and nothing leaves it.',
+        after: [
           if (_speechError case final error?)
             Padding(
               padding: EdgeInsets.fromLTRB(
@@ -700,17 +685,32 @@ extension _VoiceSection on _SettingsDialogState {
       _Group(
         'Summaries',
         [
+          _toggle(
+            'voice-summary-toggle',
+            'Make a summary',
+            'A title and key points after each recording',
+            value: prefs.summarize,
+            onChanged: (value) => prefs.summarize = value,
+            byDefault: true,
+            keywords: ['summarise', 'summarize', 'recording', 'voice note'],
+          ),
           if (deviceSummariesPossible)
             _Setting(
               'summarise-with',
-              'Summarise with',
-              subtitle:
+              'Summaries made',
+              about:
                   summaries?.note ??
-                  ((AppPlatform.isMacOS || AppPlatform.isIOS)
-                      ? 'This device uses Apple Intelligence or a downloaded model'
-                      : 'This device uses a downloaded model'),
-              keywords: ['summary', 'apple intelligence', 'offline', 'local'],
-              value: cloudSummarises ? 'Cloud' : 'This device',
+                  'Online is quicker. On $device works offline',
+              keywords: [
+                'Summarise with',
+                'summary',
+                'apple intelligence',
+                'online',
+                'cloud',
+                'offline',
+                'local',
+              ],
+              value: cloudSummarises ? 'Online' : 'On $device',
               wide: true,
               control: SettingsSegmented<SummaryEngine>(
                 options: SummaryEngine.values,
@@ -719,50 +719,60 @@ extension _VoiceSection on _SettingsDialogState {
                     : SummaryEngine.device,
                 labelFor: engineLabel,
                 keyFor: (engine) => ValueKey('summarise-with-${engine.name}'),
-                enabledFor: (engine) => engine == SummaryEngine.cloud
-                    ? signedIn && (summaries?.cloudSelectable ?? true)
-                    : _deviceReady(summaryModel, builtIn: builtInSummary),
+                enabledFor: (engine) =>
+                    prefs.summarize &&
+                    (engine == SummaryEngine.cloud
+                        ? signedIn && (summaries?.cloudSelectable ?? true)
+                        : _deviceReady(summaryModel, builtIn: builtInSummary)),
                 onSelected: (engine) => prefs.summaryEngine = engine,
               ),
-              below: builtInSummary
-                  ? null
-                  : _DeviceEngineLine(
-                      key: const ValueKey('local-summary-line'),
-                      store: store,
-                      model: summaryModel,
-                      blockedReason: summaryModel == null
-                          ? null
-                          : _downloadBlockedReason(summaryModel),
-                      unavailableNote: switch (_deviceSummaryState) {
-                        SummarizerReadiness.needsSystemFeature =>
-                          'Turn on Apple Intelligence in System Settings',
-                        SummarizerReadiness.preparing =>
-                          'Apple Intelligence is still preparing',
-                        _ => null,
-                      },
-                      onDownload: summaryModel == null || store == null
-                          ? null
-                          : () =>
-                                unawaited(_startDownload(store, summaryModel)),
-                    ),
             )
           else
             _Setting(
               'summarise-with',
-              'Summarise with',
-              subtitle:
+              'Summaries made',
+              about:
                   summaries?.note ??
                   (signedIn
-                      ? 'This computer has no model of its own for summaries'
-                      : 'Made in the cloud once you sign in'),
-              keywords: ['summary', 'cloud'],
-              value: 'Cloud',
-              control: const SettingsValue('Cloud'),
+                      ? '$device has no model of its own for summaries'
+                      : 'Made online once you sign in'),
+              keywords: ['Summarise with', 'summary', 'online', 'cloud'],
+              value: 'Online',
+              control: const SettingsValue('Online', chevron: false),
+            ),
+          if (deviceSummariesPossible && !builtInSummary)
+            _Setting(
+              'offline-summaries',
+              'Offline summaries',
+              keywords: ['apple intelligence', 'download', 'offline', 'local'],
+              row: _OfflineModelRow(
+                key: const ValueKey('local-summary-line'),
+                title:
+                    summaryModel == null &&
+                        (AppPlatform.isMacOS || AppPlatform.isIOS)
+                    ? 'Apple Intelligence'
+                    : 'Offline summaries',
+                store: store,
+                model: summaryModel,
+                blockedReason: summaryModel == null
+                    ? null
+                    : _downloadBlockedReason(summaryModel),
+                unavailableNote: switch (_deviceSummaryState) {
+                  SummarizerReadiness.needsSystemFeature =>
+                    'Turn on Apple Intelligence in System Settings',
+                  SummarizerReadiness.preparing =>
+                    'Apple Intelligence is still preparing',
+                  _ => null,
+                },
+                onDownload: summaryModel == null || store == null
+                    ? null
+                    : () => unawaited(_startDownload(store, summaryModel)),
+              ),
             ),
           _Setting(
             'summary-instructions',
             'Summary instructions',
-            subtitle: 'What a summary should focus on',
+            about: 'What a summary should focus on',
             keywords: ['prompt', 'instructions', 'focus', 'summary style'],
             value: prefs.summaryInstruction == null ? 'Default' : 'Your own',
             changed: prefs.summaryInstruction != null,
@@ -772,23 +782,28 @@ extension _VoiceSection on _SettingsDialogState {
             onTap: () => unawaited(_editSummaryInstruction(prefs)),
           ),
         ],
+        note:
+            summaries?.note ??
+            'A summary adds a title and key points, and your recording is '
+                'always kept.',
         after: [
           if (_localModelCredits.isNotEmpty)
             _ModelCredits(models: _localModelCredits),
         ],
       ),
-      ..._kapyAiGroups(),
+      ..._liveGroups(prefs),
     ];
   }
 }
 
 /// What the device half of an engine needs before it can be chosen — a
-/// download, a permission, more memory — said under the choice, with the
-/// button that gets it. Says nothing once the device is ready and there is
-/// nothing to manage.
-class _DeviceEngineLine extends StatelessWidget {
-  const _DeviceEngineLine({
+/// download, a permission, more memory — as a row of its own, with the button
+/// that gets it. Not drawn once the device is ready and there is nothing to
+/// manage.
+class _OfflineModelRow extends StatelessWidget {
+  const _OfflineModelRow({
     super.key,
+    required this.title,
     required this.store,
     required this.model,
     required this.unavailableNote,
@@ -796,6 +811,7 @@ class _DeviceEngineLine extends StatelessWidget {
     this.blockedReason,
   });
 
+  final String title;
   final LocalModelStore? store;
   final DownloadableModel? model;
 
@@ -810,15 +826,10 @@ class _DeviceEngineLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = this.store;
     final model = this.model;
-    final palette = context.palette;
-    final style = TextStyle(
-      fontSize: SettingsMetrics.subtitleSize,
-      color: palette.textDescription,
-    );
     if (store == null || model == null) {
-      return Text(
-        unavailableNote ?? 'Not available on this device',
-        style: style,
+      return SettingsRow(
+        title: title,
+        subtitle: unavailableNote ?? 'Not available on $kapyThisDevice',
       );
     }
     final state = store.stateOf(model);
@@ -860,62 +871,17 @@ class _DeviceEngineLine extends StatelessWidget {
     final line =
         blocked ??
         (here
-            ? '${model.name} · on this device'
+            ? '${fileSize(model.bytes)} on $kapyThisDevice'
             : state.status == LocalModelStatus.waitingForWifi
-            ? '${model.name} · waiting for Wi-Fi'
-            : '${model.name} · ${fileSize(model.bytes)} download');
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(child: Text(line, style: style)),
-            ?action,
-          ],
-        ),
-        if (state.isBusy || state.error != null) ...[
-          const SizedBox(height: 8),
-          _ModelProgress(state: state),
-        ],
-      ],
-    );
-  }
-}
-
-/// The agreement to send recordings to the cloud, and the way to take it
-/// back: quiet, under the choice it is about.
-class _ConsentNote extends StatelessWidget {
-  const _ConsentNote({required this.busy, required this.onWithdraw});
-
-  final bool busy;
-  final VoidCallback onWithdraw;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = TextStyle(
-      fontSize: SettingsMetrics.noteSize,
-      height: 1.4,
-      color: context.palette.textTertiary,
-    );
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        SettingsMetrics.inset,
-        6,
-        SettingsMetrics.inset,
-        0,
-      ),
-      child: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Text('You agreed to cloud transcription. ', style: style),
-          _NoteLink(
-            key: const ValueKey('voice-transcription-off'),
-            label: 'Withdraw',
-            style: style,
-            onTap: busy ? null : onWithdraw,
-          ),
-        ],
-      ),
+            ? 'Waiting for Wi-Fi'
+            : '${fileSize(model.bytes)} download');
+    return SettingsRow(
+      title: title,
+      subtitle: line,
+      trailing: action,
+      below: state.isBusy || state.error != null
+          ? _ModelProgress(state: state)
+          : null,
     );
   }
 }

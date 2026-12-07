@@ -13,202 +13,248 @@ extension _KapyAiSection on _SettingsDialogState {
   List<_Group> _kapyAiGroups() {
     final ai = _kapyAi;
     if (ai == null) return const [];
-    final word = kapyDeviceWord;
-    final keys = widget.shortcuts
-        .bindingFor(ShortcutAction.toggleKapyAi)
-        ?.keycapLabel;
-    final deviceLine = kapyDeviceModelLine(ai.device);
-    // What Kapy AI does, which stays true even when nothing on this device can
-    // answer: the note then says what would make it work.
-    final blurb = [
-      'Answers from your notes in a panel beside the page',
-      if (keys != null && AppPlatform.isDesktop) '$keys opens it',
-    ].join('. ');
+    final device = kapyThisDevice;
+    final keys = AppPlatform.isDesktop
+        ? widget.shortcuts.bindingFor(ShortcutAction.toggleKapyAi)?.keycapLabel
+        : null;
+    final deviceShown =
+        ai.device.model != null &&
+        ai.device.status != DeviceModelStatus.unavailable;
     final accounts = [...ai.accounts]
       ..sort((a, b) => a.kind.index.compareTo(b.kind.index));
+    final memories = ai.memories;
     return [
-      _Group('Kapy AI', [
-        _toggle(
-          'kapy-ai-toggle',
-          'Kapy AI',
-          switch (ai.device.note) {
-            final note? => '$blurb. $note',
-            null when ai.device.status == DeviceModelStatus.unavailable =>
-              'No model on this device. Kapy AI Cloud on Pro still answers, '
-                  'and so does a key you add',
-            null => blurb,
-          },
-          value: ai.enabled,
-          onChanged: (value) => ai.enabled = value,
-          byDefault: true,
-          keywords: ['ai', 'assistant', 'ask', 'chat', 'questions', 'answers'],
-        ),
-        _Setting(
-          'kapy-ai-default-model',
-          'Default model',
-          subtitle: ai.isPro
-              ? 'Used for new chats. Each chat can switch in the panel'
-              : 'Kapy AI Cloud is part of Pro',
-          keywords: ['model', 'cloud', 'on this device', 'new chats'],
-          value: kapyDefaultModelLabel(ai.defaultModel),
-          control: KapyDefaultModelButton(kapyAi: ai),
-        ),
-        if (deviceLine != null)
+      _Group(
+        null,
+        [
+          _toggle(
+            'kapy-ai-toggle',
+            'Kapy AI',
+            'Answers from your notes in a panel beside the page',
+            value: ai.enabled,
+            onChanged: (value) => ai.enabled = value,
+            byDefault: true,
+            keys: keys,
+            keywords: [
+              'ai',
+              'assistant',
+              'ask',
+              'chat',
+              'questions',
+              'answers',
+            ],
+          ),
+          _Setting(
+            'kapy-ai-default-model',
+            'Answers come from',
+            about: ai.isPro
+                ? 'Used for new chats. Each chat can switch in the panel'
+                : 'Kapy AI online is part of Pro',
+            keywords: [
+              'Default model',
+              'model',
+              'online',
+              'cloud',
+              'on this device',
+              'new chats',
+            ],
+            value: kapyDefaultModelLabel(ai.defaultModel),
+            control: KapyDefaultModelButton(kapyAi: ai),
+          ),
+          if (!ai.isPro)
+            _Setting(
+              'kapy-ai-see-plans',
+              'Kapy AI online comes with Pro',
+              keywords: ['Pro', 'plans', 'upgrade', 'subscribe', 'cloud'],
+              control: SettingsRowButton(
+                key: const ValueKey('kapy-ai-see-plans-button'),
+                label: 'See plans',
+                prominent: true,
+                onPressed: _showPlan,
+              ),
+            ),
+        ],
+        note: switch (ai.device.status) {
+          _ when ai.device.note != null => ai.device.note,
+          DeviceModelStatus.unavailable =>
+            'No model on $device. Kapy AI online on Pro still answers, and so '
+                'does an app or account you add.',
+          _ when ai.isPro =>
+            'Kapy AI online is quickest, and your chats aren’t kept there.',
+          _ =>
+            '${_capital(device)} answers offline. Kapy AI online is quicker '
+                'for bigger questions.',
+        },
+      ),
+      if (deviceShown)
+        _Group(null, [
           _Setting(
             'kapy-ai-device-model',
-            'On-device model',
-            subtitle: deviceLine,
+            'Use Kapy AI without the internet',
+            about: kapyDeviceModelLine(ai.device),
             keywords: [
-              'gemma',
+              'On-device model',
               'apple intelligence',
               'offline',
               'local',
               'download',
             ],
-            control: kapyDeviceModelControl(ai),
+            row: SettingsRow(
+              title: 'Use Kapy AI without the internet',
+              subtitle: kapyDeviceModelLine(ai.device),
+              trailing: kapyDeviceModelControl(ai),
+            ),
           ),
-        _Setting(
-          'kapy-ai-clear-history',
-          'Clear chat history',
-          subtitle: ai.chatsSync
-              ? 'Deletes every Kapy AI chat on all your devices'
-              : 'Deletes every Kapy AI chat on this $word',
-          keywords: ['delete chats', 'history', 'conversations'],
-          control: SettingsRowButton(
-            key: const ValueKey('kapy-ai-clear'),
-            label: 'Clear…',
+        ], note: 'Answers stay on $device.'),
+      if (memories != null) _memoryGroup(memories),
+      _Group(
+        AppPlatform.isMobile
+            ? 'Accounts and apps'
+            : 'Answer with an app you already use',
+        [
+          for (final account in accounts)
+            _Setting(
+              kapyAccountRowId(account.kind),
+              kapyAccountTitle(account.kind),
+              about: kapyAccountLine(account),
+              keywords: switch (account.kind) {
+                KapyAccountKind.codex => ['openai', 'gpt', 'codex cli'],
+                KapyAccountKind.claudeCode => ['anthropic', 'claude'],
+                KapyAccountKind.openRouter => [
+                  'Your key',
+                  'Your own key',
+                  'api key',
+                  'key',
+                  'gemini',
+                ],
+              },
+              row: KapyAccountRow(kapyAi: ai, account: account),
+            ),
+          if (AppPlatform.isMobile)
+            const _Setting(
+              'kapy-ai-connected-apps',
+              'Connected apps',
+              about: 'On your computer',
+              keywords: ['assistants', 'mcp', 'claude code', 'codex', 'cursor'],
+              control: SettingsValue('On your computer', chevron: false),
+            ),
+        ],
+        note: AppPlatform.isMobile
+            ? 'Use an AI account you already pay for. Apps like Claude Code '
+                  'connect on your Mac or PC.'
+            : 'Kapy AI can answer through apps on $device, or with an AI '
+                  'account you already pay for.',
+      ),
+      _Group(
+        null,
+        [
+          _Setting(
+            'kapy-ai-clear-history',
+            'Clear chat history…',
+            about: ai.chatsSync
+                ? 'Deletes every Kapy AI chat on all your devices'
+                : 'Deletes every Kapy AI chat on $device',
+            keywords: ['delete chats', 'history', 'conversations'],
             destructive: true,
-            onPressed: () => unawaited(_clearKapyHistory(ai)),
+            onTap: () => unawaited(_clearKapyHistory(ai)),
           ),
-        ),
-      ]),
-      if (ai.memories case final memories?) _memoryGroup(ai, memories),
-      if (accounts.isNotEmpty)
-        _Group(
-          'Your accounts',
-          [
-            for (final account in accounts)
-              _Setting(
-                kapyAccountRowId(account.kind),
-                kapyAccountName(account.kind),
-                subtitle: kapyAccountLine(account),
-                keywords: switch (account.kind) {
-                  KapyAccountKind.codex => ['openai', 'gpt', 'codex cli'],
-                  KapyAccountKind.claudeCode => ['anthropic', 'claude'],
-                  KapyAccountKind.openRouter => ['api key', 'key', 'gemini'],
-                },
-                row: KapyAccountRow(kapyAi: ai, account: account),
-              ),
-          ],
-          note:
-              'Models from a plan or key you already have. Hidden notes never '
-              'go to them',
-        ),
+          if (memories != null)
+            _Setting(
+              'kapy-ai-forget-all',
+              'Forget what Kapy AI remembers…',
+              about: 'Deletes everything Kapy AI remembers, ${_where(memories)}',
+              keywords: [
+                'Forget everything',
+                'forget',
+                'delete memories',
+                'clear memory',
+              ],
+              destructive: true,
+              onTap: memories.all.isEmpty
+                  ? null
+                  : () => unawaited(_forgetEverything(memories)),
+            ),
+        ],
+        note: 'Each asks first and says what goes.',
+      ),
     ];
   }
 
-  /// What Kapy AI remembers: the switch, the list, and Forget everything.
-  _Group _memoryGroup(KapyAi ai, KapyMemories memories) {
+  static String _capital(String text) =>
+      '${text[0].toUpperCase()}${text.substring(1)}';
+
+  String _where(KapyMemories memories) =>
+      memories.syncing ? 'on all your devices' : 'on $kapyThisDevice';
+
+  /// What Kapy AI remembers: the switch and the list.
+  _Group _memoryGroup(KapyMemories memories) {
     final count = memories.all.length;
-    final where = memories.syncing
-        ? 'on all your devices'
-        : 'on this $kapyDeviceWord';
-    return _Group('Memory', [
-      _toggle(
-        'kapy-ai-memory-toggle',
-        'Memory',
-        'Remembers what you tell Kapy AI, like your name or how you like '
-            'answers',
-        value: memories.on,
-        onChanged: (value) => memories.on = value,
-        byDefault: true,
-        keywords: ['remember', 'memory', 'memories', 'forget', 'personal'],
-      ),
-      _Setting(
-        'kapy-ai-memories',
-        'What Kapy AI remembers',
-        subtitle: count == 0
-            ? 'Nothing yet'
-            : '${count == 1 ? '1 thing' : '$count things'}, kept $where',
-        keywords: ['memories', 'remembered', 'edit', 'delete'],
-        control: SettingsRowButton(
-          key: const ValueKey('kapy-ai-memories-open'),
-          label: 'See all',
-          onPressed: () => unawaited(showKapyMemories(context, memories)),
+    return _Group(
+      'Memory',
+      [
+        _toggle(
+          'kapy-ai-memory-toggle',
+          'Remember what matters',
+          'Remembers what you tell Kapy AI, like your name or how you like '
+              'answers',
+          value: memories.on,
+          onChanged: (value) => memories.on = value,
+          byDefault: true,
+          keywords: [
+            'Memory',
+            'remember',
+            'memories',
+            'forget',
+            'personal',
+          ],
         ),
-      ),
-      _Setting(
-        'kapy-ai-forget-all',
-        'Forget everything',
-        subtitle: 'Deletes everything Kapy AI remembers, $where',
-        keywords: ['forget', 'delete memories', 'clear memory'],
-        control: SettingsRowButton(
-          key: const ValueKey('kapy-ai-forget-all-button'),
-          label: 'Forget…',
-          destructive: true,
-          onPressed: count == 0
-              ? null
-              : () => unawaited(_forgetEverything(memories, where)),
+        _Setting(
+          'kapy-ai-memories',
+          'What Kapy AI remembers',
+          about: count == 0
+              ? 'Nothing yet'
+              : '${count == 1 ? '1 thing' : '$count things'}, kept '
+                    '${_where(memories)}',
+          keywords: ['memories', 'remembered', 'see all', 'edit', 'delete'],
+          value: count == 0 ? 'None' : '$count',
+          onTap: () => unawaited(showKapyMemories(context, memories)),
+          control: SettingsValue(
+            count == 0 ? 'None' : '$count',
+            key: const ValueKey('kapy-ai-memories-open'),
+          ),
         ),
-      ),
-    ]);
+      ],
+      note: 'Short facts you tell it, used in later chats. Kept ${_where(memories)}.',
+    );
   }
 
-  Future<void> _forgetEverything(KapyMemories memories, String where) async {
-    final forget = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Forget everything?'),
-        content: Text(
-          'Kapy AI forgets everything it remembers, $where. '
+  Future<void> _forgetEverything(KapyMemories memories) async {
+    final forget = await showSettingsConfirm(
+      context,
+      title: 'Forget what Kapy AI remembers?',
+      body:
+          'Kapy AI forgets everything it remembers, ${_where(memories)}. '
           'This can’t be undone.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            key: const ValueKey('kapy-ai-forget-all-confirm'),
-            onPressed: () => Navigator.of(context).pop(true),
-            style: KapyTheme.destructiveButton(context),
-            child: const Text('Forget'),
-          ),
-        ],
-      ),
+      action: 'Forget',
+      actionKey: const ValueKey('kapy-ai-forget-all-confirm'),
     );
-    if (forget == true) memories.forgetAll();
+    if (forget) memories.forgetAll();
   }
 
   /// Asks once: where chats sync this reaches every device.
   Future<void> _clearKapyHistory(KapyAi ai) async {
-    final clear = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Clear chat history?'),
-        content: Text(
-          [
-            ai.chatsSync
-                ? 'Every Kapy AI chat is deleted on all your devices.'
-                : 'Every Kapy AI chat on this $kapyDeviceWord is deleted.',
-            if (ai.hasRecaps) 'This also deletes your recaps.',
-            'This can’t be undone.',
-          ].join(' '),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            key: const ValueKey('kapy-ai-clear-confirm'),
-            onPressed: () => Navigator.of(context).pop(true),
-            style: KapyTheme.destructiveButton(context),
-            child: const Text('Clear'),
-          ),
-        ],
-      ),
+    final clear = await showSettingsConfirm(
+      context,
+      title: 'Clear chat history?',
+      body: [
+        ai.chatsSync
+            ? 'Every Kapy AI chat is deleted on all your devices.'
+            : 'Every Kapy AI chat on $kapyThisDevice is deleted.',
+        if (ai.hasRecaps) 'This also deletes your recaps.',
+      ].join(' '),
+      action: 'Clear',
+      actionKey: const ValueKey('kapy-ai-clear-confirm'),
     );
-    if (clear == true) await ai.clearHistory();
+    if (clear) await ai.clearHistory();
   }
 }
