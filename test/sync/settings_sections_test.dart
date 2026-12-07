@@ -323,6 +323,78 @@ void main() {
     expect(find.byKey(const ValueKey('sharing-people')), findsOneWidget);
   });
 
+  // Every usage row search offers is one the plan draws: a free plan has no
+  // online allowances to show.
+  for (final pro in [false, true]) {
+    testWidgets('a search finds the security rows and the usage rows on '
+        '${pro ? 'Pro' : 'a free plan'}, and each lands on its row', (
+      tester,
+    ) async {
+      await pumpSettings(
+        tester,
+        size: const Size(1000, 800),
+        asSheet: false,
+        section: SettingsSection.general,
+        entitlements: pro
+            ? const Entitlements(
+                plan: 'pro',
+                storageBytes: 1024 * 1024 * 1024,
+                storageUsedBytes: 0,
+                speechSecondsPerMonth: 120 * 60,
+                speechCreditSeconds: 0,
+                summaryGenerationsPerMonth: 1000,
+                sync: true,
+                sharing: true,
+              )
+            : _freePlan,
+      );
+      final field = find.byKey(const ValueKey('settings-search'));
+      const online = ['plan-transcription-usage', 'plan-summary-usage'];
+      for (final (query, targets) in [
+        ('Passphrase', ['passphrase-row']),
+        ('Recovery key', ['recovery-key-row']),
+        ('Sign out other devices', ['sign-out-others-row']),
+        (
+          'usage',
+          [if (pro) ...online, 'plan-storage-usage', 'share-usage-counts'],
+        ),
+      ]) {
+        await tester.enterText(field, query);
+        await tester.pumpAndSettle();
+        for (final target in targets) {
+          expect(
+            find.byKey(ValueKey('settings-search-result-$target')),
+            findsOneWidget,
+            reason: '"$query" finds $target',
+          );
+        }
+        if (!pro && query == 'usage') {
+          for (final target in online) {
+            expect(
+              find.byKey(ValueKey('settings-search-result-$target')),
+              findsNothing,
+              reason: 'a free plan draws no $target',
+            );
+          }
+        }
+        for (final target in targets) {
+          await tester.enterText(field, query);
+          await tester.pumpAndSettle();
+          final result = find.byKey(ValueKey('settings-search-result-$target'));
+          await tester.ensureVisible(result);
+          await tester.pumpAndSettle();
+          await tester.tap(result);
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(ValueKey(target)),
+            findsOneWidget,
+            reason: '"$query" opens $target',
+          );
+        }
+      }
+    });
+  }
+
   testWidgets('Free is told sharing needs Pro before typing anything', (
     tester,
   ) async {

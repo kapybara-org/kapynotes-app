@@ -50,75 +50,50 @@ extension _AccountSection on _SettingsDialogState {
       return const [];
     }
     return [
-      _Group(
-        null,
-        [
-          _Setting(
-            'password-row',
-            'Password',
-            about: 'For signing in without an emailed code',
-            keywords: const ['sign in', 'log in', 'login', 'change password'],
-            row: PasswordRow(account: account),
-          ),
-        ],
-        note: passwordNote(account.hasPassword),
-      ),
-      _Group(
-        null,
-        [
-          _Setting(
-            'passphrase-row',
-            'Passphrase',
-            about: 'Locks your notes so only you can read them',
-            keywords: const [
-              'encryption',
-              'change passphrase',
-              'unlock',
-              'key',
-            ],
-            row: PassphraseRow(account: account),
-          ),
-          _Setting(
-            'recovery-key-row',
-            'Recovery key',
-            about: 'Gets you back in if you forget the passphrase',
-            keywords: const ['recovery', 'lost passphrase', 'backup key'],
-            row: RecoveryKeyRow(account: account),
-          ),
-        ],
-        note: encryptionNote(account),
-      ),
-      if (account.canRestore)
-        _Group(
-          null,
-          [
-            _Setting(
-              'restore-row',
-              'Notes from before the reset',
-              about: 'Brings back what the old passphrase locked',
-              keywords: const ['restore', 'reset', 'old passphrase'],
-              row: RestoreRow(account: account),
-            ),
-          ],
-          note: restoreNote(account),
+      _Group(null, [
+        _Setting(
+          'password-row',
+          'Password',
+          about: 'For signing in without an emailed code',
+          keywords: const ['sign in', 'log in', 'login', 'change password'],
+          row: PasswordRow(account: account),
         ),
-      _Group(
-        null,
-        [
+      ], note: passwordNote(account.hasPassword)),
+      _Group(null, [
+        _Setting(
+          'passphrase-row',
+          'Passphrase',
+          about: 'Locks your notes so only you can read them',
+          keywords: const ['encryption', 'change passphrase', 'unlock', 'key'],
+          row: PassphraseRow(account: account),
+        ),
+        _Setting(
+          'recovery-key-row',
+          'Recovery key',
+          about: 'Gets you back in if you forget the passphrase',
+          keywords: const ['recovery', 'lost passphrase', 'backup key'],
+          row: RecoveryKeyRow(account: account),
+        ),
+      ], note: encryptionNote(account)),
+      if (account.canRestore)
+        _Group(null, [
           _Setting(
-            'sign-out-others-row',
-            'Sign out other devices',
-            about: 'Every device but this one signs out',
-            keywords: const [
-              'other devices',
-              'sessions',
-              'log out everywhere',
-            ],
-            row: SignOutOthersRow(account: account),
+            'restore-row',
+            'Notes from before the reset',
+            about: 'Brings back what the old passphrase locked',
+            keywords: const ['restore', 'reset', 'old passphrase'],
+            row: RestoreRow(account: account),
           ),
-        ],
-        note: 'Every device but this one signs out.',
-      ),
+        ], note: restoreNote(account)),
+      _Group(null, [
+        _Setting(
+          'sign-out-others-row',
+          'Sign out other devices',
+          about: 'Every device but this one signs out',
+          keywords: const ['other devices', 'sessions', 'log out everywhere'],
+          row: SignOutOthersRow(account: account),
+        ),
+      ], note: 'Every device but this one signs out.'),
     ];
   }
 
@@ -185,10 +160,10 @@ extension _AccountSection on _SettingsDialogState {
         'email',
       ]),
       entry('Invitations you sent', 'sharing-sent', const [
-          'pending',
-          'cancel invitation',
-          'invite link',
-        ]),
+        'pending',
+        'cancel invitation',
+        'invite link',
+      ]),
       entry('Join with a link or code', 'join-row', const [
         'invite',
         'invitation',
@@ -222,6 +197,15 @@ extension _AccountSection on _SettingsDialogState {
       group: group,
       keywords: keywords,
     );
+    // The usage rows are offered only where PlanGroup draws them.
+    final billing = account.billing;
+    final plan = billing?.entitlements;
+    final pro =
+        plan != null &&
+        (plan.isPro ||
+            ((billing?.trialRunning ?? false) &&
+                billing?.trialDaysLeft != null));
+    final cloud = widget.cloudAccess;
     return switch (account.state) {
       AccountState.ready => [
         entry(
@@ -251,24 +235,27 @@ extension _AccountSection on _SettingsDialogState {
           group: 'Plan',
           keywords: ['pro', 'free', 'trial', 'subscription', 'upgrade'],
         ),
-        entry(
-          'Online speech to text',
-          target: 'plan-transcription-usage',
-          group: 'Plan',
-          keywords: ['cloud transcription', 'minutes', 'usage', 'allowance'],
-        ),
-        entry(
-          'Online summaries',
-          target: 'plan-summary-usage',
-          group: 'Plan',
-          keywords: ['cloud summaries', 'summaries', 'usage', 'allowance'],
-        ),
-        entry(
-          'Storage',
-          target: 'plan-storage-usage',
-          group: 'Plan',
-          keywords: ['space', 'attachments', 'usage', 'quota', 'limit'],
-        ),
+        if (pro && (cloud?.cloudTranscriptionAllowed ?? true))
+          entry(
+            'Online speech to text',
+            target: 'plan-transcription-usage',
+            group: 'Plan',
+            keywords: ['cloud transcription', 'minutes', 'usage', 'allowance'],
+          ),
+        if (pro && (cloud?.cloudSummariesAllowed ?? true))
+          entry(
+            'Online summaries',
+            target: 'plan-summary-usage',
+            group: 'Plan',
+            keywords: ['cloud summaries', 'summaries', 'usage', 'allowance'],
+          ),
+        if (plan != null)
+          entry(
+            'Storage',
+            target: 'plan-storage-usage',
+            group: 'Plan',
+            keywords: ['space', 'attachments', 'usage', 'quota', 'limit'],
+          ),
         entry(
           'Sign out',
           target: 'sign-out-row',
