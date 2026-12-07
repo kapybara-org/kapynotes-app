@@ -4697,7 +4697,7 @@ void main() {
 
     final integration = DesktopIntegration(layoutPrefs: prefs);
     await pumpApp(tester, desktopIntegration: integration);
-    await openSettings(tester, section: SettingsSection.window);
+    await openSettings(tester, section: SettingsSection.general);
 
     final keepRunning = find.byKey(const ValueKey('keep-running-toggle'));
     await tester.ensureVisible(keepRunning);
@@ -4740,7 +4740,7 @@ void main() {
       tester,
       desktopIntegration: DesktopIntegration(layoutPrefs: prefs),
     );
-    await openSettings(tester, section: SettingsSection.window);
+    await openSettings(tester, section: SettingsSection.general);
 
     // A switch that cannot do anything is worse than no switch.
     expect(find.byKey(const ValueKey('login-item-toggle')), findsNothing);

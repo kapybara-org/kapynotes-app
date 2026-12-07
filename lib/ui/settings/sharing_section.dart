@@ -695,9 +695,9 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
     if (error == null || error.at != at) return const SizedBox.shrink();
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        SettingsMetrics.noteInset,
+        SettingsMetrics.inset,
         8,
-        SettingsMetrics.noteInset,
+        SettingsMetrics.inset,
         0,
       ),
       child: Semantics(
@@ -924,7 +924,6 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
       const SettingsNote(
         'Only the people you share a note with can read it. Not even Kapy '
         'can. Hidden notes are never shared.',
-        icon: KapyIcons.lockRounded,
       ),
       const SettingsNote(
         'If the safety code of someone you share with ever changes, you’ll '
@@ -934,7 +933,6 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
         "Something wrong? Block and report from the person's menu. One person "
         'reads every report, usually within $reportResponseDays working days, '
         'or write to $safetyContact.',
-        icon: KapyIcons.flagOutlined,
       ),
     ];
   }
@@ -1627,7 +1625,7 @@ class _Card extends StatelessWidget {
                 Divider(
                   height: hairline,
                   thickness: hairline,
-                  indent: SettingsMetrics.iconInset,
+                  indent: SettingsMetrics.inset,
                   color: palette.pageBorder,
                 ),
               children[index],
@@ -2137,7 +2135,7 @@ class _JoinField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: SettingsMetrics.padding,
+    padding: EdgeInsets.symmetric(horizontal: SettingsMetrics.inset),
     child: Row(
       children: [
         Expanded(

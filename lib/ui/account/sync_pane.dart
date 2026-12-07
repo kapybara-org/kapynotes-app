@@ -1181,7 +1181,7 @@ class _ProfileRow extends StatelessWidget {
     if (user == null) return const SizedBox.shrink();
     return Padding(
       key: const ValueKey('profile-card'),
-      padding: SettingsMetrics.padding,
+      padding: EdgeInsets.symmetric(horizontal: SettingsMetrics.inset),
       child: Row(
         children: [
           ProfileAvatar(

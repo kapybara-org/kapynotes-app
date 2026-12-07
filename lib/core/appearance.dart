@@ -5,7 +5,7 @@ enum AppearanceMode { system, light, dark }
 
 extension AppearanceModeDetails on AppearanceMode {
   String get label => switch (this) {
-    AppearanceMode.system => 'System',
+    AppearanceMode.system => 'Auto',
     AppearanceMode.light => 'Light',
     AppearanceMode.dark => 'Dark',
   };

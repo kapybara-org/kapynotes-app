@@ -116,6 +116,9 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _taskNoteShownKey = 'taskNoteShown.v1';
   static const String _taskNoteWidthKey = 'taskNoteWidth.v1';
   static const String _hiddenFolderVisibleKey = 'hiddenFolderVisible.v1';
+  static const String _sidebarVisibleKey = 'sidebarVisible.v1';
+  static const String _settingsSuggestionsDismissedKey =
+      'settingsSuggestionsDismissed.v1';
   static const String _askBeforeDeletingKey = 'askBeforeDeleting.v1';
   static const String _shareUsageCountsKey = 'shareUsageCounts.v1';
   static const String _notesGroupingKey = 'notesGrouping.v1';
@@ -186,6 +189,7 @@ class LayoutPrefs extends ChangeNotifier {
   bool _taskNoteShown = false;
   double _taskNoteWidth = defaultTaskNoteWidth;
   bool _sidebarVisible = false;
+  Set<String> _settingsSuggestionsDismissed = const {};
   bool _hiddenFolderVisible = true;
   bool _askBeforeDeleting = true;
   bool _shareUsageCounts = true;
@@ -485,9 +489,13 @@ class LayoutPrefs extends ChangeNotifier {
     _taskNoteWidth = _clampTaskNote(
       _readDouble(_taskNoteWidthKey) ?? defaultTaskNoteWidth,
     );
-    // Every launch begins on the page itself. Sidebar visibility is a window
-    // state for this session, not a preference carried into the next one.
-    _sidebarVisible = false;
+    _sidebarVisible = _store.read<bool>(_sidebarVisibleKey) ?? false;
+    _settingsSuggestionsDismissed = Set.unmodifiable(
+      _store
+              .read<List<Object?>>(_settingsSuggestionsDismissedKey)
+              ?.whereType<String>() ??
+          const <String>[],
+    );
     _hiddenFolderVisible = _store.read<bool>(_hiddenFolderVisibleKey) ?? true;
     _askBeforeDeleting = _store.read<bool>(_askBeforeDeletingKey) ?? true;
     _shareUsageCounts = _store.read<bool>(_shareUsageCountsKey) ?? true;
@@ -1156,6 +1164,23 @@ class LayoutPrefs extends ChangeNotifier {
 
   void toggleSidebar() {
     _sidebarVisible = !_sidebarVisible;
+    _store.put(_sidebarVisibleKey, _sidebarVisible);
+    notifyListeners();
+  }
+
+  /// The suggestions in Settings › General that were closed with ×, by id.
+  Set<String> get settingsSuggestionsDismissed => _settingsSuggestionsDismissed;
+
+  void dismissSettingsSuggestion(String id) {
+    if (_settingsSuggestionsDismissed.contains(id)) return;
+    _settingsSuggestionsDismissed = Set.unmodifiable({
+      ..._settingsSuggestionsDismissed,
+      id,
+    });
+    _store.putNow(
+      _settingsSuggestionsDismissedKey,
+      _settingsSuggestionsDismissed.toList(),
+    );
     notifyListeners();
   }
 

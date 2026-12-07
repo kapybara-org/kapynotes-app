@@ -60,10 +60,10 @@ List<SettingsSearchEntry<SettingsSection>> mcpSearchEntries(
     String? value,
     List<String> keywords = words,
   }) => SettingsSearchEntry(
-    section: SettingsSection.voice,
-    sectionLabel: SettingsSection.voice.label,
+    section: SettingsSection.connectedApps,
+    sectionLabel: SettingsSection.connectedApps.label,
     title: title,
-    icon: SettingsSection.voice.icon,
+    icon: SettingsSection.connectedApps.icon,
     target: target,
     group: mcpSectionLabel,
     description: description,
@@ -157,12 +157,8 @@ class _McpPaneState extends State<McpPane> {
           'a deleted note waits in Recently deleted. Kapy Notes needs to '
           '${AppPlatform.isLinux ? 'be running' : 'be open; it can stay in the menu bar'}.',
         ),
-        const SizedBox(height: SettingsMetrics.groupGap),
-        const SettingsLabel(
-          'Connect an app',
-          key: ValueKey('mcp-connect'),
-          caption: 'Each app can read your notes, or read and change them',
-        ),
+        SizedBox(height: SettingsMetrics.groupGap),
+        const SettingsLabel('Connect an app', key: ValueKey('mcp-connect')),
         if (!KeyringStatus.instance.available)
           const SettingsNote(KeyringNotice.connect),
         SettingsGroup(
@@ -174,7 +170,7 @@ class _McpPaneState extends State<McpPane> {
         ),
         ..._web(service),
         if (activity.isNotEmpty) ...[
-          const SizedBox(height: SettingsMetrics.groupGap),
+          SizedBox(height: SettingsMetrics.groupGap),
           Row(
             key: const ValueKey('mcp-changes'),
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -338,12 +334,8 @@ class _McpPaneState extends State<McpPane> {
     final on = service.webEnabled && service.webAvailable;
     final problem = _webError ?? service.webProblem;
     return [
-      const SizedBox(height: SettingsMetrics.groupGap),
-      const SettingsLabel(
-        'Assistants on the web',
-        key: ValueKey('mcp-web'),
-        caption: 'ChatGPT, Claude, Grok and others that work in a browser',
-      ),
+      SizedBox(height: SettingsMetrics.groupGap),
+      const SettingsLabel('Assistants on the web', key: ValueKey('mcp-web')),
       SettingsGroup(
         children: [
           SettingsToggleRow(

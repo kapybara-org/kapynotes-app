@@ -3,10 +3,12 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/platform.dart';
 import '../core/theme.dart';
 import 'compact_icon_button.dart';
 import 'control_surface.dart';
 import 'editor/editor_context_menu.dart';
+import 'settings/settings_glyphs.dart';
 import 'settings_rows.dart';
 
 /// One setting a search can find: what it is called, what else somebody
@@ -22,6 +24,7 @@ class SettingsSearchEntry<S> {
     required this.title,
     required this.icon,
     this.target,
+    this.page,
     this.group,
     this.keywords = const [],
     this.description,
@@ -38,6 +41,10 @@ class SettingsSearchEntry<S> {
   /// The key the setting's row already carries, which is how its pane is
   /// searched for it. Null for a whole category, which opens at its top.
   final String? target;
+
+  /// The page one level into the section that holds [target], such as
+  /// Account & sync's Sign-in and security. Null for the section itself.
+  final String? page;
 
   /// The heading the row sits under.
   final String? group;
@@ -179,6 +186,12 @@ class SettingsSearchField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    // A phone's field is the pill iOS Settings has; beside a pointer it is
+    // the sidebar's small field.
+    final touch = !AppPlatform.hasPointer;
+    final height = touch ? 38.0 : 28.0;
+    final size = touch ? 17.0 : 13.0;
+    final line = touch ? 22.0 : 16.0;
 
     return Focus(
       canRequestFocus: false,
@@ -205,7 +218,7 @@ class SettingsSearchField extends StatelessWidget {
       child: ValueListenableBuilder<TextEditingValue>(
         valueListenable: controller,
         builder: (context, value, _) => SizedBox(
-          height: 28,
+          height: height,
           child: TextField(
             key: const ValueKey('settings-search'),
             contextMenuBuilder: kapyTextFieldMenu,
@@ -217,44 +230,49 @@ class SettingsSearchField extends StatelessWidget {
             textInputAction: TextInputAction.search,
             onSubmitted: (_) => onSubmitted(),
             style: chromeStyle(
-              size: 12.5,
-              line: 14.5,
+              size: size,
+              line: line,
               weight: AppWeight.regular,
               color: palette.textPrimary,
             ),
-            cursorHeight: 14,
+            cursorHeight: line - 2,
             decoration: kapyFieldDecoration(
               context,
               hintText: 'Search',
               hintStyle: chromeStyle(
-                size: 12.5,
-                line: 14.5,
+                size: size,
+                line: line,
                 weight: AppWeight.regular,
-                color: palette.textSecondary,
+                color: palette.textTertiary,
               ),
-              fillColor: palette.cardBackground,
+              fillColor: touch
+                  ? palette.controlBackground
+                  : palette.cardBackground,
               borderColor: palette.increasedContrast
                   ? palette.controlBorder
                   : Colors.transparent,
               borderWidth: palette.increasedContrast ? 1 : 0,
-              radius: AppRadii.control,
+              radius: touch ? height / 2 : 7,
               caretFocus: true,
               // InputDecorator gives its prefix the whole adornment slot.
               // Center loosens those constraints so the glyph keeps its
               // intended size.
               prefixIcon: Padding(
-                padding: const EdgeInsets.only(left: 9, right: 7),
+                padding: EdgeInsets.only(
+                  left: touch ? 12 : 8,
+                  right: touch ? 7 : 6,
+                ),
                 child: Center(
                   widthFactor: 1,
                   heightFactor: 1,
-                  child: KapyIcon(
-                    KapyIcons.searchRounded,
-                    size: 13,
-                    color: palette.textSecondary,
+                  child: SettingsGlyphIcon(
+                    SettingsGlyph.search,
+                    size: touch ? 16 : 13,
+                    color: palette.textTertiary,
                   ),
                 ),
               ),
-              prefixIconConstraints: const BoxConstraints(minHeight: 26),
+              prefixIconConstraints: BoxConstraints(minHeight: height - 2),
               suffixIcon: value.text.isEmpty
                   ? null
                   : CompactIconButton(
@@ -271,14 +289,14 @@ class SettingsSearchField extends StatelessWidget {
                         size: AppControlMetrics.iconAdornment,
                       ),
                     ),
-              suffixIconConstraints: const BoxConstraints(
+              suffixIconConstraints: BoxConstraints(
                 minWidth: 30,
-                minHeight: 28,
+                minHeight: height,
               ),
-              contentPadding: const EdgeInsets.only(
+              contentPadding: EdgeInsets.only(
                 right: 10,
-                top: 8.5,
-                bottom: 8.5,
+                top: (height - line) / 2,
+                bottom: (height - line) / 2,
               ),
             ),
           ),
@@ -288,8 +306,8 @@ class SettingsSearchField extends StatelessWidget {
   }
 }
 
-/// What a search found, as rows that go to it — or, finding nothing, a line
-/// that says so rather than an empty pane.
+/// What a search found, under the section each is in, as rows that go to
+/// it — or, finding nothing, a line that says so rather than an empty pane.
 class SettingsSearchResults<S> extends StatelessWidget {
   const SettingsSearchResults({
     super.key,
@@ -297,6 +315,7 @@ class SettingsSearchResults<S> extends StatelessWidget {
     required this.results,
     required this.onOpen,
     required this.marked,
+    required this.tileFor,
   });
 
   final String query;
@@ -305,6 +324,9 @@ class SettingsSearchResults<S> extends StatelessWidget {
 
   /// The result Return opens, lit so a keyboard can see which.
   final int marked;
+
+  /// A section's tile, beside its name over its results.
+  final Widget Function(S section) tileFor;
 
   @override
   Widget build(BuildContext context) {
@@ -315,19 +337,13 @@ class SettingsSearchResults<S> extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 36),
         child: Column(
           children: [
-            KapyIcon(
-              KapyIcons.searchOffRounded,
-              size: 26,
-              color: palette.textTertiary,
-            ),
-            const SizedBox(height: 10),
             Text(
               'No results for “${query.trim()}”',
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: SettingsMetrics.titleSize,
-                fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(AppWeight.regular),
+              style: chromeStyle(
+                size: SettingsMetrics.titleSize,
+                line: SettingsMetrics.titleLine,
+                weight: AppWeight.regular,
                 color: palette.textSecondary,
               ),
             ),
@@ -338,8 +354,10 @@ class SettingsSearchResults<S> extends StatelessWidget {
               maxLines: 1,
               softWrap: false,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: SettingsMetrics.subtitleSize,
+              style: chromeStyle(
+                size: SettingsMetrics.subtitleSize,
+                line: SettingsMetrics.subtitleLine,
+                weight: AppWeight.regular,
                 color: palette.textTertiary,
               ),
             ),
@@ -347,32 +365,75 @@ class SettingsSearchResults<S> extends StatelessWidget {
         ),
       );
     }
-
+    // Each section once, where its first result falls; the rows keep their
+    // order within it, and the marked one is counted across all of them.
+    final order = <S>[];
+    final bySection = <S, List<int>>{};
+    for (var index = 0; index < results.length; index++) {
+      final section = results[index].section;
+      if (!bySection.containsKey(section)) order.add(section);
+      bySection.putIfAbsent(section, () => []).add(index);
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SettingsGroup(
-          children: [
-            for (var index = 0; index < results.length; index++)
-              _ResultRow(
-                key: ValueKey('settings-search-result-${results[index].id}'),
-                entry: results[index],
-                marked: index == marked,
-                onTap: results[index].elsewhere == null
-                    ? () => onOpen(results[index])
-                    : null,
-              ),
-          ],
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(3, 16, 3, 0),
-          child: Text(
-            'Also try “dark”, “hotkey”, “backup” or a key like “⌘H”.',
-            style: TextStyle(fontSize: 12.5, color: palette.textDescription),
+        for (final section in order) ...[
+          if (section != order.first)
+            SizedBox(height: SettingsMetrics.groupGap),
+          Padding(
+            padding: EdgeInsets.only(
+              left: SettingsMetrics.inset,
+              bottom: SettingsMetrics.headingGap,
+            ),
+            child: Row(
+              children: [
+                tileFor(section),
+                const SizedBox(width: 8),
+                Text(
+                  results[bySection[section]!.first].sectionLabel,
+                  style: chromeStyle(
+                    size: SettingsMetrics.headingSize,
+                    line: SettingsMetrics.headingLine,
+                    weight: AppWeight.regular,
+                    color: palette.textTertiary,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
+          SettingsGroup(
+            children: [
+              for (final index in bySection[section]!)
+                _ResultRow(
+                  key: ValueKey('settings-search-result-${results[index].id}'),
+                  entry: results[index],
+                  place: _placeFor(results[index]),
+                  marked: index == marked,
+                  onTap: results[index].elsewhere == null
+                      ? () => onOpen(results[index])
+                      : null,
+                ),
+            ],
+          ),
+        ],
       ],
     );
+  }
+
+  /// Where a result lives, or, when it was found by another word for it,
+  /// that word: "Appearance · also called dark mode".
+  String _placeFor(SettingsSearchEntry<S> entry) {
+    final phrase = _normalize(query);
+    if (entry.elsewhere == null &&
+        phrase.isNotEmpty &&
+        !_normalize(entry.title).contains(phrase)) {
+      for (final keyword in entry.keywords) {
+        if (_normalize(keyword).contains(phrase)) {
+          return '${entry.sectionLabel} · also called ${keyword.toLowerCase()}';
+        }
+      }
+    }
+    return entry.place;
   }
 }
 
@@ -380,11 +441,13 @@ class _ResultRow extends StatelessWidget {
   const _ResultRow({
     super.key,
     required this.entry,
+    required this.place,
     required this.marked,
     required this.onTap,
   });
 
   final SettingsSearchEntry<Object?> entry;
+  final String place;
   final bool marked;
   final VoidCallback? onTap;
 
@@ -392,20 +455,25 @@ class _ResultRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final value = entry.value;
+    final quiet = chromeStyle(
+      size: SettingsMetrics.titleSize,
+      line: SettingsMetrics.titleLine,
+      weight: AppWeight.regular,
+      color: palette.textTertiary,
+    );
     final row = Container(
-      constraints: BoxConstraints(minHeight: SettingsMetrics.minRowHeight),
-      padding: SettingsMetrics.padding,
+      constraints: BoxConstraints(
+        minHeight: SettingsMetrics.describedRowHeight,
+      ),
+      padding: EdgeInsets.symmetric(
+        horizontal: SettingsMetrics.inset,
+        vertical: 8,
+      ),
       child: LayoutBuilder(
         builder: (context, box) => Row(
           children: [
-            KapyIcon(entry.icon, size: 16, color: palette.textTertiary),
-            const SizedBox(width: 12),
             Expanded(
-              child: SettingsRowCopy(
-                title: entry.title,
-                subtitle: entry.place,
-                changed: entry.changed,
-              ),
+              child: SettingsRowCopy(title: entry.title, subtitle: place),
             ),
             if (value != null && value.isNotEmpty) ...[
               const SizedBox(width: 12),
@@ -417,35 +485,16 @@ class _ResultRow extends StatelessWidget {
                   value,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: SettingsMetrics.buttonLabelSize,
-                    color: palette.textDescription,
-                  ),
+                  style: quiet,
                 ),
               ),
             ],
-            if (marked) ...[
-              const SizedBox(width: 10),
-              Container(
-                height: 20,
-                padding: const EdgeInsets.symmetric(horizontal: 5),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: palette.controlBackground,
-                  borderRadius: BorderRadius.circular(5),
-                  border: Border.all(color: palette.controlBorder),
-                ),
-                child: Text(
-                  '↵',
-                  style: TextStyle(fontSize: 11, color: palette.textSecondary),
-                ),
-              ),
-            ],
+            if (marked) ...[const SizedBox(width: 12), Text('↵', style: quiet)],
           ],
         ),
       ),
     );
-    final lit = marked ? ColoredBox(color: palette.hover, child: row) : row;
+    final lit = marked ? ColoredBox(color: palette.hoverWash, child: row) : row;
     final onTap = this.onTap;
     if (onTap == null) return lit;
     return Semantics(

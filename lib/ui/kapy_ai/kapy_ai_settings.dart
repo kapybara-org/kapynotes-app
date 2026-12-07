@@ -339,7 +339,7 @@ class _KapyAccountRowState extends State<KapyAccountRow> {
     final palette = context.palette;
     return Container(
       constraints: BoxConstraints(minHeight: SettingsMetrics.minRowHeight),
-      padding: SettingsMetrics.padding,
+      padding: EdgeInsets.symmetric(horizontal: SettingsMetrics.inset),
       child: Row(
         children: [
           Expanded(
