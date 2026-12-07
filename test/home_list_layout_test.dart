@@ -211,6 +211,62 @@ void main() {
     variant: macOS,
   );
 
+  /// Where the 18th's date stands against its first row, 'Standup notes'.
+  ({Rect date, Rect row}) dated(WidgetTester tester) => (
+    date: tester.getRect(key('day-date-day-2026-11-18')),
+    row: tester.getRect(row('Standup notes')),
+  );
+
+  testWidgets(
+    'a list whose cards have 240 beside the dates keeps each date beside its '
+    'card; one a point narrower puts it over its card, on one line',
+    (tester) async {
+      // 16 in, 17 short of the edge, and the 44 column with its 4.
+      await home(tester, width: 16 + 48 + 240 + 17);
+      var (:date, row: first) = dated(tester);
+      expect(date.right, lessThan(first.left));
+      expect(date.top, closeTo(first.top, 8));
+      expect(date.width, 44);
+
+      await home(tester, width: 16 + 48 + 239 + 17);
+      (:date, row: first) = dated(tester);
+      expect(date.bottom, lessThanOrEqualTo(first.top));
+      expect(date.height, lessThan(32));
+      expect(tester.getTopLeft(find.text('Wed').first).dy, lessThan(first.top));
+      expect(
+        first.left,
+        lessThan(date.right),
+        reason: 'the card takes the width the dates had',
+      );
+    },
+    variant: macOS,
+  );
+
+  testWidgets(
+    'in a 400 wide window the list over the page puts each date over its card',
+    (tester) async {
+      await home(tester);
+      tester.view.physicalSize = const Size(400, 900);
+      await tester.pumpAndSettle();
+      if (row('Standup notes').evaluate().isEmpty) {
+        await tester.tap(
+          find
+              .byWidgetPredicate(
+                (widget) =>
+                    widget is Tooltip &&
+                    (widget.message ?? '').startsWith('Show notes'),
+              )
+              .first,
+        );
+        await tester.pumpAndSettle();
+      }
+      final (:date, row: first) = dated(tester);
+      expect(date.bottom, lessThanOrEqualTo(first.top));
+      expect(date.height, lessThan(32));
+    },
+    variant: macOS,
+  );
+
   testWidgets(
     "a note's tag dots, up to three, sit right of its title before its time, "
     'with no column at the left',

@@ -274,6 +274,87 @@ void main() {
     });
   });
 
+  group('a day’s date over its card, on one line', () {
+    SidebarDateBlock line({
+      required DateTime day,
+      bool today = false,
+      bool withMonth = false,
+      bool open = false,
+      VoidCallback? onTap,
+    }) => SidebarDateBlock(
+      day: day,
+      today: today,
+      withMonth: withMonth,
+      open: open,
+      notes: 3,
+      line: true,
+      onTap: onTap,
+    );
+
+    Rect rect(WidgetTester tester, String text) =>
+        tester.getRect(find.text(text));
+
+    testWidgets('reads the weekday, the number and the month left to right on '
+        'one baseline', (tester) async {
+      await _pump(tester, line(day: DateTime(2026, 12, 31), withMonth: true));
+      final weekday = rect(tester, 'Thu');
+      final number = rect(tester, '31');
+      final month = rect(tester, 'Dec');
+      expect(number.left - weekday.right, 6);
+      expect(month.left - number.right, 6);
+      final baseline = tester.getSize(find.byType(SidebarDateBlock)).height;
+      expect(baseline, lessThan(32), reason: 'one line, not a column');
+      expect(weekday.bottom, closeTo(month.bottom, 0.5));
+      expect(
+        tester.getSize(find.byType(SidebarDateBlock)).width,
+        greaterThan(SidebarDateBlock.widthOf(tester.element(find.text('31')))),
+      );
+    });
+
+    testWidgets('keeps Today in bold, the open day\'s outline, the hover fill '
+        'and what a screen reader hears', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final palette = await _pump(
+        tester,
+        line(day: DateTime(2026, 12, 6), today: true, open: true, onTap: () {}),
+      );
+      expect(
+        tester.widget<Text>(find.text('Today')).style!.fontVariations,
+        contains(const FontVariation('wght', AppWeight.semibold)),
+      );
+      expect((_face(tester).border! as Border).top.color, palette.dayOutline);
+      expect(
+        tester.getSemantics(find.byType(SidebarDateBlock)),
+        isSemantics(
+          label: 'Today, Sunday, 6 December, selected day, 3 notes',
+          hint: "Shows this day's notes.",
+          isButton: true,
+          isSelected: true,
+          hasTapAction: true,
+        ),
+      );
+      semantics.dispose();
+
+      await _pump(tester, line(day: DateTime(2026, 12, 5), onTap: () {}));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.byType(SidebarDateBlock)));
+      await tester.pump();
+      expect(_face(tester).color, palette.dayHover);
+    });
+
+    testWidgets('picks its day on a click, as the column does', (tester) async {
+      var picked = 0;
+      await _pump(
+        tester,
+        line(day: DateTime(2026, 12, 5), onTap: () => picked++),
+      );
+      await tester.tap(find.text('5'));
+      expect(picked, 1);
+    });
+  });
+
   group('an earlier month or year', () {
     final november = RecapPeriod.containing(
       DateTime(2026, 11, 1),

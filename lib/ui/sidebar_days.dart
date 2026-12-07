@@ -16,6 +16,9 @@ import 'sidebar_timestamp.dart';
 /// name under it for a day of this week from last month. The day whose notes
 /// are the page's tabs is [open], outlined in [CalcPalette.dayOutline]. A
 /// click picks the day, which opens its notes with the newest in front.
+///
+/// Over its card, on a list too narrow for the card beside it, the date is
+/// one [line]: the weekday, the number and the month after one another.
 class SidebarDateBlock extends StatefulWidget {
   const SidebarDateBlock({
     super.key,
@@ -24,6 +27,7 @@ class SidebarDateBlock extends StatefulWidget {
     required this.withMonth,
     required this.open,
     required this.notes,
+    this.line = false,
     this.onTap,
   });
 
@@ -31,10 +35,15 @@ class SidebarDateBlock extends StatefulWidget {
   final bool today;
   final bool withMonth;
   final bool open;
+  final bool line;
 
   /// How many of the day's notes the list shows, which a screen reader says.
   final int notes;
   final VoidCallback? onTap;
+
+  /// The narrowest a day's card is beside its date. A list with less room
+  /// puts each date over its card.
+  static const double minCardBeside = 240;
 
   /// The column the dates take: 44, and 58 at 130% text.
   static double widthOf(BuildContext context) =>
@@ -82,9 +91,41 @@ class _SidebarDateBlockState extends State<SidebarDateBlock> {
       weight: weight,
       color: color,
     );
+    final words = [
+      Text(
+        widget.today ? 'Today' : SidebarTimestamp.shortWeekday(day),
+        maxLines: 1,
+        softWrap: false,
+        style: widget.today
+            ? small(AppWeight.semibold, palette.textPrimary)
+            : small(AppWeight.regular, palette.textTertiary),
+      ),
+      Text(
+        '${day.day}',
+        maxLines: 1,
+        style: chromeStyle(
+          size: 20,
+          line: 24,
+          weight: AppWeight.semibold,
+          color: palette.textPrimary,
+          tabular: true,
+        ),
+      ),
+      if (widget.withMonth)
+        Text(
+          SidebarTimestamp.shortMonth(day),
+          maxLines: 1,
+          style: small(AppWeight.regular, palette.textTertiary),
+        ),
+    ];
     final face = Container(
-      width: SidebarDateBlock.widthOf(context),
-      padding: const EdgeInsets.symmetric(vertical: SidebarDateBlock._pad),
+      width: widget.line ? null : SidebarDateBlock.widthOf(context),
+      padding: widget.line
+          ? const EdgeInsets.symmetric(
+              horizontal: SidebarDateBlock._pad,
+              vertical: 2,
+            )
+          : const EdgeInsets.symmetric(vertical: SidebarDateBlock._pad),
       decoration: BoxDecoration(
         color: _hovered && onTap != null ? palette.dayHover : null,
         borderRadius: BorderRadius.circular(SidebarDateBlock._radius),
@@ -95,36 +136,15 @@ class _SidebarDateBlockState extends State<SidebarDateBlock> {
               )
             : null,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            widget.today ? 'Today' : SidebarTimestamp.shortWeekday(day),
-            maxLines: 1,
-            softWrap: false,
-            style: widget.today
-                ? small(AppWeight.semibold, palette.textPrimary)
-                : small(AppWeight.regular, palette.textTertiary),
-          ),
-          Text(
-            '${day.day}',
-            maxLines: 1,
-            style: chromeStyle(
-              size: 20,
-              line: 24,
-              weight: AppWeight.semibold,
-              color: palette.textPrimary,
-              tabular: true,
-            ),
-          ),
-          if (widget.withMonth)
-            Text(
-              SidebarTimestamp.shortMonth(day),
-              maxLines: 1,
-              style: small(AppWeight.regular, palette.textTertiary),
-            ),
-        ],
-      ),
+      child: widget.line
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              spacing: 6,
+              children: words,
+            )
+          : Column(mainAxisSize: MainAxisSize.min, children: words),
     );
     final notes = widget.notes;
     return Semantics(
