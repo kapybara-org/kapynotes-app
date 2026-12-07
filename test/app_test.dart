@@ -2000,7 +2000,7 @@ void main() {
         await press(tester, ShortcutAction.closeTab);
         expect(notes.notes, hasLength(count), reason: 'nobody wrote in it');
         expect(
-          find.text('Closed "${Note.untitled}"'),
+          find.text('Closed “${Note.untitled}”'),
           findsNothing,
           reason: 'it simply closes, with nothing to offer back',
         );
@@ -5457,7 +5457,7 @@ void main() {
       await press(tester, ShortcutAction.closeTab);
       expect(openNoteBody(tester), 'First note');
       expect(tabTitles(tester), ['First note']);
-      expect(find.text('Closed "Second note"'), findsOneWidget);
+      expect(find.text('Closed “Second note”'), findsOneWidget);
       await tester.tap(find.text('Reopen'));
       await tester.pumpAndSettle();
       expect(openNoteBody(tester), 'Second note');
@@ -5660,13 +5660,13 @@ void main() {
       await tester.pumpAndSettle();
       await press(tester, ShortcutAction.closeTab);
       expect(tabTitles(tester), ['Second note', 'Fourth note']);
-      expect(find.text('Closed "First note"'), findsOneWidget);
+      expect(find.text('Closed “First note”'), findsOneWidget);
 
       await press(tester, ShortcutAction.reopenTab);
       expect(openNoteBody(tester), 'First note');
       expect(tabTitles(tester), ['First note', 'Second note', 'Fourth note']);
       expect(
-        find.text('Closed "First note"'),
+        find.text('Closed “First note”'),
         findsNothing,
         reason: 'the toast offers back a tab that is back',
       );

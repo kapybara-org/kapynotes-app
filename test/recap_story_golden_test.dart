@@ -11,7 +11,8 @@ import 'test_fonts.dart';
 
 /// Every card of each kind of recap, side by side on phones the size of the
 /// boards (Paper p-2-0), and one card of each in the desktop's frame over
-/// the dimmed app, in dark and light.
+/// the dimmed app, in dark and light, and the month's cover in the frame on
+/// an iPad 13" and a 10" Android tablet.
 void main() {
   setUpAll(loadTestFonts);
 
@@ -134,5 +135,53 @@ void main() {
         );
       }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
     }
+  }
+
+  for (final (device, platform, size) in [
+    ('ipad_13', TargetPlatform.iOS, const Size(1032, 1376)),
+    ('android_tablet_10', TargetPlatform.android, const Size(800, 1280)),
+  ]) {
+    testWidgets('month recap, $device, dark', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      tester.view
+        ..physicalSize = size
+        ..devicePixelRatio = 1
+        ..padding = const FakeViewPadding(top: 24, bottom: 20);
+      addTearDown(() {
+        tester.view.reset();
+        AppPlatform.debugTargetPlatformOverride = null;
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: theme(Brightness.dark),
+          home: Builder(
+            builder: (context) => ColoredBox(
+              color: context.palette.editorBackground,
+              child: Center(
+                child: GestureDetector(
+                  onTap: () => showRecapStory(
+                    context,
+                    story: sampleMonth(),
+                    actions: actions,
+                  ),
+                  child: Text(
+                    'My notes',
+                    style: TextStyle(color: context.palette.textPrimary),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('My notes'));
+      await tester.pump(const Duration(milliseconds: 200));
+      await settle(tester);
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/recap_story_month_${device}_dark.png'),
+      );
+    });
   }
 }

@@ -47,8 +47,8 @@ const Color recapScrim = Color(0xBD000000);
 
 /// Opens [story]: full screen on a phone, and on a desktop a 393 × 740
 /// frame centred over the dimmed window, which keeps the keyboard's focus
-/// while it is open. A touch screen at [WindowLayout.regular] gets the frame
-/// too, shrunk to fit, and a phone that unfolds or folds with it open changes
+/// while it is open. A touch screen in any layout but the phone's gets the
+/// frame too, shrunk to fit, and a phone that unfolds or folds with it open changes
 /// between the two on the same card.
 Future<void> showRecapStory(
   BuildContext context, {
@@ -78,7 +78,7 @@ Future<void> showRecapStory(
         FadeTransition(opacity: animation, child: child),
     pageBuilder: (_, _, _) => Builder(
       builder: (context) {
-        final framed = windowLayout(context) == WindowLayout.regular;
+        final framed = windowLayout(context) != WindowLayout.phone;
         final page = RecapStoryView(
           key: view,
           story: story,
