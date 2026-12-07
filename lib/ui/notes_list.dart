@@ -74,7 +74,8 @@ class NoteGlance {
 
   /// The first line under the title, without a checkbox or heading mark. A
   /// table's header row and its rule are never it, and a table's rows only
-  /// when no words follow the table.
+  /// when no words follow the table. A table with no words in its rows, and
+  /// none after it, gives its header, unless that is the title.
   final String? line;
 
   /// What [line] calculates to, when it is a calculation.
@@ -103,6 +104,8 @@ class NoteGlance {
     var titled = false;
     int? at;
     var atStart = 0;
+    int? headerAt;
+    var headerStart = 0;
     var start = 0;
     var row = false;
     var code = false;
@@ -118,13 +121,18 @@ class NoteGlance {
         } else if (noteLineWords(text).isNotEmpty) {
           // The first line with words to show: not an empty item, a table's
           // header or its rule, nor a code block's fence. A table's row
-          // gives way to the first words after it.
+          // gives way to the first words after it, and the header is what
+          // shows when nothing else does.
           final isRow = tableRowWords(text) != null;
           final header =
-              isRow &&
               i + 1 < lines.length &&
               (tableRowCells(lines[i + 1])?.isEmpty ?? false);
-          if (!header && (at == null || (row && !isRow))) {
+          if (header) {
+            if (headerAt == null && !inCode) {
+              headerAt = i;
+              headerStart = start;
+            }
+          } else if (at == null || (row && !isRow)) {
             at = i;
             atStart = start;
             row = isRow;
@@ -134,6 +142,11 @@ class NoteGlance {
         if (fence) inCode = !inCode;
       }
       start += lines[i].length + 1;
+    }
+    if (at == null && headerAt != null) {
+      at = headerAt;
+      atStart = headerStart;
+      row = true;
     }
     String? line;
     if (at != null) {

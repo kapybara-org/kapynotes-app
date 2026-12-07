@@ -1896,10 +1896,9 @@ extension on Sidebar {
       final ground = palette.sidebarColor;
       final dates = SidebarDateBlock.widthOf(context) + 4;
       // A list too narrow for a card beside the dates puts each date over
-      // its card instead, so a row keeps room for its title and time.
+      // its card instead, on one line, so a row keeps room for its title.
       final over =
-          width - margin - end - dates <
-          MediaQuery.textScalerOf(context).scale(DesktopPinnedRow.minCard);
+          width - margin - end - dates < SidebarDateBlock.minCardBeside;
       double above(RecapRow? before, RecapRow row) => switch ((before, row)) {
         (null, _) => rows.isEmpty ? 0 : 24,
         (_, RecapSectionRow()) => 28,
@@ -1948,6 +1947,7 @@ extension on Sidebar {
                 withMonth: withMonth,
                 open: day == openDay,
                 notes: notes.length,
+                line: over,
                 onTap: _pickDayOf(day, notes),
               ),
               notes,

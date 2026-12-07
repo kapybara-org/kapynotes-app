@@ -213,6 +213,16 @@ class Phrases {
     ...isoCurrencyCodes,
     ...currencySymbolCodes.keys,
   ]);
+
+  /// A scaled amount converted to a currency, as '2 lakh in usd', with no
+  /// currency of its own. The scale words are Indian, so the amount counts as
+  /// rupees. One with a currency before it, as '₹2 lakh in usd' and 'INR 2 lakh
+  /// in usd', is left to [_scaled] and the engine.
+  static final RegExp _scaledToConvert = _spokenPattern(
+    '(?<![\\p{L}\\p{M}\\p{N}.,])(?<!(?:$_money)\\s*)'
+    '$_number\\s*($_scale)$_end\\s+(?:in|to)\\s+($_money)$_end',
+  );
+
   static final RegExp _millionsAfterMoney = _spokenPattern(
     '(?<![\\p{L}\\p{M}\\p{N}])($_money)\\s*$_number[m]$_end',
   );
@@ -280,6 +290,16 @@ class Phrases {
       (m) =>
           '${double.parse(m.group(1)!) * _scales[m.group(2)!.toLowerCase()]!}',
     );
+    written = written.replaceAllMapped(_scaledToConvert, (m) {
+      final target = m.group(3)!;
+      if (!_majors.containsKey(target.toLowerCase()) &&
+          wordLikeCurrencyCodes.contains(target.toUpperCase()) &&
+          target != target.toUpperCase()) {
+        return m.group(0)!;
+      }
+      final scale = _scales[m.group(2)!.toLowerCase()]!;
+      return '${double.parse(m.group(1)!) * scale} inr in $target';
+    });
     written = written.replaceAllMapped(_compoundAmount, (m) {
       final code = _majors[m.group(2)!.toLowerCase()]!;
       if (!_minors[m.group(4)!.toLowerCase()]!.contains(code)) {
