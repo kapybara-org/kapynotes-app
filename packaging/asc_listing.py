@@ -222,11 +222,21 @@ def read_back(kind, item_id, wanted):
 # promo -----------------------------------------------------------------------
 
 
+def is_live(version):
+    """Every version Apple ever released keeps appVersionState
+    READY_FOR_DISTRIBUTION; only appStoreState moves on to
+    REPLACED_WITH_NEW_VERSION. So appStoreState decides, and appVersionState
+    only when there is none, where more than one live version stops the run."""
+    attributes = version["attributes"]
+    state = attributes.get("appStoreState") or attributes.get("appVersionState")
+    return state in LIVE
+
+
 def promo(dry_run):
     text = promo_text()
     live = [version for version in
             every(f"/v1/apps/{APP}/appStoreVersions?filter[platform]=IOS&limit=200")
-            if states(version) & LIVE]
+            if is_live(version)]
     if len(live) != 1:
         raise SystemExit(f"found {len(live)} live App Store versions, not one; nothing was changed")
     version = live[0]
