@@ -224,7 +224,8 @@ String kapyAccountName(KapyAccountKind kind) => switch (kind) {
 };
 
 /// The account's name in Settings, where a key is "Your own AI account".
-String kapyAccountTitle(KapyAccountKind kind) => kind == KapyAccountKind.openRouter
+String kapyAccountTitle(KapyAccountKind kind) =>
+    kind == KapyAccountKind.openRouter
     ? 'Your own AI account'
     : kapyAccountName(kind);
 

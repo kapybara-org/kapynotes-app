@@ -145,38 +145,34 @@ extension _KapyAiSection on _SettingsDialogState {
             : 'Kapy AI can answer through apps on $device, or with an AI '
                   'account you already pay for.',
       ),
-      _Group(
-        null,
-        [
+      _Group(null, [
+        _Setting(
+          'kapy-ai-clear-history',
+          'Clear chat history…',
+          about: ai.chatsSync
+              ? 'Deletes every Kapy AI chat on all your devices'
+              : 'Deletes every Kapy AI chat on $device',
+          keywords: ['delete chats', 'history', 'conversations'],
+          destructive: true,
+          onTap: () => unawaited(_clearKapyHistory(ai)),
+        ),
+        if (memories != null)
           _Setting(
-            'kapy-ai-clear-history',
-            'Clear chat history…',
-            about: ai.chatsSync
-                ? 'Deletes every Kapy AI chat on all your devices'
-                : 'Deletes every Kapy AI chat on $device',
-            keywords: ['delete chats', 'history', 'conversations'],
+            'kapy-ai-forget-all',
+            'Forget what Kapy AI remembers…',
+            about: 'Deletes everything Kapy AI remembers, ${_where(memories)}',
+            keywords: [
+              'Forget everything',
+              'forget',
+              'delete memories',
+              'clear memory',
+            ],
             destructive: true,
-            onTap: () => unawaited(_clearKapyHistory(ai)),
+            onTap: memories.all.isEmpty
+                ? null
+                : () => unawaited(_forgetEverything(memories)),
           ),
-          if (memories != null)
-            _Setting(
-              'kapy-ai-forget-all',
-              'Forget what Kapy AI remembers…',
-              about: 'Deletes everything Kapy AI remembers, ${_where(memories)}',
-              keywords: [
-                'Forget everything',
-                'forget',
-                'delete memories',
-                'clear memory',
-              ],
-              destructive: true,
-              onTap: memories.all.isEmpty
-                  ? null
-                  : () => unawaited(_forgetEverything(memories)),
-            ),
-        ],
-        note: 'Each asks first and says what goes.',
-      ),
+      ], note: 'Each asks first and says what goes.'),
     ];
   }
 
@@ -200,13 +196,7 @@ extension _KapyAiSection on _SettingsDialogState {
           value: memories.on,
           onChanged: (value) => memories.on = value,
           byDefault: true,
-          keywords: [
-            'Memory',
-            'remember',
-            'memories',
-            'forget',
-            'personal',
-          ],
+          keywords: ['Memory', 'remember', 'memories', 'forget', 'personal'],
         ),
         _Setting(
           'kapy-ai-memories',
@@ -224,7 +214,8 @@ extension _KapyAiSection on _SettingsDialogState {
           ),
         ),
       ],
-      note: 'Short facts you tell it, used in later chats. Kept ${_where(memories)}.',
+      note:
+          'Short facts you tell it, used in later chats. Kept ${_where(memories)}.',
     );
   }
 

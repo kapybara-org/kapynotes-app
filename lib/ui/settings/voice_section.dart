@@ -383,6 +383,9 @@ extension _VoiceSection on _SettingsDialogState {
             (on
                 ? 'Translated on $kapyThisDevice. It’s free, and nothing you '
                       'say leaves it.'
+                : AppPlatform.isMobile
+                ? 'See what’s said in another language as it’s spoken, and on '
+                      'the ${AppPlatform.isAndroid ? 'lock screen' : 'Lock Screen'} if you like.'
                 : 'Shows what’s said in another language as it’s spoken.'),
       ),
       if (on &&
@@ -648,7 +651,8 @@ extension _VoiceSection on _SettingsDialogState {
                 store: store,
                 model: speechModel,
                 unavailableNote: switch (_deviceTranscriptState) {
-                  TranscriberReadiness.preparing => 'Preparing language support',
+                  TranscriberReadiness.preparing =>
+                    'Preparing language support',
                   TranscriberReadiness.needsSystemFeature =>
                     'Allow Speech Recognition in system settings',
                   _ => null,

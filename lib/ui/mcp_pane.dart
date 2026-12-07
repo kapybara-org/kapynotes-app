@@ -413,13 +413,10 @@ class _McpPaneState extends State<McpPane> {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    SettingsValue(
-                      switch (grant.lastUsedAt) {
-                        final used? => 'Used ${_ago(used)}',
-                        null => 'Not used yet',
-                      },
-                      chevron: false,
-                    ),
+                    SettingsValue(switch (grant.lastUsedAt) {
+                      final used? => 'Used ${_ago(used)}',
+                      null => 'Not used yet',
+                    }, chevron: false),
                     const SizedBox(width: 14),
                     Builder(
                       builder: (context) {
