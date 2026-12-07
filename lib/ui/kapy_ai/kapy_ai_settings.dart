@@ -321,11 +321,13 @@ class _KapyAccountRowState extends State<KapyAccountRow> {
       );
     }
 
-    Widget state(String label, Widget button) => Row(
+    Widget state(String? label, Widget button) => Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        SettingsValue(label, chevron: false),
-        const SizedBox(width: 14),
+        if (label != null) ...[
+          SettingsValue(label, chevron: false),
+          const SizedBox(width: 14),
+        ],
         button,
       ],
     );
@@ -345,7 +347,14 @@ class _KapyAccountRowState extends State<KapyAccountRow> {
         _ => SettingsRowButton(label: 'Add key…', onPressed: _edit),
       },
       KapyAccountKind.codex || KapyAccountKind.claudeCode => state(
-        _checking ? 'Checking…' : 'Not found',
+        _checking
+            ? 'Checking…'
+            : account.status != KapyAccountStatus.error
+            ? 'Not found'
+            : switch (account.trouble) {
+                KapyToolTrouble.signedOut || null => 'Signed out',
+                _ => null,
+              },
         SettingsRowButton(
           label: 'Check again',
           onPressed: _checking

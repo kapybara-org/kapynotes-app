@@ -448,9 +448,13 @@ Future<void> pumpForGolden(
     unawaited(tester.binding.reassembleApplication());
     await tester.pump();
   }
-  // The mark is decoded at the size it is drawn, which is a cache entry of
-  // its own: warming the asset itself leaves the first image to draw it
-  // without one, and so an image that depends on which test ran before.
+  await warmAppLogo(tester);
+}
+
+/// The mark is decoded at the size it is drawn, which is a cache entry of
+/// its own: warming the asset itself leaves the first image to draw it
+/// without one, and so an image that depends on which test ran before.
+Future<void> warmAppLogo(WidgetTester tester) async {
   await tester.runAsync(
     () => Future.wait([
       for (final image in tester.widgetList<Image>(find.byType(Image)))
@@ -2141,6 +2145,8 @@ void main() {
     );
     await tapSettings(tester);
     await tester.pumpAndSettle();
+    await warmAppLogo(tester);
+    expect(find.byType(AppLogo), findsOneWidget);
     await expectLater(
       find.byType(KapyNotesApp),
       matchesGoldenFile('goldens/desktop_windows_dark_update.png'),
@@ -2208,6 +2214,7 @@ void main() {
       'About',
       reason: 'the tap reached About, so the golden shows its pane',
     );
+    await warmAppLogo(tester);
     await expectLater(
       find.byType(KapyNotesApp),
       matchesGoldenFile('goldens/desktop_dark_settings_about.png'),

@@ -2755,6 +2755,17 @@ void main() {
         reveal: 'kapy-account-openRouter',
       );
       await settle(tester);
+      // Claude Code was found but is signed out: its status says so, the
+      // same as the line under it.
+      final claude = find.byKey(const ValueKey('kapy-account-claudeCode'));
+      expect(
+        find.descendant(of: claude, matching: find.text('Signed out')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: claude, matching: find.text('Not found')),
+        findsNothing,
+      );
 
       await expectLater(
         find.byKey(const ValueKey('settings-dialog-content')),

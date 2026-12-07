@@ -438,6 +438,7 @@ class _CountBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final touch = !AppPlatform.hasPointer;
     return Container(
+      height: touch ? 22 : 16,
       constraints: BoxConstraints(minWidth: touch ? 22 : 16),
       padding: EdgeInsets.symmetric(horizontal: touch ? 7 : 6),
       alignment: Alignment.center,
