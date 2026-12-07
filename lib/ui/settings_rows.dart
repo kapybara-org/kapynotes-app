@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/platform.dart';
@@ -1148,6 +1150,212 @@ class SettingsSwitch extends StatelessWidget {
               ),
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+/// Asks before an action that deletes or can't be undone. Beside a pointer
+/// it drops from the top of Settings as a sheet; on a phone the same words
+/// open as an alert. The body says what goes and what stays, and the button
+/// repeats the action's name. Esc or Cancel says no.
+///
+/// [field], when given, is what must be filled before the action can be
+/// taken, such as the email Delete account asks for; [ready] says whether it
+/// has been.
+Future<bool> showSettingsConfirm(
+  BuildContext context, {
+  required String title,
+  required String body,
+  required String action,
+  String cancel = 'Cancel',
+  bool destructive = true,
+  Key? actionKey,
+  Widget? field,
+  ValueListenable<bool>? ready,
+}) async {
+  final sheet = _SettingsConfirm(
+    title: title,
+    body: body,
+    action: action,
+    cancel: cancel,
+    destructive: destructive,
+    actionKey: actionKey,
+    field: field,
+    ready: ready,
+  );
+  final result = AppPlatform.hasPointer
+      ? await showGeneralDialog<bool>(
+          context: context,
+          barrierDismissible: true,
+          barrierLabel: cancel,
+          barrierColor: const Color(0x33000000),
+          transitionDuration: const Duration(milliseconds: 160),
+          pageBuilder: (context, _, _) => SafeArea(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 64),
+                child: sheet,
+              ),
+            ),
+          ),
+          transitionBuilder: (context, animation, _, child) {
+            final curved = CurvedAnimation(
+              parent: animation,
+              curve: Curves.easeOutCubic,
+            );
+            return FadeTransition(
+              opacity: curved,
+              child: SlideTransition(
+                position: Tween(
+                  begin: const Offset(0, -0.04),
+                  end: Offset.zero,
+                ).animate(curved),
+                child: child,
+              ),
+            );
+          },
+        )
+      : await showDialog<bool>(context: context, builder: (_) => sheet);
+  return result ?? false;
+}
+
+class _SettingsConfirm extends StatelessWidget {
+  const _SettingsConfirm({
+    required this.title,
+    required this.body,
+    required this.action,
+    required this.cancel,
+    required this.destructive,
+    required this.actionKey,
+    required this.field,
+    required this.ready,
+  });
+
+  final String title;
+  final String body;
+  final String action;
+  final String cancel;
+  final bool destructive;
+  final Key? actionKey;
+  final Widget? field;
+  final ValueListenable<bool>? ready;
+
+  static const _red = Color(0xFFC93B36);
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final dark = palette.brightness == Brightness.dark;
+    final touch = !AppPlatform.hasPointer;
+    final fill = destructive ? _red : palette.accentFill;
+    Widget button(String label, {required bool main, Key? key}) {
+      final enabled = ready ?? const AlwaysStoppedAnimation<bool>(true);
+      return ValueListenableBuilder<bool>(
+        valueListenable: main ? enabled : const AlwaysStoppedAnimation(true),
+        builder: (context, on, _) => TextButton(
+          key: key,
+          onPressed: on ? () => Navigator.of(context).pop(main) : null,
+          style: TextButton.styleFrom(
+            minimumSize: Size(0, touch ? 36 : 24),
+            padding: EdgeInsets.symmetric(horizontal: touch ? 16 : 10),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            backgroundColor: main ? fill : palette.controlBackground,
+            disabledBackgroundColor: main
+                ? fill.withValues(alpha: 0.45)
+                : palette.controlBackground,
+            foregroundColor: main ? Colors.white : palette.textPrimary,
+            disabledForegroundColor: Colors.white.withValues(alpha: 0.7),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(touch ? AppRadii.pill : 6),
+            ),
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            style: chromeStyle(
+              size: touch ? 15 : 13,
+              line: touch ? 20 : 16,
+              weight: main ? AppWeight.medium : AppWeight.regular,
+              color: main ? Colors.white : palette.textPrimary,
+            ),
+          ),
+        ),
+      );
+    }
+
+    final field = this.field;
+    return Shortcuts(
+      shortcuts: const {
+        SingleActivator(LogicalKeyboardKey.escape): DismissIntent(),
+      },
+      child: Material(
+        type: MaterialType.transparency,
+        child: Container(
+          key: const ValueKey('settings-confirm'),
+          width: touch ? 320 : 420,
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
+          decoration: BoxDecoration(
+            color: touch ? palette.cardBackground : palette.sidebarBackground,
+            borderRadius: BorderRadius.circular(touch ? 18 : 12),
+            boxShadow: [
+              BoxShadow(
+                color: dark ? const Color(0x8C000000) : const Color(0x29000000),
+                offset: const Offset(0, 12),
+                blurRadius: 32,
+              ),
+              BoxShadow(
+                color: dark ? const Color(0x1FFFFFFF) : const Color(0x1F000000),
+                spreadRadius: 0.5,
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                title,
+                style: chromeStyle(
+                  size: touch ? 17 : 15,
+                  line: touch ? 22 : 20,
+                  weight: AppWeight.semibold,
+                  color: palette.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                body,
+                style: chromeStyle(
+                  size: touch ? 15 : 13,
+                  line: touch ? 21 : 19,
+                  weight: AppWeight.regular,
+                  color: palette.textSecondary,
+                ),
+              ),
+              if (field != null) ...[const SizedBox(height: 12), field],
+              const SizedBox(height: 18),
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  button(
+                    cancel,
+                    main: false,
+                    key: const ValueKey('settings-confirm-cancel'),
+                  ),
+                  button(
+                    action,
+                    main: true,
+                    key: actionKey ?? const ValueKey('settings-confirm-action'),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
