@@ -1590,7 +1590,8 @@ class _Size {
 
 /// An invitation to this account: what it is to, who from by name and by
 /// address, and Decline, Accept and the ⋯ that reports or blocks. The
-/// buttons go under the words where the row is too narrow for both.
+/// buttons go under the words where the row is too narrow for both, and
+/// wrap at large text.
 class _InviteRow extends StatelessWidget {
   const _InviteRow({
     super.key,
@@ -1618,22 +1619,23 @@ class _InviteRow extends StatelessWidget {
       if (invite.invitedByName != null) invite.invitedBy,
       invite.role.canEdit ? 'Can edit' : 'Can view',
     ].join(' · '),
-    trailing: Row(
-      mainAxisSize: MainAxisSize.min,
+    trailing: Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      alignment: WrapAlignment.end,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         SettingsRowButton(
           key: ValueKey('decline-${invite.token}'),
           label: 'Decline',
           onPressed: enabled ? onDecline : null,
         ),
-        const SizedBox(width: 6),
         SettingsRowButton(
           key: ValueKey('accept-${invite.token}'),
           label: 'Accept',
           prominent: true,
           onPressed: enabled ? onAccept : null,
         ),
-        const SizedBox(width: 2),
         Builder(
           builder: (button) => _IconAction(
             key: ValueKey('invite-menu-${invite.token}'),

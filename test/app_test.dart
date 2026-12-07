@@ -11173,7 +11173,7 @@ void main() {
       // Not the share sheet, which would have nothing to share with, and not
       // General either: the pane that signs in, and the reason it opened.
       expect(find.byType(SettingsDialog), findsOneWidget);
-      expect(find.text('Email me a code'), findsOneWidget);
+      expect(find.byKey(const ValueKey('sign-in-continue')), findsOneWidget);
       expect(find.text('Sign in first to share this note'), findsOneWidget);
     },
   );
