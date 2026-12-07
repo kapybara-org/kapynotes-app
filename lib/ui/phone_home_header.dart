@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../billing/billing.dart';
 import '../core/theme.dart';
 import '../data/writing_streak.dart';
 import '../sync/auth_api.dart';
@@ -21,6 +22,7 @@ class PhoneHomeHeader extends StatelessWidget {
     this.onTasks,
     this.streak,
     this.user,
+    this.billing,
     this.signedOut,
     required this.onSettings,
     this.single = false,
@@ -42,6 +44,9 @@ class PhoneHomeHeader extends StatelessWidget {
 
   /// Who is signed in, for the avatar's initial. Null while nobody is.
   final AccountUser? user;
+
+  /// The account's plan, for Pro's crown on the face.
+  final Billing? billing;
 
   /// What the avatar says while nobody is signed in, or null.
   final String? signedOut;
@@ -96,6 +101,7 @@ class PhoneHomeHeader extends StatelessWidget {
             label: 'Settings',
             target: PhoneTitleBar.avatarTarget,
             user: user,
+            billing: billing,
             signedOut: signedOut,
             onPressed: onSettings,
           ),

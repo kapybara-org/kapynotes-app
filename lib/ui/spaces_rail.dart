@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:material_ui/material_ui.dart';
 
+import '../billing/billing.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
@@ -19,6 +20,7 @@ import 'context_menu.dart';
 import 'focus_ring.dart';
 import 'installed_version.dart';
 import 'phone_home_header.dart' show PhoneTitleBar;
+import 'pro_crown.dart';
 import 'profile_avatar.dart';
 import 'sidebar.dart' show SidebarSearchField;
 import 'window_drag_area.dart';
@@ -65,6 +67,7 @@ class SpacesRail extends StatelessWidget {
     this.updates,
     this.onAccountPressed,
     this.user,
+    this.billing,
     this.syncStatus,
     this.signedOut,
   });
@@ -101,6 +104,9 @@ class SpacesRail extends StatelessWidget {
 
   /// Who is signed in, for the avatar. Null while nobody is.
   final AccountUser? user;
+
+  /// The account's plan, for Pro's crown on the face.
+  final Billing? billing;
 
   /// How sync is doing, for the avatar's tooltip and the dot it carries
   /// while sync needs a look. Null while nothing syncs: signed out, or not
@@ -241,6 +247,7 @@ class SpacesRail extends StatelessWidget {
                     onPressed: onAccountPressed,
                     extent: AccountAvatar.railExtent,
                     user: user,
+                    billing: billing,
                     signedOut: signedOut,
                     syncStatus: syncStatus,
                   ),
@@ -591,6 +598,7 @@ class AccountAvatar extends StatelessWidget {
     required this.onPressed,
     this.label = 'Account & sync',
     this.user,
+    this.billing,
     this.syncStatus,
     this.signedOut,
     this.extent = phoneExtent,
@@ -611,6 +619,9 @@ class AccountAvatar extends StatelessWidget {
   final String label;
   final AccountUser? user;
   final SyncStatus? syncStatus;
+
+  /// The account's plan, for Pro's crown on the face.
+  final Billing? billing;
 
   /// What to say while nobody is signed in to a build that has accounts, or
   /// null while someone is: [signedOutLabel], or [signedOutAgainLabel] on a
@@ -723,7 +734,18 @@ class AccountAvatar extends StatelessWidget {
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      face,
+                      switch (billing) {
+                        final billing? when signedOut == null && user != null =>
+                          ListenableBuilder(
+                            listenable: billing,
+                            builder: (context, _) => CrownedFace(
+                              extent: extent,
+                              pro: billing.entitlements?.isPro ?? false,
+                              child: face,
+                            ),
+                          ),
+                        _ => face,
+                      },
                       if (dot != null)
                         Positioned(
                           right: -1,
@@ -879,6 +901,7 @@ class TouchRail extends StatelessWidget {
     this.foldersDot = false,
     this.streak,
     this.user,
+    this.billing,
     this.signedOut,
   });
 
@@ -898,6 +921,9 @@ class TouchRail extends StatelessWidget {
   final bool foldersDot;
   final WritingStreak? streak;
   final AccountUser? user;
+
+  /// The account's plan, for Pro's crown on the face.
+  final Billing? billing;
 
   /// What S says while nobody is signed in, or null.
   final String? signedOut;
@@ -1001,6 +1027,7 @@ class TouchRail extends StatelessWidget {
                   label: 'Settings',
                   target: 44,
                   user: user,
+                  billing: billing,
                   signedOut: signedOut,
                   onPressed: onSettings,
                 ),

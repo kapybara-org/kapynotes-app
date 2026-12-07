@@ -20,10 +20,10 @@ void main() {
   final phoneAccount = find.byKey(const ValueKey('phone-account'));
   final railAccount = find.byKey(const ValueKey('rail-account'));
 
-  /// Signing in starts with an address and Continue, which emails a code.
-  Finder continueWithEmail() => find.descendant(
+  /// Signing in starts with an address and a password, and Sign in.
+  Finder signInForm() => find.descendant(
     of: find.byKey(const ValueKey('sign-in-continue')),
-    matching: find.text('Continue'),
+    matching: find.text('Sign in'),
   );
   Finder mark(Finder spot) => find.descendant(
     of: spot,
@@ -157,7 +157,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(continueWithEmail(), findsOneWidget);
+      expect(signInForm(), findsOneWidget);
       semantics.dispose();
     });
     testWidgets('signed in on a desktop, the rail and the save status are as '
@@ -318,7 +318,7 @@ void main() {
 
       await tester.tap(signIn);
       await tester.pumpAndSettle();
-      expect(continueWithEmail(), findsOneWidget);
+      expect(signInForm(), findsOneWidget);
       semantics.dispose();
     });
 
@@ -334,7 +334,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(action);
       await tester.pumpAndSettle();
-      expect(continueWithEmail(), findsOneWidget);
+      expect(signInForm(), findsOneWidget);
     });
 
     testWidgets('signed in, there is no sign-in suggestion', (tester) async {
@@ -437,7 +437,7 @@ void main() {
 
       await tester.tap(find.text('Sign in'));
       await tester.pumpAndSettle();
-      expect(continueWithEmail(), findsOneWidget);
+      expect(signInForm(), findsOneWidget);
     });
 
     testWidgets('once it has gone it stays gone', (tester) async {

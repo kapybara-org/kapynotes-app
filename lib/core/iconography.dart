@@ -5,7 +5,8 @@ import 'package:material_ui/material_ui.dart';
 ///
 /// Hugeicons ships its free stroke-rounded set as vector path data rather
 /// than as an icon font. Keeping those paths behind this small semantic layer
-/// gives the app one 1.5 px stroke, which a call site cannot change, and keeps
+/// gives the app one 1.5 px stroke, which a call site cannot change (only
+/// Settings' tiles draw theirs heavier, through [KapyIcon.onTile]), and keeps
 /// call sites independent from the package's generated names.
 class KapyIconData {
   const KapyIconData(this.codePoint, this.paths);
@@ -24,13 +25,22 @@ class KapyIcon extends StatelessWidget {
     this.color,
     this.semanticLabel,
     this.textDirection,
-  });
+  }) : _strokeWidth = 1.5;
+
+  /// White on Settings' coloured tiles, where the mark is drawn a little
+  /// heavier so it holds at 16 to 40 points, as System Settings draws it.
+  const KapyIcon.onTile(this.icon, {super.key, required double this.size})
+    : color = const Color(0xFFFFFFFF),
+      semanticLabel = null,
+      textDirection = null,
+      _strokeWidth = 1.9;
 
   final KapyIconData icon;
   final double? size;
   final Color? color;
   final String? semanticLabel;
   final TextDirection? textDirection;
+  final double _strokeWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -38,7 +48,7 @@ class KapyIcon extends StatelessWidget {
       icon: icon.paths,
       size: size,
       color: color,
-      strokeWidth: 1.5,
+      strokeWidth: _strokeWidth,
     );
 
     final label = semanticLabel;
@@ -717,5 +727,35 @@ class KapyIcons {
   static const sidebarRightOutlined = KapyIconData(
     0xE0FE,
     HugeIcons.strokeRoundedSidebarRight,
+  );
+
+  /// Settings' tiles: Kapy AI, Connected apps and Privacy & data.
+  static const aiMagicOutlined = KapyIconData(
+    0xE103,
+    HugeIcons.strokeRoundedAiMagic,
+  );
+  static const plugOutlined = KapyIconData(
+    0xE104,
+    HugeIcons.strokeRoundedPlug01,
+  );
+  static const shieldOutlined = KapyIconData(
+    0xE105,
+    HugeIcons.strokeRoundedShield01,
+  );
+
+  /// The add-ons: more storage, and more minutes of speech to text.
+  static const hardDriveOutlined = KapyIconData(
+    0xE106,
+    HugeIcons.strokeRoundedHardDrive,
+  );
+  static const audioWaveOutlined = KapyIconData(
+    0xE107,
+    HugeIcons.strokeRoundedAudioWave01,
+  );
+
+  /// A pop-up button: up and down, as macOS draws one.
+  static const unfoldRounded = KapyIconData(
+    0xE108,
+    HugeIcons.strokeRoundedUnfoldMore,
   );
 }

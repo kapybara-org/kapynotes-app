@@ -782,6 +782,20 @@ extension CrispFills on CalcPalette {
       increasedContrast ? controlBorder : const Color(0x00000000);
 }
 
+/// Pro's gold: its words, its chip and the crown's edge. Worked out from the
+/// brightness rather than listed, so every theme carries the same pair; the
+/// words read at 5:1 or more on the chip and on a card, light and dark.
+extension ProGold on CalcPalette {
+  bool get _dark => brightness == Brightness.dark;
+
+  Color get goldText =>
+      _dark ? const Color(0xFFF2C14E) : const Color(0xFF8A5D00);
+  Color get goldChip =>
+      _dark ? const Color(0xFF33280A) : const Color(0xFFFFF3D1);
+  Color get goldEdge =>
+      _dark ? const Color(0xFFC9900E) : const Color(0xFFB7820A);
+}
+
 /// Editor metrics shared by the text field, its measurer and the gutter.
 /// Any mismatch between these three shows up as misaligned results, so they
 /// are defined exactly once.

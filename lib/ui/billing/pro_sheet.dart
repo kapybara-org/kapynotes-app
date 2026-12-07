@@ -20,6 +20,38 @@ Future<void> showProSheet(BuildContext context, {required Billing billing}) =>
       builder: (asSheet) => ProSheet(billing: billing, asSheet: asSheet),
     );
 
+/// Buys [sku] and says how it went. Completed-but-not-arrived and pending
+/// both leave [Billing.notice], which the Pro sheet shows in place and
+/// which, from anywhere else ([inSheet] false), is said as a toast; a cancel
+/// needs no comment at all.
+Future<void> buyAndSay(
+  BuildContext context,
+  Billing billing,
+  Sku sku, {
+  bool inSheet = true,
+}) async {
+  final outcome = await billing.buy(sku);
+  if (!context.mounted) return;
+  final notice = billing.notice;
+  switch (outcome) {
+    case PurchaseCompleted() when notice == null:
+      Toast.show(context, switch (sku) {
+        Sku.proLifetime => 'Pro Lifetime is yours. Thank you.',
+        Sku.storage5gb => '5 GB added to your storage.',
+        Sku.voice1000 => '1,000 minutes added.',
+      });
+    case PurchaseFailed(:final message):
+      Toast.show(context, message, isError: true);
+    case PurchaseCompleted() || PurchasePending() when !inSheet:
+      if (notice != null) Toast.show(context, notice);
+    case PurchaseCompleted() ||
+        PurchaseCancelled() ||
+        PurchasePending() ||
+        PurchaseOpened():
+      break;
+  }
+}
+
 /// The one plan, what it adds today, and the packs that top it up.
 ///
 /// Says what Pro changes *now*, in this build, rather than what it will change
@@ -53,27 +85,7 @@ class _ProSheetState extends State<ProSheet> {
     });
   }
 
-  Future<void> _buy(Sku sku) async {
-    final outcome = await _billing.buy(sku);
-    if (!mounted) return;
-    switch (outcome) {
-      case PurchaseCompleted() when _billing.notice == null:
-        Toast.show(context, switch (sku) {
-          Sku.proLifetime => 'Pro Lifetime is yours. Thank you.',
-          Sku.storage5gb => '5 GB added to your storage.',
-          Sku.voice1000 => '1,000 minutes added.',
-        });
-      case PurchaseFailed(:final message):
-        Toast.show(context, message, isError: true);
-      case PurchaseCompleted() ||
-          PurchaseCancelled() ||
-          PurchasePending() ||
-          PurchaseOpened():
-        // Completed-but-not-arrived and pending both leave a notice in the
-        // sheet, which outlasts a toast; a cancel needs no comment at all.
-        break;
-    }
-  }
+  Future<void> _buy(Sku sku) => buyAndSay(context, _billing, sku);
 
   Future<void> _restore() async {
     final result = await _billing.restore();

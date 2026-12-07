@@ -10,6 +10,7 @@ import '../../speech/cloud_access.dart';
 import '../../sync/account.dart';
 import '../../sync/device_name.dart';
 import '../billing/pro_sheet.dart';
+import '../pro_crown.dart';
 import '../settings_rows.dart';
 
 /// The plan, and what of it is used: one row for the plan with the way to Pro,
@@ -56,6 +57,9 @@ class PlanGroup extends StatelessWidget {
         billing.canPurchase &&
         current != null &&
         (!current.isPro || trialDays != null);
+    final owned = current != null && current.isPro && trialDays == null;
+    final free = current != null && !current.isPro && trialDays == null;
+    final web = billing?.usesWebCheckout ?? false;
     final notes = account.noteLimit;
     final noteLimit = notes?.limit;
     final usage = current == null
@@ -121,49 +125,129 @@ class PlanGroup extends StatelessWidget {
       final plan when trialDays != null =>
         'Then sync, sharing and online voice stop. ${_resetLine(plan)}',
       final plan when plan.isPro => _resetLine(plan),
-      final plan => _freeLine(plan, noteLimit),
+      final plan => [
+        if (buysPro && web) 'Paid once on kapynotes.com, no subscription.',
+        _freeLine(plan, noteLimit),
+      ].join(' '),
     };
+    final getPro = buysPro
+        ? SettingsRowButton(
+            key: const ValueKey('plan-get-pro'),
+            label: free ? 'Get Pro Lifetime' : 'Get Pro',
+            prominent: true,
+            onPressed: () => unawaited(showProSheet(context, billing: billing)),
+          )
+        : null;
+    final touch = !AppPlatform.hasPointer;
+    final price = web ? null : billing?.offerFor(Sku.proLifetime)?.price;
+    final Widget head;
+    if (owned && !failed) {
+      head = const SettingsRow(
+        key: ValueKey('plan-current'),
+        leading: _CrownMark(),
+        title: 'Pro Lifetime',
+        subtitle: 'Yours for good.',
+      );
+    } else if (free && !failed) {
+      head = SettingsRow(
+        key: const ValueKey('plan-current'),
+        leading: const _CrownMark(),
+        title: 'Pro Lifetime',
+        subtitle: 'Pay once. Keep it for good.',
+        trailing: price == null
+            ? null
+            : Text(
+                price,
+                key: const ValueKey('plan-pro-price'),
+                style: chromeStyle(
+                  size: SettingsMetrics.titleSize,
+                  line: SettingsMetrics.titleLine,
+                  weight: AppWeight.semibold,
+                  color: palette.textPrimary,
+                  tabular: true,
+                ),
+              ),
+        below: Padding(
+          padding: EdgeInsets.only(left: touch ? 42 : 40),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final benefit in _proBenefits)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    children: [
+                      KapyIcon(
+                        KapyIcons.checkRounded,
+                        size: 14,
+                        color: palette.accent,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          benefit,
+                          style: chromeStyle(
+                            size: SettingsMetrics.subtitleSize + 1,
+                            line: SettingsMetrics.subtitleLine,
+                            weight: AppWeight.regular,
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (getPro != null) ...[
+                const SizedBox(height: 6),
+                if (touch)
+                  getPro
+                else
+                  Align(alignment: Alignment.centerRight, child: getPro),
+              ],
+            ],
+          ),
+        ),
+      );
+    } else {
+      head = SettingsRow(
+        key: const ValueKey('plan-current'),
+        title: title,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (value != null) Text(value, style: valueStyle),
+            if (value != null && (failed || getPro != null))
+              const SizedBox(width: 10),
+            if (failed)
+              SettingsRowButton(
+                key: const ValueKey('plan-refresh'),
+                label: 'Try again',
+                onPressed: billing!.refreshing
+                    ? null
+                    : () => unawaited(billing.refresh()),
+              )
+            else
+              ?getPro,
+          ],
+        ),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SettingsLabel('Plan'),
-        SettingsGroup(
-          children: [
-            SettingsRow(
-              key: const ValueKey('plan-current'),
-              title: title,
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (value != null) Text(value, style: valueStyle),
-                  if (value != null && (failed || buysPro))
-                    const SizedBox(width: 10),
-                  if (failed)
-                    SettingsRowButton(
-                      key: const ValueKey('plan-refresh'),
-                      label: 'Try again',
-                      onPressed: billing!.refreshing
-                          ? null
-                          : () => unawaited(billing.refresh()),
-                    )
-                  else if (buysPro)
-                    SettingsRowButton(
-                      key: const ValueKey('plan-get-pro'),
-                      label: 'Get Pro',
-                      prominent: true,
-                      onPressed: () =>
-                          unawaited(showProSheet(context, billing: billing)),
-                    ),
-                ],
-              ),
-            ),
-            ...usage,
-          ],
-        ),
+        SettingsGroup(children: [head, ...usage]),
         if (note != null) SettingsNote(note),
       ],
     );
   }
+
+  /// What Pro Lifetime adds, as Free is offered it.
+  static const _proBenefits = [
+    'Unlimited notes, sync and sharing',
+    '1 GB of storage',
+    '2 hours of online speech to text a month',
+  ];
 
   static String get _device =>
       'this ${AppPlatform.isWindows ? 'PC' : thisDeviceKind}';
@@ -265,4 +349,24 @@ class _Usage extends StatelessWidget {
       SettingsPie(fraction: limit <= 0 ? null : used / limit),
     ],
   );
+}
+
+/// Pro's crown on its gold circle, before the plan's name.
+class _CrownMark extends StatelessWidget {
+  const _CrownMark();
+
+  @override
+  Widget build(BuildContext context) {
+    final extent = AppPlatform.hasPointer ? 28.0 : 30.0;
+    return Container(
+      width: extent,
+      height: extent,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: context.palette.goldChip,
+        shape: BoxShape.circle,
+      ),
+      child: ProCrown(size: extent * 0.6),
+    );
+  }
 }

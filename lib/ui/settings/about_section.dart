@@ -473,8 +473,8 @@ class _ReleaseNotesState extends State<_ReleaseNotes> {
                 key: const ValueKey('earlier-versions'),
                 title: 'Earlier versions',
                 onTap: widget.onEarlier,
-                trailing: SettingsGlyphIcon(
-                  SettingsGlyph.drill,
+                trailing: KapyIcon(
+                  KapyIcons.chevronRightRounded,
                   size: SettingsMetrics.chevronSize,
                   color: palette.textTertiary,
                 ),
@@ -850,8 +850,8 @@ class _StoreAboutPaneState extends State<_StoreAboutPane> {
                 key: const ValueKey('earlier-versions'),
                 title: 'Earlier versions',
                 onTap: widget.onEarlier,
-                trailing: SettingsGlyphIcon(
-                  SettingsGlyph.drill,
+                trailing: KapyIcon(
+                  KapyIcons.chevronRightRounded,
                   size: SettingsMetrics.chevronSize,
                   color: palette.textTertiary,
                 ),
@@ -981,8 +981,8 @@ class _ChangelogLinkRow extends StatelessWidget {
       key: const ValueKey('changelog-page'),
       title: 'Changelog on kapynotes.com',
       onTap: () => unawaited(_openChangelogPage(context)),
-      trailing: SettingsGlyphIcon(
-        SettingsGlyph.external,
+      trailing: KapyIcon(
+        KapyIcons.openExternalRounded,
         size: SettingsMetrics.chevronSize,
         color: context.palette.textTertiary,
       ),

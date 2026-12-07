@@ -211,17 +211,40 @@ void main() {
       withCloudAccess: true,
     );
 
+    // Free is offered Pro Lifetime first: what it is, what it adds, and
+    // the way to it.
+    final plan = find.byKey(const ValueKey('plan-current'));
     expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('plan-current')),
-        matching: find.text('Free plan'),
-      ),
+      find.descendant(of: plan, matching: find.text('Pro Lifetime')),
       findsOneWidget,
     );
     expect(
+      find.descendant(
+        of: plan,
+        matching: find.text('Pay once. Keep it for good.'),
+      ),
+      findsOneWidget,
+    );
+    for (final benefit in const [
+      'Unlimited notes, sync and sharing',
+      '1 GB of storage',
+      '2 hours of online speech to text a month',
+    ]) {
+      expect(
+        find.descendant(of: plan, matching: find.text(benefit)),
+        findsOneWidget,
+      );
+    }
+    expect(
+      find.descendant(of: plan, matching: find.text('Get Pro Lifetime')),
+      findsOneWidget,
+    );
+    expect(find.text('Free plan'), findsOneWidget);
+    expect(
       find.textContaining(
         RegExp(
-          r'^Voice notes and summaries run on this \w+, '
+          r'^Paid once on kapynotes\.com, no subscription\. '
+          r'Voice notes and summaries run on this \w+, '
           r'and sync and sharing come with Pro\. Online speech to text covers '
           r'a language this \w+ can’t do, for 15 min a month\.$',
         ),
@@ -259,7 +282,10 @@ void main() {
 
     expect(
       find.textContaining(
-        RegExp(r'^Voice notes and summaries run on this \w+\.$'),
+        RegExp(
+          r'^Paid once on kapynotes\.com, no subscription\. '
+          r'Voice notes and summaries run on this \w+\.$',
+        ),
       ),
       findsOneWidget,
     );
@@ -524,13 +550,17 @@ void main() {
 
     final plan = find.byKey(const ValueKey('plan-current'));
     expect(
-      find.descendant(of: plan, matching: find.text('Pro')),
+      find.descendant(of: plan, matching: find.text('Pro Lifetime')),
       findsOneWidget,
     );
     expect(
-      find.descendant(of: plan, matching: find.text('Lifetime')),
+      find.descendant(of: plan, matching: find.text('Yours for good.')),
       findsOneWidget,
     );
+    expect(find.byKey(const ValueKey('plan-get-pro')), findsNothing);
+    // Pro shows as the crown on the face and the gold chip under the name.
+    expect(find.byKey(const ValueKey('pro-chip')), findsOneWidget);
+    expect(find.byKey(const ValueKey('pro-crown')), findsWidgets);
     expect(find.text('7.5 of 120 min'), findsOneWidget);
     expect(find.text('34 of 1,000'), findsOneWidget);
     expect(find.text('0.3 of 1 GB'), findsOneWidget);
