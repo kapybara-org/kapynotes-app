@@ -331,7 +331,8 @@ RecapStory _withChart(RecapStory base, List<int> chart, int longestRun) {
       madeAt: record.madeAt,
       numbers: RecapNumbers(
         counts: numbers.counts,
-        tasksOpen: numbers.tasksOpen,
+        done: numbers.done,
+        open: numbers.open,
         chart: chart,
         longestRun: longestRun,
         topics: numbers.topics,
@@ -593,8 +594,6 @@ void main() {
                     context,
                     story: story,
                     actions: RecapStoryActions(
-                      openNote: (_) {},
-                      play: (_) {},
                       saveAsNote: (_) {},
                       shareImage: (_, _) async {},
                       onRemake: () {},
