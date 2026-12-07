@@ -823,7 +823,7 @@ void main() {
         tester.getTopLeft(find.byKey(const ValueKey('phone-bar'))).dy,
       ),
     );
-    await tester.pump(const Duration(seconds: 8));
+    await tester.pump(const Duration(seconds: 9));
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 200)),
     );

@@ -769,8 +769,8 @@ void main() {
             await tester.pump(const Duration(milliseconds: 400));
             expect(menuItem('Remove from this note'), findsNothing);
             expect(surface, findsOneWidget);
-            await tester.pump(const Duration(milliseconds: 3400));
-            expect(surface, findsOneWidget, reason: 'about 4 s were left');
+            await tester.pump(const Duration(milliseconds: 6400));
+            expect(surface, findsOneWidget, reason: 'about 7 s were left');
             await tester.pump(const Duration(milliseconds: 400));
             await tester.pump();
             expect(surface, findsNothing, reason: 'and no more');
@@ -846,8 +846,8 @@ void main() {
               reason: 'the stale menu asks nothing',
             );
             expect(surface, findsOneWidget, reason: 'back');
-            await tester.pump(const Duration(milliseconds: 3400));
-            expect(surface, findsOneWidget, reason: 'about 4 s were left');
+            await tester.pump(const Duration(milliseconds: 6400));
+            expect(surface, findsOneWidget, reason: 'about 7 s were left');
             await tester.pump(const Duration(milliseconds: 400));
             await tester.pump();
             expect(surface, findsNothing, reason: 'and no more');
@@ -1219,13 +1219,13 @@ void main() {
       await removeBob(tester);
       expect(bobOnServer(), isTrue);
 
-      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(seconds: 7));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 200)),
       );
       expect(bobOnServer(), isTrue);
 
-      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 1));
       await until(tester, () => !bobOnServer());
       expect(bobOnServer(), isFalse);
       expect(find.byKey(ValueKey('member-row-${bob.userId}')), findsNothing);
@@ -1260,7 +1260,7 @@ void main() {
         throw const SyncRefusedException(403, 'view-only', {});
       };
 
-      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 8));
       final row = find.byKey(ValueKey('member-row-${bob.userId}'));
       await until(tester, () => row.evaluate().isNotEmpty);
       expect(tester.takeException(), isNull);
@@ -1283,7 +1283,7 @@ void main() {
         throw const SyncTransientException('offline');
       };
 
-      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 8));
       final row = find.byKey(ValueKey('member-row-${bob.userId}'));
       await until(tester, () => row.evaluate().isNotEmpty);
       expect(
