@@ -417,7 +417,7 @@ class _ProSheetState extends State<ProSheet> {
             Text(
               web
                   ? 'Secure web checkout. No subscription.'
-                  : 'Paid once. No subscription.',
+                  : 'No subscription. Lifetime updates included.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: AppTypeScale.caption,
