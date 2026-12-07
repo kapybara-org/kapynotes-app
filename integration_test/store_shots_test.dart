@@ -977,10 +977,15 @@ void main() {
           await tester.pumpAndSettle();
           final size = tester.view.physicalSize / tester.view.devicePixelRatio;
           if (size.shortestSide < 700) {
-            await tester.drag(
-              find.textContaining('Go through the pricing page'),
-              const Offset(0, -22),
+            final summary = tester.state<ScrollableState>(
+              find
+                  .ancestor(
+                    of: find.textContaining('Go through the pricing page'),
+                    matching: find.byType(Scrollable),
+                  )
+                  .first,
             );
+            summary.position.jumpTo(summary.position.pixels + 20);
             await tester.pumpAndSettle();
           }
         },
