@@ -95,9 +95,11 @@ class FakeAsc:
 
     def version(self, version_id):
         data = self.versions[version_id]
-        return {"id": version_id, "attributes": {"versionString": data["versionString"],
-                                                 "appStoreState": data["state"],
-                                                 "appVersionState": data["state"]}}
+        attributes = {"versionString": data["versionString"], "appStoreState": data["state"],
+                      "appVersionState": data.get("versionState", data["state"])}
+        if data.get("no_store_state"):
+            del attributes["appStoreState"]
+        return {"id": version_id, "attributes": attributes}
 
     def localization(self, localization_id):
         attributes = {k: v for k, v in self.localizations[localization_id].items() if k != "version"}
@@ -242,6 +244,26 @@ class AscListingTest(unittest.TestCase):
         self.assertEqual(self.api.localizations["l-live"]["description"], "Live text")
         self.assertEqual(self.api.writes(), [("PATCH", "/v1/appStoreVersionLocalizations/l-live")])
         self.assertIn("read back", out)
+
+    def test_promo_passes_over_the_versions_released_before(self):
+        for index in range(3):
+            self.api.versions[f"v-old{index}"] = {"versionString": f"1.3{index}.0",
+                                                 "state": "REPLACED_WITH_NEW_VERSION",
+                                                 "versionState": "READY_FOR_DISTRIBUTION"}
+        self.api.versions["v-live"]["versionState"] = "READY_FOR_DISTRIBUTION"
+        out, failed = self.run_mode("promo")
+        self.assertIsNone(failed, failed)
+        self.assertIn("live version 1.35.23", out)
+        self.assertEqual(self.api.writes(), [("PATCH", "/v1/appStoreVersionLocalizations/l-live")])
+
+    def test_promo_without_store_states_refuses_more_than_one_release(self):
+        self.api.versions = {
+            "v-live": {"versionString": "1.35.23", "state": "READY_FOR_DISTRIBUTION", "no_store_state": True},
+            "v-old": {"versionString": "1.35.22", "state": "READY_FOR_DISTRIBUTION", "no_store_state": True},
+        }
+        _, failed = self.run_mode("promo")
+        self.assertIn("found 2 live App Store versions, not one; nothing was changed", failed)
+        self.assertEqual(self.api.writes(), [])
 
     def test_promo_that_already_matches_writes_nothing(self):
         self.api.localizations["l-live"]["promotionalText"] = self.copy["promotionalText"]
