@@ -347,6 +347,7 @@ class SettingsRowCopy extends StatelessWidget {
     this.subtitleColor,
     this.titleWeight = AppWeight.regular,
     this.maxSubtitleLines = 2,
+    this.changed = false,
   });
 
   final String title;
@@ -358,25 +359,38 @@ class SettingsRowCopy extends StatelessWidget {
   /// Regular for a setting; medium for a suggestion, which leads its card.
   final double titleWeight;
 
+  /// Marks the setting as moved off its default.
+  final bool changed;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final subtitle = this.subtitle;
+    final name = Text(
+      title,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: chromeStyle(
+        size: SettingsMetrics.titleSize,
+        line: SettingsMetrics.titleLine,
+        weight: titleWeight,
+        color: titleColor ?? palette.textPrimary,
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: chromeStyle(
-            size: SettingsMetrics.titleSize,
-            line: SettingsMetrics.titleLine,
-            weight: titleWeight,
-            color: titleColor ?? palette.textPrimary,
-          ),
-        ),
+        if (changed)
+          Row(
+            children: [
+              Flexible(child: name),
+              const SizedBox(width: 7),
+              const SettingsChangedDot(),
+            ],
+          )
+        else
+          name,
         if (subtitle != null) ...[
           const SizedBox(height: 1),
           Text(
@@ -394,6 +408,21 @@ class SettingsRowCopy extends StatelessWidget {
       ],
     );
   }
+}
+
+/// The quiet dot beside a setting that is no longer at its default.
+class SettingsChangedDot extends StatelessWidget {
+  const SettingsChangedDot({super.key});
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    key: const ValueKey('settings-changed-dot'),
+    decoration: BoxDecoration(
+      color: context.palette.textTertiary,
+      shape: BoxShape.circle,
+    ),
+    child: const SizedBox.square(dimension: 5),
+  );
 }
 
 /// The one row every other row is a kind of: its words, and whatever sits

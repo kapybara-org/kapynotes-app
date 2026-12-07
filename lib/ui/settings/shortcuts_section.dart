@@ -558,7 +558,9 @@ class _ShortcutRow extends StatelessWidget {
           LayoutBuilder(
             builder: (context, box) => Row(
               children: [
-                Expanded(child: SettingsRowCopy(title: label)),
+                Expanded(
+                  child: SettingsRowCopy(title: label, changed: changed),
+                ),
                 if (changed && !recording) ...[
                   SettingsResetButton(onPressed: onReset),
                   const SizedBox(width: 4),

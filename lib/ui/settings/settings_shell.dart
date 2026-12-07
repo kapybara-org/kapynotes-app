@@ -11,6 +11,8 @@ class _SettingsSidebar extends StatelessWidget {
     required this.matched,
     required this.counts,
     required this.onSelect,
+    this.changed = const {},
+    this.footer,
   });
 
   /// The sections, in the runs the sidebar spaces apart.
@@ -41,6 +43,12 @@ class _SettingsSidebar extends StatelessWidget {
   final Set<SettingsSection>? matched;
   final Map<SettingsSection, int> counts;
   final ValueChanged<SettingsSection> onSelect;
+
+  /// The sections with a setting moved off its default.
+  final Set<SettingsSection> changed;
+
+  /// Under the sections: the "What's new" card after an update.
+  final Widget? footer;
 
   @override
   Widget build(BuildContext context) {
@@ -87,6 +95,7 @@ class _SettingsSidebar extends StatelessWidget {
                         selected: section == selected,
                         dimmed: matched != null && !matched!.contains(section),
                         count: counts[section] ?? 0,
+                        changed: changed.contains(section),
                         badge: section == SettingsSection.sharing,
                         onTap: () => onSelect(section),
                       ),
@@ -96,7 +105,96 @@ class _SettingsSidebar extends StatelessWidget {
               ),
             ),
           ),
+          if (footer case final footer?) ...[
+            const SizedBox(height: 10),
+            footer,
+          ],
         ],
+      ),
+    );
+  }
+}
+
+/// The foot of the sidebar once the app has updated: the version it is now,
+/// a way to its notes in About, and a × that hides it until the next one.
+class _WhatsNewCard extends StatelessWidget {
+  const _WhatsNewCard({
+    required this.version,
+    required this.onOpen,
+    required this.onHide,
+  });
+
+  final String version;
+  final VoidCallback onOpen;
+  final VoidCallback onHide;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Material(
+      key: const ValueKey('settings-whats-new'),
+      color: palette.cardBackground,
+      borderRadius: BorderRadius.circular(AppRadii.group),
+      child: InkWell(
+        key: const ValueKey('settings-whats-new-open'),
+        onTap: onOpen,
+        borderRadius: BorderRadius.circular(AppRadii.group),
+        hoverColor: palette.hoverWash,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 8, 4, 9),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  label: "What's new in $version",
+                  excludeSemantics: true,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        "What's new in $version",
+                        style: chromeStyle(
+                          size: 13,
+                          line: 16,
+                          weight: AppWeight.regular,
+                          color: palette.textPrimary,
+                          tabular: true,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'See the release notes',
+                        style: chromeStyle(
+                          size: 12,
+                          line: 15,
+                          weight: AppWeight.regular,
+                          color: palette.accentText,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              IconButton(
+                key: const ValueKey('settings-whats-new-hide'),
+                tooltip: "Hide what's new",
+                onPressed: onHide,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: 20,
+                  height: 20,
+                ),
+                icon: SettingsGlyphIcon(
+                  SettingsGlyph.close,
+                  size: 11,
+                  color: palette.textTertiary,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -246,6 +344,7 @@ class _SidebarRow extends StatelessWidget {
     required this.count,
     required this.badge,
     required this.onTap,
+    this.changed = false,
   });
 
   final SettingsSection section;
@@ -259,6 +358,9 @@ class _SidebarRow extends StatelessWidget {
   /// Draws [count] as a red badge, for invitations waiting for an answer.
   final bool badge;
   final VoidCallback onTap;
+
+  /// A setting in it is off its default.
+  final bool changed;
 
   @override
   Widget build(BuildContext context) {
@@ -295,6 +397,10 @@ class _SidebarRow extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (changed && count == 0) ...[
+                  const SizedBox(width: 6),
+                  const SettingsChangedDot(),
+                ],
                 if (count > 0) ...[
                   const SizedBox(width: 6),
                   if (badge)

@@ -8781,6 +8781,19 @@ void main() {
       expect(find.byType(SettingsDialog), findsOneWidget);
     });
 
+    testWidgets('a setting in General\'s Advanced sheet opens that sheet', (
+      tester,
+    ) async {
+      await pumpApp(tester);
+      await tester.tap(find.byKey(const ValueKey('sidebar-search-field')));
+      await tester.pumpAndSettle();
+      await search(tester, 'time zone');
+      await tester.tap(menuRow('Time zone'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsDialog), findsOneWidget);
+      expect(find.byKey(const ValueKey('time-zone-setting')), findsOneWidget);
+    });
+
     testWidgets('its shortcut opens it over a hidden list, and it finds '
         'nested content', (tester) async {
       await pumpApp(tester, sidebarVisible: false);

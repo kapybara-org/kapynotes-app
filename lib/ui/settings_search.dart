@@ -481,7 +481,11 @@ class _ResultRow extends StatelessWidget {
         builder: (context, box) => Row(
           children: [
             Expanded(
-              child: SettingsRowCopy(title: entry.title, subtitle: place),
+              child: SettingsRowCopy(
+                title: entry.title,
+                subtitle: place,
+                changed: entry.changed,
+              ),
             ),
             if (value != null && value.isNotEmpty) ...[
               const SizedBox(width: 12),

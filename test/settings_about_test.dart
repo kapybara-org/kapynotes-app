@@ -77,6 +77,12 @@ UpdateChecker _checker(
   installer: installer,
 );
 
+Matcher _dismissed(String version) => isA<LayoutPrefs>().having(
+  (prefs) => prefs.dismissedWhatsNewVersion,
+  'dismissedWhatsNewVersion',
+  version,
+);
+
 Future<(UpdateChecker, FakeUpdateInstaller)> _readyChecker(
   LocalStore store,
 ) async {
@@ -127,6 +133,7 @@ void main() {
     LocalStore store,
     UpdateChecker updates, {
     Size size = const Size(1000, 860),
+    SettingsSection section = SettingsSection.about,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -143,7 +150,7 @@ void main() {
             rates: RatesRepository(store),
             notes: notes,
             updates: updates,
-            section: SettingsSection.about,
+            section: section,
           ),
         ),
       ),
@@ -193,6 +200,91 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('settings-back')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('earlier-versions')), findsOneWidget);
+  });
+
+  group("the sidebar's What's new card", () {
+    final card = find.byKey(const ValueKey('settings-whats-new'));
+    setUp(
+      () => PackageInfo.setMockInitialValues(
+        appName: 'Kapy Notes',
+        packageName: 'com.kapybara.kapynotes',
+        version: '1.0.0',
+        buildNumber: '1',
+        buildSignature: '',
+      ),
+    );
+
+    testWidgets('after an update it leads to About, which marks it read', (
+      tester,
+    ) async {
+      final store = _MemoryStore();
+      await pumpAbout(
+        tester,
+        store,
+        _checker(store),
+        section: SettingsSection.general,
+      );
+      expect(card, findsOneWidget);
+      expect(
+        find.descendant(of: card, matching: find.text("What's new in 1.0.0")),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('settings-whats-new-open')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('app-version')), findsOneWidget);
+      expect(card, findsNothing);
+      expect(LayoutPrefs(store)..load(), _dismissed('1.0.0'));
+    });
+
+    testWidgets('× hides it until the next version, and stays on the page', (
+      tester,
+    ) async {
+      final store = _MemoryStore();
+      await pumpAbout(
+        tester,
+        store,
+        _checker(store),
+        section: SettingsSection.general,
+      );
+      await tester.tap(find.byKey(const ValueKey('settings-whats-new-hide')));
+      await tester.pumpAndSettle();
+      expect(card, findsNothing);
+      expect(find.byKey(const ValueKey('app-version')), findsNothing);
+      expect(LayoutPrefs(store)..load(), _dismissed('1.0.0'));
+    });
+
+    testWidgets('opened on About, the notes are already in view', (
+      tester,
+    ) async {
+      final store = _MemoryStore();
+      await pumpAbout(tester, store, _checker(store));
+      expect(card, findsNothing);
+      expect(LayoutPrefs(store)..load(), _dismissed('1.0.0'));
+    });
+  });
+
+  testWidgets('a downloaded update counts on About from every other page', (
+    tester,
+  ) async {
+    final store = _MemoryStore();
+    final (checker, _) = await _readyChecker(store);
+    for (final section in [
+      SettingsSection.general,
+      SettingsSection.appearance,
+      SettingsSection.shortcuts,
+    ]) {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpAbout(tester, store, checker, section: section);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('settings-section-about')),
+          matching: find.text('1'),
+        ),
+        findsOneWidget,
+        reason: 'on ${section.name}',
+      );
+    }
   });
 
   testWidgets('a downloaded update is one button that installs it', (

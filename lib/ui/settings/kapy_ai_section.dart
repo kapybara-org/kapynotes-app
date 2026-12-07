@@ -242,6 +242,7 @@ extension _KapyAiSection on _SettingsDialogState {
             ? 'Every Kapy AI chat is deleted on all your devices.'
             : 'Every Kapy AI chat on $kapyThisDevice is deleted.',
         if (ai.hasRecaps) 'This also deletes your recaps.',
+        'This can’t be undone.',
       ].join(' '),
       action: 'Clear',
       actionKey: const ValueKey('kapy-ai-clear-confirm'),

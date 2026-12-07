@@ -85,6 +85,8 @@ Future<void> pumpSettings(
   required Size size,
   required bool asSheet,
   SettingsSection? section,
+  String? page,
+  String? reveal,
   Entitlements? entitlements,
   bool withCloudAccess = false,
   List<String> invitedBy = const [],
@@ -174,6 +176,8 @@ Future<void> pumpSettings(
           cloudAccess: cloudAccess,
           asSheet: asSheet,
           section: section,
+          page: page,
+          reveal: reveal,
         ),
       ),
     ),
@@ -300,6 +304,23 @@ void main() {
     expect(find.byKey(const ValueKey('blocked-people')), findsOneWidget);
   });
 
+  for (final asSheet in [false, true]) {
+    testWidgets('opened on a row of Sign-in and security, as Home\'s search '
+        'opens it, it opens on that page (${asSheet ? 'phone' : 'desktop'})', (
+      tester,
+    ) async {
+      await pumpSettings(
+        tester,
+        size: asSheet ? const Size(400, 860) : const Size(1000, 800),
+        asSheet: asSheet,
+        section: SettingsSection.account,
+        page: 'security',
+        reveal: 'passphrase-row',
+      );
+      expect(find.byKey(const ValueKey('passphrase-row')), findsOneWidget);
+    });
+  }
+
   testWidgets('a search for a sharing row lands in Sharing', (tester) async {
     await pumpSettings(
       tester,
@@ -394,6 +415,44 @@ void main() {
       }
     });
   }
+
+  testWidgets('Delete account waits for the account\'s own address, and '
+      'Return then deletes it', (tester) async {
+    await pumpSettings(
+      tester,
+      size: const Size(1000, 800),
+      asSheet: false,
+      section: SettingsSection.account,
+    );
+    final open = find.byKey(const ValueKey('delete-account'));
+    await tester.ensureVisible(open);
+    await tester.pumpAndSettle();
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+
+    final confirm = find.byKey(const ValueKey('delete-account-confirm'));
+    final field = find.byKey(const ValueKey('delete-account-email'));
+    bool enabled() => tester.widget<TextButton>(confirm).onPressed != null;
+    expect(enabled(), isFalse);
+
+    await tester.enterText(field, 'someone@example.org');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(
+      confirm,
+      findsOneWidget,
+      reason: 'Return does nothing before it matches',
+    );
+    expect(enabled(), isFalse);
+
+    await tester.enterText(field, ' Someone@Example.com ');
+    await tester.pump();
+    expect(enabled(), isTrue);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(confirm, findsNothing);
+    expect(find.text('Account deleted'), findsOneWidget);
+  });
 
   testWidgets('Free is told sharing needs Pro before typing anything', (
     tester,

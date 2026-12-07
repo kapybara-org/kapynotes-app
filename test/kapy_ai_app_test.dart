@@ -2346,7 +2346,9 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('kapy-ai-clear-history')));
       await tester.pumpAndSettle();
       expect(
-        find.text('Every Kapy AI chat on this Mac is deleted.'),
+        find.text(
+          'Every Kapy AI chat on this Mac is deleted. This can’t be undone.',
+        ),
         findsOneWidget,
       );
       expect(find.textContaining('all your devices'), findsNothing);
@@ -2362,7 +2364,10 @@ void main() {
 
       expect(find.text('Clear chat history?'), findsOneWidget);
       expect(
-        find.text('Every Kapy AI chat is deleted on all your devices.'),
+        find.text(
+          'Every Kapy AI chat is deleted on all your devices. This can’t be '
+          'undone.',
+        ),
         findsOneWidget,
       );
 
@@ -2505,7 +2510,7 @@ void main() {
       expect(
         find.text(
           'Every Kapy AI chat is deleted on all your devices. This also '
-          'deletes your recaps.',
+          'deletes your recaps. This can’t be undone.',
         ),
         findsOneWidget,
       );

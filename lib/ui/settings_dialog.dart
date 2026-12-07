@@ -134,6 +134,7 @@ Future<void> showSettings(
   NoteNamer? namer,
   SettingsSection? section,
   String? reveal,
+  String? page,
   String? notice,
   SharingStart? sharingStart,
   ValueChanged<String>? onOpenNote,
@@ -162,6 +163,7 @@ Future<void> showSettings(
     namer: namer,
     section: section,
     reveal: reveal,
+    page: page,
     notice: notice,
     sharingStart: sharingStart,
     onOpenNote: onOpenNote,
@@ -211,6 +213,7 @@ class SettingsDialog extends StatefulWidget {
     this.namer,
     this.section,
     this.reveal,
+    this.page,
     this.notice,
     this.sharingStart,
     this.onOpenNote,
@@ -284,6 +287,10 @@ class SettingsDialog extends StatefulWidget {
   /// The row [section] opens scrolled to and lit, by its key: "Manage
   /// accounts…" in Kapy AI lands on Your accounts.
   final String? reveal;
+
+  /// The page one level into [section] that holds [reveal], as a search
+  /// result names it: Sign-in and security, or General's Advanced… sheet.
+  final String? page;
 
   /// Where Sharing opens, when [section] is Sharing: one person's page, or
   /// Share with someone.
@@ -577,14 +584,29 @@ class _SettingsDialogState extends State<SettingsDialog>
     if (wanted != null && _isAvailable(wanted)) {
       _section = wanted;
       _sheetSection = wanted;
+      final page = widget.page;
+      if (page == _advancedPage) {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => unawaited(_showAdvanced()),
+        );
+      } else if (page != null) {
+        _subpage = page;
+      }
       if (widget.reveal case final reveal?) {
         WidgetsBinding.instance.addPostFrameCallback(
           (_) => unawaited(_reveal(ValueKey<String>(reveal))),
         );
       }
     }
-    _history.add((_section, null));
+    _history.add((_section, _subpage));
     _historyAt = 0;
+    if (!widget.asSheet && _section == SettingsSection.about) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => widget.layoutPrefs.dismissWhatsNew(
+          widget.updates?.currentVersion ?? '',
+        ),
+      );
+    }
     final notice = widget.notice;
     if (notice != null) {
       // After the first frame, so the toast goes above this, not under it.
@@ -920,6 +942,9 @@ class _SettingsDialogState extends State<SettingsDialog>
   }
 
   void _go(SettingsSection section, String? subpage) {
+    if (section == SettingsSection.about) {
+      widget.layoutPrefs.dismissWhatsNew(widget.updates?.currentVersion ?? '');
+    }
     _section = section;
     _subpage = subpage;
     _recording = null;
@@ -1637,6 +1662,7 @@ class _SettingsDialogState extends State<SettingsDialog>
   /// account, and the sections in four runs.
   Widget _buildPaned(BuildContext context) {
     final palette = context.palette;
+    final updates = widget.updates;
     return BackForwardArea(
       onStep: _stepSections,
       child: Row(
@@ -1661,6 +1687,21 @@ class _SettingsDialogState extends State<SettingsDialog>
                     : null,
                 counts: _sectionCounts,
                 onSelect: _selectFromRail,
+                changed: {
+                  for (final entry in _searchIndex())
+                    if (entry.changed) entry.section,
+                },
+                footer:
+                    updates != null &&
+                        widget.layoutPrefs.showWhatsNew(updates.currentVersion)
+                    ? _WhatsNewCard(
+                        version: updates.currentVersion,
+                        onOpen: () => _selectFromRail(SettingsSection.about),
+                        onHide: () => widget.layoutPrefs.dismissWhatsNew(
+                          updates.currentVersion,
+                        ),
+                      )
+                    : null,
               ),
             ),
           ),
@@ -1743,7 +1784,8 @@ class _SettingsDialogState extends State<SettingsDialog>
   /// is the one drawn as a badge.
   Map<SettingsSection, int> get _sectionCounts => {
     SettingsSection.general: _suggestions().length,
-    if (widget.updates?.hasUpdate ?? false) SettingsSection.about: 1,
+    if ((widget.updates?.hasUpdate ?? false) || widget.updates?.staged != null)
+      SettingsSection.about: 1,
     if (widget.storeUpdates?.updateUnseen ?? false) SettingsSection.about: 1,
     SettingsSection.sharing: _waitingInvites,
   };

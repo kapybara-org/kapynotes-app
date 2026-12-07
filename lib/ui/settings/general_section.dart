@@ -56,8 +56,11 @@ extension _GeneralSection on _SettingsDialogState {
           prominent: true,
           onAction: () => _showSectionAnywhere(SettingsSection.account),
         ),
+      // Before the first question, iOS's and macOS's pages have no switch
+      // for the app yet; Android's has one either way, and its notAsked is
+      // also "Don't ask again".
       if (microphone == PermissionState.denied ||
-          microphone == PermissionState.notAsked)
+          AppPlatform.isAndroid && microphone == PermissionState.notAsked)
         _Suggestion(
           id: 'microphone',
           title: 'Allow the microphone',

@@ -322,6 +322,28 @@ void main() {
       semantics.dispose();
     });
 
+    testWidgets('Suggestions offer signing in, and Sign in there signs in', (
+      tester,
+    ) async {
+      await pumpPhone(tester);
+      await tester.tap(phoneAccount);
+      await tester.pumpAndSettle();
+      expect(find.text('Sign in to sync your notes'), findsOneWidget);
+      final action = find.byKey(const ValueKey('suggestion-sign-in-action'));
+      await tester.ensureVisible(action);
+      await tester.pumpAndSettle();
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(continueWithEmail(), findsOneWidget);
+    });
+
+    testWidgets('signed in, there is no sign-in suggestion', (tester) async {
+      await pumpPhone(tester, signedOut: false, signedIn: true);
+      await tester.tap(phoneAccount);
+      await tester.pumpAndSettle();
+      expect(find.text('Sign in to sync your notes'), findsNothing);
+    });
+
     testWidgets('signed in, the row is still who and their plan', (
       tester,
     ) async {

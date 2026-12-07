@@ -1650,9 +1650,12 @@ Future<void> confirmDeleteAccount(BuildContext context, Account account) async {
     field: _EmailField(email: email, typed: typed, matches: matches),
     ready: matches,
   );
+  final address = typed.value.trim();
+  typed.dispose();
+  matches.dispose();
   if (!sure || !context.mounted) return;
   final progress = Toast.showProgress(context, 'Deleting account…');
-  if (await account.deleteAccount(typed.value.trim())) {
+  if (await account.deleteAccount(address)) {
     progress.success('Account deleted');
   } else {
     progress.error(account.lastError ?? 'Could not delete account');
@@ -1704,5 +1707,8 @@ class _EmailFieldState extends State<_EmailField> {
     hint: widget.email,
     autofocus: true,
     keyboardType: TextInputType.emailAddress,
+    onSubmitted: () {
+      if (widget.matches.value) Navigator.of(context).pop(true);
+    },
   );
 }

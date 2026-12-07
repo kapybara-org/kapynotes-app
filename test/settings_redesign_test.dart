@@ -2,9 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/calc/format.dart';
+import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/auto_titles.dart';
@@ -23,6 +26,7 @@ import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'billing/billing_fakes.dart';
+import 'fake_kapy_ai.dart';
 
 /// The rows the redesign added: Hidden Notes in Privacy & data, engines
 /// chosen by plan, and Notes' live preview.
@@ -107,6 +111,7 @@ Future<void> _open(
   VoicePrefs? voicePrefs,
   CloudAccess? cloudAccess,
   NoteNamer? namer,
+  KapyAi? kapyAi,
 }) async {
   tester.view.physicalSize = const Size(1000, 820);
   tester.view.devicePixelRatio = 1;
@@ -124,6 +129,7 @@ Future<void> _open(
           cloudAccess: cloudAccess,
           hiddenNotes: hiddenNotes,
           namer: namer,
+          kapyAi: kapyAi,
           section: section,
         ),
       ),
@@ -180,6 +186,175 @@ void main() {
     notes = NotesStore(store);
     await notes.load();
     prefs = LayoutPrefs(store)..load();
+  });
+
+  group('the microphone suggestion', () {
+    const channel = MethodChannel('kapynotes/permissions');
+
+    Future<void> openWith(
+      WidgetTester tester,
+      String microphone, {
+      KapyAi? kapyAi,
+    }) async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            channel,
+            (call) async => {
+              'microphone': microphone,
+              'speechRecognition': 'allowed',
+              'camera': 'allowed',
+              'reminders': 'allowed',
+              'appleNotes': 'allowed',
+            },
+          );
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
+      await _open(tester, section: SettingsSection.general, kapyAi: kapyAi);
+    }
+
+    final action = find.byKey(const ValueKey('suggestion-microphone-action'));
+
+    testWidgets('is left out before macOS has ever asked, since its Privacy '
+        'pane lists no app that has not asked', (tester) async {
+      await openWith(tester, 'notAsked');
+      expect(action, findsNothing);
+    });
+
+    testWidgets("on Android, whose app page always has the switch, it shows "
+        'before the first question too', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+      await openWith(tester, 'notAsked');
+      expect(action, findsOneWidget);
+    });
+
+    testWidgets('leads to System Settings once the microphone is refused', (
+      tester,
+    ) async {
+      await openWith(tester, 'denied');
+      expect(action, findsOneWidget);
+    });
+
+    testWidgets('× hides it for good, and General stops counting it', (
+      tester,
+    ) async {
+      await openWith(tester, 'denied');
+      Finder count(String n) => find.descendant(
+        of: find.byKey(const ValueKey('settings-section-general')),
+        matching: find.text(n),
+      );
+      expect(count('1'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('suggestion-microphone-dismiss')),
+      );
+      await tester.pumpAndSettle();
+      expect(action, findsNothing);
+      expect(count('1'), findsNothing);
+
+      prefs = LayoutPrefs(store)..load();
+      expect(prefs.settingsSuggestionsDismissed, contains('microphone'));
+      await tester.pumpWidget(const SizedBox());
+      await openWith(tester, 'denied');
+      expect(action, findsNothing);
+    });
+
+    testWidgets('a phone has no ×: a suggestion goes once it is done', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+      await openWith(tester, 'denied');
+      expect(action, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('suggestion-microphone-dismiss')),
+        findsNothing,
+      );
+      expect(
+        find.text('Each suggestion goes away once it’s done.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Kapy AI without the internet is offered until it is '
+        'downloaded, and Download starts it', (tester) async {
+      final wasAvailable = kapyAiAvailable;
+      kapyAiAvailable = true;
+      addTearDown(() => kapyAiAvailable = wasAvailable);
+      final ai = FakeKapyAi(
+        deviceState: const DeviceModelState(
+          status: DeviceModelStatus.notDownloaded,
+          model: FakeKapyAi.gemma,
+          totalBytes: 2600000000,
+        ),
+      );
+      await openWith(tester, 'allowed', kapyAi: ai);
+      expect(find.text('Use Kapy AI without the internet'), findsOneWidget);
+      expect(find.text('A one-time 2.6 GB download'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('suggestion-kapy-device-model-action')),
+      );
+      expect(ai.calls, contains('downloadDeviceModel'));
+
+      await tester.pumpWidget(const SizedBox());
+      await openWith(
+        tester,
+        'allowed',
+        kapyAi: FakeKapyAi(
+          deviceState: const DeviceModelState(
+            status: DeviceModelStatus.ready,
+            model: FakeKapyAi.gemma,
+          ),
+        ),
+      );
+      expect(find.text('Use Kapy AI without the internet'), findsNothing);
+    });
+  });
+
+  group('a setting off its default', () {
+    final dot = find.byKey(const ValueKey('settings-changed-dot'));
+    Finder dotIn(Finder of) => find.descendant(of: of, matching: dot);
+    Finder section(String name) =>
+        find.byKey(ValueKey('settings-section-$name'));
+
+    testWidgets('is marked in the sidebar and in search, and nowhere at its '
+        'default', (tester) async {
+      await _open(tester, section: SettingsSection.general);
+      expect(dot, findsNothing);
+
+      prefs.theme = AppTheme.graphite;
+      await tester.pumpAndSettle();
+      expect(dotIn(section('appearance')), findsOneWidget);
+      expect(dotIn(section('general')), findsNothing);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('settings-search')),
+        'Theme',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        dotIn(
+          find.byKey(const ValueKey('settings-search-result-theme-setting')),
+        ),
+        findsOneWidget,
+      );
+
+      prefs.theme = AppTheme.riverbank;
+      await tester.pumpAndSettle();
+      expect(dot, findsNothing);
+    });
+
+    testWidgets('is marked on a shortcut given other keys', (tester) async {
+      ShortcutPrefs(store)
+        ..load()
+        ..clear(ShortcutAction.toggleResults);
+      await _open(tester, section: SettingsSection.shortcuts);
+      expect(
+        dotIn(find.byKey(const ValueKey('shortcut-row-toggleResults'))),
+        findsOneWidget,
+      );
+      expect(dotIn(section('shortcuts')), findsOneWidget);
+    });
   });
 
   group('Name new notes automatically', () {
