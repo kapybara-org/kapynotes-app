@@ -319,9 +319,7 @@ class RecapMaker extends ChangeNotifier {
         engine: paid,
         budget: RetrievalBudget.cloud,
         timeZone: _timeZone(),
-        firstWeekday: period.kind == RecapKind.week
-            ? period.first.weekday
-            : _firstWeekday(),
+        firstWeekday: _firstWeekday(),
         onPart: (made, parts) {
           run
             ..made = made

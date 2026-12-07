@@ -49,7 +49,6 @@ const int recapTasksMax = 6;
 class RecapNumbers {
   const RecapNumbers({
     required this.counts,
-    required this.tasksOpen,
     required this.chart,
     required this.longestRun,
     required this.topics,
@@ -65,7 +64,6 @@ class RecapNumbers {
     ].take(recapTasksMax).toList();
     return RecapNumbers(
       counts: digest.counts,
-      tasksOpen: digest.tasksOpen,
       chart: digest.period.kind == RecapKind.year
           ? digest.perMonth
           : digest.perDay,
@@ -78,16 +76,15 @@ class RecapNumbers {
   }
 
   final RecapCounts counts;
-  final int tasksOpen;
 
-  /// Notes a day, from the period's first, or a month in a year: the week's
-  /// chart, the month's calendar, the year's month by month.
+  /// Notes a day, from the period's first, or a month in a year: the month's
+  /// calendar, the year's month by month.
   final List<int> chart;
   final int longestRun;
   final List<RecapTopic> topics;
   final RecapCounts previous;
 
-  /// The ids of the tasks done and still open that the day's card lists.
+  /// The ids of the tasks done and still open that a recap lists.
   final List<String> done;
   final List<String> open;
 }
@@ -173,7 +170,6 @@ class RecapRecord {
       'weekStart': firstWeekday,
       'notes': counts.notes,
       'done': counts.tasksDone,
-      'open': numbers.tasksOpen,
       'voice': counts.voiceNotes,
       'minutes': counts.voiceMinutes,
       'chart': numbers.chart,
@@ -266,7 +262,8 @@ class RecapRecord {
     return json(tasks: tasks, digest: kept.isEmpty ? null : kept);
   }
 
-  /// Null for anything that is not a whole record this build can read.
+  /// Null for anything that is not a whole record this build can read,
+  /// such as the day or week recap an older build made.
   static RecapRecord? fromJson(Object? raw) {
     if (raw is! Map) return null;
     final kind = RecapKind.values.asNameMap()[raw['kind']];
@@ -277,6 +274,8 @@ class RecapRecord {
     final zone = raw['zone'];
     final fingerprint = raw['material'];
     if (kind == null ||
+        kind == RecapKind.day ||
+        kind == RecapKind.week ||
         first == null ||
         last == null ||
         weekStart is! int ||
@@ -319,7 +318,6 @@ class RecapRecord {
           voiceNotes: count('voice'),
           voiceMinutes: count('minutes'),
         ),
-        tasksOpen: count('open'),
         chart: ints(raw['chart']),
         longestRun: count('run'),
         topics: [

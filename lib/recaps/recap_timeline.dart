@@ -66,11 +66,9 @@ sealed class RecapRow {
 
 /// A day's heading and its notes, in the order they were given.
 class RecapDayRow extends RecapRow {
-  const RecapDayRow(this.period, this.counts, this.state, this.notes);
+  const RecapDayRow(this.day, this.notes);
 
-  final RecapPeriod period;
-  final RecapCounts counts;
-  final RecapState state;
+  final DateTime day;
   final List<Note> notes;
 }
 
@@ -94,13 +92,22 @@ class RecapGroupRow extends RecapRow {
 
 /// The heading over folded cards. "Earlier in November" is the month's own
 /// row and "Earlier in 2026" the year's, both still going; "Earlier years"
-/// has no [period].
+/// has no [period], and neither has "Earlier this week" ([thisWeek]), which
+/// heads a desktop's days of this week that reach into last month.
 class RecapSectionRow extends RecapRow {
-  const RecapSectionRow(this.period, this.counts, this.state);
+  const RecapSectionRow(this.period, this.counts, this.state)
+    : thisWeek = false;
+
+  const RecapSectionRow.thisWeek()
+    : period = null,
+      counts = null,
+      state = null,
+      thisWeek = true;
 
   final RecapPeriod? period;
   final RecapCounts? counts;
   final RecapState? state;
+  final bool thisWeek;
 }
 
 /// Which cards are open, on this device for as long as the app runs. It is
@@ -132,11 +139,13 @@ class RecapFolds extends ChangeNotifier {
   /// asked for that note, so the list being built shows the note that search,
   /// a link or a new selection opened. Listeners aren't told: the caller is
   /// building what they would build. Folding one of those cards afterwards
-  /// keeps it folded until another note is revealed.
+  /// keeps it folded until another note is revealed, or until the list asks
+  /// for none and then for this note again.
   void reveal(
     String? noteId,
     List<RecapPeriod> Function(String noteId) holding,
   ) {
+    if (noteId == null) _revealed = null;
     if (noteId == null || noteId == _revealed) return;
     _revealed = noteId;
     _open.addAll(holding(noteId));
@@ -239,9 +248,14 @@ class RecapTimeline {
   final Map<RecapPeriod, RecapCounts> _counts = {};
 
   /// The rows the rail draws, with the cards [folds] has open opened.
-  List<RecapRow> rows(RecapFolds folds) {
+  ///
+  /// [todayApart] is a desktop's list (E3, p-H-0): today alone at the top,
+  /// then the rest of this month's days under "Earlier in" its month when this
+  /// week starts in it, or this week's under "Earlier this week" when the
+  /// week reaches back into last month, which leaves this month no days
+  /// before the week.
+  List<RecapRow> rows(RecapFolds folds, {bool todayApart = false}) {
     final rows = <RecapRow>[];
-    _addDays(rows, week);
     void heading(RecapPeriod? period) => rows.add(
       RecapSectionRow(
         period,
@@ -257,9 +271,25 @@ class RecapTimeline {
       }
     }
 
-    if (_hasEarlierDays(month)) {
-      heading(month.first == year.first ? year : month);
-      _addDays(rows, month);
+    final yesterday = DateTime(today.year, today.month, today.day - 1);
+    if (!todayApart) {
+      _addDays(rows, week);
+      if (_hasEarlierDays(month)) {
+        heading(month.first == year.first ? year : month);
+        _addDays(rows, month);
+      }
+    } else if (week.first.isBefore(month.first)) {
+      _addRange(rows, today, today);
+      if (_hasDays(week.first, yesterday)) {
+        rows.add(const RecapSectionRow.thisWeek());
+        _addRange(rows, yesterday, week.first);
+      }
+    } else {
+      _addRange(rows, today, today);
+      if (_hasDays(month.first, yesterday)) {
+        heading(month.first == year.first ? year : month);
+        _addRange(rows, yesterday, month.first);
+      }
     }
     if (month.first != year.first) section(year, _monthsIn(year.first.year));
     section(null, [
@@ -280,6 +310,11 @@ class RecapTimeline {
     if (day.year == year.first.year) return [itsMonth];
     return [_period(day, RecapKind.year), itsMonth];
   }
+
+  /// Whether [period]'s card, folded, holds [day]'s notes: a day of the
+  /// period before this week, whose days are on the rail already.
+  bool folds(RecapPeriod period, DateTime day) =>
+      day.isBefore(week.first) && period.contains(day);
 
   /// [period]'s counts, the same as [RecapCounts.of] gives.
   RecapCounts countsOf(RecapPeriod period) => _counts[period] ??= () {
@@ -330,39 +365,31 @@ class RecapTimeline {
       RecapGroupRow(period, countsOf(period), stateOf(period), open: open),
     );
     if (!open) return;
-    switch (period.kind) {
-      case RecapKind.day || RecapKind.week:
-        break;
-      case RecapKind.month:
-        _addDays(rows, period);
-      case RecapKind.year:
-        for (final month in _monthsIn(period.first.year)) {
-          _addCard(rows, folds, month);
-        }
+    if (period.kind == RecapKind.year) {
+      for (final month in _monthsIn(period.first.year)) {
+        _addCard(rows, folds, month);
+      }
+    } else {
+      _addDays(rows, period);
     }
   }
 
   /// [span]'s days that have notes, newest first: up to today for this
   /// week, and before this week for an earlier span, whose days in this
   /// week are on the rail already.
-  void _addDays(List<RecapRow> rows, RecapPeriod span) {
-    final last = span == week ? today : _beforeThisWeek(span);
+  void _addDays(List<RecapRow> rows, RecapPeriod span) =>
+      _addRange(rows, span == week ? today : _beforeThisWeek(span), span.first);
+
+  /// The days from [last] back to [first] that have notes, newest first.
+  void _addRange(List<RecapRow> rows, DateTime last, DateTime first) {
     for (
       var day = last;
-      !day.isBefore(span.first);
+      !day.isBefore(first);
       day = DateTime(day.year, day.month, day.day - 1)
     ) {
       final notes = _days[_number(day)]?.notes;
       if (notes == null || notes.isEmpty) continue;
-      final period = _period(day, RecapKind.day);
-      rows.add(
-        RecapDayRow(
-          period,
-          countsOf(period),
-          stateOf(period),
-          List.unmodifiable(notes),
-        ),
-      );
+      rows.add(RecapDayRow(day, List.unmodifiable(notes)));
     }
   }
 
@@ -377,12 +404,12 @@ class RecapTimeline {
   }
 
   /// Whether [span] has notes on days before this week, which it opens to.
-  bool _hasEarlierDays(RecapPeriod span) {
-    for (
-      var n = _number(span.first);
-      n <= _number(_beforeThisWeek(span));
-      n++
-    ) {
+  bool _hasEarlierDays(RecapPeriod span) =>
+      _hasDays(span.first, _beforeThisWeek(span));
+
+  /// Whether any day from [first] to [last] has notes.
+  bool _hasDays(DateTime first, DateTime last) {
+    for (var n = _number(first); n <= _number(last); n++) {
       if (_days[n]?.notes.isNotEmpty ?? false) return true;
     }
     return false;

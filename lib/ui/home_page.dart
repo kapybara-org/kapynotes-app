@@ -1047,6 +1047,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// from outside Hidden Notes, which only their own gate opens; the app
   /// simply comes back as it was.
   void _showNoteFromOutside(String? id) {
+    _listReveal = id;
     final note = id == null ? null : widget.notes.byId(id);
     if (id == null ||
         note == null ||
@@ -1860,6 +1861,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (previous != id) {
         _archiveEditorKey = GlobalKey<NoteEditorState>();
         _phoneEditorKey = _phoneEditorFor(id);
+        _leaveSeen(previous, id);
         widget.account?.sync?.leaveNote(previous);
         _namer?.left(previous);
         _scheduleDiscardAbandonedBlanks();
@@ -1881,6 +1883,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _adoptWorkspaceSelection(previous, selectionPreview: selectionPreview);
   }
 
+  /// Clears the note being left of any change from elsewhere, which it has
+  /// shown while it was open, and lets go of the list's reveal unless [next]
+  /// is the note it was asked for, so asking for that note again reveals it.
+  void _leaveSeen(String? id, String? next) {
+    if (id != null) widget.notes.markSeen(id);
+    if (next != _listReveal) _listReveal = null;
+  }
+
   /// Takes up whatever the panes now have focused, after any change to them,
   /// and lets go of the editors of notes no longer on screen. With [keepList]
   /// the list on screen stays as it is rather than following the selection.
@@ -1892,6 +1902,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final next = _workspace.selectedNoteId;
     if (next != null) _phoneDayPage = false;
     if (previous != next) {
+      _leaveSeen(previous, next);
       widget.account?.sync?.leaveNote(previous);
       _namer?.left(previous);
       _phoneEditorKey = _phoneEditorFor(next);
@@ -2039,6 +2050,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// the arrows to walk on from there; over the page the note opens and the
   /// list goes.
   void _selectFromSidebar(String id) {
+    if (widget.notes.pinnedNoteIds.contains(id)) _listReveal = id;
     if (!_listOverlaid) {
       _select(id, focusEditor: false);
       return;
@@ -2523,6 +2535,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// notes. Null while none is.
   DateTime? _pickedDay;
 
+  /// The note a desktop's list opens its folded month and year for: one
+  /// opened from search, a link, a task or a pinned card. A note opened
+  /// any other way leaves them folded, the card holding its day outlined.
+  String? _listReveal;
+
   /// The note of [_pickedDay] the list scrolls to once the day is picked.
   String? _pickedDayReveal;
 
@@ -2689,6 +2706,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Opens a task's note where it lives, leaving Tasks.
   void _openTaskNote(String id) {
+    _listReveal = id;
     final note = widget.notes.byId(id);
     final sharing = widget.account?.sharing;
     if (note == null) return;
@@ -4219,7 +4237,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       tasks: _taskBoard,
       firstWeekday: firstWeekday(context),
       folds: _recapFolds,
-      reveal: _selectedId,
+      reveal: _touchLayout ? _selectedId : _listReveal,
       recaps: recaps != null && _kapyAiOn
           ? (maker: recaps, hooks: _recapHooks)
           : null,
@@ -4227,14 +4245,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// What the recap drawer and the story viewer do, through the app's own
-  /// actions: Kapy AI about the period, opening a note, playing a voice note
-  /// from a moment, a new note, saving a card as an image, and Kapy AI's
-  /// own ways out of its limits.
+  /// actions: Kapy AI about the period, a new note, saving a card as an image,
+  /// and Kapy AI's own ways out of its limits.
   RecapDrawerHooks get _recapHooks => RecapDrawerHooks(
     // The drawer has closed itself by now, so the chat opens over Home.
     onAsk: _askAbout,
-    openNote: _openTaskNote,
-    play: (quote) => unawaited(widget.player?.play(quote.hash, from: quote.at)),
     saveAsNote: (note) => _createNote(body: note.body),
     shareImage: (png, name) async {
       final outcome = await TextFileExport.savePng(
@@ -5426,6 +5441,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 null => null,
                 final day => (note) => _dayOfNote(note) == day,
               },
+              openDay: pageDays == null ? null : _shownDate,
+              // The note open has its changes on screen already.
+              changedElsewhere: (id) =>
+                  id != _selectedId && widget.notes.changedElsewhere(id),
               pickedLater: _pickedLater,
               onPickDay: pageDays == null ? null : _pickDay,
               revealId: _pickedDayReveal,

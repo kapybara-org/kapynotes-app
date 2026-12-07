@@ -653,18 +653,23 @@ void main() {
       (widget) => widget is KapyIcon && widget.icon == NoteMedia.image.icon,
     );
 
-    testWidgets('shows what the note holds only while hovered or open', (
-      tester,
-    ) async {
+    testWidgets('shows what the note holds just before its time, at rest, '
+        'hovered and open (E3)', (tester) async {
       desktop(TargetPlatform.macOS);
       final note = withPicture('Moodboard\nWarm light, linen');
-      await pumpRow(tester, note);
-      expect(picture, findsNothing);
-      expect(find.text('Warm light, linen'), findsOneWidget);
-      await pumpRow(tester, note, hovering: true);
-      expect(picture, findsOneWidget);
-      await pumpRow(tester, note, selected: true);
-      expect(picture, findsOneWidget);
+      for (final (hovering, selected) in [
+        (false, false),
+        (true, false),
+        (false, true),
+      ]) {
+        await pumpRow(tester, note, hovering: hovering, selected: selected);
+        expect(picture, findsOneWidget);
+        expect(find.text('Warm light, linen'), findsOneWidget);
+        final mark = tester.getRect(picture);
+        final time = tester.getRect(find.text('11:15'));
+        expect(mark.right, lessThanOrEqualTo(time.left));
+        expect(mark.center.dy, closeTo(time.center.dy, 2));
+      }
       debugDefaultTargetPlatformOverride = null;
     });
 
@@ -692,13 +697,14 @@ void main() {
           ),
         ),
       );
-      expect(picture, findsNothing);
+      final lock = find.byWidgetPredicate(
+        (widget) => widget is KapyIcon && widget.icon == KapyIcons.lockRounded,
+      );
+      expect(lock, findsOneWidget);
       expect(
-        find.byWidgetPredicate(
-          (widget) =>
-              widget is KapyIcon && widget.icon == KapyIcons.lockRounded,
-        ),
-        findsOneWidget,
+        tester.getRect(lock).top,
+        greaterThanOrEqualTo(tester.getRect(find.text('Moodboard')).bottom),
+        reason: 'it starts the line under the title',
       );
       debugDefaultTargetPlatformOverride = null;
     });
