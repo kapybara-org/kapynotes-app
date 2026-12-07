@@ -929,7 +929,7 @@ void main() {
         expect(note.body.split('\n').take(3), [
           'Recap · November',
           'A full day',
-          '3 notes · 1 task done · 1 minute recorded',
+          '3 notes · 1 task done · 1\u00A0minute recorded',
         ]);
       },
     );
@@ -1054,12 +1054,22 @@ void main() {
   });
 
   test('durations and figures', () {
-    expect(recapDuration(1), '1 minute');
-    expect(recapDuration(12), '12 minutes');
-    expect(recapDuration(60), '1 hour');
-    expect(recapDuration(200), '3 h 20');
+    expect(recapDuration(1), '1\u00A0minute');
+    expect(recapDuration(12), '12\u00A0minutes');
+    expect(recapDuration(60), '1\u00A0hour');
+    expect(recapDuration(200), '3\u00A0h\u00A020');
+    expect(recapDuration(1862), '31\u00A0h\u00A02');
     expect(recapFigures(1086), '1,086');
     expect(recapFigures(1234567), '1,234,567');
+  });
+
+  test('a duration never breaks between its number and its unit', () {
+    for (var minutes = 1; minutes <= 6000; minutes++) {
+      final text = recapDuration(minutes);
+      expect(text, isNot(contains(' ')), reason: '$minutes minutes');
+      expect(text, matches(RegExp(r'^[\d,]+\u00A0\S+(\u00A0\d+)?$')));
+    }
+    expect(recapHoursAndMinutes(3, 20), '3\u00A0h\u00A020');
   });
 
   test('shown text has no control or direction characters', () {

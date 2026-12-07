@@ -2271,7 +2271,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         if (!goes) {
           Toast.show(
             context,
-            title == null ? 'Closed the tab' : 'Closed "$title"',
+            title == null ? 'Closed the tab' : 'Closed “$title”',
             icon: KapyIcons.closeRounded,
             action: 'Reopen',
             onAction: _reopenTab,

@@ -47,9 +47,10 @@ const Color recapScrim = Color(0xBD000000);
 
 /// Opens [story]: full screen on a phone, and on a desktop a 393 × 740
 /// frame centred over the dimmed window, which keeps the keyboard's focus
-/// while it is open. A touch screen at [WindowLayout.regular] gets the frame
-/// too, shrunk to fit, and a phone that unfolds or folds with it open changes
-/// between the two on the same card.
+/// while it is open. A touch screen at least [kRegularWidth] each way gets
+/// the frame too, shrunk to fit, so a phone on its side keeps the full
+/// screen, and a phone that unfolds or folds with it open changes between
+/// the two on the same card.
 Future<void> showRecapStory(
   BuildContext context, {
   required RecapStory story,
@@ -78,7 +79,9 @@ Future<void> showRecapStory(
         FadeTransition(opacity: animation, child: child),
     pageBuilder: (_, _, _) => Builder(
       builder: (context) {
-        final framed = windowLayout(context) == WindowLayout.regular;
+        final framed =
+            windowLayout(context) != WindowLayout.phone &&
+            MediaQuery.sizeOf(context).shortestSide >= kRegularWidth;
         final page = RecapStoryView(
           key: view,
           story: story,
@@ -341,11 +344,13 @@ class _RecapStoryViewState extends State<RecapStoryView>
                   ),
                 ],
               ),
-              const SizedBox(height: 22),
-              Text(
-                '← and → to move · Space to pause · Esc to close',
-                style: recapText(12.5, 16, 400, const Color(0x8CFFFFFF)),
-              ),
+              if (AppPlatform.hasPointer) ...[
+                const SizedBox(height: 22),
+                Text(
+                  '← and → to move · Space to pause · Esc to close',
+                  style: recapText(12.5, 16, 400, const Color(0x8CFFFFFF)),
+                ),
+              ],
             ],
           ),
         ),

@@ -403,7 +403,10 @@ class _Figure extends StatelessWidget {
   if (minutes % 60 == 0) {
     return (recapFigures(hours), '${hours == 1 ? 'hour' : 'hours'}$unit');
   }
-  return ('$hours h ${minutes % 60}', unit.isEmpty ? 'recorded' : unit.trim());
+  return (
+    recapHoursAndMinutes(hours, minutes % 60),
+    unit.isEmpty ? 'recorded' : unit.trim(),
+  );
 }
 
 class _Numbers extends StatelessWidget {
