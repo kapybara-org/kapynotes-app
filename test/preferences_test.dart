@@ -256,7 +256,7 @@ void main() {
     final indian = prefsIn(const Locale('en', 'IN'));
     expect(indian.numberSystem, NumberSystem.auto);
     expect(indian.digitGrouping, DigitGrouping.indian);
-    expect(indian.exampleFor(NumberSystem.auto), '1,23,45,678');
+    expect(indian.exampleFor(NumberSystem.auto), '12,34,567');
 
     // A South Asian language with no region attached still means lakh.
     expect(prefsIn(const Locale('hi')).digitGrouping, DigitGrouping.indian);
@@ -270,7 +270,7 @@ void main() {
     final restored = prefsIn(const Locale('en', 'IN'));
     expect(restored.numberSystem, NumberSystem.international);
     expect(restored.digitGrouping, DigitGrouping.international);
-    expect(restored.exampleFor(NumberSystem.indian), '1,23,45,678');
+    expect(restored.exampleFor(NumberSystem.indian), '12,34,567');
   });
 
   test('the device region outranks the language it is read in', () async {
@@ -289,7 +289,7 @@ void main() {
     expect(prefs.digitGrouping, DigitGrouping.international);
     await pumpEventQueue();
     expect(prefs.digitGrouping, DigitGrouping.indian);
-    expect(prefs.exampleFor(NumberSystem.auto), '1,23,45,678');
+    expect(prefs.exampleFor(NumberSystem.auto), '12,34,567');
   });
 
   test(

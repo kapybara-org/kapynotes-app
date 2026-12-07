@@ -226,6 +226,7 @@ class _UpdateRow extends StatelessWidget {
       final line = ready && updates.downloadError == null ? null : _subtitle();
       return SettingsRow(
         title: _title(),
+        wide: true,
         // Beside the words the status takes at most 220; under them, where
         // the row bounds it, whatever the button leaves.
         trailing: LayoutBuilder(

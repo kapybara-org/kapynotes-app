@@ -414,8 +414,9 @@ void main() {
     );
   });
 
-  // A capsule 36 × 16 with a white knob 20.5 × 12.5. The knob stays white
-  // on both sides; it is read by its position, not by its contrast on orange.
+  // A capsule 32 × 18, as p-J-0 draws it, with a white knob 14 across when
+  // on and 12 when off. The knob stays white on both sides; it is read by
+  // its position, not by its contrast on orange.
   for (final dark in const [true, false]) {
     for (final value in const [false, true]) {
       testWidgets('the switch on a ${dark ? 'dark' : 'light'} side, '
@@ -431,32 +432,32 @@ void main() {
         await tester.pumpAndSettle();
 
         final palette = tester.element(find.byType(SettingsSwitch)).palette;
-        expect(
-          tester.getSize(
-            find.byKey(const ValueKey('compact-switch-indicator')),
+        final indicator = find.byKey(
+          const ValueKey('compact-switch-indicator'),
+        );
+        expect(tester.getSize(indicator), const Size(32, 18));
+        final knob = find.descendant(
+          of: indicator,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Container &&
+                (widget.decoration as BoxDecoration?)?.shape == BoxShape.circle,
           ),
-          const Size(36, 16),
         );
-        final boxes = find.descendant(
-          of: find.byType(SettingsSwitch),
-          matching: find.byType(DecoratedBox),
+        expect(
+          tester.getSize(knob),
+          value ? const Size.square(14) : const Size.square(12),
         );
-        expect(tester.getSize(boxes.last), const Size(20.5, 12.5));
-        BoxDecoration face(Finder box) =>
-            tester.widget<DecoratedBox>(box).decoration as BoxDecoration;
-        final knob = face(boxes.last);
-        expect(knob.boxShadow, isNull);
-        expect(knob.color, palette.switchThumb);
+        expect(
+          (tester.widget<Container>(knob).decoration! as BoxDecoration).color,
+          palette.switchThumb,
+        );
         final track =
-            tester
-                    .widget<AnimatedContainer>(
-                      find.byKey(const ValueKey('compact-switch-indicator')),
-                    )
-                    .decoration!
+            tester.widget<AnimatedContainer>(indicator).decoration!
                 as BoxDecoration;
         expect(
           track.color,
-          value ? palette.accentFill : palette.switchTrackOff,
+          value ? palette.accentFill : palette.controlBackground,
         );
       });
     }

@@ -448,7 +448,7 @@ class _FontPicture extends StatelessWidget {
             fontVariations: shown.fontVariations,
             fontSize: 20,
             height: 24 / 20,
-            fontWeight: FontWeight.w500,
+            fontWeight: AppWeight.font(AppWeight.medium),
             color: palette.textPrimary,
           ),
         ),
