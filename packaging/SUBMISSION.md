@@ -349,8 +349,28 @@ Apple files these two sizes under the older display-type enums,
 `APP_IPHONE_67` and `APP_IPAD_PRO_3GEN_129`; the 6.9-inch and 13-inch enums do
 not exist in the API. Screenshots, like the description and keywords, change
 only with a new version, and each new version starts with the previous
-version's set, so a set is uploaded once in App Store Connect and then carries
-over.
+version's set, so a set is uploaded once and then carries over.
+
+### Pushing the listing
+
+The Store listing workflow (`.github/workflows/store-listing.yml`) writes the
+listing from the repository, so nothing is pasted by hand. It runs on Linux in
+the store-release environment, and every part reads back what it wrote:
+
+- `app_store_promo` sets the promotional text from `metadata/version/<version>`
+  on the live version. Apple allows that at any time, without a review.
+- `app_store_version` writes the name and subtitle (`metadata/app-info/`), the
+  description and keywords (`metadata/version/<version>/`) and the screenshot
+  sets above to App Store version `<version>`. It refuses unless that version
+  is in Prepare for Submission, so run it after a held Store release
+  (`ios_hold_submit`) has created the version and before it is submitted.
+  What's New stays the release's.
+- `play` is `upload_play.py listing` (see the Play section).
+- `dry_run`, on by default, prints what each part would change and writes
+  nothing.
+
+`packaging/asc_listing.py check` checks the copy's limits and the art's sizes
+with no network.
 
 ### Build and upload
 
@@ -629,6 +649,14 @@ The alpha rule runs in opposite directions for the two graphics, which is the
 easy thing to get wrong; `preflight_android.sh --submission` now checks the
 dimensions, the alpha channel and the file size of both rather than only
 counting screenshots.
+
+`upload_play.py listing` replaces only the slots whose images differ from these
+files, and leaves a tablet slot alone until its folder exists. It commits with
+`changesInReviewBehavior=ERROR_IF_IN_REVIEW`, so a release still in Google's
+review is never cancelled or resubmitted: the push stops and says so. Google
+reviews a listing change as well, and until that review is done a release
+commit is refused the same way, so push the listing when no Android release
+is about to go. `--dry-run` prints what would change and writes nothing.
 
 The icon keeps the cream frame around the coral squircle on purpose. That is
 what `values/colors.xml` sets as the adaptive-icon background, so the store

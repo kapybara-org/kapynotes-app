@@ -3,7 +3,9 @@
 # Confirms the Play Console listing and delivers the Android App Bundle.
 #
 #   packaging/upload_play.py confirm    show the tracks and the version codes on them
-#   packaging/upload_play.py listing    push the store listing copy and graphics
+#   packaging/upload_play.py listing    push the store listing copy and graphics,
+#                                       replacing only what differs; a tablet
+#                                       slot with no folder is left alone
 #   packaging/upload_play.py validate   run the bundle preflight, upload nothing
 #   packaging/upload_play.py upload     validate, then deliver to a track
 #   packaging/upload_play.py promote    move an uploaded build to a wider track
@@ -19,6 +21,8 @@
 #   --validate-only                          promote only: have Play check the
 #                                            change, then discard it uncommitted
 #   --text-only                              listing only: copy, not graphics
+#   --dry-run                                listing only: print what would
+#                                            change, write nothing
 #
 # Play refuses to accept a version code it has already seen, so a build cannot
 # be re-uploaded to reach a wider track; promote reassigns the existing code
@@ -61,6 +65,7 @@
 # permanent from that moment on.
 
 import base64
+import hashlib
 import http.client
 import json
 import os
@@ -236,13 +241,14 @@ PLAY_ASSETS = os.path.join(ROOT, "packaging", "store-assets", "play-store")
 
 # Play's own names for the image slots, mapped to where the committed art lives.
 # A directory means every PNG in it, in filename order, which is the order Play
-# shows them in; that is why the files are numbered.
+# shows them in; that is why the files are numbered. The tablet folders are
+# optional: until they exist, those slots are left as they are on the listing.
 IMAGE_SLOTS = [
-    ("icon", os.path.join(PLAY_ASSETS, "icon-512.png")),
-    ("featureGraphic", os.path.join(PLAY_ASSETS, "feature-graphic.png")),
-    ("phoneScreenshots", os.path.join(PLAY_ASSETS, "phone")),
-    ("sevenInchScreenshots", os.path.join(PLAY_ASSETS, "tablet-7")),
-    ("tenInchScreenshots", os.path.join(PLAY_ASSETS, "tablet-10")),
+    ("icon", os.path.join(PLAY_ASSETS, "icon-512.png"), True),
+    ("featureGraphic", os.path.join(PLAY_ASSETS, "feature-graphic.png"), True),
+    ("phoneScreenshots", os.path.join(PLAY_ASSETS, "phone"), True),
+    ("sevenInchScreenshots", os.path.join(PLAY_ASSETS, "tablet-7"), False),
+    ("tenInchScreenshots", os.path.join(PLAY_ASSETS, "tablet-10"), False),
 ]
 
 # Play truncates silently rather than refusing, so a copy overrun would ship as
@@ -271,86 +277,176 @@ def listing_copy():
     return copy
 
 
-def push_listing(text_only=False):
+def slot_files(slot, source, required):
+    """The repository's images for a slot, in upload order, or None when an
+    optional slot has no folder yet."""
+    if os.path.isdir(source):
+        files = sorted(
+            os.path.join(source, name) for name in os.listdir(source) if name.endswith(".png")
+        )
+        if not files:
+            die(f"{source} holds no PNG for {slot}")
+        return files
+    if os.path.isfile(source):
+        return [source]
+    if not required:
+        return None
+    # Every slot is replaced rather than merged, so a partial set would delete
+    # the images already on the listing and put back fewer. Refusing is the
+    # only safe answer; --text-only is the way past it when only the copy has
+    # changed.
+    die(
+        f"missing {slot} asset at {source}; export it from Paper "
+        "(packaging/store-assets/README.md), or pass --text-only "
+        "to push the copy and leave the graphics as they are"
+    )
+
+
+def sha256_of(path):
+    with open(path, "rb") as handle:
+        return hashlib.sha256(handle.read()).hexdigest()
+
+
+def listing_edit_url(edit_id, tail=""):
+    return f"{API}/applications/{PACKAGE_NAME}/edits/{edit_id}{tail}"
+
+
+def listed_images(edit_id, language, slot):
+    found = call("GET", listing_edit_url(edit_id, f"/listings/{language}/{slot}"))
+    return found.get("images") or []
+
+
+def listing_plan(edit_id, copy, language, text_only):
+    """What a push would change, read from the listing as it is now."""
+    details = call("GET", listing_edit_url(edit_id, "/details"))
+    listing = call("GET", listing_edit_url(edit_id, f"/listings/{language}"))
+    wanted_details = {
+        "defaultLanguage": language,
+        "contactEmail": copy["contactEmail"],
+        "contactWebsite": copy["contactWebsite"],
+    }
+    plan = {
+        "details": [name for name, value in wanted_details.items() if details.get(name) != value],
+        "copy": [name for name in COPY_LIMITS if (listing.get(name) or "") != copy[name]],
+        "slots": [],
+        "wanted_details": wanted_details,
+    }
+    for slot, source, required in [] if text_only else IMAGE_SLOTS:
+        files = slot_files(slot, source, required)
+        current = [image.get("sha256") for image in listed_images(edit_id, language, slot)]
+        if files is None:
+            plan["slots"].append((slot, None, len(current), False))
+            continue
+        same = current == [sha256_of(path) for path in files]
+        plan["slots"].append((slot, files, len(current), not same))
+    return plan
+
+
+def print_plan(plan, copy):
+    for name in plan["details"]:
+        print(f"  {name:<22} changes")
+    for name in COPY_LIMITS:
+        verdict = "changes" if name in plan["copy"] else "already matches"
+        print(f"  {name:<22} {len(copy[name]):>5} / {COPY_LIMITS[name]}  {verdict}")
+    for slot, files, current, changes in plan["slots"]:
+        if files is None:
+            print(f"  {slot:<22} no folder in the repository yet; the {current} on the listing stay")
+        elif changes:
+            print(f"  {slot:<22} {current} on the listing -> {len(files)} from the repository")
+        else:
+            print(f"  {slot:<22} {len(files)} image(s), already the repository's")
+
+
+def push_listing(text_only=False, dry_run=False):
     copy = listing_copy()
     language = copy.get("language", "en-US")
-    info(f"Pushing the {language} listing for {PACKAGE_NAME}")
+    info(f"{'Dry run: what would change on' if dry_run else 'Pushing'} the {language} listing for {PACKAGE_NAME}")
     if text_only:
         print("  text only: the graphics already on the listing are left alone")
 
-    for field, limit in COPY_LIMITS.items():
-        print(f"  {field:<18} {len(copy[field]):>5} / {limit}")
-
-    edit = call("POST", f"{API}/applications/{PACKAGE_NAME}/edits", body={})
-    edit_id = edit["id"]
+    edit_id = call("POST", f"{API}/applications/{PACKAGE_NAME}/edits", body={})["id"]
     committed = False
+    uploaded = {}
     try:
-        call(
-            "PUT",
-            f"{API}/applications/{PACKAGE_NAME}/edits/{edit_id}/details",
-            body={
-                "defaultLanguage": language,
-                "contactEmail": copy["contactEmail"],
-                "contactWebsite": copy["contactWebsite"],
-            },
-        )
-        print("  contact details set")
+        plan = listing_plan(edit_id, copy, language, text_only)
+        print_plan(plan, copy)
+        changing = [slot for slot, _, _, changes in plan["slots"] if changes]
+        if dry_run:
+            print("\n  Dry run: nothing was written, and the edit was discarded.")
+            return
+        if not (plan["details"] or plan["copy"] or changing):
+            print("\n  The listing already matches the repository; nothing to change.")
+            return
 
-        call(
-            "PUT",
-            f"{API}/applications/{PACKAGE_NAME}/edits/{edit_id}/listings/{language}",
-            body={
-                "language": language,
-                "title": copy["title"],
-                "shortDescription": copy["shortDescription"],
-                "fullDescription": copy["fullDescription"],
-            },
-        )
-        print("  title, short and full description set")
-
-        for slot, source in [] if text_only else IMAGE_SLOTS:
-            if os.path.isdir(source):
-                files = sorted(
-                    os.path.join(source, name)
-                    for name in os.listdir(source)
-                    if name.endswith(".png")
-                )
-            elif os.path.exists(source):
-                files = [source]
-            else:
-                # Every slot is replaced rather than merged, so a partial set
-                # would delete the screenshots already on the listing and put
-                # back fewer. Refusing is the only safe answer; --text-only is
-                # the way past it when only the copy has changed.
-                die(
-                    f"missing {slot} asset at {source}; export it from Paper "
-                    "(packaging/store-assets/README.md), or pass --text-only "
-                    "to push the copy and leave the graphics as they are"
-                )
-
+        if plan["details"]:
+            call("PUT", listing_edit_url(edit_id, "/details"), body=plan["wanted_details"])
+        if plan["copy"]:
+            call(
+                "PUT",
+                listing_edit_url(edit_id, f"/listings/{language}"),
+                body={"language": language, **{name: copy[name] for name in COPY_LIMITS}},
+            )
+        for slot, files, _, changes in plan["slots"]:
+            if not changes:
+                continue
             # Replace rather than append, so re-running does not stack up
             # duplicate screenshots on the listing.
-            call(
-                "DELETE",
-                f"{API}/applications/{PACKAGE_NAME}/edits/{edit_id}/listings/{language}/{slot}",
-            )
+            call("DELETE", listing_edit_url(edit_id, f"/listings/{language}/{slot}"))
+            uploaded[slot] = []
             for path in files:
                 with open(path, "rb") as handle:
-                    call(
+                    image = call(
                         "POST",
                         f"{UPLOAD_API}/applications/{PACKAGE_NAME}/edits/{edit_id}"
                         f"/listings/{language}/{slot}?uploadType=media",
                         data=handle.read(),
                         content_type="image/png",
                     )
-            print(f"  {slot:<22} {len(files)} image(s)")
+                uploaded[slot].append((image.get("image") or {}).get("sha256"))
+            print(f"  {slot:<22} {len(files)} image(s) uploaded")
 
-        call("POST", f"{API}/applications/{PACKAGE_NAME}/edits/{edit_id}:commit")
+        try:
+            call("POST", listing_edit_url(edit_id, ":commit" + COMMIT_QUERY), soft=True)
+        except PlayError as error:
+            if "in review" in str(error).lower():
+                die(
+                    "Google is still reviewing an earlier change (an Android release or an "
+                    "earlier listing edit), so the listing was not changed and nothing was "
+                    "resubmitted.\n  Run this again once that review is done (Play Console -> "
+                    f"Publishing overview).\n  Play said: {error}"
+                )
+            die(f"commit failed\n  {error}")
         committed = True
-        print("\n  Listing committed. It is a draft until the app is published.")
+        print("\n  Listing committed. Google reviews a listing change before it shows.")
     finally:
         if not committed:
-            call("DELETE", f"{API}/applications/{PACKAGE_NAME}/edits/{edit_id}")
+            call("DELETE", listing_edit_url(edit_id))
+
+    read_back_listing(copy, language, plan, uploaded)
+
+
+def read_back_listing(copy, language, plan, uploaded):
+    """Open a fresh edit and check that the listing is what was sent."""
+    edit_id = call("POST", f"{API}/applications/{PACKAGE_NAME}/edits", body={})["id"]
+    try:
+        listing = call("GET", listing_edit_url(edit_id, f"/listings/{language}"))
+        wrong = [name for name in COPY_LIMITS if listing.get(name) != copy[name]]
+        for slot, files, _, _ in plan["slots"]:
+            if files is None:
+                continue
+            listed = [image.get("sha256") for image in listed_images(edit_id, language, slot)]
+            # An uploaded slot is checked against the hashes Play gave back for
+            # each upload, in order; a slot left alone against the files.
+            expected = uploaded.get(slot) or [sha256_of(path) for path in files]
+            if len(listed) != len(files) or (None not in expected and listed != expected):
+                wrong.append(f"{slot} ({len(listed)} listed, {len(files)} expected, or out of order)")
+            else:
+                print(f"  read back {slot:<22} {len(listed)} image(s), in order")
+    finally:
+        call("DELETE", listing_edit_url(edit_id))
+    if wrong:
+        die("the listing read back differs from what was sent: " + ", ".join(wrong))
+    print("  read back title, shortDescription, fullDescription: as sent")
 
 
 def data_safety(path, confirmed=False):
@@ -657,7 +753,7 @@ def main():
     mode, track, bundle = "all", "internal", DEFAULT_BUNDLE
     rollout, version_code, track_given = None, None, False
     notes_file, from_track = None, None
-    text_only, confirmed, validate_only = False, False, False
+    text_only, confirmed, validate_only, dry_run = False, False, False, False
     data_safety_csv = DATA_SAFETY_CSV
     index = 0
     while index < len(args):
@@ -687,6 +783,8 @@ def main():
                 die("--rollout takes a fraction, for example 0.2")
         elif argument == "--text-only":
             text_only = True
+        elif argument == "--dry-run":
+            dry_run = True
         elif argument == "--confirm":
             confirmed = True
         elif argument == "--data-safety":
@@ -725,7 +823,7 @@ def main():
     if mode in ("confirm", "all"):
         confirm(track)
     if mode == "listing":
-        push_listing(text_only)
+        push_listing(text_only, dry_run)
     if mode == "data-safety":
         data_safety(data_safety_csv, confirmed)
     if mode == "promote":
