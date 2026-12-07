@@ -440,7 +440,7 @@ void main() {
         AutofillHints.username,
       ]);
       expect(password.autofillHints, [AutofillHints.password]);
-      const byCode = 'New to Kapy Notes, or no password? Use a one-time code';
+      const byCode = 'New here, or no password? Email me a code';
       expect(find.text(byCode), findsOneWidget);
       await _tap(tester, find.text(byCode));
       expect(find.text('Email me a code'), findsOneWidget);

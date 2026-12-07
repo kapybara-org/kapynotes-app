@@ -760,7 +760,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
       ),
       // Accounts are made by code, so a newcomer is told that's the way in.
       _SignIn.password => (
-        'New to Kapy Notes, or no password? Use a one-time code',
+        'New here, or no password? Email me a code',
         () => _moveSignIn(_SignIn.email),
       ),
       _SignIn.code => ('Send another', _sendCode),
@@ -829,7 +829,7 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
               child: TextButton(
                 onPressed: _busy ? null : quiet.$2,
                 style: TextButton.styleFrom(foregroundColor: p.textSecondary),
-                child: Text(quiet.$1),
+                child: Text(quiet.$1, textAlign: TextAlign.center),
               ),
             ),
           ],
