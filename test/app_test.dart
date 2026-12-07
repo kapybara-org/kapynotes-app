@@ -10003,6 +10003,51 @@ void main() {
           );
         }, variant: desktop);
 
+        testWidgets('its tab, dragged onto a folder, lights no folder and '
+            'files nothing', (tester) async {
+          asDesktop();
+          final folders = FolderStore(store);
+          await folders.load();
+          final errands = folders.create('Errands')!;
+          await pumpHome(tester, folders: folders);
+          await openFromTasks(tester, railTasks);
+          final tasks = notes.notes.firstWhere(
+            (note) => note.body.startsWith('Tasks\n'),
+          );
+          final folder = find.byKey(ValueKey('folder-${errands.id}'));
+          await tapAndSettle(
+            tester,
+            find.byKey(const ValueKey('notes-switch-folders')),
+          );
+          final tab = find.descendant(
+            of: find.byType(NoteTabRow),
+            matching: find.text('Tasks'),
+          );
+          expect(tab, findsOneWidget);
+
+          final drag = await tester.startGesture(
+            tester.getCenter(tab),
+            kind: PointerDeviceKind.mouse,
+          );
+          await drag.moveBy(const Offset(0, 60));
+          await tester.pump();
+          await drag.moveTo(tester.getCenter(folder));
+          await tester.pump();
+          expect(find.byType(NoteDragFeedback), findsOneWidget);
+          final fill = find
+              .descendant(of: folder, matching: find.byType(Container))
+              .first;
+          expect(
+            (tester.widget<Container>(fill).decoration as BoxDecoration?)
+                ?.color,
+            isNot(tester.element(fill).palette.selectedBackground),
+          );
+          await drag.up();
+          await tester.pumpAndSettle();
+          expect(folders.tree.folderOf(tasks.id), isNull);
+          expect(find.textContaining('Moved to'), findsNothing);
+        }, variant: desktop);
+
         testWidgets('opened from the Tasks page it is on the page with no row, '
             'and the arrow keys walk the list from the top', (tester) async {
           asDesktop();
