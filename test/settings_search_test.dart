@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -18,6 +19,7 @@ import 'package:kapy_notes/ui/settings_search.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
+import 'fake_kapy_ai.dart';
 import 'support/back_forward.dart';
 import 'support/store_updates.dart';
 
@@ -99,7 +101,7 @@ Future<void> _open(
 Finder get _field => find.byKey(const ValueKey('settings-search'));
 
 /// The index a phone's Search on Home borrows from settings.
-Future<SettingsIndex> _phoneIndex(WidgetTester tester) async {
+Future<SettingsIndex> _phoneIndex(WidgetTester tester, {KapyAi? kapyAi}) async {
   AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
   addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
   late SettingsIndex index;
@@ -113,6 +115,7 @@ Future<SettingsIndex> _phoneIndex(WidgetTester tester) async {
         notes: notes,
         storeUpdates: fakeStoreUpdates(store),
         voicePrefs: VoicePrefs(store)..load(),
+        kapyAi: kapyAi,
         onIndex: (lent) => index = lent,
       ),
     ),
@@ -205,7 +208,7 @@ void main() {
         SettingsSection.appearance,
         SettingsSection.notes,
       ]) {
-        await tester.tap(find.byKey(ValueKey('settings-rail-${section.name}')));
+        await tester.tap(find.byKey(ValueKey('settings-section-${section.name}')));
         await tester.pumpAndSettle();
       }
       await stepOver(tester, content, BackForwardStep.back, by);
@@ -410,7 +413,7 @@ void main() {
     ) async {
       await _open(tester, platform: TargetPlatform.macOS);
       await _type(tester, 'export');
-      await tester.tap(find.byKey(const ValueKey('settings-rail-shortcuts')));
+      await tester.tap(find.byKey(const ValueKey('settings-section-shortcuts')));
       await tester.pumpAndSettle();
 
       expect(tester.widget<TextField>(_field).controller!.text, isEmpty);
@@ -533,11 +536,16 @@ void main() {
       expect(_found(index, "what's new"), contains('changelog'));
     });
 
-    testWidgets('Search on Home lands AI assistants on the AI apps group', (
-      tester,
-    ) async {
-      final index = await _phoneIndex(tester);
-      expect(_found(index, 'AI assistants'), contains('mcp-apps'));
+    testWidgets('Search on Home finds connected apps on the Kapy AI row, as '
+        'a phone has no page for them', (tester) async {
+      final available = kapyAiAvailable;
+      kapyAiAvailable = true;
+      addTearDown(() => kapyAiAvailable = available);
+      final index = await _phoneIndex(tester, kapyAi: FakeKapyAi());
+      expect(
+        _found(index, 'connected apps'),
+        contains('kapy-ai-connected-apps'),
+      );
     });
 
     testWidgets('offers nothing a phone does not have', (tester) async {

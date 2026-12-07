@@ -136,7 +136,7 @@ extension _PrivacySection on _SettingsDialogState {
         ].join(' '),
       ),
       _Group(
-        'What leaves this device',
+        'What leaves $kapyThisDevice',
         [
           _toggle(
             'share-usage-counts',

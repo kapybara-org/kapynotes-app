@@ -118,7 +118,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('settings-rail-connectedApps')));
+      await tester.tap(find.byKey(const ValueKey('settings-section-connectedApps')));
       await tester.pumpAndSettle();
       for (final (target, shot) in const [
         ('mcp-enabled', ''),

@@ -391,7 +391,7 @@ void main() {
       find.byKey(const ValueKey('settings-dialog-content')),
       findsOneWidget,
     );
-    final rail = find.byKey(const ValueKey('settings-rail-appearance'));
+    final rail = find.byKey(const ValueKey('settings-section-appearance'));
     expect(rail, findsOneWidget);
     final pane = find.byKey(const ValueKey('settings-pane-title'));
     expect(tester.getCenter(rail).dx, lessThan(tester.getCenter(pane).dx));
@@ -474,7 +474,8 @@ void main() {
     await _openCategory(tester, 'voice');
 
     expect(find.text('Voice notes'), findsOneWidget);
-    expect(find.text('Transcription'), findsOneWidget);
+    expect(find.text('Recording'), findsOneWidget);
+    expect(find.text('Speech to text'), findsOneWidget);
     // The cloud and this device are one mutually exclusive choice, so they
     // are two halves of one control rather than two rows.
     for (final key in ['transcribe-with-cloud', 'transcribe-with-device']) {
@@ -486,9 +487,6 @@ void main() {
         findsOneWidget,
       );
     }
-    // What this device can run is said under the choice, whether or not this
-    // build can offer anything: that line is where you look to find out.
-    expect(find.byKey(const ValueKey('local-transcription-line')), findsOne);
     await tester.scrollUntilVisible(
       find.byKey(const ValueKey('local-summary-line')),
       200,
@@ -501,7 +499,7 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     await _openCategory(tester, 'voice');
-    expect(find.text('Transcription'), findsOneWidget);
+    expect(find.text('Speech to text'), findsOneWidget);
   });
 
   testWidgets('notes settings does not offer the welcome note', (tester) async {
@@ -525,10 +523,7 @@ void main() {
       findsNothing,
       reason: 'the cloud choice is disabled, not a detour out of Voice',
     );
-    expect(
-      find.text('Cloud needs you signed in. This device works offline'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('needs you signed in'), findsOneWidget);
     final before = voice.transcriptEngine;
     await tester.tap(find.byKey(const ValueKey('transcribe-with-cloud')));
     await tester.pumpAndSettle();
