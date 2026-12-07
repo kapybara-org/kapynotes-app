@@ -424,7 +424,7 @@ typedef _ShortcutSwap = ({
 
 class _SettingsDialogState extends State<SettingsDialog>
     with SingleTickerProviderStateMixin {
-  /// Other desktop platforms may still stack at their narrowest. Windows
+  /// Narrower than this, the sidebar and the pane take turns. Windows
   /// borrows enough host-window width before opening, and always keeps the
   /// section rail visible while that resize reaches Flutter.
   static const double _railBreakpoint = 560;
@@ -461,6 +461,10 @@ class _SettingsDialogState extends State<SettingsDialog>
   /// list of sections. Kept apart from [_section] because the dialog always
   /// has one selected and the sheet deliberately starts with none.
   SettingsSection? _sheetSection;
+
+  /// Whether a dialog too narrow for the sidebar beside the pane shows the
+  /// sidebar, rather than [_section].
+  bool _atSections = true;
   final GlobalKey<NavigatorState> _sheetNavigator = GlobalKey<NavigatorState>();
   final ScrollController _scrollController = ScrollController();
 
@@ -577,6 +581,7 @@ class _SettingsDialogState extends State<SettingsDialog>
     if (widget.updates?.hasUpdate ?? false) {
       _section = SettingsSection.about;
       _sheetSection = SettingsSection.about;
+      _atSections = false;
     }
     // An explicit destination wins over both: whoever asked for this pane knew
     // what the user was trying to do.
@@ -584,6 +589,7 @@ class _SettingsDialogState extends State<SettingsDialog>
     if (wanted != null && _isAvailable(wanted)) {
       _section = wanted;
       _sheetSection = wanted;
+      _atSections = false;
       final page = widget.page;
       if (page == _advancedPage) {
         WidgetsBinding.instance.addPostFrameCallback(
@@ -930,6 +936,7 @@ class _SettingsDialogState extends State<SettingsDialog>
   /// Shows [section], or the page [subpage] one level into it, as a new
   /// step in the history ‹ and › walk.
   void _showSection(SettingsSection section, {String? subpage}) {
+    if (_atSections) setState(() => _atSections = false);
     if (section == _section && subpage == _subpage) return;
     setState(() {
       _history.removeRange(_historyAt + 1, _history.length);
@@ -1626,7 +1633,7 @@ class _SettingsDialogState extends State<SettingsDialog>
             textHeightBehavior: const TextHeightBehavior(
               leadingDistribution: TextLeadingDistribution.even,
             ),
-            child: paned ? _buildPaned(context) : _buildStacked(context),
+            child: paned ? _buildPaned(context) : _buildNarrow(context),
           ),
         ),
       ),
@@ -1658,11 +1665,43 @@ class _SettingsDialogState extends State<SettingsDialog>
     return _paneFor(_section);
   }
 
+  /// Search, your account, and the sections in four runs, or [body] in
+  /// place of the sections.
+  Widget _sidebar({required SettingsSection? selected, Widget? body}) {
+    final updates = widget.updates;
+    return _SettingsSidebar(
+      search: _searchField(autofocus: widget.section == null),
+      account: widget.account,
+      wasSignedIn: widget.layoutPrefs.wasSignedIn,
+      sections: _sections,
+      selected: selected,
+      matched: _searching
+          ? {for (final entry in _results) entry.section}
+          : null,
+      counts: _sectionCounts,
+      onSelect: _selectFromRail,
+      changed: {
+        for (final entry in _searchIndex())
+          if (entry.changed) entry.section,
+      },
+      body: body,
+      footer:
+          updates != null &&
+              widget.layoutPrefs.showWhatsNew(updates.currentVersion)
+          ? _WhatsNewCard(
+              version: updates.currentVersion,
+              onOpen: () => _selectFromRail(SettingsSection.about),
+              onHide: () =>
+                  widget.layoutPrefs.dismissWhatsNew(updates.currentVersion),
+            )
+          : null,
+    );
+  }
+
   /// The sidebar beside the pane, as System Settings has it: search, your
   /// account, and the sections in four runs.
   Widget _buildPaned(BuildContext context) {
     final palette = context.palette;
-    final updates = widget.updates;
     return BackForwardArea(
       onStep: _stepSections,
       child: Row(
@@ -1676,33 +1715,7 @@ class _SettingsDialogState extends State<SettingsDialog>
                   right: BorderSide(color: palette.paneEdge, width: 0.5),
                 ),
               ),
-              child: _SettingsSidebar(
-                search: _searchField(autofocus: widget.section == null),
-                account: widget.account,
-                wasSignedIn: widget.layoutPrefs.wasSignedIn,
-                sections: _sections,
-                selected: _searching ? null : _section,
-                matched: _searching
-                    ? {for (final entry in _results) entry.section}
-                    : null,
-                counts: _sectionCounts,
-                onSelect: _selectFromRail,
-                changed: {
-                  for (final entry in _searchIndex())
-                    if (entry.changed) entry.section,
-                },
-                footer:
-                    updates != null &&
-                        widget.layoutPrefs.showWhatsNew(updates.currentVersion)
-                    ? _WhatsNewCard(
-                        version: updates.currentVersion,
-                        onOpen: () => _selectFromRail(SettingsSection.about),
-                        onHide: () => widget.layoutPrefs.dismissWhatsNew(
-                          updates.currentVersion,
-                        ),
-                      )
-                    : null,
-              ),
+              child: _sidebar(selected: _searching ? null : _section),
             ),
           ),
           Expanded(
@@ -1740,43 +1753,76 @@ class _SettingsDialogState extends State<SettingsDialog>
     );
   }
 
-  /// A window too narrow for the sidebar: every section in one column under
-  /// the search.
-  Widget _buildStacked(BuildContext context) {
-    return FocusTraversalGroup(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _SettingsToolbar(
-            title: _searching ? 'Search' : 'Settings',
-            onBack: null,
-            onForward: null,
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(28, 0, 28, 12),
-            child: _searchField(autofocus: widget.section == null),
-          ),
-          Expanded(
-            child: _ScrollingPane(
-              key: _paneKey,
-              controller: _scrollController,
-              flashTarget: _flashTarget,
-              flash: _flash,
-              children: _searching
-                  ? [_searchResults()]
-                  : [
-                      for (final section in _sections) ...[
-                        if (section != _sections.first)
-                          const SizedBox(height: 32),
-                        _SectionHeading(section),
-                        ..._paneFor(section),
-                      ],
-                    ],
+  /// A window too narrow for the sidebar beside the pane: the sidebar fills
+  /// the dialog, a section takes its place once picked, and ‹ goes back up,
+  /// from a page to its section and from a section to the sidebar.
+  Widget _buildNarrow(BuildContext context) {
+    final sidebar = _atSections || _searching;
+    return BackForwardArea(
+      onStep: _stepNarrow,
+      child: FocusTraversalGroup(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _SettingsToolbar(
+              title: _searching
+                  ? 'Search'
+                  : sidebar
+                  ? 'Settings'
+                  : _paneTitle,
+              onBack: _searching || !sidebar
+                  ? () => _stepNarrow(BackForwardStep.back)
+                  : null,
+              onForward: null,
+              forward: false,
             ),
-          ),
-        ],
+            Expanded(
+              child: sidebar
+                  ? _sidebar(
+                      selected: null,
+                      body: _searching
+                          ? _ScrollingPane(
+                              key: _paneKey,
+                              controller: _scrollController,
+                              flashTarget: _flashTarget,
+                              flash: _flash,
+                              children: [_searchResults()],
+                            )
+                          : null,
+                    )
+                  : BackForwardSlide(
+                      child: _ScrollingPane(
+                        key: _paneKey,
+                        controller: _scrollController,
+                        flashTarget: _flashTarget,
+                        flash: _flash,
+                        children: _paneChildren,
+                      ),
+                    ),
+            ),
+            if (_searching) const _SearchHints(),
+          ],
+        ),
       ),
     );
+  }
+
+  /// ‹, a swipe, or the mouse's Back in the narrow dialog: out of the
+  /// search, up from a page to its section, or from a section to the
+  /// sidebar. There is nothing ahead to go forward to.
+  bool _stepNarrow(BackForwardStep step) {
+    if (step == BackForwardStep.forward) return false;
+    if (_searching) {
+      _search.clear();
+      return true;
+    }
+    if (_atSections) return false;
+    if (_subpage != null) {
+      _closeSubpage();
+      return true;
+    }
+    setState(() => _atSections = true);
+    return true;
   }
 
   /// What the sidebar counts beside a section: suggestions waiting in

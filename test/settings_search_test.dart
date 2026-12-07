@@ -234,6 +234,139 @@ void main() {
     }, variant: TargetPlatformVariant.desktop());
   }
 
+  group('a window too narrow for the sidebar beside the pane', () {
+    const narrow = Size(400, 560);
+    Finder title(String text) => find.byWidgetPredicate(
+      (widget) =>
+          widget is Text &&
+          widget.key == const ValueKey('settings-pane-title') &&
+          widget.data == text,
+    );
+    Finder row(SettingsSection section) =>
+        find.byKey(ValueKey('settings-section-${section.name}'));
+    Future<void> back(WidgetTester tester) async {
+      await tester.tap(find.byKey(const ValueKey('settings-back')));
+      await tester.pumpAndSettle();
+    }
+
+    for (final platform in [
+      TargetPlatform.macOS,
+      TargetPlatform.linux,
+      TargetPlatform.windows,
+    ]) {
+      testWidgets('on ${platform.name}, opens on the sections, and every one '
+          'is a tap away and ‹ comes back from it', (tester) async {
+        await _open(tester, platform: platform, size: narrow);
+        expect(title('Settings'), findsOneWidget);
+        expect(find.byKey(const ValueKey('settings-forward')), findsNothing);
+        final sections = [
+          for (final section in SettingsSection.values)
+            if (row(section).evaluate().isNotEmpty) section,
+        ];
+        expect(
+          sections,
+          containsAll([
+            SettingsSection.general,
+            SettingsSection.appearance,
+            SettingsSection.notes,
+            SettingsSection.shortcuts,
+            SettingsSection.privacy,
+          ]),
+        );
+
+        for (final section in sections) {
+          await tester.ensureVisible(row(section));
+          await tester.pumpAndSettle();
+          await tester.tap(row(section));
+          await tester.pumpAndSettle();
+          expect(title(section.label), findsOneWidget, reason: section.name);
+          expect(row(section), findsNothing, reason: section.name);
+          await back(tester);
+          expect(title('Settings'), findsOneWidget, reason: section.name);
+        }
+      });
+    }
+
+    testWidgets('a page one level in steps back to its section, then to the '
+        'sections', (tester) async {
+      await _open(tester, platform: TargetPlatform.macOS, size: narrow);
+      await tester.ensureVisible(row(SettingsSection.about));
+      await tester.pumpAndSettle();
+      await tester.tap(row(SettingsSection.about));
+      await tester.pumpAndSettle();
+      final earlier = find.byKey(const ValueKey('earlier-versions'));
+      await tester.ensureVisible(earlier);
+      await tester.pumpAndSettle();
+      await tester.tap(earlier);
+      await tester.pumpAndSettle();
+      expect(title('Earlier versions'), findsOneWidget);
+
+      await back(tester);
+      expect(title(SettingsSection.about.label), findsOneWidget);
+      await back(tester);
+      expect(title('Settings'), findsOneWidget);
+    });
+
+    testWidgets('opened on a section, ‹ leads to the others', (tester) async {
+      await _open(
+        tester,
+        platform: TargetPlatform.macOS,
+        size: narrow,
+        section: SettingsSection.privacy,
+      );
+      expect(title(SettingsSection.privacy.label), findsOneWidget);
+      await back(tester);
+      expect(title('Settings'), findsOneWidget);
+      expect(row(SettingsSection.general), findsOneWidget);
+    });
+
+    testWidgets('a search shows its results, and Return goes to the match', (
+      tester,
+    ) async {
+      await _open(tester, platform: TargetPlatform.macOS, size: narrow);
+      await _type(tester, 'dark');
+      expect(title('Search'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('settings-search-results')),
+        findsOneWidget,
+      );
+      expect(tester.widget<TextField>(_field).focusNode!.hasFocus, isTrue);
+
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(title(SettingsSection.appearance.label), findsOneWidget);
+      expect(
+        _onScreen(tester, find.byKey(const ValueKey('mode-setting'))),
+        isTrue,
+      );
+
+      await back(tester);
+      expect(title('Settings'), findsOneWidget);
+    });
+
+    for (final by in StepBy.values) {
+      testWidgets('${by.name}: Back leaves a search, then goes up to the '
+          'sections', (tester) async {
+        await _open(tester, platform: defaultTargetPlatform, size: narrow);
+        final content = find.byKey(const ValueKey('settings-dialog-content'));
+        await tester.tap(row(SettingsSection.appearance));
+        await tester.pumpAndSettle();
+        await stepOver(tester, content, BackForwardStep.forward, by);
+        expect(title(SettingsSection.appearance.label), findsOneWidget);
+        await stepOver(tester, content, BackForwardStep.back, by);
+        expect(title('Settings'), findsOneWidget);
+
+        await _type(tester, 'theme');
+        await stepOver(tester, content, BackForwardStep.back, by);
+        expect(
+          find.byKey(const ValueKey('settings-search-results')),
+          findsNothing,
+        );
+        expect(title('Settings'), findsOneWidget);
+      }, variant: TargetPlatformVariant.desktop());
+    }
+  });
+
   group('the match', () {
     final entries = [
       _entry('Theme', section: 'Appearance', keywords: ['dark mode']),

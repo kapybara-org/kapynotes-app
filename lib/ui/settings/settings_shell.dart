@@ -12,6 +12,7 @@ class _SettingsSidebar extends StatelessWidget {
     required this.counts,
     required this.onSelect,
     this.changed = const {},
+    this.body,
     this.footer,
   });
 
@@ -47,6 +48,10 @@ class _SettingsSidebar extends StatelessWidget {
   /// The sections with a setting moved off its default.
   final Set<SettingsSection> changed;
 
+  /// In place of the account and the sections: search results, when the
+  /// dialog is too narrow to show them beside the sidebar.
+  final Widget? body;
+
   /// Under the sections: the "What's new" card after an update.
   final Widget? footer;
 
@@ -68,42 +73,45 @@ class _SettingsSidebar extends StatelessWidget {
           search,
           const SizedBox(height: 12),
           Expanded(
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (account != null &&
-                      sections.contains(SettingsSection.account)) ...[
-                    _SidebarAccountHead(
-                      account: account,
-                      wasSignedIn: wasSignedIn,
-                      selected: selected == SettingsSection.account,
-                      dimmed:
-                          matched != null &&
-                          !matched!.contains(SettingsSection.account),
-                      onTap: () => onSelect(SettingsSection.account),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  for (final run in shown) ...[
-                    if (run != shown.first) const SizedBox(height: 10),
-                    for (final section in run) ...[
-                      if (section != run.first) const SizedBox(height: 1),
-                      _SidebarRow(
-                        key: ValueKey('settings-section-${section.name}'),
-                        section: section,
-                        selected: section == selected,
-                        dimmed: matched != null && !matched!.contains(section),
-                        count: counts[section] ?? 0,
-                        changed: changed.contains(section),
-                        badge: section == SettingsSection.sharing,
-                        onTap: () => onSelect(section),
-                      ),
+            child:
+                body ??
+                SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (account != null &&
+                          sections.contains(SettingsSection.account)) ...[
+                        _SidebarAccountHead(
+                          account: account,
+                          wasSignedIn: wasSignedIn,
+                          selected: selected == SettingsSection.account,
+                          dimmed:
+                              matched != null &&
+                              !matched!.contains(SettingsSection.account),
+                          onTap: () => onSelect(SettingsSection.account),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      for (final run in shown) ...[
+                        if (run != shown.first) const SizedBox(height: 10),
+                        for (final section in run) ...[
+                          if (section != run.first) const SizedBox(height: 1),
+                          _SidebarRow(
+                            key: ValueKey('settings-section-${section.name}'),
+                            section: section,
+                            selected: section == selected,
+                            dimmed:
+                                matched != null && !matched!.contains(section),
+                            count: counts[section] ?? 0,
+                            changed: changed.contains(section),
+                            badge: section == SettingsSection.sharing,
+                            onTap: () => onSelect(section),
+                          ),
+                        ],
+                      ],
                     ],
-                  ],
-                ],
-              ),
-            ),
+                  ),
+                ),
           ),
           if (footer case final footer?) ...[
             const SizedBox(height: 10),
@@ -467,11 +475,15 @@ class _SettingsToolbar extends StatelessWidget {
     required this.title,
     required this.onBack,
     required this.onForward,
+    this.forward = true,
   });
 
   final String title;
   final VoidCallback? onBack;
   final VoidCallback? onForward;
+
+  /// Whether › shows. The narrow dialog only ever goes back up.
+  final bool forward;
 
   @override
   Widget build(BuildContext context) {
@@ -517,13 +529,15 @@ class _SettingsToolbar extends StatelessWidget {
             const ValueKey('settings-back'),
             onBack,
           ),
-          const SizedBox(width: 4),
-          step(
-            SettingsGlyph.forward,
-            'Forward',
-            const ValueKey('settings-forward'),
-            onForward,
-          ),
+          if (forward) ...[
+            const SizedBox(width: 4),
+            step(
+              SettingsGlyph.forward,
+              'Forward',
+              const ValueKey('settings-forward'),
+              onForward,
+            ),
+          ],
           const SizedBox(width: 12),
           Expanded(
             child: Text(
@@ -569,33 +583,6 @@ class _SettingsToolbar extends StatelessWidget {
       ),
     );
   }
-}
-
-/// A section's name over its settings, in the narrow one-column layout.
-class _SectionHeading extends StatelessWidget {
-  const _SectionHeading(this.section);
-
-  final SettingsSection section;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 14),
-    child: Row(
-      children: [
-        SettingsTile.of(section),
-        const SizedBox(width: 9),
-        Text(
-          section.label,
-          style: chromeStyle(
-            size: 15,
-            line: 20,
-            weight: AppWeight.semibold,
-            color: context.palette.textPrimary,
-          ),
-        ),
-      ],
-    ),
-  );
 }
 
 /// The account at the head of the phone's list: the face and name of whoever
