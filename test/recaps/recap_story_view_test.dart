@@ -306,6 +306,7 @@ void main() {
       );
       expect(tester.getSize(frame), RecapStoryView.frame);
       expect(tester.getCenter(frame).dx, 720);
+      expect(find.textContaining('Esc to close'), findsOneWidget);
       final barrier = tester.widget<ModalBarrier>(
         find.byType(ModalBarrier).last,
       );
@@ -370,6 +371,14 @@ void main() {
         expect(tester.getRect(frame).bottom, lessThan(size.height));
       });
     }
+
+    testWidgets('a tablet has no keyboard hint under the frame', (
+      tester,
+    ) async {
+      await open(tester, sampleMonth(), size: const Size(1032, 1376));
+      expect(find.bySemanticsLabel('Next card'), findsOneWidget);
+      expect(find.textContaining('Esc to close'), findsNothing);
+    });
 
     testWidgets('a tap beside the frame closes it on an iPad', (tester) async {
       await open(tester, sampleYear(), size: const Size(1032, 1376));

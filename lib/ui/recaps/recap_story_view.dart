@@ -344,11 +344,13 @@ class _RecapStoryViewState extends State<RecapStoryView>
                   ),
                 ],
               ),
-              const SizedBox(height: 22),
-              Text(
-                '← and → to move · Space to pause · Esc to close',
-                style: recapText(12.5, 16, 400, const Color(0x8CFFFFFF)),
-              ),
+              if (AppPlatform.hasPointer) ...[
+                const SizedBox(height: 22),
+                Text(
+                  '← and → to move · Space to pause · Esc to close',
+                  style: recapText(12.5, 16, 400, const Color(0x8CFFFFFF)),
+                ),
+              ],
             ],
           ),
         ),
