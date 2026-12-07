@@ -47,6 +47,7 @@ import '../sync/account.dart';
 import '../sync/config.dart';
 import 'account/plan_group.dart';
 import 'account/sync_pane.dart';
+import 'app_logo.dart';
 import 'back_forward.dart';
 import 'control_surface.dart';
 import 'editor/editor_context_menu.dart';
@@ -853,6 +854,7 @@ class _SettingsDialogState extends State<SettingsDialog>
     String page,
   ) => switch (section) {
     SettingsSection.account => _accountSubpage(page),
+    SettingsSection.about => _aboutSubpage(page),
     _ => null,
   };
 
@@ -929,16 +931,6 @@ class _SettingsDialogState extends State<SettingsDialog>
       setState(() => _subpage = id);
     } else {
       _showSection(_section, subpage: id);
-    }
-  }
-
-  /// Out of the page one level in, to its section.
-  void _closeSubpage() {
-    if (_subpage == null) return;
-    if (widget.asSheet) {
-      setState(() => _subpage = null);
-    } else {
-      _showSection(_section);
     }
   }
 
@@ -1253,27 +1245,16 @@ class _SettingsDialogState extends State<SettingsDialog>
       .length;
 
   Future<void> _restoreShortcutDefaults() async {
-    final restore = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Restore all shortcuts?'),
-        content: const Text(
-          'Every shortcut goes back to the keys it came with.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            key: const ValueKey('restore-shortcuts-confirm'),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Restore'),
-          ),
-        ],
-      ),
+    final restore = await showSettingsConfirm(
+      context,
+      title: 'Restore all shortcuts?',
+      body: 'Every shortcut goes back to the keys it came with.',
+      action: 'Restore',
+      destructive: false,
+      actionKey: const ValueKey('restore-shortcuts-confirm'),
     );
-    if (restore != true || !mounted) return;
+
+    if (!restore || !mounted) return;
     final changes = {
       for (final action in ShortcutAction.values)
         if (widget.shortcuts.bindingFor(action) !=
@@ -1697,11 +1678,7 @@ class _SettingsDialogState extends State<SettingsDialog>
                       ),
                     ),
                   ),
-                  if (_searching)
-                    const _SearchHints()
-                  else if (_section == SettingsSection.shortcuts &&
-                      _subpage == null)
-                    _shortcutsFooter(),
+                  if (_searching) const _SearchHints(),
                 ],
               ),
             ),
