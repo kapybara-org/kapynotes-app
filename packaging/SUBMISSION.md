@@ -343,7 +343,7 @@ Both sets are required because the app is Universal. The approved sets live in
 `packaging/store-assets/README.md`):
 
 - `iphone-6.9/` — 1320 × 2868, eight shots in upload order
-- `ipad-13/` — 2064 × 2752, added once the tablet sidebar ships
+- `ipad-13/` — 2064 × 2752, three shots in upload order
 
 Apple files these two sizes under the older display-type enums,
 `APP_IPHONE_67` and `APP_IPAD_PRO_3GEN_129`; the 6.9-inch and 13-inch enums do
@@ -642,8 +642,8 @@ it from:
 | App icon | 512 x 512, 32-bit PNG, **alpha required**, under 1 MB | `icon-512.png` |
 | Feature graphic | 1024 x 500, 24-bit PNG, **no alpha**, JPEG also accepted | `feature-graphic.png` |
 | Phone screenshots | 8 at 1080 x 1920, 9:16, no alpha | `phone/` |
-| 7-inch tablet | 2 to 8, no alpha | `tablet-7/` |
-| 10-inch tablet | 2 to 8, no alpha | `tablet-10/` |
+| 7-inch tablet | 4 at 1920 x 1080, 16:9, no alpha | `tablet-7/` |
+| 10-inch tablet | 3 at 1920 x 1080, 16:9, no alpha | `tablet-10/` |
 
 The alpha rule runs in opposite directions for the two graphics, which is the
 easy thing to get wrong; `preflight_android.sh --submission` now checks the
