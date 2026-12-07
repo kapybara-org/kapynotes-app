@@ -225,9 +225,19 @@ void main() {
     await _openCategory(tester, 'notes');
 
     final toggle = find.byKey(const ValueKey('markdown-toggle'));
-    await tester.scrollUntilVisible(toggle, 200);
+    await tester.scrollUntilVisible(
+      toggle,
+      200,
+      scrollable: find
+          .byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable &&
+                widget.axisDirection == AxisDirection.down,
+          )
+          .last,
+    );
     expect(
-      find.descendant(of: toggle, matching: find.text('Markdown')),
+      find.descendant(of: toggle, matching: find.text('Format as you type')),
       findsOneWidget,
     );
     expect(prefs.markdownEnabled, isTrue);
@@ -292,7 +302,7 @@ void main() {
     );
 
     await _openCategory(tester, 'notes');
-    for (final key in ['daily-separators-toggle', 'export-notes']) {
+    for (final key in ['daily-separators-toggle', 'note-text-size-setting']) {
       expect(
         tester.getSize(find.byKey(ValueKey(key))).height,
         greaterThanOrEqualTo(44),

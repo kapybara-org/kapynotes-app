@@ -525,7 +525,6 @@ Future<void> openSettings(
   await showNotesList(tester);
   await tester.tap(settingsAffordance().first);
   await tester.pumpAndSettle();
-  if (section == SettingsSection.appearance) return;
   await tester.tap(find.byKey(ValueKey('settings-section-${section.name}')));
   await tester.pumpAndSettle();
 }
@@ -3887,8 +3886,11 @@ void main() {
       matching: find.byKey(const ValueKey('compact-switch-indicator')),
     );
     expect(prefs.dailySeparatorsEnabled, isTrue);
-    expect(tester.getSize(compactSwitch), const Size(36, 16));
+    expect(tester.getSize(compactSwitch), const Size(32, 18));
 
+    // Opening, the window and its widths are General's.
+    await tester.tap(find.byKey(const ValueKey('settings-section-general')));
+    await tester.pumpAndSettle();
     final readyToType = find.byKey(
       const ValueKey('ready-to-type-on-open-toggle'),
     );
@@ -3897,9 +3899,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(prefs.readyToTypeOnOpen, isFalse);
 
-    // The window's own rows have a pane of their own.
-    await tester.tap(find.byKey(const ValueKey('settings-section-window')));
-    await tester.pumpAndSettle();
     final sidebarToggle = find.byKey(const ValueKey('sidebar-toggle'));
     await tester.ensureVisible(sidebarToggle);
     await tester.pumpAndSettle();
@@ -3907,11 +3906,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(prefs.sidebarVisible, isFalse);
 
-    final reset = find.byKey(const ValueKey('reset-panel-widths'));
-    await tester.ensureVisible(reset);
-    await tester.tap(reset);
+    final advanced = find.byKey(const ValueKey('settings-advanced'));
+    await tester.ensureVisible(advanced);
+    await tester.tap(advanced);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-advanced-sheet')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('reset-panel-widths')));
     await tester.pumpAndSettle();
     expect(prefs.sidebarWidth, LayoutPrefs.defaultSidebarWidth);
+    await tester.tap(find.byKey(const ValueKey('settings-advanced-done')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-advanced-sheet')), findsNothing);
   });
 
   testWidgets('spell check is native, subtle, and can be turned off', (
@@ -3967,16 +3972,18 @@ void main() {
       ).style.merge(tester.widget<Text>(finder.first).style);
     }
 
-    expect(styleOf('Opening').fontFamily, isNot('Shantell Sans'));
+    expect(styleOf('Typing').fontFamily, isNot('Shantell Sans'));
     // Beside a pointer a group's heading is the one step set at medium, over
     // regular row titles; a phone keeps it regular (KAP-493).
     expect(
-      styleOf('Opening').fontVariations,
+      styleOf('Typing').fontVariations,
       AppWeight.variations(AppWeight.medium),
     );
-    expect(styleOf('Daily separators').fontFamily, isNot('Shantell Sans'));
+    expect(styleOf('A date line each day').fontFamily, isNot('Shantell Sans'));
     expect(
-      styleOf('Add a dated line when a new day begins').fontWeight ??
+      styleOf('Deleted notes wait in Recently deleted for 30 days. Deleting '
+                  'several at once always asks.')
+              .fontWeight ??
           FontWeight.w400,
       FontWeight.w400,
     );
@@ -3988,17 +3995,31 @@ void main() {
     await pumpApp(tester);
     await tester.tap(emptyStateNewNote());
     await tester.pumpAndSettle();
-    await openSettings(tester, section: SettingsSection.notes);
+    await openSettings(tester, section: SettingsSection.general);
 
+    // Rarely changed, so it waits behind Advanced….
+    expect(find.byKey(const ValueKey('time-zone-setting')), findsNothing);
+    final advanced = find.byKey(const ValueKey('settings-advanced'));
+    await tester.ensureVisible(advanced);
+    await tester.tap(advanced);
+    await tester.pumpAndSettle();
     final setting = find.byKey(const ValueKey('time-zone-setting'));
-    await tester.ensureVisible(setting);
-    // Named for what it is; the zone in use is on its button.
     expect(
-      find.descendant(of: setting, matching: find.text('Time zone for dates')),
+      find.descendant(of: setting, matching: find.text('Time zone')),
       findsOneWidget,
     );
-    expect(find.textContaining('System time zone · UTC'), findsOneWidget);
-    await tester.tap(setting);
+    expect(find.text('This device · System time zone'), findsOneWidget);
+    expect(
+      find.text(
+        'For note dates and times. Follows this device unless you pick one.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('settings-advanced-sheet')).first);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: setting, matching: find.byType(SettingsMenuButton)),
+    );
     await tester.pumpAndSettle();
 
     await tester.enterText(
@@ -4012,7 +4033,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(prefs.timeZoneId, 'Asia/Kolkata');
-    expect(find.text('Asia/Kolkata · UTC+05:30'), findsOneWidget);
+    expect(
+      find.descendant(of: setting, matching: find.textContaining('Kolkata')),
+      findsOneWidget,
+    );
     expect((LayoutPrefs(store)..load()).timeZoneId, 'Asia/Kolkata');
   });
 
@@ -4029,7 +4053,7 @@ void main() {
     await tester.pumpAndSettle();
     final id = notes.notes.single.id;
 
-    await openSettings(tester, section: SettingsSection.notes);
+    await openSettings(tester, section: SettingsSection.general);
     final setting = find.byKey(const ValueKey('default-note-setting'));
     await tester.tap(setting);
     await tester.pumpAndSettle();
@@ -4048,9 +4072,13 @@ void main() {
     expect(prefs.defaultNoteId, isNull);
   });
 
-  testWidgets('credits and links the provider of the active rate snapshot', (
+  testWidgets('names only a rate provider whose terms ask for it', (
     tester,
   ) async {
+    // Frankfurter asks for no credit (its FAQ: "Do I need to credit
+    // Frankfurter? No"); ExchangeRate-API's open access requires one.
+    expect(RateProvider.frankfurter.attributionRequired, isFalse);
+    expect(RateProvider.exchangeRateApi.attributionRequired, isTrue);
     expect(RateProvider.frankfurter.attributionLabel, 'Rates by Frankfurter');
     expect(
       RateProvider.frankfurter.attributionUrl.toString(),
@@ -4066,6 +4094,26 @@ void main() {
       'https://www.exchangerate-api.com',
     );
 
+    store.data['rates.v1'] = RateSnapshot(
+      base: 'USD',
+      date: '01 Sep 2026',
+      fetchedAt: DateTime(2026, 9, 1, 12),
+      rates: const {'EUR': 0.86},
+      provider: RateProvider.frankfurter,
+    ).toJson();
+
+    await pumpApp(tester);
+    await tester.tap(emptyStateNewNote());
+    await tester.pumpAndSettle();
+    await openSettings(tester, section: SettingsSection.general);
+
+    expect(find.text('Exchange rates updated 01 Sep 2026.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('rate-attribution')), findsNothing);
+    expect(find.textContaining('Frankfurter'), findsNothing);
+  });
+
+  testWidgets('the ExchangeRate-API credit keeps the provider\'s words and '
+      'reads as a quiet line, not a link in the accent', (tester) async {
     final launched = <String>[];
     const channel = MethodChannel('plugins.flutter.io/url_launcher');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
@@ -4081,34 +4129,6 @@ void main() {
         null,
       ),
     );
-
-    store.data['rates.v1'] = RateSnapshot(
-      base: 'USD',
-      date: '01 Sep 2026',
-      fetchedAt: DateTime(2026, 9, 1, 12),
-      rates: const {'EUR': 0.86},
-      provider: RateProvider.frankfurter,
-    ).toJson();
-
-    await pumpApp(tester);
-    await tester.tap(emptyStateNewNote());
-    await tester.pumpAndSettle();
-    await openSettings(tester, section: SettingsSection.notes);
-
-    final credit = find.byKey(const ValueKey('rate-attribution'));
-    await tester.ensureVisible(credit);
-    expect(find.text('Rates by Frankfurter'), findsOneWidget);
-    expect(find.text('Exchange rates updated 01 Sep 2026'), findsOneWidget);
-
-    await tester.ensureVisible(credit);
-    await tester.tap(credit);
-    await tester.pumpAndSettle();
-
-    expect(launched, ['https://frankfurter.dev']);
-  });
-
-  testWidgets('the ExchangeRate-API credit keeps the provider\'s words and '
-      'reads as a quiet line, not a link in the accent', (tester) async {
     store.data['rates.v1'] = RateSnapshot(
       base: 'USD',
       date: '01 Sep 2026',
@@ -4120,7 +4140,7 @@ void main() {
     await pumpApp(tester);
     await tester.tap(emptyStateNewNote());
     await tester.pumpAndSettle();
-    await openSettings(tester, section: SettingsSection.notes);
+    await openSettings(tester, section: SettingsSection.general);
 
     final credit = find.byKey(const ValueKey('rate-attribution'));
     await tester.ensureVisible(credit);
@@ -4141,6 +4161,11 @@ void main() {
           .cursor,
       SystemMouseCursors.click,
     );
+    expect(find.text('Exchange rates updated 01 Sep 2026.'), findsOneWidget);
+
+    await tester.tap(credit);
+    await tester.pumpAndSettle();
+    expect(launched, ['https://www.exchangerate-api.com']);
   });
 
   testWidgets('switches the number system and reformats live', (tester) async {
@@ -4152,13 +4177,17 @@ void main() {
     expect(find.widgetWithText(ResultChip, '7,000,000'), findsOneWidget);
     expect(find.byTooltip('7 million\nClick to copy'), findsOneWidget);
 
-    await openSettings(tester, section: SettingsSection.notes);
-    final indian = find.byKey(const ValueKey('number-system-indian'));
-    await tester.ensureVisible(indian);
+    await openSettings(tester, section: SettingsSection.general);
+    final button = find.byKey(const ValueKey('number-system-button'));
+    await tester.ensureVisible(button);
+    // The sample beside it is what a number comes to, before it is opened.
+    expect(find.text('1,234,567'), findsOneWidget);
+    await tester.tap(button);
     await tester.pumpAndSettle();
-    await tester.tap(indian);
+    await tester.tap(find.byKey(const ValueKey('number-system-indian')));
     await tester.pumpAndSettle();
     expect(prefs.numberSystem, NumberSystem.indian);
+    expect(find.text('12,34,567'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('settings-done')));
     await tester.pumpAndSettle();
@@ -4187,16 +4216,16 @@ void main() {
     expect(prefs.writingFont, WritingFont.clean);
     expect(editor().style.fontFamily, WritingFont.clean.fontFamily);
 
-    await openSettings(tester, section: SettingsSection.appearance);
+    await openSettings(tester, section: SettingsSection.notes);
     expect(find.text('Writing font'), findsOneWidget);
     for (final font in WritingFont.values) {
       expect(find.byKey(ValueKey('writing-font-${font.name}')), findsOneWidget);
     }
-    // Each choice is named in the type it sets.
+    // Each choice shows "Aa" in the type it sets.
     Text labelOf(WritingFont font) => tester.widget<Text>(
       find.descendant(
         of: find.byKey(ValueKey('writing-font-${font.name}')),
-        matching: find.byType(Text),
+        matching: find.text('Aa'),
       ),
     );
     expect(
