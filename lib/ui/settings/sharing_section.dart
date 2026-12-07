@@ -16,7 +16,6 @@ import '../../sync/sharing.dart';
 import '../../sync/spaces.dart';
 import '../../sync/sync_api.dart' show SyncRefusedException;
 import '../context_menu.dart';
-import '../control_surface.dart';
 import '../editor/editor_context_menu.dart';
 import '../join/join_link_sheet.dart';
 import '../join/joining_ui.dart';
@@ -30,14 +29,19 @@ import '../sidebar_timestamp.dart';
 /// each of them can see.
 ///
 /// Before the account can share, it says what stands in the way, as the
-/// account's own pane does.
+/// account's own pane does. [page] names a page one level in: a person's,
+/// joining, the invitations sent, or the people blocked.
 class SharingSection extends StatelessWidget {
   const SharingSection({
     super.key,
     required this.account,
     required this.notes,
     this.displayTime = _asIs,
+    this.page,
     this.start,
+    this.onStarted,
+    this.onOpen,
+    this.onBack,
     this.onOpenNote,
     this.onShowPlan,
   });
@@ -45,7 +49,11 @@ class SharingSection extends StatelessWidget {
   final Account account;
   final NotesStore notes;
   final DateTime Function(DateTime) displayTime;
+  final String? page;
   final SharingStart? start;
+  final VoidCallback? onStarted;
+  final ValueChanged<String>? onOpen;
+  final VoidCallback? onBack;
   final ValueChanged<String>? onOpenNote;
   final VoidCallback? onShowPlan;
 
@@ -55,10 +63,9 @@ class SharingSection extends StatelessWidget {
     builder: (context, _) {
       final sharing = account.sharing;
       if (sharing == null) {
-        return _Card(
+        return SettingsGroup(
           children: [
-            _Row(
-              titleLines: 2,
+            SettingsRow(
               title: switch (account.state) {
                 AccountState.signedOut =>
                   'Sign in, and unlock your notes, to share them with people.',
@@ -79,7 +86,11 @@ class SharingSection extends StatelessWidget {
         notes: notes,
         billing: account.billing,
         displayTime: displayTime,
+        page: page,
         start: start,
+        onStarted: onStarted,
+        onOpen: onOpen,
+        onBack: onBack,
         onOpenNote: onOpenNote,
         onShowPlan: onShowPlan,
       );
@@ -101,6 +112,36 @@ class SharingStart {
   final bool picking;
 }
 
+/// Sharing's pages one level in, by id.
+abstract final class SharingPages {
+  static const join = 'join';
+  static const sent = 'sent';
+  static const blocked = 'blocked';
+  static const _person = 'person:';
+
+  /// The page of the person with [email].
+  static String person(String email) => '$_person${email.toLowerCase()}';
+
+  static String? personOf(String page) =>
+      page.startsWith(_person) ? page.substring(_person.length) : null;
+
+  /// What the toolbar calls [page], or null for no such page.
+  static String? title(Sharing? sharing, String page) {
+    if (personOf(page) case final email?) {
+      for (final person in sharing?.people ?? const <SharePerson>[]) {
+        if (person.email.toLowerCase() == email) return person.name;
+      }
+      return email;
+    }
+    return switch (page) {
+      join => 'Join with a link or code',
+      sent => 'Invitations you sent',
+      blocked => 'Blocked people',
+      _ => null,
+    };
+  }
+}
+
 /// The section's contents, given a [Sharing] directly, so a test can mount it
 /// without a whole signed-in [Account].
 class SharingSectionBody extends StatefulWidget {
@@ -110,7 +151,11 @@ class SharingSectionBody extends StatefulWidget {
     required this.notes,
     this.billing,
     this.displayTime = _asIs,
+    this.page,
     this.start,
+    this.onStarted,
+    this.onOpen,
+    this.onBack,
     this.onOpenNote,
     this.onShowPlan,
   });
@@ -123,8 +168,20 @@ class SharingSectionBody extends StatefulWidget {
   final Billing? billing;
   final DateTime Function(DateTime) displayTime;
 
-  /// Where it opens. Null opens on everyone.
+  /// The page one level in, from [SharingPages]; null is the list.
+  final String? page;
+
+  /// Where the list opens. Null opens on everyone.
   final SharingStart? start;
+
+  /// Called once [start] has been acted on, so it is not acted on again.
+  final VoidCallback? onStarted;
+
+  /// Opens a page one level in, by its [SharingPages] id.
+  final ValueChanged<String>? onOpen;
+
+  /// Back out of the page to the list.
+  final VoidCallback? onBack;
 
   /// Leaves settings for a note. Null leaves Open out.
   final ValueChanged<String>? onOpenNote;
@@ -138,12 +195,7 @@ class SharingSectionBody extends StatefulWidget {
 
 class _SharingSectionBodyState extends State<SharingSectionBody> {
   final _code = TextEditingController();
-
-  /// The person whose page is showing, by address. Null shows everyone.
-  String? _person;
   bool _busy = false;
-  bool _joinOpen = false;
-  bool _blockedOpen = false;
 
   /// The one thing that went wrong, said under the group it happened in.
   ({String at, String text})? _error;
@@ -157,10 +209,16 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
     _sharing.presenceChanges.addListener(_changed);
     widget.billing?.addListener(_changed);
     unawaited(_refreshQuietly());
-    _person = widget.start?.person;
-    if (widget.start?.picking ?? false) {
+    final start = widget.start;
+    if (widget.page == null && start != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _idle && _mayStart) unawaited(_pick(null));
+        if (!mounted) return;
+        widget.onStarted?.call();
+        if (start.person case final email?) {
+          widget.onOpen?.call(SharingPages.person(email));
+        } else if (start.picking && _idle && _mayStart) {
+          unawaited(_pick(null));
+        }
       });
     }
   }
@@ -317,20 +375,6 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
     return null;
   }
 
-  String _summary(SharePerson person) {
-    final trouble = _trouble(person);
-    if (trouble != null) return trouble;
-    final mine = _visible(_sharing.notesSharedWith(person.email)).length;
-    final theirs = _visible(_sharing.notesSharedFrom(person.email)).length;
-    return [
-      if (person.isInvited) 'Invited',
-      if (mine > 0) 'You share ${_count(mine)}',
-      if (theirs > 0)
-        mine > 0 ? 'they share $theirs with you' : 'Shares $theirs with you',
-      if (mine == 0 && theirs == 0) 'Nothing shared right now',
-    ].join(' · ');
-  }
-
   // ---------------------------------------------------------------------------
   // Asking first
 
@@ -376,15 +420,16 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
         ),
       );
     } else if (choice == 'block') {
-      final ok = await askFirst(
+      final ok = await showSettingsConfirm(
         context,
         title: 'Block $name?',
         body:
             'They can’t invite you again, and this invitation goes away. '
             'You can unblock them here, under Blocked people.',
         action: 'Block',
+        actionKey: const ValueKey('block-confirm'),
       );
-      if (ok == null || !mounted) return;
+      if (!ok || !mounted) return;
       await _run(
         'invites',
         () => _sharing.blockPerson(invite.invitedBy),
@@ -409,42 +454,39 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
     if (shared != null && mounted) Toast.show(context, shared);
   }
 
-  Future<void> _personMenu(BuildContext button, SharePerson person) async {
-    final first = _first(person.name);
-    final choice = await _menu<String>(button, [
-      (value: 'report', label: 'Report…'),
-      (value: 'block', label: 'Block $first…'),
-    ]);
-    if (!mounted) return;
+  Future<void> _report(SharePerson person) async {
     final spaces = _spacesWith(person.email);
-    if (choice == 'report' && spaces.isNotEmpty) {
-      await showReportDialog(
-        context,
-        sharing: _sharing,
-        target: ReportTarget.member(
-          spaceId: spaces.first.id,
-          email: person.email,
-          name: person.name,
-        ),
-      );
-    } else if (choice == 'block') {
-      final ok = await askFirst(
-        context,
-        title: 'Block ${person.name}?',
-        body:
-            '$first loses access to everything you share, you leave what '
-            '$first shares with you (keeping copies), and $first can’t '
-            'invite you again.',
-        action: 'Block',
-      );
-      if (ok == null || !mounted) return;
-      final blocked = await _run(
-        'person',
-        () => _sharing.blockEverywhere(person.email),
-        done: 'Blocked ${person.name}',
-      );
-      if (blocked && mounted) setState(() => _person = null);
-    }
+    if (spaces.isEmpty) return;
+    await showReportDialog(
+      context,
+      sharing: _sharing,
+      target: ReportTarget.member(
+        spaceId: spaces.first.id,
+        email: person.email,
+        name: person.name,
+      ),
+    );
+  }
+
+  Future<void> _block(SharePerson person) async {
+    final first = _first(person.name);
+    final ok = await showSettingsConfirm(
+      context,
+      title: 'Block ${person.name}?',
+      body:
+          '$first loses access to everything you share, you leave what '
+          '$first shares with you (keeping copies), and $first can’t '
+          'invite you again.',
+      action: 'Block',
+      actionKey: const ValueKey('block-confirm'),
+    );
+    if (!ok || !mounted) return;
+    final blocked = await _run(
+      'person',
+      () => _sharing.blockEverywhere(person.email),
+      done: 'Blocked ${person.name}',
+    );
+    if (blocked && mounted) widget.onBack?.call();
   }
 
   Future<void> _accessMenu(
@@ -465,15 +507,16 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
     final title = _titleOf(note);
     final sharing = _sharing;
     if (choice == SpaceRole.owner) {
-      final ok = await askFirst(
+      final ok = await showSettingsConfirm(
         context,
         title: 'Stop sharing “$title” with $first?',
         body:
             '$first stops seeing this note. It stays in your notes, with '
             'everything $first wrote.',
         action: 'Stop sharing',
+        actionKey: const ValueKey('stop-sharing-confirm'),
       );
-      if (ok == null || !mounted) return;
+      if (!ok || !mounted) return;
       await _run(
         'mine',
         () => _sharing.removeFromNote(note.id, person.email),
@@ -490,15 +533,17 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
     if (choice.canEdit == access.role.canEdit) return;
     final together = _visible(_sharing.notesIn(note.spaceId!)).length;
     if (together > 1) {
-      final ok = await askFirst(
+      final ok = await showSettingsConfirm(
         context,
         title: choice.canEdit ? 'Let $first edit?' : 'Let $first only view?',
         body:
             '$first sees $together notes you share together, and the change '
             'is for all of them.',
         action: 'Change access',
+        destructive: false,
+        actionKey: const ValueKey('change-access-confirm'),
       );
-      if (ok == null || !mounted) return;
+      if (!ok || !mounted) return;
     }
     await _run(
       'mine',
@@ -560,7 +605,7 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
   Future<void> _stopSharingWith(SharePerson person) async {
     final first = _first(person.name);
     final mine = _visible(_sharing.notesSharedWith(person.email));
-    final ok = await askFirst(
+    final ok = await showSettingsConfirm(
       context,
       title: 'Stop sharing with $first?',
       body:
@@ -568,8 +613,9 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
           'stay in your notes, with every change. Notes $first shares with '
           "you aren't affected.",
       action: 'Stop sharing',
+      actionKey: const ValueKey('stop-sharing-confirm'),
     );
-    if (ok == null || !mounted) return;
+    if (!ok || !mounted) return;
     final before = {
       for (final note in mine)
         if (_accessOf(note, person.email) case final access?)
@@ -604,15 +650,17 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
   }
 
   Future<void> _cancel(Space space, SpaceInvite invite) async {
-    final ok = await askFirst(
+    final ok = await showSettingsConfirm(
       context,
       title: 'Cancel the invitation to ${invite.email}?',
       body:
           'The invitation and its link stop working. The notes stay as '
           'they are.',
       action: 'Cancel invitation',
+      cancel: 'Keep it',
+      actionKey: const ValueKey('cancel-invitation-confirm'),
     );
-    if (ok == null || !mounted) return;
+    if (!ok || !mounted) return;
     await _run(
       'sent',
       () => _sharing.revokeInvite(space.id, invite.token),
@@ -669,8 +717,8 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
       joined = space.titleFor(_sharing.userId);
     });
     if (joined != null && mounted) {
-      setState(() => _joinOpen = false);
       Toast.show(context, joinedLine);
+      widget.onBack?.call();
     }
   }
 
@@ -688,43 +736,48 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
     return day == 'Today' || day == 'Yesterday' ? day.toLowerCase() : day;
   }
 
-  String _when(DateTime time) => _glanceWith(time, widget.displayTime);
+  Widget get _gap => SizedBox(height: SettingsMetrics.groupGap);
 
   Widget _errorAt(String at) {
     final error = _error;
     if (error == null || error.at != at) return const SizedBox.shrink();
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        SettingsMetrics.inset,
-        8,
-        SettingsMetrics.inset,
-        0,
-      ),
-      child: Semantics(
-        liveRegion: true,
-        child: Text(
-          error.text,
-          key: const ValueKey('sharing-error'),
-          style: chromeStyle(
-            size: AppTypeScale.small,
-            line: AppTypeScale.small * 1.4,
-            weight: AppWeight.regular,
-            color: Theme.of(context).colorScheme.error,
-          ),
-        ),
+    return Semantics(
+      liveRegion: true,
+      child: SettingsNote(
+        error.text,
+        key: const ValueKey('sharing-error'),
+        color: Theme.of(context).colorScheme.error,
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final people = _sharing.people;
-    final person = people.where((p) => p.email == _person).firstOrNull;
+    final page = widget.page;
+    final email = page == null ? null : SharingPages.personOf(page);
+    final person = email == null
+        ? null
+        : _sharing.people
+              .where((person) => person.email.toLowerCase() == email)
+              .firstOrNull;
+    if (email != null && person == null) {
+      // Blocked, or nothing is shared any more: their page has gone.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onBack?.call();
+      });
+    }
+    final children = switch (page) {
+      null => _list(_sharing.people),
+      SharingPages.join => _joinPage(),
+      SharingPages.sent => _sentPage(),
+      SharingPages.blocked => _blockedPage(),
+      _ => person == null ? const <Widget>[] : _page(person),
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (_sharing.isOffline) ...[
-          _Quiet(
+          SettingsNote(
             _sharing.noNetwork
                 ? "You're offline. What's here stays as it is, and changes "
                       "wait until you're back."
@@ -732,39 +785,55 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
                       "is, and changes wait until it's back.",
             key: const ValueKey('sharing-offline'),
           ),
-          const SizedBox(height: 12),
+          _gap,
         ],
-        if (person == null) ..._list(people) else ..._page(person),
+        ...children,
       ],
     );
+  }
+
+  /// What a person's row says at its end: trouble first, else how many notes
+  /// go between you.
+  String _status(SharePerson person) {
+    final spaces = _spacesWith(person.email);
+    if (spaces.any(
+      (space) => _sharing.trust
+          .warningsFor(space.id)
+          .any((warning) => warning.userId == person.userId),
+    )) {
+      return 'Check safety code';
+    }
+    if (spaces.any((space) => _sharing.needsPro(space.id))) return 'Paused';
+    if (spaces.any((space) => !space.isOwner && !_sharing.holdsKey(space.id))) {
+      return 'Waiting';
+    }
+    if (person.isInvited) return 'Invited';
+    final count =
+        _visible(_sharing.notesSharedWith(person.email)).length +
+        _visible(_sharing.notesSharedFrom(person.email)).length;
+    return count == 0 ? 'Nothing shared' : _count(count);
   }
 
   List<Widget> _list(List<SharePerson> people) {
     final invites = _sharing.invites;
     final sent = [
       for (final space in _sharing.teams)
-        if (space.isOwner)
-          for (final invite in space.invites) (space: space, invite: invite),
+        if (space.isOwner) ...space.invites,
     ];
-    final blocks = _sharing.blocks;
     final onShowPlan = widget.onShowPlan;
+    final open = widget.onOpen;
+    final faceSize = AppPlatform.hasPointer ? 26.0 : 30.0;
     return [
-      const _Quiet(
-        'The people you share notes with, and what each of them can see',
-        key: ValueKey('sharing-intro'),
-      ),
-      if (!_mayStart)
-        _Card(
+      if (!_mayStart) ...[
+        SettingsGroup(
           key: const ValueKey('sharing-pro'),
           children: [
-            _Row(
-              title: 'Sharing is part of Pro',
-              subtitle:
-                  "People you invite don't need Pro. Notes shared with you "
-                  'keep working.',
+            SettingsRow(
+              title: 'Sharing comes with Pro',
               trailing: onShowPlan == null
                   ? null
                   : SettingsRowButton(
+                      key: const ValueKey('sharing-see-plans'),
                       label: 'See plans',
                       prominent: true,
                       onPressed: onShowPlan,
@@ -772,13 +841,18 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
             ),
           ],
         ),
-      if (invites.isNotEmpty) ...[
-        _Heading(
-          'Waiting for you',
-          count: invites.length,
-          key: const ValueKey('sharing-invites'),
+        const SettingsNote(
+          "Share a note with anyone and edit it together. People you invite "
+          "don't need Pro, and notes shared with you keep working.",
         ),
-        _Card(
+        _gap,
+      ],
+      if (invites.isNotEmpty) ...[
+        const SettingsLabel(
+          'Waiting for you',
+          key: ValueKey('sharing-invites'),
+        ),
+        SettingsGroup(
           children: [
             for (final invite in invites)
               _InviteRow(
@@ -797,142 +871,68 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
           ],
         ),
         _errorAt('invites'),
+        _gap,
       ],
-      _Heading(
+      SettingsLabel(
         'People',
-        count: people.length,
         key: const ValueKey('sharing-people'),
-        action: _TextAction(
+        action: SettingsLabelAction(
           key: const ValueKey('share-with-someone'),
-          label: 'Share with someone',
-          leading: KapyIcons.addRounded,
+          label: AppPlatform.hasPointer ? 'Share with someone…' : 'Share…',
           onPressed: _idle && _mayStart ? () => _pick(null) : null,
         ),
       ),
-      _Card(
+      SettingsGroup(
         children: [
-          if (people.isEmpty)
-            const _Row(
-              title: 'No one yet',
-              subtitle:
-                  'When you share a note, the person shows up here with every '
-                  'note they can see. You can change or stop it from one '
-                  'place.',
-            ),
+          if (people.isEmpty) const SettingsRow(title: 'No one yet'),
           for (final person in people)
-            _Row(
+            SettingsRow(
               key: ValueKey('person-${person.email}'),
-              leading: _Face(person: person, here: _here(person)),
+              leading: _Face(
+                person: person,
+                here: _here(person),
+                extent: faceSize,
+              ),
               title: person.name,
-              subtitle: _summary(person),
-              trailing: const _Chevron(),
-              onTap: () => setState(() {
-                _person = person.email;
-                _error = null;
-              }),
+              trailing: SettingsValue(_status(person)),
+              onTap: open == null
+                  ? null
+                  : () {
+                      setState(() => _error = null);
+                      open(SharingPages.person(person.email));
+                    },
             ),
         ],
       ),
       _errorAt('person'),
-      if (sent.isNotEmpty) ...[
-        _Heading(
-          'Invitations you sent',
-          count: sent.length,
-          key: const ValueKey('sharing-sent'),
-        ),
-        _Card(
-          children: [
-            for (final (:space, :invite) in sent)
-              _Row(
-                key: ValueKey('sent-${space.id}-${invite.token}'),
-                leading: const _Face.invited(),
-                title: invite.email,
-                subtitle: [
-                  [
-                    for (final note in _visible(_sharing.notesIn(space.id)))
-                      _titleOf(note),
-                  ].join(', '),
-                  _expiry(invite.expiresAt),
-                ].where((part) => part.isNotEmpty).join(' · '),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _IconAction(
-                      key: ValueKey('copy-${invite.token}'),
-                      icon: KapyIcons.copyRounded,
-                      tooltip: 'Copy invitation link',
-                      onPressed: () => _copyLink(invite.token),
-                    ),
-                    _TextAction(
-                      key: ValueKey('cancel-${invite.token}'),
-                      label: 'Cancel',
-                      onPressed: _idle ? () => _cancel(space, invite) : null,
-                    ),
-                  ],
-                ),
-              ),
-          ],
-        ),
-        _errorAt('sent'),
-      ],
-      const _Heading('More'),
-      _Card(
+      _gap,
+      SettingsGroup(
         children: [
-          _Row(
+          SettingsRow(
             key: const ValueKey('join-row'),
             title: 'Join with a link or code',
-            subtitle: 'For an invitation someone sent you outside the app',
-            trailing: _Chevron(open: _joinOpen),
-            onTap: () => setState(() => _joinOpen = !_joinOpen),
+            trailing: const SettingsValue(''),
+            onTap: open == null ? null : () => open(SharingPages.join),
           ),
-          if (_joinOpen)
-            _JoinField(controller: _code, enabled: _idle, onJoin: _join),
-          _Row(
+          SettingsRow(
+            key: const ValueKey('sharing-sent'),
+            title: 'Invitations you sent',
+            trailing: SettingsValue(sent.isEmpty ? '' : '${sent.length}'),
+            onTap: open == null ? null : () => open(SharingPages.sent),
+          ),
+          SettingsRow(
             key: const ValueKey('blocked-people'),
             title: 'Blocked people',
-            subtitle: switch (blocks.length) {
-              0 => 'Nobody',
-              1 => "1 person can't invite you",
-              final count => "$count people can't invite you",
-            },
-            trailing: _Chevron(open: _blockedOpen),
-            onTap: () => setState(() => _blockedOpen = !_blockedOpen),
+            trailing: const SettingsValue(''),
+            onTap: open == null ? null : () => open(SharingPages.blocked),
           ),
-          if (_blockedOpen)
-            for (final block in blocks)
-              _Row(
-                key: ValueKey('block-${block.email}'),
-                title: block.email,
-                subtitle: 'Blocked ${_day(block.createdAt)}',
-                trailing: _TextAction(
-                  key: ValueKey('unblock-${block.email}'),
-                  label: 'Unblock',
-                  onPressed: _idle
-                      ? () => _run(
-                          'more',
-                          () => _sharing.unblockPerson(block.email),
-                          done: 'Unblocked ${block.email}',
-                        )
-                      : null,
-                ),
-              ),
         ],
       ),
-      _errorAt('join'),
-      _errorAt('more'),
-      const SizedBox(height: 14),
       const SettingsNote(
-        'Only the people you share a note with can read it. Not even Kapy '
-        'can. Hidden notes are never shared.',
-      ),
-      const SettingsNote(
-        'If the safety code of someone you share with ever changes, you’ll '
-        'be told, so you can check it’s really them.',
-      ),
-      const SettingsNote(
-        "Something wrong? Block and report from the person's menu. One person "
-        'reads every report, usually within $reportResponseDays working days, '
-        'or write to $safetyContact.',
+        'Only the people you share a note with can read it, not even Kapy, '
+        'and hidden notes are never shared. To report someone, open their '
+        'page. One person reads every report, usually within '
+        '$reportResponseDays working days, or write to $safetyContact.',
       ),
     ];
   }
@@ -943,7 +943,6 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
     final theirs = _visible(_sharing.notesSharedFrom(person.email));
     final open = widget.onOpenNote;
     final here = _here(person);
-    final palette = context.palette;
     DateTime? since;
     for (final space in _spacesWith(person.email)) {
       for (final member in space.members) {
@@ -954,154 +953,72 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
       }
     }
     return [
-      Align(
-        alignment: Alignment.centerLeft,
-        child: _TextAction(
-          key: const ValueKey('sharing-back'),
-          label: 'All people',
-          leading: KapyIcons.chevronLeftRounded,
-          leadingSize: 16,
-          leadingColor: palette.textSecondary,
-          onPressed: () => setState(() {
-            _person = null;
-            _error = null;
-          }),
-        ),
-      ),
-      Padding(
+      SettingsNote(
+        [
+          person.email,
+          if (person.isInvited)
+            'invited, not joined yet'
+          else if (since != null)
+            'sharing since ${_day(since)}',
+          if (here) 'here now',
+        ].join(' · '),
         key: const ValueKey('person-header'),
-        padding: const EdgeInsets.only(top: 18, bottom: 4),
-        child: Row(
-          children: [
-            _Face(person: person, here: here, extent: 44),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    person.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: chromeStyle(
-                      size: 17,
-                      line: 22,
-                      weight: AppWeight.semibold,
-                      color: palette.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 1),
-                  Text(
-                    person.email,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: chromeStyle(
-                      size: 13,
-                      line: 18,
-                      weight: AppWeight.regular,
-                      color: palette.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: 1),
-                  Text(
-                    [
-                      if (person.isInvited)
-                        'invited, not joined yet'
-                      else if (since != null)
-                        'sharing since ${_day(since)}',
-                      if (here) 'here now',
-                    ].join(' · '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: chromeStyle(
-                      size: 12,
-                      line: 16,
-                      weight: AppWeight.regular,
-                      color: palette.textTertiary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Builder(
-              builder: (button) => _IconAction(
-                key: const ValueKey('person-menu'),
-                icon: KapyIcons.moreVerticalRounded,
-                tooltip: 'More for ${person.name}',
-                onPressed: _idle ? () => _personMenu(button, person) : null,
-              ),
-            ),
-          ],
-        ),
       ),
+      if (_trouble(person) case final trouble?) SettingsNote(trouble),
       _errorAt('person'),
-      _Heading(
+      _gap,
+      SettingsLabel(
         'Notes you share with $first',
-        count: mine.length,
-        action: _TextAction(
+        action: SettingsLabelAction(
           key: const ValueKey('add-notes'),
-          label: 'Add notes',
-          leading: KapyIcons.addRounded,
+          label: 'Add notes…',
           onPressed: _idle && _mayStart ? () => _pick(person) : null,
         ),
       ),
-      _Card(
+      SettingsGroup(
         children: [
-          if (mine.isEmpty)
-            _Row(
-              title: 'Nothing yet',
-              subtitle:
-                  'Add notes and $first sees them in Shared, with the access '
-                  'you choose.',
-            ),
+          if (mine.isEmpty) const SettingsRow(title: 'Nothing yet'),
           for (final note in mine)
             if (_accessOf(note, person.email) case final access?)
-              _Row(
+              SettingsRow(
                 key: ValueKey('mine-${note.id}'),
                 title: _titleOf(note),
-                subtitle: [
-                  _when(note.updatedAt),
-                  if (_alsoWith(note, person.email) case final also?)
-                    'Also with $also',
-                ].join(' · '),
                 onTap: open == null ? null : () => open(note.id),
                 trailing: Builder(
-                  builder: (button) => _TextAction(
+                  builder: (button) => SettingsMenuButton(
                     key: ValueKey('access-${note.id}'),
-                    label: access.invited
-                        ? 'Invited · ${_access(access.role)}'
-                        : _access(access.role),
-                    chevron: true,
-                    onPressed: () {
-                      if (_idle) {
-                        unawaited(_accessMenu(button, note, person, access));
-                      }
-                    },
+                    hint: access.invited ? 'Invited' : null,
+                    label: _access(access.role),
+                    onPressed: _idle
+                        ? () => unawaited(
+                            _accessMenu(button, note, person, access),
+                          )
+                        : null,
                   ),
                 ),
               ),
         ],
       ),
+      if (mine.isEmpty)
+        SettingsNote(
+          'Add notes and $first sees them in Shared, with the access you '
+          'choose.',
+        ),
       _errorAt('mine'),
       if (theirs.isNotEmpty) ...[
-        _Heading('Notes $first shares with you', count: theirs.length),
-        _Card(
+        _gap,
+        SettingsLabel('Notes $first shares with you'),
+        SettingsGroup(
           children: [
             for (final note in theirs)
-              _Row(
+              SettingsRow(
                 key: ValueKey('theirs-${note.id}'),
                 title: _titleOf(note),
-                subtitle: [
-                  _when(note.updatedAt),
-                  (_sharing.spaceOf(note)?.canEdit ?? false)
-                      ? 'You can edit'
-                      : 'You can view',
-                ].join(' · '),
                 onTap: open == null ? null : () => open(note.id),
                 trailing: Builder(
                   builder: (button) => _IconAction(
                     key: ValueKey('received-${note.id}'),
-                    icon: KapyIcons.moreVerticalRounded,
+                    icon: KapyIcons.moreHorizontalRounded,
                     tooltip: 'More for ${_titleOf(note)}',
                     onPressed: _idle
                         ? () => _receivedMenu(button, note, person)
@@ -1111,41 +1028,172 @@ class _SharingSectionBodyState extends State<SharingSectionBody> {
               ),
           ],
         ),
+        SettingsNote(
+          '${open == null ? 'Make a private copy of one' : 'Open one, make a private copy'}, '
+          'or leave it from its menu.',
+        ),
         _errorAt('theirs'),
       ],
-      if (mine.isNotEmpty) ...[
-        const _Heading('Stop sharing'),
-        _Card(
-          children: [
-            _Row(
-              title: 'Stop sharing with $first',
-              subtitle:
-                  '$first loses access to the ${_count(mine.length)} you '
-                  'share. They stay in your notes, with every change.',
-              trailing: _FillAction(
-                key: const ValueKey('stop-sharing-with'),
-                label: 'Stop sharing',
-                onPressed: _idle ? () => _stopSharingWith(person) : null,
-              ),
+      _gap,
+      SettingsGroup(
+        children: [
+          SettingsRow(
+            key: const ValueKey('report-person'),
+            title: 'Report $first…',
+            onTap: _idle ? () => unawaited(_report(person)) : null,
+          ),
+          SettingsRow(
+            key: const ValueKey('block-person'),
+            title: 'Block $first…',
+            destructive: true,
+            onTap: _idle ? () => unawaited(_block(person)) : null,
+          ),
+          if (mine.isNotEmpty)
+            SettingsRow(
+              key: const ValueKey('stop-sharing-with'),
+              title: 'Stop sharing with $first…',
+              destructive: true,
+              onTap: _idle ? () => unawaited(_stopSharingWith(person)) : null,
             ),
-          ],
-        ),
-        _errorAt('stop'),
-      ],
+        ],
+      ),
+      SettingsNote(
+        [
+          if (mine.isNotEmpty)
+            'Stopping takes away $first’s access; the notes stay in yours.',
+          'Blocking also removes the notes $first shares with you (you keep '
+              'copies), and $first can’t invite you again.',
+        ].join(' '),
+      ),
+      _errorAt('stop'),
     ];
   }
 
-  /// The others besides [email] who are on [note], by first name.
-  String? _alsoWith(Note note, String email) {
-    final space = _sharing.spaceOf(note);
-    if (space == null) return null;
-    final names = [
-      for (final other in space.peopleExcept(_sharing.userId))
-        if ((other.member?.email ?? other.invite?.email)?.toLowerCase() !=
-            email)
-          _first(other.name),
+  List<Widget> _joinPage() => [
+    SettingsGroup(
+      children: [
+        Padding(
+          padding: EdgeInsets.all(SettingsMetrics.inset),
+          child: Row(
+            children: [
+              Expanded(
+                child: _Field(
+                  key: const ValueKey('join-code'),
+                  controller: _code,
+                  hint: 'kapynotes.com/join/… or code',
+                  enabled: _idle,
+                  autofocus: true,
+                  onSubmitted: _idle ? _join : null,
+                ),
+              ),
+              const SizedBox(width: 8),
+              SettingsRowButton(
+                key: const ValueKey('join-submit'),
+                label: 'Join',
+                prominent: true,
+                onPressed: _idle ? _join : null,
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+    const SettingsNote(
+      'For an invitation someone sent you outside the app: paste its link or '
+      'its code.',
+    ),
+    _errorAt('join'),
+  ];
+
+  List<Widget> _sentPage() {
+    final sent = [
+      for (final space in _sharing.teams)
+        if (space.isOwner)
+          for (final invite in space.invites) (space: space, invite: invite),
     ];
-    return names.isEmpty ? null : _listed(names);
+    return [
+      SettingsGroup(
+        children: [
+          if (sent.isEmpty) const SettingsRow(title: 'None waiting'),
+          for (final (:space, :invite) in sent)
+            SettingsRow(
+              key: ValueKey('sent-${space.id}-${invite.token}'),
+              leading: const _Face.invited(),
+              title: invite.email,
+              subtitle: [
+                [
+                  for (final note in _visible(_sharing.notesIn(space.id)))
+                    _titleOf(note),
+                ].join(', '),
+                _expiry(invite.expiresAt),
+              ].where((part) => part.isNotEmpty).join(' · '),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _IconAction(
+                    key: ValueKey('copy-${invite.token}'),
+                    icon: KapyIcons.copyRounded,
+                    tooltip: 'Copy invitation link',
+                    onPressed: () => _copyLink(invite.token),
+                  ),
+                  const SizedBox(width: 4),
+                  SettingsRowButton(
+                    key: ValueKey('cancel-${invite.token}'),
+                    label: 'Cancel…',
+                    onPressed: _idle ? () => _cancel(space, invite) : null,
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+      const SettingsNote(
+        'An invitation works until it is taken up or it expires. Copy its '
+        'link to send it another way.',
+      ),
+      _errorAt('sent'),
+    ];
+  }
+
+  List<Widget> _blockedPage() {
+    final blocks = _sharing.blocks;
+    return [
+      SettingsGroup(
+        children: [
+          if (blocks.isEmpty) const SettingsRow(title: 'No one'),
+          for (final block in blocks)
+            SettingsRow(
+              key: ValueKey('block-${block.email}'),
+              title: block.email,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SettingsValue(
+                    'Blocked ${_day(block.createdAt)}',
+                    chevron: false,
+                  ),
+                  const SizedBox(width: 10),
+                  SettingsRowButton(
+                    key: ValueKey('unblock-${block.email}'),
+                    label: 'Unblock',
+                    onPressed: _idle
+                        ? () => _run(
+                            'more',
+                            () => _sharing.unblockPerson(block.email),
+                            done: 'Unblocked ${block.email}',
+                          )
+                        : null,
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+      const SettingsNote(
+        "Someone blocked can't invite you or share notes with you.",
+      ),
+      _errorAt('more'),
+    ];
   }
 }
 
@@ -1537,194 +1585,12 @@ class _Size {
   static double get face => pointer ? 28 : 32;
   static double get title => pointer ? 13 : 15;
   static double get titleLine => pointer ? 18 : 20;
-  static double get detail => pointer ? 12 : 13;
   static double get control => pointer ? 28 : 36;
-  static double get row => pointer ? 48 : 56;
 }
 
-/// A group's heading, with how many are in it and, at its end, the one thing
-/// to do about them.
-class _Heading extends StatelessWidget {
-  const _Heading(this.text, {super.key, this.count = 0, this.action});
-
-  final String text;
-  final int count;
-  final Widget? action;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final action = this.action;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: Text(
-                  text,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: chromeStyle(
-                    size: 13,
-                    line: 18,
-                    weight: AppWeight.regular,
-                    color: palette.textPrimary,
-                  ),
-                ),
-              ),
-              if (count > 0) ...[
-                const SizedBox(width: 6),
-                Text(
-                  '$count',
-                  style: chromeStyle(
-                    size: 13,
-                    line: 18,
-                    weight: AppWeight.regular,
-                    color: palette.textTertiary,
-                    tabular: true,
-                  ),
-                ),
-              ],
-            ],
-          ),
-          ?action,
-        ],
-      ),
-    );
-  }
-}
-
-/// The rows of one section in a soft card: no lines between them beside a
-/// pointer, a hairline between them under a thumb.
-class _Card extends StatelessWidget {
-  const _Card({super.key, required this.children});
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final hairline = AppHairline.of(context);
-    return KapyControlSurface(
-      color: _Size.pointer ? palette.trackBackground : palette.cardBackground,
-      radius: AppRadii.group,
-      borderColor: palette.increasedContrast
-          ? palette.controlBorder
-          : Colors.transparent,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Column(
-          children: [
-            for (var index = 0; index < children.length; index++) ...[
-              if (index > 0 && !_Size.pointer)
-                Divider(
-                  height: hairline,
-                  thickness: hairline,
-                  indent: SettingsMetrics.inset,
-                  color: palette.pageBorder,
-                ),
-              children[index],
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// A row of a card: an optional face, words that may wrap, and whatever
-/// sits at the end.
-class _Row extends StatelessWidget {
-  const _Row({
-    super.key,
-    required this.title,
-    this.subtitle,
-    this.leading,
-    this.trailing,
-    this.onTap,
-    this.titleLines = 1,
-    this.tall = false,
-  });
-
-  final String title;
-  final int titleLines;
-  final String? subtitle;
-  final Widget? leading;
-  final Widget? trailing;
-  final VoidCallback? onTap;
-
-  /// An invitation's row, which has two buttons to hold.
-  final bool tall;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final subtitle = this.subtitle;
-    final leading = this.leading;
-    final trailing = this.trailing;
-    final pointer = _Size.pointer;
-    final row = Container(
-      constraints: BoxConstraints(minHeight: tall && pointer ? 52 : _Size.row),
-      padding: pointer
-          ? const EdgeInsets.fromLTRB(12, 8, 8, 8)
-          : const EdgeInsets.fromLTRB(12, 10, 8, 10),
-      child: Row(
-        children: [
-          if (leading != null) ...[leading, const SizedBox(width: 12)],
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  maxLines: titleLines,
-                  overflow: TextOverflow.ellipsis,
-                  style: chromeStyle(
-                    size: _Size.title,
-                    line: _Size.titleLine,
-                    weight: AppWeight.regular,
-                    color: palette.textPrimary,
-                  ),
-                ),
-                if (subtitle != null) ...[
-                  const SizedBox(height: 1),
-                  Text(
-                    subtitle,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: chromeStyle(
-                      size: _Size.detail,
-                      line: 16,
-                      weight: AppWeight.regular,
-                      color: pointer
-                          ? palette.textTertiary
-                          : palette.textSecondary,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          if (trailing != null) ...[const SizedBox(width: 12), trailing],
-        ],
-      ),
-    );
-    final onTap = this.onTap;
-    if (onTap == null) return row;
-    return Semantics(
-      button: true,
-      child: InkWell(onTap: onTap, child: row),
-    );
-  }
-}
-
-/// An invitation to this account. The buttons go under the words where the
-/// row is too narrow for both.
+/// An invitation to this account: what it is to, who from by name and by
+/// address, and Decline, Accept and the ⋯ that reports or blocks. The
+/// buttons go under the words where the row is too narrow for both.
 class _InviteRow extends StatelessWidget {
   const _InviteRow({
     super.key,
@@ -1742,100 +1608,59 @@ class _InviteRow extends StatelessWidget {
   final VoidCallback onAccept;
 
   @override
-  Widget build(BuildContext context) {
-    final decline = _TextAction(
-      key: ValueKey('decline-${invite.token}'),
-      label: 'Decline',
-      onPressed: enabled ? onDecline : null,
-    );
-    final accept = _FillAction(
-      key: ValueKey('accept-${invite.token}'),
-      label: 'Accept',
-      onPressed: enabled ? onAccept : null,
-    );
-    final menu = Builder(
-      builder: (button) => _IconAction(
-        key: ValueKey('invite-menu-${invite.token}'),
-        icon: KapyIcons.moreVerticalRounded,
-        tooltip: 'More',
-        onPressed: enabled ? () => onMenu(button) : null,
-      ),
-    );
+  Widget build(BuildContext context) => SettingsRow(
+    wide: true,
+    title: invite.hasGeneratedSpaceName ? 'Shared notes' : invite.spaceName,
     // The address stays on an invitation: it comes from somebody you may not
     // know yet, and a name is only what they call themselves.
-    Widget row({Widget? trailing}) => _Row(
-      tall: true,
-      titleLines: 2,
-      leading: _Face.forEmail(
-        invite.invitedBy,
-        name: invite.inviterDisplayName,
-      ),
-      title: invite.hasGeneratedSpaceName
-          ? '${invite.inviterDisplayName} invited you to share notes'
-          : '${invite.inviterDisplayName} invited you to ${invite.spaceName}',
-      subtitle: [
-        if (invite.invitedByName != null) invite.invitedBy,
-        invite.role.canEdit ? 'Can edit' : 'Can view',
-      ].join(' · '),
-      trailing: trailing,
-    );
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth >= 560) {
-          return row(
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [menu, decline, const SizedBox(width: 4), accept],
-            ),
-          );
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            row(trailing: menu),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [decline, const SizedBox(width: 6), accept],
-                ),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
+    subtitle: [
+      'from ${invite.inviterDisplayName}',
+      if (invite.invitedByName != null) invite.invitedBy,
+      invite.role.canEdit ? 'Can edit' : 'Can view',
+    ].join(' · '),
+    trailing: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SettingsRowButton(
+          key: ValueKey('decline-${invite.token}'),
+          label: 'Decline',
+          onPressed: enabled ? onDecline : null,
+        ),
+        const SizedBox(width: 6),
+        SettingsRowButton(
+          key: ValueKey('accept-${invite.token}'),
+          label: 'Accept',
+          prominent: true,
+          onPressed: enabled ? onAccept : null,
+        ),
+        const SizedBox(width: 2),
+        Builder(
+          builder: (button) => _IconAction(
+            key: ValueKey('invite-menu-${invite.token}'),
+            icon: KapyIcons.moreHorizontalRounded,
+            tooltip: 'More',
+            onPressed: enabled ? () => onMenu(button) : null,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 /// Someone's face, with a dot while they are in a shared note right now. An
 /// invitation not yet taken up has an envelope where the face will be.
 class _Face extends StatelessWidget {
   const _Face({required this.person, required this.here, double? extent})
-    : email = null,
-      name = null,
-      invited = false,
+    : invited = false,
       _extent = extent;
-
-  const _Face.forEmail(String this.email, {this.name})
-    : person = null,
-      here = false,
-      invited = false,
-      _extent = null;
 
   const _Face.invited()
     : person = null,
-      email = null,
-      name = null,
       here = false,
       invited = true,
       _extent = null;
 
   final SharePerson? person;
-  final String? email;
-  final String? name;
   final bool here;
   final bool invited;
   final double? _extent;
@@ -1862,8 +1687,8 @@ class _Face extends StatelessWidget {
       );
     }
     final face = ProfileAvatar(
-      name: person?.name ?? name ?? email!,
-      image: person?.image,
+      name: person!.name,
+      image: person.image,
       extent: extent,
       letterSize: extent == 44 ? 16 : null,
     );
@@ -1891,19 +1716,6 @@ class _Face extends StatelessWidget {
       ),
     );
   }
-}
-
-class _Chevron extends StatelessWidget {
-  const _Chevron({this.open = false});
-
-  final bool open;
-
-  @override
-  Widget build(BuildContext context) => KapyIcon(
-    open ? KapyIcons.chevronUpRounded : KapyIcons.chevronRightRounded,
-    size: 14,
-    color: context.palette.textTertiary,
-  );
 }
 
 class _IconAction extends StatelessWidget {
@@ -1939,48 +1751,31 @@ class _IconAction extends StatelessWidget {
   );
 }
 
-/// A quiet button: words alone, in the secondary grey, with a plus before
-/// them for one that adds, or a chevron after for one that opens a menu.
+/// A quiet button: words alone, in the secondary grey, with a chevron after
+/// them for one that opens a menu.
 class _TextAction extends StatelessWidget {
   const _TextAction({
     super.key,
     required this.label,
     required this.onPressed,
-    this.leading,
-    this.leadingSize = 14,
-    this.leadingColor,
     this.chevron = false,
   });
 
   final String label;
   final VoidCallback? onPressed;
-  final KapyIconData? leading;
-  final double leadingSize;
-  final Color? leadingColor;
   final bool chevron;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final leading = this.leading;
-    final adds = leading == KapyIcons.addRounded;
     final enabled = onPressed != null;
     return TextButton(
       onPressed: onPressed,
       style: TextButton.styleFrom(
         minimumSize: Size(0, _Size.control),
-        padding: EdgeInsets.fromLTRB(
-          leading == null ? 8 : 4,
-          0,
-          chevron
-              ? 6
-              : leading == null
-              ? 8
-              : 4,
-          0,
-        ),
+        padding: EdgeInsets.fromLTRB(8, 0, chevron ? 6 : 8, 0),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        foregroundColor: adds ? palette.textPrimary : palette.textSecondary,
+        foregroundColor: palette.textSecondary,
         disabledForegroundColor: palette.textTertiary,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.control),
@@ -1989,16 +1784,6 @@ class _TextAction extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (leading != null) ...[
-            KapyIcon(
-              leading,
-              size: leadingSize,
-              color: enabled
-                  ? leadingColor ?? (adds ? palette.accentText : null)
-                  : palette.textTertiary,
-            ),
-            SizedBox(width: adds ? 6 : 2),
-          ],
           Flexible(
             child: Text(
               label,
@@ -2008,11 +1793,7 @@ class _TextAction extends StatelessWidget {
                 size: _Size.title,
                 line: _Size.titleLine,
                 weight: AppWeight.regular,
-                color: enabled
-                    ? adds
-                          ? palette.textPrimary
-                          : palette.textSecondary
-                    : palette.textTertiary,
+                color: enabled ? palette.textSecondary : palette.textTertiary,
               ),
             ),
           ),
@@ -2064,100 +1845,6 @@ class _ShareButton extends StatelessWidget {
       ),
     );
   }
-}
-
-/// A quiet button with a fill of its own: Accept, Stop sharing.
-class _FillAction extends StatelessWidget {
-  const _FillAction({super.key, required this.label, required this.onPressed});
-
-  final String label;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final enabled = onPressed != null;
-    return TextButton(
-      onPressed: onPressed,
-      style: TextButton.styleFrom(
-        minimumSize: Size(0, _Size.control),
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        backgroundColor: palette.textPrimary.withValues(alpha: 0.06),
-        foregroundColor: palette.textPrimary,
-        disabledForegroundColor: palette.textTertiary,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(_Size.pointer ? 6 : 8),
-        ),
-      ),
-      child: Text(
-        label,
-        style: chromeStyle(
-          size: _Size.title,
-          line: _Size.titleLine,
-          weight: AppWeight.regular,
-          color: enabled ? palette.textPrimary : palette.textTertiary,
-        ),
-      ),
-    );
-  }
-}
-
-/// The quiet line at the top: the pane's purpose, or that it is offline.
-class _Quiet extends StatelessWidget {
-  const _Quiet(this.text, {super.key});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Text(
-    text,
-    style: chromeStyle(
-      size: 13,
-      line: 18,
-      weight: AppWeight.regular,
-      color: context.palette.textSecondary,
-    ),
-  );
-}
-
-/// Where a pasted invitation goes in, opened from its row.
-class _JoinField extends StatelessWidget {
-  const _JoinField({
-    required this.controller,
-    required this.enabled,
-    required this.onJoin,
-  });
-
-  final TextEditingController controller;
-  final bool enabled;
-  final VoidCallback onJoin;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.symmetric(horizontal: SettingsMetrics.inset),
-    child: Row(
-      children: [
-        Expanded(
-          child: _Field(
-            key: const ValueKey('join-code'),
-            controller: controller,
-            hint: 'kapynotes.com/join/… or code',
-            enabled: enabled,
-            autofocus: true,
-            onSubmitted: enabled ? onJoin : null,
-          ),
-        ),
-        const SizedBox(width: 8),
-        SettingsRowButton(
-          key: const ValueKey('join-submit'),
-          label: 'Join',
-          prominent: true,
-          onPressed: enabled ? onJoin : null,
-        ),
-      ],
-    ),
-  );
 }
 
 /// A text field drawn as settings draws its wells.
@@ -2344,6 +2031,3 @@ class _PickRow extends StatelessWidget {
     );
   }
 }
-
-/// A question before something that changes who sees what. With [option],
-/// a box, ticked to begin with, whose answer comes back; null is no.

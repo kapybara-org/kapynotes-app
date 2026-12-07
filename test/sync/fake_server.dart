@@ -168,6 +168,11 @@ class FakeServer {
   /// The protocol each device last spoke, as the device registry keeps it.
   final Map<String, int> deviceProtocols = {};
 
+  /// What `GET /keys/devices` answers, by account; an account not in here
+  /// gets its devices as named, the asking one first. Null is a server from
+  /// before the list.
+  final Map<String, List<SyncDevice>?> deviceLists = {};
+
   /// Sockets that asked to connect while [socketsAllowed] was false, or whose
   /// connection was dropped, and are waiting to try again.
   final Set<FakeSocket> _parked = {};
@@ -2421,6 +2426,31 @@ class FakeApi implements SyncApi {
   }) async {
     _gate(keys: true);
     server.user(userId).devices[device] = name;
+  }
+
+  @override
+  Future<List<SyncDevice>?> fetchDevices() async {
+    _gate(keys: true);
+    _record('fetchDevices');
+    if (server.deviceLists.containsKey(userId)) {
+      return server.deviceLists[userId];
+    }
+    final named = server.user(userId).devices;
+    return [
+      SyncDevice(
+        name: named[device],
+        platform: 'macos',
+        lastSeenAt: DateTime.now(),
+        current: true,
+      ),
+      for (final entry in named.entries)
+        if (entry.key != device)
+          SyncDevice(
+            name: entry.value,
+            platform: 'macos',
+            lastSeenAt: DateTime.now(),
+          ),
+    ];
   }
 
   @override
