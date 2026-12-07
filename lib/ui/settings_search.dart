@@ -8,7 +8,6 @@ import '../core/theme.dart';
 import 'compact_icon_button.dart';
 import 'control_surface.dart';
 import 'editor/editor_context_menu.dart';
-import 'settings/settings_glyphs.dart';
 import 'settings_rows.dart';
 
 /// One setting a search can find: what it is called, what else somebody
@@ -273,8 +272,8 @@ class SettingsSearchField extends StatelessWidget {
                 child: Center(
                   widthFactor: 1,
                   heightFactor: 1,
-                  child: SettingsGlyphIcon(
-                    SettingsGlyph.search,
+                  child: KapyIcon(
+                    KapyIcons.searchRounded,
                     size: android ? 22 : (touch ? 16 : 13),
                     color: palette.textTertiary,
                   ),

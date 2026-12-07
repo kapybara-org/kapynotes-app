@@ -11,6 +11,7 @@ extension _AccountSection on _SettingsDialogState {
       wasSignedIn: widget.layoutPrefs.wasSignedIn,
       middle: [
         PlanGroup(account: widget.account!, cloudAccess: widget.cloudAccess),
+        AddOnsGroup(account: widget.account!),
       ],
       onSecurity: () => _openSubpage(_securityPage),
     ),
@@ -218,6 +219,13 @@ extension _AccountSection on _SettingsDialogState {
           target: 'sign-in-security',
           keywords: ['security', 'password', 'passphrase', 'recovery key'],
         ),
+        if (plan != null)
+          entry(
+            'Add-ons',
+            target: 'add-ons',
+            group: 'Add-ons',
+            keywords: ['storage', 'minutes', 'speech to text', 'buy', 'packs'],
+          ),
         entry(
           'Devices',
           target: 'devices',

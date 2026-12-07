@@ -47,11 +47,7 @@ extension _GeneralSection on _SettingsDialogState {
           id: 'sign-in',
           title: 'Sign in to sync your notes',
           line: 'Keep them on every device, encrypted.',
-          tile: SettingsTile(
-            tint: SettingsSection.privacy.tint,
-            glyph: SettingsTileGlyphs.sync,
-            size: touch ? 30 : 28,
-          ),
+          tile: SettingsTile(SettingsSection.account, size: touch ? 30 : 28),
           action: 'Sign in',
           prominent: true,
           onAction: () => _showSectionAnywhere(SettingsSection.account),
@@ -67,7 +63,7 @@ extension _GeneralSection on _SettingsDialogState {
           line: touch
               ? 'For voice notes and live translation'
               : "Voice notes can't record until $_systemName allows it",
-          tile: SettingsTile.of(SettingsSection.voice, size: touch ? 30 : 28),
+          tile: SettingsTile(SettingsSection.voice, size: touch ? 30 : 28),
           action: touch ? 'Allow' : _openSystemSettingsLabel,
           prominent: touch,
           onAction: () => unawaited(_openPermission(AppPermission.microphone)),
@@ -77,7 +73,7 @@ extension _GeneralSection on _SettingsDialogState {
           id: 'kapy-device-model',
           title: 'Use Kapy AI without the internet',
           line: 'A one-time ${kapyGigabytes(ai.device.totalBytes)} GB download',
-          tile: SettingsTile.of(SettingsSection.kapyAi, size: touch ? 30 : 28),
+          tile: SettingsTile(SettingsSection.kapyAi, size: touch ? 30 : 28),
           action: 'Download',
           onAction: ai.downloadDeviceModel,
         ),
@@ -86,7 +82,7 @@ extension _GeneralSection on _SettingsDialogState {
           id: 'taken-shortcut-${takenShortcut.name}',
           title: '${_shortcutLabel(takenShortcut)} needs new keys',
           line: 'Another app took ${_keys(takenShortcut)}',
-          tile: SettingsTile.of(SettingsSection.shortcuts, size: 28),
+          tile: SettingsTile(SettingsSection.shortcuts, size: 28),
           action: 'Change',
           onAction: () => _showSectionAnywhere(SettingsSection.shortcuts),
         ),
@@ -500,8 +496,8 @@ class _SuggestionRowState extends State<_SuggestionRow> {
                         width: 20,
                         height: 20,
                       ),
-                      icon: SettingsGlyphIcon(
-                        SettingsGlyph.close,
+                      icon: KapyIcon(
+                        KapyIcons.closeRounded,
                         size: 11,
                         color: palette.textTertiary,
                       ),

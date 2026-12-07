@@ -158,6 +158,8 @@ void main() {
 
     expect(find.text(KeyringNotice.signIn), findsOneWidget);
 
+    await tester.tap(find.text('Use a one-time code instead'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'someone@example.com');
     await tester.tap(find.byKey(const ValueKey('sign-in-continue')));
     await tester.pumpAndSettle();
@@ -178,8 +180,49 @@ void main() {
     await tester.pumpWidget(harness(app.account));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('sign-in-continue')), findsOneWidget);
-    expect(find.text('Use a password instead'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('sign-in-continue')),
+        matching: find.text('Sign in'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('sign-in-email')), findsOneWidget);
+    expect(find.byKey(const ValueKey('sign-in-password')), findsOneWidget);
+    expect(find.text('Use a one-time code instead'), findsOneWidget);
+    expect(find.text('Forgot password?'), findsOneWidget);
+    app.account.dispose();
+  });
+
+  testWidgets('email and password sign in, filled and saved by the password '
+      'manager', (tester) async {
+    final app = build();
+    await app.notes.load();
+    await app.account.restore();
+    await tester.pumpWidget(harness(app.account));
+    await tester.pumpAndSettle();
+
+    final fields = tester
+        .widgetList<TextField>(find.byType(TextField))
+        .toList();
+    expect(fields.first.autofillHints, [
+      AutofillHints.email,
+      AutofillHints.username,
+    ]);
+    expect(fields.last.autofillHints, [AutofillHints.password]);
+    expect(find.byType(AutofillGroup), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).first, 'someone@example.com');
+    await tester.enterText(find.byType(TextField).last, 'a password');
+    tester.testTextInput.log.clear();
+    await tester.tap(find.byKey(const ValueKey('sign-in-continue')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Save your passphrase'), findsOneWidget);
+    expect(
+      tester.testTextInput.log.map((call) => call.method),
+      contains('TextInput.finishAutofillContext'),
+    );
     app.account.dispose();
   });
 
@@ -192,6 +235,10 @@ void main() {
     await tester.pumpWidget(harness(app.account));
     await tester.pumpAndSettle();
 
+    await tester.tap(find.text('Use a one-time code instead'));
+    await tester.pumpAndSettle();
+    expect(find.text('Email me a code'), findsOneWidget);
+    expect(find.text('Sign in with your password'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'someone@example.com');
     await tester.tap(find.byKey(const ValueKey('sign-in-continue')));
     await tester.pumpAndSettle();
@@ -201,6 +248,8 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Send another code'), findsOneWidget);
+    expect(find.text('Sign in with your password'), findsOneWidget);
+    expect(find.text('Start over'), findsNothing);
 
     final signIn = find.byKey(const ValueKey('sign-in-continue'));
 
@@ -228,8 +277,6 @@ void main() {
     await tester.pumpWidget(harness(app.account));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Use a password instead'));
-    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'someone@example.com');
 
     await tester.tap(find.text('Forgot password?'));

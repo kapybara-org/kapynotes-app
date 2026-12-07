@@ -435,8 +435,8 @@ class _ShortcutFilter extends StatelessWidget {
               child: Center(
                 widthFactor: 1,
                 heightFactor: 1,
-                child: SettingsGlyphIcon(
-                  SettingsGlyph.search,
+                child: KapyIcon(
+                  KapyIcons.searchRounded,
                   size: 13,
                   color: palette.textTertiary,
                 ),

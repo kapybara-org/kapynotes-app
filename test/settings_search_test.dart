@@ -14,7 +14,6 @@ import 'package:kapy_notes/data/update_checker.dart';
 import 'package:kapy_notes/data/voice_prefs.dart';
 import 'package:kapy_notes/ui/back_forward.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
-import 'package:kapy_notes/ui/settings/settings_glyphs.dart';
 import 'package:kapy_notes/ui/settings_search.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -443,8 +442,7 @@ void main() {
         of: _field,
         matching: find.byWidgetPredicate(
           (widget) =>
-              widget is SettingsGlyphIcon &&
-              widget.glyph == SettingsGlyph.search,
+              widget is KapyIcon && widget.icon == KapyIcons.searchRounded,
         ),
       );
       expect(tester.getSize(icon), const Size.square(13));

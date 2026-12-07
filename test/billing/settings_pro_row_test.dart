@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kapy_notes/billing/billing.dart';
@@ -15,6 +17,7 @@ import 'package:kapy_notes/sync/account.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
+import 'package:kapy_notes/ui/account/add_ons_group.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
 
 import '../sync/fake_server.dart';
@@ -113,7 +116,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('plan-current')),
-        matching: find.text('Free plan'),
+        matching: find.text('Pro Lifetime'),
       ),
       findsOneWidget,
     );
@@ -197,5 +200,191 @@ void main() {
     await pumpSettings(tester, purchases: FakePurchaseStore(supported: false));
 
     expect(find.byKey(const ValueKey('plan-get-pro')), findsOneWidget);
+  });
+
+  group('add-ons', () {
+    /// Ends the test as the others do, with the trial-end timer cancelled.
+    void release(Account account) {
+      final billing = account.billing;
+      account.billing = null;
+      billing?.dispose();
+    }
+
+    Finder buy(Sku sku) => find.byKey(ValueKey('add-on-buy-${sku.id}'));
+
+    testWidgets('on a phone with Pro, each add-on’s price is its button, and '
+        'buys through the store', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final purchases = FakePurchaseStore();
+      final account = await pumpSettings(
+        tester,
+        purchases: purchases,
+        answer: () => entitlementsFor(pro: true),
+      );
+      await tester.ensureVisible(find.byKey(const ValueKey('add-ons')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('5 GB more storage'), findsOneWidget);
+      expect(find.text('Added to your storage for good'), findsOneWidget);
+      expect(find.text('1,000 minutes of speech to text'), findsOneWidget);
+      expect(
+        find.text('Used after your 2 hours a month. They never run out.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Each is paid once, with no subscription.'),
+        findsOneWidget,
+      );
+      for (final sku in const [Sku.storage5gb, Sku.voice1000]) {
+        expect(
+          find.descendant(of: buy(sku), matching: find.text(r'$10.00')),
+          findsOneWidget,
+        );
+      }
+      expect(find.text('Buy'), findsNothing);
+
+      await tester.tap(buy(Sku.voice1000));
+      await tester.pumpAndSettle();
+      expect(purchases.log, contains('buy voice_1000 as user-1'));
+      release(account);
+    });
+
+    testWidgets('on a computer with Pro, the add-ons say where to buy them, '
+        'with no price and no Buy', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final account = await pumpSettings(
+        tester,
+        purchases: FakePurchaseStore(supported: false),
+        answer: () => entitlementsFor(pro: true),
+      );
+
+      expect(find.text('On your phone'), findsNWidgets(2));
+      expect(find.text(AddOnsGroup.where), findsOneWidget);
+      expect(find.text(r'$10.00'), findsNothing);
+      expect(buy(Sku.storage5gb), findsNothing);
+      expect(buy(Sku.voice1000), findsNothing);
+      release(account);
+    });
+
+    testWidgets('on Free, the add-ons wait on Pro Lifetime', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final account = await pumpSettings(
+        tester,
+        purchases: FakePurchaseStore(),
+      );
+
+      expect(find.text('With Pro'), findsNWidgets(2));
+      expect(
+        find.text('Add-ons need Pro Lifetime. Each is paid once.'),
+        findsOneWidget,
+      );
+      expect(buy(Sku.storage5gb), findsNothing);
+      // Pro Lifetime itself is offered first, at the store’s price.
+      expect(
+        tester.widget<Text>(find.byKey(const ValueKey('plan-pro-price'))).data,
+        r'$24.00',
+      );
+      release(account);
+    });
+
+    testWidgets('what was bought is said in the row, and the button buys '
+        'more', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final account = await pumpSettings(
+        tester,
+        purchases: FakePurchaseStore(),
+        answer: () => entitlementsFor(
+          pro: true,
+          storageBytes: proStorageBytes + storagePackBytes,
+          speechCreditSeconds: 640 * 60,
+        ),
+      );
+
+      expect(find.text('You’ve added 5 GB · 6 GB in all'), findsOneWidget);
+      expect(find.text('640 of your extra minutes left'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: buy(Sku.storage5gb),
+          matching: find.text('Add 5 GB'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: buy(Sku.voice1000),
+          matching: find.text('Buy more'),
+        ),
+        findsOneWidget,
+      );
+      release(account);
+    });
+
+    testWidgets('while one is bought, its row waits and the other rests', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final purchases = FakePurchaseStore();
+      final waiting = Completer<void>();
+      final account = await pumpSettings(
+        tester,
+        purchases: purchases,
+        answer: () => entitlementsFor(pro: true),
+      );
+      purchases.onBuy = () => tester.runAsync(() => waiting.future);
+      await tester.ensureVisible(find.byKey(const ValueKey('add-ons')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(buy(Sku.storage5gb));
+      await tester.pump();
+      expect(
+        find.byKey(const ValueKey('add-on-busy-storage_5gb')),
+        findsOneWidget,
+      );
+      expect(find.text('Waiting…'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextButton>(
+              find.descendant(
+                of: buy(Sku.voice1000),
+                matching: find.byType(TextButton),
+              ),
+            )
+            .onPressed,
+        isNull,
+      );
+      waiting.complete();
+      await tester.pumpAndSettle();
+      release(account);
+    });
+
+    testWidgets('prices that don’t load leave the rows, and Try again asks '
+        'the store once more', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final purchases = FakePurchaseStore()..offerList = const [];
+      final account = await pumpSettings(
+        tester,
+        purchases: purchases,
+        answer: () => entitlementsFor(pro: true),
+      );
+      await tester.ensureVisible(find.byKey(const ValueKey('add-ons')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('5 GB more storage'), findsOneWidget);
+      expect(buy(Sku.storage5gb), findsNothing);
+      final asked = purchases.log.where((l) => l.startsWith('offers')).length;
+      await tester.tap(find.byKey(const ValueKey('add-ons-retry')));
+      await tester.pumpAndSettle();
+      expect(
+        purchases.log.where((l) => l.startsWith('offers')).length,
+        asked + 1,
+      );
+      release(account);
+    });
   });
 }

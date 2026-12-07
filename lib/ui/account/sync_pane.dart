@@ -17,8 +17,8 @@ import '../../sync/key_bundle.dart';
 import '../../sync/recovery_key.dart';
 import '../../sync/sync_service.dart';
 import '../editor/editor_context_menu.dart';
+import '../pro_crown.dart';
 import '../profile_avatar.dart';
-import '../settings/settings_glyphs.dart';
 import '../settings_rows.dart';
 import '../spaces_rail.dart' show SignedOutFace;
 import 'encryption_pane.dart';
@@ -211,15 +211,23 @@ class _Panel extends StatelessWidget {
 
 /// A row that goes somewhere: its words and the chevron.
 class _Way extends StatelessWidget {
-  const _Way(this.title, {super.key, this.onTap, this.destructive = false});
+  const _Way(
+    this.title, {
+    super.key,
+    this.subtitle,
+    this.onTap,
+    this.destructive = false,
+  });
 
   final String title;
+  final String? subtitle;
   final VoidCallback? onTap;
   final bool destructive;
 
   @override
   Widget build(BuildContext context) => SettingsRow(
     title: title,
+    subtitle: subtitle,
     destructive: destructive,
     trailing: destructive ? null : const SettingsValue(''),
     onTap: onTap,
@@ -231,6 +239,7 @@ class _Field extends StatelessWidget {
     super.key,
     required this.controller,
     required this.hint,
+    this.autofill,
     this.obscure = false,
     this.autofocus = false,
     this.keyboardType,
@@ -240,6 +249,10 @@ class _Field extends StatelessWidget {
   final TextEditingController controller;
   final String hint;
   final bool obscure;
+
+  /// What the field holds, for the password managers that fill it. None for
+  /// the passphrase, which is not the account's password.
+  final List<String>? autofill;
 
   final bool autofocus;
   final TextInputType? keyboardType;
@@ -253,6 +266,7 @@ class _Field extends StatelessWidget {
     autofocus: autofocus,
     keyboardType: keyboardType,
     onSubmitted: onSubmitted,
+    autofill: autofill,
   );
 }
 
@@ -269,6 +283,7 @@ class SettingsField extends StatelessWidget {
     this.maxLength,
     this.inputFormatters,
     this.capitalization = TextCapitalization.none,
+    this.autofill,
   });
 
   final TextEditingController controller;
@@ -280,6 +295,10 @@ class SettingsField extends StatelessWidget {
   final int? maxLength;
   final List<TextInputFormatter>? inputFormatters;
   final TextCapitalization capitalization;
+
+  /// What the field holds, for the password managers that fill it: iCloud
+  /// Keychain, Google Password Manager and the rest.
+  final List<String>? autofill;
 
   @override
   Widget build(BuildContext context) {
@@ -297,6 +316,7 @@ class SettingsField extends StatelessWidget {
       obscureText: obscure,
       autofocus: autofocus,
       keyboardType: keyboardType,
+      autofillHints: autofill,
       autocorrect: false,
       enableSuggestions: false,
       maxLength: maxLength,
@@ -378,7 +398,7 @@ class _Message extends StatelessWidget {
 /// An enum rather than a handful of booleans because the states are exclusive
 /// and two of them look almost identical — a six-digit field either signs you
 /// in or precedes a new password, and only this says which.
-enum _SignInStep { email, code, password, resetRequest, resetCode }
+enum _SignInStep { password, email, code, resetRequest, resetCode }
 
 class _SignInForm extends StatefulWidget {
   const _SignInForm({required this.account, required this.wasSignedIn});
@@ -394,7 +414,7 @@ class _SignInFormState extends State<_SignInForm> {
   final _code = TextEditingController();
   final _password = TextEditingController();
 
-  _SignInStep _step = _SignInStep.email;
+  _SignInStep _step = _SignInStep.password;
   bool _busy = false;
   String? _note;
 
@@ -467,6 +487,8 @@ class _SignInFormState extends State<_SignInForm> {
         password: _password.text,
       );
       if (done && mounted) {
+        // Offers to save the new password over the old one.
+        TextInput.finishAutofillContext();
         _password.clear();
         _goTo(_SignInStep.password, note: 'Password changed. Sign in with it.');
       }
@@ -481,47 +503,49 @@ class _SignInFormState extends State<_SignInForm> {
     final resetting =
         _step == _SignInStep.resetRequest || _step == _SignInStep.resetCode;
     final fields = _fields();
-    return _Panel(
-      mark: const SignedOutFace(extent: 72),
-      title: resetting ? 'Reset your password' : "You're not signed in",
-      blurb: switch (_step) {
-        _SignInStep.code =>
-          'Enter the 6-digit code sent to $_address. It expires in 10 minutes.',
-        _SignInStep.resetCode =>
-          'Enter the code sent to $_address and choose a new password.',
-        _SignInStep.resetRequest =>
-          'We will email a reset code. Your passphrase and notes will not change.',
-        _ =>
-          widget.account.signedOutReason ??
-              (widget.wasSignedIn
-                  ? 'New changes are only on this device. Sign in again to '
-                        'keep them on every device.'
-                  : 'Notes are only on this device. Sign in to keep them on '
-                        'every device, encrypted.'),
-      },
-      body: [
-        for (final field in fields.take(fields.length - 1)) ...[
-          field,
-          const SizedBox(height: 8),
-        ],
-        _FieldWithAction(
-          field: fields.last,
-          action: SettingsRowButton(
-            key: const ValueKey('sign-in-continue'),
-            label: _primaryLabel,
-            prominent: true,
-            onPressed: _busy ? null : _primaryAction,
+    return AutofillGroup(
+      child: _Panel(
+        mark: const SignedOutFace(extent: 72),
+        title: resetting ? 'Reset your password' : "You're not signed in",
+        blurb: switch (_step) {
+          _SignInStep.code =>
+            'Enter the 6-digit code sent to $_address. It expires in 10 minutes.',
+          _SignInStep.resetCode =>
+            'Enter the code sent to $_address and choose a new password.',
+          _SignInStep.resetRequest =>
+            'We will email a reset code. Your passphrase and notes will not change.',
+          _ =>
+            widget.account.signedOutReason ??
+                (widget.wasSignedIn
+                    ? 'New changes are only on this device. Sign in again to '
+                          'keep them on every device.'
+                    : 'Notes are only on this device. Sign in to keep them on '
+                          'every device, encrypted.'),
+        },
+        body: [
+          for (final field in fields.take(fields.length - 1)) ...[
+            field,
+            const SizedBox(height: 8),
+          ],
+          _FieldWithAction(
+            field: fields.last,
+            action: SettingsRowButton(
+              key: const ValueKey('sign-in-continue'),
+              label: _primaryLabel,
+              prominent: true,
+              onPressed: _busy ? null : _primaryAction,
+            ),
           ),
-        ),
-        if (_step == _SignInStep.email)
-          const _Message('We email you a 6-digit code. No password needed.'),
-        if (!KeyringStatus.instance.available)
-          const _Message(KeyringNotice.signIn),
-        if (_note != null) _Message(_note!),
-        if (widget.account.lastError != null)
-          _Message(widget.account.lastError!),
-      ],
-      rows: _ways(),
+          if (_step == _SignInStep.email)
+            const _Message('We email you a 6-digit code. No password needed.'),
+          if (!KeyringStatus.instance.available)
+            const _Message(KeyringNotice.signIn),
+          if (_note != null) _Message(_note!),
+          if (widget.account.lastError != null)
+            _Message(widget.account.lastError!),
+        ],
+        rows: _ways(),
+      ),
     );
   }
 
@@ -531,6 +555,7 @@ class _SignInFormState extends State<_SignInForm> {
         key: const ValueKey('sign-in-email'),
         controller: _email,
         hint: 'you@example.com',
+        autofill: _emailHints,
         autofocus: true,
         keyboardType: TextInputType.emailAddress,
         onSubmitted: _busy ? null : _primaryAction,
@@ -541,12 +566,15 @@ class _SignInFormState extends State<_SignInForm> {
         key: const ValueKey('sign-in-email'),
         controller: _email,
         hint: 'you@example.com',
+        autofill: _emailHints,
+        autofocus: true,
         keyboardType: TextInputType.emailAddress,
       ),
       _Field(
         key: const ValueKey('sign-in-password'),
         controller: _password,
         hint: 'Password',
+        autofill: const [AutofillHints.password],
         obscure: true,
         onSubmitted: _busy ? null : _primaryAction,
       ),
@@ -556,6 +584,7 @@ class _SignInFormState extends State<_SignInForm> {
         key: const ValueKey('sign-in-code'),
         controller: _code,
         hint: '6-digit code',
+        autofill: const [AutofillHints.oneTimeCode],
         autofocus: true,
         keyboardType: TextInputType.number,
         onSubmitted: _busy ? null : _primaryAction,
@@ -566,6 +595,7 @@ class _SignInFormState extends State<_SignInForm> {
         key: const ValueKey('reset-code'),
         controller: _code,
         hint: '6-digit code',
+        autofill: const [AutofillHints.oneTimeCode],
         autofocus: true,
         keyboardType: TextInputType.number,
       ),
@@ -573,14 +603,17 @@ class _SignInFormState extends State<_SignInForm> {
         key: const ValueKey('reset-password'),
         controller: _password,
         hint: 'New password',
+        autofill: const [AutofillHints.newPassword],
         obscure: true,
         onSubmitted: _busy ? null : _primaryAction,
       ),
     ],
   };
 
+  static const _emailHints = [AutofillHints.email, AutofillHints.username];
+
   String get _primaryLabel => switch (_step) {
-    _SignInStep.email => 'Continue',
+    _SignInStep.email => 'Email me a code',
     _SignInStep.code => 'Sign in',
     _SignInStep.password => 'Sign in',
     _SignInStep.resetRequest => 'Email me a code',
@@ -601,7 +634,13 @@ class _SignInFormState extends State<_SignInForm> {
       failed: 'Could not sign in',
     ),
     _SignInStep.password => _run(
-      () => widget.account.signIn(email: _address, password: _password.text),
+      () async {
+        await widget.account.signIn(email: _address, password: _password.text);
+        // Offers to save the password, or to update a saved one.
+        if (widget.account.lastError == null) {
+          TextInput.finishAutofillContext();
+        }
+      },
       waiting: 'Signing in…',
       done: 'Signed in',
       failed: 'Could not sign in',
@@ -611,12 +650,18 @@ class _SignInFormState extends State<_SignInForm> {
   List<Widget> _ways() {
     VoidCallback? go(_SignInStep step) => _busy ? null : () => _goTo(step);
     return switch (_step) {
-      _SignInStep.email => [
-        _Way('Use a password instead', onTap: go(_SignInStep.password)),
-      ],
       _SignInStep.password => [
-        _Way('Email me a code instead', onTap: go(_SignInStep.email)),
+        _Way(
+          'Use a one-time code instead',
+          subtitle:
+              'We email you a 6-digit code. New to Kapy Notes? Start '
+              'here.',
+          onTap: go(_SignInStep.email),
+        ),
         _Way('Forgot password?', onTap: go(_SignInStep.resetRequest)),
+      ],
+      _SignInStep.email => [
+        _Way('Sign in with your password', onTap: go(_SignInStep.password)),
       ],
       _SignInStep.code || _SignInStep.resetCode => [
         _Way(
@@ -627,7 +672,12 @@ class _SignInFormState extends State<_SignInForm> {
               ? _sendSignInCode
               : _sendResetCode,
         ),
-        _Way('Start over', onTap: go(_SignInStep.email)),
+        _step == _SignInStep.code
+            ? _Way(
+                'Sign in with your password',
+                onTap: go(_SignInStep.password),
+              )
+            : _Way('Back to signing in', onTap: go(_SignInStep.password)),
       ],
       _SignInStep.resetRequest => [
         _Way('Back to signing in', onTap: go(_SignInStep.password)),
@@ -1370,7 +1420,7 @@ class _ReadyState extends State<_Ready> {
             children: [
               SettingsRow(
                 key: const ValueKey('sign-in-security'),
-                leading: const RowMark(_lock),
+                leading: const RowMark(KapyIcons.lockRounded),
                 title: 'Sign-in and security',
                 trailing: const SettingsValue(''),
                 onTap: open,
@@ -1440,11 +1490,15 @@ class _ProfileHead extends StatelessWidget {
     };
     return _Hero(
       key: const ValueKey('profile-card'),
-      mark: ProfileAvatar(
-        key: const ValueKey('profile-avatar'),
-        name: user.displayName,
-        image: user.image,
+      mark: CrownedFace(
         extent: 72,
+        pro: ownsPro(account),
+        child: ProfileAvatar(
+          key: const ValueKey('profile-avatar'),
+          name: user.displayName,
+          image: user.image,
+          extent: 72,
+        ),
       ),
       title: user.displayName,
       lines: [user.email],
@@ -1454,7 +1508,8 @@ class _ProfileHead extends StatelessWidget {
           runSpacing: 6,
           alignment: WrapAlignment.center,
           children: [
-            if (planChip != null) _Chip(planChip, strong: true),
+            if (planChip != null)
+              _Chip(planChip, strong: true, gold: ownsPro(account)),
             _Chip(chip),
           ],
         ),
@@ -1468,34 +1523,51 @@ class _ProfileHead extends StatelessWidget {
   }
 }
 
-/// A word in a pill: the plan, or where sync stands.
+/// A word in a pill: the plan, or where sync stands. Pro's is gold, with
+/// the crown.
 class _Chip extends StatelessWidget {
-  const _Chip(this.label, {this.strong = false});
+  const _Chip(this.label, {this.strong = false, this.gold = false});
 
   final String label;
   final bool strong;
+  final bool gold;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final text = Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: chromeStyle(
+        size: 12,
+        line: 18,
+        weight: strong ? AppWeight.medium : AppWeight.regular,
+        color: gold
+            ? palette.goldText
+            : strong
+            ? palette.textPrimary
+            : palette.textSecondary,
+      ),
+    );
     return DecoratedBox(
+      key: gold ? const ValueKey('pro-chip') : null,
       decoration: BoxDecoration(
-        color: palette.controlBackground,
+        color: gold ? palette.goldChip : palette.controlBackground,
         borderRadius: BorderRadius.circular(99),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: chromeStyle(
-            size: 12,
-            line: 18,
-            weight: strong ? AppWeight.medium : AppWeight.regular,
-            color: strong ? palette.textPrimary : palette.textSecondary,
-          ),
-        ),
+        padding: EdgeInsets.only(left: gold ? 7 : 8, right: 8),
+        child: gold
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const ProCrown(size: 12),
+                  const SizedBox(width: 4),
+                  Flexible(child: text),
+                ],
+              )
+            : text,
       ),
     );
   }
@@ -1535,10 +1607,10 @@ class DevicesGroup extends StatelessWidget {
     ],
   );
 
-  static SettingsGlyph _markFor(String? platform) => switch (platform) {
-    'macos' => _laptop,
-    'ios' || 'android' => _phone,
-    _ => _desktop,
+  static KapyIconData _markFor(String? platform) => switch (platform) {
+    'macos' => KapyIcons.laptopOutlined,
+    'ios' || 'android' => KapyIcons.smartPhoneOutlined,
+    _ => KapyIcons.computerOutlined,
   };
 
   static String _unnamed(String? platform) => switch (platform) {
@@ -1572,7 +1644,7 @@ String seenAgo(DateTime at, {DateTime? now}) {
 class RowMark extends StatelessWidget {
   const RowMark(this.glyph, {super.key});
 
-  final SettingsGlyph glyph;
+  final KapyIconData glyph;
 
   @override
   Widget build(BuildContext context) {
@@ -1586,7 +1658,7 @@ class RowMark extends StatelessWidget {
         borderRadius: BorderRadius.circular(touch ? 8 : 6),
       ),
       alignment: Alignment.center,
-      child: SettingsGlyphIcon(
+      child: KapyIcon(
         glyph,
         size: touch ? 17 : 15,
         color: palette.textSecondary,
@@ -1594,27 +1666,6 @@ class RowMark extends StatelessWidget {
     );
   }
 }
-
-const _lock = SettingsGlyph([
-  'M7.5 10.5h9a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-5.5a2 2 0 0 '
-      '1 2-2z',
-  'M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5',
-]);
-const _laptop = SettingsGlyph([
-  'M6 5.5h12a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 '
-      '4.5 14V7A1.5 1.5 0 0 1 6 5.5z',
-  'M2.5 18.5h19',
-]);
-const _phone = SettingsGlyph([
-  'M9.5 3h5A2.5 2.5 0 0 1 17 5.5v13a2.5 2.5 0 0 1-2.5 2.5h-5A2.5 2.5 0 0 1 '
-      '7 18.5v-13A2.5 2.5 0 0 1 9.5 3z',
-  'M11 17.5h2',
-]);
-const _desktop = SettingsGlyph([
-  'M5 4.5h14A1.5 1.5 0 0 1 20.5 6v8a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 '
-      '3.5 14V6A1.5 1.5 0 0 1 5 4.5z',
-  'M9 19.5h6M12 15.5v4',
-]);
 
 Future<void> _runAccountAction(
   BuildContext context, {

@@ -5520,6 +5520,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       ? null
                       : () => _showSettings(section: SettingsSection.account),
                   user: widget.account?.user,
+                  billing: widget.account?.billing,
                   syncStatus: widget.account?.syncStatus,
                   signedOut: _signedOutWords,
                 ),
@@ -6748,6 +6749,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       foldersDot: _invitationsWaiting > 0,
                       streak: widget.notes.streak,
                       user: widget.account?.user,
+                      billing: widget.account?.billing,
                       signedOut: _signedOutWords,
                     ),
                   ),
@@ -7342,6 +7344,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     onTasks: _taskController == null ? null : () => _showHome(tasks: true),
     streak: widget.notes.streak,
     user: widget.account?.user,
+    billing: widget.account?.billing,
     signedOut: _signedOutWords,
     onSettings: _showSettings,
   );
@@ -7355,6 +7358,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           label: 'Settings',
           target: PhoneTitleBar.avatarTarget,
           user: widget.account?.user,
+          billing: widget.account?.billing,
           signedOut: _signedOutWords,
           onPressed: _showSettings,
         );
