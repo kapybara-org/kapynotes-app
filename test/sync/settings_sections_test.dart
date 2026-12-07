@@ -7,6 +7,7 @@ import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/billing/billing_api.dart';
 import 'package:kapy_notes/billing/entitlements.dart';
 import 'package:kapy_notes/billing/purchase_store.dart';
+import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -514,10 +515,10 @@ void main() {
     setUpAll(loadTestFonts);
 
     // iOS's accessibility sizes, at twice the text and past it: the phone's
-    // list grows rather than clipping, every name stays whole (at 2.35×
-    // About & updates takes two lines), and a value too wide to sit beside
-    // its name drops under it, inside its own row, and wraps when it is
-    // wider than the row.
+    // list grows rather than clipping, every name stays whole, what a
+    // section is set to drops under
+    // its name, inside its own row, and the count of invitations waiting
+    // stays in the row.
     for (final scale in const [2.0, 2.35]) {
       testWidgets('the phone list grows with text at ${scale}x', (
         tester,
@@ -535,14 +536,17 @@ void main() {
         );
 
         expect(tester.takeException(), isNull);
-        for (final name in [
-          'Sharing',
-          'Notes',
-          'Appearance',
-          'Voice & AI',
-          'About & updates',
-        ]) {
-          final label = tester.renderObject<RenderParagraph>(find.text(name));
+        var listed = 0;
+        for (final section in SettingsSection.values) {
+          final row = find.byKey(ValueKey('settings-section-${section.name}'));
+          if (section == SettingsSection.account || row.evaluate().isEmpty) {
+            continue;
+          }
+          listed++;
+          final name = section.label;
+          final label = tester.renderObject<RenderParagraph>(
+            find.descendant(of: row, matching: find.text(name)),
+          );
           expect(
             label.didExceedMaxLines,
             isFalse,
@@ -554,21 +558,42 @@ void main() {
             reason: '$name breaks inside a word',
           );
         }
+        expect(listed, greaterThanOrEqualTo(5));
         final sharing = find.byKey(const ValueKey('settings-section-sharing'));
-        final waiting = find.descendant(
-          of: sharing,
-          matching: find.text('2 invitations waiting'),
-        );
+        final waiting = find.descendant(of: sharing, matching: find.text('2'));
         expect(waiting, findsOneWidget);
         expect(
-          tester.getTopLeft(waiting).dy,
-          greaterThanOrEqualTo(tester.getBottomLeft(find.text('Sharing')).dy),
+          tester.getRect(waiting).right,
+          lessThanOrEqualTo(tester.getRect(sharing).right),
+        );
+        final appearance = find.byKey(
+          const ValueKey('settings-section-appearance'),
+        );
+        final value = find.descendant(
+          of: appearance,
+          matching: find.text(LayoutPrefs(_Store()).appearance.label),
+        );
+        expect(value, findsOneWidget);
+        expect(
+          tester.getTopLeft(value).dy,
+          greaterThanOrEqualTo(
+            tester.getBottomLeft(find.text('Appearance')).dy,
+          ),
         );
         expect(
-          tester.getBottomLeft(waiting).dy,
-          lessThanOrEqualTo(tester.getBottomLeft(sharing).dy),
+          tester.getBottomLeft(value).dy,
+          lessThanOrEqualTo(tester.getBottomLeft(appearance).dy),
         );
-        expect(tester.getSize(sharing).height, greaterThan(48));
+        expect(
+          tester.getSize(sharing).height,
+          greaterThanOrEqualTo(
+            tester
+                .getSize(
+                  find.descendant(of: sharing, matching: find.text('Sharing')),
+                )
+                .height,
+          ),
+        );
         expect(
           tester
               .getSize(find.byKey(const ValueKey('settings-section-account')))
@@ -593,9 +618,12 @@ void main() {
           SettingsSection.about,
           SettingsSection.account,
         ]) {
-          await tester.tap(
-            find.byKey(ValueKey('settings-section-${section.name}')),
+          final entry = find.byKey(
+            ValueKey('settings-section-${section.name}'),
           );
+          await tester.ensureVisible(entry);
+          await tester.pumpAndSettle();
+          await tester.tap(entry);
           await tester.pumpAndSettle();
           final title = tester.renderObject<RenderParagraph>(
             find.text(section.label),

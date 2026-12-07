@@ -493,6 +493,8 @@ class _SectionHeading extends StatelessWidget {
 
 /// The account at the head of the phone's list: the face and name of whoever
 /// is signed in, with their plan and sync, or how far signing in has got.
+/// Signed out, it says the notes are only on this phone and offers Sign in,
+/// which drops under the words at large text.
 class _PhoneAccountCard extends StatelessWidget {
   const _PhoneAccountCard({
     super.key,
@@ -511,15 +513,52 @@ class _PhoneAccountCard extends StatelessWidget {
     return ListenableBuilder(
       listenable: Listenable.merge([account, ?account.billing]),
       builder: (context, _) {
-        final (title, line) = accountHeadWords(account, wasSignedIn);
+        final (title, words) = accountHeadWords(account, wasSignedIn);
         final user = account.user;
         final signedIn = account.state == AccountState.ready && user != null;
-        final android = AppPlatform.isAndroid;
-        return SettingsGroup(
+        final signedOut = account.state == AccountState.signedOut;
+        final line = signedIn && !AppPlatform.isAndroid
+            ? '${SettingsSection.account.label} · $words'
+            : words.replaceFirst('this device', 'this phone');
+        final stacked = MediaQuery.textScalerOf(context).scale(10) > 15;
+        final signIn = signedOut ? _SignInPill(onTap: onTap) : null;
+        final text = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Semantics(
-              button: true,
-              child: InkWell(
+            Text(
+              title,
+              style: chromeStyle(
+                size: 17,
+                line: 22,
+                weight: AppWeight.semibold,
+                color: palette.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 1),
+            Text(
+              line,
+              style: chromeStyle(
+                size: 14,
+                line: 19,
+                weight: AppWeight.regular,
+                color: palette.textTertiary,
+              ),
+            ),
+            if (signIn != null && stacked) ...[
+              const SizedBox(height: 10),
+              signIn,
+            ],
+          ],
+        );
+        return Semantics(
+          button: true,
+          label: signIn == null ? null : '$title. $line. Sign in',
+          excludeSemantics: signIn != null,
+          onTap: signIn == null ? null : onTap,
+          child: SettingsGroup(
+            children: [
+              InkWell(
                 onTap: onTap,
                 child: Container(
                   constraints: const BoxConstraints(minHeight: 80),
@@ -538,55 +577,64 @@ class _PhoneAccountCard extends StatelessWidget {
                       else
                         const SignedOutFace(extent: 56),
                       const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              title,
-                              style: chromeStyle(
-                                size: 17,
-                                line: 22,
-                                weight: AppWeight.semibold,
-                                color: palette.textPrimary,
-                              ),
+                      Expanded(child: text),
+                      if (signIn == null || !stacked) ...[
+                        const SizedBox(width: 12),
+                        signIn ??
+                            SettingsGlyphIcon(
+                              SettingsGlyph.drill,
+                              size: SettingsMetrics.chevronSize,
+                              color: palette.textTertiary,
                             ),
-                            const SizedBox(height: 1),
-                            Text(
-                              signedIn && !android
-                                  ? '${SettingsSection.account.label} · $line'
-                                  : line,
-                              style: chromeStyle(
-                                size: 14,
-                                line: 19,
-                                weight: AppWeight.regular,
-                                color: palette.textTertiary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      SettingsGlyphIcon(
-                        SettingsGlyph.drill,
-                        size: SettingsMetrics.chevronSize,
-                        color: palette.textTertiary,
-                      ),
+                      ],
                     ],
                   ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         );
       },
     );
   }
 }
 
+/// Sign in, as the filled pill the signed-out account head ends with.
+class _SignInPill extends StatelessWidget {
+  const _SignInPill({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Material(
+      key: const ValueKey('account-row-sign-in'),
+      color: palette.accentFill,
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+          child: Text(
+            'Sign in',
+            style: chromeStyle(
+              size: 14,
+              line: 20,
+              weight: AppWeight.medium,
+              color: palette.onAccent,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// One section on the phone's list: its tile and name, what it is set to or
-/// what waits in it, and the chevron. Android adds the summary under it.
+/// what waits in it, and the chevron. Android adds the summary under it, and
+/// at large text what it is set to goes under the name too.
 class _PhoneSectionRow extends StatelessWidget {
   const _PhoneSectionRow({
     super.key,
@@ -606,7 +654,6 @@ class _PhoneSectionRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final value = this.value;
     if (AppPlatform.isAndroid) {
       return SettingsRow(
         title: section.label,
@@ -616,8 +663,12 @@ class _PhoneSectionRow extends StatelessWidget {
         trailing: badge > 0 ? _CountBadge(badge) : null,
       );
     }
+    // From 1.5× text the value goes under the name, so neither breaks.
+    final large = MediaQuery.textScalerOf(context).scale(10) > 15;
+    final value = large ? null : this.value;
     return SettingsRow(
       title: section.label,
+      subtitle: large ? this.value : null,
       leading: SettingsTile.of(section, size: 30),
       onTap: onTap,
       trailing: Row(

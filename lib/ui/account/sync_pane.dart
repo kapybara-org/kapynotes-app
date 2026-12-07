@@ -1300,6 +1300,11 @@ class _ReadyState extends State<_Ready> {
     final pointer = AppPlatform.hasPointer;
     final devices = _devices;
     final gap = SizedBox(height: SettingsMetrics.groupGap);
+    final syncNow = SettingsRowButton(
+      key: const ValueKey('sync-now'),
+      label: 'Sync now',
+      onPressed: account.isSyncing ? null : () => unawaited(_syncNow()),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1328,32 +1333,31 @@ class _ReadyState extends State<_Ready> {
         const SettingsLabel('Sync'),
         SettingsGroup(
           children: [
-            SettingsRow(
-              key: const ValueKey('sync-status'),
-              title: 'Sync',
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 260),
-                    child: SettingsValue(
-                      _paused ? 'Paused' : _syncStatus,
-                      chevron: false,
+            if (MediaQuery.textScalerOf(context).scale(10) > 15)
+              SettingsRow(
+                key: const ValueKey('sync-status'),
+                title: 'Sync',
+                subtitle: _paused ? 'Paused' : _syncStatus,
+                trailing: _paused ? null : syncNow,
+              )
+            else
+              SettingsRow(
+                key: const ValueKey('sync-status'),
+                title: 'Sync',
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 260),
+                      child: SettingsValue(
+                        _paused ? 'Paused' : _syncStatus,
+                        chevron: false,
+                      ),
                     ),
-                  ),
-                  if (!_paused) ...[
-                    const SizedBox(width: 10),
-                    SettingsRowButton(
-                      key: const ValueKey('sync-now'),
-                      label: 'Sync now',
-                      onPressed: account.isSyncing
-                          ? null
-                          : () => unawaited(_syncNow()),
-                    ),
+                    if (!_paused) ...[const SizedBox(width: 10), syncNow],
                   ],
-                ],
+                ),
               ),
-            ),
           ],
         ),
         if (devices != null && devices.isNotEmpty) ...[
