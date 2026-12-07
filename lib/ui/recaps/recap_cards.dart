@@ -1061,8 +1061,9 @@ class _Moments extends StatelessWidget {
                 SizedBox(
                   width: 36,
                   child: Text(
-                    SidebarTimestamp.monthName(DateTime(2000, moment.month))
-                        .substring(0, 3),
+                    SidebarTimestamp.monthName(
+                      DateTime(2000, moment.month),
+                    ).substring(0, 3),
                     style: recapText(13, 18, 400, t.tertiary),
                   ),
                 ),

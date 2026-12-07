@@ -378,6 +378,33 @@ void main() {
       expect(find.byType(RecapStoryView), findsNothing);
     });
 
+    for (final (name, size) in [
+      ('an iPhone on its side', const Size(874, 402)),
+      ('an Android phone on its side', const Size(915, 412)),
+    ]) {
+      testWidgets('$name keeps the full-screen story', (tester) async {
+        await open(tester, sampleMonth(), size: size);
+        expect(find.bySemanticsLabel('Next card'), findsNothing);
+        expect(tester.getRect(find.byType(RecapStoryView)), Offset.zero & size);
+      });
+    }
+
+    testWidgets('the cover keeps a duration whole', (tester) async {
+      await open(tester, sampleMonth());
+      expect(
+        find.textContaining('and 3\u00A0h\u00A020 recorded'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('the year in numbers keeps hours and minutes whole', (
+      tester,
+    ) async {
+      await open(tester, sampleYear(voiceMinutes: 200));
+      await next(tester);
+      expect(find.text('3\u00A0h\u00A020'), findsOneWidget);
+    });
+
     testWidgets('Tab keeps the focus in the frame', (tester) async {
       await open(tester, sampleYear(), desktop: true);
       for (var i = 0; i < 6; i++) {

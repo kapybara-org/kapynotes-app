@@ -1802,8 +1802,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     WindowLayout.phone => false,
     WindowLayout.regular => true,
     WindowLayout.desktop =>
-      zoomedSizeOf(WidgetsBinding.instance.platformDispatcher.views.first)
-              .width >=
+      zoomedSizeOf(
+            WidgetsBinding.instance.platformDispatcher.views.first,
+          ).width >=
           kTwoPaneBreakpoint,
   };
 

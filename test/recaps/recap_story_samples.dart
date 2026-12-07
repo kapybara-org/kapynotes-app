@@ -76,46 +76,47 @@ RecapStory sampleMonth() => RecapStory(
 );
 
 /// 2026: seven cards.
-RecapStory sampleYear({RecapLines? lines}) => RecapStory(
-  record: _record(
-    RecapKind.year,
-    DateTime(2026, 6, 1),
-    counts: const RecapCounts(
-      notes: 412,
-      tasksDone: 1086,
-      voiceNotes: 40,
-      voiceMinutes: 1860,
-    ),
-    chart: const [28, 31, 58, 36, 30, 44, 26, 22, 35, 33, 49, 24],
-    run: 23,
-    topics: const [
-      (name: 'Work', notes: 164),
-      (name: 'Acme', notes: 88),
-      (name: 'Lisbon', notes: 41),
-    ],
-  ),
-  lines:
-      lines ??
-      const RecapLines(
-        title: 'Lisbon, Acme and a lot of mornings',
-        topics: [
-          (name: 'Lisbon', line: 'A week in June, planned since March.'),
+RecapStory sampleYear({RecapLines? lines, int voiceMinutes = 1860}) =>
+    RecapStory(
+      record: _record(
+        RecapKind.year,
+        DateTime(2026, 6, 1),
+        counts: RecapCounts(
+          notes: 412,
+          tasksDone: 1086,
+          voiceNotes: 40,
+          voiceMinutes: voiceMinutes,
+        ),
+        chart: const [28, 31, 58, 36, 30, 44, 26, 22, 35, 33, 49, 24],
+        run: 23,
+        topics: const [
+          (name: 'Work', notes: 164),
+          (name: 'Acme', notes: 88),
+          (name: 'Lisbon', notes: 41),
         ],
-        moments: [
-          (month: 3, line: 'Signed the Acme deal'),
-          (month: 6, line: 'First week in Lisbon'),
-          (month: 9, line: 'Finished The Overstory'),
-          (month: 11, line: 'The deck, finally'),
-        ],
-        line: 'Write it down first. Decide on Monday.',
-        next: 'Keep the mornings. Ship more.',
       ),
-  open: const ['Plan the 2027 Lisbon trip', 'Read 12 books'],
-  colours: const {
-    'work': 'mustard',
-    'acme': 'rust',
-    'lisbon': 'slate',
-    'reading': 'sage',
-    'health': 'plum',
-  },
-);
+      lines:
+          lines ??
+          const RecapLines(
+            title: 'Lisbon, Acme and a lot of mornings',
+            topics: [
+              (name: 'Lisbon', line: 'A week in June, planned since March.'),
+            ],
+            moments: [
+              (month: 3, line: 'Signed the Acme deal'),
+              (month: 6, line: 'First week in Lisbon'),
+              (month: 9, line: 'Finished The Overstory'),
+              (month: 11, line: 'The deck, finally'),
+            ],
+            line: 'Write it down first. Decide on Monday.',
+            next: 'Keep the mornings. Ship more.',
+          ),
+      open: const ['Plan the 2027 Lisbon trip', 'Read 12 books'],
+      colours: const {
+        'work': 'mustard',
+        'acme': 'rust',
+        'lisbon': 'slate',
+        'reading': 'sage',
+        'health': 'plum',
+      },
+    );
