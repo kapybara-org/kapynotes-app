@@ -38,7 +38,8 @@ TextEditingValue typedInto(TextEditingValue value, String text) {
 /// spaces, ↵, ⇧↵ and ⌫ are kept, as are a paste and esc, which are done in
 /// the new field in their turn; other plain keys are dropped. Chords with ⌘
 /// or Ctrl still reach the shortcuts, apart from the ones that edit (cut,
-/// undo, redo, delete), which are dropped. Once the keyboard has moved, or
+/// undo, redo, delete), which are dropped; a shortcut that runs through
+/// [inTurn] waits for the keys typed before it. Once the keyboard has moved, or
 /// after a few frames when it stays where it was, everything kept goes into
 /// the field that has it, in the order it was typed, a key at a time as
 /// typing it would have: a `/` starts a command there, and ↵ goes first to
@@ -80,6 +81,20 @@ abstract final class TypeAhead {
     hold.nextFrame();
   }
 
+  /// Runs [open], what a shortcut does, at once, or while keys are kept,
+  /// once the keys typed before it have gone into the field they were kept
+  /// for. Keys typed after it are kept on, for the field [open] opens, if
+  /// it holds them as it opens one, or else for whatever has the keyboard
+  /// after it. So ⌘N, a title, ⌘J and a question put the title in the new
+  /// note and the question in Kapy AI however slow the frames, where one
+  /// hold for both gave all of it to whichever field took the keyboard
+  /// first.
+  static void inTurn(VoidCallback open) {
+    final hold = _hold;
+    if (hold == null) return open();
+    hold.typed.add(_Turn(open));
+  }
+
   /// Gives what is kept to the field that has the keyboard now, as when the
   /// field it was kept for will not come.
   static void letGo() => _hold?.letGo();
@@ -91,7 +106,8 @@ final class _Hold {
   /// Where the keyboard was when the hold began.
   final FocusNode? from;
 
-  /// What was typed, in order: text, [_paste], [_enter] or [_escape].
+  /// What was typed, in order: text, [_paste], [_enter], [_escape] or a
+  /// shortcut's [_Turn].
   final List<Object> typed = [];
   var _frames = 0;
   var _releasing = false;
@@ -114,7 +130,10 @@ final class _Hold {
   /// another field that has it, but never back to the one they were typed
   /// over, whose selection they would replace (KAP-388).
   void _waitedTooLong() {
-    if (FocusManager.instance.primaryFocus == from) typed.clear();
+    if (FocusManager.instance.primaryFocus == from) {
+      final turn = typed.indexWhere((key) => key is _Turn);
+      typed.removeRange(0, turn < 0 ? typed.length : turn);
+    }
     letGo();
   }
 
@@ -168,7 +187,7 @@ final class _Hold {
   }
 
   void _erase() {
-    if (typed.isEmpty) return;
+    if (typed.isEmpty || typed.last is _Turn) return;
     final last = typed.removeLast();
     if (last is! String) return;
     final runes = last.runes.toList()..removeLast();
@@ -203,13 +222,24 @@ final class _Hold {
   Future<void> _release(FocusNode? focused) async {
     _releasing = true;
     final context = focused?.context;
+    _Turn? turn;
+    var i = 0;
     try {
-      var i = 0;
       while (i < typed.length) {
-        if (context == null || !context.mounted) break;
-        if (identical(typed[i], _escape)) {
-          _press(focused!, LogicalKeyboardKey.escape);
+        if (typed[i] case final _Turn next) {
+          turn = next;
+          i++;
           break;
+        }
+        if (context == null ||
+            !context.mounted ||
+            identical(typed[i], _escape)) {
+          if (context != null && context.mounted) {
+            _press(focused!, LogicalKeyboardKey.escape);
+          }
+          final next = typed.indexWhere((key) => key is _Turn, i);
+          i = next < 0 ? typed.length : next;
+          continue;
         }
         if (identical(typed[i], _enter)) {
           i++;
@@ -242,6 +272,10 @@ final class _Hold {
       if (_readyWait != null) FocusManager.instance.removeListener(nextFrame);
       _readyWait?.cancel();
       TypeAhead._hold = null;
+    }
+    if (turn case final turn?) {
+      final rest = typed.sublist(i);
+      scheduleMicrotask(() => turn.take(rest));
     }
   }
 
@@ -310,3 +344,19 @@ final class _Hold {
 
 /// A key kept as itself rather than as text.
 enum _Kept { paste, enter, escape }
+
+/// A shortcut pressed while keys were kept: see [TypeAhead.inTurn].
+final class _Turn {
+  _Turn(this.open);
+
+  final VoidCallback open;
+
+  /// Does what the shortcut does, then keeps [rest], the keys typed after
+  /// it, ahead of any typed from now on, for the field it opens.
+  void take(List<Object> rest) {
+    open();
+    if (rest.isEmpty) return;
+    if (TypeAhead._hold == null) TypeAhead.hold();
+    TypeAhead._hold!.typed.insertAll(0, rest);
+  }
+}
