@@ -308,6 +308,39 @@ extension _VoiceSection on _SettingsDialogState {
 
   /// Settings › Voice notes › Live translation, shown only where this device
   /// can hear and translate on its own.
+  /// A row that opens a choice. Android says the choice under the title
+  /// rather than beside it, as its own Settings do.
+  _Setting _choiceRow(
+    String id,
+    String title, {
+    required String value,
+    required VoidCallback onPressed,
+    String? about,
+    bool changed = false,
+    Key? buttonKey,
+    List<String> keywords = const [],
+  }) => AppPlatform.isAndroid
+      ? _Setting(
+          id,
+          title,
+          subtitle: value,
+          about: about,
+          keywords: keywords,
+          value: value,
+          changed: changed,
+          onTap: onPressed,
+        )
+      : _picker(
+          id,
+          title,
+          value: value,
+          about: about,
+          changed: changed,
+          buttonKey: buttonKey,
+          keywords: keywords,
+          onPressed: onPressed,
+        );
+
   List<_Group> _liveGroups(VoicePrefs prefs) {
     final live = widget.liveTranslation;
     if (live == null || _liveLanguages == null) return const [];
@@ -354,7 +387,7 @@ extension _VoiceSection on _SettingsDialogState {
               ),
             ),
           if (on) ...[
-            _picker(
+            _choiceRow(
               'voice-live-to',
               'Translate to',
               value: to == null ? 'Choose' : _liveName(to),
@@ -561,7 +594,7 @@ extension _VoiceSection on _SettingsDialogState {
       _Group(
         'Recording',
         [
-          _picker(
+          _choiceRow(
             'voice-language-row',
             'Language you speak',
             about: 'The language you speak in recordings and live translation',
@@ -693,6 +726,9 @@ extension _VoiceSection on _SettingsDialogState {
             'voice-summary-toggle',
             'Make a summary',
             'A title and key points after each recording',
+            subtitle: AppPlatform.isAndroid
+                ? 'Adds a title and key points'
+                : null,
             value: prefs.summarize,
             onChanged: (value) => prefs.summarize = value,
             byDefault: true,
@@ -776,13 +812,18 @@ extension _VoiceSection on _SettingsDialogState {
           _Setting(
             'summary-instructions',
             'Summary instructions',
+            subtitle: AppPlatform.isAndroid
+                ? (prefs.summaryInstruction == null ? 'Default' : 'Your own')
+                : null,
             about: 'What a summary should focus on',
             keywords: ['prompt', 'instructions', 'focus', 'summary style'],
             value: prefs.summaryInstruction == null ? 'Default' : 'Your own',
             changed: prefs.summaryInstruction != null,
-            control: SettingsValue(
-              prefs.summaryInstruction == null ? 'Default' : 'Your own',
-            ),
+            control: AppPlatform.isAndroid
+                ? null
+                : SettingsValue(
+                    prefs.summaryInstruction == null ? 'Default' : 'Your own',
+                  ),
             onTap: () => unawaited(_editSummaryInstruction(prefs)),
           ),
         ],
