@@ -276,6 +276,39 @@ void main() {
       );
     });
 
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      testWidgets('on ${platform.name}, its button takes a whole fingertip '
+          'inside its row, around the same pill', (tester) async {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        await openWith(tester, 'denied');
+        final target = tester.getSize(action);
+        expect(target.width, greaterThanOrEqualTo(44));
+        expect(target.height, greaterThanOrEqualTo(44));
+        final pill = tester.getSize(
+          find.descendant(of: action, matching: find.byType(Material)).first,
+        );
+        expect(
+          pill.height,
+          platform == TargetPlatform.android
+              ? 40
+              : SettingsMetrics.controlHeight,
+        );
+        final row = find.ancestor(
+          of: action,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Container &&
+                widget.constraints?.minHeight ==
+                    SettingsMetrics.describedRowHeight + 4,
+          ),
+        );
+        final rowRect = tester.getRect(row.first);
+        final targetRect = tester.getRect(action);
+        expect(rowRect.top + 8, lessThanOrEqualTo(targetRect.top));
+        expect(targetRect.bottom, lessThanOrEqualTo(rowRect.bottom - 8));
+      });
+    }
+
     testWidgets('Kapy AI without the internet is offered until it is '
         'downloaded, and Download starts it', (tester) async {
       final wasAvailable = kapyAiAvailable;

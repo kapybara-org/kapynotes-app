@@ -482,6 +482,7 @@ class _SuggestionRowState extends State<_SuggestionRow> {
                 key: ValueKey('suggestion-${suggestion.id}-action'),
                 label: suggestion.action,
                 prominent: suggestion.prominent,
+                padded: !AppPlatform.hasPointer,
                 onPressed: suggestion.onAction,
               ),
               if (dismiss != null) ...[

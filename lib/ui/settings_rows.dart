@@ -625,6 +625,7 @@ class SettingsRowButton extends StatelessWidget {
     required this.onPressed,
     this.prominent = false,
     this.destructive = false,
+    this.padded = false,
   });
 
   final String label;
@@ -636,6 +637,10 @@ class SettingsRowButton extends StatelessWidget {
 
   /// Red words, for an action that can't be taken back.
   final bool destructive;
+
+  /// Whether the button answers a finger across a whole touch target around
+  /// it, in a row tall enough to hold one without growing.
+  final bool padded;
 
   @override
   Widget build(BuildContext context) {
@@ -656,7 +661,9 @@ class SettingsRowButton extends StatelessWidget {
         padding: EdgeInsets.symmetric(
           horizontal: android ? 18 : (touch ? 14 : 10),
         ),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        tapTargetSize: padded
+            ? MaterialTapTargetSize.padded
+            : MaterialTapTargetSize.shrinkWrap,
         backgroundColor: background,
         foregroundColor: foreground,
         disabledBackgroundColor: palette.controlBackground,
