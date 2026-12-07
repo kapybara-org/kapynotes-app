@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
@@ -401,6 +402,50 @@ void main() {
         await mouse.up();
         await tester.pumpAndSettle();
         expect(position.pixels, lessThan(position.maxScrollExtent - 60));
+      }, variant: TargetPlatformVariant.desktop());
+
+      testWidgets('a code block scrolled sideways keeps its left padding', (
+        tester,
+      ) async {
+        await showWide(tester);
+        tablePosition(tester, code).jumpTo(200);
+        await tester.pump();
+        final rect = tester.getRect(find.byKey(code));
+        final panel = tester
+            .element(find.byKey(code))
+            .palette
+            .codePanel
+            .toARGB32();
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byType(RepaintBoundary).first,
+        );
+        final origin = boundary.localToGlobal(Offset.zero);
+        final image = await tester.runAsync(boundary.toImage);
+        final data = await tester.runAsync(image!.toByteData);
+        bool inked(int x, int y) {
+          final at =
+              ((y - origin.dy.round()) * image.width +
+                  (x - origin.dx.round())) *
+              4;
+          return (data!.getUint8(at) << 16 |
+                  data.getUint8(at + 1) << 8 |
+                  data.getUint8(at + 2)) !=
+              panel & 0xFFFFFF;
+        }
+
+        final columns = [
+          for (var x = rect.left.round() + 2; x < rect.right - 2; x++)
+            if ([
+              for (var y = rect.top.round() + 9; y < rect.top + 25; y++) y,
+            ].any((y) => inked(x, y)))
+              x - rect.left.round(),
+        ];
+        expect(columns, isNotEmpty);
+        expect(
+          columns.first,
+          greaterThanOrEqualTo(10),
+          reason: 'no writing in the 10px of padding on the left',
+        );
       }, variant: TargetPlatformVariant.desktop());
 
       testWidgets('the copy button sits on a fade into the block\'s own '

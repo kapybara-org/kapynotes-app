@@ -570,6 +570,9 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
 /// stays with the answer's own list and a mouse drag with its text, so
 /// neither is taken here. On a desktop a thin scrollbar shows while the
 /// pointer is over it, for a mouse to drag.
+///
+/// A [padding] scrolls with what is inside it, but its left side stays: the
+/// writing goes under it rather than into it.
 class _SideScroll extends StatefulWidget {
   const _SideScroll({this.scrollKey, this.padding, required this.child});
 
@@ -593,13 +596,17 @@ class _SideScrollState extends State<_SideScroll> {
 
   @override
   Widget build(BuildContext context) {
-    final scroll = SingleChildScrollView(
+    final padding = widget.padding;
+    final scrolling = SingleChildScrollView(
       key: widget.scrollKey,
       controller: _controller,
       scrollDirection: Axis.horizontal,
-      padding: widget.padding,
+      padding: padding,
       child: widget.child,
     );
+    final scroll = padding == null
+        ? scrolling
+        : ClipRect(clipper: _PastLeftPadding(padding.left), child: scrolling);
     if (!AppPlatform.hasPointer) return scroll;
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -619,4 +626,17 @@ class _SideScrollState extends State<_SideScroll> {
       ),
     );
   }
+}
+
+/// What shows of a padded scroll view: all of it but its left padding.
+class _PastLeftPadding extends CustomClipper<Rect> {
+  const _PastLeftPadding(this.left);
+
+  final double left;
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTRB(left, 0, size.width, size.height);
+
+  @override
+  bool shouldReclip(_PastLeftPadding oldClipper) => oldClipper.left != left;
 }
