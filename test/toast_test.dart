@@ -78,6 +78,41 @@ void main() {
     expect(find.text('Copied'), findsNothing);
   });
 
+  testWidgets('a second action follows the first, and either ends the toast '
+      'as its own and runs, without what its going would do', (tester) async {
+    late BuildContext context;
+    await tester.pumpWidget(_harness((value) => context = value));
+    final ran = <String>[];
+
+    for (final pick in ['Undo', 'View']) {
+      Toast.show(
+        context,
+        'Moved to Archive',
+        action: 'Undo',
+        onAction: () => ran.add('Undo'),
+        secondAction: 'View',
+        onSecondAction: () => ran.add('View'),
+        onGone: () => ran.add('gone'),
+      );
+      await tester.pump();
+      expect(
+        tester.getRect(find.text('Undo')).right,
+        lessThan(tester.getRect(find.text('View')).left),
+      );
+      expect(
+        tester.getRect(find.text('View')).right,
+        lessThan(
+          tester.getRect(find.byKey(const ValueKey('toast-close'))).left,
+        ),
+      );
+      await tester.tap(find.text(pick));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Moved to Archive'), findsNothing);
+    }
+    expect(ran, ['Undo', 'View']);
+  });
+
   testWidgets('a toast with an action closes after eight seconds', (
     tester,
   ) async {

@@ -59,17 +59,19 @@ class Toast {
   @visibleForTesting
   static bool debugAnimateLifetimeInTests = false;
 
-  /// How long every toast stays, the bar along its foot draining meanwhile.
-  /// It waits while the pointer is on it or focus is inside it, and its ×
-  /// closes it at once.
+  /// How long a plain toast stays, the bar along its foot draining
+  /// meanwhile. Every toast's time waits while the pointer is on it or focus
+  /// is inside it, and its × closes it at once.
   static const Duration plainLifetime = Duration(seconds: 3);
 
-  /// How long a toast with an action stays: time enough to see it and reach
-  /// its Undo, its bar waiting meanwhile as the pointer or focus holds it.
+  /// How long a toast with an action stays, whatever the action: time
+  /// enough to see it and reach its Undo. With a screen reader on, it stays
+  /// until its action or × is used.
   static const Duration actionLifetime = Duration(seconds: 8);
 
-  /// How long one marked `long` stays: time enough to read what to do about
-  /// a result of several sentences on a phone, where nothing holds it.
+  /// How long a plain toast marked `long` stays: time enough to read what to
+  /// do about a result of several sentences on a phone, where nothing holds
+  /// it.
   static const Duration longLifetime = Duration(seconds: 5);
 
   /// How wide a phone's card grows. A phone's is narrower, so its card runs
@@ -94,7 +96,9 @@ class Toast {
 
   /// [action] names a button at the toast's end that runs [onAction], such
   /// as Undo after a note is deleted. A toast with one stays longer, so
-  /// there is time to reach it: see [actionLifetime].
+  /// there is time to reach it: see [actionLifetime]. [secondAction] names
+  /// one more after it that runs [onSecondAction], as View follows Undo
+  /// after a desktop's note is archived.
   ///
   /// [onGone] runs once the toast goes without its action: its time up, its
   /// × pressed, another toast in its place, or the app leaving the foreground (see
@@ -107,6 +111,8 @@ class Toast {
     bool isError = false,
     String? action,
     VoidCallback? onAction,
+    String? secondAction,
+    VoidCallback? onSecondAction,
     VoidCallback? onGone,
     bool long = false,
   }) {
@@ -119,6 +125,8 @@ class Toast {
       isError: isError,
       action: action,
       onAction: onAction,
+      secondAction: secondAction,
+      onSecondAction: onSecondAction,
       onGone: onGone,
       long: long,
     );
@@ -133,6 +141,8 @@ class Toast {
     bool isError = false,
     String? action,
     VoidCallback? onAction,
+    String? secondAction,
+    VoidCallback? onSecondAction,
     VoidCallback? onGone,
     bool long = false,
   }) {
@@ -145,6 +155,9 @@ class Toast {
       progress: false,
       long: long,
       action: action == null || onAction == null ? null : (action, onAction),
+      secondAction: secondAction == null || onSecondAction == null
+          ? null
+          : (secondAction, onSecondAction),
       onGone: onGone,
     );
   }
@@ -185,6 +198,7 @@ class Toast {
     required bool progress,
     bool long = false,
     (String, VoidCallback)? action,
+    (String, VoidCallback)? secondAction,
     VoidCallback? onGone,
   }) {
     _current?.remove();
@@ -192,6 +206,17 @@ class Toast {
     _gone();
     _whenGone = onGone;
     final generation = ++_generation;
+    // An action ends the toast, without its onGone, and then runs.
+    (String, VoidCallback) ending((String, VoidCallback) action) => (
+      action.$1,
+      () {
+        if (_generation == generation) {
+          _whenGone = null;
+          _dismiss();
+        }
+        action.$2();
+      },
+    );
     late final OverlayEntry entry;
     entry = OverlayEntry(
       builder: (context) => _ToastBody(
@@ -199,18 +224,8 @@ class Toast {
         icon: icon,
         isError: isError,
         progress: progress,
-        action: action == null
-            ? null
-            : (
-                action.$1,
-                () {
-                  if (_generation == generation) {
-                    _whenGone = null;
-                    _dismiss();
-                  }
-                  action.$2();
-                },
-              ),
+        action: action == null ? null : ending(action),
+        secondAction: secondAction == null ? null : ending(secondAction),
         duration:
             progress ||
                 AppPlatform.isFlutterTest && !debugAnimateLifetimeInTests
@@ -335,6 +350,7 @@ class _ToastBody extends StatefulWidget {
     required this.onEnd,
     required this.onDisposed,
     this.action,
+    this.secondAction,
   });
 
   final String message;
@@ -345,6 +361,7 @@ class _ToastBody extends StatefulWidget {
   final bool isError;
   final bool progress;
   final (String, VoidCallback)? action;
+  final (String, VoidCallback)? secondAction;
   final Duration? duration;
 
   /// Ends the toast, as its time up and its × both do.
@@ -537,24 +554,27 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
       overflow: TextOverflow.ellipsis,
       style: textStyle,
     );
-    final button = switch (widget.action) {
-      (final label, final onPressed) => TextButton(
-        key: const ValueKey('toast-action'),
-        onPressed: onPressed,
-        style: TextButton.styleFrom(
-          foregroundColor: palette.accentText,
-          minimumSize: const Size(0, Toast._actionHeight),
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          textStyle: textStyle?.copyWith(
-            fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+    Widget? actionButton((String, VoidCallback)? action, String key) =>
+        switch (action) {
+          (final label, final onPressed) => TextButton(
+            key: ValueKey(key),
+            onPressed: onPressed,
+            style: TextButton.styleFrom(
+              foregroundColor: palette.accentText,
+              minimumSize: const Size(0, Toast._actionHeight),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              textStyle: textStyle?.copyWith(
+                fontWeight: AppWeight.font(AppWeight.regular),
+                fontVariations: AppWeight.wght(AppWeight.regular),
+              ),
+            ),
+            child: Text(label),
           ),
-        ),
-        child: Text(label),
-      ),
-      null => null,
-    };
+          null => null,
+        };
+    final button = actionButton(widget.action, 'toast-action');
+    final second = actionButton(widget.secondAction, 'toast-second-action');
     final close = CompactIconButton(
       key: const ValueKey('toast-close'),
       icon: KapyIcon(
@@ -606,6 +626,7 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
           const SizedBox(width: 9),
           Flexible(child: text),
           if (button != null) ...[const SizedBox(width: 4), button],
+          ?second,
           const SizedBox(width: 2),
           close,
         ],
@@ -659,6 +680,11 @@ class _ToastBodyState extends State<_ToastBody> with TickerProviderStateMixin {
                 child: Center(child: button),
               ),
             ],
+            if (second != null)
+              SizedBox(
+                height: Toast._phoneRow,
+                child: Center(child: second),
+              ),
             close,
           ],
         ),

@@ -513,6 +513,9 @@ void main() {
 
       await archive(tester, 'Second');
       expect(find.text('Moved to Archive'), findsOneWidget);
+      final undo = tester.getRect(find.text('Undo'));
+      final view = tester.getRect(find.text('View'));
+      expect(undo.right, lessThan(view.left), reason: 'Undo comes first');
       expect(_titles(tester), ['Third', 'First']);
       expect(_note('Second').isArchived, isTrue);
 
@@ -522,6 +525,20 @@ void main() {
       expect(_titles(tester), ['Third', 'Second', 'First']);
       expect(tester.widget<NoteRow>(_row('Second')).selected, isTrue);
       expect(prefs.lastOpenedNoteId, _note('Second').id);
+    });
+
+    testWidgets('keeps View after Undo, which opens Archive on the note', (
+      tester,
+    ) async {
+      await _pump(tester);
+      await archive(tester, 'Second');
+
+      await tester.tap(find.text('View'));
+      await tester.pumpAndSettle();
+      expect(find.text('Moved to Archive'), findsNothing);
+      expect(_note('Second').isArchived, isTrue);
+      expect(_titles(tester), ['Second']);
+      expect(tester.widget<NoteRow>(_row('Second')).selected, isTrue);
     });
 
     testWidgets('stays eight seconds, as a delete’s Undo does', (tester) async {

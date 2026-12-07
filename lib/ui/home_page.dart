@@ -2966,6 +2966,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         widget.notes.undoArchive(archived);
         _reopenInItsPlace(reopen, place, inItsPlace);
       },
+      secondAction: _touchLayout ? null : 'View',
+      onSecondAction: () => _viewArchived(going.first),
     );
   }
 
@@ -3525,6 +3527,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (_drawingsOnly) return _setSelectedId(null);
     _workspace.reconcile(_rowNoteIds);
     _adoptWorkspaceSelection(previous);
+  }
+
+  /// The archive toast's View: Notes with Archive chosen, on the note that
+  /// was just filed there.
+  void _viewArchived(String id) {
+    if (!mounted || !(widget.notes.byId(id)?.isArchived ?? false)) return;
+    _showSpace(LibrarySpace.notes);
+    _toggleArchive();
+    setState(() => _setSelectedId(id));
+    widget.prefs.lastOpenedNoteId = id;
   }
 
   Future<void> _toggleHiddenNotes() async {
