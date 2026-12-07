@@ -91,6 +91,10 @@ void main() {
     await shot('150-narrow-settings');
     expect(find.byKey(const ValueKey('settings-done')), findsOneWidget);
 
+    // Too narrow for the sidebar beside a section, Settings opens on its
+    // sections.
+    await tester.tap(find.byKey(const ValueKey('settings-section-appearance')));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const ValueKey('zoom-setting')));
     await shot('150-narrow-settings-zoom-row');
     expect(find.text('150%'), findsOneWidget);
