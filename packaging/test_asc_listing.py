@@ -59,6 +59,7 @@ class FakeAsc:
         self.parts = {}
         self.requests = []
         self.ignore_reorder = False
+        self.uploads_go_first = False
         self.ignore_patch = False
         self.delivery = "COMPLETE"
         self.next_id = 0
@@ -145,6 +146,8 @@ class FakeAsc:
         if parts[0] == "appScreenshotSets" and parts[2:] == ["appScreenshots"]:
             return 200, {"data": [self.screenshot(s) for s in self.shots[parts[1]]]}
         if parts[0] == "appScreenshotSets" and parts[2:] == ["relationships", "appScreenshots"]:
+            if sorted(item["id"] for item in body["data"]) != sorted(s["id"] for s in self.shots[parts[1]]):
+                return 409, {"errors": [{"code": "ENTITY_ERROR.RELATIONSHIP.INVALID"}]}
             if not self.ignore_reorder:
                 by_id = {s["id"]: s for s in self.shots[parts[1]]}
                 self.shots[parts[1]] = [by_id[item["id"]] for item in body["data"]]
@@ -154,7 +157,10 @@ class FakeAsc:
             set_id = body["data"]["relationships"]["appScreenshotSet"]["data"]["id"]
             size = body["data"]["attributes"]["fileSize"]
             half = size // 2
-            self.shots[set_id].append(self.shot(shot_id, None, "AWAITING_UPLOAD"))
+            if len(self.shots[set_id]) >= asc_listing.SHOTS_PER_SET:
+                return 409, {"errors": [{"code": "ENTITY_ERROR.ATTRIBUTE.INVALID.TOO_MANY"}]}
+            self.shots[set_id].insert(0 if self.uploads_go_first else len(self.shots[set_id]),
+                                      self.shot(shot_id, None, "AWAITING_UPLOAD"))
             operations = [{"method": "PUT", "url": f"{UPLOAD_HOST}/{shot_id}", "offset": 0, "length": half,
                            "requestHeaders": [{"name": "Content-Type", "value": "image/png"}]},
                           {"method": "PUT", "url": f"{UPLOAD_HOST}/{shot_id}", "offset": half,
@@ -286,6 +292,18 @@ class AscListingTest(unittest.TestCase):
         self.assertEqual(self.checksums("s-live"), ["old"] * 5)
         self.assertIn("read back APP_IPHONE_67            8 screenshot(s), in order", out)
         self.assertNotIn(UPLOAD_HOST, out)
+
+    def test_version_clears_a_full_set_before_it_uploads(self):
+        self.api.shots["s-phone"] = [self.api.shot(f"old{i}", f"old{i}") for i in range(10)]
+        _, failed = self.run_mode("version")
+        self.assertIsNone(failed, failed)
+        self.assertEqual(self.checksums("s-phone"), [asc_listing.md5_of(p) for p in self.phone])
+
+    def test_version_puts_the_shots_in_filename_order_whatever_order_apple_keeps(self):
+        self.api.uploads_go_first = True
+        _, failed = self.run_mode("version")
+        self.assertIsNone(failed, failed)
+        self.assertEqual(self.checksums("s-phone"), [asc_listing.md5_of(p) for p in self.phone])
 
     def test_version_uploads_the_ipad_set_once_its_folder_exists(self):
         pad = self.art("ipad-13", 3, (2064, 2752))
