@@ -1,0 +1,8 @@
+Easier folders, clearer messages, and help when the microphone is silent.
+
+- If no sound reaches the microphone, recording stops its clock and asks what to do.
+- Messages show how long they stay, with a button to close them.
+- Folder rows are bigger and easier to tap.
+- It’s clear when you’re not signed in and your notes are only on this device.
+- Recaps are now for months and years.
+- Kapy Notes now sends an anonymous count once a day. Turn it off in Settings › About & updates.
