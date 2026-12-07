@@ -183,12 +183,12 @@ void main() {
     expect(access.transcription, (
       engine: TranscriptEngine.device,
       cloudSelectable: false,
-      note: 'Cloud transcription is on Pro',
+      note: 'Online speech to text is on Pro',
     ));
     expect(access.summaries, (
       engine: SummaryEngine.device,
       cloudSelectable: false,
-      note: 'Cloud summaries are on Pro',
+      note: 'Online summaries are on Pro',
     ));
   });
 
@@ -200,9 +200,9 @@ void main() {
       expect(access.transcription, (
         engine: TranscriptEngine.cloud,
         cloudSelectable: true,
-        note: "Cloud is used for Hindi, which this device can't transcribe",
+        note: "Online is used for Hindi, which this device can't transcribe",
       ));
-      expect(access.summaries.note, 'Cloud summaries are on Pro');
+      expect(access.summaries.note, 'Online summaries are on Pro');
     },
   );
 

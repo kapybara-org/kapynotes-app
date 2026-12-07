@@ -355,8 +355,8 @@ void main() {
         cloudAccess: access,
       );
 
-      expect(find.text('Cloud transcription is on Pro'), findsOneWidget);
-      expect(find.text('Cloud summaries are on Pro'), findsOneWidget);
+      expect(find.text('Online speech to text is on Pro'), findsOneWidget);
+      expect(find.text('Online summaries are on Pro'), findsOneWidget);
       expect(_segment(tester, 'transcribe-with-cloud').enabled, isFalse);
       expect(_segment(tester, 'summarise-with-cloud').enabled, isFalse);
       // What the person chose stays saved for the day they have Pro.
@@ -377,11 +377,11 @@ void main() {
 
       expect(
         find.text(
-          "Cloud is used for Hindi, which this device can't transcribe",
+          "Online is used for Hindi, which this device can't transcribe",
         ),
         findsOneWidget,
       );
-      expect(find.text('Cloud summaries are on Pro'), findsOneWidget);
+      expect(find.text('Online summaries are on Pro'), findsOneWidget);
     });
 
     testWidgets('Linux summarises in the cloud, with nothing on the device', (
@@ -398,7 +398,7 @@ void main() {
 
       expect(find.byKey(const ValueKey('summarise-with-device')), findsNothing);
       expect(find.byKey(const ValueKey('local-summary-line')), findsNothing);
-      expect(find.text('Cloud summaries are on Pro'), findsOneWidget);
+      expect(find.text('Online summaries are on Pro'), findsOneWidget);
     });
   });
 
