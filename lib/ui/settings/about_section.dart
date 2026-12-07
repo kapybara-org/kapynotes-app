@@ -1,59 +1,60 @@
 part of '../settings_dialog.dart';
 
+/// About's page one level in: every release.
+const _earlierPage = 'earlier';
+
 extension _AboutSection on _SettingsDialogState {
-  List<Widget> _aboutPane() => widget.updates == null
-      ? [
-          _StoreAboutPane(updates: widget.storeUpdates!),
-          SizedBox(height: SettingsMetrics.groupGap),
-          ..._fromGroups(_aboutGroups()),
-        ]
-      : [
-          ..._fromGroups(_aboutGroups()),
-          SizedBox(height: SettingsMetrics.groupGap),
-          // Keyed here rather than on the group below it: a search result
-          // scrolls to what it lands on and lights it, and the group is
-          // taller than the window by a dozen releases.
-          SettingsLabel(
-            widget.updates!.hasUpdate ? "What's new" : 'Release notes',
-            key: const ValueKey('changelog'),
-          ),
-          _ChangelogGroup(updates: widget.updates!),
-        ];
+  List<Widget> _aboutPane() {
+    final updates = widget.updates;
+    if (updates == null) {
+      return [_StoreAboutPane(updates: widget.storeUpdates!)];
+    }
+    return [
+      _AboutHeader(key: const ValueKey('app-version'), updates: updates),
+      SizedBox(height: SettingsMetrics.groupGap),
+      ..._fromGroups(_aboutGroups()),
+      SizedBox(height: SettingsMetrics.groupGap),
+      _ReleaseNotes(
+        key: const ValueKey('changelog'),
+        updates: updates,
+        onEarlier: () => _openSubpage(_earlierPage),
+      ),
+    ];
+  }
+
+  /// Every release, one level into About.
+  ({String title, List<Widget> children})? _aboutSubpage(String page) {
+    final updates = widget.updates;
+    if (page != _earlierPage || updates == null) return null;
+    return (
+      title: 'Earlier versions',
+      children: [_ChangelogGroup(updates: updates)],
+    );
+  }
 
   List<_Group> _aboutGroups() {
     final updates = widget.updates;
+    if (updates == null) return const [];
     return [
-      if (updates != null)
-        _Group(
-          'Kapy Notes',
-          [
-            _Setting(
-              'app-version',
-              'Version',
-              keywords: ['build', 'about', 'release'],
-              value: updates.currentVersion,
-              row: _VersionRow(updates: updates),
-            ),
-            if (!AppPlatform.isFlatpak)
-              _Setting(
-                'update-row',
-                'Check for updates',
-                keywords: ['update', 'upgrade', 'new version'],
-                row: _UpdateRow(updates: updates),
-              ),
-            if (AppPlatform.hasAutoUpdate)
-              _toggle(
-                'update-auto-download',
-                'Download updates automatically',
-                'So updating takes one click',
-                value: updates.autoDownload,
-                onChanged: (value) => updates.autoDownload = value,
-                byDefault: true,
-                keywords: ['auto update', 'automatic', 'background', 'restart'],
-              ),
-          ],
-          after: [SettingsNote(_updatesNote(updates))],
-        ),
+      _Group(null, [
+        if (!AppPlatform.isFlatpak)
+          _Setting(
+            'update-row',
+            'Check for updates',
+            keywords: ['update', 'upgrade', 'new version', 'version'],
+            row: _UpdateRow(updates: updates),
+          ),
+        if (AppPlatform.hasAutoUpdate)
+          _toggle(
+            'update-auto-download',
+            'Download updates automatically',
+            'So updating takes one click',
+            value: updates.autoDownload,
+            onChanged: (value) => updates.autoDownload = value,
+            byDefault: true,
+            keywords: ['auto update', 'automatic', 'background', 'restart'],
+          ),
+      ], note: _updatesNote(updates)),
     ];
   }
 
@@ -72,6 +73,10 @@ extension _AboutSection on _SettingsDialogState {
     if (!updates.autoDownload) {
       return 'Checks for updates daily. Nothing downloads until you choose '
           'Download.';
+    }
+    if (updates.staged != null) {
+      return 'New versions download in the background and wait for you to '
+          'restart.';
     }
     return AppPlatform.isMacOS
         ? 'Checks for updates daily and downloads them in the background. A '
@@ -189,64 +194,102 @@ class _UpdateRow extends StatelessWidget {
   }
 
   @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: updates,
+    builder: (context, _) {
+      final available = updates.available;
+      final ready = updates.staged != null;
+      final busy =
+          updates.isChecking || updates.isDownloading || updates.isInstalling;
+      final label = ready
+          ? 'Update and restart'
+          : available != null
+          ? 'Download'
+          : 'Check';
+      final line = ready && updates.downloadError == null ? null : _subtitle();
+      return SettingsRow(
+        title: _title(),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (line != null) ...[
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 220),
+                child: Text(
+                  line,
+                  key: const ValueKey('update-status'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: chromeStyle(
+                    size: SettingsMetrics.subtitleSize,
+                    line: SettingsMetrics.subtitleLine,
+                    weight: AppWeight.regular,
+                    color: context.palette.textTertiary,
+                    tabular: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+            ],
+            SettingsRowButton(
+              key: const ValueKey('update-action'),
+              label: label,
+              prominent: ready || available != null,
+              onPressed: busy ? null : () => unawaited(_runAction(context)),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+/// About's header: the app's icon and name, and the version that is running.
+class _AboutHeader extends StatelessWidget {
+  const _AboutHeader({super.key, required this.updates});
+
+  final UpdateChecker updates;
+
+  @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     return ListenableBuilder(
       listenable: updates,
       builder: (context, _) {
-        final available = updates.available;
-        final ready = updates.staged != null;
-        final busy =
-            updates.isChecking || updates.isDownloading || updates.isInstalling;
-        final label = ready
-            ? 'Update and restart'
-            : available != null
-            ? 'Download'
-            : 'Check';
-        return SettingsRow(
-          title: _title(),
-          subtitle: _subtitle(),
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
+        final version = updates.currentVersion;
+        final build = updates.currentBuild;
+        final upToDate = updates.lastChecked != null && !updates.hasUpdate;
+        final line = [
+          if (version.isEmpty)
+            'Reading the installed version'
+          else
+            'Version $version${build.isEmpty ? '' : ' ($build)'}',
+          if (upToDate) 'Up to date',
+        ].join(' · ');
+        return Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Column(
             children: [
-              if (available != null && available.notesUrl.isNotEmpty) ...[
-                IconButton(
-                  key: const ValueKey('update-release-notes'),
-                  onPressed: () => _openLink(context, available.notesUrl),
-                  icon: const KapyIcon(KapyIcons.openExternalRounded, size: 15),
+              const AppLogo(size: 56, excludeFromSemantics: true),
+              const SizedBox(height: 14),
+              Text(
+                'Kapy Notes',
+                style: chromeStyle(
+                  size: 18,
+                  line: 24,
+                  weight: AppWeight.semibold,
+                  color: palette.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                line,
+                style: chromeStyle(
+                  size: 12,
+                  line: 16,
+                  weight: AppWeight.regular,
                   color: palette.textTertiary,
-                  tooltip: "What's new",
-                  visualDensity: VisualDensity.compact,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 28,
-                    height: 28,
-                  ),
-                  padding: EdgeInsets.zero,
-                ),
-                const SizedBox(width: 8),
-              ],
-              TextButton(
-                key: const ValueKey('update-action'),
-                onPressed: busy ? null : () => unawaited(_runAction(context)),
-                style: TextButton.styleFrom(
-                  minimumSize: Size(72, SettingsMetrics.controlHeight),
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  backgroundColor: available != null || ready
-                      ? palette.selectedBackground
-                      : palette.controlBackground,
-                  foregroundColor: palette.textPrimary,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppRadii.control),
-                  ),
-                ),
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: SettingsMetrics.buttonLabelSize,
-                    fontWeight: AppWeight.font(AppWeight.regular),
-                    fontVariations: AppWeight.wght(AppWeight.regular),
-                  ),
+                  tabular: true,
                 ),
               ),
             ],
@@ -257,12 +300,150 @@ class _UpdateRow extends StatelessWidget {
   }
 }
 
-/// The pending release, or the full history when the app is up to date.
+/// What the ready version brings, or what the running one brought: its
+/// summary and changes, then Earlier versions and the changelog online.
+class _ReleaseNotes extends StatefulWidget {
+  const _ReleaseNotes({
+    super.key,
+    required this.updates,
+    required this.onEarlier,
+  });
+
+  final UpdateChecker updates;
+  final VoidCallback onEarlier;
+
+  @override
+  State<_ReleaseNotes> createState() => _ReleaseNotesState();
+}
+
+class _ReleaseNotesState extends State<_ReleaseNotes> {
+  late final Listenable _listenable = Listenable.merge([
+    widget.updates,
+    widget.updates.history,
+  ]);
+  String? _requested;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.updates.addListener(_load);
+    _load();
+  }
+
+  /// Asks for the release on show: the ready one by its version, or the
+  /// whole history, whose newest entry is the running build's.
+  void _load() {
+    final version = widget.updates.available?.version ?? '';
+    if (_requested == version) return;
+    _requested = version;
+    final history = widget.updates.history;
+    unawaited(
+      version.isEmpty ? history.load() : history.loadForVersion(version),
+    );
+  }
+
+  @override
+  void dispose() {
+    widget.updates.removeListener(_load);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _listenable,
+    builder: (context, _) {
+      final palette = context.palette;
+      final updates = widget.updates;
+      final history = updates.history;
+      final pending = updates.available?.version;
+      final wanted = pending ?? updates.currentVersion;
+      final release =
+          history.releases.where((r) => r.version == wanted).firstOrNull ??
+          (pending == null ? history.releases.firstOrNull : null);
+      final changes = release == null
+          ? const <String>[]
+          : pending != null
+          ? release.updateHighlights
+          : release.changes;
+      final body = chromeStyle(
+        size: SettingsMetrics.titleSize,
+        line: SettingsMetrics.titleLine + 1,
+        weight: AppWeight.regular,
+        color: palette.textSecondary,
+      );
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SettingsLabel(
+            release == null
+                ? (pending != null ? "What's new" : 'Release notes')
+                : pending != null
+                ? "What's new in ${release.version}"
+                : 'Release notes · ${release.version}',
+          ),
+          SettingsGroup(
+            children: [
+              if (release == null)
+                _ChangelogStatusRow(history: history)
+              else
+                Padding(
+                  key: ValueKey('release-notes-${release.version}'),
+                  padding: EdgeInsets.fromLTRB(
+                    SettingsMetrics.inset,
+                    12,
+                    SettingsMetrics.inset,
+                    10,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (release.summary.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            release.summary,
+                            style: body.copyWith(color: palette.textPrimary),
+                          ),
+                        ),
+                      for (final change in changes)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SizedBox(
+                                width: 12,
+                                child: Text('•', style: body),
+                              ),
+                              Expanded(child: Text(change, style: body)),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              SettingsRow(
+                key: const ValueKey('earlier-versions'),
+                title: 'Earlier versions',
+                onTap: widget.onEarlier,
+                trailing: SettingsGlyphIcon(
+                  SettingsGlyph.drill,
+                  size: SettingsMetrics.chevronSize,
+                  color: palette.textTertiary,
+                ),
+              ),
+              const _ChangelogLinkRow(),
+            ],
+          ),
+        ],
+      );
+    },
+  );
+}
+
+/// Every release, newest first, each opening to the notes it shipped with.
 ///
-/// Read from the site rather than built in: see [ReleaseHistory]. A pending
-/// update is deliberately a one-release view. Someone deciding whether to
-/// install 1.2.0 should see what 1.2.0 changes, not the entire history below
-/// it. Without a pending update this remains the browsable release index.
+/// Read from the site rather than built in: see [ReleaseHistory].
 class _ChangelogGroup extends StatefulWidget {
   const _ChangelogGroup({required this.updates});
 
@@ -280,87 +461,38 @@ class _ChangelogGroupState extends State<_ChangelogGroup> {
     widget.updates.history,
   ]);
 
-  /// The versions whose notes are open, or null until somebody has opened or
-  /// closed one — which is when the newest is showing on its own. Kept as a
-  /// nullable rather than seeded from the list, because the list arrives
-  /// after the first build and state must not be invented during one.
-  Set<String>? _open;
-  bool _requestedHistory = false;
-  String? _requestedVersion;
+  /// The versions whose notes are open.
+  final Set<String> _open = {};
 
   @override
   void initState() {
     super.initState();
-    widget.updates.addListener(_updateRequestedRelease);
-    _loadRelevantHistory();
+    unawaited(widget.updates.history.load());
   }
 
-  /// The manifest and changelog are cached independently. If the manifest
-  /// discovers a release after this pane opens, ask for that exact entry and
-  /// open it rather than leaving the previously cached history on screen.
-  void _updateRequestedRelease() {
-    final version = widget.updates.available?.version;
-    if (_requestedHistory && version == _requestedVersion) return;
-    _open = null;
-    _loadRelevantHistory();
-  }
-
-  void _loadRelevantHistory() {
-    final version = widget.updates.available?.version;
-    _requestedHistory = true;
-    _requestedVersion = version;
-    unawaited(
-      version == null
-          ? widget.updates.history.load()
-          : widget.updates.history.loadForVersion(version),
-    );
-  }
-
-  Set<String> _openIn(List<ReleaseNote> releases) =>
-      _open ?? {if (releases.isNotEmpty) releases.first.version};
-
-  void _toggle(ReleaseNote release, Set<String> open) => setState(() {
-    _open = open.contains(release.version)
-        ? (Set.of(open)..remove(release.version))
-        : (Set.of(open)..add(release.version));
+  void _toggle(ReleaseNote release) => setState(() {
+    if (!_open.remove(release.version)) _open.add(release.version);
   });
-
-  @override
-  void dispose() {
-    widget.updates.removeListener(_updateRequestedRelease);
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _listenable,
     builder: (context, _) {
       final history = widget.updates.history;
-      final pendingVersion = widget.updates.available?.version;
-      final releases = pendingVersion == null
-          ? history.releases
-          : history.releases
-                .where((release) => release.version == pendingVersion)
-                .take(1)
-                .toList(growable: false);
-      final open = _openIn(releases);
       return SettingsGroup(
         children: [
-          if (releases.isEmpty)
+          if (history.releases.isEmpty)
             _ChangelogStatusRow(history: history)
           else
-            for (final release in releases)
+            for (final release in history.releases)
               _ReleaseRow(
                 release: release,
                 installed: release.version == widget.updates.currentVersion,
-                compact: pendingVersion != null,
-                open: open.contains(release.version),
-                onToggle: () => _toggle(release, open),
+                compact: false,
+                open: _open.contains(release.version),
+                onToggle: () => _toggle(release),
               ),
-          // The public history is useful while browsing past releases, but
-          // would turn the focused update view back into the long changelog
-          // it intentionally replaces.
-          if (pendingVersion == null) const _ChangelogLinkRow(),
+          const _ChangelogLinkRow(),
         ],
       );
     },
@@ -868,35 +1000,19 @@ class _ChangelogLinkRow extends StatelessWidget {
   const _ChangelogLinkRow();
 
   @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Semantics(
-      link: true,
-      child: InkWell(
-        key: const ValueKey('changelog-page'),
-        onTap: () => unawaited(_openChangelogPage(context)),
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: SettingsMetrics.inset),
-          child: Row(
-            children: [
-              const Expanded(
-                child: SettingsRowCopy(
-                  title: 'Changelog',
-                  subtitle: 'View every release on kapynotes.com',
-                ),
-              ),
-              const SizedBox(width: 8),
-              KapyIcon(
-                KapyIcons.openExternalRounded,
-                size: 15,
-                color: palette.textTertiary,
-              ),
-            ],
-          ),
-        ),
+  Widget build(BuildContext context) => Semantics(
+    link: true,
+    child: SettingsRow(
+      key: const ValueKey('changelog-page'),
+      title: 'Changelog on kapynotes.com',
+      onTap: () => unawaited(_openChangelogPage(context)),
+      trailing: SettingsGlyphIcon(
+        SettingsGlyph.external,
+        size: SettingsMetrics.chevronSize,
+        color: context.palette.textTertiary,
       ),
-    );
-  }
+    ),
+  );
 }
 
 final Uri _changelogPage = Uri.parse('https://kapynotes.com/changelog');
@@ -919,23 +1035,4 @@ Future<void> _openChangelogPage(BuildContext context) async {
     icon: KapyIcons.errorOutlined,
     isError: true,
   );
-}
-
-/// The version that is running, and its build.
-class _VersionRow extends StatelessWidget {
-  const _VersionRow({required this.updates});
-
-  final UpdateChecker updates;
-
-  @override
-  Widget build(BuildContext context) {
-    final version = updates.currentVersion;
-    final build = updates.currentBuild;
-    return SettingsRow(
-      title: version.isEmpty ? 'Kapy Notes' : 'Kapy Notes $version',
-      subtitle: build.isEmpty
-          ? 'Reading the installed version'
-          : 'Build $build',
-    );
-  }
 }
