@@ -497,6 +497,67 @@ void main() {
     expect(notes.tombstones, isEmpty);
   });
 
+  group('Moved to Archive, with Undo', () {
+    Future<void> archive(WidgetTester tester, String title) async {
+      final note = _note(title);
+      await _rightClick(tester, title);
+      await tester.tap(_item('archive', note));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('offers Undo, which puts the note back in its place and '
+        'opens it again where it was open', (tester) async {
+      await _pump(tester);
+      await tester.tap(_row('Second'));
+      await tester.pumpAndSettle();
+
+      await archive(tester, 'Second');
+      expect(find.text('Moved to Archive'), findsOneWidget);
+      final undo = tester.getRect(find.text('Undo'));
+      final view = tester.getRect(find.text('View'));
+      expect(undo.right, lessThan(view.left), reason: 'Undo comes first');
+      expect(_titles(tester), ['Third', 'First']);
+      expect(_note('Second').isArchived, isTrue);
+
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(_note('Second').isArchived, isFalse);
+      expect(_titles(tester), ['Third', 'Second', 'First']);
+      expect(tester.widget<NoteRow>(_row('Second')).selected, isTrue);
+      expect(prefs.lastOpenedNoteId, _note('Second').id);
+    });
+
+    testWidgets('keeps View after Undo, which opens Archive on the note', (
+      tester,
+    ) async {
+      await _pump(tester);
+      await archive(tester, 'Second');
+
+      await tester.tap(find.text('View'));
+      await tester.pumpAndSettle();
+      expect(find.text('Moved to Archive'), findsNothing);
+      expect(_note('Second').isArchived, isTrue);
+      expect(_titles(tester), ['Second']);
+      expect(tester.widget<NoteRow>(_row('Second')).selected, isTrue);
+    });
+
+    testWidgets('stays eight seconds, as a delete’s Undo does', (tester) async {
+      final animated = Toast.debugAnimateLifetimeInTests;
+      Toast.debugAnimateLifetimeInTests = true;
+      addTearDown(() => Toast.debugAnimateLifetimeInTests = animated);
+      await _pump(tester);
+
+      await _rightClick(tester, 'Second');
+      await tester.tap(_item('archive', _note('Second')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 7800));
+      expect(find.text('Undo'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Undo'), findsNothing);
+    });
+  });
+
   group('Note deleted, with Undo', () {
     testWidgets('a second delete leaves the first in Recently deleted, and its '
         'own Undo puts that note back, pinned, in its place', (tester) async {

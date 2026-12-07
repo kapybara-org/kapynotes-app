@@ -358,14 +358,22 @@ class RecapNote {
   final List<String> names;
 }
 
-/// [minutes] as a recap says it: "12 minutes", "3 h 20", "31 hours".
+/// [minutes] as a recap says it: "12 minutes", "3 h 20", "31 hours", each
+/// number held to its unit by a no-break space so a line never splits it.
 String recapDuration(int minutes) {
-  if (minutes < 60) return _count(minutes, 'minute', 'minutes');
+  if (minutes < 60) return _joined(minutes, 'minute', 'minutes');
   final hours = minutes ~/ 60;
   final rest = minutes % 60;
-  if (rest == 0) return _count(hours, 'hour', 'hours');
-  return '$hours h $rest';
+  if (rest == 0) return _joined(hours, 'hour', 'hours');
+  return recapHoursAndMinutes(hours, rest);
 }
+
+/// "3 h 20", with no-break spaces.
+String recapHoursAndMinutes(int hours, int minutes) =>
+    '$hours\u00A0h\u00A0$minutes';
+
+String _joined(int n, String one, String many) =>
+    '${_figures(n)}\u00A0${n == 1 ? one : many}';
 
 final RegExp _named = RegExp(
   r'^(?:[-*•]|\d+[.)])?\s*HIGHLIGHT\s*:([^|]*)\|',

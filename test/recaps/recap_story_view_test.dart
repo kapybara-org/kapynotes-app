@@ -306,6 +306,7 @@ void main() {
       );
       expect(tester.getSize(frame), RecapStoryView.frame);
       expect(tester.getCenter(frame).dx, 720);
+      expect(find.textContaining('Esc to close'), findsOneWidget);
       final barrier = tester.widget<ModalBarrier>(
         find.byType(ModalBarrier).last,
       );
@@ -347,9 +348,70 @@ void main() {
       expect(find.byType(RecapStoryView), findsNothing);
     });
 
-    testWidgets('a tablet keeps the full-screen story', (tester) async {
-      await open(tester, sampleYear(), size: const Size(1024, 1366));
-      expect(find.bySemanticsLabel('Next card'), findsNothing);
+    for (final (name, size) in [
+      ('a 7 inch tablet', const Size(600, 960)),
+      ('an iPad mini', const Size(744, 1133)),
+      ('a 10 inch Android tablet', const Size(800, 1280)),
+      ('an iPad 13 inch', const Size(1032, 1376)),
+      ('an iPad 13 inch on its side', const Size(1376, 1032)),
+    ]) {
+      testWidgets('$name gets the centred frame, not the phone page', (
+        tester,
+      ) async {
+        await open(tester, sampleMonth(), size: size);
+        final frame = find.byWidgetPredicate(
+          (widget) =>
+              widget is Container &&
+              widget.constraints?.maxWidth == RecapStoryView.frame.width,
+        );
+        expect(find.bySemanticsLabel('Next card'), findsOneWidget);
+        expect(tester.getSize(frame), RecapStoryView.frame);
+        expect(tester.getCenter(frame).dx, size.width / 2);
+        expect(tester.getRect(frame).top, greaterThan(0));
+        expect(tester.getRect(frame).bottom, lessThan(size.height));
+      });
+    }
+
+    testWidgets('a tablet has no keyboard hint under the frame', (
+      tester,
+    ) async {
+      await open(tester, sampleMonth(), size: const Size(1032, 1376));
+      expect(find.bySemanticsLabel('Next card'), findsOneWidget);
+      expect(find.textContaining('Esc to close'), findsNothing);
+    });
+
+    testWidgets('a tap beside the frame closes it on an iPad', (tester) async {
+      await open(tester, sampleYear(), size: const Size(1032, 1376));
+      await tester.tapAt(const Offset(10, 10));
+      await settle(tester);
+      expect(find.byType(RecapStoryView), findsNothing);
+    });
+
+    for (final (name, size) in [
+      ('an iPhone on its side', const Size(874, 402)),
+      ('an Android phone on its side', const Size(915, 412)),
+    ]) {
+      testWidgets('$name keeps the full-screen story', (tester) async {
+        await open(tester, sampleMonth(), size: size);
+        expect(find.bySemanticsLabel('Next card'), findsNothing);
+        expect(tester.getRect(find.byType(RecapStoryView)), Offset.zero & size);
+      });
+    }
+
+    testWidgets('the cover keeps a duration whole', (tester) async {
+      await open(tester, sampleMonth());
+      expect(
+        find.textContaining('and 3\u00A0h\u00A020 recorded'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('the year in numbers keeps hours and minutes whole', (
+      tester,
+    ) async {
+      await open(tester, sampleYear(voiceMinutes: 200));
+      await next(tester);
+      expect(find.text('3\u00A0h\u00A020'), findsOneWidget);
     });
 
     testWidgets('Tab keeps the focus in the frame', (tester) async {

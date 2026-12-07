@@ -705,40 +705,64 @@ class NotesStore extends ChangeNotifier {
   void archive(String id) => archiveAll([id]);
 
   /// Moves several notes out of the main list as one change.
-  void archiveAll(Iterable<String> ids) {
+  ///
+  /// Returns the notes as they were, each with where it stood among every
+  /// note, for [undoArchive].
+  List<({Note note, int index})> archiveAll(Iterable<String> ids) {
+    final wanted = ids.toSet();
+    final before = [
+      for (var index = 0; index < _notes.length; index++)
+        if (wanted.contains(_notes[index].id) &&
+            !_notes[index].isArchived &&
+            !_notes[index].isHidden &&
+            !_notes[index].isTrashed)
+          (note: _notes[index], index: index),
+    ];
     final at = _now();
     _replaceAll(
-      ids,
+      wanted,
       (note) => note.isArchived || note.isHidden || note.isTrashed
           ? null
           : note.copyWith(archivedAt: at, updatedAt: at),
     );
+    return before;
   }
 
-  /// Takes an archive straight back: [before] is the note as it was just
-  /// before, and [index] where it stood among every note, so it returns to
-  /// its day and its place in the list. Only the archive is undone: whatever
-  /// else reached the note since stays. It goes back unsent, a millisecond
-  /// on if its old time is the one the server confirmed, so the server hears
-  /// the archive taken back.
-  void undoArchive(Note before, int index) {
-    final at = indexOf(before.id);
-    if (at < 0) return;
-    final note = _notes[at];
-    if (!note.isArchived || note.isHidden || note.isTrashed) return;
-    final back = before.updatedAt;
-    final rest = [..._notes]..removeAt(at);
-    _notes = [
-      ...rest.take(index),
-      note.copyWith(
+  /// Takes an [archiveAll] straight back: each note returns to its day and
+  /// its place in the list, as it was before. Only the archive is undone:
+  /// whatever else reached a note since stays, and a note restored, hidden,
+  /// deleted or gone since is left as it is. It goes back unsent, a
+  /// millisecond on if its old time is the one the server confirmed, so the
+  /// server hears the archive taken back.
+  void undoArchive(List<({Note note, int index})> before) {
+    final wanted = {
+      for (final (:note, index: _) in before)
+        if (byId(note.id) case final now?
+            when now.isArchived && !now.isHidden && !now.isTrashed)
+          note.id,
+    };
+    if (wanted.isEmpty) return;
+    final rest = [
+      for (final note in _notes)
+        if (!wanted.contains(note.id)) note,
+    ];
+    final back = [
+      for (final entry in before)
+        if (wanted.contains(entry.note.id)) entry,
+    ]..sort((a, b) => a.index.compareTo(b.index));
+    for (final (:note, :index) in back) {
+      final current = byId(note.id)!;
+      final undone = current.copyWith(
         archivedAt: null,
         updatedAt:
-            note.syncedAt?.millisecondsSinceEpoch == back.millisecondsSinceEpoch
-            ? back.add(const Duration(milliseconds: 1))
-            : back,
-      ),
-      ...rest.skip(index),
-    ];
+            current.syncedAt?.millisecondsSinceEpoch ==
+                note.updatedAt.millisecondsSinceEpoch
+            ? note.updatedAt.add(const Duration(milliseconds: 1))
+            : note.updatedAt,
+      );
+      rest.insert(index.clamp(0, rest.length), undone);
+    }
+    _notes = rest;
     _persist();
   }
 
