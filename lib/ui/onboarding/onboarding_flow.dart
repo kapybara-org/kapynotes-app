@@ -758,8 +758,9 @@ class _OnboardingFlowState extends State<OnboardingFlow> {
         'Sign in with your password',
         () => _moveSignIn(_SignIn.password),
       ),
+      // Accounts are made by code, so a newcomer is told that's the way in.
       _SignIn.password => (
-        'Use a one-time code instead',
+        'New to Kapy Notes, or no password? Use a one-time code',
         () => _moveSignIn(_SignIn.email),
       ),
       _SignIn.code => ('Send another', _sendCode),

@@ -440,8 +440,9 @@ void main() {
         AutofillHints.username,
       ]);
       expect(password.autofillHints, [AutofillHints.password]);
-      expect(find.text('Use a one-time code instead'), findsOneWidget);
-      await _tap(tester, find.text('Use a one-time code instead'));
+      const byCode = 'New to Kapy Notes, or no password? Use a one-time code';
+      expect(find.text(byCode), findsOneWidget);
+      await _tap(tester, find.text(byCode));
       expect(find.text('Email me a code'), findsOneWidget);
       expect(find.byKey(const ValueKey('onboarding-password')), findsNothing);
       await _tap(tester, find.text('Sign in with your password'));
