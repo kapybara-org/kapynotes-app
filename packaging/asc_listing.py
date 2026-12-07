@@ -53,7 +53,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import asc_submit
-from asc_submit import APP, TOKEN_LIFETIME, TOKEN_REFRESH, call, env, every, states
+from asc_submit import APP, TOKEN_LIFETIME, TOKEN_REFRESH, call, env, every, states, version_key
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOCALE = "en-US"
@@ -222,25 +222,33 @@ def read_back(kind, item_id, wanted):
 # promo -----------------------------------------------------------------------
 
 
-def is_live(version):
-    """Every version Apple ever released keeps appVersionState
-    READY_FOR_DISTRIBUTION; only appStoreState moves on to
-    REPLACED_WITH_NEW_VERSION. So appStoreState decides, and appVersionState
-    only when there is none, where more than one live version stops the run."""
-    attributes = version["attributes"]
-    state = attributes.get("appStoreState") or attributes.get("appVersionState")
-    return state in LIVE
+def live_version(versions):
+    """The version people get from the App Store: the newest one Apple released.
+
+    Apple leaves every version it ever released READY_FOR_SALE or
+    READY_FOR_DISTRIBUTION in this API (28 of them on 7 Dec 2026), so a state
+    alone can't tell which one is on sale. Only a newer release replaces one,
+    so the highest version string among them is it. A version still waiting
+    for or in review, or approved and not yet released, is in neither state.
+    """
+    released = sorted((version for version in versions if states(version) & LIVE),
+                      key=lambda version: version_key(version["attributes"].get("versionString")))
+    if not released:
+        raise SystemExit("found no released App Store version; nothing was changed")
+    newest = released[-1]
+    if len(released) > 1 and (version_key(released[-2]["attributes"].get("versionString"))
+                              == version_key(newest["attributes"].get("versionString"))):
+        raise SystemExit("two released App Store versions share the newest version string; "
+                         "nothing was changed")
+    return newest, len(released)
 
 
 def promo(dry_run):
     text = promo_text()
-    live = [version for version in
-            every(f"/v1/apps/{APP}/appStoreVersions?filter[platform]=IOS&limit=200")
-            if is_live(version)]
-    if len(live) != 1:
-        raise SystemExit(f"found {len(live)} live App Store versions, not one; nothing was changed")
-    version = live[0]
-    print(f"live version {version['attributes'].get('versionString')} {sorted(states(version))}")
+    version, released = live_version(
+        every(f"/v1/apps/{APP}/appStoreVersions?filter[platform]=IOS&limit=200"))
+    print(f"live version {version['attributes'].get('versionString')} {sorted(states(version))}, "
+          f"the newest of {released} released")
     localization = version_localization(version["id"])
     changes = report("promo", {"promotionalText": text}, localization["attributes"])
     if dry_run:
