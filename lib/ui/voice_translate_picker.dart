@@ -122,7 +122,6 @@ class _TranslatePickerState extends State<TranslatePicker> {
                 child: SettingsSegmented<TranslateScope>(
                   options: TranslateScope.values,
                   selected: _scope,
-                  width: 176,
                   labelFor: (scope) => switch (scope) {
                     TranslateScope.summary => 'Summary',
                     TranslateScope.transcript => 'Transcript',

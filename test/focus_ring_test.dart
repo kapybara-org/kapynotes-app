@@ -676,7 +676,7 @@ void main() {
     final categories = tester.getRect(
       find
           .ancestor(
-            of: find.text('Voice & AI'),
+            of: find.byKey(const ValueKey('settings-section-voice')),
             matching: find.byType(FocusTraversalGroup),
           )
           .first,
@@ -689,6 +689,8 @@ void main() {
     await _pump(tester, increaseContrast: true);
     await _round(tester, width: 3);
     await tester.tap(find.bySemanticsLabel('Settings').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-section-appearance')));
     await tester.pumpAndSettle();
     final stops = await _round(tester, width: 3);
     expect(stops.map(_name), containsAll(['Appearance', 'Increase contrast']));

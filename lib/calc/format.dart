@@ -76,8 +76,8 @@ class ResultFormatter {
 
   /// This formatter's own output for a number big enough to show where the
   /// separators fall, so a settings preview cannot drift from the real thing.
-  static String sample(DigitGrouping grouping) =>
-      _number(12345678, 0, group: true, grouping: grouping);
+  static String sample(DigitGrouping grouping, [double value = 12345678]) =>
+      _number(value, 0, group: true, grouping: grouping);
 
   /// Ungrouped and full precision — what lands on the clipboard.
   static String copy(CalcValue value) {

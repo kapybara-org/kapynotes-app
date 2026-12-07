@@ -43,22 +43,23 @@ class _PasswordRowState extends State<PasswordRow> {
   Widget build(BuildContext context) {
     final has = widget.account.hasPassword;
     return SettingsRow(
-      key: const ValueKey('password-row'),
       title: 'Password',
-      subtitle: switch (has) {
-        true => 'Signs you in without an emailed code',
-        false => 'Not set. You sign in with an emailed code',
-        null => _checking ? 'Checking…' : "Couldn't check right now",
-      },
       trailing: switch (has) {
-        null when _checking => null,
-        null => SettingsRowButton(
-          key: const ValueKey('password-retry'),
-          label: 'Try again',
-          onPressed: () {
-            setState(() => _checking = true);
-            unawaited(_check());
-          },
+        null when _checking => const SettingsValue('Checking…', chevron: false),
+        null => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SettingsValue("Couldn't check", chevron: false),
+            const SizedBox(width: 10),
+            SettingsRowButton(
+              key: const ValueKey('password-retry'),
+              label: 'Try again',
+              onPressed: () {
+                setState(() => _checking = true);
+                unawaited(_check());
+              },
+            ),
+          ],
         ),
         final has => SettingsRowButton(
           key: const ValueKey('password'),
@@ -75,6 +76,11 @@ class _PasswordRowState extends State<PasswordRow> {
     );
   }
 }
+
+/// What the password is for, or that there isn't one.
+String passwordNote(bool? has) => has == false
+    ? 'Not set. You sign in with an emailed code.'
+    : 'For signing in without an emailed code.';
 
 String passwordProblemText(PasswordProblem problem) => switch (problem) {
   PasswordProblem.offline => keyCodeProblemText(KeyCodeProblem.offline),

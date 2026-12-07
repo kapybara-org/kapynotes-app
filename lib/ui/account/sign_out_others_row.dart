@@ -18,38 +18,25 @@ class SignOutOthersRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SettingsRow(
-    title: 'Sign out other devices',
-    subtitle: 'This device stays signed in',
+    title: 'Other devices',
     trailing: SettingsRowButton(
       key: const ValueKey('sign-out-others'),
-      label: 'Sign out others…',
+      label: 'Sign out…',
       onPressed: () => unawaited(_confirm(context)),
     ),
   );
 
   Future<void> _confirm(BuildContext context) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Sign out other devices?'),
-        content: const Text(
+    final confirmed = await showSettingsConfirm(
+      context,
+      title: 'Sign out other devices?',
+      body:
           'Every other device signed in to this account stops syncing until '
           'it signs in again. Notes on those devices stay there.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            key: const ValueKey('sign-out-others-confirm'),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Sign out others'),
-          ),
-        ],
-      ),
+      action: 'Sign out',
+      actionKey: const ValueKey('sign-out-others-confirm'),
     );
-    if (confirmed != true || !context.mounted) return;
+    if (!confirmed || !context.mounted) return;
     final progress = Toast.showProgress(context, 'Signing out other devices…');
     switch (await account.signOutOtherDevices()) {
       case RevokeOthers.done:

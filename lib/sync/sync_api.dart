@@ -704,6 +704,10 @@ abstract class SyncApi {
   /// notes on the server, and the spaces only this account can grant in.
   Future<ResetPreview> fetchResetPreview();
 
+  /// The account's signed-in devices, this one first. Null from a server
+  /// that has no such list, or answers with something that is not one.
+  Future<List<SyncDevice>?> fetchDevices();
+
   /// Replaces the master key itself, if the bundle is still at
   /// [expectedVersion]. The server moves the old copy aside and starts the
   /// account's next key generation. Returns the bundle's new version and
@@ -1098,6 +1102,22 @@ class HttpSyncApi implements SyncApi {
       throw const SyncProtocolException('reset preview was malformed');
     }
     return preview;
+  }
+
+  @override
+  Future<List<SyncDevice>?> fetchDevices() async {
+    try {
+      return SyncDevice.listFromJson(
+        await _send(
+          'GET',
+          _baseUrl.resolve('keys/devices'),
+          absentIsNull: true,
+        ),
+      );
+    } on SyncProtocolException {
+      // Refused (an old server's 404 included) or not JSON: no list to show.
+      return null;
+    }
   }
 
   @override

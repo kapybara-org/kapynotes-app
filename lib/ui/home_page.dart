@@ -4513,6 +4513,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     SettingsSection? section,
     String? notice,
     String? reveal,
+    String? page,
     SharingStart? sharing,
   }) {
     if (_settingsOpen) return;
@@ -4520,7 +4521,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       FocusManager.instance.primaryFocus?.unfocus();
       setState(() => _settingsOpen = true);
     }
-    unawaited(_openSettings(section, notice, reveal, sharing));
+    unawaited(_openSettings(section, notice, reveal, sharing, page));
   }
 
   Future<void> _openSettings(
@@ -4528,6 +4529,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     String? notice,
     String? reveal,
     SharingStart? sharing,
+    String? page,
   ) async {
     try {
       await showSettings(
@@ -4535,6 +4537,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         section: section,
         notice: notice,
         reveal: reveal,
+        page: page,
         sharingStart: sharing,
         kapyAi: _kapyAi,
         namer: _namer,
@@ -4875,8 +4878,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         if (!_listShown) _setListShown(true);
       case OpenSettingsChoice():
         _showSettings();
-      case RevealSettingChoice(:final section, :final reveal):
-        _showSettings(section: section, reveal: reveal);
+      case RevealSettingChoice(:final section, :final reveal, :final page):
+        _showSettings(section: section, reveal: reveal, page: page);
       case SearchArchiveChoice(:final query):
         _showNotes(NotesShow.archive);
         setState(() => _archiveQuery = query);

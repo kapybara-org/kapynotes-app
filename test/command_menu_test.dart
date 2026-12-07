@@ -421,7 +421,7 @@ void main() {
     await type(tester, 'text size');
 
     expect(find.text('Settings'), findsOneWidget);
-    expect(find.text('Appearance › Paper and text'), findsWidgets);
+    expect(find.textContaining('Appearance'), findsWidgets);
     expect(find.text('Open in Settings'), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     final choice = chosen! as RevealSettingChoice;
@@ -459,11 +459,11 @@ void main() {
     await setUpNotes(tester);
     await pumpMenu(tester, withSettings: true);
     await type(tester, 'text size');
-    expect(row('Note text size'), findsOneWidget);
+    expect(row('Text size'), findsWidgets);
     expect(row('Zoom'), findsOneWidget);
     expect(
       tester.getTopLeft(row('Zoom')).dy,
-      greaterThan(tester.getTopLeft(row('Note text size')).dy),
+      greaterThan(tester.getTopLeft(row('Text size').first).dy),
     );
 
     await type(tester, 'text size shortcut');
