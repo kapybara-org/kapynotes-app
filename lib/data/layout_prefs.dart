@@ -201,7 +201,7 @@ class LayoutPrefs extends ChangeNotifier {
   bool _wasSignedIn = false;
   Size _windowSize = defaultWindowSize;
   Offset? _windowPosition;
-  bool _readyToTypeOnOpen = true;
+  bool? _readyToTypeOnOpen;
   bool _dailySeparatorsEnabled = true;
   bool _spellCheckEnabled = true;
   bool _autoTitlesEnabled = autoTitlesByDefault;
@@ -305,7 +305,14 @@ class LayoutPrefs extends ChangeNotifier {
     return position == null ? null : position & _windowSize;
   }
 
-  bool get readyToTypeOnOpen => _readyToTypeOnOpen;
+  /// Whether a note opened puts the cursor where it was left, ready to type:
+  /// on unless turned off.
+  bool get readyToTypeOnOpen => _readyToTypeOnOpen ?? true;
+
+  /// [readyToTypeOnOpen] on a [phone] or not: a phone's note opens to be
+  /// read, with the keyboard down, unless turned on.
+  bool readyToTypeOnOpenFor({required bool phone}) =>
+      _readyToTypeOnOpen ?? !phone;
   bool get dailySeparatorsEnabled => _dailySeparatorsEnabled;
   bool get spellCheckEnabled => _spellCheckEnabled;
 
@@ -523,7 +530,7 @@ class LayoutPrefs extends ChangeNotifier {
       ),
     );
     _windowPosition = _readWindowPosition();
-    _readyToTypeOnOpen = _store.read<bool>(_readyToTypeOnOpenKey) ?? true;
+    _readyToTypeOnOpen = _store.read<bool>(_readyToTypeOnOpenKey);
     _dailySeparatorsEnabled = _store.read<bool>(_dailySeparatorsKey) ?? true;
     _spellCheckEnabled = _store.read<bool>(_spellCheckKey) ?? true;
     _autoTitlesEnabled =

@@ -42,6 +42,7 @@ void main() {
 
           final store = MemoryStore();
           store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
+          store.data['readyToTypeOnOpen.v1'] = true;
           final notes = NotesStore(store, now: () => _now);
           await notes.load();
           final folders = FolderStore(store, now: () => _now);

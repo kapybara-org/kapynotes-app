@@ -67,6 +67,7 @@ void main() {
       store.data[Onboarding.storeKey] = Onboarding.welcomeRevision;
       final prefs = LayoutPrefs(store)..load();
       prefs.appearance = AppearanceMode.light;
+      prefs.readyToTypeOnOpen = true;
       final notes = NotesStore(store);
       await notes.load();
       notes.create(body: _lines.join('\n'));

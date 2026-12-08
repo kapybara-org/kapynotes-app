@@ -5,7 +5,8 @@
 // screens. Opened again, the note is where it ends up from the first frame
 // painted with it, its top never shown, and doesn't move while the keyboard
 // slides in. Each frame's scroll offset and keyboard inset are printed, as
-// NOTE-OPEN-FRAMES.
+// NOTE-OPEN-FRAMES. A phone does this with the cursor put back on, which is
+// off by default there (KAPY-192).
 //
 //   flutter drive --driver test_driver/integration_test.dart \
 //     --target integration_test/phone_note_open_test.dart -d <device> \
@@ -81,6 +82,7 @@ void main() {
     ];
     final prefs = LayoutPrefs(store)..load();
     prefs.appearance = AppearanceMode.dark;
+    prefs.readyToTypeOnOpen = true;
     prefs.rememberCaret('long', _body.indexOf('cost later'));
     final notes = NotesStore(store);
     await notes.load();

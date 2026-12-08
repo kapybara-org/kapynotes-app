@@ -812,7 +812,8 @@ void main() {
         tester.widget<HomePage>(find.byType(HomePage)).launchIntent,
         LaunchIntent.open,
       );
-      expect(tester.widget<NoteField>(noteField).focusNode.hasFocus, isTrue);
+      // A phone opens it to read, with the keyboard down.
+      expect(tester.widget<NoteField>(noteField).focusNode.hasFocus, isFalse);
       expect(tasks.isLoaded, isTrue);
     });
 
@@ -12719,6 +12720,7 @@ void main() {
     ) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      store.data['readyToTypeOnOpen.v1'] = true;
       store.data['notes.v1'] = [
         {
           'id': 'phone-footer',
@@ -12837,6 +12839,8 @@ void main() {
       );
       addTearDown(recording.dispose);
       await pumpApp(tester, size: const Size(393, 852), recording: recording);
+      await tester.tap(noteField);
+      await tester.pumpAndSettle();
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       addTearDown(tester.view.resetViewInsets);
       await tester.pumpAndSettle();
@@ -12906,6 +12910,8 @@ void main() {
           closeTo(844, 0.01),
         );
 
+        await tester.tap(noteField);
+        await tester.pumpAndSettle();
         // The system takes the keyboard's height out of the inset it reports
         // for the home indicator.
         tester.view.padding = FakeViewPadding.zero;
@@ -12921,8 +12927,10 @@ void main() {
     );
 
     testWidgets(
-      'opens the last opened note with the caret and focus at its end',
+      'with the cursor put back on, opens the last opened note with the '
+      'caret and focus at its end',
       (tester) async {
+        store.data['readyToTypeOnOpen.v1'] = true;
         store.data['notes.v1'] = [
           {
             'id': 'created-last',
@@ -13055,6 +13063,9 @@ void main() {
           size: const Size(420, 800),
           hiddenNotesGate: _HiddenGate(),
         );
+        expect(tester.testTextInput.isVisible, isFalse);
+        await tester.tap(noteField);
+        await tester.pumpAndSettle();
         expect(tester.testTextInput.isVisible, isTrue);
 
         await showNotesList(tester);
@@ -13106,6 +13117,8 @@ void main() {
       ];
 
       await pumpApp(tester, size: const Size(420, 800));
+      await tester.tap(noteField);
+      await tester.pumpAndSettle();
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       addTearDown(tester.view.resetViewInsets);
       await tester.pumpAndSettle();
@@ -13118,9 +13131,8 @@ void main() {
       expect(bar, findsNothing);
     });
 
-    testWidgets('creates a ready-to-type note when the store is empty', (
-      tester,
-    ) async {
+    testWidgets('creates a blank note when the store is empty, with the '
+        'keyboard down until a tap in it', (tester) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
       await pumpApp(tester, size: const Size(420, 800));
@@ -13129,13 +13141,45 @@ void main() {
       expect(find.byType(NoteEditor), findsOneWidget);
       final field = tester.widget<NoteField>(noteField);
       expect(field.controller.text, Note.blankBody);
+      expect(field.focusNode.hasFocus, isFalse);
+      expect(tester.testTextInput.isVisible, isFalse);
+
+      await tester.tap(noteField);
+      await tester.pumpAndSettle();
       expect(field.focusNode.hasFocus, isTrue);
       expect(tester.testTextInput.isVisible, isTrue);
     });
 
-    testWidgets('restores editor focus and the keyboard on app resume', (
+    testWidgets('a phone comes back to its note with the keyboard down', (
       tester,
     ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      stubLaunchIntent(null);
+      addTearDown(() => stubLaunchIntent(null, respond: false));
+      await pumpApp(tester, size: const Size(420, 800));
+      expect(openNoteField(tester).focusNode.hasFocus, isFalse);
+
+      tester.testTextInput.log.clear();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(openNoteField(tester).focusNode.hasFocus, isFalse);
+      expect(
+        tester.testTextInput.log.map((call) => call.method),
+        isNot(contains('TextInput.show')),
+      );
+    });
+
+    testWidgets('with the cursor put back on, restores editor focus and the '
+        'keyboard on app resume', (tester) async {
+      store.data['readyToTypeOnOpen.v1'] = true;
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
       // A phone asks on every resume whether a widget was tapped meanwhile.
@@ -13178,14 +13222,26 @@ void main() {
     });
     tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 
-    testWidgets('opens on the note, ready to type, over its list', (
-      tester,
-    ) async {
+    testWidgets('opens on the note, keyboard down, over its list, and a tap '
+        'in its text brings the keyboard up there', (tester) async {
       await pumpApp(tester, size: const Size(393, 852));
 
+      expect(openNoteField(tester).focusNode.hasFocus, isFalse);
+      expect(tester.testTextInput.isVisible, isFalse);
+      expect(find.byKey(const ValueKey('phone-bar')), findsNothing);
+
+      final driver = NoteDriver(tester);
+      const at = 'Lisbon trip'.length;
+      await tester.tapAt(
+        driver.toGlobal(
+          driver.caretRect(const TextPosition(offset: at)).center,
+        ),
+      );
+      await tester.pumpAndSettle();
       expect(openNoteField(tester).focusNode.hasFocus, isTrue);
       expect(tester.testTextInput.isVisible, isTrue);
-      expect(find.byKey(const ValueKey('phone-bar')), findsNothing);
+      expect(openNoteField(tester).controller.selection.isCollapsed, isTrue);
+      expect(openNoteField(tester).controller.selection.baseOffset, at);
       expect(find.text('Back'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('note-back')));
@@ -13251,6 +13307,8 @@ void main() {
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       addTearDown(tester.view.resetViewInsets);
       await pumpApp(tester, size: const Size(412, 915));
+      await tester.tap(noteField);
+      await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('phone-format-bar')), findsOneWidget);
       expect(find.semantics.byLabel('Bold'), findsOneWidget);
       expect(

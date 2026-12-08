@@ -151,12 +151,13 @@ void main() {
   Future<void> pump(
     WidgetTester tester, {
     double width = 390,
+    double height = 844,
     bool withTasks = true,
     Account? account,
     VoiceRecordingController? recording,
   }) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = Size(width, 844);
+    tester.view.physicalSize = Size(width, height);
     addTearDown(tester.view.reset);
     await notes.load();
     prefs.load();
@@ -2359,6 +2360,8 @@ void main() {
         'starts, in its own room, and comes back once the turn has sprung '
         'back', (tester) async {
       await threeTabs(tester);
+      await tester.tapAt(onText(tester));
+      await tester.pumpAndSettle();
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       addTearDown(tester.view.resetViewInsets);
       await tester.pumpAndSettle();
@@ -2398,6 +2401,147 @@ void main() {
       expect(header, findsNothing);
       expect(find.widgetWithText(NoteRow, 'Call with Arjun'), findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  });
+
+  group('a day opened (KAPY-192)', () {
+    NoteField field(WidgetTester tester) => tester.widget<NoteField>(
+      find.descendant(
+        of: find.byType(NoteEditor),
+        matching: find.byType(NoteField),
+      ),
+    );
+
+    void expectDown(WidgetTester tester, String how) {
+      expect(field(tester).focusNode.hasFocus, isFalse, reason: how);
+      expect(tester.testTextInput.isVisible, isFalse, reason: how);
+      expect(
+        tester.testTextInput.log.map((call) => call.method),
+        isNot(contains('TextInput.show')),
+        reason: how,
+      );
+    }
+
+    for (final putBack in [false, true]) {
+      testWidgets(
+        '${putBack ? 'with the cursor put back on, ' : ''}a day picked in '
+        'the week, and a tab picked, show the day with the keyboard down; a '
+        'tap in the text brings it up there',
+        (tester) async {
+          AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+          if (putBack) store.data['readyToTypeOnOpen.v1'] = true;
+          await pump(tester);
+          tester.testTextInput.hide();
+          FocusManager.instance.primaryFocus?.unfocus();
+          await tester.pumpAndSettle();
+
+          tester.testTextInput.log.clear();
+          await open(tester, 17);
+          expect(header, findsOneWidget);
+          expect(find.byKey(const ValueKey('phone-tab-mon-a')), findsOneWidget);
+          expect(find.byKey(const ValueKey('phone-tab-mon-b')), findsOneWidget);
+          expectDown(tester, 'a day in the week');
+
+          tester.testTextInput.log.clear();
+          await tester.tap(find.byKey(const ValueKey('phone-tab-mon-b')));
+          await tester.pumpAndSettle();
+          expect(openNoteBody(tester), startsWith('Budget'));
+          expectDown(tester, 'a tab');
+
+          tester.testTextInput.log.clear();
+          await open(tester, 18);
+          expect(openNoteBody(tester), startsWith('Standup notes'));
+          expectDown(tester, 'another day in the week');
+
+          final driver = NoteDriver(tester);
+          const at = 'Standup'.length;
+          await tester.tapAt(
+            driver.toGlobal(
+              driver.caretRect(const TextPosition(offset: at)).center,
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(field(tester).focusNode.hasFocus, isTrue);
+          expect(tester.testTextInput.isVisible, isTrue);
+          expect(field(tester).controller.selection.isCollapsed, isTrue);
+          expect(field(tester).controller.selection.baseOffset, at);
+        },
+        variant: TargetPlatformVariant({
+          TargetPlatform.iOS,
+          TargetPlatform.android,
+        }),
+      );
+    }
+
+    testWidgets('a day picked from Go to a day, on an unfolded phone, shows '
+        'the day with the keyboard down', (tester) async {
+      store.data['readyToTypeOnOpen.v1'] = true;
+      await pump(tester, width: 700);
+      FocusManager.instance.primaryFocus?.unfocus();
+      tester.testTextInput.hide();
+      await tester.pumpAndSettle();
+      tester.testTextInput.log.clear();
+
+      await tester.tap(find.byKey(const ValueKey('page-day')));
+      await tester.pumpAndSettle();
+      expect(find.text('Go to a day'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('day-month-2025-11-18')));
+      await tester.pumpAndSettle();
+      expect(openNoteBody(tester), startsWith('Standup notes'));
+      expectDown(tester, 'a day from Go to a day');
+    });
+
+    testWidgets('a desktop opens on its note ready to type, and a day '
+        'picked in the week keeps the caret out of its note, as before', (
+      tester,
+    ) async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      await pump(tester, width: 1200);
+      expect(openNoteBody(tester), startsWith('Call with Arjun'));
+      expect(field(tester).focusNode.hasFocus, isTrue);
+
+      await tester.tap(day(18));
+      await tester.pumpAndSettle();
+      expect(openNoteBody(tester), startsWith('Standup notes'));
+      expect(field(tester).focusNode.hasFocus, isFalse);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    testWidgets('a phone held sideways, in the desktop layout, opens on its '
+        'note with the keyboard down too', (tester) async {
+      await pump(tester, width: 844, height: 390);
+      expect(find.byType(PhoneNoteHeader), findsNothing);
+      expect(openNoteBody(tester), startsWith('Call with Arjun'));
+      expect(field(tester).focusNode.hasFocus, isFalse);
+      expect(tester.testTextInput.isVisible, isFalse);
+    });
+
+    testWidgets('+ on the tab row makes a note to type in, keyboard up', (
+      tester,
+    ) async {
+      await pump(tester);
+      await open(tester, 17);
+      expectDown(tester, 'a day in the week');
+
+      await tester.tap(find.byKey(const ValueKey('phone-tabs-new')));
+      await tester.pumpAndSettle();
+      expect(field(tester).focusNode.hasFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+    });
+
+    testWidgets('a day with nothing on it shows its page with the keyboard '
+        'down, and New note on it starts typing', (tester) async {
+      await pump(tester);
+      tester.testTextInput.log.clear();
+      await tester.tap(day(20));
+      await tester.pumpAndSettle();
+      expect(find.byType(NoteEditor), findsNothing);
+      expect(find.text('New note'), findsOneWidget);
+      expect(tester.testTextInput.isVisible, isFalse);
+
+      await tester.tap(find.text('New note'));
+      await tester.pumpAndSettle();
+      expect(field(tester).focusNode.hasFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+    });
   });
 }
 

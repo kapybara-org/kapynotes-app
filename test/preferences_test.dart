@@ -88,6 +88,24 @@ void main() {
     expect(restored.transparencyEnabled, isTrue);
   });
 
+  test('the cursor is put back on open by default except on a phone, and a '
+      'choice made either way holds on both (KAPY-192)', () {
+    final store = _MemoryStore();
+    final prefs = LayoutPrefs(store)..load();
+    expect(prefs.readyToTypeOnOpenFor(phone: false), isTrue);
+    expect(prefs.readyToTypeOnOpenFor(phone: true), isFalse);
+
+    prefs.readyToTypeOnOpen = true;
+    final on = LayoutPrefs(store)..load();
+    expect(on.readyToTypeOnOpenFor(phone: true), isTrue);
+    expect(on.readyToTypeOnOpenFor(phone: false), isTrue);
+
+    on.readyToTypeOnOpen = false;
+    final off = LayoutPrefs(store)..load();
+    expect(off.readyToTypeOnOpenFor(phone: true), isFalse);
+    expect(off.readyToTypeOnOpenFor(phone: false), isFalse);
+  });
+
   test('the smallest window is 400 wide by 520, and a window saved smaller '
       'comes back to it', () {
     expect(LayoutPrefs.minimumWindowSize, const Size(400, 520));

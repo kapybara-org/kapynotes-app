@@ -66,6 +66,7 @@ import 'model_terms_sheet.dart';
 import 'notebook_paper.dart';
 import 'pro_crown.dart';
 import 'profile_avatar.dart';
+import 'regular_width.dart';
 import 'settings/settings_sections.dart';
 import 'settings/sharing_section.dart';
 import 'settings_rows.dart';
