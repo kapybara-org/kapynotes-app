@@ -2825,6 +2825,10 @@ void main() {
         brightness: brightness,
         platform: TargetPlatform.iOS,
       );
+      tester
+          .state<NoteEditorState>(find.byType(NoteEditor))
+          .beginAppendSession();
+      await tester.pumpAndSettle();
       await expectLater(
         find.byType(KapyNotesApp),
         matchesGoldenFile(
