@@ -12720,6 +12720,7 @@ void main() {
     ) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      store.data['readyToTypeOnOpen.v1'] = true;
       store.data['notes.v1'] = [
         {
           'id': 'phone-footer',
@@ -12730,8 +12731,6 @@ void main() {
       ];
 
       await pumpApp(tester, size: const Size(320, 720));
-      await tester.tap(noteField);
-      await tester.pumpAndSettle();
 
       final bar = find.byKey(const ValueKey('phone-format-bar'));
       expect(bar, findsNothing);
