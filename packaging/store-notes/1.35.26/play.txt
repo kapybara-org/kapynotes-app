@@ -1,0 +1,6 @@
+Typing in notes works more like other apps.
+
+- The keyboard shows word suggestions in notes, and swipe typing works.
+- Swiping left from delete removes a word at a time.
+- Autocorrect stays off, and keyboards are asked not to learn words from Hidden Notes.
+- Notes and days open with the keyboard down, so you see the whole page. Tap the text to start typing. To have a note opened from a list bring up the keyboard, turn on “Open notes ready to type” in Settings › General.
