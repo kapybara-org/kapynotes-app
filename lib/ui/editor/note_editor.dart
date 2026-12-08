@@ -222,6 +222,7 @@ class NoteEditor extends StatefulWidget {
     this.phone = false,
     required this.resultsVisible,
     this.calculationsHidden = false,
+    this.keyboardLearns = true,
     this.onCalculations,
     required this.onDocumentChanged,
     this.storedDocument,
@@ -414,6 +415,10 @@ class NoteEditor extends StatefulWidget {
   /// This note's own switch, on top of [resultsVisible]: its answers and its
   /// total stay out of sight while the words stay as they are.
   final bool calculationsHidden;
+
+  /// Whether an Android keyboard may learn words typed in the note: not in a
+  /// hidden note.
+  final bool keyboardLearns;
 
   /// Says whether the note has a calculation, answered or hidden, whenever
   /// that changes, so the switch for it shows only where it does something.
@@ -9898,6 +9903,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    _cellEditor.keyboardLearns = widget.keyboardLearns;
     final palette = context.palette;
     // No home indicator inset here: the footer below runs under it and keeps
     // its own controls clear of it, so an inset on the text would only open a
@@ -10797,6 +10803,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               },
               child: NoteField(
                 key: _fieldKey,
+                keyboardLearns: widget.keyboardLearns,
                 mouseCursor: _hoverCursor,
                 controller: _controller,
                 focusNode: _focusNode,

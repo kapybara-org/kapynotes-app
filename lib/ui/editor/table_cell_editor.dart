@@ -45,6 +45,10 @@ class TableCellEditor extends ChangeNotifier {
   double _top = 0;
   Color _background = const Color(0x00000000);
 
+  /// Whether an Android keyboard may learn words typed in the cell: not in a
+  /// hidden note's table.
+  bool keyboardLearns = true;
+
   final TextEditingController field = TextEditingController();
 
   /// The handler sits on the field's own node, so Tab is seen before focus
@@ -605,6 +609,7 @@ class _TableCellEditorBody extends StatelessWidget {
     // desktop's; it is kept in the note as a <br>.
     keyboardType: TextInputType.multiline,
     textInputAction: TextInputAction.newline,
+    enableIMEPersonalizedLearning: editor.keyboardLearns,
     onChanged: (value) => editor._onChanged?.call(value),
     // With a pointer, a right-click in the cell gets the table's own menu,
     // which leads with this field's Cut, Copy and Paste. A phone keeps its

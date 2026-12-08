@@ -39,6 +39,7 @@ import 'phone_back_test.dart' as phone_back;
 import 'phone_bar_android_test.dart' as phone_bar_android;
 import 'phone_camera_test.dart' as phone_camera;
 import 'phone_card_move_test.dart' as phone_card_move;
+import 'phone_cursor_test.dart' as phone_cursor;
 import 'phone_format_bar_test.dart' as phone_format_bar;
 import 'phone_home_test.dart' as phone_home;
 import 'phone_keyboard_test.dart' as phone_keyboard;
@@ -73,6 +74,7 @@ const _tests = <String, void Function()>{
   'phone_bar_android': phone_bar_android.main,
   'phone_camera': phone_camera.main,
   'phone_card_move': phone_card_move.main,
+  'phone_cursor': phone_cursor.main,
   'phone_format_bar': phone_format_bar.main,
   'phone_home': phone_home.main,
   'phone_keyboard': phone_keyboard.main,
