@@ -351,6 +351,11 @@ void main() {
     expect(field().controller.text, startsWith('Dinner plan'));
     expect(tab('arjun'), findsNothing);
     await shot('tabs-day-row');
+    prefs.appearance = AppearanceMode.light;
+    await tester.pumpAndSettle();
+    await shot('tabs-day-row-light');
+    prefs.appearance = AppearanceMode.dark;
+    await tester.pumpAndSettle();
 
     await pick('oct-run');
     expect(field().controller.text, startsWith('Morning run'));
