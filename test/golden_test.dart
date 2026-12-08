@@ -2330,6 +2330,9 @@ void main() {
         // With the store pictures go in, as in the app, so Attach at the
         // start of the bar is drawn as people see it rather than dimmed.
         await pumpPhone(tester, withImageStore: true);
+        tester
+            .state<NoteEditorState>(find.byType(NoteEditor))
+            .beginAppendSession();
         tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
         addTearDown(tester.view.resetViewInsets);
         await tester.pumpAndSettle();
