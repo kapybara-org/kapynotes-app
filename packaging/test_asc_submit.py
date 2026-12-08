@@ -627,6 +627,35 @@ class HoldTest(unittest.TestCase):
             ("PATCH", "/v1/appStoreVersionLocalizations/l-new"), NEW_SUBMISSION, ITEM, sent("s2")])
         self.assertEqual(json.loads(printed.strip().splitlines()[-1])["state"], ["WAITING_FOR_REVIEW"])
 
+    def retry_after(self, items):
+        self.release_the_earlier_version()
+        self.run_modes("prepare")
+        os.environ.pop("HOLD")
+        self.asc.submissions["s9"] = {"state": "READY_FOR_REVIEW", "items": items, "polls": 0}
+        before = len(self.asc.writes())
+        code, printed = self.run_modes("prepare", "submit", "status")
+        return code, printed, self.asc.writes()[before:]
+
+    def test_a_retry_reuses_the_empty_submission_a_failed_submit_left(self):
+        code, printed, writes = self.retry_after([])
+        self.assertIsNone(code, printed)
+        self.assertEqual(writes, [
+            ("PATCH", "/v1/appStoreVersions/v-new/relationships/build"),
+            ("PATCH", "/v1/appStoreVersionLocalizations/l-new"), ITEM, sent("s9")])
+        self.assertIn("reusing unsent review submission s9, holding 0 item(s)", printed)
+        self.assertEqual(json.loads(printed.strip().splitlines()[-1])["state"], ["WAITING_FOR_REVIEW"])
+
+    def test_a_retry_sends_a_leftover_submission_that_already_holds_the_version(self):
+        code, printed, writes = self.retry_after(["v-new"])
+        self.assertIsNone(code, printed)
+        self.assertEqual(writes[2:], [sent("s9")])
+        self.assertEqual(json.loads(printed.strip().splitlines()[-1])["state"], ["WAITING_FOR_REVIEW"])
+
+    def test_a_leftover_submission_holding_another_version_stops_the_submit(self):
+        code, _, writes = self.retry_after(["v134"])
+        self.assertIn("unsent review submission s9 holds something other than 1.35.1", str(code))
+        self.assertEqual(writes[2:], [])
+
 
 if __name__ == "__main__":
     unittest.main()
