@@ -656,6 +656,12 @@ class HoldTest(unittest.TestCase):
         self.assertIn("unsent review submission s9 holds something other than 1.35.1", str(code))
         self.assertEqual(writes[2:], [])
 
+    def test_two_unsent_submissions_stop_the_submit(self):
+        self.asc.submissions["s8"] = {"state": "READY_FOR_REVIEW", "items": [], "polls": 0}
+        code, _, writes = self.retry_after([])
+        self.assertIn("2 unsent review submissions", str(code))
+        self.assertEqual(writes[2:], [])
+
 
 if __name__ == "__main__":
     unittest.main()
