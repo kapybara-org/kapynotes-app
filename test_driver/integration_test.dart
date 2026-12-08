@@ -114,7 +114,8 @@ end run
 /// it before the app starts. Pressing a notification's button reads the
 /// emulator's screen for the button's label, `tap:Pause`, and unfolding a
 /// folded notification reads it for the notification's title,
-/// `expand:Recording paused`.
+/// `expand:Recording paused`. An emulator's keyboard is swiped with
+/// `swipe:` and a key pressed with `key:`, as each says below.
 Future<String?> _act(String device, String action) async {
   if (action.startsWith('record:')) {
     return _record(device, action.substring(7));
@@ -287,6 +288,16 @@ Future<String?> _act(String device, String action) async {
       'system-log' => _systemLog(device),
       _ => Future.value('a simulator cannot $action'),
     };
+  }
+  // A finger's swipe from x1,y1 to x2,y2 over ms milliseconds, in the
+  // emulator's pixels, as on its keyboard: `swipe:x1,y1,x2,y2,ms`.
+  if (action.startsWith('swipe:')) {
+    return adb(['input', 'swipe', ...action.substring(6).split(',')]);
+  }
+  // A key of a keyboard plugged into the emulator, by its key code, as
+  // `key:KEYCODE_DPAD_RIGHT`.
+  if (action.startsWith('key:')) {
+    return adb(['input', 'keyevent', action.substring(4)]);
   }
   if (action.startsWith('tap:')) return _tapLabel(device, action.substring(4));
   if (action.startsWith('expand:')) {
