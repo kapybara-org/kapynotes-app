@@ -70,7 +70,7 @@ void main() {
       tester,
       body,
       body.indexOf(' own'),
-      keyboardLearns: false,
+      keyboardLearns: ValueNotifier(false),
     );
     expect(_configuration(tester)['enableIMEPersonalizedLearning'], isFalse);
     await tester.tapAt(
@@ -87,6 +87,30 @@ void main() {
       tester.widget<TextField>(cell).enableIMEPersonalizedLearning,
       isFalse,
     );
+  }, variant: android);
+
+  testWidgets('a note hidden while its keyboard is up stops teaching the '
+      'keyboard at once, and teaches it again when shown', (tester) async {
+    final learns = ValueNotifier(true);
+    addTearDown(learns.dispose);
+    await openOnPhone(tester, noteLines(3), 3, keyboardLearns: learns);
+    Map<String, dynamic>? updated() {
+      final calls = tester.testTextInput.log.where(
+        (call) => call.method == 'TextInput.updateConfig',
+      );
+      return calls.isEmpty
+          ? null
+          : (calls.last.arguments as Map).cast<String, dynamic>();
+    }
+
+    expect(updated(), isNull);
+    learns.value = false;
+    await tester.pump();
+    expect(updated()?['enableIMEPersonalizedLearning'], isFalse);
+    expect(updated()?['enableSuggestions'], isTrue);
+    learns.value = true;
+    await tester.pump();
+    expect(updated()?['enableIMEPersonalizedLearning'], isTrue);
   }, variant: android);
 
   testWidgets('a table\'s cell learns words in a note that isn\'t hidden', (

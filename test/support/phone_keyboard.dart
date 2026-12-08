@@ -39,12 +39,12 @@ String noteLines(int count) =>
     [for (var i = 1; i <= count; i++) 'Line $i of the note'].join('\n');
 
 /// The editor as a phone shows it, with the keyboard up and the caret at
-/// [caret], in a hidden note's without [keyboardLearns].
+/// [caret], in a hidden note's while [keyboardLearns] says not.
 Future<NoteDriver> openOnPhone(
   WidgetTester tester,
   String body,
   int caret, {
-  bool keyboardLearns = true,
+  ValueListenable<bool>? keyboardLearns,
 }) async {
   AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
   addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -56,18 +56,21 @@ Future<NoteDriver> openOnPhone(
     MaterialApp(
       theme: KapyTheme.dark(),
       home: Scaffold(
-        body: NoteEditor(
-          noteId: 'phone-keyboard',
-          keyboardLearns: keyboardLearns,
-          initialBody: body,
-          engine: engine,
-          highlighter: Highlighter(engine.registry),
-          resultsVisible: true,
-          markdownEnabled: true,
-          onDocumentChanged: (_, _, _, _) {},
-          onSettingsPressed: () {},
-          shortcuts: ShortcutPrefs(_MemoryStore())..load(),
-          writingFont: WritingFont.handwritten,
+        body: ValueListenableBuilder<bool>(
+          valueListenable: keyboardLearns ?? ValueNotifier(true),
+          builder: (context, learns, _) => NoteEditor(
+            noteId: 'phone-keyboard',
+            keyboardLearns: learns,
+            initialBody: body,
+            engine: engine,
+            highlighter: Highlighter(engine.registry),
+            resultsVisible: true,
+            markdownEnabled: true,
+            onDocumentChanged: (_, _, _, _) {},
+            onSettingsPressed: () {},
+            shortcuts: ShortcutPrefs(_MemoryStore())..load(),
+            writingFont: WritingFont.handwritten,
+          ),
         ),
       ),
     ),
