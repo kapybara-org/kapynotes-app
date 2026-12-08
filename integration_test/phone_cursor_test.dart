@@ -26,6 +26,7 @@ import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
+import 'package:kapy_notes/ui/kapy_cursor_peek.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'offline_binding.dart';
@@ -54,11 +55,15 @@ void main() {
 
   /// The editor over [_body] with the caret at [caret] and the keyboard up
   /// and still.
-  Future<NoteFieldState> open(WidgetTester tester, int caret) async {
+  Future<NoteFieldState> open(
+    WidgetTester tester,
+    int caret, {
+    bool dark = true,
+  }) async {
     final engine = CalcEngine();
     await tester.pumpWidget(
       MaterialApp(
-        theme: KapyTheme.dark(),
+        theme: dark ? KapyTheme.dark() : KapyTheme.light(),
         home: Scaffold(
           body: NoteEditor(
             noteId: 'phone-cursor',
@@ -133,6 +138,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(field.floatingCaret, isNotNull);
     expect(controller.selection.baseOffset, start);
+    // Only the floating caret: Kapy never peeks from the caret left behind.
+    expect(find.byKey(KapyCursorPeek.overlayKey), findsNothing);
     await screenshot('cursor-floating-dark', device: true);
 
     // Down past the last row in view, as far as the engine lets it go.
@@ -153,6 +160,25 @@ void main() {
     expect(caret.top, greaterThanOrEqualTo(0));
     expect(caret.bottom, lessThanOrEqualTo(field.box!.size.height));
     await screenshot('cursor-floating-landed-dark', device: true);
+  });
+
+  testWidgets('the floating caret on a light note', (tester) async {
+    if (!Platform.isIOS) {
+      markTestSkipped('Only iOS sends a floating cursor.');
+      return;
+    }
+    final start = _body.indexOf('Line 3 ');
+    final field = await open(tester, start, dark: false);
+    final row = field.layout.rowHeight;
+    await float(tester, 'start');
+    await float(tester, 'update', Offset(90, row * 2));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(field.floatingCaret, isNotNull);
+    expect(find.byKey(KapyCursorPeek.overlayKey), findsNothing);
+    await screenshot('cursor-floating-light', device: true);
+    await float(tester, 'end');
+    await tester.pumpAndSettle();
+    expect(field.widget.controller.selection.baseOffset, isNot(start));
   });
 
   testWidgets('Gboard\'s space-bar swipe moves the caret through the note, '
