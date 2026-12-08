@@ -13,7 +13,9 @@
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoColors;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
+import 'package:kapy_notes/ui/kapy_cursor_peek.dart';
 
 import 'support/note_driver.dart';
 import 'support/phone_keyboard.dart';
@@ -241,6 +243,33 @@ void main() {
     await _float(tester, FloatingCursorDragState.Update, Offset(-300, -row));
     await _letGo(tester);
     expect(driver.value.selection.baseOffset, heading + 3);
+  }, variant: iOS);
+
+  testWidgets('Kapy never peeks at the caret left behind while the floating '
+      'caret moves, and peeks where it landed once all is still', (
+    tester,
+  ) async {
+    final body = noteLines(6);
+    final driver = await openOnPhone(tester, body, body.indexOf('Line 2'));
+    final peek = find.byKey(KapyCursorPeek.overlayKey);
+    await tester.pump(NoteEditor.kapyPeekIdleDelay);
+    await tester.pump();
+    expect(peek, findsOneWidget);
+
+    await _float(tester, FloatingCursorDragState.Start);
+    await tester.pump();
+    expect(peek, findsNothing);
+    await _float(tester, FloatingCursorDragState.Update, const Offset(40, 0));
+    // Held still on the trackpad far longer than Kapy waits.
+    await tester.pump(NoteEditor.kapyPeekIdleDelay * 2);
+    await tester.pump();
+    expect(peek, findsNothing);
+
+    await _letGo(tester);
+    expect(driver.value.selection.baseOffset, isNot(body.indexOf('Line 2')));
+    await tester.pump(NoteEditor.kapyPeekIdleDelay);
+    await tester.pump();
+    expect(peek, findsOneWidget);
   }, variant: iOS);
 
   testWidgets('a selection the keyboard makes meanwhile is kept when the '

@@ -5946,7 +5946,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
     final selection = _controller.selection;
     if (!selection.isValid || !selection.isCollapsed) return;
     final field = _field;
-    if (field == null) return;
+    if (field == null || field.floating) return;
     final caret = _caretGlobalCenter(field);
     if (caret == null) return;
 
@@ -10804,6 +10804,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
               child: NoteField(
                 key: _fieldKey,
                 keyboardLearns: widget.keyboardLearns,
+                onFloatingCursor: _recordKapyPeekActivity,
                 mouseCursor: _hoverCursor,
                 controller: _controller,
                 focusNode: _focusNode,

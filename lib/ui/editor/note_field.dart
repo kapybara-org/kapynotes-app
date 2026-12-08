@@ -68,6 +68,7 @@ class NoteField extends StatefulWidget {
     this.keyboardRoom,
     this.onKeyboardRoom,
     this.coveredBelow = 0,
+    this.onFloatingCursor,
   });
 
   final HighlightingController controller;
@@ -83,6 +84,11 @@ class NoteField extends StatefulWidget {
   /// Whether an Android keyboard may learn words from what is typed here,
   /// which a hidden note's text never teaches it.
   final bool keyboardLearns;
+
+  /// Called as the keyboard's trackpad starts, moves or lets go of the
+  /// floating caret: someone at work in the note, though its selection
+  /// stays put until the caret lands.
+  final VoidCallback? onFloatingCursor;
   final bool autofocus;
 
   /// Whether the field opens to be written in, so that its first frame is
@@ -706,6 +712,7 @@ class NoteFieldState extends State<NoteField>
 
   @override
   void updateFloatingCursor(RawFloatingCursorPoint point) {
+    widget.onFloatingCursor?.call();
     switch (point.state) {
       case FloatingCursorDragState.Start:
         _startFloating(point);
@@ -791,6 +798,9 @@ class NoteFieldState extends State<NoteField>
 
   late final Ticker _floatingScroll = createTicker(_scrollFloating);
   Duration _floatingScrolledAt = Duration.zero;
+
+  /// Whether the keyboard's trackpad is moving a floating caret.
+  bool get floating => _floatingStart != null;
 
   @visibleForTesting
   Rect? get floatingCaret => _floatingRect.value;
