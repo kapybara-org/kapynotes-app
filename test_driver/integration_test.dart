@@ -288,6 +288,22 @@ Future<String?> _act(String device, String action) async {
       _ => Future.value('a simulator cannot $action'),
     };
   }
+  if (action.startsWith('swipe:')) {
+    return adb(['input', 'swipe', ...action.substring(6).split(',')]);
+  }
+  if (action.startsWith('key:')) {
+    return adb(['input', 'keyevent', action.substring(4)]);
+  }
+  if (action == 'ime') {
+    final ime = await _adbShell(device, [
+      'settings',
+      'get',
+      'secure',
+      'default_input_method',
+    ]);
+    stdout.writeln('::warning::probe: input method ${'${ime.stdout}'.trim()}');
+    return null;
+  }
   if (action.startsWith('tap:')) return _tapLabel(device, action.substring(4));
   if (action.startsWith('expand:')) {
     return _tapLabel(device, action.substring(7), expand: true);
