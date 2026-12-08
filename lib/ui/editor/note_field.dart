@@ -4,6 +4,7 @@ import 'dart:ui' show BoxHeightStyle;
 
 import 'package:cupertino_ui/cupertino_ui.dart'
     show
+        CupertinoColors,
         cupertinoDesktopTextSelectionHandleControls,
         cupertinoTextSelectionHandleControls;
 import 'package:flutter/foundation.dart';
@@ -42,6 +43,7 @@ class NoteField extends StatefulWidget {
     required this.style,
     required this.strut,
     this.readOnly = false,
+    this.keyboardLearns = true,
     this.autofocus = false,
     this.revealOnOpen = false,
     this.initialScroll,
@@ -66,6 +68,7 @@ class NoteField extends StatefulWidget {
     this.keyboardRoom,
     this.onKeyboardRoom,
     this.coveredBelow = 0,
+    this.onFloatingCursor,
   });
 
   final HighlightingController controller;
@@ -77,6 +80,15 @@ class NoteField extends StatefulWidget {
 
   final StrutStyle strut;
   final bool readOnly;
+
+  /// Whether an Android keyboard may learn words from what is typed here,
+  /// which a hidden note's text never teaches it.
+  final bool keyboardLearns;
+
+  /// Called as the keyboard's trackpad starts, moves or lets go of the
+  /// floating caret: someone at work in the note, though its selection
+  /// stays put until the caret lands.
+  final VoidCallback? onFloatingCursor;
   final bool autofocus;
 
   /// Whether the field opens to be written in, so that its first frame is
@@ -206,7 +218,7 @@ bool get _desktop => switch (defaultTargetPlatform) {
 
 class NoteFieldState extends State<NoteField>
     with
-        SingleTickerProviderStateMixin,
+        TickerProviderStateMixin,
         TextInputClient,
         DeltaTextInputClient,
         WidgetsBindingObserver
@@ -364,6 +376,9 @@ class NoteFieldState extends State<NoteField>
       oldWidget.focusNode.removeListener(_didChangeFocus);
       widget.focusNode.addListener(_didChangeFocus);
     }
+    if (widget.keyboardLearns != oldWidget.keyboardLearns && _hasConnection) {
+      _connection!.updateConfig(_configuration);
+    }
     if (widget.readOnly && !oldWidget.readOnly) _closeConnection();
     if (!widget.readOnly && oldWidget.readOnly) _didChangeFocus();
     _startOrStopBlink();
@@ -380,6 +395,9 @@ class NoteFieldState extends State<NoteField>
     _closeConnection();
     _blinkTimer?.cancel();
     _blink.dispose();
+    _floatingSettle.dispose();
+    _floatingScroll.dispose();
+    _floatingRect.dispose();
     _overlay?.dispose();
     _words?.painter.dispose();
     _words = null;
@@ -478,6 +496,7 @@ class NoteFieldState extends State<NoteField>
     _text = text;
     _reconcileWindow();
     _sendIfChanged();
+    _drawFloating();
     _scheduleAfterFrame();
     _startOrStopBlink();
     _rebuildOverlay();
@@ -692,7 +711,17 @@ class NoteFieldState extends State<NoteField>
   void performPrivateCommand(String action, Map<String, dynamic> data) {}
 
   @override
-  void updateFloatingCursor(RawFloatingCursorPoint point) {}
+  void updateFloatingCursor(RawFloatingCursorPoint point) {
+    widget.onFloatingCursor?.call();
+    switch (point.state) {
+      case FloatingCursorDragState.Start:
+        _startFloating(point);
+      case FloatingCursorDragState.Update:
+        _moveFloating(point.offset);
+      case FloatingCursorDragState.End:
+        _endFloating();
+    }
+  }
 
   @override
   void showAutocorrectionPromptRect(int start, int end) {}
@@ -716,7 +745,275 @@ class NoteFieldState extends State<NoteField>
     _connection = null;
     _remote = null;
     _previousRemote = null;
+    _dropFloating();
     widget.focusNode.unfocus();
+  }
+
+  // The floating cursor: iOS's keyboard trackpad, the space bar held or two
+  // fingers on an iPad's keyboard, moves a caret over the note that lands
+  // where it is let go, as [EditableText]'s does.
+
+  /// How far past the text shown the floating caret may go, and how much
+  /// bigger than the caret it is drawn while it moves, as [RenderEditable]
+  /// has them.
+  static const _floatingMargin = EdgeInsets.fromLTRB(4, 4, 4, 5);
+  static const _floatingGrowth = EdgeInsets.symmetric(
+    horizontal: 0.5,
+    vertical: 1,
+  );
+
+  /// The caret left at the place under the floating caret is drawn in
+  /// [_ghostColor], unless they are closer than this, squared.
+  static const _ghostApart = 15.0 * 15.0;
+  late Color _ghostColor;
+
+  /// Where the move began on the keyboard, and the caret's height.
+  ({Offset from, Offset centre, double height})? _floatingStart;
+
+  /// Where the floating caret's top left is in the field, kept on the text
+  /// shown; the finger's last point, past the edges as well, and how far
+  /// the two have come apart at an edge. A move back from past an edge
+  /// moves the caret at once, as [RenderEditable]'s does.
+  Offset _floatingAt = Offset.zero;
+  Offset? _floatingRaw;
+  Offset _floatingShift = Offset.zero;
+
+  /// How far past the top (less than 0) or the bottom of the text shown the
+  /// finger has pushed the floating caret, which scrolls the note that way.
+  double _floatingPush = 0;
+
+  /// The place under the floating caret, where the caret lands; null while
+  /// there is no floating caret.
+  TextPosition? _floatingPosition;
+  bool _ghostShows = false;
+  final _floatingRect = ValueNotifier<Rect?>(null);
+
+  /// The floating caret going to its place once let go.
+  late final AnimationController _floatingSettle = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 125),
+  )..addListener(_settleFloating);
+  Offset _settleFrom = Offset.zero;
+  Offset _settleTo = Offset.zero;
+
+  late final Ticker _floatingScroll = createTicker(_scrollFloating);
+  Duration _floatingScrolledAt = Duration.zero;
+
+  /// Whether the keyboard's trackpad is moving a floating caret.
+  bool get floating => _floatingStart != null;
+
+  @visibleForTesting
+  Rect? get floatingCaret => _floatingRect.value;
+
+  void _startFloating(RawFloatingCursorPoint point) {
+    if (_floatingSettle.isAnimating) {
+      _floatingSettle.stop();
+      _landFloating();
+    }
+    final selection = _value.selection;
+    if (!selection.isValid || widget.readOnly) return;
+    bringIntoView(selection.base);
+    final caret = caretRectAt(selection.base);
+    if (caret == null || box == null) return;
+    _stopBlink();
+    _floatingStart = (
+      from: point.offset ?? Offset.zero,
+      centre: caret.center,
+      height: caret.height,
+    );
+    _floatingRaw = null;
+    _floatingShift = Offset.zero;
+    _floatingPush = 0;
+    _floatingAt = caret.center - Offset(0, caret.height / 2);
+    _floatingPosition = selection.base;
+    _pointFloating();
+  }
+
+  void _moveFloating(Offset? offset) {
+    final start = _floatingStart;
+    final bounds = _floatingBounds();
+    if (start == null || offset == null || bounds == null) return;
+    if (_floatingSettle.isAnimating) return;
+    final raw =
+        start.centre + offset - start.from - Offset(0, start.height / 2);
+    final last = _floatingRaw ?? raw;
+    _floatingRaw = raw;
+    var at = raw - _floatingShift;
+    double back(double at, double low, double high, double by) =>
+        (at < low && by > 0) || (at > high && by < 0)
+        ? at - clampDouble(at, low, high)
+        : 0;
+    _floatingShift += Offset(
+      back(at.dx, bounds.left, bounds.right, raw.dx - last.dx),
+      back(at.dy, bounds.top, bounds.bottom, raw.dy - last.dy),
+    );
+    at = raw - _floatingShift;
+    _floatingPush = at.dy < bounds.top
+        ? at.dy - bounds.top
+        : at.dy > bounds.bottom
+        ? at.dy - bounds.bottom
+        : 0;
+    _floatingAt = at;
+    _pointFloating();
+    if (_floatingPush != 0 && !_floatingScroll.isActive) {
+      _floatingScrolledAt = Duration.zero;
+      _floatingScroll.start();
+    }
+  }
+
+  /// Where the floating caret may go: across the column, and down the text
+  /// in view, above a keyboard or sheet on their way over it.
+  Rect? _floatingBounds() {
+    final start = _floatingStart;
+    final box = this.box;
+    final width = _layout?.width;
+    final top = lineTop(0);
+    final end = lineTop(_lines.length);
+    if (start == null ||
+        box == null ||
+        width == null ||
+        top == null ||
+        end == null) {
+      return null;
+    }
+    final height = box.size.height;
+    final first = math.max(top, 0.0);
+    final last = math.min(height - _coveredIn(height), end) - start.height;
+    return Rect.fromLTRB(
+      -_floatingMargin.left,
+      first - _floatingMargin.top,
+      width + _floatingMargin.right,
+      math.max(first, last) + _floatingMargin.bottom,
+    );
+  }
+
+  /// Keeps the floating caret on the text in view, and finds the place under
+  /// it.
+  void _pointFloating() {
+    final start = _floatingStart;
+    final bounds = _floatingBounds();
+    final box = this.box;
+    if (start == null || bounds == null || box == null) return;
+    _floatingAt = Offset(
+      clampDouble(_floatingAt.dx, bounds.left, bounds.right),
+      clampDouble(_floatingAt.dy, bounds.top, bounds.bottom),
+    );
+    _floatingPosition = positionAt(
+      box.localToGlobal(_floatingAt + Offset(0, start.height / 2)),
+    );
+    _drawFloating();
+  }
+
+  void _drawFloating() {
+    final start = _floatingStart;
+    final position = _floatingPosition;
+    final caret = _caret;
+    if (start == null || position == null || caret == null) return;
+    final settling = _floatingSettle.isAnimating;
+    final rect = (_floatingGrowth * (1 - _floatingSettle.value)).inflateRect(
+      Rect.fromLTWH(_floatingAt.dx, _floatingAt.dy, caret.width, start.height),
+    );
+    final ghost = caretRectAt(position);
+    _floatingRect.value = _value.selection.isCollapsed ? rect : null;
+    _ghostShows =
+        !settling &&
+        ghost != null &&
+        (ghost.center - rect.center).distanceSquared >= _ghostApart;
+    _mark();
+  }
+
+  /// Scrolls the note while the floating caret is pushed past the top or
+  /// bottom of the text in view, faster the further it is pushed, with the
+  /// caret held at the edge over the text going by.
+  void _scrollFloating(Duration elapsed) {
+    final start = _floatingStart;
+    final scroll = widget.scrollController;
+    final top = lineTop(0);
+    final end = lineTop(_lines.length);
+    final box = this.box;
+    final seconds = (elapsed - _floatingScrolledAt).inMicroseconds / 1e6;
+    _floatingScrolledAt = elapsed;
+    if (start == null ||
+        _floatingPush == 0 ||
+        !scroll.hasClients ||
+        top == null ||
+        end == null ||
+        box == null) {
+      _floatingScroll.stop();
+      return;
+    }
+    final height = box.size.height;
+    final room = _floatingPush < 0
+        ? math.min(0.0, top)
+        : math.max(0.0, end - (height - _coveredIn(height)));
+    if (room == 0) return;
+    final speed = clampDouble(
+      _floatingPush.abs() * 8,
+      start.height * 4,
+      start.height * 40,
+    );
+    final by = _floatingPush < 0
+        ? math.max(room, -speed * seconds)
+        : math.min(room, speed * seconds);
+    final position = scroll.position;
+    scroll.jumpTo(
+      clampDouble(
+        position.pixels + by,
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      ),
+    );
+    _pointFloating();
+  }
+
+  void _endFloating() {
+    final start = _floatingStart;
+    final position = _floatingPosition;
+    _floatingScroll.stop();
+    _floatingPush = 0;
+    if (start == null || position == null) return _dropFloating();
+    final caret = caretRectAt(position);
+    if (caret == null) return _landFloating();
+    _settleFrom = _floatingAt;
+    _settleTo = caret.centerLeft - Offset(0, start.height / 2);
+    _floatingSettle
+      ..value = 0
+      ..animateTo(1, curve: Curves.decelerate);
+  }
+
+  void _settleFloating() {
+    if (_floatingSettle.isCompleted) return _landFloating();
+    _floatingAt = Offset.lerp(_settleFrom, _settleTo, _floatingSettle.value)!;
+    _drawFloating();
+  }
+
+  /// Puts the caret where the floating caret was let go, unless the
+  /// keyboard selected meanwhile, as an iPad's two fingers do.
+  void _landFloating() {
+    final position = _floatingPosition;
+    _dropFloating();
+    if (position == null || !_value.selection.isCollapsed) return;
+    _setSelection(
+      TextSelection.collapsed(
+        offset: math.min(position.offset, _text.length),
+        affinity: position.affinity,
+      ),
+      SelectionChangedCause.forcePress,
+    );
+  }
+
+  void _dropFloating() {
+    if (_floatingStart == null && _floatingPosition == null) return;
+    _floatingScroll.stop();
+    _floatingSettle.stop();
+    _floatingStart = null;
+    _floatingPosition = null;
+    _floatingRaw = null;
+    _floatingPush = 0;
+    _ghostShows = false;
+    _floatingRect.value = null;
+    _mark();
+    _startOrStopBlink();
   }
 
   // Focus and the connection.
@@ -737,6 +1034,7 @@ class NoteFieldState extends State<NoteField>
       _keyboardDown = null;
       _keyboardExpected = 0;
       _closeConnection();
+      _dropFloating();
     }
     if (!focused) {
       _overlay?.dispose();
@@ -763,20 +1061,7 @@ class NoteFieldState extends State<NoteField>
 
   void _openConnection() {
     if (_hasConnection) return;
-    final connection = TextInput.attach(
-      this,
-      TextInputConfiguration(
-        viewId: View.of(context).viewId,
-        inputType: TextInputType.multiline,
-        inputAction: TextInputAction.newline,
-        keyboardAppearance: Theme.of(context).brightness,
-        autocorrect: false,
-        enableSuggestions: false,
-        smartDashesType: SmartDashesType.disabled,
-        smartQuotesType: SmartQuotesType.disabled,
-        enableDeltaModel: true,
-      ),
-    );
+    final connection = TextInput.attach(this, _configuration);
     _connection = connection;
     _remote = null;
     _previousRemote = null;
@@ -794,6 +1079,24 @@ class NoteFieldState extends State<NoteField>
     connection.show();
     _scheduleAfterFrame();
   }
+
+  /// Never corrects what is typed. Android's keyboard suggests words as it
+  /// does in other apps, which is also what gives it glide typing and its
+  /// word-by-word swipe from delete: without them Flutter asks for a
+  /// password's keyboard, whose swipe from delete takes a thousand
+  /// characters at once.
+  TextInputConfiguration get _configuration => TextInputConfiguration(
+    viewId: View.of(context).viewId,
+    inputType: TextInputType.multiline,
+    inputAction: TextInputAction.newline,
+    keyboardAppearance: Theme.of(context).brightness,
+    autocorrect: false,
+    enableSuggestions: defaultTargetPlatform == TargetPlatform.android,
+    enableIMEPersonalizedLearning: widget.keyboardLearns,
+    smartDashesType: SmartDashesType.disabled,
+    smartQuotesType: SmartQuotesType.disabled,
+    enableDeltaModel: true,
+  );
 
   void _closeConnection() {
     _connection?.close();
@@ -832,6 +1135,86 @@ class NoteFieldState extends State<NoteField>
     if (caret == null) return;
     connection.setCaretRect(caret);
     connection.setComposingRect(_composingRect() ?? caret);
+    _sendSelectionRects(connection, box);
+  }
+
+  /// What the selection rects were last made from.
+  Object? _selectionRectsKey;
+
+  /// Tells iOS where each character of the window that shows is drawn, as
+  /// [EditableText] does: its keyboard's trackpad measures the floating
+  /// caret's moves from the caret's place among them, and an iPad's
+  /// two-finger selection picks characters by them. Not while the note
+  /// scrolls, nor while the floating caret moves, whose moves go on being
+  /// measured from where the caret was.
+  void _sendSelectionRects(TextInputConnection connection, RenderBox box) {
+    final heights = _layout?.heights;
+    final scroll = widget.scrollController;
+    if (defaultTargetPlatform != TargetPlatform.iOS ||
+        _floatingStart != null ||
+        heights == null ||
+        !scroll.hasClients ||
+        scroll.position.isScrollingNotifier.value) {
+      return;
+    }
+    final key = (
+      _text,
+      _window,
+      _value.selection,
+      scroll.offset,
+      box.size,
+      _layout,
+      heights.total,
+    );
+    if (key == _selectionRectsKey) return;
+    _selectionRectsKey = key;
+    final window = _window;
+    final first = math.max(
+      heights.lineAt(scroll.offset),
+      _lines.lineAt(window.start),
+    );
+    final last = math.min(
+      heights.lineAt(scroll.offset + box.size.height),
+      _lines.lineAt(window.end),
+    );
+    final rects = <SelectionRect>[];
+    void add(int offset, Rect bounds, TextDirection direction) {
+      if (offset < window.start || offset >= window.end) return;
+      rects.add(
+        SelectionRect(
+          position: offset - window.start,
+          bounds: bounds,
+          direction: direction,
+        ),
+      );
+    }
+
+    for (var line = first; line <= last; line++) {
+      final top = lineTop(line);
+      if (top == null) break;
+      layout.measure(line);
+      final paragraph = layout.paragraphOf(line);
+      final start = _lines.startOf(line);
+      final text = _lines[line];
+      var at = 0;
+      for (final character in text.characters) {
+        final end = at + character.length;
+        final boxes = paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: at, extentOffset: end),
+        );
+        if (boxes.isNotEmpty) {
+          final box = boxes.first;
+          add(start + at, box.toRect().translate(0, top), box.direction);
+        }
+        at = end;
+      }
+      // The line break, at the end of the line's last row.
+      if (caretRectAt(TextPosition(offset: start + text.length))
+          case final caret?) {
+        add(start + text.length, caret, TextDirection.ltr);
+      }
+    }
+    connection.setSelectionRects(rects);
   }
 
   // Changes the field makes itself.
@@ -945,10 +1328,15 @@ class NoteFieldState extends State<NoteField>
   void _mark() {
     final caret = _caret;
     if (caret == null) return;
+    final ghost = _floatingPosition;
     layout.marks = (
-      selection: _value.selection,
+      selection: ghost != null && _value.selection.isCollapsed
+          ? TextSelection.fromPosition(ghost)
+          : _value.selection,
       selectionColor: widget.focusNode.hasFocus ? _selectionColor : null,
-      caretColor: _caretShows && _blink.value > 0
+      caretColor: ghost != null
+          ? (_ghostShows ? _ghostColor : null)
+          : _caretShows && _blink.value > 0
           ? _cursorColor.withValues(
               alpha: math.min(_cursorColor.a, _blink.value),
             )
@@ -963,7 +1351,7 @@ class NoteFieldState extends State<NoteField>
   /// Blinks the caret while it shows, as [EditableText] does: on and off
   /// each half second, or on iOS fading as UIKit's does.
   void _startOrStopBlink() {
-    if (!_caretShows || !_tickersEnabled) {
+    if (!_caretShows || !_tickersEnabled || _floatingPosition != null) {
       _stopBlink();
     } else if (_blinkTimer == null) {
       _startBlink();
@@ -2631,6 +3019,9 @@ class NoteFieldState extends State<NoteField>
     _selectionColor =
         selectionStyle.selectionColor ??
         theme.colorScheme.primary.withValues(alpha: 0.4);
+    _ghostColor = theme.brightness == Brightness.dark
+        ? CupertinoColors.inactiveGray.darkColor
+        : CupertinoColors.inactiveGray.color;
     _caret = (
       width: widget.cursorWidth,
       height: widget.cursorHeight,
@@ -2679,27 +3070,35 @@ class NoteFieldState extends State<NoteField>
                     child: Listener(
                       onPointerSignal: _sidewaysSignal,
                       child: _gestures.build(
-                        child: ClipRect(
-                          clipper: const _RowsClip(),
-                          child: CustomScrollView(
-                            clipBehavior: Clip.none,
-                            controller: widget.scrollController,
-                            scrollBehavior: ScrollConfiguration.of(
-                              context,
-                            ).copyWith(overscroll: false),
-                            slivers: [
-                              NoteSliver(layout: layout),
-                              SliverLayoutBuilder(
-                                builder: (context, constraints) =>
-                                    SliverToBoxAdapter(
-                                      child: SizedBox(
-                                        height: _roomBelow(
-                                          constraints.viewportMainAxisExtent,
+                        child: CustomPaint(
+                          foregroundPainter: _FloatingCaretPainter(
+                            rect: _floatingRect,
+                            color: _cursorColor.withValues(
+                              alpha: _cursorColor.a * 0.75,
+                            ),
+                          ),
+                          child: ClipRect(
+                            clipper: const _RowsClip(),
+                            child: CustomScrollView(
+                              clipBehavior: Clip.none,
+                              controller: widget.scrollController,
+                              scrollBehavior: ScrollConfiguration.of(
+                                context,
+                              ).copyWith(overscroll: false),
+                              slivers: [
+                                NoteSliver(layout: layout),
+                                SliverLayoutBuilder(
+                                  builder: (context, constraints) =>
+                                      SliverToBoxAdapter(
+                                        child: SizedBox(
+                                          height: _roomBelow(
+                                            constraints.viewportMainAxisExtent,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                              ),
-                            ],
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -2739,6 +3138,29 @@ class NoteFieldState extends State<NoteField>
       (_) {},
     ),
   };
+}
+
+/// The floating caret, drawn over the note.
+class _FloatingCaretPainter extends CustomPainter {
+  _FloatingCaretPainter({required this.rect, required this.color})
+    : super(repaint: rect);
+
+  final ValueListenable<Rect?> rect;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = this.rect.value;
+    if (rect == null) return;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, const Radius.circular(1)),
+      Paint()..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_FloatingCaretPainter oldDelegate) =>
+      oldDelegate.rect != rect || oldDelegate.color != color;
 }
 
 /// A mouse pressed on a code block's scrollbar: it takes the press at once,
