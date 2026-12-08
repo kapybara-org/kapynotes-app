@@ -332,6 +332,29 @@ def submission_items(submission_id):
     return [((item.get("relationships") or {}).get("appStoreVersion") or {}).get("data") for item in items]
 
 
+def unsent_submission(version_id):
+    """The review submission an earlier attempt created and never sent, if any.
+
+    Apple keeps one unsent submission per platform, so a submit that failed
+    after creating it would otherwise stop every retry. It's reused only when
+    it holds nothing or only this version.
+    """
+    unsent = [s for s in every(f"/v1/reviewSubmissions?filter[app]={APP}&filter[platform]=IOS"
+                               f"&filter[state]=READY_FOR_REVIEW&limit=200")
+              if s["attributes"].get("state") == "READY_FOR_REVIEW"]
+    if not unsent:
+        return None
+    if len(unsent) > 1:
+        raise SystemExit(f"{len(unsent)} unsent review submissions; stopping")
+    submission_id = unsent[0]["id"]
+    held = submission_items(submission_id)
+    if any(not item or item.get("id") != version_id for item in held):
+        raise SystemExit(f"unsent review submission {submission_id} holds something other than "
+                         f"{env('VER')}; stopping")
+    print(f"reusing unsent review submission {submission_id}, holding {len(held)} item(s)", flush=True)
+    return submission_id
+
+
 def send_for_review(version_id, progress, reuse=None):
     """Put the version in a review submission and submit it.
 
@@ -576,7 +599,7 @@ def submit():
         print(f"version {env('VER')} is already waiting for review (the swap in prepare sent it); nothing to submit")
         return
     version_id = version["id"]
-    send_for_review(version_id, {})
+    send_for_review(version_id, {}, reuse=unsent_submission(version_id))
     attributes = call("GET", f"/v1/appStoreVersions/{version_id}")["data"]["attributes"]
     print("version", attributes.get("versionString"), attributes.get("appStoreState"),
           attributes.get("appVersionState"))
