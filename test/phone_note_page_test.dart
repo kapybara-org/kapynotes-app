@@ -151,12 +151,13 @@ void main() {
   Future<void> pump(
     WidgetTester tester, {
     double width = 390,
+    double height = 844,
     bool withTasks = true,
     Account? account,
     VoiceRecordingController? recording,
   }) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = Size(width, 844);
+    tester.view.physicalSize = Size(width, height);
     addTearDown(tester.view.reset);
     await notes.load();
     prefs.load();
@@ -2503,6 +2504,15 @@ void main() {
       expect(openNoteBody(tester), startsWith('Standup notes'));
       expect(field(tester).focusNode.hasFocus, isFalse);
     }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+    testWidgets('a phone held sideways, in the desktop layout, opens on its '
+        'note with the keyboard down too', (tester) async {
+      await pump(tester, width: 844, height: 390);
+      expect(find.byType(PhoneNoteHeader), findsNothing);
+      expect(openNoteBody(tester), startsWith('Call with Arjun'));
+      expect(field(tester).focusNode.hasFocus, isFalse);
+      expect(tester.testTextInput.isVisible, isFalse);
+    });
 
     testWidgets('+ on the tab row makes a note to type in, keyboard up', (
       tester,
