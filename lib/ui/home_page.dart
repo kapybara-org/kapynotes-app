@@ -982,7 +982,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // the opposite of that, and on a phone it would raise a keyboard over
       // the half that explains itself.
       if (_selectedId != null && _selectedId == _untouchedWelcomeId) return;
-      if (!widget.prefs.readyToTypeOnOpen ||
+      if (!_readyToTypeOnOpen ||
+          _readingDay ||
           _editorFocusSuppressed ||
           _openSessionScheduled) {
         return;
@@ -991,6 +992,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _openSessionScheduled = false;
         if (!mounted ||
+            _readingDay ||
             _editorFocusSuppressed ||
             ModalRoute.of(context)?.isCurrent == false) {
           return;
@@ -1030,8 +1032,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }
     _showPageFromOutside();
     switch (intent) {
-      case LaunchIntent.open:
       case LaunchIntent.continueWriting:
+        if (_onPhone) _writeAtEndOfSelected();
+      case LaunchIntent.open:
       case LaunchIntent.recording:
       case LaunchIntent.noiseRemoved:
         return;
@@ -1040,6 +1043,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       case LaunchIntent.dictate:
         await _startVoiceRecording();
     }
+  }
+
+  /// Write's half of a widget tap on a phone, whose page may open with the
+  /// keyboard down: a new session at the end of the note on screen.
+  void _writeAtEndOfSelected() {
+    if (_editorFocusSuppressed) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_editorFocusSuppressed) {
+        _selectedEditor?.beginAppendSession();
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   /// A tap on a notification or the Live Activity: the note being recorded
@@ -2033,6 +2048,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     String id, {
     bool focusEditor = true,
     bool selectionPreview = false,
+    bool toRead = false,
   }) {
     final request = ++_selectionRequest;
     if (!selectionPreview) _listWalkStart = null;
@@ -2042,6 +2058,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         id,
         focusEditor: focusEditor,
         selectionPreview: selectionPreview,
+        toRead: toRead,
       );
     });
   }
@@ -2085,9 +2102,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     String id, {
     required bool focusEditor,
     bool selectionPreview = false,
+    bool toRead = false,
   }) {
     if (!focusEditor) _holdEditorAutofocus();
     final paneBefore = _workspace.activePane;
+    if (!selectionPreview) _readingDay = toRead && _onPhone;
+    if (id != _typeAsked) _typeAsked = null;
     setState(() {
       _setSelectedId(id, selectionPreview: selectionPreview);
       if (!selectionPreview) _phonePageOpen = true;
@@ -2147,7 +2167,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   void _afterPaneChange({bool focus = true}) {
     final id = _selectedId;
     if (id != null) widget.prefs.lastOpenedNoteId = id;
-    if (focus) _focusSelectedEditorHere();
+    if (focus && !_onPhone) _focusSelectedEditorHere();
   }
 
   void _activatePane(int index) {
@@ -2223,6 +2243,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }) {
     if (_ownPage) return;
     _listWalkStart = null;
+    if (_onPhone) {
+      _readingDay = true;
+      _typeAsked = null;
+    }
     _afterRecordingLeaves(leaving, () {
       if (!mounted) return;
       final previous = _selectedId;
@@ -2712,6 +2736,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (note == null) return;
     // A phone opens it over the list it was asked from, Tasks included, so
     // Back comes back to that list as it was left.
+    if (_onPhone) _typeAsked = id;
     if (_touchLayout && _shownNote(id) != null) return _openFromPage(id);
     _showSpace(
       sharing != null && sidebarTabOf(note, sharing) == SidebarTab.shared
@@ -3727,8 +3752,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   bool _readyToTypeIn(Note note) =>
       _canWriteNote(note) &&
       !_editorFocusSuppressed &&
-      widget.prefs.readyToTypeOnOpen &&
+      (_readyToTypeOnOpen || note.id == _typeAsked) &&
       note.id != _untouchedWelcomeId;
+
+  /// Whether a note opened takes the cursor where it was left: Settings'
+  /// switch, off by default on a phone.
+  bool get _readyToTypeOnOpen =>
+      widget.prefs.readyToTypeOnOpenFor(phone: _onPhone);
+
+  /// Whether the app is on a phone, in any of its layouts.
+  bool get _onPhone {
+    final view = WidgetsBinding.instance.platformDispatcher.views.first;
+    return phoneWindowOf(zoomedSizeOf(view), view.displayFeatures);
+  }
+
+  /// Whether a phone's page came from a day or a tab picked, which shows the
+  /// day with the keyboard down whatever [_readyToTypeOnOpen] says. A note
+  /// opened from a list, or made, ends it.
+  bool _readingDay = false;
+
+  /// The note a phone opens to type in whatever [_readyToTypeOnOpen] says,
+  /// at the caret it was asked to: a task's, from Open in note.
+  String? _typeAsked;
 
   /// Where opening [note] should put the caret, or null to start a fresh
   /// session at the end of it.
@@ -7835,7 +7880,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               notes: tabs.notes,
               pinned: tabs.pinned,
               open: note?.id,
-              onOpen: (id) => _select(id, focusEditor: false),
+              onOpen: (id) => _select(id, focusEditor: false, toRead: true),
               onClose: _closeNoteTab,
               onNew: _newNoteInNewTab,
               onList: () =>
@@ -8136,6 +8181,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // keyboard; one opened from the list takes it as a phone's page does.
     final ready =
         !ahead &&
+        !_readingDay &&
         (_phonePageOpen || _windowLayout != WindowLayout.regular) &&
         _readyToTypeIn(note);
     return ListenableBuilder(
@@ -8179,7 +8225,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           startAtEnd: ready,
           namedByPerson: !(_namer?.willName(note) ?? false),
           onDefaultTitleEntered: () => _namer?.personNaming(note.id),
-          initialCaret: _resumeCaretIn(note),
+          initialCaret: ready ? _resumeCaretIn(note) : null,
           onCaretChanged: (offset) =>
               widget.prefs.rememberCaret(note.id, offset),
           initialScroll: _scrolled[note.id],
@@ -8191,7 +8237,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           keyboardRoom: widget.prefs.keyboardRoom,
           onKeyboardRoom: widget.prefs.rememberKeyboardRoom,
           ensureKeyboardVisible:
-              ready && (AppPlatform.isMobile || AppPlatform.isFlutterTest),
+              AppPlatform.isMobile || AppPlatform.isFlutterTest,
           lastUpdatedAt: note.updatedAt,
           createdAt: note.createdAt,
           idlePeekHeld: () => _kapyAi?.answering ?? false,
@@ -8290,7 +8336,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           calculationsHidden: widget.notes.calculationsHidden(note.id),
           onCalculations: (calculates) => _sayCalculates(note.id, calculates),
           autofocus:
-              active && !_selectionAutofocusSuppressed && _readyToTypeIn(note),
+              active &&
+              !_selectionAutofocusSuppressed &&
+              !_readingDay &&
+              _readyToTypeIn(note),
           startAtEnd: active && _readyToTypeIn(note),
           namedByPerson: !(_namer?.willName(note) ?? false),
           onDefaultTitleEntered: () => _namer?.personNaming(note.id),
@@ -8303,7 +8352,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           onKeyboardRoom: widget.prefs.rememberKeyboardRoom,
           ensureKeyboardVisible:
               active &&
-              _readyToTypeIn(note) &&
+              (_onPhone || _readyToTypeIn(note)) &&
               (AppPlatform.isMobile || AppPlatform.isFlutterTest),
           lastUpdatedAt: note.updatedAt,
           idlePeekHeld: () => _kapyAi?.answering ?? false,

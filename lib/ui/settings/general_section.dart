@@ -129,6 +129,7 @@ extension _GeneralSection on _SettingsDialogState {
     final prefs = widget.layoutPrefs;
     final integration = widget.desktopIntegration;
     final desktop = AppPlatform.isDesktop;
+    final phone = phoneWindow(context);
     final rates = widget.rates;
     final suggestions = _suggestionsGroup();
     return [
@@ -188,13 +189,19 @@ extension _GeneralSection on _SettingsDialogState {
         ),
         _toggle(
           'ready-to-type-on-open-toggle',
-          'Put the cursor where you left off',
-          'The cursor goes back where it was when a note opens',
-          value: prefs.readyToTypeOnOpen,
+          phone
+              ? 'Open notes ready to type'
+              : 'Put the cursor where you left off',
+          phone
+              ? 'A note opened from a list brings up the keyboard where '
+                    'you left off'
+              : 'The cursor goes back where it was when a note opens',
+          value: prefs.readyToTypeOnOpenFor(phone: phone),
           onChanged: (value) => prefs.readyToTypeOnOpen = value,
-          byDefault: true,
+          byDefault: !phone,
           keywords: [
             'ready to type on open',
+            'keyboard',
             'cursor',
             'caret',
             'focus',

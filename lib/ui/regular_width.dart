@@ -42,18 +42,33 @@ const double kTabletSide = 720;
 /// line returning false.
 WindowLayout windowLayoutOf(Size size, List<DisplayFeature> features) {
   if (!AppPlatform.isMobile) return WindowLayout.desktop;
-  final tablet =
-      size.shortestSide >= kTabletSide &&
-      !features.any(
-        (feature) =>
-            feature.type == DisplayFeatureType.fold ||
-            feature.type == DisplayFeatureType.hinge,
-      );
+  final tablet = _tablet(size, features);
   if (!tablet && size.shortestSide >= kRegularWidth) {
     return WindowLayout.regular;
   }
   return size.width < kTabletSide ? WindowLayout.phone : WindowLayout.desktop;
 }
+
+/// Whether a window of [size] showing [features] is a tablet's: its
+/// shortest side [kTabletSide] or more, with no fold or hinge through it.
+bool _tablet(Size size, List<DisplayFeature> features) =>
+    size.shortestSide >= kTabletSide &&
+    !features.any(
+      (feature) =>
+          feature.type == DisplayFeatureType.fold ||
+          feature.type == DisplayFeatureType.hinge,
+    );
+
+/// Whether a window of [size] showing [features] is a phone's, held either
+/// way up or unfolded: a touch screen that is no tablet.
+bool phoneWindowOf(Size size, List<DisplayFeature> features) =>
+    AppPlatform.isMobile && !_tablet(size, features);
+
+/// Whether [context]'s window is a phone's; see [phoneWindowOf].
+bool phoneWindow(BuildContext context) => phoneWindowOf(
+  MediaQuery.sizeOf(context),
+  MediaQuery.displayFeaturesOf(context),
+);
 
 /// The layout [context]'s window has.
 WindowLayout windowLayout(BuildContext context) => windowLayoutOf(

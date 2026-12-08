@@ -17,7 +17,9 @@ import 'app_test.dart' show MemoryStore;
 import 'support/note_driver.dart';
 import 'test_fonts.dart';
 
-/// A long note opened on a phone with the keyboard coming up (KAPY-108).
+/// A long note opened on a phone with the keyboard coming up (KAPY-108),
+/// which it does with the cursor put back on; by default it opens with the
+/// keyboard down (KAPY-192).
 /// The page lays the note out for the room the keyboard took last time, so
 /// the caret is above it from the page's first frame and the note doesn't
 /// move while it slides in, however few of those frames a busy phone draws.
@@ -41,7 +43,11 @@ final _lowCaret = _body.indexOf('cost later');
 late MemoryStore store;
 late LayoutPrefs prefs;
 
-Future<void> _pump(WidgetTester tester, {int? caret}) async {
+Future<void> _pump(
+  WidgetTester tester, {
+  int? caret,
+  bool putBack = true,
+}) async {
   AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
   addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
   tester.view.physicalSize = _phone;
@@ -60,6 +66,7 @@ Future<void> _pump(WidgetTester tester, {int? caret}) async {
   ];
   final notes = NotesStore(store);
   await notes.load();
+  if (putBack) store.data['readyToTypeOnOpen.v1'] = true;
   prefs = LayoutPrefs(store)..load();
   if (caret != null) prefs.rememberCaret('long', caret);
   await tester.pumpWidget(
@@ -165,6 +172,18 @@ void main() {
     TargetPlatform.iOS,
     TargetPlatform.android,
   });
+
+  testWidgets('by default a long note opened again, with a caret left low in '
+      'it, opens at its top with the keyboard down', (tester) async {
+    await _pump(tester, caret: _lowCaret, putBack: false);
+    await tester.tap(find.widgetWithText(NoteRow, _title));
+    await tester.pumpAndSettle();
+    final field = tester.widget<NoteField>(noteField);
+    expect(field.focusNode.hasFocus, isFalse);
+    expect(tester.testTextInput.isVisible, isFalse);
+    expect(field.scrollController.offset, 0);
+    expect(find.byKey(_bar), findsNothing);
+  }, variant: phones);
 
   for (final (name, caret) in [
     ('a caret left low in it earlier today', _lowCaret),

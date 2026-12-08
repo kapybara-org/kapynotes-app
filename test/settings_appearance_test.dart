@@ -503,6 +503,28 @@ void main() {
     });
   });
 
+  testWidgets('on a phone, Open notes ready to type starts off and turns '
+      'on (KAPY-192)', (tester) async {
+    await on(TargetPlatform.iOS, () async {
+      final prefs = await open(tester, SettingsSection.general);
+      final toggle = find.byKey(const ValueKey('ready-to-type-on-open-toggle'));
+      await tester.ensureVisible(toggle);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: toggle,
+          matching: find.text('Open notes ready to type'),
+        ),
+        findsOneWidget,
+      );
+      expect(prefs.readyToTypeOnOpenFor(phone: true), isFalse);
+
+      await tester.tap(toggle);
+      await tester.pumpAndSettle();
+      expect(prefs.readyToTypeOnOpenFor(phone: true), isTrue);
+    });
+  });
+
   testWidgets('Notes keeps only its own settings: opening, dates, numbers, '
       'backup and Hidden Notes live elsewhere', (tester) async {
     await on(TargetPlatform.macOS, () async {
