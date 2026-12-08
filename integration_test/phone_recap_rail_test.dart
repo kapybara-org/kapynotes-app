@@ -78,7 +78,7 @@ void main() {
       await tags.load();
       await folders.load();
       await chats.load();
-      for (var back = 40; back > 0; back--) {
+      for (var back = 70; back > 0; back--) {
         for (final (hour, body) in [
           (9, 'Morning pages\nThree things for the day'),
           (13, 'Lunch with Nadia\nTalked about the launch'),
