@@ -240,6 +240,26 @@ void main() {
       expect(host.calls, ['take:deleteNote:pricing']);
     });
 
+    test('a step on a note hidden since does nothing while Hidden Notes is '
+        'locked', () async {
+      act['actions'] = [
+        {'do': 'delete_note', 'input': '{"note": "Pricing"}'},
+      ];
+      final ai = await build();
+      await ask(ai, 'Delete my Pricing note');
+      final step = answerOf(ai).act!.steps.single;
+      notes.hide('pricing');
+
+      ai.takeStep(step);
+      await Future<void>.delayed(Duration.zero);
+      expect(host.calls, isEmpty);
+
+      host.hiddenOpen = true;
+      ai.takeStep(step);
+      await Future<void>.delayed(Duration.zero);
+      expect(host.calls, ['take:deleteNote:pricing']);
+    });
+
     test('with a note attached, actions reach only that note', () async {
       act['actions'] = [
         {'do': 'pin_note', 'input': '{"note": "Pricing"}'},

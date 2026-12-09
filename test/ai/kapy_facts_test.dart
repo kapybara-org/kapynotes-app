@@ -57,6 +57,25 @@ void main() {
     );
   });
 
+  test('an everyday question sends no account and no list of every note', () {
+    for (final question in [
+      'Help me plan my trip to Goa',
+      'Am I free on Friday evening?',
+      'Summarise my notes about the pro version launch',
+      'Make a list of things to pack',
+      'Is all of this correct?',
+    ]) {
+      final topics = kapyFactTopics(question);
+      expect(topics, isNot(contains(KapyFactTopic.account)), reason: question);
+      expect(topics, isNot(contains(KapyFactTopic.titles)), reason: question);
+    }
+    expect(kapyFactTopics('List all my notes'), contains(KapyFactTopic.titles));
+    expect(
+      kapyFactTopics('Am I on the free plan?'),
+      contains(KapyFactTopic.account),
+    );
+  });
+
   test('counts, the streak and each month’s notes', () {
     final text = facts('How many notes did I make this month, and my streak?');
     expect(text, contains('Writing streak: 4 days in a row'));

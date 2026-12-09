@@ -972,6 +972,15 @@ class KapyAiController extends KapyAi {
   /// Whether Hidden Notes is open, so Kapy AI may read what is in it.
   bool get _hiddenOpen => _host?.hiddenOpen ?? false;
 
+  /// A step on a note that has gone behind locked Hidden Notes since the
+  /// answer made it ready does nothing.
+  @override
+  void takeStep(KapyStep step) {
+    final note = _notes.byId(step.id);
+    if (note != null && note.isHidden && !_hiddenOpen) return;
+    super.takeStep(step);
+  }
+
   @override
   KapyPeriodReader? get periods => _periods;
 

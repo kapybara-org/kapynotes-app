@@ -231,7 +231,7 @@ class McpSettings {
         'Notes',
         'ask-before-deleting-toggle',
         () => prefs.askBeforeDeleting,
-        (on) => prefs.askBeforeDeleting = on,
+        null,
       ),
       _toggle(
         'calculation_results',
@@ -413,6 +413,14 @@ class McpSettings {
         'A shortcut is a letter or a digit with ${AppPlatform.isMacOS ? 'Cmd, Ctrl or Option' : 'Ctrl or Alt'}, and Shift if you like.',
       );
     }
+    if ((binding.meta != binding.control) &&
+        !binding.alt &&
+        !binding.shift &&
+        _editingKeys.contains(binding.logicalKey)) {
+      throw McpRefusal(
+        '${binding.keycapLabel} is kept for copying, pasting and undoing.',
+      );
+    }
     final taken = shortcuts.conflictFor(action, binding);
     if (taken != null) {
       throw McpRefusal(
@@ -422,6 +430,15 @@ class McpSettings {
     shortcuts.update(action, binding);
   }
 }
+
+final _editingKeys = {
+  LogicalKeyboardKey.keyA,
+  LogicalKeyboardKey.keyC,
+  LogicalKeyboardKey.keyS,
+  LogicalKeyboardKey.keyV,
+  LogicalKeyboardKey.keyX,
+  LogicalKeyboardKey.keyZ,
+};
 
 /// [keys] as a binding: modifiers and one letter or digit, written
 /// "Ctrl+Shift+K", "Cmd Shift K" or "⌘⇧K". Null for anything else, and for

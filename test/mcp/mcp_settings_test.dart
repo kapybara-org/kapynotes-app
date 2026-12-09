@@ -86,6 +86,16 @@ void main() {
     expect(voice.removeNoise, isFalse);
   });
 
+  test('Ask before deleting changes only in Settings', () {
+    expect(prefs.askBeforeDeleting, isTrue);
+    expect(
+      () => settings.change('ask_before_deleting', 'Off'),
+      throwsA(isA<McpRefusal>()),
+    );
+    expect(prefs.askBeforeDeleting, isTrue);
+    expect(settings.find('ask_before_deleting')!.toJson()['can_change'], false);
+  });
+
   test('nothing secret is listed', () {
     final words = [
       for (final setting in settings.all) ...[
@@ -118,6 +128,21 @@ void main() {
       () => settings.change('Search shortcut', 'Ctrl+Alt+J'),
       throwsA(isA<McpRefusal>()),
     );
+    final archive = shortcuts.bindingFor(ShortcutAction.deleteNote);
+    for (final keys in ['Ctrl+C', 'Ctrl+V', 'Ctrl+Z', 'Cmd+A']) {
+      expect(
+        () => settings.change('Archive current note shortcut', keys),
+        throwsA(
+          isA<McpRefusal>().having(
+            (refusal) => refusal.message,
+            'message',
+            endsWith('is kept for copying, pasting and undoing.'),
+          ),
+        ),
+        reason: keys,
+      );
+    }
+    expect(shortcuts.bindingFor(ShortcutAction.deleteNote), archive);
     changed.undo!.run();
     expect(shortcuts.bindingFor(ShortcutAction.newNote), before);
 
