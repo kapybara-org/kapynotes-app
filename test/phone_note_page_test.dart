@@ -902,6 +902,13 @@ void main() {
       },
     );
 
+    /// Glides the row until the tab of [id] is in view: the tabs of notes
+    /// from other days name their day, so three don't all fit a phone.
+    Future<void> showTab(WidgetTester tester, String id) async {
+      await tester.ensureVisible(tab(id));
+      await tester.pumpAndSettle();
+    }
+
     /// [ids] as the row shows them, from the left.
     List<String> shown(WidgetTester tester, List<String> ids) => [...ids]
       ..sort(
@@ -935,6 +942,7 @@ void main() {
       expect(closes, findsOneWidget);
       expect(close('tue'), findsOneWidget);
 
+      await showTab(tester, 'mon-a');
       await tester.tap(tab('mon-a'));
       await tester.pumpAndSettle();
       expect(openNoteBody(tester), startsWith('Gym plan'));
@@ -1117,6 +1125,7 @@ void main() {
       tester,
     ) async {
       await threeTabs(tester);
+      await showTab(tester, 'mon-a');
       await tester.longPress(tab('mon-a'));
       await tester.pumpAndSettle();
       expect(find.text('Close tab'), findsOneWidget);
@@ -1136,6 +1145,7 @@ void main() {
       );
       expect(openNoteBody(tester), startsWith('Standup notes'));
 
+      await showTab(tester, 'mon-a');
       await tester.longPress(tab('mon-a'));
       await tester.pumpAndSettle();
       expect(find.text('Pin tab'), findsNothing);
@@ -1160,9 +1170,10 @@ void main() {
     testWidgets('a hold and a slide drags a tab along the row, and the order '
         'stays', (tester) async {
       await threeTabs(tester);
+      await showTab(tester, 'mon-a');
       final gesture = await tester.startGesture(tester.getCenter(tab('mon-a')));
       await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
-      for (var i = 0; i < 12; i++) {
+      for (var i = 0; i < 20; i++) {
         await gesture.moveBy(const Offset(-20, 0));
         await tester.pump();
       }
@@ -1236,7 +1247,7 @@ void main() {
       expect(
         tester.getSemantics(tab('tue')),
         isSemantics(
-          label: 'Standup notes',
+          label: 'Standup notes, Yesterday',
           isButton: true,
           isSelected: true,
           hasTapAction: true,

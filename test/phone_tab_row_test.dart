@@ -96,8 +96,8 @@ void main() {
       open: 'b',
     );
 
-    expect(find.byKey(const ValueKey('phone-tab-day-a')), findsNothing);
-    final day = find.byKey(const ValueKey('phone-tab-day-b'));
+    expect(find.byKey(const ValueKey('phone-day-of-tab-a')), findsNothing);
+    final day = find.byKey(const ValueKey('phone-day-of-tab-b'));
     expect(tester.widget<Text>(day).data, ' · Fri 4');
     expect(
       tester.widget<Text>(day).style!.color,

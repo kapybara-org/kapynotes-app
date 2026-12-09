@@ -518,7 +518,7 @@ class _PhoneTabRowState extends State<PhoneTabRow>
         if (_dayText(note) case final day?)
           Text(
             day,
-            key: ValueKey('phone-tab-day-${note.id}'),
+            key: ValueKey('phone-day-of-tab-${note.id}'),
             maxLines: 1,
             softWrap: false,
             style: _dayStyle(context),
