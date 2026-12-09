@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:kapy_notes/ai/kapy_actions.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -3321,6 +3322,7 @@ void main() {
         bool applicable = false,
         KapyPending? pending,
         Future<void> Function()? then,
+        bool attached = true,
       }) {
         final ai =
             FakeKapyAi(
@@ -3341,7 +3343,8 @@ void main() {
             );
         if (undoable) ai.undoable.add('a');
         if (applicable) ai.applicable.add('a');
-        final controller = KapyAiPanelController()..open(noteId: 'n1');
+        final controller = KapyAiPanelController()
+          ..open(noteId: attached ? 'n1' : null);
         addTearDown(controller.dispose);
         return shoot(
           tester,
@@ -3474,6 +3477,36 @@ void main() {
               brightness: brightness,
               phone: phone,
               undoable: true,
+            );
+          });
+
+          testWidgets('what Kapy AI did in the app, with steps that wait for '
+              'a tap and what it couldn’t do, $where', (tester) async {
+            await change(
+              tester,
+              'change_actions_$where',
+              'Pin Pricing, turn on dark mode, delete Old list and sign me out',
+              answer(
+                'Pinned Pricing and turned on dark mode. Deleting Old list and '
+                'signing out are ready for you to confirm.',
+                act: const KapyAct(
+                  status: KapyActStatus.applied,
+                  done: ['Pinned “Pricing”', 'Set “Light or dark” to Dark'],
+                  steps: [
+                    KapyStep(
+                      KapyStepKind.deleteNote,
+                      'Delete “Old list”',
+                      id: 'old',
+                    ),
+                    KapyStep(KapyStepKind.signOut, 'Sign out of this device'),
+                  ],
+                  refused: ['There’s no note called “Taxes”.'],
+                ),
+              ),
+              brightness: brightness,
+              phone: phone,
+              undoable: true,
+              attached: false,
             );
           });
         }

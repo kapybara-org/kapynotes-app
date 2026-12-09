@@ -259,7 +259,7 @@ void main() {
       notes: request.notes,
       history: const [],
       today: request.today,
-      act: (target: 0, markdownNote: true, research: true),
+      act: (target: 0, markdownNote: true, research: true, actions: const []),
     );
 
     test(

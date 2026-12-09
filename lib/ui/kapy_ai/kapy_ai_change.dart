@@ -75,25 +75,41 @@ class _KapyAiChangeState extends State<KapyAiChange> {
     final message = widget.message;
     final act = message.act!;
     final quiet = kapyText(12, 16, palette.textTertiary);
+    final undoLabel =
+        (act.noteId == null ? 0 : 1) +
+                (act.newNoteId == null ? 0 : 1) +
+                act.done.length >
+            1
+        ? 'Undo all'
+        : 'Undo';
 
     Widget row(KapyIconData icon, Color color, String text, {Widget? end}) =>
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 2, 4, 2),
-          child: Row(
-            crossAxisAlignment: end == null
-                ? CrossAxisAlignment.start
-                : CrossAxisAlignment.center,
-            children: [
-              Padding(
-                padding: EdgeInsets.only(top: end == null ? 2 : 0),
-                child: KapyIcon(icon, size: 14, color: color),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 28),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Row(
+                crossAxisAlignment: end == null
+                    ? CrossAxisAlignment.start
+                    : CrossAxisAlignment.center,
+                children: [
+                  Padding(
+                    padding: EdgeInsets.only(top: end == null ? 2 : 0),
+                    child: KapyIcon(icon, size: 14, color: color),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      text,
+                      style: kapyText(13, 18, palette.textPrimary),
+                    ),
+                  ),
+                  ?end,
+                ],
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(text, style: kapyText(13, 18, palette.textPrimary)),
-              ),
-              ?end,
-            ],
+            ),
           ),
         );
 
@@ -102,7 +118,9 @@ class _KapyAiChangeState extends State<KapyAiChange> {
         row(
           KapyIcons.undoRounded,
           palette.textTertiary,
-          'Undone. The note is back as it was.',
+          act.done.isEmpty
+              ? 'Undone. The note is back as it was.'
+              : 'Undone. Your notes and settings are back as they were.',
         ),
       ],
       KapyActStatus.dismissed => [
@@ -120,7 +138,7 @@ class _KapyAiChangeState extends State<KapyAiChange> {
             KapyAiChange.summary(act),
             end: kapyAi.canUndo(message)
                 ? KapyAiButton(
-                    'Undo',
+                    undoLabel,
                     key: const ValueKey('kapy-ai-undo'),
                     onPressed: () => kapyAi.undo(message),
                   )
@@ -129,10 +147,41 @@ class _KapyAiChangeState extends State<KapyAiChange> {
         if (act.newNoteId case final id?)
           _madeNote(
             id,
+            undoLabel: undoLabel,
             undo: act.noteId == null && kapyAi.canUndo(message)
                 ? () => kapyAi.undo(message)
                 : null,
           ),
+        for (final (index, line) in act.done.indexed)
+          row(
+            KapyIcons.checkCircleRounded,
+            palette.accent,
+            line,
+            end:
+                index == 0 &&
+                    act.noteId == null &&
+                    act.newNoteId == null &&
+                    kapyAi.canUndo(message)
+                ? KapyAiButton(
+                    undoLabel,
+                    key: const ValueKey('kapy-ai-undo'),
+                    onPressed: () => kapyAi.undo(message),
+                  )
+                : null,
+          ),
+        for (final (index, step) in act.steps.indexed)
+          row(
+            KapyIcons.lockRounded,
+            palette.textSecondary,
+            step.label,
+            end: KapyAiButton(
+              step.button,
+              key: ValueKey('kapy-ai-step-$index'),
+              onPressed: () => kapyAi.takeStep(step),
+            ),
+          ),
+        for (final line in act.refused)
+          row(KapyIcons.infoOutlined, palette.textTertiary, line),
       ],
       KapyActStatus.suggested => [
         row(
@@ -233,53 +282,56 @@ class _KapyAiChangeState extends State<KapyAiChange> {
   }
 
   /// "Made a new note: Kyoto packing", the title opening it.
-  Widget _madeNote(String id, {VoidCallback? undo}) {
+  Widget _madeNote(String id, {String undoLabel = 'Undo', VoidCallback? undo}) {
     final palette = context.palette;
     final title = widget.noteOf(id)?.title;
     final style = kapyText(13, 18, palette.textPrimary);
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 2, 4, 2),
-      child: Row(
-        children: [
-          KapyIcon(
-            KapyIcons.checkCircleRounded,
-            size: 14,
-            color: palette.accent,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: InkWell(
-              key: ValueKey('kapy-ai-new-note-$id'),
-              onTap: title == null ? null : () => widget.onOpenNote(id),
-              child: Text.rich(
-                title == null
-                    ? const TextSpan(
-                        text: 'Made a new note, which isn’t here any more',
-                      )
-                    : TextSpan(
-                        text: 'Made a new note: ',
-                        children: [
-                          TextSpan(
-                            text: title,
-                            style: const TextStyle(
-                              decoration: TextDecoration.underline,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 28),
+        child: Row(
+          children: [
+            KapyIcon(
+              KapyIcons.checkCircleRounded,
+              size: 14,
+              color: palette.accent,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: InkWell(
+                key: ValueKey('kapy-ai-new-note-$id'),
+                onTap: title == null ? null : () => widget.onOpenNote(id),
+                child: Text.rich(
+                  title == null
+                      ? const TextSpan(
+                          text: 'Made a new note, which isn’t here any more',
+                        )
+                      : TextSpan(
+                          text: 'Made a new note: ',
+                          children: [
+                            TextSpan(
+                              text: title,
+                              style: const TextStyle(
+                                decoration: TextDecoration.underline,
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: style,
+                          ],
+                        ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: style,
+                ),
               ),
             ),
-          ),
-          if (undo != null)
-            KapyAiButton(
-              'Undo',
-              key: const ValueKey('kapy-ai-undo'),
-              onPressed: undo,
-            ),
-        ],
+            if (undo != null)
+              KapyAiButton(
+                undoLabel,
+                key: const ValueKey('kapy-ai-undo'),
+                onPressed: undo,
+              ),
+          ],
+        ),
       ),
     );
   }

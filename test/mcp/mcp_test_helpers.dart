@@ -4,11 +4,13 @@ import 'dart:typed_data';
 
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/data/blob_store.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/mcp/mcp_library.dart';
+import 'package:kapy_notes/mcp/mcp_settings.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/mcp_web_api.dart';
 import 'package:kapy_notes/sync/sync_socket.dart';
@@ -45,6 +47,7 @@ class McpFixture {
       engine: () => engine,
       tags: tags,
       folders: folders,
+      settings: settings,
       canCreate: () => canCreate,
       isLocked: (note) => locked.contains(note.id),
     );
@@ -80,6 +83,8 @@ class McpFixture {
   final BlobStore? _blobs;
   final store = McpTestStore();
   late final NotesStore notes = NotesStore(store, blobs: _blobs);
+  late final LayoutPrefs prefs = LayoutPrefs(store);
+  late final McpSettings settings = McpSettings(prefs: prefs);
   late final TagStore tags = TagStore(store);
   late final FolderStore folders = FolderStore(store);
   final engine = CalcEngine();

@@ -16,6 +16,7 @@ import '../data/task_index.dart';
 import '../data/tags.dart';
 import '../data/task_lines.dart';
 import 'mcp_drawing.dart';
+import 'mcp_settings.dart';
 
 /// Something an assistant asked for that it can't have, in one sentence it
 /// can show the person.
@@ -151,6 +152,7 @@ class McpLibrary {
     this.folders,
     this.days,
     this.media,
+    this.settings,
     bool Function()? canCreate,
     bool Function(Note note)? isLocked,
     bool Function(Note note)? sharedWithMe,
@@ -176,6 +178,9 @@ class McpLibrary {
 
   /// Files, pictures and drawings, or null where they can't be read.
   final McpMedia? media;
+
+  /// The person's settings, or null in a build that offers none.
+  final McpSettings? settings;
 
   /// The person's tags, or null in a build without them.
   final TagStore? tags;

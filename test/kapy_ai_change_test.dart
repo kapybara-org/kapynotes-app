@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_actions.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_change.dart';
@@ -118,6 +119,62 @@ void main() {
     ai.undoable.clear();
     await pump(tester, act);
     expect(find.byKey(const ValueKey('kapy-ai-undo')), findsNothing);
+  });
+
+  testWidgets('what Kapy AI did in the app is listed with one Undo, and '
+      'each step that waits for the person has its own button', (tester) async {
+    const act = KapyAct(
+      status: KapyActStatus.applied,
+      done: ['Pinned “Pricing”', 'Set “Light or dark” to Dark'],
+      steps: [
+        KapyStep(KapyStepKind.deleteNote, 'Delete “Old list”', id: 'old'),
+      ],
+      refused: ['There’s no note called “Taxes”.'],
+    );
+    ai.undoable.add('a1');
+    await pump(tester, act);
+    expect(find.text('Pinned “Pricing”'), findsOneWidget);
+    expect(find.text('Set “Light or dark” to Dark'), findsOneWidget);
+    expect(find.text('Delete “Old list”'), findsOneWidget);
+    expect(find.text('There’s no note called “Taxes”.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('kapy-ai-undo')), findsOneWidget);
+    expect(find.text('Undo all'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-step-0')));
+    expect(ai.calls, ['step:deleteNote']);
+    await tester.tap(find.byKey(const ValueKey('kapy-ai-undo')));
+    expect(ai.calls, ['step:deleteNote', 'undo:a1']);
+
+    await pump(
+      tester,
+      const KapyAct(status: KapyActStatus.undone, done: ['Pinned “Pricing”']),
+    );
+    expect(
+      find.text('Undone. Your notes and settings are back as they were.'),
+      findsOneWidget,
+    );
+    expect(find.text('Pinned “Pricing”'), findsNothing);
+    expect(find.byKey(const ValueKey('kapy-ai-step-0')), findsNothing);
+  });
+
+  test('what an answer did in the app survives its record', () {
+    const act = KapyAct(
+      status: KapyActStatus.applied,
+      done: ['Pinned “Pricing”'],
+      steps: [KapyStep(KapyStepKind.signOut, 'Sign out of this device')],
+      refused: ['No.'],
+    );
+    expect(KapyAct.fromJson(act.toJson()), act);
+    expect(
+      KapyAct.fromJson({
+        'status': 'applied',
+        'steps': [
+          {'kind': 'formatDisk', 'label': 'x'},
+          'nonsense',
+        ],
+      })!.steps,
+      isEmpty,
+    );
   });
 
   testWidgets('undone, it says so and offers nothing more', (tester) async {

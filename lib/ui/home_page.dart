@@ -60,6 +60,7 @@ import '../speech/speech_api.dart';
 import '../speech/speech_errors.dart';
 import 'voice_consent_sheet.dart';
 import '../ai/answer_markdown.dart' show answerPlainText;
+import '../ai/kapy_actions.dart';
 import '../ai/kapy_ai.dart';
 import '../ai/period_scope.dart';
 import '../ai/recording_translation.dart' show RecentLanguages;
@@ -645,6 +646,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _kapyAiWasOn = _kapyAiOn;
     _kapyAi?.addListener(_onKapyAi);
     _kapyAi?.periods = _readPeriod;
+    _kapyAi?.host = _kapyHost;
     if (widget.titleModel case final model?) {
       _namer = NoteNamer(
         notes: widget.notes,
@@ -753,6 +755,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _newFolder.dispose();
     _kapyAi?.removeListener(_onKapyAi);
     if (_kapyAi?.periods == _readPeriod) _kapyAi?.periods = null;
+    if (_kapyAi?.host == _kapyHost) _kapyAi?.host = null;
     _kapyPanel.dispose();
     _taskNotePanel.dispose();
     _recapFolds.dispose();
@@ -4185,6 +4188,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// Kapy AI, only where the build carries it.
   KapyAi? get _kapyAi => kapyAiAvailable ? widget.kapyAi : null;
+
+  /// Where Kapy AI's actions reach this page.
+  late final KapyHost _kapyHost = _HomeKapyHost(this);
 
   /// A note's title for the panel, or null for one it may not name: gone,
   /// or hidden, since Hidden notes never reach Kapy AI.
@@ -8999,5 +9005,148 @@ class _AtOnce extends DefaultTransitionDelegate<void> {
       locationToExitingPageRoute: locationToExitingPageRoute,
       pageRouteToPagelessRoutes: pageRouteToPagelessRoutes,
     );
+  }
+}
+
+/// Kapy AI's way into the home page: it opens notes, days, recaps and
+/// Settings, and takes the steps only the person takes, after their tap,
+/// each through the page's own flow and its own confirmation.
+class _HomeKapyHost implements KapyHost {
+  _HomeKapyHost(this._page);
+
+  final _HomePageState _page;
+
+  HomePage get _widget => _page.widget;
+
+  @override
+  bool get hiddenOpen => _page.mounted && _page._hiddenMode;
+
+  @override
+  void openNote(String id) {
+    if (_page.mounted) _page._openKapySource(id);
+  }
+
+  @override
+  void openDay(DateTime day) {
+    if (!_page.mounted) return;
+    final date = DateTime(day.year, day.month, day.day);
+    _page._pickDay(date, _page._notesOn(date));
+  }
+
+  @override
+  void openRecap(String kind, DateTime day) {
+    final maker = _widget.recaps;
+    if (!_page.mounted || maker == null) return;
+    final context = _page.context;
+    unawaited(
+      showRecapDrawer(
+        context,
+        RecapPeriod.containing(
+          day,
+          RecapKind.values.byName(kind),
+          firstWeekday: firstWeekday(context),
+        ),
+        maker: maker,
+        hooks: _page._recapHooks,
+      ),
+    );
+  }
+
+  @override
+  void openSettings(String place, String? row) {
+    if (!_page.mounted) return;
+    _page._showSettings(
+      section: SettingsSection.values
+          .where((section) => section.label == place)
+          .firstOrNull,
+      reveal: row,
+    );
+  }
+
+  @override
+  Future<void> take(KapyStep step) async {
+    if (!_page.mounted) return;
+    final id = step.id;
+    switch (step.kind) {
+      case KapyStepKind.deleteNote when id != null:
+        await _page._deleteNote(id);
+      case KapyStepKind.hideNote when id != null:
+        await _page._hideNote(id);
+      case KapyStepKind.shareNote when id != null:
+        _page._shareNote(id);
+      case KapyStepKind.deleteFolder when id != null:
+        final folder = _widget.folders?.tree.byId(id);
+        if (folder == null) return;
+        final size = MediaQuery.sizeOf(_page.context);
+        await _page._runFolderAction('delete', folder, (
+          bounds: Rect.fromCenter(
+            center: size.center(Offset.zero),
+            width: 1,
+            height: 1,
+          ),
+          corner: Alignment.center,
+          within: null,
+        ));
+      case KapyStepKind.deleteTag when id != null:
+        final store = _widget.tags;
+        final entry = _page
+            ._listedTags()
+            .where((entry) => entry.tag.name.v == id)
+            .firstOrNull;
+        if (store == null || entry == null) return;
+        await deleteTag(_page.context, store, entry);
+      case KapyStepKind.showHidden:
+        if (!_page._hiddenMode) await _page._toggleHiddenNotes();
+      case KapyStepKind.signOut:
+        _page._showSettings(
+          section: SettingsSection.account,
+          reveal: 'sign-out-row',
+        );
+      case KapyStepKind.account:
+        _page._showSettings(
+          section: SettingsSection.account,
+          reveal: switch (id) {
+            'plan' => 'plan-current',
+            'devices' => 'devices',
+            _ => null,
+          },
+          page: id == 'security' ? 'security' : null,
+        );
+      default:
+        return;
+    }
+  }
+
+  @override
+  Future<List<String>> accountFacts() async {
+    final account = _widget.account;
+    final billing = account?.billing;
+    final user = account?.user;
+    final usage = _page._kapyAi?.cloudUsage;
+    final devices = await account?.devices();
+    String ago(DateTime at) {
+      final days = DateTime.now().difference(at).inDays;
+      return days <= 0
+          ? 'today'
+          : days == 1
+          ? 'yesterday'
+          : '$days days ago';
+    }
+
+    return [
+      if (user == null)
+        'Not signed in, so nothing syncs between devices'
+      else
+        'Signed in as ${user.email}',
+      if (billing != null)
+        billing.hasPro
+            ? 'Plan: Pro${billing.trialRunning ? ', on a trial with ${billing.trialDaysLeft ?? 0} days left' : ''}'
+            : 'Plan: Free',
+      if (usage != null)
+        'Kapy AI credits: ${usage.remaining} of ${usage.limit} left, '
+            'renewing ${usage.resetsAt.toLocal().toIso8601String().substring(0, 10)}',
+      if (devices != null)
+        'Signed-in devices: ${[for (final device in devices) '${device.name ?? 'A device'} (${device.platform ?? 'unknown'}${device.current ? ', this one' : ''}, last seen ${ago(device.lastSeenAt)})'].join('; ')}',
+    ];
   }
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import '../core/network.dart';
+import 'kapy_actions.dart';
 import 'kapy_ai.dart';
 import 'note_actions.dart';
 import 'retrieval.dart';
@@ -74,9 +75,15 @@ class AnswerRequest {
 
 /// What a question that asks for a change may do: change the note at
 /// [target] in [AnswerRequest.notes], the open one, or only make a new note
-/// when it is null. [markdownNote] says how the note is written, and
-/// [research] whether to look things up first.
-typedef ActRequest = ({int? target, bool markdownNote, bool research});
+/// when it is null. [markdownNote] says how the note is written,
+/// [research] whether to look things up first, and [actions] what the app
+/// may do for the person beyond writing.
+typedef ActRequest = ({
+  int? target,
+  bool markdownNote,
+  bool research,
+  List<KapyActionSpec> actions,
+});
 
 /// Something that turns a question and the notes it read into an answer.
 ///
@@ -270,7 +277,7 @@ String instructionsFor(AnswerRequest request, {bool pictures = false}) {
       memories: memories,
     );
   }
-  return '${actInstructions(markdownNote: act.markdownNote, target: act.target != null, research: act.research, today: request.today)}'
+  return '${actInstructions(markdownNote: act.markdownNote, target: act.target != null, research: act.research, today: request.today, actions: act.actions)}'
       '${pictures ? ' $_picturesRule' : ''}'
       '${memories ? ' $_memoriesRule' : ''}';
 }

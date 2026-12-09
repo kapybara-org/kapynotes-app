@@ -56,7 +56,7 @@ class KapyCloudClient implements StreamingAnswerEngine {
     if (request.act != null) {
       if (body['reply'] is! String) throw const AnswerFailed(_broken);
       return jsonEncode({
-        for (final key in ['reply', 'changes', 'newNote', 'sources'])
+        for (final key in ['reply', 'changes', 'newNote', 'sources', 'actions'])
           if (body.containsKey(key)) key: body[key],
       });
     }
@@ -184,6 +184,11 @@ class KapyCloudClient implements StreamingAnswerEngine {
             'target': act.target,
             'markdownNote': act.markdownNote,
             'research': act.research,
+            if (act.actions.isNotEmpty)
+              'actions': [
+                for (final action in act.actions)
+                  {'name': action.name, 'about': action.about},
+              ],
           },
           'question': request.question,
           'notes': [

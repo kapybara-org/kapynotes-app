@@ -149,6 +149,7 @@ Retrieval retrieve({
   RetrievalScope? scope,
   String Function(Note note)? mediaWords,
   Map<int, String> Function(Note note)? results,
+  bool hidden = false,
 }) {
   final terms = questionTerms(question);
   String extra(Note? note) =>
@@ -172,9 +173,13 @@ Retrieval retrieve({
   final scored = <({ReadNote note, int score})>[];
   final sources = <ReadNote, Note>{};
   var found = false;
-  final notes = [...store.notes, ...store.archivedNotes];
+  final notes = [
+    ...store.notes,
+    ...store.archivedNotes,
+    if (hidden) ...store.hiddenNotes,
+  ];
   for (final note in notes) {
-    if (note.isHidden) continue;
+    if (note.isHidden && !hidden) continue;
     var score = _score(
       note.title,
       note.searchText + extra(note),
@@ -369,18 +374,25 @@ List<ReadNote> _fit(Iterable<ReadNote> ranked, RetrievalBudget budget) {
   return read;
 }
 
-/// The notes in [notes] that are still there and still not hidden.
+/// The notes in [notes] that are still there and still not hidden, or with
+/// [hidden], while Hidden Notes is open, not deleted.
 ///
 /// Run on the way out, after everything else: a note hidden while the model
 /// was being chosen, or a path that forgot to filter, still never leaves.
-List<ReadNote> readableNotes(NotesStore store, List<ReadNote> notes) => [
+List<ReadNote> readableNotes(
+  NotesStore store,
+  List<ReadNote> notes, {
+  bool hidden = false,
+}) => [
   for (final note in notes)
-    if (_visible(store, note.id) != null) note,
+    if (_visible(store, note.id, hidden: hidden) != null) note,
 ];
 
-Note? _visible(NotesStore store, String id) {
+Note? _visible(NotesStore store, String id, {bool hidden = false}) {
   for (final note in store.allNotes) {
-    if (note.id == id) return note.isHidden || note.isTrashed ? null : note;
+    if (note.id == id) {
+      return (note.isHidden && !hidden) || note.isTrashed ? null : note;
+    }
   }
   return null;
 }

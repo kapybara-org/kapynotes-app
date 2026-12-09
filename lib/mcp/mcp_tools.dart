@@ -8,6 +8,7 @@ import '../data/note_attachment.dart';
 import '../data/tags.dart';
 import 'mcp_drawing.dart';
 import 'mcp_library.dart';
+import 'mcp_settings.dart';
 
 /// The answer to one tool call, the line it leaves in Recent activity, and
 /// how to take it back when that is cheap.
@@ -460,6 +461,64 @@ class McpTools {
         ['folders'],
       ),
       'annotations': _readHints,
+    },
+    {
+      'name': 'read_settings',
+      'title': 'Read settings',
+      'description':
+          'Lists the person’s settings as Settings names them, each with '
+          'where it is, what it is set to, its choices, and whether '
+          'set_setting can change it. Shortcuts are listed as settings too.',
+      'inputSchema': _object({}),
+      'outputSchema': _object(
+        {
+          'settings': {
+            'type': 'array',
+            'items': _object(
+              {
+                'id': {'type': 'string'},
+                'title': {'type': 'string'},
+                'place': {'type': 'string'},
+                'value': {'type': 'string'},
+                'choices': {
+                  'type': 'array',
+                  'items': {'type': 'string'},
+                },
+                'can_change': {'type': 'boolean'},
+              },
+              ['id', 'title', 'place', 'value', 'can_change'],
+            ),
+          },
+        },
+        ['settings'],
+      ),
+      'annotations': _readHints,
+    },
+    {
+      'name': 'set_setting',
+      'title': 'Change a setting',
+      'description':
+          'Sets one setting from read_settings to one of its choices, or a '
+          'shortcut to keys such as "Ctrl+Shift+K" (or "None"). Settings '
+          'that ask for something first change only in Settings.',
+      'inputSchema': _object(
+        {
+          'setting': {
+            'type': 'string',
+            'description': 'Its id or title from read_settings.',
+          },
+          'value': {'type': 'string', 'maxLength': 100},
+        },
+        ['setting', 'value'],
+      ),
+      'outputSchema': _object(
+        {
+          'setting': {'type': 'string'},
+          'value': {'type': 'string'},
+        },
+        ['setting', 'value'],
+      ),
+      'annotations': {..._writeHints, 'idempotentHint': true},
     },
     {
       'name': 'create_note',
@@ -1008,6 +1067,8 @@ class McpTools {
         'list_tasks' => _listTasks(args),
         'list_tags' => _listTags(),
         'list_folders' => _listFolders(),
+        'read_settings' => _readSettings(),
+        'set_setting' => _setSetting(args),
         'create_note' => _createNote(args),
         'append_to_note' => _append(args),
         'edit_note' => _editNote(args),
@@ -1042,6 +1103,8 @@ class McpTools {
     'list_tasks' => 'list tasks',
     'list_tags' => 'list tags',
     'list_folders' => 'list folders',
+    'read_settings' => 'read settings',
+    'set_setting' => 'change a setting',
     'create_note' => 'create a note',
     'append_to_note' => 'add to a note',
     'edit_note' => 'edit a note',
@@ -1339,6 +1402,37 @@ class McpTools {
       error: null,
       undo: null,
       activity: 'Listed ${_count(tags.length, 'tag')}',
+    );
+  }
+
+  McpSettings _settings() =>
+      library.settings ??
+      (throw const McpRefusal('Settings can’t be changed from here.'));
+
+  McpToolResult _readSettings() {
+    final settings = _settings().all;
+    return (
+      output: {
+        'settings': [for (final setting in settings) setting.toJson()],
+      },
+      error: null,
+      undo: null,
+      activity: 'Read settings',
+    );
+  }
+
+  McpToolResult _setSetting(Map<String, Object?> args) {
+    final changed = _settings().change(
+      _required(args, 'setting'),
+      _required(args, 'value'),
+    );
+    return (
+      output: {'setting': changed.setting.title, 'value': changed.now},
+      error: null,
+      undo: changed.undo,
+      activity: changed.undo == null
+          ? '“${changed.setting.title}” was already ${changed.now}'
+          : 'Set “${changed.setting.title}” to ${changed.now}',
     );
   }
 
