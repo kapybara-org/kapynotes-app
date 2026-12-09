@@ -402,6 +402,10 @@ void main() {
     await tester.ensureVisible(tab('oct-reading'));
     await tester.pumpAndSettle();
     await tap(tab('oct-reading'));
+    // A tapped tab opens with the keyboard down (#590); a tap on the text
+    // brings it up to type.
+    await tester.tapAt(tester.getTopLeft(fieldFinder) + const Offset(40, 12));
+    await settleKeyboard(tester, up: true);
     const reading = 'Reading list for the trip';
     field().controller.value = const TextEditingValue(
       text: reading,
