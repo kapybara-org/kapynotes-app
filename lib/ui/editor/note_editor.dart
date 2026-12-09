@@ -245,7 +245,6 @@ class NoteEditor extends StatefulWidget {
     this.onKeyboardRoom,
     this.ensureKeyboardVisible = false,
     this.lastUpdatedAt,
-    this.createdAt,
     this.dailySeparatorsEnabled = false,
     this.paperStyle = PaperStyle.notepad,
     this.pageWidth = PageWidth.standard,
@@ -490,10 +489,6 @@ class NoteEditor extends StatefulWidget {
   final void Function(double width, double room)? onKeyboardRoom;
   final bool ensureKeyboardVisible;
   final DateTime? lastUpdatedAt;
-
-  /// When the note was written, which a phone's line under the title gives
-  /// rather than the last edit, so typing leaves the line as it was.
-  final DateTime? createdAt;
   final bool dailySeparatorsEnabled;
 
   /// The sheet behind the writing. Only [PaperStyle.ruled] needs anything of
@@ -9437,11 +9432,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
           onHeight: widget.phone ? _onPhoneMetaHeight : null,
           child: NoteMetaRow(
             day: NoteDayScope.maybeOf(context)?.shownDayOf(widget.noteId),
-            edited: displayTime(
-              (widget.phone ? widget.createdAt : null) ??
-                  widget.lastUpdatedAt ??
-                  now,
-            ),
+            edited: displayTime(widget.lastUpdatedAt ?? now),
             today: displayTime(now),
             done: checklist.done,
             tasks: checklist.total,

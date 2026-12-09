@@ -883,6 +883,47 @@ void main() {
     await boardShot(tester, 'day-picked');
   });
 
+  testWidgets("KAP-820: a tab holding another day's note names that day after "
+      'its title, and the day it is open on still counts only its own '
+      'notes', (tester) async {
+    await board(tester);
+    final now = notes.now();
+    final later = DateTime(now.year, now.month, now.day + 2);
+    final day = find.byKey(
+      ValueKey('day-strip-${later.year}-${later.month}-${later.day}'),
+    );
+    await click(tester, day);
+    final tabs = find.byType(NoteTabRow);
+    List<NoteTab> shown() => tester.widget<NoteTabRow>(tabs).tabs;
+    expect([for (final tab in shown()) tab.title], ['Renewal notes']);
+    expect(shown().single.day, isNull);
+
+    await tester.tap(
+      row('Call with Arjun'),
+      buttons: kSecondaryButton,
+      kind: mouse,
+    );
+    await tester.pumpAndSettle();
+    await click(
+      tester,
+      find.widgetWithText(KapyMenuActionRow, 'Open in new tab'),
+    );
+    expect(
+      [for (final tab in shown()) (tab.title, tab.day)],
+      [('Renewal notes', null), ('Call with Arjun', 'Today')],
+    );
+    expect(
+      find.descendant(of: tabs, matching: find.text(' · Today')),
+      findsOneWidget,
+    );
+    expect(
+      tester.getSemantics(day).label,
+      endsWith('1 note'),
+      reason: "the week counts the day's own note, not the tab from today",
+    );
+    await boardShot(tester, 'kap820-tab-from-another-day');
+  });
+
   // A tab pinned from its menu: it comes to the front with a pin in its
   // icon's place and keeps its ×, and Unpin tab gives it back its icon where
   // it is.

@@ -24,6 +24,7 @@ void main() {
     WidgetTester tester, {
     required List<Note> notes,
     int pinned = 0,
+    Map<String, String> days = const {},
     String? open,
   }) async {
     tester.view.physicalSize = const Size(430, 800);
@@ -38,6 +39,7 @@ void main() {
             child: PhoneTabRow(
               notes: notes,
               pinned: pinned,
+              days: days,
               open: open,
               onOpen: (id) => calls.add('open $id'),
               onClose: (id) => calls.add('close $id'),
@@ -82,6 +84,38 @@ void main() {
     expect(close('a'), findsOneWidget);
     expect(find.byKey(const ValueKey('phone-tabs-count')), findsNothing);
     expect(tester.getSize(find.byType(PhoneTabRow)).height, PhoneTabRow.height);
+  });
+
+  testWidgets("a tab holding another day's note names that day after its "
+      'title, muted, and says it', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await pumpRow(
+      tester,
+      notes: [note('a', 'Refined Requirements'), note('b', 'SnowSEO Issues')],
+      days: {'b': 'Fri 4'},
+      open: 'b',
+    );
+
+    expect(find.byKey(const ValueKey('phone-day-of-tab-a')), findsNothing);
+    final day = find.byKey(const ValueKey('phone-day-of-tab-b'));
+    expect(tester.widget<Text>(day).data, ' · Fri 4');
+    expect(
+      tester.widget<Text>(day).style!.color,
+      tester.element(day).palette.textTertiary,
+    );
+    expect(
+      tester.getRect(day).left,
+      greaterThanOrEqualTo(tester.getRect(find.text('SnowSEO Issues')).right),
+    );
+    expect(
+      tester.getRect(day).right,
+      lessThanOrEqualTo(tester.getRect(close('b')).left),
+    );
+    expect(
+      tester.getSemantics(tab('b')),
+      isSemantics(label: 'SnowSEO Issues, Fri 4'),
+    );
+    semantics.dispose();
   });
 
   testWidgets('only the open tab carries the ×, and a tab pressed opens it', (

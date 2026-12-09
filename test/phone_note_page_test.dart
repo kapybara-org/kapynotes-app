@@ -530,6 +530,31 @@ void main() {
       expect(last.right - first.left, greaterThan(390 - 2 * 28 - 1));
     });
 
+    testWidgets("a pinned note sits under Pinned, so the week's dots count "
+        'only the notes the list shows under its day (KAP-820)', (
+      tester,
+    ) async {
+      await pump(tester);
+      Finder dots(int date) => find.descendant(
+        of: day(date),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Container &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration! as BoxDecoration).shape == BoxShape.circle,
+        ),
+      );
+      expect(dots(17), findsNWidgets(3));
+      expect(dots(18), findsOneWidget);
+
+      notes.pinAll(['mon-b', 'tue'], pinned: true);
+      await tester.pumpAndSettle();
+      // Gym plan and Renewal notes; Budget and Standup notes are under
+      // Pinned.
+      expect(dots(17), findsNWidgets(2));
+      expect(dots(18), findsNothing);
+    });
+
     testWidgets('a note given a day in another week opens on that week, '
         'with its day picked and filled', (tester) async {
       seed();
@@ -902,6 +927,13 @@ void main() {
       },
     );
 
+    /// Glides the row until the tab of [id] is in view: the tabs of notes
+    /// from other days name their day, so three don't all fit a phone.
+    Future<void> showTab(WidgetTester tester, String id) async {
+      await tester.ensureVisible(tab(id));
+      await tester.pumpAndSettle();
+    }
+
     /// [ids] as the row shows them, from the left.
     List<String> shown(WidgetTester tester, List<String> ids) => [...ids]
       ..sort(
@@ -935,6 +967,7 @@ void main() {
       expect(closes, findsOneWidget);
       expect(close('tue'), findsOneWidget);
 
+      await showTab(tester, 'mon-a');
       await tester.tap(tab('mon-a'));
       await tester.pumpAndSettle();
       expect(openNoteBody(tester), startsWith('Gym plan'));
@@ -1117,6 +1150,7 @@ void main() {
       tester,
     ) async {
       await threeTabs(tester);
+      await showTab(tester, 'mon-a');
       await tester.longPress(tab('mon-a'));
       await tester.pumpAndSettle();
       expect(find.text('Close tab'), findsOneWidget);
@@ -1136,6 +1170,7 @@ void main() {
       );
       expect(openNoteBody(tester), startsWith('Standup notes'));
 
+      await showTab(tester, 'mon-a');
       await tester.longPress(tab('mon-a'));
       await tester.pumpAndSettle();
       expect(find.text('Pin tab'), findsNothing);
@@ -1160,9 +1195,10 @@ void main() {
     testWidgets('a hold and a slide drags a tab along the row, and the order '
         'stays', (tester) async {
       await threeTabs(tester);
+      await showTab(tester, 'mon-a');
       final gesture = await tester.startGesture(tester.getCenter(tab('mon-a')));
       await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
-      for (var i = 0; i < 12; i++) {
+      for (var i = 0; i < 20; i++) {
         await gesture.moveBy(const Offset(-20, 0));
         await tester.pump();
       }
@@ -1236,7 +1272,7 @@ void main() {
       expect(
         tester.getSemantics(tab('tue')),
         isSemantics(
-          label: 'Standup notes',
+          label: 'Standup notes, Yesterday',
           isButton: true,
           isSelected: true,
           hasTapAction: true,
@@ -1397,13 +1433,17 @@ void main() {
       expect(openNoteField(tester).controller.selection, caret);
     });
 
-    testWidgets("typing leaves the note's own time on the line, not the "
-        'edit (M08)', (tester) async {
+    testWidgets("the line under the title gives the note's last edit, the "
+        'day and time the list and its tab give it, and an edit moves it '
+        '(KAP-820)', (tester) async {
+      final arjun = (store.data['notes.v1']! as List).last as Map;
+      arjun['updatedAt'] = DateTime(2025, 11, 19, 9, 30).millisecondsSinceEpoch;
       seed();
       await pump(tester);
       String edited() =>
           tester.widget<Text>(find.byKey(const ValueKey('note-edited'))).data!;
-      expect(edited(), '8:55');
+      expect(edited(), contains('9:30'));
+      expect(edited(), isNot(contains('8:55')));
 
       await tester.enterNote(
         openNoteField(
@@ -1412,11 +1452,12 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(notes.byId('arjun')!.updatedAt, _now);
-      expect(edited(), '8:55');
+      expect(edited(), contains('9:41'));
     });
 
-    testWidgets("a Mac's line keeps the note's last edit, where a phone's "
-        'keeps the time it was written (D01)', (tester) async {
+    testWidgets("a Mac's line keeps the note's last edit (D01)", (
+      tester,
+    ) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
       final arjun = (store.data['notes.v1']! as List).last as Map;
       arjun['updatedAt'] = DateTime(2025, 11, 19, 9, 30).millisecondsSinceEpoch;

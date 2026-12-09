@@ -217,7 +217,8 @@ void main() {
 
     // M08: typing at the end of the first paragraph, as the board does, the
     // keyboard up. The header's buttons step back, the path and the title
-    // stay in view, and the line keeps the note's own time.
+    // stay in view, and the line gives the edit's time, as the list and the
+    // tab do (KAP-820).
     const typed = ' Then send the draft to Finance';
     final paragraphEnd =
         field().controller.text.indexOf('smaller.') + 'smaller.'.length;
@@ -239,7 +240,7 @@ void main() {
       selection: TextSelection.collapsed(offset: paragraphEnd + typed.length),
     );
     await tester.pumpAndSettle();
-    expect(timeLine(), '8:55');
+    expect(timeLine(), '9:41');
     final header = tester.getRect(
       find.byKey(const ValueKey('phone-note-header')),
     );
@@ -429,5 +430,29 @@ void main() {
       tester.getRect(tab('oct-reading')).left,
       lessThan(tester.getRect(tab('oct-run')).left),
     );
+    // KAP-820: written on today, a tab that isn't pinned stays with Fri 17
+    // Oct's row and says, muted after its title, that its note is today's
+    // now. The pinned one, on every day, says nothing.
+    expect(
+      find.byKey(const ValueKey('phone-day-of-tab-oct-run')),
+      findsNothing,
+    );
+    const run = 'Morning run, 5k';
+    field().controller.value = const TextEditingValue(
+      text: run,
+      selection: TextSelection.collapsed(offset: run.length),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('phone-day-of-tab-oct-run')))
+          .data,
+      ' · Today',
+    );
+    expect(
+      find.byKey(const ValueKey('phone-day-of-tab-oct-reading')),
+      findsNothing,
+    );
+    await shot('tabs-from-another-day');
   });
 }
