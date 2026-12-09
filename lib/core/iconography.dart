@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 /// Hugeicons ships its free stroke-rounded set as vector path data rather
 /// than as an icon font. Keeping those paths behind this small semantic layer
 /// gives the app one 1.5 px stroke, which a call site cannot change (only
-/// Settings' tiles draw theirs heavier, through [KapyIcon.onTile]), and keeps
+/// add-on tiles draw theirs heavier, through [KapyIcon.onTile]), and keeps
 /// call sites independent from the package's generated names.
 class KapyIconData {
   const KapyIconData(this.codePoint, this.paths);
@@ -27,8 +27,8 @@ class KapyIcon extends StatelessWidget {
     this.textDirection,
   }) : _strokeWidth = 1.5;
 
-  /// White on Settings' coloured tiles, where the mark is drawn a little
-  /// heavier so it holds at 16 to 40 points, as System Settings draws it.
+  /// White on an add-on's coloured tile, where the mark is drawn a little
+  /// heavier so it holds at that size, as System Settings draws it.
   const KapyIcon.onTile(this.icon, {super.key, required double this.size})
     : color = const Color(0xFFFFFFFF),
       semanticLabel = null,

@@ -25,6 +25,8 @@ import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/spaces.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
+import 'package:kapy_notes/ui/settings/settings_sections.dart'
+    show settingsGroups;
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
 import 'package:kapy_notes/ui/settings_search.dart';
@@ -328,6 +330,109 @@ void main() {
     expect(find.byKey(const ValueKey('sharing-people')), findsOneWidget);
     expect(find.byKey(const ValueKey('join-row')), findsOneWidget);
     expect(find.byKey(const ValueKey('blocked-people')), findsOneWidget);
+  });
+
+  testWidgets('the sidebar lists its sections under four group names, with '
+      'grey icons on nothing and a fill only on the page on show', (
+    tester,
+  ) async {
+    await pumpSettings(
+      tester,
+      size: const Size(1000, 800),
+      asSheet: false,
+      section: SettingsSection.general,
+    );
+    final palette = tester.element(find.byType(SettingsDialog)).palette;
+    Finder row(SettingsSection section) =>
+        find.byKey(ValueKey('settings-section-${section.name}'));
+    Color fill(SettingsSection section) => tester
+        .widget<Material>(
+          find.descendant(of: row(section), matching: find.byType(Material)),
+        )
+        .color!;
+    KapyIcon icon(SettingsSection section) => tester.widget<KapyIcon>(
+      find.descendant(of: row(section), matching: find.byType(KapyIcon)),
+    );
+
+    // Each name sits over its own sections, below the group before it. A
+    // group with none of its sections here has no name either.
+    var above = tester.getBottomLeft(row(SettingsSection.account)).dy;
+    var named = 0;
+    for (final group in settingsGroups) {
+      final shown = [
+        for (final section in group.sections)
+          if (row(section).evaluate().isNotEmpty) section,
+      ];
+      final label = find.text(group.label);
+      if (shown.isEmpty) {
+        expect(label, findsNothing, reason: group.label);
+        continue;
+      }
+      named++;
+      expect(label, findsOneWidget, reason: group.label);
+      expect(tester.getTopLeft(label).dy, greaterThan(above));
+      expect(
+        tester.getBottomLeft(label).dy,
+        lessThanOrEqualTo(tester.getTopLeft(row(shown.first)).dy),
+      );
+      above = tester.getBottomLeft(row(shown.last)).dy;
+    }
+    expect(named, greaterThanOrEqualTo(3));
+
+    expect(fill(SettingsSection.general), palette.selectedBackground);
+    expect(icon(SettingsSection.general).color, palette.textPrimary);
+    for (final section in [
+      for (final group in settingsGroups) ...group.sections,
+    ].where((section) => row(section).evaluate().isNotEmpty).skip(1)) {
+      expect(fill(section), Colors.transparent, reason: section.name);
+      expect(icon(section).color, palette.textSecondary, reason: section.name);
+    }
+    expect(tester.getSize(row(SettingsSection.notes)).height, 28);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('settings-section-notes')),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Container &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration! as BoxDecoration).gradient != null,
+        ),
+      ),
+      findsNothing,
+    );
+
+    await tester.tap(row(SettingsSection.notes));
+    await tester.pumpAndSettle();
+    expect(fill(SettingsSection.notes), palette.selectedBackground);
+    expect(icon(SettingsSection.notes).color, palette.textPrimary);
+    expect(fill(SettingsSection.general), Colors.transparent);
+    expect(icon(SettingsSection.general).color, palette.textSecondary);
+  });
+
+  testWidgets('the phone list heads its sections with the group names, and '
+      'draws each icon at 20 in grey', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
+    await pumpSettings(tester, size: const Size(390, 844), asSheet: true);
+    final palette = tester.element(find.byType(SettingsDialog)).palette;
+
+    // A phone has no Shortcuts, so its group is just Privacy.
+    for (final label in const ['Everyday', 'Privacy', 'People and updates']) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+    expect(find.text('Keyboard and privacy'), findsNothing);
+    final notes = find.byKey(const ValueKey('settings-section-notes'));
+    expect(
+      tester.getTopLeft(find.text('Everyday')).dy,
+      lessThan(tester.getTopLeft(notes).dy),
+    );
+    final icon = tester.widget<KapyIcon>(
+      find.descendant(of: notes, matching: find.byType(KapyIcon)).first,
+    );
+    expect(icon.icon, KapyIcons.noteOutlined);
+    expect(icon.size, 20);
+    expect(icon.color, palette.textSecondary);
   });
 
   for (final asSheet in [false, true]) {

@@ -1,6 +1,7 @@
 part of '../settings_dialog.dart';
 
-/// The sidebar: search, the account head, and the sections in their runs.
+/// The sidebar: search, the account head, and the sections under their
+/// group names.
 class _SettingsSidebar extends StatelessWidget {
   const _SettingsSidebar({
     required this.search,
@@ -15,22 +16,6 @@ class _SettingsSidebar extends StatelessWidget {
     this.body,
     this.footer,
   });
-
-  /// The sections, in the runs the sidebar spaces apart.
-  static const runs = [
-    [
-      SettingsSection.general,
-      SettingsSection.appearance,
-      SettingsSection.notes,
-    ],
-    [
-      SettingsSection.voice,
-      SettingsSection.kapyAi,
-      SettingsSection.connectedApps,
-    ],
-    [SettingsSection.shortcuts, SettingsSection.privacy],
-    [SettingsSection.sharing, SettingsSection.about],
-  ];
 
   final Widget search;
   final Account? account;
@@ -59,12 +44,15 @@ class _SettingsSidebar extends StatelessWidget {
   Widget build(BuildContext context) {
     final account = this.account;
     final shown = [
-      for (final run in runs)
-        [
-          for (final section in run)
-            if (sections.contains(section)) section,
-        ],
-    ].where((run) => run.isNotEmpty).toList();
+      for (final group in settingsGroups)
+        (
+          label: group.label,
+          sections: [
+            for (final section in group.sections)
+              if (sections.contains(section)) section,
+          ],
+        ),
+    ].where((group) => group.sections.isNotEmpty).toList();
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 14),
       child: Column(
@@ -90,12 +78,14 @@ class _SettingsSidebar extends StatelessWidget {
                               !matched!.contains(SettingsSection.account),
                           onTap: () => onSelect(SettingsSection.account),
                         ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 14),
                       ],
-                      for (final run in shown) ...[
-                        if (run != shown.first) const SizedBox(height: 10),
-                        for (final section in run) ...[
-                          if (section != run.first) const SizedBox(height: 1),
+                      for (final group in shown) ...[
+                        if (group != shown.first) const SizedBox(height: 14),
+                        _SidebarGroupLabel(group.label),
+                        for (final section in group.sections) ...[
+                          if (section != group.sections.first)
+                            const SizedBox(height: 1),
                           _SidebarRow(
                             key: ValueKey('settings-section-${section.name}'),
                             section: section,
@@ -236,15 +226,15 @@ class _SidebarAccountHead extends StatelessWidget {
         final signedIn = account.state == AccountState.ready && user != null;
         final face = signedIn
             ? CrownedFace(
-                extent: 34,
+                extent: 32,
                 pro: ownsPro(account),
                 child: ProfileAvatar(
                   name: user.displayName,
                   image: user.image,
-                  extent: 34,
+                  extent: 32,
                 ),
               )
-            : const SignedOutFace(extent: 34);
+            : const SignedOutFace(extent: 32);
         return Semantics(
           button: true,
           selected: selected,
@@ -355,7 +345,31 @@ TextSpan _planWords(BuildContext context, String line, TextStyle style) =>
   };
 }
 
-/// One section in the sidebar: its tile, its name, and a count at the end.
+/// A group's name over its sections in the sidebar, quiet and in sentence
+/// case.
+class _SidebarGroupLabel extends StatelessWidget {
+  const _SidebarGroupLabel(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+    child: Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: chromeStyle(
+        size: 12,
+        line: 16,
+        weight: AppWeight.regular,
+        color: context.palette.textTertiary,
+      ),
+    ),
+  );
+}
+
+/// One section in the sidebar: its icon, its name, and a count at the end.
 class _SidebarRow extends StatelessWidget {
   const _SidebarRow({
     super.key,
@@ -371,7 +385,7 @@ class _SidebarRow extends StatelessWidget {
   final SettingsSection section;
   final bool selected;
 
-  /// A search found nothing here: only the tile dims, and the row still
+  /// A search found nothing here: its icon and name dim, and the row still
   /// opens.
   final bool dimmed;
   final int count;
@@ -391,18 +405,18 @@ class _SidebarRow extends StatelessWidget {
       selected: selected,
       child: Material(
         color: selected ? palette.selectedBackground : Colors.transparent,
-        borderRadius: BorderRadius.circular(7),
+        borderRadius: BorderRadius.circular(6),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(7),
+          borderRadius: BorderRadius.circular(6),
           hoverColor: palette.hoverWash,
           child: Container(
-            height: 30,
-            padding: const EdgeInsets.only(left: 5, right: 7),
+            height: 28,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Row(
               children: [
-                SettingsTile(section, dimmed: dimmed),
-                const SizedBox(width: 9),
+                SettingsIcon(section, selected: selected, dimmed: dimmed),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     section.label,
@@ -747,7 +761,7 @@ class _SignInPill extends StatelessWidget {
   }
 }
 
-/// One section on the phone's list: its tile and name, what it is set to or
+/// One section on the phone's list: its icon and name, what it is set to or
 /// what waits in it, and the chevron. Android adds the summary under it, and
 /// at large text what it is set to goes under the name too.
 class _PhoneSectionRow extends StatelessWidget {
@@ -773,7 +787,7 @@ class _PhoneSectionRow extends StatelessWidget {
       return SettingsRow(
         title: section.label,
         subtitle: this.value ?? section.summary,
-        leading: SettingsTile(section, size: 40),
+        leading: SettingsIcon(section, size: 20, extent: 24),
         onTap: onTap,
         trailing: badge > 0 ? _CountBadge(badge) : null,
       );
@@ -784,7 +798,7 @@ class _PhoneSectionRow extends StatelessWidget {
     return SettingsRow(
       title: section.label,
       subtitle: large ? this.value : null,
-      leading: SettingsTile(section, size: 30),
+      leading: SettingsIcon(section, size: 20, extent: 28),
       onTap: onTap,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
