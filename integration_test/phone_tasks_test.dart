@@ -174,7 +174,7 @@ void main() {
     await tap('note-back');
     expect(tester.takeException(), isNull, reason: step);
     step = 'Tasks';
-    await tap('home-title-tasks');
+    await tap('bar-tasks');
     expect(tester.takeException(), isNull, reason: step);
 
     expect(find.text('Which is more important?'), findsOneWidget);
@@ -237,8 +237,8 @@ void main() {
     clock = clock.add(const Duration(minutes: 30));
     final field = find.byKey(const ValueKey('tasks-add-field'));
     expect(field, findsNothing, reason: 'a phone adds from the +, not a row');
+    // On Tasks a tap on the + adds a task.
     await tap('phone-new');
-    await tap('phone-new-task');
     await settleKeyboard(tester, up: true);
     expect(field, findsOneWidget);
     await shot('add-over-keyboard');
@@ -341,7 +341,7 @@ void main() {
     if (find.byKey(const ValueKey('note-back')).evaluate().isNotEmpty) {
       await tap('note-back');
     }
-    await tap('home-title-tasks');
+    await tap('bar-tasks');
     expect(find.text('Search tasks'), findsOneWidget);
     expect(find.text('6'), findsWidgets, reason: 'Tasks 6, Later left out');
     await shot('m13');

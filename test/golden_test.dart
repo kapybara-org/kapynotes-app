@@ -1425,7 +1425,7 @@ void main() {
         await tester.tap(back);
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.byKey(const ValueKey('bar-folders')));
+      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('folders-drawings-tile')));
       await tester.pumpAndSettle();
@@ -2504,7 +2504,7 @@ void main() {
         await tester.runAsync(goldenTasks.reconcileNow);
         await tester.pumpAndSettle();
         await tapAndSettle(tester, 'note-back');
-        await tapAndSettle(tester, 'home-title-tasks');
+        await tapAndSettle(tester, 'bar-tasks');
         await matches('tasks');
       });
 
@@ -2519,7 +2519,7 @@ void main() {
           await pumpPhone(tester, days: days, withImageStore: withImageStore);
           await seedBoardTasks(tester, days);
           await tapAndSettle(tester, 'note-back');
-          await tapAndSettle(tester, 'home-title-tasks');
+          await tapAndSettle(tester, 'bar-tasks');
         }
 
         testWidgets('phone tasks, searching, $name', (tester) async {
@@ -2625,7 +2625,7 @@ void main() {
       testWidgets('phone drawings, $name', (tester) async {
         await pumpPhone(tester);
         await tapAndSettle(tester, 'note-back');
-        await tapAndSettle(tester, 'bar-folders');
+        await tapAndSettle(tester, 'home-title-folders');
         await tapAndSettle(tester, 'folders-drawings-tile');
         await matches('drawings');
       });
@@ -2646,7 +2646,7 @@ void main() {
             goldenNotes.create(body: body).id,
         ], testing.id);
         await tapAndSettle(tester, 'note-back');
-        await tapAndSettle(tester, 'bar-folders');
+        await tapAndSettle(tester, 'home-title-folders');
         await tapAndSettle(tester, 'folder-chevron-${testing.id}');
         await matches('folders_open');
       });

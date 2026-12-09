@@ -189,7 +189,7 @@ void main() {
     }
 
     // A note opened in Folders goes back to its folder.
-    await tap(find.byKey(const ValueKey('bar-folders')));
+    await tap(find.byKey(const ValueKey('home-title-folders')));
     await tap(find.byKey(ValueKey('folder-${work.id}')));
     await tap(find.widgetWithText(NoteRow, 'Acme brief'));
     expect(header, findsOneWidget);
@@ -198,6 +198,7 @@ void main() {
     expect(header, findsNothing);
     expect(find.byKey(ValueKey('phone-folder-${work.id}')), findsOneWidget);
     await tap(find.byKey(const ValueKey('bar-notes')));
+    await tap(find.byKey(const ValueKey('home-title-notes')));
     atHome('the Notes tab');
 
     // (d) The week turns by a swipe, and by Previous week and Next week.

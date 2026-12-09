@@ -183,8 +183,11 @@ void main() {
     required bool phone,
   }) async {
     final keys = switch ((phone, tab)) {
-      (true, SidebarTab.mine) => ['bar-notes'],
-      (true, SidebarTab.shared) => ['bar-folders', 'folders-shared-tile'],
+      (true, SidebarTab.mine) => ['bar-notes', 'home-title-notes'],
+      (true, SidebarTab.shared) => [
+        'home-title-folders',
+        'folders-shared-tile',
+      ],
       (false, SidebarTab.mine) => ['rail-notes'],
       (false, SidebarTab.shared) => ['rail-shared'],
     };
@@ -195,7 +198,8 @@ void main() {
   }
 
   final sharedTile = find.byKey(const ValueKey('folders-shared-tile'));
-  final foldersDot = find.byKey(const ValueKey('bar-folders-dot'));
+  final foldersDot = find.byKey(const ValueKey('home-title-folders-dot'));
+  final barNotesDot = find.byKey(const ValueKey('bar-notes-dot'));
   bool lit(WidgetTester tester, String key) =>
       'bar-${tester.widget<PhoneSpaces>(find.byType(PhoneSpaces)).tab.name}' ==
       key;
@@ -928,8 +932,8 @@ void main() {
   });
 
   testWidgets('on a phone, a shared note opened from outside the list, by '
-      'Quick find, moves the bar to Folders, and Back from its page is '
-      'Shared', (tester) async {
+      "Quick find, opens on Notes' Folders heading, and Back from its page "
+      'is Shared', (tester) async {
     await signIn(tester);
     await shareWithPriya(tester);
     await priyaShares(tester);
@@ -958,20 +962,20 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shared-page')), findsOneWidget);
-    expect(lit(tester, 'bar-folders'), isTrue);
+    expect(lit(tester, 'bar-notes'), isTrue);
     expect(listed(tester, 'Packing list'), isTrue);
     await tester.pump(const Duration(seconds: 2));
   });
 
   testWidgets('on a phone, Shared opens from its tile on Folders with '
-      'Folders chosen in the bar, and Back goes to Folders, then Home', (
+      "the bar's Notes still chosen, and Back goes to Folders, then Home", (
     tester,
   ) async {
     await signIn(tester);
     await shareWithPriya(tester);
     await pumpApp(tester, phone: true);
     await showList(tester, phone: true);
-    await tester.tap(find.byKey(const ValueKey('bar-folders')));
+    await tester.tap(find.byKey(const ValueKey('home-title-folders')));
     await tester.pumpAndSettle();
     expect(
       find.descendant(of: sharedTile, matching: find.text('1')),
@@ -989,14 +993,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shared-page')), findsOneWidget);
     expect(sharedTile, findsNothing);
-    expect(lit(tester, 'bar-folders'), isTrue);
-    expect(lit(tester, 'bar-notes'), isFalse);
+    expect(lit(tester, 'bar-notes'), isTrue);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shared-page')), findsNothing);
     expect(sharedTile, findsOneWidget);
-    expect(lit(tester, 'bar-folders'), isTrue);
+    expect(lit(tester, 'bar-notes'), isTrue);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -1005,9 +1008,8 @@ void main() {
     expect(listed(tester, 'Bank details'), isTrue);
   });
 
-  testWidgets('on a phone, Notes in the bar leaves Shared for Home', (
-    tester,
-  ) async {
+  testWidgets("on a phone, Notes in the bar leaves Shared for Folders' "
+      'tree, and again for Home', (tester) async {
     await signIn(tester);
     await shareWithPriya(tester);
     await pumpApp(tester, phone: true);
@@ -1016,35 +1018,58 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('bar-notes')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shared-page')), findsNothing);
-    expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
+    expect(sharedTile, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('home-title-notes')));
+    await tester.pumpAndSettle();
+    expect(sharedTile, findsNothing);
+    expect(listed(tester, 'Bank details'), isTrue);
   });
 
-  testWidgets("on a phone, Folders in the bar carries a red dot on every tab "
-      'while invitations wait, and loses it once none do', (tester) async {
+  testWidgets("on a phone, Shared's red dot waits on the next thing to tap, "
+      "the Folders heading on Notes and the bar's Notes elsewhere, and goes "
+      'once nothing waits', (tester) async {
     final semantics = tester.ensureSemantics();
     await signIn(tester);
     await shareWithPriya(tester);
     await pumpApp(tester, phone: true);
     await showList(tester, phone: true);
     expect(foldersDot, findsNothing, reason: 'nothing waits');
+    expect(barNotesDot, findsNothing, reason: 'nothing waits');
     expect(find.bySemanticsLabel('Folders'), findsOneWidget);
 
     final token = await priyaInvites(tester);
     await tester.pumpAndSettle();
-    for (final tab in ['bar-notes', 'bar-folders', 'bar-kapyAi']) {
-      if (find.byKey(ValueKey(tab)).evaluate().isEmpty) continue;
-      await tester.tap(find.byKey(ValueKey(tab)));
-      await tester.pumpAndSettle();
-      expect(foldersDot, findsOneWidget, reason: tab);
-    }
+    expect(foldersDot, findsOneWidget);
+    expect(barNotesDot, findsNothing, reason: 'one dot at a time');
     expect(
       (tester.widget<Container>(foldersDot).decoration! as BoxDecoration).color,
       waitingMarker,
     );
-    expect(tester.getSize(foldersDot), const Size.square(6));
+    expect(tester.getSize(foldersDot), const Size.square(7));
     expect(find.bySemanticsLabel('Folders, new in Shared'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('bar-folders')));
+
+    final kapyAi = find.byKey(const ValueKey('bar-kapyAi'));
+    if (kapyAi.evaluate().isNotEmpty) {
+      await tester.tap(kapyAi);
+      await tester.pumpAndSettle();
+      expect(barNotesDot, findsOneWidget);
+      expect(foldersDot, findsNothing, reason: 'one dot at a time');
+      expect(
+        (tester.widget<Container>(barNotesDot).decoration! as BoxDecoration)
+            .color,
+        waitingMarker,
+      );
+      expect(tester.getSize(barNotesDot), const Size.square(6));
+      await tester.tap(find.byKey(const ValueKey('bar-notes')));
+      await tester.pumpAndSettle();
+      expect(foldersDot, findsOneWidget);
+      expect(barNotesDot, findsNothing);
+    }
+
+    await tester.tap(find.byKey(const ValueKey('home-title-folders')));
     await tester.pumpAndSettle();
+    expect(foldersDot, findsNothing, reason: "Shared's tile has it now");
+    expect(barNotesDot, findsNothing);
     final badge = find.byKey(const ValueKey('folders-shared-invitations'));
     expect(find.descendant(of: badge, matching: find.text('1')), findsOne);
 
@@ -1201,7 +1226,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('shared-page')), findsNothing);
     expect(sharedTile, findsOneWidget);
-    expect(lit(tester, 'bar-folders'), isTrue);
+    expect(lit(tester, 'bar-notes'), isTrue);
   });
 
   for (final phone in [false, true]) {

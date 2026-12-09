@@ -362,8 +362,8 @@ void main() {
     }
 
     final title = find.byKey(const ValueKey('phone-list-title'));
-    await tap('bar-folders');
-    expect(tester.widget<Text>(title).data, 'Folders');
+    await tap('home-title-folders');
+    expect(find.byKey(const ValueKey('phone-folders')), findsOneWidget);
     expect(find.byKey(const ValueKey('folders-drawings-tile')), findsOneWidget);
     expect(find.textContaining('Deck flow · '), findsOneWidget);
     for (final name in ['Work', 'Clients', 'Acme', 'Product', 'Personal']) {
@@ -380,6 +380,7 @@ void main() {
     await board('m03-drawings');
 
     await tap('bar-notes');
+    await tap('home-title-notes');
     await tester.longPress(find.byKey(const ValueKey('phone-new')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('phone-new-dim')), findsOneWidget);
@@ -419,7 +420,7 @@ void main() {
         find.descendant(of: sheet, matching: find.text(text));
     for (final mode in [AppearanceMode.dark, AppearanceMode.light]) {
       prefs.appearance = mode;
-      await tap(find.byKey(const ValueKey('bar-folders')));
+      await tap(find.byKey(const ValueKey('home-title-folders')));
       expect(find.text('Not in a folder'), findsNothing);
       expect(row('Groceries'), findsNothing);
       await board('folders-only-folders', mode);
@@ -469,7 +470,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await tap(find.byKey(const ValueKey('bar-folders')));
+    await tap(find.byKey(const ValueKey('home-title-folders')));
     await shot(tester, 'kap352-folders');
     await tap(find.text('Clients'));
     expect(row('Call with Arjun'), findsOneWidget);

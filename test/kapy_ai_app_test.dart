@@ -1703,7 +1703,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('command-menu-cancel')));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byKey(const ValueKey('bar-folders')));
+      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('folders-drawings-tile')));
       await tester.pumpAndSettle();
@@ -3106,7 +3106,7 @@ void main() {
       await pumpPhone(tester, folders: FolderStore(store));
       expect(field('Search or ask Kapy AI'), findsOneWidget);
 
-      await tap(tester, find.byKey(const ValueKey('bar-folders')));
+      await tap(tester, find.byKey(const ValueKey('home-title-folders')));
       expect(field('Search folders'), findsOneWidget);
 
       await tap(tester, find.byKey(const ValueKey('folders-drawings-tile')));
@@ -3117,7 +3117,7 @@ void main() {
     testWidgets("after a visit to Drawings, + on it starts a chat, and Folders "
         'is back on its tree', (tester) async {
       await pumpPhone(tester);
-      await tap(tester, find.byKey(const ValueKey('bar-folders')));
+      await tap(tester, find.byKey(const ValueKey('home-title-folders')));
       await tap(tester, find.byKey(const ValueKey('folders-drawings-tile')));
       await tap(tester, tab);
 
@@ -3126,12 +3126,12 @@ void main() {
       expect(find.byKey(const ValueKey('kapy-ai-page-new')), findsOneWidget);
       expect(notes.notes.where((note) => note.isDrawing), isEmpty);
 
-      await tap(tester, find.byKey(const ValueKey('bar-folders')));
+      // The bar's Notes comes back on the Folders heading, on its tree.
+      await tap(tester, find.byKey(const ValueKey('bar-notes')));
+      expect(find.byKey(const ValueKey('phone-list-title')), findsNothing);
       expect(
-        tester
-            .widget<Text>(find.byKey(const ValueKey('phone-list-title')))
-            .data,
-        'Folders',
+        find.byKey(const ValueKey('folders-drawings-tile')),
+        findsOneWidget,
       );
     });
 
@@ -3139,7 +3139,7 @@ void main() {
       kapyAiAvailable = false;
       await pumpPhone(tester);
       expect(tab, findsNothing);
-      expect(find.byKey(const ValueKey('bar-folders')), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-title-folders')), findsOneWidget);
     });
 
     // KAP-462: Notes, Folders and Kapy AI share one header frame, so a switch
@@ -3173,9 +3173,14 @@ void main() {
       }
 
       Map<String, Object?> shared(WidgetTester tester, String tab) {
-        final title = tab == 'notes'
-            ? find.descendant(of: home, matching: find.text('Notes'))
-            : find.byKey(const ValueKey('phone-list-title'));
+        final title = switch (tab) {
+          'notes' => find.descendant(of: home, matching: find.text('Notes')),
+          'folders' => find.descendant(
+            of: find.byKey(const ValueKey('home-title-folders')),
+            matching: find.text('Folders'),
+          ),
+          _ => find.byKey(const ValueKey('phone-list-title')),
+        };
         final paragraph = tester.renderObject<RenderParagraph>(title);
         final style = paragraph.text.style!;
         final line = TextPainter(
@@ -3191,8 +3196,10 @@ void main() {
 
         return {
           'title x': tester.getTopLeft(title).dx,
+          // Its middle: on the narrowest phone at the largest text Notes and
+          // Folders shrink together about it.
           'title': (
-            tester.getTopLeft(title).dy,
+            tester.getCenter(title).dy,
             line.computeDistanceToActualBaseline(TextBaseline.alphabetic),
             paragraph.textScaler.scale(style.fontSize!),
             style.fontFamily,
@@ -3232,13 +3239,22 @@ void main() {
                     ),
                   ),
             );
-            for (final other in ['folders', 'kapyAi', 'notes']) {
-              await tap(tester, find.byKey(ValueKey('bar-$other')));
+            for (final other in ['kapyAi', 'notes', 'folders']) {
+              await tap(
+                tester,
+                find.byKey(
+                  ValueKey(
+                    other == 'folders' ? 'home-title-folders' : 'bar-$other',
+                  ),
+                ),
+              );
               final now = shared(tester, other);
               for (final part in notes.keys) {
-                // 2MVR-0 puts Kapy AI's sparkle before its name.
-                if (other == 'kapyAi' &&
-                    (part == 'search button' || part == 'title x')) {
+                // 2MVR-0 puts Kapy AI's sparkle before its name, and Folders
+                // is the heading beside Notes.
+                if ((other == 'kapyAi' &&
+                        (part == 'search button' || part == 'title x')) ||
+                    (other == 'folders' && part == 'title x')) {
                   continue;
                 }
                 expect(now[part], notes[part], reason: '$other: $part');
@@ -3260,7 +3276,7 @@ void main() {
           of: find.byType(PhoneSpaces),
           matching: find.byType(RawImage),
         );
-        await tester.tap(find.byKey(const ValueKey('bar-folders')));
+        await tester.tap(find.byKey(const ValueKey('bar-kapyAi')));
         await tester.pump();
         expect(leaving, findsOneWidget);
         await tester.pump(const Duration(milliseconds: 75));
@@ -3295,7 +3311,7 @@ void main() {
           size: const Size(390, 844),
           platform: TargetPlatform.iOS,
         );
-        await tester.tap(find.byKey(const ValueKey('bar-folders')));
+        await tester.tap(find.byKey(const ValueKey('bar-kapyAi')));
         await tester.pump();
         expect(
           find.descendant(

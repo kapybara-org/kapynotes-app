@@ -960,7 +960,7 @@ void main() {
       }
 
       await press('note-back');
-      await press('bar-folders');
+      await press('home-title-folders');
       await press('folders-drawings-tile');
       await tester.tap(find.widgetWithText(NoteRow, 'Floor plan'));
       await tester.pumpAndSettle();
@@ -970,6 +970,7 @@ void main() {
 
       await press('note-back');
       await press('bar-notes');
+      await press('home-title-notes');
       await tester.tap(find.widgetWithText(NoteRow, 'Call with Arjun'));
       await tester.pumpAndSettle();
       expect(tabs, findsNWidgets(3));
@@ -1808,13 +1809,13 @@ void main() {
       await pump(tester);
       final work = folders.tree.top.single;
       await tap(tester, 'note-back');
-      await tap(tester, 'bar-folders');
+      await tap(tester, 'home-title-folders');
       await tap(tester, 'folder-${work.id}');
       await backFrom(tester, 'Call with Arjun');
       expect(find.byKey(ValueKey('phone-folder-${work.id}')), findsOneWidget);
       expect(
         tester.widget<PhoneSpaces>(find.byType(PhoneSpaces)).tab,
-        PhoneTab.folders,
+        PhoneTab.notes,
       );
     });
 
@@ -1835,9 +1836,9 @@ void main() {
 
       await tap(tester, 'note-back');
       expect(arjun, findsNothing);
-      await tap(tester, 'bar-folders');
+      await tap(tester, 'home-title-folders');
       expect(find.byKey(const ValueKey('folders-upcoming-tile')), findsNothing);
-      await tap(tester, 'bar-notes');
+      await tap(tester, 'home-title-notes');
 
       await tester.tap(find.byType(NoteRow).first);
       await tester.pumpAndSettle();
@@ -1863,7 +1864,7 @@ void main() {
       seed();
       await pump(tester);
       await tap(tester, 'note-back');
-      await tap(tester, 'bar-folders');
+      await tap(tester, 'home-title-folders');
       await tap(tester, 'folders-drawings-tile');
       await backFrom(tester, 'Floor plan');
       expect(find.byKey(const ValueKey('home-title-notes')), findsNothing);
@@ -2030,7 +2031,7 @@ void main() {
       seed();
       await pump(tester);
       await tap(tester, 'note-back');
-      await tap(tester, 'bar-folders');
+      await tap(tester, 'home-title-folders');
       await tap(tester, 'folders-drawings-tile');
       await tester.tap(find.widgetWithText(NoteRow, 'Floor plan'));
       await tester.pumpAndSettle();
