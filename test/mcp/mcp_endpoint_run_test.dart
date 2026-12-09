@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/note_days.dart';
@@ -54,6 +55,7 @@ void main() {
         folders: f.folders,
         days: NoteDayStore(McpTestStore()),
         media: _Drawn(),
+        settings: f.settings,
         canEditShared: (_) => false,
         hiddenReady: () async => true,
       ),
@@ -141,6 +143,9 @@ void main() {
       await run('list_tasks', {'status': 'all'});
       await run('list_tags', {});
       await run('list_folders', {});
+      await run('read_settings', {});
+      await run('set_setting', {'setting': 'theme', 'value': 'Dusk'});
+      expect(f.prefs.theme, AppTheme.dusk);
       final made = idOf(
         await run('create_note', {
           'title': 'Groceries',

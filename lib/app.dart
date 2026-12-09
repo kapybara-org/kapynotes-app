@@ -64,6 +64,7 @@ import 'data/update_checker.dart';
 import 'data/usage_counts.dart';
 import 'images/image_picker.dart';
 import 'mcp/mcp_library.dart';
+import 'mcp/mcp_settings.dart';
 import 'mcp/mcp_service.dart';
 import 'sync/account.dart';
 import 'sync/key_store.dart';
@@ -351,9 +352,18 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     markdown: () => widget.prefs.markdownEnabled,
     tags: widget.tags,
     folders: widget.folders,
+    days: widget.days,
+    settings: _settings,
     sharedWithMe: _sharedWithMe,
     canCreate: () => widget.account?.noteLimit?.canCreate ?? true,
     isLocked: (note) => widget.account?.noteLimit?.isLocked(note) ?? false,
+  );
+
+  /// The settings Kapy AI and connected apps read and change.
+  late final McpSettings _settings = McpSettings(
+    prefs: widget.prefs,
+    voice: () => _voicePrefs,
+    shortcuts: widget.shortcuts,
   );
 
   /// Whether [note] is someone else's, shared with the person.
@@ -376,6 +386,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     folders: widget.folders,
     days: widget.days,
     media: AssistantMedia(blobs: widget.notes.blobs),
+    settings: _settings,
     sharedWithMe: _sharedWithMe,
     canEditShared: (note) => widget.account?.sharing?.canEdit(note) ?? false,
     sharedBy: (note) {

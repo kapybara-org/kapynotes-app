@@ -190,6 +190,80 @@ void main() {
     );
   });
 
+  group('actions', () {
+    test('a reply carries the actions it chose, and one without them reads '
+        'as before', () {
+      final reply = parseActReply(
+        jsonEncode({
+          'reply': 'Pinned.',
+          'changes': [],
+          'newNote': null,
+          'actions': [
+            {'do': 'pin_note', 'input': '{"note": "Pricing"}'},
+          ],
+        }),
+      )!;
+      expect(reply.changesSomething, isFalse);
+      expect(reply.doesSomething, isTrue);
+      expect(reply.actions.single.input, {'note': 'Pricing'});
+      final old = parseActReply(
+        jsonEncode({'reply': 'Hi.', 'changes': [], 'newNote': null}),
+      )!;
+      expect(old.actions, isEmpty);
+      expect(old.doesSomething, isFalse);
+    });
+
+    test('the prompt lists what is offered, in the server’s words, or says '
+        'there is nothing', () {
+      final offered = actInstructions(
+        markdownNote: true,
+        target: false,
+        research: false,
+        today: DateTime(2026, 12, 9),
+        actions: const [(name: 'pin_note', about: 'Pins a note.')],
+      );
+      expect(offered, contains(actionsRule));
+      expect(
+        offered,
+        endsWith('The actions offered:\n- pin_note: Pins a note.'),
+      );
+      expect(offered, contains('"actions": [action]}'));
+      final none = actInstructions(
+        markdownNote: true,
+        target: false,
+        research: false,
+        today: DateTime(2026, 12, 9),
+      );
+      expect(none, endsWith(noActionsRule));
+      expect(actSchema['required'], contains('actions'));
+    });
+
+    test('asking the app to do something asks for a change; asking about it '
+        'doesn’t', () {
+      for (final asked in [
+        'Pin my Pricing note',
+        'Switch to dark mode',
+        'Open yesterday',
+        'Tag Kyoto as travel',
+        'Sign out',
+        'Sign me out',
+        'theme dark kar do',
+      ]) {
+        expect(asksForChange(asked), isTrue, reason: asked);
+        expect(asksForAppAction(asked), isTrue, reason: asked);
+      }
+      for (final asked in [
+        'Which notes are pinned?',
+        'Is dark mode on?',
+        'How many notes did I write in November?',
+        'What is my streak?',
+      ]) {
+        expect(asksForChange(asked), isFalse, reason: asked);
+      }
+      expect(asksForAppAction('Add milk to my list'), isFalse);
+    });
+  });
+
   group('noteTextOf', () {
     const every =
         '# Kyoto\n## Plan\n### Days\nSome **bold**, *italic*, ~~gone~~, '

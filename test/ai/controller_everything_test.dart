@@ -1,0 +1,281 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:kapy_notes/ai/kapy_actions.dart';
+import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/ai/kapy_ai_controller.dart';
+import 'package:kapy_notes/calc/engine.dart';
+import 'package:kapy_notes/core/appearance.dart';
+import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/data/notes_store.dart';
+import 'package:kapy_notes/mcp/mcp_library.dart';
+import 'package:kapy_notes/mcp/mcp_settings.dart';
+import 'package:kapy_notes/sync/key_store.dart';
+
+import 'ai_fakes.dart';
+
+class _Host implements KapyHost {
+  final calls = <String>[];
+
+  @override
+  bool hiddenOpen = false;
+
+  @override
+  void openNote(String id) => calls.add('note:$id');
+
+  @override
+  void openDay(DateTime day) => calls.add('day:${day.month}-${day.day}');
+
+  @override
+  void openRecap(String kind, DateTime day) => calls.add('recap:$kind');
+
+  @override
+  void openSettings(String place, String? row) => calls.add('settings:$row');
+
+  @override
+  Future<void> take(KapyStep step) async =>
+      calls.add('take:${step.kind.name}:${step.id}');
+
+  @override
+  Future<List<String>> accountFacts() async {
+    calls.add('account');
+    return const ['Plan: Pro', 'Signed-in devices: Studio Mac (macos)'];
+  }
+}
+
+void main() {
+  late MemoryStore store;
+  late NotesStore notes;
+  late LayoutPrefs prefs;
+  late FakeDeviceModel device;
+  late _Host host;
+  late List<http.Request> sent;
+  late Map<String, Object?> act;
+
+  setUp(() async {
+    store = MemoryStore();
+    notes = await notesWith([
+      noteJson('kyoto', 'Kyoto in April\nSuica card'),
+      noteJson('pricing', 'Pricing\nPro is 4 a month'),
+      noteJson('diary', 'Secret diary\nKyoto plans with Sam', hidden: true),
+    ], store: store);
+    prefs = LayoutPrefs(store);
+    device = FakeDeviceModel();
+    host = _Host();
+    sent = [];
+    act = {'reply': 'Done.', 'changes': [], 'newNote': null};
+  });
+
+  Map<String, Object?> body(String path) =>
+      jsonDecode(
+            sent.lastWhere((request) => request.url.path.endsWith(path)).body,
+          )
+          as Map<String, Object?>;
+
+  List<Map<String, Object?>> sentNotes(String path) => [
+    for (final note in body(path)['notes']! as List)
+      note as Map<String, Object?>,
+  ];
+
+  Future<KapyAiController> build({bool cloud = true}) async {
+    final ai = KapyAiController(
+      store: store,
+      notes: notes,
+      device: device,
+      billing: await billingOn(pro: true),
+      token: () => 'session-token',
+      client: MockClient((request) async {
+        sent.add(request);
+        final usage = {
+          'used': 3,
+          'limit': 500,
+          'remaining': 497,
+          'resetsAt': testNow.add(const Duration(days: 9)).toIso8601String(),
+        };
+        if (request.url.path.endsWith('/ai/act')) {
+          return http.Response(
+            jsonEncode({...act, 'sources': [], 'usage': usage, 'credits': 1}),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({'answer': 'cloud answer', 'usage': usage}),
+          200,
+        );
+      }),
+      secrets: InMemorySecureStore(),
+      apiBaseUrl: Uri.parse('https://api.test/'),
+      now: () => testNow,
+      environment: const {},
+      library: McpLibrary(
+        notes: notes,
+        engine: CalcEngine.new,
+        settings: McpSettings(prefs: prefs),
+      ),
+    );
+    ai.host = host;
+    addTearDown(ai.dispose);
+    if (!cloud) ai.defaultModel = FakeDeviceModel.apple;
+    return ai;
+  }
+
+  Future<void> ask(
+    KapyAiController ai,
+    String question, {
+    String? noteId,
+  }) async {
+    await ai.ask(question, noteId: noteId);
+    if (ai.pending is KapyCloudConsent) await ai.proceed();
+  }
+
+  KapyMessage answerOf(KapyAiController ai) => ai.current!.messages.last;
+
+  group('answers about the person’s own data', () {
+    test('a question about counts and the account reads what the app knows, '
+        'as one more note', () async {
+      final ai = await build();
+      await ask(
+        ai,
+        'How many notes did I write in November, and which plan '
+        'am I on?',
+      );
+      final facts = sentNotes('/ai/answer').last;
+      expect(facts['title'], 'Your Kapy Notes');
+      expect(facts['text'], contains('November 2026: 2'));
+      expect(facts['text'], contains('- Plan: Pro'));
+      expect(host.calls, ['account']);
+      expect(answerOf(ai).text, 'cloud answer');
+      expect(
+        answerOf(ai).read.map((ref) => ref.noteId),
+        isNot(contains('')),
+        reason: 'the facts are no note of the person’s',
+      );
+    });
+
+    test('only what the question needs goes: none for a question about a '
+        'note’s words, and none with a note attached', () async {
+      final ai = await build();
+      await ask(ai, 'What did I write about Kyoto?');
+      expect(
+        sentNotes('/ai/answer').map((note) => note['title']),
+        isNot(contains('Your Kapy Notes')),
+      );
+      await ask(ai, 'How many notes do I have?', noteId: 'kyoto');
+      expect(
+        sentNotes('/ai/answer').map((note) => note['title']),
+        isNot(contains('Your Kapy Notes')),
+      );
+      expect(host.calls, isEmpty);
+    });
+
+    test('Hidden Notes are read only while open; locked, nothing says they '
+        'exist', () async {
+      final ai = await build();
+      await ask(ai, 'What are my Kyoto plans? How many notes do I have?');
+      final locked = jsonEncode(sentNotes('/ai/answer'));
+      expect(locked, isNot(contains('Secret diary')));
+      expect(locked, isNot(contains('Hidden')));
+      expect(locked, contains('- Notes: 2 '));
+
+      host.hiddenOpen = true;
+      await ask(ai, 'What are my Kyoto plans? How many notes do I have?');
+      final open = jsonEncode(sentNotes('/ai/answer'));
+      expect(open, contains('Kyoto plans with Sam'));
+      expect(open, contains('In Hidden Notes, which is open now: 1'));
+    });
+  });
+
+  group('acting', () {
+    test('Kapy AI Cloud is offered the actions, takes the ones it chose, and '
+        'one Undo takes back everything', () async {
+      act['actions'] = [
+        {'do': 'pin_note', 'input': '{"note": "Pricing"}'},
+        {
+          'do': 'set_setting',
+          'input': '{"setting": "light_or_dark", "value": "Dark"}',
+        },
+        {'do': 'open_note', 'input': '{"note": "Kyoto in April"}'},
+      ];
+      final ai = await build();
+      await ask(ai, 'Pin my Pricing note, switch to dark mode and open Kyoto');
+      final offered = [
+        for (final spec in body('/ai/act')['actions']! as List)
+          (spec as Map)['name'],
+      ];
+      expect(offered, containsAll(['pin_note', 'set_setting', 'delete_note']));
+      final answer = answerOf(ai);
+      expect(answer.act!.status, KapyActStatus.applied);
+      expect(answer.act!.done, [
+        'Pinned “Pricing”',
+        'Set Light or dark to Dark',
+        'Opened “Kyoto in April”',
+      ]);
+      expect(notes.pinnedNoteIds, contains('pricing'));
+      expect(prefs.appearance, AppearanceMode.dark);
+      expect(host.calls, ['note:kyoto']);
+
+      expect(ai.canUndo(answer), isTrue);
+      ai.undo(answer);
+      expect(notes.pinnedNoteIds, isNot(contains('pricing')));
+      expect(prefs.appearance, isNot(AppearanceMode.dark));
+      expect(answerOf(ai).act!.status, KapyActStatus.undone);
+    });
+
+    test('a delete is only made ready, and the person’s tap takes it through '
+        'the app', () async {
+      act['actions'] = [
+        {'do': 'delete_note', 'input': '{"note": "Pricing"}'},
+      ];
+      final ai = await build();
+      await ask(ai, 'Delete my Pricing note');
+      final answer = answerOf(ai);
+      expect(notes.byId('pricing')!.isTrashed, isFalse);
+      expect(answer.act!.steps.single.label, 'Delete “Pricing”');
+      expect(host.calls, isEmpty);
+
+      ai.takeStep(answer.act!.steps.single);
+      await Future<void>.delayed(Duration.zero);
+      expect(host.calls, ['take:deleteNote:pricing']);
+    });
+
+    test('with a note attached, actions reach only that note', () async {
+      act['actions'] = [
+        {'do': 'pin_note', 'input': '{"note": "Pricing"}'},
+      ];
+      final ai = await build();
+      await ask(ai, 'Pin Pricing', noteId: 'kyoto');
+      expect(notes.pinnedNoteIds, isNot(contains('pricing')));
+      expect(
+        answerOf(ai).act!.refused.single,
+        contains('only act on the notes you attached'),
+      );
+    });
+
+    test(
+      'the device’s model is offered no actions and says so plainly',
+      () async {
+        device.reply = jsonEncode({
+          'reply': 'Done.',
+          'changes': [],
+          'newNote': null,
+          'actions': [
+            {'do': 'pin_note', 'input': '{"note": "Pricing"}'},
+          ],
+        });
+        final ai = await build(cloud: false);
+        await ask(ai, 'Pin my Pricing note');
+        expect(device.asked.last.act!.actions, isEmpty);
+        expect(notes.pinnedNoteIds, isNot(contains('pricing')));
+        expect(
+          answerOf(ai).leftOut,
+          contains(
+            'Kapy AI on this device can add to notes and answer questions. To '
+            'change settings or organise notes, pick Kapy AI Cloud.',
+          ),
+        );
+      },
+    );
+  });
+}

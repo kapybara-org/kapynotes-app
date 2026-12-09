@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../recaps/recap_period.dart';
 import 'answer_engine.dart';
 import 'answer_markdown.dart';
+import 'kapy_actions.dart';
 import 'kapy_memory.dart';
 import 'period_scope.dart';
 
@@ -482,6 +484,9 @@ class KapyAct {
     this.newNoteId,
     this.lines = const [],
     this.sources = const [],
+    this.done = const [],
+    this.steps = const [],
+    this.refused = const [],
   });
 
   final KapyActStatus status;
@@ -504,6 +509,16 @@ class KapyAct {
   final List<({bool added, String text})> lines;
   final List<String> sources;
 
+  /// A line for each thing it did in the app beyond writing: "Pinned
+  /// “Pricing”", "Set Theme to Dusk".
+  final List<String> done;
+
+  /// What it made ready for the person's own tap.
+  final List<KapyStep> steps;
+
+  /// Why something it was asked to do wasn't done.
+  final List<String> refused;
+
   KapyAct copyWith({
     KapyActStatus? status,
     List<({bool added, String text})>? lines,
@@ -519,6 +534,9 @@ class KapyAct {
     newNoteId: newNoteId,
     lines: lines ?? this.lines,
     sources: sources ?? this.sources,
+    done: done,
+    steps: steps,
+    refused: refused,
   );
 
   Map<String, Object?> toJson() => {
@@ -535,6 +553,9 @@ class KapyAct {
         for (final line in lines) '${line.added ? '+' : '-'}${line.text}',
       ],
     if (sources.isNotEmpty) 'sources': sources,
+    if (done.isNotEmpty) 'done': done,
+    if (steps.isNotEmpty) 'steps': [for (final step in steps) step.toJson()],
+    if (refused.isNotEmpty) 'refused': refused,
   };
 
   static KapyAct? fromJson(Object? raw) {
@@ -565,6 +586,12 @@ class KapyAct {
             (added: line.startsWith('+'), text: line.substring(1)),
       ],
       sources: strings('sources', 10),
+      done: strings('done', kapyActionsMax),
+      steps: [
+        for (final step in (raw['steps'] as List?) ?? const [])
+          ?KapyStep.fromJson(step),
+      ].take(kapyActionsMax).toList(),
+      refused: strings('refused', kapyActionsMax + 1),
     );
   }
 
@@ -971,6 +998,17 @@ abstract class KapyAi extends ChangeNotifier {
   /// it holds the notes' days, the tasks, the tags and the folders. Null
   /// reads nothing, and a chat about a period cannot be answered.
   KapyPeriodReader? periods;
+
+  /// Where Kapy AI's actions reach the app: opening notes, days, recaps
+  /// and Settings, and the steps only the person takes. Home sets it. Null
+  /// offers none of those.
+  KapyHost? host;
+
+  /// Takes [step], which an answer made ready, now that the person tapped
+  /// it: the app's own flow runs, with its own confirmation.
+  void takeStep(KapyStep step) {
+    if (host case final host?) unawaited(host.take(step));
+  }
 
   /// What [period] holds now, for the empty chat and an answer's card.
   KapyPeriodRead? readPeriod(RecapPeriod period) => periods?.call(period);

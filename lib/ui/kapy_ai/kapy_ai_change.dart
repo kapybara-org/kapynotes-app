@@ -102,7 +102,9 @@ class _KapyAiChangeState extends State<KapyAiChange> {
         row(
           KapyIcons.undoRounded,
           palette.textTertiary,
-          'Undone. The note is back as it was.',
+          act.done.isEmpty
+              ? 'Undone. The note is back as it was.'
+              : 'Undone. Everything is back as it was.',
         ),
       ],
       KapyActStatus.dismissed => [
@@ -133,6 +135,36 @@ class _KapyAiChangeState extends State<KapyAiChange> {
                 ? () => kapyAi.undo(message)
                 : null,
           ),
+        for (final (index, line) in act.done.indexed)
+          row(
+            KapyIcons.checkCircleRounded,
+            palette.accent,
+            line,
+            end:
+                index == 0 &&
+                    act.noteId == null &&
+                    act.newNoteId == null &&
+                    kapyAi.canUndo(message)
+                ? KapyAiButton(
+                    'Undo',
+                    key: const ValueKey('kapy-ai-undo'),
+                    onPressed: () => kapyAi.undo(message),
+                  )
+                : null,
+          ),
+        for (final (index, step) in act.steps.indexed)
+          row(
+            KapyIcons.lockRounded,
+            palette.textSecondary,
+            step.label,
+            end: KapyAiButton(
+              step.button,
+              key: ValueKey('kapy-ai-step-$index'),
+              onPressed: () => kapyAi.takeStep(step),
+            ),
+          ),
+        for (final line in act.refused)
+          row(KapyIcons.infoOutlined, palette.textTertiary, line),
       ],
       KapyActStatus.suggested => [
         row(

@@ -1,0 +1,131 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/ai/kapy_facts.dart';
+
+import '../mcp/mcp_test_helpers.dart';
+
+void main() {
+  late McpFixture f;
+  final today = DateTime.now();
+
+  setUp(() async {
+    f = McpFixture();
+    await f.tags.load();
+    await f.folders.load();
+  });
+
+  String facts(String question, {bool hiddenOpen = false}) =>
+      kapyFacts(
+        topics: kapyFactTopics(question),
+        question: question,
+        library: f.library,
+        today: today,
+        streak: 4,
+        hiddenOpen: hiddenOpen,
+        account: const ['Plan: Pro'],
+      ) ??
+      '';
+
+  test('a question picks only what it asks about', () {
+    expect(kapyFactTopics('What did I write about Kyoto?'), isEmpty);
+    expect(
+      kapyFactTopics('How many notes did I write in November?'),
+      containsAll([KapyFactTopic.counts]),
+    );
+    expect(kapyFactTopics('What is my streak'), {KapyFactTopic.counts});
+    expect(
+      kapyFactTopics('Is dark mode on?'),
+      contains(KapyFactTopic.settings),
+    );
+    expect(
+      kapyFactTopics('What is the shortcut for search?'),
+      contains(KapyFactTopic.shortcuts),
+    );
+    expect(
+      kapyFactTopics('Which plan am I on, and how many devices?'),
+      containsAll([KapyFactTopic.account, KapyFactTopic.counts]),
+    );
+    expect(kapyFactTopics('kitne notes likhe'), {KapyFactTopic.counts});
+    expect(
+      kapyFacts(
+        topics: const {},
+        question: 'x',
+        library: f.library,
+        today: today,
+        streak: 0,
+      ),
+      isNull,
+    );
+  });
+
+  test('counts, the streak and each month’s notes', () {
+    final text = facts('How many notes did I make this month, and my streak?');
+    expect(text, contains('Writing streak: 4 days in a row'));
+    final month = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ][today.month - 1];
+    expect(text, contains('$month ${today.year}: 3'));
+    expect(text, contains('- Notes: 3 (1 in Archive), drawings: 1'));
+    expect(text, isNot(contains('Account')), reason: 'not asked');
+  });
+
+  test('locked Hidden Notes leave no trace, counts included; open, they '
+      'count', () {
+    final locked = [
+      facts('How many notes do I have? List all of them'),
+      facts('What did I write today?'),
+      facts('Show me all my tasks and tags'),
+    ].join('\n');
+    expect(locked, isNot(contains('Secret diary')));
+    expect(locked, isNot(contains('Hidden')));
+    expect(locked, contains('- Notes: 3 '));
+
+    final open = facts(
+      'How many notes do I have? List all of them',
+      hiddenOpen: true,
+    );
+    expect(open, contains('- Notes: 4 '));
+    expect(open, contains('In Hidden Notes, which is open now: 1'));
+    expect(open, contains('“Secret diary”'));
+  });
+
+  test('a day’s notes and their tasks, and the open tasks', () {
+    final day = facts('What’s on my plate today?');
+    expect(day, contains('“Trip budget”'));
+    expect(day, contains('[open] Book taxi'));
+    expect(day, contains('[done] Pack bag'));
+    final tasks = facts('What tasks are still open?');
+    expect(tasks, contains('Book taxi (in “Trip budget”'));
+    expect(tasks, isNot(contains('Pack bag')));
+  });
+
+  test('settings with their values, shortcuts, and the account', () {
+    final text = facts(
+      'Which settings are on, what is my search shortcut, and my plan?',
+    );
+    expect(text, contains('- Theme (Appearance): '));
+    expect(text, contains('- Format as you type (Notes): On'));
+    expect(text, contains('- Plan: Pro'));
+  });
+
+  test('a note about everything is cut to its room', () {
+    for (var i = 0; i < 300; i++) {
+      f.notes.create(
+        body: 'Note number $i with a longish title',
+        authored: false,
+      );
+    }
+    final text = facts('List all my notes, tasks, tags, folders and settings');
+    expect(text.length, lessThanOrEqualTo(kapyFactsMaxChars + 2));
+  });
+}

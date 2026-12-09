@@ -1,3 +1,4 @@
+import 'package:kapy_notes/ai/kapy_actions.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_memory.dart';
 import 'package:kapy_notes/recaps/recap_period.dart';
@@ -99,6 +100,9 @@ class FakeKapyAi extends KapyAi {
 
   @override
   void undo(KapyMessage answer) => calls.add('undo:${answer.id}');
+
+  @override
+  void takeStep(KapyStep step) => calls.add('step:${step.kind.name}');
 
   @override
   bool canApply(KapyMessage answer) => applicable.contains(answer.id);

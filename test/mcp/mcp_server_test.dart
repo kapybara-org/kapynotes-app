@@ -329,7 +329,7 @@ void main() {
         service.connections[McpClientKind.claudeCode]!.level,
         McpLevel.change,
       );
-      expect(names(await rpc('tools/list')), hasLength(24));
+      expect(names(await rpc('tools/list')), hasLength(26));
       service.setLevel(McpClientKind.claudeCode, McpLevel.read);
       expect(names(await rpc('tools/list')), [
         'list_notes',
@@ -338,6 +338,7 @@ void main() {
         'list_tasks',
         'list_tags',
         'list_folders',
+        'read_settings',
         'read_attachment',
       ]);
     });

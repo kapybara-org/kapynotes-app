@@ -330,7 +330,12 @@ void main() {
       notes: request.notes,
       history: const [],
       today: request.today,
-      act: (target: 0, markdownNote: true, research: research),
+      act: (
+        target: 0,
+        markdownNote: true,
+        research: research,
+        actions: const [],
+      ),
     );
     late List<Map<String, Object?>> asked;
 

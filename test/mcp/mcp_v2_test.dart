@@ -57,6 +57,7 @@ void main() {
         'list_tasks',
         'list_tags',
         'list_folders',
+        'read_settings',
         'read_attachment',
       });
       final before = [for (final note in f.notes.notes) note.body];
@@ -74,7 +75,7 @@ void main() {
 
     test('each tool says what it does to the notes', () async {
       final all = tools.definitions(level: McpLevel.change);
-      expect(all, hasLength(24));
+      expect(all, hasLength(26));
       for (final tool in all) {
         final hints = tool['annotations']! as Map<String, Object?>;
         final writes = McpTools.writeTools.contains(tool['name']);
