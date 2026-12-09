@@ -130,6 +130,46 @@ void main() {
     }
   });
 
+  testWidgets("a tab holding another day's note names that day after its "
+      'title, muted, keeps it whole when the title is cut, and says it', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await pumpRow(tester, [
+      const NoteTab(
+        id: 't0',
+        title: 'Refined Requirements',
+        icon: KapyIcons.noteOutlined,
+      ),
+      const NoteTab(
+        id: 't1',
+        title: 'SnowSEO Issues and every other thing it has to say',
+        icon: KapyIcons.noteOutlined,
+        day: 'Fri 4',
+      ),
+    ]);
+
+    expect(find.byKey(const ValueKey('tab-day-t0')), findsNothing);
+    final day = find.byKey(const ValueKey('tab-day-t1'));
+    expect(tester.widget<Text>(day).data, ' · Fri 4');
+    final palette = tester.element(day).palette;
+    expect(tester.widget<Text>(day).style!.color, palette.textTertiary);
+    expect(
+      tester.getRect(day).right,
+      lessThanOrEqualTo(
+        tester.getRect(find.byKey(const ValueKey('close-tab-t1'))).left,
+      ),
+      reason: 'the day is never cut with a long title',
+    );
+    expect(
+      tester.getSemantics(tab('t1')),
+      isSemantics(
+        label: 'SnowSEO Issues and every other thing it has to say, Fri 4',
+      ),
+    );
+    semantics.dispose();
+  });
+
   testWidgets('tabs are 2 apart, each × is a target of 24 or more, and a '
       'long title stops at the widest a title gets, with all of it on '
       'hover (KAP-433)', (tester) async {

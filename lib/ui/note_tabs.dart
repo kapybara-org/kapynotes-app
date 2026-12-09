@@ -45,6 +45,7 @@ class NoteTab {
     required this.title,
     required this.icon,
     this.pinned,
+    this.day,
     this.noteId,
     this.fileable = false,
   });
@@ -58,6 +59,10 @@ class NoteTab {
   /// Whether one of a day's tabs is pinned, which puts a pin in its icon's
   /// place. Null for a tab that isn't one of a day's, which has no pin.
   final bool? pinned;
+
+  /// The day the tab's note sits on, where that is another day than the one
+  /// whose row holds it, muted after the title: "Fri 4".
+  final String? day;
 
   /// The note the tab holds on its own, which dragging the tab to the editor
   /// opens in a pane. Null for a folder, or notes side by side in one tab.
@@ -152,6 +157,13 @@ class NoteTabRow extends StatefulWidget {
   static TextStyle _labelStyle(Color color) =>
       chromeStyle(size: 13, line: 18, weight: AppWeight.regular, color: color);
 
+  /// The muted " · Fri 4" after the title of a tab holding another day's
+  /// note.
+  static String? _dayText(NoteTab tab) => switch (tab.day) {
+    final day? => ' · $day',
+    null => null,
+  };
+
   static TextStyle _moreStyle(Color color) =>
       chromeStyle(size: 12, line: 16, weight: AppWeight.regular, color: color);
 
@@ -239,8 +251,14 @@ class _NoteTabRowState extends State<NoteTabRow> {
     final titles = {
       for (final tab in tabs) tab.id: textWidth(tab.title, labelStyle),
     };
+    final days = {
+      for (final tab in tabs)
+        if (NoteTabRow._dayText(tab) case final day?)
+          tab.id: textWidth(day, labelStyle),
+    };
     double labelOf(NoteTab tab) =>
-        titles[tab.id]!.clamp(0.0, NoteTabRow.maxLabelWidth).toDouble();
+        titles[tab.id]!.clamp(0.0, NoteTabRow.maxLabelWidth).toDouble() +
+        (days[tab.id] ?? 0);
     final onNew = widget.onNew;
     final onMove = widget.onMove;
 
@@ -833,12 +851,15 @@ class _TabChipState extends State<_TabChip> {
                     const SizedBox(width: 6),
                     SizedBox(
                       width: widget.labelWidth,
-                      child: Text(
-                        widget.tab.title,
-                        maxLines: 1,
-                        softWrap: false,
-                        overflow: TextOverflow.ellipsis,
-                        style: NoteTabRow._labelStyle(palette.textPrimary),
+                      child: _withDay(
+                        Text(
+                          widget.tab.title,
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          style: NoteTabRow._labelStyle(palette.textPrimary),
+                        ),
+                        palette,
                       ),
                     ),
                   ],
@@ -851,6 +872,24 @@ class _TabChipState extends State<_TabChip> {
       child: face,
     );
   }
+
+  /// [title], then the muted day of a tab holding another day's note.
+  Widget _withDay(Widget title, CalcPalette palette) =>
+      switch (NoteTabRow._dayText(widget.tab)) {
+        final day? => Row(
+          children: [
+            Flexible(child: title),
+            Text(
+              day,
+              key: ValueKey('tab-day-${widget.tab.id}'),
+              maxLines: 1,
+              softWrap: false,
+              style: NoteTabRow._labelStyle(palette.textTertiary),
+            ),
+          ],
+        ),
+        null => title,
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -870,7 +909,7 @@ class _TabChipState extends State<_TabChip> {
     return Semantics(
       button: true,
       selected: active,
-      label: widget.tab.title,
+      label: [widget.tab.title, ?widget.tab.day].join(', '),
       excludeSemantics: true,
       onTap: widget.onSelect,
       customSemanticsActions: {
@@ -972,12 +1011,15 @@ class _TabChipState extends State<_TabChip> {
                             const SizedBox(width: 6),
                             SizedBox(
                               width: widget.labelWidth,
-                              child: widget.cut
-                                  ? Tooltip(
-                                      message: widget.tab.title,
-                                      child: title,
-                                    )
-                                  : title,
+                              child: _withDay(
+                                widget.cut
+                                    ? Tooltip(
+                                        message: widget.tab.title,
+                                        child: title,
+                                      )
+                                    : title,
+                                palette,
+                              ),
                             ),
                             Tooltip(
                               message: [
@@ -1233,8 +1275,17 @@ class _FoldedTabRow extends StatelessWidget {
         ),
         const SizedBox(width: 10),
         Expanded(
-          child: Text(
-            tab.title,
+          child: Text.rich(
+            TextSpan(
+              text: tab.title,
+              children: [
+                if (NoteTabRow._dayText(tab) case final day?)
+                  TextSpan(
+                    text: day,
+                    style: TextStyle(color: palette.textTertiary),
+                  ),
+              ],
+            ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(

@@ -907,7 +907,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// anything moved.
   bool _showRowOf(DateTime day, {bool picked = false}) {
     List<Note>? onDay;
-    List<Note> notes() => onDay ??= _notesOn(day);
+    List<Note> notes() => onDay ??= _listedOn(day);
     final moved = _workspace.showDay(
       WritingStreak.dayOf(day),
       notes: picked ? () => [for (final note in notes()) note.id] : null,
@@ -2605,13 +2605,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// own; with none, its notes open.
   void _pickDay(DateTime day, List<Note> notes) {
     if (day == _shownDate && _dayHasTabs) return;
-    final pinned = widget.notes.pinnedNoteIds;
     setState(() {
       _pickedDay = day;
-      _pickedDayReveal =
-          (notes.where((note) => !pinned.contains(note.id)).firstOrNull ??
-                  notes.firstOrNull)
-              ?.id;
+      _pickedDayReveal = notes.firstOrNull?.id;
     });
     _holdEditorAutofocus();
     _changeTabs(
@@ -4839,7 +4835,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         picked: _shownDate,
         onPick: _pickDay,
         notes: folderId == null
-            ? _filtered(widget.notes.search(''), anyTime: true)
+            ? _listedOnDays
             : widget.folders!.tree.notesIn(
                 _filtered(_folderNotes, anyTime: true),
                 folderId,
@@ -6543,6 +6539,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               title: note.title,
               icon: _tabIcon(note),
               pinned: tab.pinned,
+              day: _otherDayOf(note, pinned: tab.pinned),
               noteId: tab.noteIds.length == 1 ? note.id : null,
               fileable: tab.noteIds.length == 1 && _canMoveToFolder(note),
             ),
@@ -7976,9 +7973,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final today = dayShown(widget.notes.now(), displayTime);
     final day = _shownDate;
     final hasDays = _noteDays;
-    final counted = hasDays
-        ? _filtered(widget.notes.search(''), anyTime: true)
-        : const <Note>[];
+    final counted = hasDays ? _listedOnDays : const <Note>[];
     final tasks = hasDays ? _phoneTasksOn(day, today) : 0;
     final tabs = _ownPage ? null : _phoneTabs;
     final end = PhoneNoteHeaderEnd(
@@ -7992,6 +7987,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           : PhoneTabRow(
               notes: tabs.notes,
               pinned: tabs.pinned,
+              days: {
+                for (final (index, note) in tabs.notes.indexed)
+                  note.id: ?_otherDayOf(note, pinned: index < tabs.pinned),
+              },
               open: note?.id,
               onOpen: (id) => _select(id, focusEditor: false, toRead: true),
               onClose: _closeNoteTab,
@@ -8133,6 +8132,33 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         final started = a.createdAt.compareTo(b.createdAt);
         return started != 0 ? started : a.id.compareTo(b.id);
       });
+
+  /// The notes the list shows under their days, which the week's dots count
+  /// and a day's pick opens: a pinned note sits under Pinned instead.
+  List<Note> get _listedOnDays {
+    final pinned = widget.notes.pinnedNoteIds;
+    return [
+      for (final note in _filtered(widget.notes.search(''), anyTime: true))
+        if (!pinned.contains(note.id)) note,
+    ];
+  }
+
+  /// The notes the list shows under [day], earliest started first.
+  List<Note> _listedOn(DateTime day) => [
+    for (final note in _notesOn(day))
+      if (!widget.notes.pinnedNoteIds.contains(note.id)) note,
+  ];
+
+  /// The day [note] sits on, as a tab on another day's row names it beside
+  /// its title ("Fri 4"); null on its own day, and for a tab pinned to every
+  /// day.
+  String? _otherDayOf(Note note, {required bool pinned}) {
+    if (pinned || !_noteDays) return null;
+    final day = _dayOfNote(note);
+    return day == _shownDate
+        ? null
+        : SidebarTimestamp.briefDay(day, today: _todayShown);
+  }
 
   /// [notes] in a sheet headed [title] (A4), [open] ticked; the one picked
   /// opens in its tab.
@@ -8579,7 +8605,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         key: ValueKey('day-page-${_workspace.shownDay}'),
         day: SidebarTimestamp.fullDay(_shownDate),
         onCreate: () => _createNote(titled: false),
-        notes: [for (final note in _notesOn(_shownDate)) _dayNote(note)],
+        notes: [for (final note in _listedOn(_shownDate)) _dayNote(note)],
         onOpen: _select,
         touch: _touchLayout,
         shortcut: widget.shortcuts.hintFor(ShortcutAction.newNote)?.keycapLabel,

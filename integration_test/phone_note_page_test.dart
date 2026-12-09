@@ -425,5 +425,26 @@ void main() {
       tester.getRect(tab('oct-reading')).left,
       lessThan(tester.getRect(tab('oct-run')).left),
     );
+    // KAP-820: written on today, a tab that isn't pinned stays with Fri 17
+    // Oct's row and says, muted after its title, that its note is today's
+    // now. The pinned one, on every day, says nothing.
+    expect(find.byKey(const ValueKey('phone-tab-day-oct-run')), findsNothing);
+    const run = 'Morning run, 5k';
+    field().controller.value = const TextEditingValue(
+      text: run,
+      selection: TextSelection.collapsed(offset: run.length),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<Text>(find.byKey(const ValueKey('phone-tab-day-oct-run')))
+          .data,
+      ' · Today',
+    );
+    expect(
+      find.byKey(const ValueKey('phone-tab-day-oct-reading')),
+      findsNothing,
+    );
+    await shot('tabs-from-another-day');
   });
 }

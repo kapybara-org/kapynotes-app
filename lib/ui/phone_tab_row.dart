@@ -31,6 +31,7 @@ class PhoneTabRow extends StatefulWidget {
     super.key,
     required this.notes,
     required this.pinned,
+    this.days = const {},
     required this.open,
     required this.onOpen,
     required this.onClose,
@@ -45,6 +46,10 @@ class PhoneTabRow extends StatefulWidget {
   /// pinned.
   final List<Note> notes;
   final int pinned;
+
+  /// The day each tab holding another day's note names after its title,
+  /// muted, by note id: "Fri 4".
+  final Map<String, String> days;
 
   /// The note open on the page, whose tab is underlined.
   final String? open;
@@ -201,7 +206,36 @@ class _PhoneTabRowState extends State<PhoneTabRow>
     painter.dispose();
     return (pinned ? 13 + 4 : 0) +
         width +
+        _dayWidth(context, note) +
         (open ? _closeGap + _closeExtent : 0);
+  }
+
+  /// The muted " · Fri 4" after the title of a tab holding another day's
+  /// note.
+  String? _dayText(Note note) => switch (widget.days[note.id]) {
+    final day? => ' · $day',
+    null => null,
+  };
+
+  TextStyle _dayStyle(BuildContext context) => chromeStyle(
+    size: AppTypeScale.control,
+    line: 20,
+    weight: AppWeight.regular,
+    color: context.palette.textTertiary,
+  );
+
+  double _dayWidth(BuildContext context, Note note) {
+    final text = _dayText(note);
+    if (text == null) return 0;
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: _dayStyle(context)),
+      textDirection: TextDirection.ltr,
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
   }
 
   List<double> _widths(BuildContext context) => [
@@ -481,6 +515,14 @@ class _PhoneTabRowState extends State<PhoneTabRow>
             style: _titleStyle(context, open: open),
           ),
         ),
+        if (_dayText(note) case final day?)
+          Text(
+            day,
+            key: ValueKey('phone-tab-day-${note.id}'),
+            maxLines: 1,
+            softWrap: false,
+            style: _dayStyle(context),
+          ),
         if (open) ...[
           const SizedBox(width: _closeGap),
           closes
@@ -526,7 +568,11 @@ class _PhoneTabRowState extends State<PhoneTabRow>
       key: ValueKey('phone-tab-${note.id}'),
       button: true,
       selected: open,
-      label: pinned ? '${note.title}, pinned' : note.title,
+      label: [
+        note.title,
+        ?widget.days[note.id],
+        if (pinned) 'pinned',
+      ].join(', '),
       onTap: () => widget.onOpen(note.id),
       customSemanticsActions: {
         CustomSemanticsAction(label: pinned ? 'Unpin tab' : 'Pin tab'): () =>

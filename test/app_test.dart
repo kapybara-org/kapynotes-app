@@ -7234,6 +7234,68 @@ void main() {
       expect({for (final note in notes.allNotes) note.id}, kept);
     });
 
+    testWidgets("a pinned note sits under Pinned, so its day's dots and its "
+        'pick count and open only the notes the list shows under the day '
+        '(KAP-820)', (tester) async {
+      final days = NoteDayStore(store);
+      await days.load();
+      await library(tester, days: days);
+      days
+        ..setDay('October plan', DateTime(2026, 11, 18))
+        ..setDay('Pricing ideas', DateTime(2026, 11, 18));
+      notes.pinAll(['Pricing ideas'], pinned: true);
+      await tester.pumpAndSettle();
+      final pinnedRow = find.byKey(const ValueKey('desktop-pinned-row'));
+      expect(
+        find.descendant(of: pinnedRow, matching: find.text('Pricing ideas')),
+        findsOneWidget,
+      );
+      // Only there: not under its day too.
+      expect(
+        find.descendant(
+          of: find.byType(Sidebar),
+          matching: find.text('Pricing ideas'),
+        ),
+        findsOneWidget,
+      );
+
+      expect(dots(18), findsNWidgets(2));
+      expect(
+        tester.getSemantics(day(18)),
+        isSemantics(label: 'Wednesday, 18 November, 2 notes'),
+      );
+
+      await tap(tester, day(18));
+      expect(tabTitles(tester), ['October plan', 'Standup notes']);
+    });
+
+    testWidgets("a tab whose note now sits on another day stays in its day's "
+        "row and names that day beside its title, and the day's dots count "
+        'only the notes still on it (KAP-820)', (tester) async {
+      await library(tester);
+      await tap(tester, day(18));
+      expect(tabTitles(tester), ['Standup notes']);
+      expect(dots(18), findsOneWidget);
+      Finder dayOfTab() => find.descendant(
+        of: find.byType(NoteTabRow),
+        matching: find.textContaining(' · '),
+      );
+      expect(dayOfTab(), findsNothing);
+
+      // Edited today, the note moves to today in the list and the week.
+      await tester.enterNote('Standup notes\nShip it');
+      await tester.pumpAndSettle();
+      expect(tabTitles(tester), ['Standup notes']);
+      expect(dots(18), findsNothing);
+      expect(tester.widget<Text>(dayOfTab()).data, ' · Today');
+
+      await tap(tester, day(19));
+      expect(dayOfTab(), findsNothing);
+      await tap(tester, day(18));
+      expect(tabTitles(tester), ['Standup notes']);
+      expect(tester.widget<Text>(dayOfTab()).data, ' · Today');
+    });
+
     testWidgets("a note opened from the list shows its own day's tabs and "
         'lights that day, and its tab stays with that day', (tester) async {
       await library(tester);
