@@ -75,6 +75,13 @@ class _KapyAiChangeState extends State<KapyAiChange> {
     final message = widget.message;
     final act = message.act!;
     final quiet = kapyText(12, 16, palette.textTertiary);
+    final undoLabel =
+        (act.noteId == null ? 0 : 1) +
+                (act.newNoteId == null ? 0 : 1) +
+                act.done.length >
+            1
+        ? 'Undo all'
+        : 'Undo';
 
     Widget row(KapyIconData icon, Color color, String text, {Widget? end}) =>
         Padding(
@@ -104,7 +111,7 @@ class _KapyAiChangeState extends State<KapyAiChange> {
           palette.textTertiary,
           act.done.isEmpty
               ? 'Undone. The note is back as it was.'
-              : 'Undone. Everything is back as it was.',
+              : 'Undone. Your notes and settings are back as they were.',
         ),
       ],
       KapyActStatus.dismissed => [
@@ -122,7 +129,7 @@ class _KapyAiChangeState extends State<KapyAiChange> {
             KapyAiChange.summary(act),
             end: kapyAi.canUndo(message)
                 ? KapyAiButton(
-                    'Undo',
+                    undoLabel,
                     key: const ValueKey('kapy-ai-undo'),
                     onPressed: () => kapyAi.undo(message),
                   )
@@ -131,6 +138,7 @@ class _KapyAiChangeState extends State<KapyAiChange> {
         if (act.newNoteId case final id?)
           _madeNote(
             id,
+            undoLabel: undoLabel,
             undo: act.noteId == null && kapyAi.canUndo(message)
                 ? () => kapyAi.undo(message)
                 : null,
@@ -146,7 +154,7 @@ class _KapyAiChangeState extends State<KapyAiChange> {
                     act.newNoteId == null &&
                     kapyAi.canUndo(message)
                 ? KapyAiButton(
-                    'Undo',
+                    undoLabel,
                     key: const ValueKey('kapy-ai-undo'),
                     onPressed: () => kapyAi.undo(message),
                   )
@@ -265,7 +273,7 @@ class _KapyAiChangeState extends State<KapyAiChange> {
   }
 
   /// "Made a new note: Kyoto packing", the title opening it.
-  Widget _madeNote(String id, {VoidCallback? undo}) {
+  Widget _madeNote(String id, {String undoLabel = 'Undo', VoidCallback? undo}) {
     final palette = context.palette;
     final title = widget.noteOf(id)?.title;
     final style = kapyText(13, 18, palette.textPrimary);
@@ -307,7 +315,7 @@ class _KapyAiChangeState extends State<KapyAiChange> {
           ),
           if (undo != null)
             KapyAiButton(
-              'Undo',
+              undoLabel,
               key: const ValueKey('kapy-ai-undo'),
               onPressed: undo,
             ),

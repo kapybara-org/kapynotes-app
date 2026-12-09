@@ -439,13 +439,13 @@ Future<_Taken> _take(
       final find = _text(input, 'find');
       final replace = input['replace'];
       if (replace is! String) {
-        throw const McpRefusal('Kapy AI left out what to put instead.');
+        throw const McpRefusal('Kapy AI didn’t say what to put instead.');
       }
       final removed = _words(find) - _words(replace);
       if (removed > 0 && removed * 3 > _words(target.body)) {
         throw McpRefusal(
-          'That would take out most of “${_clip(target.title)}”. Open it and '
-          'ask there to see the change first.',
+          'That would take out most of “${_clip(target.title)}”. Open the note '
+          'and ask Kapy AI there, so you see the change before it’s made.',
         );
       }
       return run('edit_note', {
@@ -591,7 +591,7 @@ Future<_Taken> _take(
         id: tag,
       );
     case 'show_hidden_notes':
-      return ready(KapyStepKind.showHidden, 'Open Hidden Notes');
+      return ready(KapyStepKind.showHidden, 'Unlock Hidden Notes');
     case 'sign_out':
       return ready(KapyStepKind.signOut, 'Sign out of this device');
     case 'account':
@@ -623,7 +623,9 @@ String _clip(String text) {
 String _text(Map<String, Object?> input, String key) {
   final value = input[key];
   if (value is String && value.trim().isNotEmpty) return value.trim();
-  throw McpRefusal('Kapy AI left out the ${key.replaceAll('_', ' ')}.');
+  throw const McpRefusal(
+    'Kapy AI missed a detail it needed. Try asking again in other words.',
+  );
 }
 
 int _words(String text) => RegExp(r'\S+').allMatches(text).length;
@@ -637,7 +639,7 @@ List<String> _names(Object? raw) => [
 DateTime _day(Map<String, Object?> input) {
   final raw = input['day'];
   final day = raw is String ? DateTime.tryParse(raw.trim()) : null;
-  if (day == null) throw const McpRefusal('Kapy AI left out the day.');
+  if (day == null) throw const McpRefusal('Kapy AI didn’t say which day.');
   return DateTime(day.year, day.month, day.day);
 }
 

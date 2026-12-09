@@ -138,6 +138,7 @@ void main() {
     expect(find.text('Delete “Old list”'), findsOneWidget);
     expect(find.text('There’s no note called “Taxes”.'), findsOneWidget);
     expect(find.byKey(const ValueKey('kapy-ai-undo')), findsOneWidget);
+    expect(find.text('Undo all'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('kapy-ai-step-0')));
     expect(ai.calls, ['step:deleteNote']);
@@ -148,7 +149,10 @@ void main() {
       tester,
       const KapyAct(status: KapyActStatus.undone, done: ['Pinned “Pricing”']),
     );
-    expect(find.text('Undone. Everything is back as it was.'), findsOneWidget);
+    expect(
+      find.text('Undone. Your notes and settings are back as they were.'),
+      findsOneWidget,
+    );
     expect(find.text('Pinned “Pricing”'), findsNothing);
     expect(find.byKey(const ValueKey('kapy-ai-step-0')), findsNothing);
   });

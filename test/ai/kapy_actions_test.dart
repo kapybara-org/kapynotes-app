@@ -223,6 +223,18 @@ void main() {
     ], isNot(contains('delete_note')));
   });
 
+  test('a missing detail is refused in plain words, naming no field', () async {
+    final done = await take([
+      act('rename_note', {'note': 'Trip budget'}),
+      act('move_note_to_day', {'note': 'Trip budget'}),
+    ]);
+    expect(done.done, isEmpty);
+    expect(done.refused, [
+      'Kapy AI missed a detail it needed. Try asking again in other words.',
+      'Kapy AI didn’t say which day.',
+    ]);
+  });
+
   test('a rewrite of most of a note that isn’t open is refused', () async {
     final done = await take([
       act('edit_note', {
@@ -231,7 +243,11 @@ void main() {
         'replace': 'x',
       }),
     ]);
-    expect(done.refused.single, contains('would take out most of'));
+    expect(
+      done.refused.single,
+      'That would take out most of “Trip budget”. Open the note and ask '
+      'Kapy AI there, so you see the change before it’s made.',
+    );
     expect(f.notes.byId(f.plain)!.body, startsWith('Trip budget'));
   });
 }

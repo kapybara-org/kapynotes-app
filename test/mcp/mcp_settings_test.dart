@@ -183,7 +183,7 @@ void main() {
     test('a library without settings says so', () async {
       final bare = McpTools(McpLibrary(notes: f.notes, engine: () => f.engine));
       final read = await bare.call('read_settings', {}, level: McpLevel.read);
-      expect(read.error, 'Settings can’t be reached here.');
+      expect(read.error, 'Settings can’t be changed from here.');
     });
   });
 }

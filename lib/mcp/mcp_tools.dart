@@ -1407,7 +1407,7 @@ class McpTools {
 
   McpSettings _settings() =>
       library.settings ??
-      (throw const McpRefusal('Settings can’t be reached here.'));
+      (throw const McpRefusal('Settings can’t be changed from here.'));
 
   McpToolResult _readSettings() {
     final settings = _settings().all;
