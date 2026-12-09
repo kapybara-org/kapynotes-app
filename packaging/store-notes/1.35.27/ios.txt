@@ -1,0 +1,8 @@
+Kapy Notes 1.35.27
+
+- On iPhone, Tasks has its own tab in the bar, beside Notes and Kapy AI.
+- Folders sits beside Notes at the top. Tap it or swipe sideways to switch, and the Notes tab opens again on the one you used last.
+- On the Tasks tab, tap + to add a task. Hold + for everything else you can make.
+- On iPhone and iPad, hold the space bar to move the cursor through a note, as in other apps. On iPad, two fingers on the keyboard work too.
+- Pushing the cursor past the top or bottom of what’s on screen scrolls the note.
+- On iPhone, notes and days open with the keyboard down, so you see the whole page. Tap the text to start typing. To have a note opened from a list bring up the keyboard, turn on “Open notes ready to type” in Settings › General.

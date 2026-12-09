@@ -1,0 +1,5 @@
+Tasks has its own tab on your phone.
+
+- The bar at the bottom now has Notes, Tasks and Kapy AI.
+- Folders sits beside Notes at the top. Tap it or swipe sideways to switch, and the Notes tab opens again on the one you used last.
+- On the Tasks tab, tap + to add a task. Hold + for everything else you can make.
