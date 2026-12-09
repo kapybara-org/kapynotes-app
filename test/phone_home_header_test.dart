@@ -128,7 +128,10 @@ void main() {
 
   testWidgets('Folders has no count of its own', (tester) async {
     await pumpHeader(tester, heading: PhoneHeading.folders);
-    expect(find.byKey(const ValueKey('phone-title-count-Folders')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('phone-title-count-Folders')),
+      findsNothing,
+    );
     expect(
       find.descendant(of: foldersTitle, matching: find.byType(Text)),
       findsOneWidget,
@@ -190,8 +193,7 @@ void main() {
     expect(foldersDot, findsOneWidget);
     expect(tester.getSize(foldersDot), const Size.square(7));
     expect(
-      (tester.widget<Container>(foldersDot).decoration! as BoxDecoration)
-          .color,
+      (tester.widget<Container>(foldersDot).decoration! as BoxDecoration).color,
       waitingMarker,
     );
     final words = tester.getRect(
@@ -221,10 +223,7 @@ void main() {
     expect(notesTitle, findsNothing);
     expect(foldersTitle, findsNothing);
     expect(ink(tester, tasksTitle, 'Tasks'), palette().textHeading);
-    expect(
-      find.descendant(of: tasksTitle, matching: find.text('6')),
-      findsOne,
-    );
+    expect(find.descendant(of: tasksTitle, matching: find.text('6')), findsOne);
     final tasks = tester.getRect(
       find.descendant(of: tasksTitle, matching: find.text('Tasks')),
     );

@@ -15112,36 +15112,54 @@ void main() {
           expect(tasksPage.hitTestable(), findsOneWidget);
         });
 
-        testWidgets('Tasks tapped again goes back to the top of its list', (
-          tester,
-        ) async {
-          await notes.load();
-          for (var i = 0; i < 30; i++) {
-            notes.create(body: 'Chores $i\n☐ Sweep the hall $i');
-          }
-          await pumpHome(tester);
-          await tester.tap(barTasks);
-          await tester.pumpAndSettle();
+        for (final reduceMotion in [false, true]) {
+          testWidgets('Tasks tapped again goes back to the top of its list, '
+              '${reduceMotion ? 'at once with Reduce Motion' : 'scrolling'}', (
+            tester,
+          ) async {
+            if (reduceMotion) {
+              tester.platformDispatcher.accessibilityFeaturesTestValue =
+                  const FakeAccessibilityFeatures(disableAnimations: true);
+              addTearDown(
+                tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+              );
+            }
+            await notes.load();
+            for (var i = 0; i < 30; i++) {
+              notes.create(body: 'Chores $i\n☐ Sweep the hall $i');
+            }
+            await pumpHome(tester);
+            await tester.tap(barTasks);
+            await tester.pumpAndSettle();
 
-          ScrollPosition list() => tester
-              .state<ScrollableState>(
-                find
-                    .descendant(
-                      of: tasksPage,
-                      matching: find.byType(Scrollable),
-                    )
-                    .first,
-              )
-              .position;
-          await tester.drag(tasksPage, const Offset(0, -500));
-          await tester.pumpAndSettle();
-          expect(list().pixels, greaterThan(0));
+            ScrollPosition list() => tester
+                .state<ScrollableState>(
+                  find
+                      .descendant(
+                        of: tasksPage,
+                        matching: find.byType(Scrollable),
+                      )
+                      .first,
+                )
+                .position;
+            await tester.drag(tasksPage, const Offset(0, -500));
+            await tester.pumpAndSettle();
+            final scrolled = list().pixels;
+            expect(scrolled, greaterThan(0));
 
-          await tester.tap(barTasks);
-          await tester.pumpAndSettle();
-          expect(list().pixels, 0);
-          expect(tasksPage.hitTestable(), findsOneWidget);
-        });
+            await tester.tap(barTasks);
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 100));
+            if (reduceMotion) {
+              expect(list().pixels, 0);
+            } else {
+              expect(list().pixels, inExclusiveRange(0, scrolled));
+            }
+            await tester.pumpAndSettle();
+            expect(list().pixels, 0);
+            expect(tasksPage.hitTestable(), findsOneWidget);
+          });
+        }
 
         testWidgets("Open in note opens the note at the task's line", (
           tester,
