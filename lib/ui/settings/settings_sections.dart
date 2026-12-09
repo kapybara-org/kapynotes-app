@@ -95,28 +95,8 @@ extension SettingsSectionCopy on SettingsSection {
     SettingsSection.about => KapyIcons.infoOutlined,
   };
 
-  /// The tile's colours, top to bottom: one bright hue per section from the
-  /// same family, the same in light and dark, as System Settings draws them.
-  /// Notes stays amber, since orange is the accent.
-  (Color, Color) get tileColors => switch (this) {
-    SettingsSection.general ||
-    SettingsSection.about => const (Color(0xFFA1A1A6), Color(0xFF7C7C82)),
-    SettingsSection.appearance => const (Color(0xFF7D7AFF), Color(0xFF5856D6)),
-    SettingsSection.notes => const (Color(0xFFFFC53D), Color(0xFFF0A00A)),
-    SettingsSection.voice => const (Color(0xFFFF5C7A), Color(0xFFF0325A)),
-    SettingsSection.kapyAi => const (Color(0xFFC17BF0), Color(0xFF9550E0)),
-    SettingsSection.connectedApps => const (
-      Color(0xFF4CC5DC),
-      Color(0xFF1FA2BC),
-    ),
-    SettingsSection.shortcuts => const (Color(0xFF7C7C84), Color(0xFF56565E)),
-    SettingsSection.privacy ||
-    SettingsSection.account => const (Color(0xFF3D9BFF), Color(0xFF0A74F0)),
-    SettingsSection.sharing => const (Color(0xFF4CD272), Color(0xFF28B04E)),
-  };
-
-  /// The mark drawn white on the tile.
-  KapyIconData get tileIcon => switch (this) {
+  /// The line icon Settings draws beside the section's name.
+  KapyIconData get settingsIcon => switch (this) {
     SettingsSection.general => KapyIcons.settingsGearOutlined,
     SettingsSection.appearance => KapyIcons.sunOutlined,
     SettingsSection.notes => KapyIcons.noteOutlined,
@@ -131,46 +111,82 @@ extension SettingsSectionCopy on SettingsSection {
   };
 }
 
-/// A section's coloured tile with its white mark: 16 or 22 in the sidebar,
-/// 30 on a phone's list, 40 on a suggestion, lit a little from the top.
-/// Android draws it round.
-class SettingsTile extends StatelessWidget {
-  const SettingsTile(
+/// The sections under their group names, in the order Settings lists them.
+/// The account is not among them: it heads the list on its own.
+const settingsGroups = <({String label, List<SettingsSection> sections})>[
+  (
+    label: 'Everyday',
+    sections: [
+      SettingsSection.general,
+      SettingsSection.appearance,
+      SettingsSection.notes,
+    ],
+  ),
+  (
+    label: 'Voice and Kapy AI',
+    sections: [
+      SettingsSection.voice,
+      SettingsSection.kapyAi,
+      SettingsSection.connectedApps,
+    ],
+  ),
+  (
+    label: 'Keyboard and privacy',
+    sections: [SettingsSection.shortcuts, SettingsSection.privacy],
+  ),
+  (
+    label: 'People and updates',
+    sections: [SettingsSection.sharing, SettingsSection.about],
+  ),
+];
+
+/// The name over a group when only [shown] of its sections are listed, or
+/// null when one is left: a name would only repeat its row, so the gap alone
+/// sets it apart. A phone lists no Shortcuts, so Privacy & data stands alone.
+String? settingsGroupLabel(
+  ({String label, List<SettingsSection> sections}) group,
+  List<SettingsSection> shown,
+) => shown.length > 1 ? group.label : null;
+
+/// A section's line icon in grey, with nothing behind it: 16 in the sidebar,
+/// 18 or 20 beside a suggestion or a search result, 20 on a phone's list.
+/// [extent] is the square it is centred in, so names beside it line up.
+class SettingsIcon extends StatelessWidget {
+  const SettingsIcon(
     this.section, {
     super.key,
-    this.size = 22,
+    this.size = 16,
+    double? extent,
+    this.selected = false,
     this.dimmed = false,
-  });
+  }) : extent = extent ?? size;
 
   final SettingsSection section;
   final double size;
+  final double extent;
+
+  /// The page on show: the icon takes the words' colour.
+  final bool selected;
 
   /// Quieted, for a section a search found nothing in.
   final bool dimmed;
 
   @override
   Widget build(BuildContext context) {
-    final round = AppPlatform.isAndroid;
-    final (top, bottom) = section.tileColors;
-    final tile = Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [top, bottom],
+    final palette = context.palette;
+    return SizedBox.square(
+      dimension: extent,
+      child: Center(
+        child: KapyIcon(
+          section.settingsIcon,
+          size: size,
+          color: dimmed
+              ? palette.textTertiary
+              : selected
+              ? palette.textPrimary
+              : palette.textSecondary,
         ),
-        shape: round ? BoxShape.circle : BoxShape.rectangle,
-        borderRadius: round ? null : BorderRadius.circular(size * 0.25),
       ),
-      child: KapyIcon.onTile(section.tileIcon, size: size * 0.68),
-    );
-    if (!dimmed) return tile;
-    return Opacity(
-      opacity: context.palette.brightness == Brightness.dark ? 0.32 : 0.4,
-      child: tile,
     );
   }
 }

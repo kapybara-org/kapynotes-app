@@ -1114,8 +1114,11 @@ class _SettingsDialogState extends State<SettingsDialog>
     results: _results,
     marked: _resultIndex,
     onOpen: _openResult,
-    tileFor: (section) =>
-        SettingsTile(section, size: AppPlatform.hasPointer ? 16 : 22),
+    iconFor: (section) => SettingsIcon(
+      section,
+      size: AppPlatform.hasPointer ? 16 : 20,
+      extent: AppPlatform.hasPointer ? 16 : 22,
+    ),
   );
 
   // ---------------------------------------------------------------------------
@@ -1975,19 +1978,22 @@ class _SettingsDialogState extends State<SettingsDialog>
   static const _sheetSubpageKey = ValueKey('settings-sheet-subpage');
 
   /// The phone's list of sections: the account card, the suggestions, the
-  /// sections in their runs, and the version.
+  /// sections under their group names, and the version.
   List<Widget> _phoneIndex() {
     final sections = _sections;
-    final runs = [
-      for (final run in _SettingsSidebar.runs)
-        [
-          for (final section in run)
-            if (sections.contains(section) &&
-                section != SettingsSection.shortcuts &&
-                section != SettingsSection.connectedApps)
-              section,
-        ],
-    ].where((run) => run.isNotEmpty).toList();
+    final groups = [
+      for (final group in settingsGroups)
+        (
+          group: group,
+          shown: [
+            for (final section in group.sections)
+              if (sections.contains(section) &&
+                  section != SettingsSection.shortcuts &&
+                  section != SettingsSection.connectedApps)
+                section,
+          ],
+        ),
+    ].where((group) => group.shown.isNotEmpty).toList();
     final suggestions = _suggestionsGroup();
     return [
       if (widget.account case final account?) ...[
@@ -2003,11 +2009,13 @@ class _SettingsDialogState extends State<SettingsDialog>
         ..._fromGroups([suggestions]),
         SizedBox(height: SettingsMetrics.groupGap),
       ],
-      for (final run in runs) ...[
-        if (run != runs.first) SizedBox(height: SettingsMetrics.groupGap),
+      for (final group in groups) ...[
+        if (group != groups.first) SizedBox(height: SettingsMetrics.groupGap),
+        if (settingsGroupLabel(group.group, group.shown) case final label?)
+          SettingsLabel(label),
         SettingsGroup(
           children: [
-            for (final section in run)
+            for (final section in group.shown)
               _PhoneSectionRow(
                 key: ValueKey('settings-section-${section.name}'),
                 section: section,

@@ -322,7 +322,7 @@ class SettingsSearchResults<S> extends StatelessWidget {
     required this.results,
     required this.onOpen,
     required this.marked,
-    required this.tileFor,
+    required this.iconFor,
   });
 
   final String query;
@@ -332,8 +332,8 @@ class SettingsSearchResults<S> extends StatelessWidget {
   /// The result Return opens, lit so a keyboard can see which.
   final int marked;
 
-  /// A section's tile, beside its name over its results.
-  final Widget Function(S section) tileFor;
+  /// A section's icon, beside its name over its results.
+  final Widget Function(S section) iconFor;
 
   @override
   Widget build(BuildContext context) {
@@ -394,7 +394,7 @@ class SettingsSearchResults<S> extends StatelessWidget {
             ),
             child: Row(
               children: [
-                tileFor(section),
+                iconFor(section),
                 const SizedBox(width: 8),
                 Text(
                   results[bySection[section]!.first].sectionLabel,

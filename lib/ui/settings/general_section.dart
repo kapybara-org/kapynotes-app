@@ -10,7 +10,7 @@ class _Suggestion {
     required this.id,
     required this.title,
     required this.line,
-    required this.tile,
+    required this.icon,
     required this.action,
     required this.onAction,
     this.prominent = false,
@@ -19,7 +19,7 @@ class _Suggestion {
   final String id;
   final String title;
   final String line;
-  final SettingsTile tile;
+  final SettingsIcon icon;
   final String action;
   final VoidCallback onAction;
   final bool prominent;
@@ -47,7 +47,11 @@ extension _GeneralSection on _SettingsDialogState {
           id: 'sign-in',
           title: 'Sign in to sync your notes',
           line: 'Keep them on every device, encrypted.',
-          tile: SettingsTile(SettingsSection.account, size: touch ? 30 : 28),
+          icon: SettingsIcon(
+            SettingsSection.account,
+            size: touch ? 20 : 18,
+            extent: touch ? 30 : 28,
+          ),
           action: 'Sign in',
           prominent: true,
           onAction: () => _showSectionAnywhere(SettingsSection.account),
@@ -63,7 +67,11 @@ extension _GeneralSection on _SettingsDialogState {
           line: touch
               ? 'For voice notes and live translation'
               : "Voice notes can't record until $_systemName allows it",
-          tile: SettingsTile(SettingsSection.voice, size: touch ? 30 : 28),
+          icon: SettingsIcon(
+            SettingsSection.voice,
+            size: touch ? 20 : 18,
+            extent: touch ? 30 : 28,
+          ),
           action: touch ? 'Allow' : _openSystemSettingsLabel,
           prominent: touch,
           onAction: () => unawaited(_openPermission(AppPermission.microphone)),
@@ -73,7 +81,11 @@ extension _GeneralSection on _SettingsDialogState {
           id: 'kapy-device-model',
           title: 'Use Kapy AI without the internet',
           line: 'A one-time ${kapyGigabytes(ai.device.totalBytes)} GB download',
-          tile: SettingsTile(SettingsSection.kapyAi, size: touch ? 30 : 28),
+          icon: SettingsIcon(
+            SettingsSection.kapyAi,
+            size: touch ? 20 : 18,
+            extent: touch ? 30 : 28,
+          ),
           action: 'Download',
           onAction: ai.downloadDeviceModel,
         ),
@@ -82,7 +94,7 @@ extension _GeneralSection on _SettingsDialogState {
           id: 'taken-shortcut-${takenShortcut.name}',
           title: '${_shortcutLabel(takenShortcut)} needs new keys',
           line: 'Another app took ${_keys(takenShortcut)}',
-          tile: SettingsTile(SettingsSection.shortcuts, size: 28),
+          icon: SettingsIcon(SettingsSection.shortcuts, size: 18, extent: 28),
           action: 'Change',
           onAction: () => _showSectionAnywhere(SettingsSection.shortcuts),
         ),
@@ -430,7 +442,7 @@ extension _GeneralSection on _SettingsDialogState {
       : 'Open Settings';
 }
 
-/// A suggestion: its tile, what to do and why, and the action that does it.
+/// A suggestion: its icon, what to do and why, and the action that does it.
 /// Beside a pointer, a × closes it for good.
 class _SuggestionRow extends StatefulWidget {
   const _SuggestionRow({required this.suggestion, required this.onDismiss});
@@ -469,7 +481,7 @@ class _SuggestionRowState extends State<_SuggestionRow> {
           ),
           child: Row(
             children: [
-              suggestion.tile,
+              suggestion.icon,
               const SizedBox(width: 12),
               Expanded(
                 child: SettingsRowCopy(
