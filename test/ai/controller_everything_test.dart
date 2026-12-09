@@ -209,7 +209,7 @@ void main() {
       expect(answer.act!.status, KapyActStatus.applied);
       expect(answer.act!.done, [
         'Pinned “Pricing”',
-        'Set Light or dark to Dark',
+        'Set “Light or dark” to Dark',
         'Opened “Kyoto in April”',
       ]);
       expect(notes.pinnedNoteIds, contains('pricing'));

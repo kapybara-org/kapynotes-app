@@ -3322,6 +3322,7 @@ void main() {
         bool applicable = false,
         KapyPending? pending,
         Future<void> Function()? then,
+        bool attached = true,
       }) {
         final ai =
             FakeKapyAi(
@@ -3342,7 +3343,8 @@ void main() {
             );
         if (undoable) ai.undoable.add('a');
         if (applicable) ai.applicable.add('a');
-        final controller = KapyAiPanelController()..open(noteId: 'n1');
+        final controller = KapyAiPanelController()
+          ..open(noteId: attached ? 'n1' : null);
         addTearDown(controller.dispose);
         return shoot(
           tester,
@@ -3489,7 +3491,7 @@ void main() {
                 'signing out are ready for you to confirm.',
                 act: const KapyAct(
                   status: KapyActStatus.applied,
-                  done: ['Pinned “Pricing”', 'Set Light or dark to Dark'],
+                  done: ['Pinned “Pricing”', 'Set “Light or dark” to Dark'],
                   steps: [
                     KapyStep(
                       KapyStepKind.deleteNote,
@@ -3504,6 +3506,7 @@ void main() {
               brightness: brightness,
               phone: phone,
               undoable: true,
+              attached: false,
             );
           });
         }

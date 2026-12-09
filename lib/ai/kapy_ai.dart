@@ -510,7 +510,7 @@ class KapyAct {
   final List<String> sources;
 
   /// A line for each thing it did in the app beyond writing: "Pinned
-  /// “Pricing”", "Set Theme to Dusk".
+  /// “Pricing”", "Set “Theme” to Dusk".
   final List<String> done;
 
   /// What it made ready for the person's own tap.

@@ -125,7 +125,7 @@ void main() {
       'each step that waits for the person has its own button', (tester) async {
     const act = KapyAct(
       status: KapyActStatus.applied,
-      done: ['Pinned “Pricing”', 'Set Light or dark to Dark'],
+      done: ['Pinned “Pricing”', 'Set “Light or dark” to Dark'],
       steps: [
         KapyStep(KapyStepKind.deleteNote, 'Delete “Old list”', id: 'old'),
       ],
@@ -134,7 +134,7 @@ void main() {
     ai.undoable.add('a1');
     await pump(tester, act);
     expect(find.text('Pinned “Pricing”'), findsOneWidget);
-    expect(find.text('Set Light or dark to Dark'), findsOneWidget);
+    expect(find.text('Set “Light or dark” to Dark'), findsOneWidget);
     expect(find.text('Delete “Old list”'), findsOneWidget);
     expect(find.text('There’s no note called “Taxes”.'), findsOneWidget);
     expect(find.byKey(const ValueKey('kapy-ai-undo')), findsOneWidget);

@@ -86,21 +86,30 @@ class _KapyAiChangeState extends State<KapyAiChange> {
     Widget row(KapyIconData icon, Color color, String text, {Widget? end}) =>
         Padding(
           padding: const EdgeInsets.fromLTRB(8, 2, 4, 2),
-          child: Row(
-            crossAxisAlignment: end == null
-                ? CrossAxisAlignment.start
-                : CrossAxisAlignment.center,
-            children: [
-              Padding(
-                padding: EdgeInsets.only(top: end == null ? 2 : 0),
-                child: KapyIcon(icon, size: 14, color: color),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 28),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Row(
+                crossAxisAlignment: end == null
+                    ? CrossAxisAlignment.start
+                    : CrossAxisAlignment.center,
+                children: [
+                  Padding(
+                    padding: EdgeInsets.only(top: end == null ? 2 : 0),
+                    child: KapyIcon(icon, size: 14, color: color),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      text,
+                      style: kapyText(13, 18, palette.textPrimary),
+                    ),
+                  ),
+                  ?end,
+                ],
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(text, style: kapyText(13, 18, palette.textPrimary)),
-              ),
-              ?end,
-            ],
+            ),
           ),
         );
 
@@ -279,47 +288,50 @@ class _KapyAiChangeState extends State<KapyAiChange> {
     final style = kapyText(13, 18, palette.textPrimary);
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 2, 4, 2),
-      child: Row(
-        children: [
-          KapyIcon(
-            KapyIcons.checkCircleRounded,
-            size: 14,
-            color: palette.accent,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: InkWell(
-              key: ValueKey('kapy-ai-new-note-$id'),
-              onTap: title == null ? null : () => widget.onOpenNote(id),
-              child: Text.rich(
-                title == null
-                    ? const TextSpan(
-                        text: 'Made a new note, which isn’t here any more',
-                      )
-                    : TextSpan(
-                        text: 'Made a new note: ',
-                        children: [
-                          TextSpan(
-                            text: title,
-                            style: const TextStyle(
-                              decoration: TextDecoration.underline,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 28),
+        child: Row(
+          children: [
+            KapyIcon(
+              KapyIcons.checkCircleRounded,
+              size: 14,
+              color: palette.accent,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: InkWell(
+                key: ValueKey('kapy-ai-new-note-$id'),
+                onTap: title == null ? null : () => widget.onOpenNote(id),
+                child: Text.rich(
+                  title == null
+                      ? const TextSpan(
+                          text: 'Made a new note, which isn’t here any more',
+                        )
+                      : TextSpan(
+                          text: 'Made a new note: ',
+                          children: [
+                            TextSpan(
+                              text: title,
+                              style: const TextStyle(
+                                decoration: TextDecoration.underline,
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: style,
+                          ],
+                        ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: style,
+                ),
               ),
             ),
-          ),
-          if (undo != null)
-            KapyAiButton(
-              undoLabel,
-              key: const ValueKey('kapy-ai-undo'),
-              onPressed: undo,
-            ),
-        ],
+            if (undo != null)
+              KapyAiButton(
+                undoLabel,
+                key: const ValueKey('kapy-ai-undo'),
+                onPressed: undo,
+              ),
+          ],
+        ),
       ),
     );
   }

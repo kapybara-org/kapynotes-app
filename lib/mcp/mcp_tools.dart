@@ -1431,8 +1431,8 @@ class McpTools {
       error: null,
       undo: changed.undo,
       activity: changed.undo == null
-          ? '${changed.setting.title} was already ${changed.now}'
-          : 'Set ${changed.setting.title} to ${changed.now}',
+          ? '“${changed.setting.title}” was already ${changed.now}'
+          : 'Set “${changed.setting.title}” to ${changed.now}',
     );
   }
 

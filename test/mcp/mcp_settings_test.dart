@@ -199,7 +199,7 @@ void main() {
         'setting': 'theme',
         'value': 'Dusk',
       }, level: McpLevel.change);
-      expect(set.activity, 'Set Theme to Dusk');
+      expect(set.activity, 'Set “Theme” to Dusk');
       expect(f.prefs.theme, AppTheme.dusk);
       set.undo!.run();
       expect(f.prefs.theme, isNot(AppTheme.dusk));
