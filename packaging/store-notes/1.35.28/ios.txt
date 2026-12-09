@@ -1,0 +1,7 @@
+Kapy Notes 1.35.28
+
+- Settings uses plain grey icons under named groups.
+- A day’s dots, and the notes that open when you pick it, match its list. Pinned notes stay in Pinned.
+- A tab holding a note from another day shows that day after its title.
+- The line under a note’s title shows when you last edited it.
+- Kapy AI can answer questions about your own notes, tasks, folders, settings and streak, like how many notes you wrote last month.
