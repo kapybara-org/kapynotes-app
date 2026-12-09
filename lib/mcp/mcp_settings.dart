@@ -418,7 +418,7 @@ class McpSettings {
         !binding.shift &&
         _editingKeys.contains(binding.logicalKey)) {
       throw McpRefusal(
-        '${binding.keycapLabel} is kept for copying, pasting and undoing.',
+        '${binding.keycapLabel} is kept for editing text, like copying and pasting.',
       );
     }
     final taken = shortcuts.conflictFor(action, binding);

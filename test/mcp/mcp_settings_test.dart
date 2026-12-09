@@ -136,7 +136,7 @@ void main() {
           isA<McpRefusal>().having(
             (refusal) => refusal.message,
             'message',
-            endsWith('is kept for copying, pasting and undoing.'),
+            endsWith('is kept for editing text, like copying and pasting.'),
           ),
         ),
         reason: keys,
