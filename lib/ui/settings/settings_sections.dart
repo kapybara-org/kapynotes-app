@@ -140,16 +140,13 @@ const settingsGroups = <({String label, List<SettingsSection> sections})>[
   ),
 ];
 
-/// What a group is called when only [shown] of its sections are listed: a
-/// phone lists no Shortcuts, so its group is just Privacy there.
-String settingsGroupLabel(
+/// The name over a group when only [shown] of its sections are listed, or
+/// null when one is left: a name would only repeat its row, so the gap alone
+/// sets it apart. A phone lists no Shortcuts, so Privacy & data stands alone.
+String? settingsGroupLabel(
   ({String label, List<SettingsSection> sections}) group,
   List<SettingsSection> shown,
-) =>
-    group.sections.contains(SettingsSection.shortcuts) &&
-        !shown.contains(SettingsSection.shortcuts)
-    ? 'Privacy'
-    : group.label;
+) => shown.length > 1 ? group.label : null;
 
 /// A section's line icon in grey, with nothing behind it: 16 in the sidebar,
 /// 18 or 20 beside a suggestion or a search result, 20 on a phone's list.

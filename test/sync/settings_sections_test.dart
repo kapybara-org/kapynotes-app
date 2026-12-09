@@ -355,7 +355,8 @@ void main() {
     );
 
     // Each name sits over its own sections, below the group before it. A
-    // group with none of its sections here has no name either.
+    // group down to one section here has no name, which would only repeat
+    // its row.
     var above = tester.getBottomLeft(row(SettingsSection.account)).dy;
     var named = 0;
     for (final group in settingsGroups) {
@@ -364,7 +365,7 @@ void main() {
           if (row(section).evaluate().isNotEmpty) section,
       ];
       final label = find.text(group.label);
-      if (shown.isEmpty) {
+      if (shown.length < 2) {
         expect(label, findsNothing, reason: group.label);
         continue;
       }
@@ -377,7 +378,7 @@ void main() {
       );
       above = tester.getBottomLeft(row(shown.last)).dy;
     }
-    expect(named, greaterThanOrEqualTo(3));
+    expect(named, greaterThanOrEqualTo(2));
 
     expect(fill(SettingsSection.general), palette.selectedBackground);
     expect(icon(SettingsSection.general).color, palette.textPrimary);
@@ -417,11 +418,16 @@ void main() {
     await pumpSettings(tester, size: const Size(390, 844), asSheet: true);
     final palette = tester.element(find.byType(SettingsDialog)).palette;
 
-    // A phone has no Shortcuts, so its group is just Privacy.
-    for (final label in const ['Everyday', 'Privacy', 'People and updates']) {
+    for (final label in const ['Everyday', 'People and updates']) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
+    // A phone has no Shortcuts, so Privacy & data stands alone, unnamed.
+    expect(
+      find.byKey(const ValueKey('settings-section-privacy')),
+      findsOneWidget,
+    );
     expect(find.text('Keyboard and privacy'), findsNothing);
+    expect(find.text('Privacy'), findsNothing);
     final notes = find.byKey(const ValueKey('settings-section-notes'));
     expect(
       tester.getTopLeft(find.text('Everyday')).dy,

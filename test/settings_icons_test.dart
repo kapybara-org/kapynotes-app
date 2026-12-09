@@ -95,11 +95,12 @@ void main() {
     expect(icons.length, SettingsSection.values.length);
   });
 
-  test('a group shown without Shortcuts is called Privacy', () {
+  test('a group named over two or more of its sections, and left unnamed '
+      'when one is left', () {
     final keyboard = settingsGroups[2];
     expect(
       settingsGroupLabel(keyboard, const [SettingsSection.privacy]),
-      'Privacy',
+      isNull,
     );
     expect(
       settingsGroupLabel(keyboard, keyboard.sections),

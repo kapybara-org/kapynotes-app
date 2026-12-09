@@ -2011,7 +2011,8 @@ class _SettingsDialogState extends State<SettingsDialog>
       ],
       for (final group in groups) ...[
         if (group != groups.first) SizedBox(height: SettingsMetrics.groupGap),
-        SettingsLabel(settingsGroupLabel(group.group, group.shown)),
+        if (settingsGroupLabel(group.group, group.shown) case final label?)
+          SettingsLabel(label),
         SettingsGroup(
           children: [
             for (final section in group.shown)

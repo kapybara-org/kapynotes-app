@@ -46,7 +46,7 @@ class _SettingsSidebar extends StatelessWidget {
     final shown = [
       for (final group in settingsGroups)
         (
-          label: group.label,
+          group: group,
           sections: [
             for (final section in group.sections)
               if (sections.contains(section)) section,
@@ -82,7 +82,9 @@ class _SettingsSidebar extends StatelessWidget {
                       ],
                       for (final group in shown) ...[
                         if (group != shown.first) const SizedBox(height: 14),
-                        _SidebarGroupLabel(group.label),
+                        if (settingsGroupLabel(group.group, group.sections)
+                            case final label?)
+                          _SidebarGroupLabel(label),
                         for (final section in group.sections) ...[
                           if (section != group.sections.first)
                             const SizedBox(height: 1),
