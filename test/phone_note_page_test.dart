@@ -1433,13 +1433,17 @@ void main() {
       expect(openNoteField(tester).controller.selection, caret);
     });
 
-    testWidgets("typing leaves the note's own time on the line, not the "
-        'edit (M08)', (tester) async {
+    testWidgets("the line under the title gives the note's last edit, the "
+        'day and time the list and its tab give it, and an edit moves it '
+        '(KAP-820)', (tester) async {
+      final arjun = (store.data['notes.v1']! as List).last as Map;
+      arjun['updatedAt'] = DateTime(2025, 11, 19, 9, 30).millisecondsSinceEpoch;
       seed();
       await pump(tester);
       String edited() =>
           tester.widget<Text>(find.byKey(const ValueKey('note-edited'))).data!;
-      expect(edited(), '8:55');
+      expect(edited(), contains('9:30'));
+      expect(edited(), isNot(contains('8:55')));
 
       await tester.enterNote(
         openNoteField(
@@ -1448,11 +1452,12 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(notes.byId('arjun')!.updatedAt, _now);
-      expect(edited(), '8:55');
+      expect(edited(), contains('9:41'));
     });
 
-    testWidgets("a Mac's line keeps the note's last edit, where a phone's "
-        'keeps the time it was written (D01)', (tester) async {
+    testWidgets("a Mac's line keeps the note's last edit (D01)", (
+      tester,
+    ) async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
       final arjun = (store.data['notes.v1']! as List).last as Map;
       arjun['updatedAt'] = DateTime(2025, 11, 19, 9, 30).millisecondsSinceEpoch;

@@ -71,7 +71,6 @@ Widget harness(
   bool resultsVisible = true,
   double? width,
   DateTime? lastUpdatedAt,
-  DateTime? createdAt,
   bool dailySeparatorsEnabled = false,
   DateTime Function()? now,
   DateTime Function(DateTime)? displayTime,
@@ -108,7 +107,6 @@ Widget harness(
     resultsVisible: resultsVisible,
     calculationsHidden: calculationsHidden,
     lastUpdatedAt: lastUpdatedAt,
-    createdAt: createdAt,
     dailySeparatorsEnabled: dailySeparatorsEnabled,
     now: now,
     displayTime: displayTime,
@@ -4279,23 +4277,24 @@ total to usd''';
     expect(field.controller.text, isNot(contains('// ─')));
   });
 
-  testWidgets("off a phone the meta line keeps the note's last edit, not the "
-      'time it was written (D01)', (tester) async {
-    await tester.pumpWidget(
-      harness(
-        'Plan\nCall Ana',
-        createdAt: DateTime(2026, 9, 1, 8, 55),
-        lastUpdatedAt: DateTime(2026, 9, 1, 9, 30),
-        now: () => DateTime(2026, 9, 1, 10),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final line = tester
-        .widget<Text>(find.byKey(const ValueKey('note-edited')))
-        .data!;
-    expect(line, contains('9:30'));
-    expect(line, isNot(contains('8:55')));
-  });
+  for (final phone in [false, true]) {
+    testWidgets("${phone ? "a phone's" : "a Mac's"} meta line gives the note's "
+        'last edit, as the list and its tab do (D01, KAP-820)', (tester) async {
+      await tester.pumpWidget(
+        harness(
+          'Plan\nCall Ana',
+          lastUpdatedAt: DateTime(2026, 9, 1, 9, 30),
+          now: () => DateTime(2026, 9, 1, 10),
+          phone: phone,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final line = tester
+          .widget<Text>(find.byKey(const ValueKey('note-edited')))
+          .data!;
+      expect(line, contains('9:30'));
+    });
+  }
 
   testWidgets('same-day reopen starts after one empty line', (tester) async {
     final now = DateTime(2026, 9, 1, 22, 15);

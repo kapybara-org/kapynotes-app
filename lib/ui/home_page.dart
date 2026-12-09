@@ -8379,7 +8379,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ensureKeyboardVisible:
               AppPlatform.isMobile || AppPlatform.isFlutterTest,
           lastUpdatedAt: note.updatedAt,
-          createdAt: note.createdAt,
           idlePeekHeld: () => _kapyAi?.answering ?? false,
           dailySeparatorsEnabled: widget.prefs.dailySeparatorsEnabled,
           paperStyle: widget.prefs.paperStyle,
