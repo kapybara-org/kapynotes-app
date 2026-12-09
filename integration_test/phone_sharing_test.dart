@@ -215,6 +215,15 @@ void main() {
       await tester.tap(home);
       await tester.pumpAndSettle();
     }
+    // Notes' tab opens on the heading it was left on, here maybe Shared's
+    // page of Folders: the bar's Notes takes that to the tree, and the
+    // Notes heading is where the run starts.
+    if (folders.evaluate().isEmpty) {
+      await tester.tap(find.byKey(const ValueKey('bar-notes')));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byKey(const ValueKey('home-title-notes')));
+    await tester.pumpAndSettle();
     // Shared's news shows on the next thing to tap: the Folders heading,
     // then Shared's tile.
     if (foldersShot != null) {

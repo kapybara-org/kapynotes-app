@@ -177,6 +177,8 @@ void main() {
     if (skip.evaluate().isNotEmpty) await tap(tester, 'onboarding-skip');
     for (final key in [
       'note-back',
+      // Notes' tab opens on the heading it was left on.
+      'home-title-notes',
       'phone-filters',
       'bar-tasks',
       'bar-notes',
