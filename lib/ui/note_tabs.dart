@@ -1275,23 +1275,30 @@ class _FoldedTabRow extends StatelessWidget {
         ),
         const SizedBox(width: 10),
         Expanded(
-          child: Text.rich(
-            TextSpan(
-              text: tab.title,
-              children: [
-                if (NoteTabRow._dayText(tab) case final day?)
-                  TextSpan(
-                    text: day,
-                    style: TextStyle(color: palette.textTertiary),
+          child: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  tab.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: AppTypeScale.control,
+                    color: palette.textPrimary,
                   ),
-              ],
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: AppTypeScale.control,
-              color: palette.textPrimary,
-            ),
+                ),
+              ),
+              if (NoteTabRow._dayText(tab) case final day?)
+                Text(
+                  day,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: TextStyle(
+                    fontSize: AppTypeScale.control,
+                    color: palette.textTertiary,
+                  ),
+                ),
+            ],
           ),
         ),
         const SizedBox(width: 10),

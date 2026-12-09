@@ -530,6 +530,31 @@ void main() {
       expect(last.right - first.left, greaterThan(390 - 2 * 28 - 1));
     });
 
+    testWidgets("a pinned note sits under Pinned, so the week's dots count "
+        'only the notes the list shows under its day (KAP-820)', (
+      tester,
+    ) async {
+      await pump(tester);
+      Finder dots(int date) => find.descendant(
+        of: day(date),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Container &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration! as BoxDecoration).shape == BoxShape.circle,
+        ),
+      );
+      expect(dots(17), findsNWidgets(3));
+      expect(dots(18), findsOneWidget);
+
+      notes.pinAll(['mon-b', 'tue'], pinned: true);
+      await tester.pumpAndSettle();
+      // Gym plan and Renewal notes; Budget and Standup notes are under
+      // Pinned.
+      expect(dots(17), findsNWidgets(2));
+      expect(dots(18), findsNothing);
+    });
+
     testWidgets('a note given a day in another week opens on that week, '
         'with its day picked and filled', (tester) async {
       seed();

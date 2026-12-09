@@ -7267,6 +7267,13 @@ void main() {
 
       await tap(tester, day(18));
       expect(tabTitles(tester), ['October plan', 'Standup notes']);
+
+      // With its tabs closed, the day's own page lists the same two.
+      await closeFrontTab(tester);
+      await closeFrontTab(tester);
+      expect(dayPageNote('October plan'), findsOneWidget);
+      expect(dayPageNote('Standup notes'), findsOneWidget);
+      expect(dayPageNote('Pricing ideas'), findsNothing);
     });
 
     testWidgets("a tab whose note now sits on another day stays in its day's "
@@ -7294,6 +7301,18 @@ void main() {
       await tap(tester, day(18));
       expect(tabTitles(tester), ['Standup notes']);
       expect(tester.widget<Text>(dayOfTab()).data, ' · Today');
+
+      // Pinned, it shows on every day, and names none.
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NoteTabRow),
+          matching: find.text('Standup notes'),
+        ),
+        buttons: kSecondaryButton,
+      );
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Pin tab'));
+      expect(dayOfTab(), findsNothing);
     });
 
     testWidgets("a note opened from the list shows its own day's tabs and "
