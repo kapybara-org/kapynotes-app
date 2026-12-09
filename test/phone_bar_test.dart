@@ -20,8 +20,11 @@ void main() {
     ValueChanged<PhoneTab>? onSelected,
     List<KapyMenuAction> createActions = const [],
     ValueChanged<String>? onCreateAction,
+    bool showTasks = true,
     bool showKapyAi = true,
-    bool foldersDot = false,
+    bool notesDot = false,
+    VoidCallback? onTapPlus,
+    String plusLabel = 'New',
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -34,8 +37,11 @@ void main() {
         home: PhoneSpaces(
           tab: tab,
           onSelected: onSelected ?? (_) {},
+          showTasks: showTasks,
           showKapyAi: showKapyAi,
-          foldersDot: foldersDot,
+          notesDot: notesDot,
+          onTapPlus: onTapPlus,
+          plusLabel: plusLabel,
           createActions: createActions,
           onCreateAction: onCreateAction ?? (_) {},
           child: const SizedBox.expand(),
@@ -58,7 +64,7 @@ void main() {
         addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
         await pumpBar(tester, scale: scale, size: size);
         expect(tester.takeException(), isNull);
-        for (final label in ['Notes', 'Folders', 'Kapy AI']) {
+        for (final label in ['Notes', 'Tasks', 'Kapy AI']) {
           final text = find.text(label);
           expect(text, findsOneWidget, reason: label);
           expect(
@@ -185,7 +191,7 @@ void main() {
           .first,
     ).color;
     expect(tab('notes'), palette.controlBackground);
-    expect(tab('folders'), isNull);
+    expect(tab('tasks'), isNull);
     expect(tab('kapyAi'), isNull);
     expect(find.byType(BackdropFilter), findsNothing);
   });
@@ -202,7 +208,7 @@ void main() {
       (tester.widget<Container>(bar).decoration! as BoxDecoration).borderRadius,
       BorderRadius.circular(29),
     );
-    for (final name in ['notes', 'folders', 'kapyAi']) {
+    for (final name in ['notes', 'tasks', 'kapyAi']) {
       final tab = find
           .descendant(
             of: find.byKey(ValueKey('bar-$name')),
@@ -230,7 +236,7 @@ void main() {
     );
     for (final (name, label) in [
       ('notes', 'Notes'),
-      ('folders', 'Folders'),
+      ('tasks', 'Tasks'),
       ('kapyAi', 'Kapy AI'),
     ]) {
       final tab = find
@@ -317,11 +323,11 @@ void main() {
         tester,
         scale: 1,
         size: const Size(412, 915),
-        tab: PhoneTab.folders,
+        tab: PhoneTab.tasks,
       );
       for (final (tab, label) in [
         (PhoneTab.notes, 'Notes'),
-        (PhoneTab.folders, 'Folders'),
+        (PhoneTab.tasks, 'Tasks'),
         (PhoneTab.kapyAi, 'Kapy AI'),
       ]) {
         expect(
@@ -330,7 +336,7 @@ void main() {
             label: label,
             isButton: true,
             hasSelectedState: true,
-            isSelected: tab == PhoneTab.folders,
+            isSelected: tab == PhoneTab.tasks,
             hasTapAction: true,
           ),
           reason: label,
@@ -373,7 +379,7 @@ void main() {
       expect(icon('notes', KapyIcons.noteOutlined).color, palette.textPrimary);
       expect(icon('notes', KapyIcons.noteOutlined).size, 22);
       expect(
-        icon('folders', KapyIcons.folderOutlined).color,
+        icon('tasks', KapyIcons.checklistRounded).color,
         palette.textSecondary,
       );
       expect(
@@ -382,7 +388,7 @@ void main() {
       );
     });
 
-    testWidgets('on ${platform.name} the bar is Notes, Folders and Kapy AI, '
+    testWidgets('on ${platform.name} the bar is Notes, Tasks and Kapy AI, '
         'each tab handing back its own, with + on its own', (tester) async {
       AppPlatform.debugTargetPlatformOverride = platform;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -392,7 +398,7 @@ void main() {
         tester,
         scale: 1,
         size: const Size(393, 852),
-        tab: PhoneTab.folders,
+        tab: PhoneTab.tasks,
         onSelected: chosen.add,
         createActions: const [
           KapyMenuAction(
@@ -420,7 +426,7 @@ void main() {
       for (final tab in tabs) {
         expect(find.descendant(of: bar, matching: tab), findsOneWidget);
       }
-      for (final gone in ['tasks', 'drawings', 'settings']) {
+      for (final gone in ['folders', 'drawings', 'settings']) {
         expect(find.byKey(ValueKey('bar-$gone')), findsNothing, reason: gone);
       }
       expect(find.descendant(of: bar, matching: plus), findsNothing);
@@ -431,7 +437,7 @@ void main() {
       expect(
         tester.getSemantics(tabs[1]),
         matchesSemantics(
-          label: 'Folders',
+          label: 'Tasks',
           isButton: true,
           isSelected: true,
           hasSelectedState: true,
@@ -463,9 +469,73 @@ void main() {
         showKapyAi: false,
       );
       expect(find.byKey(const ValueKey('bar-notes')), findsOneWidget);
-      expect(find.byKey(const ValueKey('bar-folders')), findsOneWidget);
+      expect(find.byKey(const ValueKey('bar-tasks')), findsOneWidget);
       expect(find.byKey(const ValueKey('bar-kapyAi')), findsNothing);
       expect(find.text('Kapy AI'), findsNothing);
+    });
+
+    testWidgets('on ${platform.name} a build without Tasks leaves its tab '
+        'out', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await pumpBar(
+        tester,
+        scale: 1,
+        size: const Size(393, 852),
+        showTasks: false,
+      );
+      expect(find.byKey(const ValueKey('bar-notes')), findsOneWidget);
+      expect(find.byKey(const ValueKey('bar-tasks')), findsNothing);
+      expect(find.byKey(const ValueKey('bar-kapyAi')), findsOneWidget);
+    });
+
+    testWidgets('on ${platform.name} a + with a tap of its own, as Tasks\' '
+        'adds a task, does that on a tap and still opens New on a hold, and '
+        'a screen reader reaches both', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final semantics = tester.ensureSemantics();
+      var tapped = 0;
+      final made = <String>[];
+      await pumpBar(
+        tester,
+        scale: 1,
+        size: const Size(393, 852),
+        tab: PhoneTab.tasks,
+        onTapPlus: () => tapped++,
+        plusLabel: 'New task',
+        createActions: const [
+          KapyMenuAction(
+            value: 'note',
+            label: 'New note',
+            icon: KapyIcons.addRounded,
+          ),
+        ],
+        onCreateAction: made.add,
+      );
+      final plus = find.byKey(const ValueKey('phone-new'));
+      await tester.tap(plus);
+      await tester.pumpAndSettle();
+      expect(tapped, 1);
+      expect(find.byKey(const ValueKey('phone-new-note')), findsNothing);
+
+      await tester.longPress(plus);
+      await tester.pumpAndSettle();
+      expect(tapped, 1);
+      await tester.tap(find.byKey(const ValueKey('phone-new-note')));
+      await tester.pumpAndSettle();
+      expect(made, ['note']);
+
+      expect(
+        tester.getSemantics(plus),
+        isSemantics(
+          label: 'New task',
+          isButton: true,
+          hasTapAction: true,
+          hasLongPressAction: true,
+        ),
+      );
+      semantics.dispose();
     });
 
     testWidgets('on ${platform.name} a screen reader presses the + as a tap '
@@ -552,19 +622,19 @@ void main() {
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
     await pumpBar(tester, scale: 3.1, size: const Size(375, 667));
     expect(tester.takeException(), isNull);
-    for (final key in ['bar-notes', 'bar-folders', 'bar-kapyAi', 'phone-new']) {
+    for (final key in ['bar-notes', 'bar-tasks', 'bar-kapyAi', 'phone-new']) {
       final size = tester.getSize(find.byKey(ValueKey(key)));
       expect(size.width, greaterThanOrEqualTo(44), reason: key);
       expect(size.height, greaterThanOrEqualTo(44), reason: key);
     }
   });
 
-  group("Folders' dot", () {
-    final dot = find.byKey(const ValueKey('bar-folders-dot'));
+  group("Notes' dot", () {
+    final dot = find.byKey(const ValueKey('bar-notes-dot'));
 
     for (final tab in PhoneTab.values) {
       testWidgets('with ${tab.name} open, a 6 pt red dot sits on the '
-          "Folders icon's top right while something waits in Shared", (
+          "Notes icon's top right while something waits in Shared", (
         tester,
       ) async {
         final semantics = tester.ensureSemantics();
@@ -573,7 +643,7 @@ void main() {
           scale: 1,
           size: const Size(393, 852),
           tab: tab,
-          foldersDot: true,
+          notesDot: true,
         );
         expect(dot, findsOneWidget);
         expect(tester.getSize(dot), const Size.square(6));
@@ -583,24 +653,24 @@ void main() {
         );
         final icon = tester.getRect(
           find.descendant(
-            of: find.byKey(const ValueKey('bar-folders')),
-            matching: findKapyIcon(KapyIcons.folderOutlined),
+            of: find.byKey(const ValueKey('bar-notes')),
+            matching: findKapyIcon(KapyIcons.noteOutlined),
           ),
         );
         final mark = tester.getRect(dot);
         expect(mark.center.dx, greaterThan(icon.center.dx));
         expect(mark.center.dy, lessThan(icon.center.dy));
-        expect(find.bySemanticsLabel('Folders, new in Shared'), findsOneWidget);
+        expect(find.bySemanticsLabel('Notes, new in Shared'), findsOneWidget);
         semantics.dispose();
       });
     }
 
-    testWidgets('nothing waiting, there is no dot and Folders reads its name '
+    testWidgets('nothing waiting, there is no dot and Notes reads its name '
         'alone', (tester) async {
       final semantics = tester.ensureSemantics();
       await pumpBar(tester, scale: 1, size: const Size(393, 852));
       expect(dot, findsNothing);
-      expect(find.bySemanticsLabel('Folders'), findsOneWidget);
+      expect(find.bySemanticsLabel('Notes'), findsOneWidget);
       semantics.dispose();
     });
   });

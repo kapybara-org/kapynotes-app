@@ -206,7 +206,7 @@ void main() {
     });
     await tester.pumpAndSettle();
     final home = find.byKey(const ValueKey('note-back'));
-    final folders = find.byKey(const ValueKey('bar-folders'));
+    final folders = find.byKey(const ValueKey('home-title-folders'));
     for (
       var taps = 0;
       taps < 3 && folders.evaluate().isEmpty && home.evaluate().isNotEmpty;
@@ -214,6 +214,23 @@ void main() {
     ) {
       await tester.tap(home);
       await tester.pumpAndSettle();
+    }
+    // Notes' tab opens on the heading it was left on, here maybe Shared's
+    // page of Folders: the bar's Notes takes that to the tree, and the
+    // Notes heading is where the run starts.
+    if (folders.evaluate().isEmpty) {
+      await tester.tap(find.byKey(const ValueKey('bar-notes')));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byKey(const ValueKey('home-title-notes')));
+    await tester.pumpAndSettle();
+    // Shared's news shows on the next thing to tap: the Folders heading,
+    // then Shared's tile.
+    if (foldersShot != null) {
+      expect(
+        find.byKey(const ValueKey('home-title-folders-dot')),
+        findsOneWidget,
+      );
     }
     await tester.tap(folders);
     await tester.pumpAndSettle();
@@ -224,7 +241,6 @@ void main() {
         find.byKey(const ValueKey('folders-shared-invitations')),
         findsOneWidget,
       );
-      expect(find.byKey(const ValueKey('bar-folders-dot')), findsOneWidget);
       await settledShot(tester, foldersShot);
     }
     await tester.tap(tile);

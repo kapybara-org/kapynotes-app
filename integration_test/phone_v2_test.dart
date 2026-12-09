@@ -121,9 +121,10 @@ void main() {
       tester,
       cancel.evaluate().isEmpty ? 'command-menu-back' : 'command-menu-cancel',
     );
-    await tap(tester, 'home-title-tasks');
+    await tap(tester, 'bar-tasks');
     await check('tasks');
-    await tap(tester, 'bar-folders');
+    await tap(tester, 'bar-notes');
+    await tap(tester, 'home-title-folders');
     await check('folders');
     await tap(tester, 'folders-drawings-tile');
     await check('drawings');
@@ -176,11 +177,15 @@ void main() {
     if (skip.evaluate().isNotEmpty) await tap(tester, 'onboarding-skip');
     for (final key in [
       'note-back',
+      // Notes' tab opens on the heading it was left on.
+      'home-title-notes',
       'phone-filters',
-      'home-title-tasks',
-      'bar-folders',
+      'bar-tasks',
+      'bar-notes',
+      'home-title-folders',
       'folders-drawings-tile',
       'bar-notes',
+      'home-title-notes',
       'sidebar-search-field',
     ]) {
       await tap(tester, key);

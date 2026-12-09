@@ -149,6 +149,7 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _lastSlashCommandKey = 'lastSlashCommand.v1';
   static const String _cameraVideoKey = 'cameraVideo.v1';
   static const String _phoneNoteOpenKey = 'phoneNoteOpen.v1';
+  static const String _phoneFoldersKey = 'phoneFoldersHeading.v1';
   static const String _cameraDeviceKey = 'cameraDevice.v1';
 
   /// The version whose "What's new" notice was closed. A later version shows
@@ -234,6 +235,7 @@ class LayoutPrefs extends ChangeNotifier {
   String? _lastSlashCommand;
   bool _cameraVideo = false;
   bool _phoneNoteOpen = true;
+  bool _phoneFoldersHeading = false;
   String? _cameraDevice;
   String? _dismissedWhatsNewVersion;
   bool _alwaysOnTop = false;
@@ -577,6 +579,7 @@ class LayoutPrefs extends ChangeNotifier {
     _lastSlashCommand = _store.read<String>(_lastSlashCommandKey);
     _cameraVideo = _store.read<bool>(_cameraVideoKey) ?? false;
     _phoneNoteOpen = _store.read<bool>(_phoneNoteOpenKey) ?? true;
+    _phoneFoldersHeading = _store.read<bool>(_phoneFoldersKey) ?? false;
     _cameraDevice = _store.read<String>(_cameraDeviceKey);
     final dismissed = _store.read<String>(_whatsNewDismissedKey)?.trim();
     _dismissedWhatsNewVersion = dismissed == null || dismissed.isEmpty
@@ -1060,6 +1063,16 @@ class LayoutPrefs extends ChangeNotifier {
     if (value == _phoneNoteOpen) return;
     _phoneNoteOpen = value;
     _store.put(_phoneNoteOpenKey, value);
+  }
+
+  /// Whether a phone's Notes tab was last on its Folders heading rather than
+  /// Notes, so it opens there again. Silent, as nothing on screen reads it.
+  bool get phoneFoldersHeading => _phoneFoldersHeading;
+
+  set phoneFoldersHeading(bool value) {
+    if (value == _phoneFoldersHeading) return;
+    _phoneFoldersHeading = value;
+    _store.put(_phoneFoldersKey, value);
   }
 
   /// Whether the camera was last left in Video, which it opens in next time.

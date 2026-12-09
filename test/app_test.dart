@@ -422,7 +422,7 @@ Future<void> viewAllPinned(WidgetTester tester) async {
 
 /// Opens a phone's Drawings, a tile on Folders.
 Future<void> openPhoneDrawings(WidgetTester tester) async {
-  await tester.tap(find.byKey(const ValueKey('bar-folders')));
+  await tester.tap(find.byKey(const ValueKey('home-title-folders')));
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(const ValueKey('folders-drawings-tile')));
   await tester.pumpAndSettle();
@@ -8659,7 +8659,7 @@ void main() {
     await showNotesList(tester);
     expect(find.byKey(const ValueKey('bar-settings')), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('bar-folders')));
+    await tester.tap(find.byKey(const ValueKey('home-title-folders')));
     await tester.pumpAndSettle();
     final account = find.byKey(const ValueKey('phone-account'));
     expect(tester.getSize(account), const Size(44, 44));
@@ -9533,7 +9533,11 @@ void main() {
         },
       ];
       await pumpApp(tester, size: const Size(420, 800));
-      for (final key in ['note-back', 'bar-folders', 'folders-drawings-tile']) {
+      for (final key in [
+        'note-back',
+        'home-title-folders',
+        'folders-drawings-tile',
+      ]) {
         await tester.tap(find.byKey(ValueKey(key)));
         await tester.pumpAndSettle();
       }
@@ -9729,7 +9733,7 @@ void main() {
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
       await pumpWithWaiting(tester, size: const Size(393, 852));
       await showNotesList(tester);
-      await tester.tap(find.byKey(const ValueKey('home-title-tasks')));
+      await tester.tap(find.byKey(const ValueKey('bar-tasks')));
       await tester.pumpAndSettle();
       expect(
         tester.widget<PhoneHomeHeader>(find.byType(PhoneHomeHeader)).tasksCount,
@@ -10190,7 +10194,7 @@ void main() {
 
       group('on a phone', () {
         const phone = Size(393, 852);
-        final homeTasks = find.byKey(const ValueKey('home-title-tasks'));
+        final homeTasks = find.byKey(const ValueKey('bar-tasks'));
 
         setUp(
           () => AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS,
@@ -10249,7 +10253,10 @@ void main() {
           final errands = folders.create('Errands')!;
           await pumpHome(tester, size: phone, folders: folders);
 
-          await tapAndSettle(tester, find.byKey(const ValueKey('bar-folders')));
+          await tapAndSettle(
+            tester,
+            find.byKey(const ValueKey('home-title-folders')),
+          );
           await tapAndSettle(
             tester,
             find.byKey(ValueKey('folder-${errands.id}')),
@@ -10292,10 +10299,7 @@ void main() {
           await tester.pumpAndSettle();
 
           await tapAndSettle(tester, find.byKey(const ValueKey('note-back')));
-          await tapAndSettle(
-            tester,
-            find.byKey(const ValueKey('home-title-notes')),
-          );
+          await tapAndSettle(tester, find.byKey(const ValueKey('bar-notes')));
           expect(row('Tasks'), findsNothing);
         });
       });
@@ -13406,7 +13410,9 @@ void main() {
       await showNotesList(tester);
       await openEarlierCards(tester);
 
-      for (final item in ['notes', 'folders']) {
+      expect(find.byKey(const ValueKey('bar-notes')), findsOneWidget);
+      for (final item in ['notes', 'tasks', 'kapyAi']) {
+        if (find.byKey(ValueKey('bar-$item')).evaluate().isEmpty) continue;
         final size = tester.getSize(find.byKey(ValueKey('bar-$item')));
         expect(size.height, greaterThanOrEqualTo(44), reason: item);
         expect(size.width, greaterThanOrEqualTo(44), reason: item);
@@ -13419,6 +13425,12 @@ void main() {
       await openPhoneDrawings(tester);
       expect(find.widgetWithText(NoteRow, 'Lisbon trip'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('bar-notes')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('folders-drawings-tile')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('home-title-notes')));
       await tester.pumpAndSettle();
       expect(find.widgetWithText(NoteRow, 'Lisbon trip'), findsOneWidget);
     });
@@ -13852,6 +13864,9 @@ void main() {
         await tester.drag(card('Pinned 1'), const Offset(-200, 0));
         await tester.pumpAndSettle();
         expect(find.text('Unpin'), findsNothing);
+        // The drag turned Notes to Folders, as one anywhere on it does.
+        await tester.tap(find.byKey(const ValueKey('home-title-notes')));
+        await tester.pumpAndSettle();
         await tester.longPress(card('Pinned 1'));
         await tester.pumpAndSettle();
         expect(find.text('Unpin note'), findsOneWidget);
@@ -14215,10 +14230,15 @@ void main() {
       expect(find.byType(SettingsDialog), findsOneWidget);
     });
 
-    group('with Tasks', () {
+    group('Notes, Folders and Tasks', () {
       final notesTitle = find.byKey(const ValueKey('home-title-notes'));
+      final foldersTitle = find.byKey(const ValueKey('home-title-folders'));
       final tasksTitle = find.byKey(const ValueKey('home-title-tasks'));
+      final barNotes = find.byKey(const ValueKey('bar-notes'));
+      final barTasks = find.byKey(const ValueKey('bar-tasks'));
       final tasksPage = find.byType(TasksScreen);
+      // The Folders heading's page; this home has no folders to list.
+      final tree = find.byKey(const ValueKey('folders-drawings-tile'));
       final groceries = find.widgetWithText(NoteRow, 'Groceries');
       late String groceriesId;
 
@@ -14290,12 +14310,12 @@ void main() {
         );
       });
 
-      testWidgets('Notes and Tasks are handwritten, Shantell 30/36 at 500, '
-          'each a 44 pt target, with the count in the system face', (
+      testWidgets('Notes, Folders and Tasks are handwritten, Shantell 30/36 '
+          'at 500, each a 44 pt target, with the count in the system face', (
         tester,
       ) async {
         await pumpHome(tester);
-        for (final title in [notesTitle, tasksTitle]) {
+        void expectHand(Finder title) {
           final words = tester
               .widgetList<Text>(
                 find.descendant(of: title, matching: find.byType(Text)),
@@ -14311,6 +14331,9 @@ void main() {
           );
           expect(tester.getSize(title).height, greaterThanOrEqualTo(44));
         }
+
+        expectHand(notesTitle);
+        expectHand(foldersTitle);
         final count = tester
             .widgetList<Text>(
               find.descendant(of: notesTitle, matching: find.byType(Text)),
@@ -14318,26 +14341,80 @@ void main() {
             .last
             .style!;
         expect(count.fontFamily, AppFonts.ui);
+        await tester.tap(barTasks);
+        await tester.pumpAndSettle();
+        expectHand(tasksTitle);
       });
 
-      testWidgets('a tap on Tasks shows Tasks under the same header, and a '
-          'tap on Notes comes back', (tester) async {
+      testWidgets('a tap on Folders shows the tree under the same header, '
+          'and a tap on Notes comes back', (tester) async {
         await pumpHome(tester);
         expect(selectedOf(notesTitle), findsOneWidget);
+        expect(selectedOf(foldersTitle), findsNothing);
 
-        await tester.tap(tasksTitle);
+        await tester.tap(foldersTitle);
         await tester.pumpAndSettle();
-        expect(tasksPage, findsOneWidget);
+        expect(tree, findsOneWidget);
         expect(groceries, findsNothing);
-        expect(selectedOf(tasksTitle), findsOneWidget);
+        expect(selectedOf(foldersTitle), findsOneWidget);
         expect(selectedOf(notesTitle), findsNothing);
         expect(find.byKey(const ValueKey('phone-account')), findsOneWidget);
 
         await tester.tap(notesTitle);
         await tester.pumpAndSettle();
+        expect(tree, findsNothing);
+        expect(groceries, findsOneWidget);
+        expect(selectedOf(notesTitle), findsOneWidget);
+      });
+
+      testWidgets("the bar's Tasks shows Tasks under a header of its own, "
+          "and the bar's Notes comes back", (tester) async {
+        await pumpHome(tester);
+        expect(tasksTitle, findsNothing);
+
+        await tester.tap(barTasks);
+        await tester.pumpAndSettle();
+        expect(tasksPage, findsOneWidget);
+        expect(groceries, findsNothing);
+        expect(selectedOf(tasksTitle), findsOneWidget);
+        expect(notesTitle, findsNothing);
+        expect(foldersTitle, findsNothing);
+        expect(find.byKey(const ValueKey('phone-account')), findsOneWidget);
+
+        await tester.tap(barNotes);
+        await tester.pumpAndSettle();
         expect(tasksPage, findsNothing);
         expect(groceries, findsOneWidget);
         expect(selectedOf(notesTitle), findsOneWidget);
+      });
+
+      testWidgets('Notes opens again on the heading it was left on, after '
+          'Tasks and across a relaunch', (tester) async {
+        await pumpHome(tester);
+        await tester.tap(foldersTitle);
+        await tester.pumpAndSettle();
+        expect(prefs.phoneFoldersHeading, isTrue);
+
+        await tester.tap(barTasks);
+        await tester.pumpAndSettle();
+        await tester.tap(barNotes);
+        await tester.pumpAndSettle();
+        expect(tree, findsOneWidget);
+        expect(selectedOf(foldersTitle), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox());
+        notes = NotesStore(store);
+        prefs = LayoutPrefs(store);
+        rates = RatesRepository(store);
+        shortcuts = ShortcutPrefs(store);
+        await pumpApp(tester, size: const Size(393, 852));
+        await showNotesList(tester);
+        expect(tree, findsOneWidget);
+        expect(selectedOf(foldersTitle), findsOneWidget);
+
+        await tester.tap(notesTitle);
+        await tester.pumpAndSettle();
+        expect((LayoutPrefs(store)..load()).phoneFoldersHeading, isFalse);
       });
 
       testWidgets("Tasks marks only the header's title, and a home with no "
@@ -14345,10 +14422,10 @@ void main() {
         tester,
       ) async {
         await pumpHome(tester);
-        await tester.tap(tasksTitle);
+        await tester.tap(barTasks);
         await tester.pumpAndSettle();
 
-        expect(selectedOf(notesTitle), findsNothing);
+        expect(notesTitle, findsNothing);
         expect(selectedOf(tasksTitle), findsOneWidget);
         final clay = tester.element(tasksPage).palette.clay;
         expect(
@@ -14378,19 +14455,20 @@ void main() {
         );
       });
 
-      testWidgets('a swipe left turns Home to Tasks and a swipe right turns '
-          'it back', (tester) async {
+      testWidgets('a swipe left turns Notes to Folders and a swipe right '
+          'turns it back', (tester) async {
         await pumpHome(tester);
         final header = find.byType(PhoneHomeHeader);
 
         await tester.drag(header, const Offset(-120, 0));
         await tester.pumpAndSettle();
-        expect(tasksPage, findsOneWidget);
-        expect(selectedOf(tasksTitle), findsOneWidget);
+        expect(tree, findsOneWidget);
+        expect(selectedOf(foldersTitle), findsOneWidget);
+        expect(tasksPage, findsNothing);
 
         await tester.drag(header, const Offset(120, 0));
         await tester.pumpAndSettle();
-        expect(tasksPage, findsNothing);
+        expect(tree, findsNothing);
         expect(selectedOf(notesTitle), findsOneWidget);
       });
 
@@ -14415,16 +14493,18 @@ void main() {
         expect(selectedOf(notesTitle), findsOneWidget);
       }
 
-      Future<void> swipeTo(WidgetTester tester, {required bool tasks}) async {
+      Future<void> swipeTo(WidgetTester tester, {required bool folders}) async {
         await tester.drag(
           find.byType(PhoneHomeHeader),
-          Offset(tasks ? -120 : 120, 0),
+          Offset(folders ? -120 : 120, 0),
         );
         await tester.pumpAndSettle();
       }
 
-      testWidgets('Notes keeps its filter through Tasks and back, and a tap '
-          'on the title already showing changes nothing', (tester) async {
+      testWidgets('Notes keeps its filter through Tasks and Folders and '
+          'back, and a tap on the title already showing changes nothing', (
+        tester,
+      ) async {
         final tags = TagStore(store);
         await pumpHome(tester, tags: tags);
         await filterByTag(tester, tags);
@@ -14434,14 +14514,21 @@ void main() {
         await tester.pumpAndSettle();
         expectFiltered();
 
-        await tester.tap(tasksTitle);
+        await tester.tap(barTasks);
         await tester.pumpAndSettle();
         expect(tasksPage, findsOneWidget);
         expect(dot, findsNothing, reason: "Notes' filter row stays on Notes");
         expect(find.byKey(const ValueKey('phone-filter-row')), findsNothing);
 
-        await swipeTo(tester, tasks: false);
+        await tester.tap(barNotes);
+        await tester.pumpAndSettle();
         expect(tasksPage, findsNothing);
+        expectFiltered();
+
+        await swipeTo(tester, folders: true);
+        expect(tree, findsOneWidget);
+        expect(dot, findsNothing, reason: "Notes' filter row stays on Notes");
+        await swipeTo(tester, folders: false);
         expectFiltered();
       });
 
@@ -14452,9 +14539,9 @@ void main() {
         await pumpHome(tester, tags: tags);
         await filterByTag(tester, tags);
 
-        await swipeTo(tester, tasks: false);
+        await swipeTo(tester, folders: false);
         expectFiltered();
-        expect(tasksPage, findsNothing);
+        expect(tree, findsNothing);
       });
 
       testWidgets('Back from Tasks comes to Notes with its filter kept', (
@@ -14463,7 +14550,8 @@ void main() {
         final tags = TagStore(store);
         await pumpHome(tester, tags: tags);
         await filterByTag(tester, tags);
-        await swipeTo(tester, tasks: true);
+        await tester.tap(barTasks);
+        await tester.pumpAndSettle();
         expect(tasksPage, findsOneWidget);
 
         await tester.binding.handlePopRoute();
@@ -14472,7 +14560,7 @@ void main() {
         expectFiltered();
       });
 
-      testWidgets('Pinned is still open on the way back from Tasks', (
+      testWidgets('Pinned is still open on the way back from Folders', (
         tester,
       ) async {
         await pumpHome(tester);
@@ -14484,12 +14572,14 @@ void main() {
         expect(pinnedBack, findsOneWidget);
         expect(groceries, findsNothing);
 
-        // The Pinned page is titled as a page, so the swipe takes it to Tasks.
+        // The Pinned page is titled as a page, so the swipe takes it to
+        // Folders.
         await tester.drag(find.byType(PhoneListTitle), const Offset(-120, 0));
         await tester.pumpAndSettle();
         expect(pinnedBack, findsNothing);
+        expect(tree, findsOneWidget);
 
-        await swipeTo(tester, tasks: false);
+        await swipeTo(tester, folders: false);
         expect(pinnedBack, findsOneWidget);
         expect(find.widgetWithText(NoteRow, 'Reading list'), findsOneWidget);
         expect(groceries, findsNothing);
@@ -14505,7 +14595,7 @@ void main() {
         final bar = find.text('1 selected');
         expect(bar, findsOneWidget);
 
-        await tester.tap(tasksTitle);
+        await tester.tap(barTasks);
         await tester.pumpAndSettle();
         expect(tasksPage, findsOneWidget);
         expect(bar, findsNothing);
@@ -14539,9 +14629,14 @@ void main() {
         final scrolled = list().pixels;
         expect(scrolled, greaterThan(0));
 
-        await tester.tap(tasksTitle);
+        await tester.tap(barTasks);
         await tester.pumpAndSettle();
-        await swipeTo(tester, tasks: false);
+        await tester.tap(barNotes);
+        await tester.pumpAndSettle();
+        expect(list().pixels, scrolled);
+
+        await swipeTo(tester, folders: true);
+        await swipeTo(tester, folders: false);
         expect(list().pixels, scrolled);
       });
 
@@ -14553,27 +14648,48 @@ void main() {
         await filterByTag(tester, tags);
         expectFiltered();
 
-        await tester.tap(find.byKey(const ValueKey('bar-notes')));
+        await tester.tap(barNotes);
         await tester.pumpAndSettle();
         expect(dot, findsNothing);
         expect(groceries, findsOneWidget);
       });
 
-      testWidgets("the header to Tasks keeps the bar's Notes lit, and the "
-          "bar's Notes back keeps the filter", (tester) async {
+      testWidgets("the bar's Notes, tapped again on Folders, brings a "
+          "folder's page back to the tree", (tester) async {
+        await pumpHome(tester);
+        await tester.tap(foldersTitle);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('folders-drawings-tile')));
+        await tester.pumpAndSettle();
+        expect(tree, findsNothing);
+
+        await tester.tap(barNotes);
+        await tester.pumpAndSettle();
+        expect(tree, findsOneWidget);
+        expect(selectedOf(foldersTitle), findsOneWidget);
+      });
+
+      testWidgets("Folders keeps the bar's Notes lit, the bar's Tasks lights "
+          "Tasks, and the bar's Notes back keeps the filter", (tester) async {
         final tags = TagStore(store);
         await pumpHome(tester, tags: tags);
         await filterByTag(tester, tags);
         PhoneTab highlighted() =>
             tester.widget<PhoneSpaces>(find.byType(PhoneSpaces)).tab;
-        expect(find.byKey(const ValueKey('bar-tasks')), findsNothing);
 
-        await tester.tap(tasksTitle);
+        await tester.tap(foldersTitle);
+        await tester.pumpAndSettle();
+        expect(tree, findsOneWidget);
+        expect(highlighted(), PhoneTab.notes);
+        await tester.tap(notesTitle);
+        await tester.pumpAndSettle();
+
+        await tester.tap(barTasks);
         await tester.pumpAndSettle();
         expect(tasksPage, findsOneWidget);
-        expect(highlighted(), PhoneTab.notes);
+        expect(highlighted(), PhoneTab.tasks);
 
-        await tester.tap(find.byKey(const ValueKey('bar-notes')));
+        await tester.tap(barNotes);
         await tester.pumpAndSettle();
         expect(tasksPage, findsNothing);
         expectFiltered();
@@ -14587,7 +14703,7 @@ void main() {
           const Duration(milliseconds: 600),
         );
         await tester.pumpAndSettle();
-        expect(tasksPage, findsNothing);
+        expect(tree, findsNothing);
       });
 
       testWidgets('a slow 100 pt drag turns the page', (tester) async {
@@ -14598,11 +14714,11 @@ void main() {
           const Duration(milliseconds: 1000),
         );
         await tester.pumpAndSettle();
-        expect(tasksPage, findsOneWidget);
+        expect(tree, findsOneWidget);
       });
 
-      testWidgets("Home's header stays put while Notes and Tasks turn under "
-          "it, Tasks' copy fading in as the turn goes (KAP-441)", (
+      testWidgets("Home's header stays put while Notes and Folders turn "
+          "under it, Folders' copy fading in as the turn goes (KAP-441)", (
         tester,
       ) async {
         await pumpHome(tester);
@@ -14630,7 +14746,7 @@ void main() {
         await drag.moveBy(const Offset(-40, 0));
         await drag.moveBy(const Offset(-160, 0));
         await tester.pump();
-        expect(tasksPage, findsOneWidget, reason: 'Tasks slides in');
+        expect(tree, findsOneWidget, reason: 'Folders slides in');
         final mine = own().toSet();
         final copies = [
           for (final element in header.evaluate())
@@ -14643,14 +14759,16 @@ void main() {
             at,
           );
         }
-        double opacityOf(bool tasks) => tester
+        double opacityOf(bool folders) => tester
             .widget<Opacity>(
               find
                   .ancestor(
                     of: find.byElementPredicate(
                       (e) =>
                           copies.contains(e) &&
-                          (e.widget as PhoneHomeHeader).tasks == tasks,
+                          ((e.widget as PhoneHomeHeader).heading ==
+                                  PhoneHeading.folders) ==
+                              folders,
                     ),
                     matching: find.byType(Opacity),
                   )
@@ -14663,23 +14781,23 @@ void main() {
 
         await drag.up();
         await tester.pumpAndSettle();
-        expect(tasksPage, findsOneWidget);
+        expect(tree, findsOneWidget);
         expect(header, findsOneWidget);
         expect(tester.getTopLeft(header), at);
         expect(ownShown(), isTrue);
-        expect(selectedOf(tasksTitle), findsOneWidget);
+        expect(selectedOf(foldersTitle), findsOneWidget);
       });
 
-      testWidgets("Home's header fades back to Notes' copy as Tasks turns back "
-          'to Notes (KAP-441)', (tester) async {
+      testWidgets("Home's header fades back to Notes' copy as Folders turns "
+          'back to Notes (KAP-441)', (tester) async {
         await pumpHome(tester);
         final header = find.byType(PhoneHomeHeader);
-        final toTasks = await tester.startGesture(tester.getCenter(header));
-        await toTasks.moveBy(const Offset(-40, 0));
-        await toTasks.moveBy(const Offset(-160, 0));
-        await toTasks.up();
+        final toFolders = await tester.startGesture(tester.getCenter(header));
+        await toFolders.moveBy(const Offset(-40, 0));
+        await toFolders.moveBy(const Offset(-160, 0));
+        await toFolders.up();
         await tester.pumpAndSettle();
-        expect(tasksPage, findsOneWidget);
+        expect(tree, findsOneWidget);
 
         final drag = await tester.startGesture(tester.getCenter(header.first));
         await drag.moveBy(const Offset(40, 0));
@@ -14689,7 +14807,7 @@ void main() {
             .descendant(of: find.byType(HiddenWhileTurning), matching: header)
             .evaluate()
             .toSet();
-        double opacityOf(bool tasks) => tester
+        double opacityOf(bool folders) => tester
             .widget<Opacity>(
               find
                   .ancestor(
@@ -14697,7 +14815,9 @@ void main() {
                       (e) =>
                           e.widget is PhoneHomeHeader &&
                           !own.contains(e) &&
-                          (e.widget as PhoneHomeHeader).tasks == tasks,
+                          ((e.widget as PhoneHomeHeader).heading ==
+                                  PhoneHeading.folders) ==
+                              folders,
                     ),
                     matching: find.byType(Opacity),
                   )
@@ -14721,12 +14841,12 @@ void main() {
           const Duration(milliseconds: 400),
         );
         await tester.pumpAndSettle();
-        expect(tasksPage, findsNothing);
+        expect(tree, findsNothing);
         expect(selectedOf(notesTitle), findsOneWidget);
 
         await tester.fling(header, const Offset(-60, 0), 1000);
         await tester.pumpAndSettle();
-        expect(tasksPage, findsOneWidget);
+        expect(tree, findsOneWidget);
       });
 
       testWidgets('a swipe on Drawings stays on Drawings', (tester) async {
@@ -14736,7 +14856,7 @@ void main() {
         final title = find.byKey(const ValueKey('phone-list-title'));
         await tester.drag(title, const Offset(-120, 0));
         await tester.pumpAndSettle();
-        expect(tasksPage, findsNothing);
+        expect(tree, findsNothing);
         expect(tester.widget<Text>(title).data, 'Drawings');
       });
 
@@ -14753,7 +14873,7 @@ void main() {
           findsOneWidget,
         );
 
-        await tester.tap(tasksTitle);
+        await tester.tap(barTasks);
         await tester.pumpAndSettle();
         expect(
           find.descendant(of: tasksTitle, matching: find.text('3')),
@@ -14769,13 +14889,13 @@ void main() {
       });
 
       testWidgets("a row's own swipe still opens its actions rather than "
-          'turning to Tasks', (tester) async {
+          'turning to Folders', (tester) async {
         await pumpHome(tester);
 
         await tester.drag(groceries, const Offset(-200, 0));
         await tester.pumpAndSettle();
         expect(find.byKey(ValueKey('swipe-pin-$groceriesId')), findsOneWidget);
-        expect(tasksPage, findsNothing);
+        expect(tree, findsNothing);
         expect(selectedOf(notesTitle), findsOneWidget);
       });
 
@@ -14805,7 +14925,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(chips.position.pixels, lessThan(scrolled - 50));
-        expect(tasksPage, findsNothing);
+        expect(tree, findsNothing);
       });
 
       testWidgets('on plain Home, a right drag from the left edge closes an '
@@ -14830,7 +14950,7 @@ void main() {
       });
 
       testWidgets('on plain Home, a left drag from the left edge over a row '
-          "opens the row's actions rather than turning to Tasks", (
+          "opens the row's actions rather than turning to Folders", (
         tester,
       ) async {
         await pumpHome(tester);
@@ -14844,7 +14964,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.byKey(ValueKey('swipe-pin-$groceriesId')), findsOneWidget);
-        expect(tasksPage, findsNothing);
+        expect(tree, findsNothing);
         expect(selectedOf(notesTitle), findsOneWidget);
       });
 
@@ -14852,7 +14972,7 @@ void main() {
         tester,
       ) async {
         await pumpHome(tester);
-        await tester.tap(tasksTitle);
+        await tester.tap(barTasks);
         await tester.pumpAndSettle();
         expect(tasksPage, findsOneWidget);
 
@@ -14871,7 +14991,7 @@ void main() {
 
         Future<void> openTask(WidgetTester tester) async {
           await pumpHome(tester, also: trip);
-          await tester.tap(tasksTitle);
+          await tester.tap(barTasks);
           await tester.pumpAndSettle();
           await tester.tap(find.text('Renew the passport'));
           await tester.pumpAndSettle();
@@ -14882,20 +15002,20 @@ void main() {
             '← Tasks comes back', (tester) async {
           await openTask(tester);
           expect(bar.hitTestable(), findsOneWidget);
-          expect(find.byType(PhoneHomeHeader).hitTestable(), findsNothing);
+          expect(tasksTitle.hitTestable(), findsNothing);
           expect(find.text('It runs out in May.'), findsOneWidget);
 
           await tester.tap(find.byKey(const ValueKey('page-back')));
           await tester.pumpAndSettle();
           expect(taskPage, findsNothing);
           expect(tasksPage.hitTestable(), findsOneWidget);
-          expect(find.byType(PhoneHomeHeader).hitTestable(), findsOneWidget);
+          expect(tasksTitle.hitTestable(), findsOneWidget);
         });
 
         testWidgets("a row's menu covers the whole screen, the bar too, and "
             'a tap anywhere closes it', (tester) async {
           await pumpHome(tester, also: trip);
-          await tester.tap(tasksTitle);
+          await tester.tap(barTasks);
           await tester.pumpAndSettle();
           await tester.longPress(find.text('Buy euros'));
           await tester.pumpAndSettle();
@@ -14915,12 +15035,10 @@ void main() {
           testWidgets('$name covers the whole screen, the bar too, and a '
               'tap anywhere closes it', (tester) async {
             await pumpHome(tester, also: trip);
-            await tester.tap(tasksTitle);
+            await tester.tap(barTasks);
             await tester.pumpAndSettle();
             if (opener == 'tasks-note-picker') {
               await tester.tap(find.byKey(const ValueKey('phone-new')));
-              await tester.pumpAndSettle();
-              await tester.tap(find.byKey(const ValueKey('phone-new-task')));
               await tester.pumpAndSettle();
             }
             await tester.tap(find.byKey(ValueKey(opener)));
@@ -14974,13 +15092,54 @@ void main() {
         testWidgets("the bar's Notes leaves the task's page, and Tasks opens "
             'again on its list', (tester) async {
           await openTask(tester);
-          await tester.tap(find.byKey(const ValueKey('bar-notes')));
+          await tester.tap(barNotes);
           await tester.pumpAndSettle();
           expect(taskPage, findsNothing);
           expect(tasksPage, findsNothing);
-          await tester.tap(find.byKey(const ValueKey('home-title-tasks')));
+          await tester.tap(barTasks);
           await tester.pumpAndSettle();
           expect(taskPage, findsNothing);
+          expect(tasksPage.hitTestable(), findsOneWidget);
+        });
+
+        testWidgets("Tasks tapped again leaves the task's page for the list", (
+          tester,
+        ) async {
+          await openTask(tester);
+          await tester.tap(barTasks);
+          await tester.pumpAndSettle();
+          expect(taskPage, findsNothing);
+          expect(tasksPage.hitTestable(), findsOneWidget);
+        });
+
+        testWidgets('Tasks tapped again goes back to the top of its list', (
+          tester,
+        ) async {
+          await notes.load();
+          for (var i = 0; i < 30; i++) {
+            notes.create(body: 'Chores $i\n☐ Sweep the hall $i');
+          }
+          await pumpHome(tester);
+          await tester.tap(barTasks);
+          await tester.pumpAndSettle();
+
+          ScrollPosition list() => tester
+              .state<ScrollableState>(
+                find
+                    .descendant(
+                      of: tasksPage,
+                      matching: find.byType(Scrollable),
+                    )
+                    .first,
+              )
+              .position;
+          await tester.drag(tasksPage, const Offset(0, -500));
+          await tester.pumpAndSettle();
+          expect(list().pixels, greaterThan(0));
+
+          await tester.tap(barTasks);
+          await tester.pumpAndSettle();
+          expect(list().pixels, 0);
           expect(tasksPage.hitTestable(), findsOneWidget);
         });
 
@@ -15009,7 +15168,7 @@ void main() {
       late Folder work;
       late Folder clients;
       late Folder acme;
-      final barFolders = find.byKey(const ValueKey('bar-folders'));
+      final foldersTitle = find.byKey(const ValueKey('home-title-folders'));
       final barNotes = find.byKey(const ValueKey('bar-notes'));
       final tree = find.byKey(const ValueKey('phone-folders'));
       final tile = find.byKey(const ValueKey('folders-drawings-tile'));
@@ -15058,8 +15217,19 @@ void main() {
         await tester.pumpAndSettle();
       }
 
+      // Folders is a heading of Notes' tab: its title on Notes' header, and
+      // from a page of its own, Drawings or a folder's, the bar's Notes.
+      Future<void> showFolders(WidgetTester tester) async {
+        if (foldersTitle.hitTestable().evaluate().isEmpty) {
+          await tap(tester, barNotes);
+        }
+        if (foldersTitle.hitTestable().evaluate().isNotEmpty) {
+          await tap(tester, foldersTitle);
+        }
+      }
+
       Future<void> openFolder(WidgetTester tester, Folder folder) async {
-        await tap(tester, barFolders);
+        await showFolders(tester);
         if (find.byKey(ValueKey('folder-${folder.id}')).evaluate().isEmpty) {
           await tap(tester, find.byKey(ValueKey('folder-chevron-${work.id}')));
           await tap(
@@ -15071,11 +15241,11 @@ void main() {
       }
 
       testWidgets("after a visit to Tasks a folder's note still opens, and "
-          'Notes is back on its list', (tester) async {
+          'Notes comes back on Folders', (tester) async {
         await pumpFolders(tester, tasks: true);
         // It opens on the newest note, a drawing, so on Drawings.
         await tap(tester, barNotes);
-        await tap(tester, find.byKey(const ValueKey('home-title-tasks')));
+        await tap(tester, find.byKey(const ValueKey('bar-tasks')));
         expect(find.byType(TasksScreen), findsOneWidget);
 
         await openFolder(tester, work);
@@ -15084,13 +15254,20 @@ void main() {
         expect(openNoteBody(tester), startsWith('Acme brief'));
 
         await tap(tester, find.byKey(const ValueKey('note-back')));
+        await tap(tester, find.byKey(const ValueKey('bar-tasks')));
         await tap(tester, barNotes);
         expect(find.byType(TasksScreen), findsNothing);
+        expect(find.byKey(ValueKey('phone-folder-${work.id}')), findsOneWidget);
+        await tap(tester, barNotes);
+        expect(tree, findsOneWidget);
+        await tap(tester, find.byKey(const ValueKey('home-title-notes')));
         expect(groceries, findsOneWidget);
       });
 
       testWidgets('on an iPhone, a swipe in from the left edge takes a '
-          'folder, and Drawings, back to Folders', (tester) async {
+          'folder, and Drawings, back to Folders, and Folders to Notes', (
+        tester,
+      ) async {
         await pumpFolders(tester);
         Future<void> swipe(Finder row) async {
           await tester.dragFrom(
@@ -15104,18 +15281,19 @@ void main() {
         await swipe(brief);
         expect(find.byKey(ValueKey('phone-folder-${work.id}')), findsNothing);
         expect(tree, findsOneWidget);
-        expect(lit(tester), PhoneTab.folders);
+        expect(lit(tester), PhoneTab.notes);
 
         await tap(tester, tile);
         await swipe(find.text('Deck flow'));
         expect(tree, findsOneWidget);
-        expect(lit(tester), PhoneTab.folders);
+        expect(lit(tester), PhoneTab.notes);
 
-        // The tree is a tab of its own, with no level to go back to, so its
-        // edge leaves it where it is, as Android's Back would not.
+        // The tree has no level to go back to, so a drag right from its
+        // edge turns it to the Notes heading, as one anywhere on it does.
         await swipe(find.byKey(ValueKey('folder-${work.id}')));
-        expect(tree, findsOneWidget);
-        expect(lit(tester), PhoneTab.folders);
+        expect(tree, findsNothing);
+        expect(groceries, findsOneWidget);
+        expect(lit(tester), PhoneTab.notes);
       }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
       testWidgets("Drawings' title is in the hand face, its count small beside "
@@ -15125,7 +15303,7 @@ void main() {
         final shelf = notes.create(drawing: true);
         notes.updateDrawing(shelf.id, NoteDrawing.empty, title: 'Shelf plan');
         notes.togglePinned(shelf.id);
-        await tap(tester, barFolders);
+        await showFolders(tester);
         await tap(tester, tile);
         final palette = tester.element(title).palette;
 
@@ -15174,7 +15352,7 @@ void main() {
           'icon lines up with a folder that opens', (tester) async {
         await pumpFolders(tester);
         final product = folders.create('Product')!;
-        await tap(tester, barFolders);
+        await showFolders(tester);
         expect(folderIcon(tester, product), folderIcon(tester, work));
       });
 
@@ -15183,7 +15361,7 @@ void main() {
         await pumpFolders(tester);
         final offsite = notes.create(body: 'Offsite agenda');
         folders.file([offsite.id], clients.id);
-        await tap(tester, barFolders);
+        await showFolders(tester);
         await tap(tester, find.byKey(ValueKey('folder-chevron-${work.id}')));
         await tap(tester, find.byKey(ValueKey('folder-chevron-${clients.id}')));
         expect(
@@ -15200,11 +15378,11 @@ void main() {
         tester,
       ) async {
         await pumpFolders(tester);
-        await tap(tester, barFolders);
-        final clay = tester.element(title).palette.clay;
+        await showFolders(tester);
+        final clay = tester.element(foldersTitle).palette.clay;
         expect(
           find.descendant(
-            of: find.byType(PhoneListTitle),
+            of: foldersTitle,
             matching: find.byWidgetPredicate(
               (widget) => widget is Container && widget.color == clay,
             ),
@@ -15218,7 +15396,7 @@ void main() {
         tester,
       ) async {
         await pumpFolders(tester);
-        await tap(tester, barFolders);
+        await showFolders(tester);
         for (final folder in [work, clients, acme]) {
           await tap(
             tester,
@@ -15239,7 +15417,7 @@ void main() {
         notes.create(body: 'Groceries\nOat milk');
         await pumpApp(tester, size: const Size(393, 852), folders: folders);
         await showNotesList(tester);
-        await tap(tester, barFolders);
+        await showFolders(tester);
         final empty = find.text('No folders yet');
         expect(empty, findsOneWidget);
         expect(
@@ -15509,7 +15687,7 @@ void main() {
       testWidgets('the folder list is one 18 radius card of 48 pt rows, with '
           '13 / 16 counts', (tester) async {
         await pumpFolders(tester);
-        await tap(tester, barFolders);
+        await showFolders(tester);
         final workRow = find.byKey(ValueKey('folder-${work.id}'));
         final personal = folders.create('Personal')!;
         await tester.pumpAndSettle();
@@ -15596,7 +15774,7 @@ void main() {
       testWidgets('New folder sits beside Search folders, 44 pt, and names '
           'a folder at the top of the tree (M02)', (tester) async {
         await pumpFolders(tester);
-        await tap(tester, barFolders);
+        await showFolders(tester);
         expect(find.byKey(const ValueKey('folders-new')), findsNothing);
         final button = find.byKey(const ValueKey('phone-new-folder'));
         expect(tester.getSize(button), const Size(44, 44));
@@ -15640,7 +15818,10 @@ void main() {
         final pinned = find.byKey(const ValueKey('pinned-page'));
         expect(pinned, findsOneWidget);
 
-        await tap(tester, barFolders);
+        // Pinned is a page of its own, so a turn takes it to Folders.
+        await tester.drag(find.byType(PhoneListTitle), const Offset(-120, 0));
+        await tester.pumpAndSettle();
+        expect(tree, findsOneWidget);
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(lit(tester), PhoneTab.notes);
@@ -15686,7 +15867,7 @@ void main() {
       testWidgets("Folders' search finds a folder, and choosing it opens it "
           'on Folders', (tester) async {
         await pumpFolders(tester);
-        await tap(tester, barFolders);
+        await showFolders(tester);
         await tap(tester, find.byKey(const ValueKey('sidebar-search-field')));
         await tester.enterText(
           find.byKey(const ValueKey('command-menu-field')),
@@ -15695,7 +15876,7 @@ void main() {
         await tester.pumpAndSettle();
         await tap(tester, find.byKey(const ValueKey('command-menu-row-Acme')));
         expect(find.byKey(ValueKey('phone-folder-${acme.id}')), findsOneWidget);
-        expect(lit(tester), PhoneTab.folders);
+        expect(lit(tester), PhoneTab.notes);
         expect(brief, findsOneWidget);
       });
 
@@ -15736,15 +15917,20 @@ void main() {
         );
       });
 
-      testWidgets('the bar opens Folders: its title and S, the Drawings tile '
-          'naming the newest drawing, and the tree', (tester) async {
+      testWidgets('the Folders heading opens Folders: its title and S, the '
+          'Drawings tile naming the newest drawing, and the tree', (
+        tester,
+      ) async {
         await pumpFolders(tester);
         expect(tree, findsNothing);
 
-        await tap(tester, barFolders);
-        expect(lit(tester), PhoneTab.folders);
+        await showFolders(tester);
+        expect(lit(tester), PhoneTab.notes);
         expect(tree, findsOneWidget);
-        expect(titleOf(tester), 'Folders');
+        expect(
+          find.descendant(of: foldersTitle, matching: find.text('Folders')),
+          findsOneWidget,
+        );
         expect(find.byKey(const ValueKey('phone-account')), findsOneWidget);
         expect(find.text('Search folders'), findsOneWidget);
         expect(
@@ -15765,12 +15951,11 @@ void main() {
           ),
         );
         expect(find.text('Not in a folder'), findsNothing);
-        expect(find.byKey(const ValueKey('home-title-notes')), findsNothing);
 
-        await tap(tester, barNotes);
+        await tap(tester, find.byKey(const ValueKey('home-title-notes')));
         expect(lit(tester), PhoneTab.notes);
         expect(tree, findsNothing);
-        expect(find.byKey(const ValueKey('home-title-notes')), findsOneWidget);
+        expect(groceries, findsOneWidget);
       });
 
       testWidgets("the Drawings tile names a drawing older than a week by its "
@@ -15783,7 +15968,7 @@ void main() {
         clock = DateTime(2026, 11, 22, 12);
         await pumpApp(tester, size: const Size(393, 852));
         await showNotesList(tester);
-        await tap(tester, barFolders);
+        await showFolders(tester);
         expect(
           find.descendant(of: tile, matching: find.text('Shelf plan · 14 Nov')),
           findsOneWidget,
@@ -15793,7 +15978,7 @@ void main() {
       testWidgets('a nested folder opens with its notes; its arrow and Back '
           'go to Folders, and Back again to Notes', (tester) async {
         await pumpFolders(tester);
-        await tap(tester, barFolders);
+        await showFolders(tester);
         await tap(tester, find.byKey(ValueKey('folder-chevron-${work.id}')));
         await tap(tester, find.byKey(ValueKey('folder-chevron-${clients.id}')));
         final row = find.byKey(ValueKey('folder-${acme.id}'));
@@ -15805,7 +15990,7 @@ void main() {
         expect(titleOf(tester), 'Acme');
         expect(brief, findsOneWidget);
         expect(groceries, findsNothing);
-        expect(lit(tester), PhoneTab.folders);
+        expect(lit(tester), PhoneTab.notes);
 
         await tap(tester, find.byKey(const ValueKey('page-back')));
         expect(page, findsNothing);
@@ -15826,23 +16011,23 @@ void main() {
       testWidgets("Folders tapped again brings a folder's page back to the "
           'tree', (tester) async {
         await pumpFolders(tester);
-        await tap(tester, barFolders);
+        await showFolders(tester);
         await tap(tester, find.byKey(ValueKey('folder-${work.id}')));
         expect(find.byKey(ValueKey('phone-folder-${work.id}')), findsOneWidget);
         expect(brief, findsOneWidget, reason: 'a folder holds its inner notes');
 
-        await tap(tester, barFolders);
+        await showFolders(tester);
         expect(find.byKey(ValueKey('phone-folder-${work.id}')), findsNothing);
         expect(tree, findsOneWidget);
       });
 
       testWidgets('the Drawings tile opens Drawings with Folders still lit; '
-          'its arrow and Back go to Folders', (tester) async {
+          "its arrow, Back and the bar's Notes go to Folders", (tester) async {
         await pumpFolders(tester);
         await openPhoneDrawings(tester);
         expect(titleOf(tester), 'Drawings');
         expect(find.byType(PhoneDrawingRowFace), findsOneWidget);
-        expect(lit(tester), PhoneTab.folders);
+        expect(lit(tester), PhoneTab.notes);
 
         await tap(tester, find.byKey(const ValueKey('page-back')));
         expect(tree, findsOneWidget);
@@ -15857,7 +16042,7 @@ void main() {
         await tap(tester, tile);
         await tap(tester, barNotes);
         expect(lit(tester), PhoneTab.notes);
-        expect(groceries, findsOneWidget);
+        expect(tree, findsOneWidget);
         expect(find.byType(PhoneDrawingRowFace), findsNothing);
       });
 
@@ -15911,8 +16096,17 @@ void main() {
         await tester.pumpAndSettle();
         final viewAll = find.byKey(const ValueKey('sidebar-view-all-pinned'));
         final cards = find.byKey(const ValueKey('phone-pinned-cards'));
+        // The Notes heading's list stays built under Folders' pages.
         int listedPinned(String prefix) => tester
-            .widgetList<NoteRow>(find.byType(NoteRow, skipOffstage: false))
+            .widgetList<NoteRow>(
+              find.descendant(
+                of: find.byKey(
+                  const ValueKey('phone-folders-turn'),
+                  skipOffstage: false,
+                ),
+                matching: find.byType(NoteRow, skipOffstage: false),
+              ),
+            )
             .where(
               (row) =>
                   row.note.title.startsWith(prefix) &&
@@ -15941,15 +16135,18 @@ void main() {
           'Drawings tile', (tester) async {
         await pumpApp(tester, size: const Size(393, 852));
         await showNotesList(tester);
-        await tap(tester, barFolders);
-        expect(titleOf(tester), 'Folders');
+        await showFolders(tester);
+        expect(
+          find.descendant(of: foldersTitle, matching: find.text('Folders')),
+          findsOneWidget,
+        );
         expect(
           find.descendant(of: tile, matching: find.text('No drawings yet')),
           findsOneWidget,
         );
         await tap(tester, tile);
         expect(titleOf(tester), 'Drawings');
-        expect(lit(tester), PhoneTab.folders);
+        expect(lit(tester), PhoneTab.notes);
       });
 
       for (final scale in [1.3, 3.1]) {
@@ -15958,7 +16155,7 @@ void main() {
           tester.platformDispatcher.textScaleFactorTestValue = scale;
           addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
           await pumpFolders(tester, size: const Size(375, 667));
-          await tap(tester, barFolders);
+          await showFolders(tester);
           await tap(tester, find.byKey(ValueKey('folder-chevron-${work.id}')));
           expect(tester.takeException(), isNull);
           for (final target in [
@@ -16001,7 +16198,7 @@ void main() {
           tester.platformDispatcher.textScaleFactorTestValue = scale;
           addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
           await pumpFolders(tester);
-          await tap(tester, barFolders);
+          await showFolders(tester);
           for (final folder in [work, clients, acme]) {
             await tap(tester, chevron(folder));
           }
@@ -16360,7 +16557,7 @@ void main() {
         expect(find.byType(TasksScreen), findsOneWidget);
         expect(
           tester.widget<PhoneSpaces>(find.byType(PhoneSpaces)).tab,
-          PhoneTab.notes,
+          PhoneTab.tasks,
         );
       });
 
@@ -16453,7 +16650,7 @@ void main() {
         tester,
       ) async {
         await pumpPlus(tester);
-        final tab = tester.getRect(find.byKey(const ValueKey('bar-folders')));
+        final tab = tester.getRect(find.byKey(const ValueKey('bar-tasks')));
         final points = [
           tab.topLeft + const Offset(6, 8),
           const Offset(200, 300),
@@ -16519,7 +16716,7 @@ void main() {
           ),
         );
 
-        await tester.tap(find.byKey(const ValueKey('bar-folders')));
+        await tester.tap(find.byKey(const ValueKey('home-title-folders')));
         await tester.pumpAndSettle();
         expect(underline(), findsNothing, reason: "the clay mark is Home's");
 
@@ -16711,7 +16908,7 @@ void main() {
           renewal,
           notes.notes.firstWhere((note) => note.title == 'Standup').id,
         ], work.id);
-        await tap(tester, find.byKey(const ValueKey('bar-folders')));
+        await tap(tester, find.byKey(const ValueKey('home-title-folders')));
         await tap(tester, find.byKey(ValueKey('folder-${work.id}')));
         expect(find.byKey(ValueKey('phone-folder-${work.id}')), findsOneWidget);
         expect(listed('Standup'), findsOneWidget);
@@ -16740,7 +16937,7 @@ void main() {
         await pumpLater(tester, folders: folders);
         final work = folders.create('Work')!;
         folders.file([renewal], work.id);
-        await tap(tester, find.byKey(const ValueKey('bar-folders')));
+        await tap(tester, find.byKey(const ValueKey('home-title-folders')));
         await tap(tester, find.byKey(ValueKey('folder-${work.id}')));
         expect(listed('Renewal notes'), findsNothing);
         expect(
@@ -19593,7 +19790,7 @@ void main() {
       expect(listed('Renewal notes'), findsNothing);
       expect(listed('Standup'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('bar-folders')));
+      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('folders-upcoming-tile')), findsNothing);
       expect(find.byKey(const ValueKey('folders-upcoming')), findsNothing);
@@ -19621,7 +19818,7 @@ void main() {
         days: days,
       );
       await showNotesList(tester);
-      await tester.tap(find.byKey(const ValueKey('bar-folders')));
+      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('folders-drawings-tile')));
       await tester.pumpAndSettle();
@@ -19867,7 +20064,7 @@ void main() {
         return (find.byKey(const ValueKey('pinned-page')), homeTitle);
       },
       'a folder': (tester) async {
-        await tester.tap(find.byKey(const ValueKey('bar-folders')));
+        await tester.tap(find.byKey(const ValueKey('home-title-folders')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(ValueKey('folder-${work.id}')));
         await tester.pumpAndSettle();
@@ -20078,7 +20275,7 @@ void main() {
         folders.file([brief.id], work.id);
         await pumpApp(tester, size: const Size(393, 852), folders: folders);
         await showNotesList(tester);
-        await tester.tap(find.byKey(const ValueKey('bar-folders')));
+        await tester.tap(find.byKey(const ValueKey('home-title-folders')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(ValueKey('folder-${work.id}')));
         await tester.pumpAndSettle();
@@ -20160,7 +20357,7 @@ void main() {
             ),
           );
           await showNotesList(tester);
-          await tester.tap(find.byKey(const ValueKey('home-title-tasks')));
+          await tester.tap(find.byKey(const ValueKey('bar-tasks')));
           await tester.pumpAndSettle();
           await tester.tap(find.text('Renew the passport'));
           await tester.pumpAndSettle();
@@ -20191,17 +20388,17 @@ void main() {
         ),
       );
       await showNotesList(tester);
-      final tasksTitle = find.byKey(const ValueKey('home-title-tasks'));
+      final tasksTitle = find.byKey(const ValueKey('bar-tasks'));
       final field = find.byKey(
         const ValueKey('tasks-add-field'),
         skipOffstage: false,
       );
       await tester.tap(tasksTitle);
       await tester.pumpAndSettle();
+      // On Tasks a tap on the + adds a task, with no New menu first.
       await tester.tap(find.byKey(const ValueKey('phone-new')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('phone-new-task')));
-      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('phone-new-task')), findsNothing);
       await tester.enterText(field, 'Buy sta');
       await tester.pumpAndSettle();
 
@@ -20234,9 +20431,10 @@ void main() {
         const ValueKey('tasks-add-field'),
         skipOffstage: false,
       );
-      await tester.tap(find.byKey(const ValueKey('home-title-tasks')));
+      await tester.tap(find.byKey(const ValueKey('bar-tasks')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('phone-new')));
+      // A hold on the + still opens New on Tasks.
+      await tester.longPress(find.byKey(const ValueKey('phone-new')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('phone-new-task')));
       await tester.pumpAndSettle();
@@ -20300,7 +20498,7 @@ void main() {
         ),
       );
       await showNotesList(tester);
-      await tester.tap(find.byKey(const ValueKey('home-title-tasks')));
+      await tester.tap(find.byKey(const ValueKey('bar-tasks')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Renew the passport'));
       await tester.pumpAndSettle();
@@ -20806,11 +21004,11 @@ void main() {
     expectNoKeys("the +'s menu");
     await tap(find.byKey(const ValueKey('phone-new-close')));
 
-    await tap(find.byKey(const ValueKey('bar-folders')));
+    await tap(find.byKey(const ValueKey('home-title-folders')));
     expectNoKeys('Folders');
     await tap(find.byKey(const ValueKey('bar-notes')));
 
-    await tap(find.byKey(const ValueKey('home-title-tasks')));
+    await tap(find.byKey(const ValueKey('bar-tasks')));
     expectNoKeys('Tasks');
     await tap(find.text('Post the parcel'));
     expect(find.byKey(const ValueKey('phone-task-open-note')), findsOneWidget);

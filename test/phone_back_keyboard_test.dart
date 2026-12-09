@@ -148,7 +148,7 @@ Future<void> _opensAndBacks(
     );
   }
 
-  await tap(find.byKey(const ValueKey('bar-folders')));
+  await tap(find.byKey(const ValueKey('home-title-folders')));
   await tap(find.byKey(ValueKey('folder-${work.id}')));
   await open(find.widgetWithText(NoteRow, 'Acme brief'));
   await leave(

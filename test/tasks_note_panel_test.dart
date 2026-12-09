@@ -480,7 +480,7 @@ void main() {
         ),
       );
       await showNotesList(tester);
-      await tester.tap(find.byKey(const ValueKey('home-title-tasks')));
+      await tester.tap(find.byKey(const ValueKey('bar-tasks')));
       await tester.pumpAndSettle();
     }
 

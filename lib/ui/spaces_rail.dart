@@ -452,12 +452,41 @@ class _Badge extends StatelessWidget {
 /// moment as it catches. Over its count on the rail, beside it on a phone's
 /// Home.
 class StreakMark extends StatelessWidget {
-  const StreakMark({super.key, required this.streak, this.inline = false});
+  const StreakMark({
+    super.key,
+    required this.streak,
+    this.inline = false,
+    this.short = false,
+  });
 
   final WritingStreak streak;
 
   /// A phone's Home header: the flame before the count, at the header's size.
   final bool inline;
+
+  /// The count without its word, where the header has no room for it.
+  final bool short;
+
+  /// The inline mark's flame, the room after it, and its words' style.
+  static const double inlineIcon = 14;
+  static const double inlineGap = 4;
+  static TextStyle inlineStyle(Color color) => chromeStyle(
+    size: 13,
+    line: 16,
+    weight: AppWeight.regular,
+    color: color,
+    tabular: true,
+  );
+
+  /// What the mark says after its flame.
+  static String words(WritingStreak streak, {bool short = false}) {
+    final days = streak.days;
+    return short
+        ? '$days'
+        : days == 1
+        ? '1 day'
+        : '$days days';
+  }
 
   /// What the tooltip says, and so what a screen reader hears.
   static String describe(WritingStreak streak) => streak.wroteToday
@@ -469,7 +498,6 @@ class StreakMark extends StatelessWidget {
     final palette = context.palette;
     final lit = streak.wroteToday ? 1.0 : 0.0;
     final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final days = streak.days;
 
     return Semantics(
       container: true,
@@ -488,22 +516,16 @@ class StreakMark extends StatelessWidget {
                 alignment: Alignment.bottomCenter,
                 child: KapyIcon(
                   KapyIcons.fireOutlined,
-                  size: inline ? 14 : 16,
+                  size: inline ? inlineIcon : 16,
                   color: Color.lerp(palette.textTertiary, palette.accent, t),
                 ),
               );
               final label = Text(
-                days == 1 ? '1 day' : '$days days',
+                words(streak, short: short),
                 maxLines: 1,
                 softWrap: false,
                 style: inline
-                    ? chromeStyle(
-                        size: 13,
-                        line: 16,
-                        weight: AppWeight.regular,
-                        color: ink,
-                        tabular: true,
-                      )
+                    ? inlineStyle(ink)
                     : chromeStyle(
                         size: 11,
                         line: 12.5,
@@ -515,7 +537,7 @@ class StreakMark extends StatelessWidget {
               return inline
                   ? Row(
                       mainAxisSize: MainAxisSize.min,
-                      spacing: 4,
+                      spacing: inlineGap,
                       children: [flame, label],
                     )
                   : Column(
@@ -1041,14 +1063,15 @@ class TouchRail extends StatelessWidget {
   }
 }
 
-/// The tabs along a phone's bar (M01): Notes, which holds Home and the Tasks
-/// title beside it, Folders, which holds Drawings, and Kapy AI.
-enum PhoneTab { notes, folders, kapyAi }
+/// The tabs along a phone's bar (M01): Notes, under its Notes and Folders
+/// headings, with Drawings and Shared as pages of Folders; Tasks; and Kapy AI.
+enum PhoneTab { notes, tasks, kapyAi }
 
-/// A phone's way around: Notes, Folders and Kapy AI along the bottom, and the
+/// A phone's way around: Notes, Tasks and Kapy AI along the bottom, and the
 /// + on its own beside them. A tap or a hold on the + opens [createActions],
-/// the desktop's New. Both phones float the same quiet pill over
-/// [child] (M01), Android's just clear of its own navigation.
+/// the desktop's New, unless [onTapPlus] gives a tap its own. Both phones
+/// float the same quiet pill over [child] (M01), Android's just clear of its
+/// own navigation.
 class PhoneSpaces extends StatefulWidget {
   const PhoneSpaces({
     super.key,
@@ -1057,8 +1080,11 @@ class PhoneSpaces extends StatefulWidget {
     required this.createActions,
     required this.onCreateAction,
     required this.child,
+    this.showTasks = true,
     this.showKapyAi = true,
-    this.foldersDot = false,
+    this.notesDot = false,
+    this.onTapPlus,
+    this.plusLabel = 'New',
   });
 
   final PhoneTab tab;
@@ -1068,12 +1094,18 @@ class PhoneSpaces extends StatefulWidget {
   final ValueChanged<String> onCreateAction;
   final Widget child;
 
-  /// Whether the build carries Kapy AI, for its tab.
+  /// Whether the build carries Tasks and Kapy AI, for their tabs.
+  final bool showTasks;
   final bool showKapyAi;
 
-  /// Whether something waits in Shared, which Folders holds: a clay dot on
-  /// its icon from every tab, as Shared's tile counts it.
-  final bool foldersDot;
+  /// Whether something waits in Shared, under Notes' Folders heading: a clay
+  /// dot on Notes' icon, for a tab other than Notes to show it.
+  final bool notesDot;
+
+  /// What a tap on the + does instead of opening New, such as Tasks adding a
+  /// task, under [plusLabel]; a hold still opens New.
+  final VoidCallback? onTapPlus;
+  final String plusLabel;
 
   static const double _barHeight = 58;
   static const double _barLift = 30;
@@ -1150,7 +1182,8 @@ class _PhoneSpacesState extends State<PhoneSpaces>
     final palette = context.palette;
     final items = <({PhoneTab to, KapyIconData icon, String label})>[
       (to: PhoneTab.notes, icon: KapyIcons.noteOutlined, label: 'Notes'),
-      (to: PhoneTab.folders, icon: KapyIcons.folderOutlined, label: 'Folders'),
+      if (widget.showTasks)
+        (to: PhoneTab.tasks, icon: KapyIcons.checklistRounded, label: 'Tasks'),
       if (widget.showKapyAi)
         (
           to: PhoneTab.kapyAi,
@@ -1163,8 +1196,9 @@ class _PhoneSpacesState extends State<PhoneSpaces>
       child: Builder(
         builder: (context) => _PlusButton(
           key: const ValueKey('phone-new'),
-          label: 'New',
-          onPressed: () => _showCreateMenu(context),
+          label: widget.plusLabel,
+          onPressed: widget.onTapPlus ?? () => _showCreateMenu(context),
+          onLongPress: () => _showCreateMenu(context),
         ),
       ),
     );
@@ -1229,7 +1263,7 @@ class _PhoneSpacesState extends State<PhoneSpaces>
                           icon: item.icon,
                           label: item.label,
                           selected: item.to == widget.tab,
-                          dot: item.to == PhoneTab.folders && widget.foldersDot,
+                          dot: item.to == PhoneTab.notes && widget.notesDot,
                           onPressed: () => _select(item.to),
                         ),
                       ),
@@ -1337,7 +1371,7 @@ class _BarItem extends StatelessWidget {
                         top: -1,
                         right: -2,
                         child: Container(
-                          key: const ValueKey('bar-folders-dot'),
+                          key: const ValueKey('bar-notes-dot'),
                           width: 6,
                           height: 6,
                           decoration: const BoxDecoration(
@@ -1390,12 +1424,16 @@ class _PlusButton extends StatelessWidget {
     this.icon = KapyIcons.addRounded,
     this.extent = PhoneSpaces._plusExtent,
     required this.onPressed,
+    this.onLongPress,
   });
 
   final String label;
   final KapyIconData icon;
   final double extent;
   final VoidCallback onPressed;
+
+  /// What a hold does, where it differs from a tap.
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -1405,13 +1443,14 @@ class _PlusButton extends StatelessWidget {
       label: label,
       excludeSemantics: true,
       onTap: onPressed,
+      onLongPress: onLongPress,
       child: Material(
         color: palette.accentFill,
         shape: const CircleBorder(),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onPressed,
-          onLongPress: onPressed,
+          onLongPress: onLongPress ?? onPressed,
           splashFactory: NoSplash.splashFactory,
           child: SizedBox.square(
             dimension: extent,

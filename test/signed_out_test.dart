@@ -204,7 +204,7 @@ void main() {
     testWidgets("signed out on a phone's Folders, the title row's S says so "
         'too', (tester) async {
       await pumpPhone(tester);
-      await tester.tap(find.byKey(const ValueKey('bar-folders')));
+      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
       await tester.pumpAndSettle();
       expect(mark(phoneAccount), findsOneWidget);
     });

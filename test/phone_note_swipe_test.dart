@@ -679,7 +679,7 @@ void main() {
       final work = folders.create('Work')!;
       folders.file(['offsite', 'budget'], work.id);
       await pump(tester);
-      await tester.tap(find.byKey(const ValueKey('bar-folders')));
+      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(ValueKey('folder-${work.id}')));
       await tester.pumpAndSettle();
@@ -720,14 +720,17 @@ void main() {
       expect(page, findsNothing);
       expect(BackEntry.anyOpen, isFalse);
 
-      await tester.tap(find.byKey(const ValueKey('bar-folders')));
+      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
       await tester.pumpAndSettle();
       if (page.evaluate().isEmpty) {
         await tester.tap(
           find.byWidgetPredicate(
             (widget) =>
                 widget.key is ValueKey<String> &&
-                (widget.key! as ValueKey<String>).value.startsWith('folder-'),
+                (widget.key! as ValueKey<String>).value.startsWith('folder-') &&
+                !(widget.key! as ValueKey<String>).value.startsWith(
+                  'folder-chevron-',
+                ),
           ),
         );
         await tester.pumpAndSettle();
@@ -781,6 +784,7 @@ void main() {
 
   group("Home's page swipe", () {
     final tasksPage = find.byType(TasksScreen);
+    final foldersPage = find.byKey(const ValueKey('folders-drawings-tile'));
 
     testWidgets('a drag on a row opens the row and stays on Notes', (
       tester,
@@ -791,13 +795,14 @@ void main() {
       expect(tasksPage, findsNothing);
     });
 
-    testWidgets('a drag on the header turns to Tasks', (tester) async {
+    testWidgets('a drag on the header turns to Folders', (tester) async {
       await pump(tester);
       await _drag(tester, find.byKey(const ValueKey('home-title-notes')), -200);
-      expect(tasksPage, findsOneWidget);
+      expect(foldersPage, findsOneWidget);
+      expect(tasksPage, findsNothing);
     });
 
-    testWidgets('a drag on the empty space under the rows turns to Tasks', (
+    testWidgets('a drag on the empty space under the rows turns to Folders', (
       tester,
     ) async {
       await pump(tester);
@@ -805,7 +810,7 @@ void main() {
       expect(below, lessThan(700));
       await tester.dragFrom(Offset(200, below), const Offset(-200, 0));
       await tester.pumpAndSettle();
-      expect(tasksPage, findsOneWidget);
+      expect(foldersPage, findsOneWidget);
     });
   });
 
@@ -860,7 +865,7 @@ void main() {
       folders.file(['budget'], clients.id);
       prefs.setFolderOpen(work.id, true);
       await pump(tester);
-      await tester.tap(find.byKey(const ValueKey('bar-folders')));
+      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(ValueKey('folder-${clients.id}')));
@@ -884,7 +889,7 @@ void main() {
       await notes.load();
       final drawing = notes.create(drawing: true);
       await pump(tester);
-      await tester.tap(find.byKey(const ValueKey('bar-folders')));
+      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('folders-drawings-tile')));
       await tester.pumpAndSettle();
