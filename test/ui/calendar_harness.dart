@@ -13,6 +13,8 @@ import 'package:kapy_notes/ui/calendar/calendar_sidebar.dart';
 import 'package:kapy_notes/ui/calendar/calendar_parts.dart';
 import 'package:kapy_notes/ui/calendar/calendar_when.dart';
 import 'package:kapy_notes/ui/calendar/phone_calendar.dart';
+import 'package:kapy_notes/ui/page_pane.dart';
+import 'package:kapy_notes/ui/page_toolbar.dart';
 import 'package:kapy_notes/ui/sidebar.dart' show SidebarWindowBar;
 import 'package:material_ui/material_ui.dart';
 
@@ -266,7 +268,10 @@ Future<void> pumpCalendar(
       theme: brightness == Brightness.dark
           ? KapyTheme.dark()
           : KapyTheme.light(),
-      home: Material(child: child),
+      home: Builder(
+        builder: (context) =>
+            Material(color: context.palette.sidebarColor, child: child),
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -319,30 +324,29 @@ pumpCalendarPage(
             ),
           ),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  height: 56,
-                  child: Row(
-                    children: [
-                      CalendarPageTitle(memory: memory),
-                      const Spacer(),
-                      CalendarViewControls(memory: memory),
-                    ],
+            child: PagePane(
+              divided: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  PageToolbar(
+                    crumb: CalendarPageTitle(memory: memory),
+                    listVisible: true,
+                    onShowList: () {},
+                    actions: [CalendarViewControls(memory: memory)],
                   ),
-                ),
-                Expanded(
-                  child: CalendarPageBody(
-                    memory: memory,
-                    source: source,
-                    agenda: agenda,
-                    times: times,
-                    actions: log.actions,
-                    now: () => calendarNow,
+                  Expanded(
+                    child: CalendarPageBody(
+                      memory: memory,
+                      source: source,
+                      agenda: agenda,
+                      times: times,
+                      actions: log.actions,
+                      now: () => calendarNow,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],

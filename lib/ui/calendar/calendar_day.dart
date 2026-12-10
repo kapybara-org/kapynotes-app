@@ -929,7 +929,11 @@ class CalendarIntro extends StatelessWidget {
             const SizedBox(height: 6),
             line,
             const SizedBox(height: 14),
-            Wrap(spacing: 8, runSpacing: 8, children: buttons),
+            buttons.first,
+            if (buttons.length > 1) ...[
+              const SizedBox(height: 8),
+              Wrap(spacing: 8, runSpacing: 8, children: buttons.sublist(1)),
+            ],
             const SizedBox(height: 12),
             only,
           ],

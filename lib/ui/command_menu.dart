@@ -565,7 +565,7 @@ class _CommandMenuState extends State<CommandMenu> {
           icon: switch (space) {
             LibrarySpace.notes => KapyIcons.noteOutlined,
             LibrarySpace.tasks => KapyIcons.tasksOutlined,
-            LibrarySpace.calendar => KapyIcons.calendarOutlined,
+            LibrarySpace.calendar => KapyIcons.calendarDateOutlined,
             LibrarySpace.drawings => KapyIcons.penRounded,
             LibrarySpace.shared => KapyIcons.groupOutlined,
           },

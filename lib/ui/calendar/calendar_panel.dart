@@ -49,7 +49,7 @@ class CalendarPanelButton extends StatelessWidget {
         selectedBackground: palette.tonalBackground,
         foregroundColor: open ? palette.tonalForeground : null,
         onPressed: window.togglePanel,
-        icon: const KapyIcon(KapyIcons.calendarOutlined, size: 16),
+        icon: const KapyIcon(KapyIcons.calendarDateOutlined, size: 16),
       );
     },
   );
