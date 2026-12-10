@@ -260,6 +260,39 @@ void main() {
       expect(installer.downloads, isEmpty);
     });
 
+    testWidgets('a check over a release on disk keeps the restart', (
+      tester,
+    ) async {
+      final store = UpdateRowStore()..seedCheck();
+      final installer = FakeUpdateInstaller()
+        ..onDisk = const StagedUpdate(version: '1.0.1', build: 2);
+      final answer = Completer<http.Response>();
+      final updates = updateRowChecker(
+        store,
+        installer: installer,
+        client: MockClient((_) => answer.future),
+      );
+      await updates.checkIfDue();
+      await pumpUpdateRow(tester, store, updates);
+
+      unawaited(updates.check());
+      await tester.pump();
+      expect(updates.isChecking, isTrue);
+      expectRow(
+        tester,
+        title: 'Version 1.0.1 is ready',
+        button: 'Update and restart',
+      );
+
+      answer.complete(http.Response('', 500));
+      await tester.pumpAndSettle();
+      expectRow(
+        tester,
+        title: 'Version 1.0.1 is ready',
+        button: 'Update and restart',
+      );
+    });
+
     testWidgets('a newer release downloading beats the older one on disk', (
       tester,
     ) async {

@@ -452,6 +452,32 @@ void main() {
     );
   });
 
+  testWidgets('a newer release downloading takes the title bar restart '
+      'away, as the updates row does', (tester) async {
+    final store = _MemoryStore();
+    store.put('updates.v1', {
+      'available': {
+        'version': '1.0.2',
+        'build': 3,
+        'notesUrl': 'https://example.test/notes',
+      },
+      'checkedAt': DateTime.now().toIso8601String(),
+    });
+    final installer = FakeUpdateInstaller()
+      ..onDisk = const StagedUpdate(version: '1.0.1', build: 2);
+    final checker = _offlineChecker(store, installer: installer);
+    await checker.checkIfDue();
+    await _pump(tester, store, checker: checker);
+
+    expect(checker.isDownloading, isTrue);
+    expect(checker.staged?.version, '1.0.1');
+    expect(find.byKey(const ValueKey('toolbar-update-restart')), findsNothing);
+
+    installer.finish();
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Install Kapy Notes 1.0.2 and restart'), findsOne);
+  });
+
   testWidgets('automatic downloads can be turned off, and say what that '
       'means', (tester) async {
     final store = _MemoryStore();
