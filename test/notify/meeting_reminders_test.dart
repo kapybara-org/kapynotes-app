@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -27,6 +28,18 @@ class _Calendars implements UpcomingMeetings {
         if (!meeting.start.isBefore(from) && meeting.start.isBefore(to))
           meeting,
     ];
+  }
+}
+
+/// Calendars whose reads land only when a test says, in any order.
+class _HeldCalendars implements UpcomingMeetings {
+  final List<Completer<List<UpcomingMeeting>>> reads = [];
+
+  @override
+  Future<List<UpcomingMeeting>> between(DateTime from, DateTime to) {
+    final read = Completer<List<UpcomingMeeting>>();
+    reads.add(read);
+    return read.future;
   }
 }
 
@@ -84,6 +97,52 @@ void main() {
       prefs.meetingStartReminders = true;
       async.flushMicrotasks();
       expect(calendars.reads, hasLength(2));
+      reminders.dispose();
+    }, initialTime: start);
+  });
+
+  test('a slow read that lands after a newer one is dropped', () {
+    fakeAsync((async) {
+      final held = _HeldCalendars();
+      on.value = true;
+      final reminders = MeetingReminders(
+        source: held,
+        isOn: () => on.value,
+        switchChanges: on,
+      );
+      reminders.start();
+      reminders.refresh();
+      async.flushMicrotasks();
+      expect(held.reads, hasLength(2));
+      held.reads[1].complete([
+        meeting('new', 'Pricing review', const Duration(hours: 1)),
+      ]);
+      async.flushMicrotasks();
+      held.reads[0].complete([
+        meeting('old', 'Cancelled sync', const Duration(hours: 2)),
+      ]);
+      async.flushMicrotasks();
+      expect([for (final r in reminders.reminders) r.recordId], ['new']);
+      reminders.dispose();
+    }, initialTime: start);
+  });
+
+  test('a title is cut at 80 characters, emoji whole, and a meeting with no '
+      'id is left out', () {
+    fakeAsync((async) {
+      on.value = true;
+      final long = '🗓️ Quarterly ${'planning ' * 12}';
+      calendars.meetings = [
+        meeting('', 'No id', const Duration(hours: 1)),
+        meeting('m1', long, const Duration(hours: 2)),
+      ];
+      final reminders = meetingReminders()..start();
+      async.flushMicrotasks();
+      final title = reminders.reminders.single.title;
+      expect(reminders.reminders.single.recordId, 'm1');
+      expect(title.runes, hasLength(80));
+      expect(long.trim(), startsWith(title));
+      expect(title, startsWith('🗓️'));
       reminders.dispose();
     }, initialTime: start);
   });
