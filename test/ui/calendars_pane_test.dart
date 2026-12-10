@@ -152,6 +152,7 @@ void main() {
         'Meeting notes',
         'Put the time and people in the note',
         'Link earlier notes with the same people',
+        'Remind me to take notes when a meeting starts',
         "Week start and clock follow this Mac's region.",
         'Kapy Notes only reads your calendars and never changes them.',
       ]) {
@@ -162,7 +163,6 @@ void main() {
       expect(find.text('Outlook'), findsNWidgets(2));
       expect(find.text('Remove'), findsNWidgets(2));
       expect(find.text(KeyringNotice.connect), findsNothing);
-      expect(find.textContaining('Remind me'), findsNothing);
     }, variant: _on(TargetPlatform.macOS));
   }
 
@@ -486,6 +486,35 @@ void main() {
     expect(prefs.declinedMeetings, isTrue);
     expect(prefs.meetingDetails, isFalse);
     expect(prefs.linkEarlierNotes, isFalse);
+  }, variant: _on(TargetPlatform.macOS));
+
+  testWidgets('the meeting-start reminder is off until turned on, last in '
+      'Meeting notes', (tester) async {
+    _follow();
+    final store = MemoryLocalStore();
+    final source = fakeSource(keychain: keychain, store: store);
+    addTearDown(source.dispose);
+    await _open(tester, source);
+    final row = find.byKey(const ValueKey('calendars-meeting-start'));
+    expect(
+      find.text('Remind me to take notes when a meeting starts'),
+      findsOneWidget,
+    );
+    expect(CalendarPrefs(store).meetingStartReminders, isFalse);
+    expect(
+      tester.getTopLeft(row).dy,
+      greaterThan(
+        tester
+            .getTopLeft(find.byKey(const ValueKey('calendars-link-earlier')))
+            .dy,
+      ),
+    );
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(CalendarPrefs(store).meetingStartReminders, isTrue);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(CalendarPrefs(store).meetingStartReminders, isFalse);
   }, variant: _on(TargetPlatform.macOS));
 
   testWidgets('every search entry lands on a row in the pane', (tester) async {

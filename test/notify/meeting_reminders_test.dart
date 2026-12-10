@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kapy_notes/data/layout_prefs.dart';
+import 'package:kapy_notes/calendar/calendar_prefs.dart';
 import 'package:kapy_notes/notify/meeting_reminders.dart';
 import 'package:kapy_notes/notify/reminder.dart';
 import 'package:kapy_notes/notify/reminder_scheduler.dart';
@@ -50,13 +50,13 @@ void main() {
 
   test('the switch is off until turned on, and stays as it was left', () {
     final store = MemoryStore();
-    final prefs = LayoutPrefs(store)..load();
+    final prefs = CalendarPrefs(store);
     expect(prefs.meetingStartReminders, isFalse);
     var told = 0;
     prefs.addListener(() => told++);
     prefs.meetingStartReminders = true;
     expect(told, 1);
-    expect((LayoutPrefs(store)..load()).meetingStartReminders, isTrue);
+    expect(CalendarPrefs(store).meetingStartReminders, isTrue);
   });
 
   test('with the switch off the calendars are never read', () {

@@ -17,6 +17,7 @@ import '../calendar/calendar_region.dart';
 import '../calendar/calendar_source.dart';
 import '../calendar/calendar_times.dart';
 import '../calendar/meeting_notes.dart';
+import '../calendar/upcoming_meetings.dart';
 import '../ai/meeting_brief.dart';
 import '../audio/voice_player.dart';
 import '../audio/voice_recording_controller.dart';
@@ -138,7 +139,8 @@ import 'note_picks.dart';
 import 'note_tabs.dart';
 import 'notes_grouping.dart';
 import 'reminders/reminder_notices.dart' show ReminderIcons;
-import 'reminders/when_route.dart' show editNoteTime, globalRectOf;
+import 'reminders/when_picker.dart' show WhenChoice;
+import 'reminders/when_route.dart' show addChosen, editNoteTime, globalRectOf;
 import 'notes_list.dart';
 import 'page_pane.dart';
 import 'page_toolbar.dart';
@@ -2886,17 +2888,32 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _taskController?.requestSheet(taskId);
   }
 
-  /// Opens or starts the note for the meeting [meetingId] names, as a tapped
-  /// meeting-start reminder asks: the meeting note flow's entry point. Until
-  /// the calendar's flow takes it, it shows today's notes, the day the
-  /// meeting is on.
+  /// A tapped meeting-start reminder ("Tap to take notes"): the meeting's
+  /// note, made now or opened if it has one. The meeting is looked for in
+  /// what the calendar holds, then, while the switch is on, by reading the
+  /// one minute it starts in. One no longer there opens its day in Calendar.
   void _openMeeting(String meetingId) {
-    if (_onPhone) {
-      _showHome(tasks: false);
-    } else {
-      _showSpace(LibrarySpace.notes);
+    final source = _calendars;
+    final meeting = meetingOfReminder(meetingId);
+    if (source == null || meeting == null) return;
+    final start = meeting.start;
+    final end = start.add(const Duration(minutes: 1));
+    CalendarEvent? named(List<CalendarEvent> events) => events
+        .where((event) => eventMeetingKey(event) == meeting.key)
+        .firstOrNull;
+    void open(CalendarEvent? event) {
+      if (!mounted) return;
+      if (event != null) return _meetingNote(event);
+      _openCalendarAt(calendarDate(start));
     }
-    _pickDay(_todayShown, const []);
+
+    final held = named(source.eventsBetween(start, end));
+    if (held != null || !source.prefs.meetingStartReminders) return open(held);
+    unawaited(
+      source
+          .readMeetings(start, end)
+          .then((events) => open(named(events)), onError: (_) => open(null)),
+    );
   }
 
   /// A phone's tapped reminder, once the page is up: its note, Tasks with
@@ -4980,15 +4997,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ..pickInPanel(MeetingPick(event));
   }
 
-  /// What When's Add makes from the calendar: a task, in the note for tasks
-  /// with no note, at the time picked.
-  Future<bool> _addFromWhen(String title, CalendarTime time) async {
+  /// What When's Add makes from the calendar: a task or a note, as its
+  /// switch was left, at the time picked.
+  Future<bool> _addFromWhen(WhenChoice choice) async {
     final tasks = _taskController;
-    if (tasks == null) return false;
-    final id = await tasks.add(title);
-    if (id == null || !mounted) return false;
-    final item = tasks.read().open.where((task) => task.id == id).firstOrNull;
-    return item != null && _calendarTimes.setTask(item, time);
+    final days = widget.days;
+    if (tasks == null || days == null) return false;
+    final id = await addChosen(
+      choice,
+      tasks: tasks,
+      notes: widget.notes,
+      days: days,
+    );
+    return id != null;
   }
 
   /// A note from the calendar, in Notes: from the page, where it lives; from

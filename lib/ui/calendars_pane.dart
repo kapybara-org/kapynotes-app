@@ -12,6 +12,7 @@ import '../core/permissions.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../sync/device_name.dart';
+import 'reminders/reminder_scope.dart';
 import 'settings/settings_sections.dart';
 import 'settings_rows.dart';
 import 'settings_search.dart';
@@ -126,6 +127,13 @@ List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
       target: 'calendars-link-earlier',
       group: _meetingNotes,
       value: onOff(prefs.linkEarlierNotes),
+    ),
+    entry(
+      'Remind me to take notes when a meeting starts',
+      target: 'calendars-meeting-start',
+      group: _meetingNotes,
+      value: onOff(prefs.meetingStartReminders),
+      keywords: const ['reminder', 'notification'],
     ),
   ];
 }
@@ -262,6 +270,15 @@ class _CalendarsPaneState extends State<CalendarsPane> {
               title: 'Link earlier notes with the same people',
               value: prefs.linkEarlierNotes,
               onChanged: (on) => prefs.linkEarlierNotes = on,
+            ),
+            SettingsToggleRow(
+              key: const ValueKey('calendars-meeting-start'),
+              title: 'Remind me to take notes when a meeting starts',
+              value: prefs.meetingStartReminders,
+              onChanged: (on) {
+                prefs.meetingStartReminders = on;
+                if (on) ReminderScope.maybeOf(context)?.askPermission();
+              },
             ),
           ],
         ),

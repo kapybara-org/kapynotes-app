@@ -31,6 +31,7 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/store_updates.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/notify/reminder_scheduler.dart';
 import 'package:kapy_notes/sync/account.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_store.dart';
@@ -181,6 +182,9 @@ Future<void> pumpForGolden(
 
   /// The calendars, for Settings › Calendars.
   CalendarSource? calendars,
+
+  /// The reminders, for a test that taps one.
+  ReminderScheduler? reminders,
 
   /// Which build the image is of.
   ///
@@ -446,6 +450,7 @@ Future<void> pumpForGolden(
       tasks: tasks,
       kapyAi: kapyAi,
       calendars: calendars,
+      reminders: reminders,
       titleModel: _GoldenTitles(),
     ),
   );

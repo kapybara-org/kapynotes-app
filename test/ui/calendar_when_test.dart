@@ -4,11 +4,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_agenda.dart';
-import 'package:kapy_notes/calendar/calendar_times.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/calendar/calendar_when.dart';
+import 'package:kapy_notes/ui/reminders/when_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../calendar/agenda_fixtures.dart';
@@ -35,7 +35,7 @@ void main() {
   final note = AgendaNote(call, day: calendarToday, time: null);
 
   late FakeCalendarTimes times;
-  late List<(String, CalendarTime)> added;
+  late List<WhenChoice> added;
   late bool adds;
 
   Future<void> open(WidgetTester tester, CalendarWhenFor request) async {
@@ -78,8 +78,8 @@ void main() {
                     request,
                     times: times,
                     now: () => calendarNow,
-                    add: (title, time) async {
-                      added.add((title, time));
+                    add: (choice) async {
+                      added.add(choice);
                       return adds;
                     },
                   ),
@@ -151,11 +151,11 @@ void main() {
       expect(find.textContaining("Couldn't give this note a time"), findsOne);
     }, variant: onMac);
 
-    testWidgets('an empty hour adds what is named there, and Add waits for a '
+    testWidgets('an empty hour adds a task named there, and Add waits for a '
         'name', (tester) async {
       await pump(tester, WhenForNew(calendarToday, 15 * 60));
       expect(key('when-title'), findsOneWidget);
-      expect(find.text('Add'), findsOneWidget);
+      expect(find.text('Add today at 15:00'), findsOneWidget);
       await tester.tap(key('when-save'));
       await tester.pumpAndSettle();
       expect(added, isEmpty);
@@ -164,9 +164,28 @@ void main() {
       await tester.tap(key('when-save'));
       await tester.pumpAndSettle();
       expect(added, [
-        ('Call the bank', (day: calendarToday, minute: 900, alert: true)),
+        (
+          kind: WhenFor.task,
+          day: calendarToday,
+          minute: 900,
+          alert: true,
+          title: 'Call the bank',
+        ),
       ]);
       expect(find.textContaining('Reminder set for'), findsOneWidget);
+    }, variant: onMac);
+
+    testWidgets('Note makes a note instead', (tester) async {
+      await pump(tester, WhenForNew(calendarToday, 15 * 60));
+      await tester.tap(key('when-add-note'));
+      await tester.pump();
+      await tester.enterText(key('when-title'), 'Pricing ideas');
+      await tester.pump();
+      await tester.tap(key('when-save'));
+      await tester.pumpAndSettle();
+      expect(added.single.kind, WhenFor.note);
+      expect(added.single.title, 'Pricing ideas');
+      expect(added.single.minute, 900);
     }, variant: onMac);
 
     testWidgets('something that can\'t be added says so', (tester) async {
@@ -213,8 +232,9 @@ void main() {
       await tester.pump();
       await tester.tap(key('when-save'));
       await tester.pumpAndSettle();
-      expect(added.single.$1, 'Call the bank');
-      expect(added.single.$2.minute, 11 * 60);
+      expect(added.single.kind, WhenFor.task);
+      expect(added.single.title, 'Call the bank');
+      expect(added.single.minute, 11 * 60);
     }, variant: onPhones);
   });
 }

@@ -4,7 +4,7 @@ import '../../calendar/calendar_agenda.dart';
 import '../../calendar/calendar_times.dart';
 import '../../core/toast.dart';
 import '../reminders/reminder_time.dart';
-import '../reminders/when_picker.dart' show WhenFor;
+import '../reminders/when_picker.dart' show WhenChoice, WhenFor;
 import '../reminders/when_route.dart';
 
 /// What When is opened for from the calendar.
@@ -42,9 +42,9 @@ typedef CalendarWhen =
       Rect? anchor,
     });
 
-/// Makes something new from When's Add: [title] at [time]. False, having
-/// made nothing, when it can't be kept.
-typedef CalendarAdd = Future<bool> Function(String title, CalendarTime time);
+/// Makes what When's Add chose: a task or a note, named by its title, at its
+/// time. False, having made nothing, when it can't be kept.
+typedef CalendarAdd = Future<bool> Function(WhenChoice choice);
 
 /// When (F08, P1) for [request]: a task's or a note's time set, changed or
 /// removed through [times], or something new added at an empty hour through
@@ -119,11 +119,7 @@ Future<void> openCalendarWhen(
         onSave: (choice) async {
           final title = choice.title?.trim() ?? '';
           if (title.isEmpty) return;
-          final added = await add(title, (
-            day: choice.day,
-            minute: choice.minute,
-            alert: choice.alert,
-          ));
+          final added = await add(choice);
           if (!added) {
             say("Couldn't add it here.", error: true);
           } else if (choice.alert) {

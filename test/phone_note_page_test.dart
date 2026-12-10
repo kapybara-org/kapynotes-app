@@ -320,28 +320,24 @@ void main() {
       );
     });
 
-    testWidgets("a meeting's shows today's notes, where its note flow "
-        'starts', (tester) async {
+    testWidgets("a meeting's no longer in the calendar opens its day in "
+        'Calendar, and makes no note', (tester) async {
       seed();
       final reminders = await pumpWithReminders(tester);
-      await open(tester, 21);
-      expect(openNoteBody(tester), startsWith('Renewal notes'));
+      final count = notes.allNotes.length;
+      final start = DateTime(2025, 11, 19, 10).toUtc().millisecondsSinceEpoch;
       tap(
         reminders,
-        const ReminderTap(ReminderKind.meeting, recordId: 'm1@1', noteId: ''),
+        ReminderTap(
+          ReminderKind.meeting,
+          recordId: 'google\u0000work\u0000gone\u0000@$start',
+          noteId: '',
+        ),
       );
       await tester.pumpAndSettle();
       expect(reminders.taps.pending, isNull);
-      expect(openNoteBody(tester), isNot(startsWith('Renewal notes')));
-      expect(
-        notes
-            .byId(
-              tester.widget<NoteEditor>(find.byType(NoteEditor).first).noteId,
-            )!
-            .updatedAt
-            .day,
-        19,
-      );
+      expect(find.byType(PhoneCalendar), findsOneWidget);
+      expect(notes.allNotes, hasLength(count));
     });
 
     testWidgets("a note's opens the note", (tester) async {

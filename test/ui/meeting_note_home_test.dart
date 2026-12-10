@@ -2,12 +2,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/calendar/calendar_source.dart';
 import 'package:kapy_notes/calendar/meeting_notes.dart';
+import 'package:kapy_notes/calendar/upcoming_meetings.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_days.dart';
+import 'package:kapy_notes/notify/reminder.dart';
+import 'package:kapy_notes/notify/reminder_scheduler.dart';
+import 'package:kapy_notes/ui/calendar/calendar_page.dart';
 import 'package:kapy_notes/ui/calendar/calendar_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../golden_test.dart' show goldenDays, goldenNotes, pumpForGolden;
+import '../notify/fakes.dart' as notify;
 import '../test_fonts.dart';
 import 'calendar_harness.dart';
 
@@ -271,5 +276,91 @@ void main() {
       expect(key('phone-calendar-details'), findsOneWidget);
       expect(find.text('Open note'), findsOneWidget);
     }, variant: onIPhone);
+  });
+
+  group('a tapped meeting-start reminder', () {
+    Future<ReminderScheduler> withReminders(
+      WidgetTester tester, {
+      required bool on,
+      TargetPlatform platform = TargetPlatform.macOS,
+      Size size = const Size(1440, 900),
+    }) async {
+      final reminders = ReminderScheduler(
+        host: notify.FakeHost(),
+        read: () => const [],
+        store: notify.MemoryStore(),
+        now: () => calendarNow,
+      );
+      addTearDown(reminders.dispose);
+      final source = await boardSource(tester, events: [pricing()]);
+      source.prefs
+        ..panelIntroSeen = true
+        ..meetingStartReminders = on;
+      await pumpForGolden(
+        tester,
+        size: size,
+        brightness: Brightness.dark,
+        platform: platform,
+        calendars: source,
+        withDays: true,
+        reminders: reminders,
+      );
+      await tester.pumpAndSettle();
+      return reminders;
+    }
+
+    Future<void> tap(
+      WidgetTester tester,
+      ReminderScheduler reminders,
+      CalendarEvent event,
+    ) async {
+      reminders.taps.offer(
+        ReminderTap(
+          ReminderKind.meeting,
+          recordId: meetingReminderId(event)!,
+          noteId: '',
+        ).payload(at: calendarNow, exact: true),
+      );
+      await tester.pumpAndSettle();
+      expect(reminders.taps.pending, isNull);
+    }
+
+    testWidgets('takes notes: it makes the meeting\'s note, and once made, '
+        'opens it', (tester) async {
+      final event = pricing();
+      final reminders = await withReminders(tester, on: true);
+      final before = goldenNotes.notes.length;
+      await tap(tester, reminders, event);
+      expect(goldenNotes.notes, hasLength(before + 1));
+      final note = madeFrom(event)!;
+      expect(goldenDays.dayOf(note.id), day);
+      expect(key('note-meeting-line'), findsOneWidget);
+
+      await tap(tester, reminders, event);
+      expect(goldenNotes.notes, hasLength(before + 1));
+    }, variant: onMac);
+
+    testWidgets('on a phone, the note opens as the page', (tester) async {
+      final event = pricing();
+      final reminders = await withReminders(
+        tester,
+        on: true,
+        platform: TargetPlatform.iOS,
+        size: const Size(402, 874),
+      );
+      await tap(tester, reminders, event);
+      expect(madeFrom(event), isNotNull);
+      expect(key('note-meeting-line'), findsOneWidget);
+    }, variant: onIPhone);
+
+    testWidgets('with the switch turned off since, it reads nothing and opens '
+        'the meeting\'s day in Calendar', (tester) async {
+      final event = pricing();
+      final reminders = await withReminders(tester, on: false);
+      final before = goldenNotes.notes.length;
+      await tap(tester, reminders, event);
+      expect(goldenNotes.notes, hasLength(before));
+      expect(find.byType(CalendarPageBody), findsOneWidget);
+    }, variant: onMac);
   });
 }
