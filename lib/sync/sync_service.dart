@@ -338,6 +338,19 @@ class SyncService extends ChangeNotifier implements RemoteCaretSource {
   /// without being asked for.
   bool get isLive => _live;
 
+  /// How much of what this device can read it has read to the end, 0–1, by
+  /// space: a new device's notes arriving. Null before the spaces are known.
+  double? get catchUpProgress {
+    final readable = [
+      for (final space in _keyring.spaces)
+        if (!(space.isTeam && !_keyring.holdsKey(space.id)) &&
+            !_needsPro.contains(space.id))
+          space.id,
+    ];
+    if (readable.isEmpty) return _keyring.personal == null ? null : 1;
+    return readable.where(_caughtUp.contains).length / readable.length;
+  }
+
   /// Spaces held back until somebody in them has Pro.
   Set<String> get spacesNeedingPro => Set.unmodifiable(_needsPro);
 

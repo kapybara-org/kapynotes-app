@@ -1,0 +1,455 @@
+import 'dart:async';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:kapy_notes/sync/auth_api.dart';
+import 'package:kapy_notes/sync/key_wrap.dart';
+import 'package:kapy_notes/sync/link_api.dart';
+import 'package:kapy_notes/sync/link_flow.dart';
+
+/// One /v1/link record, as the server keeps it.
+class FakeLink {
+  FakeLink({
+    required this.linkId,
+    required this.locator,
+    required this.expiresAt,
+    this.offered = false,
+  });
+
+  final Uint8List linkId;
+  final String locator;
+  final bool offered;
+  LinkState state = LinkState.open;
+  DateTime expiresAt;
+  LinkVoidReason? reason;
+
+  /// The signed-in side: the session that offered or claimed it.
+  String? boundToken;
+  String? pollToken;
+  LinkPeer? approver;
+  LinkPeer? joiner;
+  LinkHello? hello;
+  Uint8List? macQr;
+  Uint8List? macTyped;
+  Uint8List? mac;
+  LinkVia? via;
+  SealedToPublicKey? sealed;
+  Uint8List? macGrant;
+  Completer<void> changed = Completer<void>();
+
+  String get id => b64u(linkId);
+
+  void move(LinkState next, {DateTime? until, LinkVoidReason? why}) {
+    state = next;
+    if (until != null) expiresAt = until;
+    reason = why;
+    if (!changed.isCompleted) changed.complete();
+    changed = Completer<void>();
+  }
+}
+
+/// The server's side of WIRE.md, in memory, with its rules: one claim or
+/// join per link (a second voids it), 2 min open, 2 min claimed, 60 s
+/// approved, collect once, a bound link invisible to other accounts, and the
+/// limits. Its clock is [now] plus [skew], so tests move time without
+/// waiting.
+class FakeLinkServer implements LinkApi {
+  FakeLinkServer({required this.users});
+
+  /// Sessions: token to user id. A collect adds one.
+  final Map<String, String> sessions = {};
+
+  /// Accounts, for collect's user.
+  final AccountUser Function(String userId) users;
+
+  final Map<String, FakeLink> links = {};
+  Duration skew = Duration.zero;
+  DateTime get now => DateTime.now().toUtc().add(skew);
+
+  Duration openLife = const Duration(minutes: 2);
+  Duration claimedLife = const Duration(minutes: 2);
+  Duration approvedLife = const Duration(seconds: 60);
+
+  /// How long a wait holds when nothing changes; 25 s on the real server.
+  Duration hold = const Duration(milliseconds: 40);
+
+  /// No network at all, or only for waits.
+  bool offline = false;
+  bool waitsDown = false;
+
+  /// Only the new device's waits get no answer.
+  bool pollWaitsDown = false;
+
+  /// Runs once an approval lands, as something elsewhere might meanwhile.
+  void Function()? afterApprove;
+
+  /// What the server reads from user agents.
+  String joinerPlatform = 'iPhone';
+  String approverPlatform = 'Mac';
+
+  /// A server that cheats or breaks: flips a byte of every hello MAC it hands
+  /// on, swaps its own key in for the new device's, or flips the grant's MAC.
+  bool tamperHello = false;
+  bool swapJoinPublic = false;
+  bool tamperGrant = false;
+
+  /// Locators handed out, in order, before random ones.
+  final List<String> nextLocators = [];
+
+  final List<String> calls = [];
+  int creates = 0;
+  int collects = 0;
+  final Map<String, int> _wrongLocators = {};
+  final Map<String, int> _approves = {};
+
+  final Random _random = Random();
+
+  Never _refuse(
+    int status,
+    String code, {
+    int? retryAfter,
+    LinkVoidReason? reason,
+  }) => throw LinkApiException(
+    switch (code) {
+      'not_found' => LinkFailure.wrongCode,
+      'second_claim' => LinkFailure.twoDevices,
+      'expired' => LinkFailure.ranOut,
+      'voided' => failureFor(reason),
+      'declined' => LinkFailure.declined,
+      'rate_limited' => LinkFailure.tooManyTries,
+      'too_many_today' => LinkFailure.tooManyToday,
+      _ => LinkFailure.other,
+    },
+    code: code,
+    status: status,
+    retryAfter: retryAfter == null ? null : Duration(seconds: retryAfter),
+    reason: reason,
+  );
+
+  void _net(String call) {
+    calls.add(call);
+    if (offline) throw const LinkApiException(LinkFailure.offline);
+  }
+
+  String _user(String token) => sessions[token] ?? _refuse(401, 'unauthorized');
+
+  void _tick(FakeLink link) {
+    final live =
+        link.state == LinkState.open ||
+        link.state == LinkState.claimed ||
+        link.state == LinkState.approved;
+    if (live && !now.isBefore(link.expiresAt)) {
+      link.sealed = null;
+      link.macGrant = null;
+      link.move(LinkState.expired);
+    }
+  }
+
+  /// Refuses a link that is over.
+  void _over(FakeLink link) {
+    switch (link.state) {
+      case LinkState.expired:
+        _refuse(410, 'expired');
+      case LinkState.voided:
+        _refuse(410, 'voided', reason: link.reason);
+      case LinkState.declined:
+        _refuse(410, 'declined');
+      case LinkState.done:
+        _refuse(409, 'wrong_state');
+      default:
+    }
+  }
+
+  String _locator() {
+    if (nextLocators.isNotEmpty) return nextLocators.removeAt(0);
+    const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+    while (true) {
+      final locator = List.generate(
+        4,
+        (_) => alphabet[_random.nextInt(alphabet.length)],
+      ).join();
+      if (_byLocator(locator) == null) return locator;
+    }
+  }
+
+  FakeLink? _byLocator(String locator) {
+    for (final link in links.values) {
+      _tick(link);
+      if (link.locator == locator && link.state != LinkState.expired) {
+        return link;
+      }
+    }
+    return null;
+  }
+
+  String _token() => List.generate(32, (_) => _random.nextInt(256)).join('.');
+
+  FakeLink _add(Uint8List linkId, {bool offered = false}) {
+    final id = b64u(linkId);
+    if (links.containsKey(id)) _refuse(409, 'taken');
+    final link = FakeLink(
+      linkId: linkId,
+      locator: _locator(),
+      expiresAt: now.add(openLife),
+      offered: offered,
+    );
+    links[id] = link;
+    return link;
+  }
+
+  Uint8List _flip(Uint8List bytes) => Uint8List.fromList(bytes)..[0] ^= 0x01;
+
+  LinkHello _handed(LinkHello hello) => swapJoinPublic
+      ? LinkHello(
+          joinPublic: Uint8List(32)..fillRange(0, 32, 7),
+          name: hello.name,
+          platform: hello.platform,
+          appVersion: hello.appVersion,
+        )
+      : hello;
+
+  Uint8List _handedMac(Uint8List mac) => tamperHello ? _flip(mac) : mac;
+
+  @override
+  Future<LinkCreated> create({
+    required Uint8List linkId,
+    required LinkHello hello,
+    required Uint8List macQr,
+    required Uint8List macTyped,
+  }) async {
+    _net('create');
+    final link = _add(linkId)
+      ..hello = hello
+      ..macQr = macQr
+      ..macTyped = macTyped
+      ..pollToken = _token()
+      ..joiner = LinkPeer(name: hello.name, platform: joinerPlatform);
+    creates++;
+    return LinkCreated(
+      locator: link.locator,
+      pollToken: link.pollToken,
+      expiresAt: link.expiresAt,
+    );
+  }
+
+  @override
+  Future<LinkCreated> offer({
+    required String token,
+    required Uint8List linkId,
+    required String name,
+  }) async {
+    _net('offer');
+    _user(token);
+    final link = _add(linkId, offered: true)
+      ..boundToken = token
+      ..approver = LinkPeer(name: name, platform: approverPlatform);
+    creates++;
+    return LinkCreated(locator: link.locator, expiresAt: link.expiresAt);
+  }
+
+  @override
+  Future<LinkClaimed> claim({
+    required String token,
+    Uint8List? linkId,
+    String? locator,
+    required String name,
+  }) async {
+    _net('claim');
+    final user = _user(token);
+    FakeLink? link;
+    if (linkId != null) {
+      link = links[b64u(linkId)];
+    } else {
+      final wrong = _wrongLocators[user] ?? 0;
+      if (wrong >= 5) _refuse(429, 'rate_limited', retryAfter: 600);
+      link = _byLocator(locator!);
+      if (link == null) _wrongLocators[user] = wrong + 1;
+    }
+    if (link == null || link.offered) _refuse(404, 'not_found');
+    _tick(link);
+    if (link.state == LinkState.claimed || link.state == LinkState.approved) {
+      if (link.boundToken == token) return _claimed(link);
+      link.move(LinkState.voided, why: LinkVoidReason.secondClaim);
+      _refuse(409, 'second_claim');
+    }
+    _over(link);
+    link
+      ..boundToken = token
+      ..approver = LinkPeer(name: name, platform: approverPlatform)
+      ..move(LinkState.claimed, until: now.add(claimedLife));
+    return _claimed(link);
+  }
+
+  LinkClaimed _claimed(FakeLink link) => LinkClaimed(
+    linkId: link.linkId,
+    hello: _handed(link.hello!),
+    peer: link.joiner!,
+    macQr: _handedMac(link.macQr!),
+    macTyped: _handedMac(link.macTyped!),
+    expiresAt: link.expiresAt,
+  );
+
+  @override
+  Future<LinkJoined> join({
+    Uint8List? linkId,
+    String? locator,
+    required LinkHello hello,
+    required Uint8List mac,
+    required LinkVia via,
+  }) async {
+    _net('join');
+    final link = linkId != null ? links[b64u(linkId)] : _byLocator(locator!);
+    if (link == null || !link.offered) _refuse(404, 'not_found');
+    _tick(link);
+    _over(link);
+    if (link.state != LinkState.open) {
+      link.move(LinkState.voided, why: LinkVoidReason.secondClaim);
+      _refuse(409, 'second_claim');
+    }
+    link
+      ..hello = hello
+      ..mac = mac
+      ..via = via
+      ..pollToken = _token()
+      ..joiner = LinkPeer(name: hello.name, platform: joinerPlatform)
+      ..move(LinkState.claimed, until: now.add(claimedLife));
+    return LinkJoined(
+      pollToken: link.pollToken!,
+      peer: link.approver!,
+      expiresAt: link.expiresAt,
+      linkId: link.linkId,
+    );
+  }
+
+  FakeLink _authorised(Uint8List linkId, LinkAuth auth) {
+    final link = links[b64u(linkId)];
+    if (link == null) _refuse(404, 'not_found');
+    final ok = switch (auth) {
+      PollAuth(:final pollToken) => link.pollToken == pollToken,
+      SessionAuth(:final token) =>
+        link.boundToken != null && link.boundToken == token,
+    };
+    if (!ok) _refuse(404, 'not_found');
+    return link;
+  }
+
+  @override
+  Future<LinkWaited> wait({
+    required Uint8List linkId,
+    required LinkState since,
+    required LinkAuth auth,
+  }) async {
+    _net('wait');
+    if (waitsDown || (pollWaitsDown && auth is PollAuth)) {
+      await Future<void>.delayed(hold);
+      throw const LinkApiException(LinkFailure.offline);
+    }
+    final link = _authorised(linkId, auth);
+    _tick(link);
+    if (link.state == since) {
+      await link.changed.future.timeout(hold, onTimeout: () {});
+      _tick(link);
+    }
+    if (pollWaitsDown && auth is PollAuth) {
+      throw const LinkApiException(LinkFailure.offline);
+    }
+    final joining = auth is PollAuth;
+    final claimedOrLater = link.state != LinkState.open;
+    return LinkWaited(
+      state: link.state,
+      expiresAt: link.expiresAt,
+      peer: joining
+          ? (link.offered || claimedOrLater ? link.approver : null)
+          : (claimedOrLater ? link.joiner : null),
+      hello: !joining && link.offered && link.hello != null
+          ? _handed(link.hello!)
+          : null,
+      mac: !joining && link.offered && link.mac != null
+          ? _handedMac(link.mac!)
+          : null,
+      via: !joining && link.offered ? link.via : null,
+      reason: link.reason,
+    );
+  }
+
+  @override
+  Future<DateTime?> approve({
+    required String token,
+    required Uint8List linkId,
+    required SealedToPublicKey sealed,
+    required Uint8List macGrant,
+  }) async {
+    _net('approve');
+    final user = _user(token);
+    final link = _authorised(linkId, SessionAuth(token));
+    _tick(link);
+    _over(link);
+    if (link.state != LinkState.claimed) _refuse(409, 'wrong_state');
+    final today = _approves[user] ?? 0;
+    if (today >= 10) _refuse(429, 'too_many_today');
+    _approves[user] = today + 1;
+    link
+      ..sealed = sealed
+      ..macGrant = macGrant
+      ..move(LinkState.approved, until: now.add(approvedLife));
+    afterApprove?.call();
+    return link.expiresAt;
+  }
+
+  @override
+  Future<void> decline({
+    required String token,
+    required Uint8List linkId,
+  }) async {
+    _net('decline');
+    final link = _authorised(linkId, SessionAuth(token));
+    _tick(link);
+    _over(link);
+    if (link.state != LinkState.claimed) _refuse(409, 'wrong_state');
+    link.move(LinkState.declined);
+  }
+
+  @override
+  Future<void> voidLink({
+    required Uint8List linkId,
+    required LinkVoidReason reason,
+    required LinkAuth auth,
+  }) async {
+    _net('void');
+    if (reason == LinkVoidReason.secondClaim) _refuse(400, 'bad_request');
+    final link = _authorised(linkId, auth);
+    _tick(link);
+    _over(link);
+    link
+      ..sealed = null
+      ..macGrant = null
+      ..move(LinkState.voided, why: reason);
+  }
+
+  @override
+  Future<LinkCollected> collect({
+    required Uint8List linkId,
+    required String pollToken,
+  }) async {
+    _net('collect');
+    final link = _authorised(linkId, PollAuth(pollToken));
+    _tick(link);
+    _over(link);
+    if (link.state != LinkState.approved) _refuse(409, 'wrong_state');
+    final userId = sessions[link.boundToken]!;
+    final token = 'linked-${++collects}';
+    sessions[token] = userId;
+    final sealed = link.sealed!;
+    final mac = link.macGrant!;
+    link
+      ..sealed = null
+      ..macGrant = null
+      ..move(LinkState.done);
+    return LinkCollected(
+      token: token,
+      user: users(userId),
+      sealed: sealed,
+      macGrant: tamperGrant ? _flip(mac) : mac,
+    );
+  }
+}

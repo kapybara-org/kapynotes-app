@@ -41,6 +41,7 @@ import 'sync/account.dart';
 import 'sync/auth_api.dart';
 import 'sync/config.dart';
 import 'sync/key_store.dart';
+import 'sync/link_api.dart';
 import 'sync/mcp_web_api.dart';
 import 'sync/sync_api.dart';
 import 'sync/sync_state.dart';
@@ -127,8 +128,17 @@ Future<void> main([List<String> args = const []]) async {
           days: days,
           chats: chats,
           memories: memories,
+          linkApi: HttpLinkApi(
+            baseUrl: Uri.parse(kApiBaseUrl),
+            userAgent: linkUserAgent,
+          ),
         )
       : null;
+  // A link that copied settings wrote them to the store; these read it again.
+  account?.onSettingsCopied = () {
+    prefs.load();
+    shortcuts.load();
+  };
   // Built here rather than inside Account so that a build with no
   // transcription in it simply never sets this, and the queue never runs.
   account?.speechApiFor = (token) =>
