@@ -5329,6 +5329,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       ? (_) => true
       : TaskBoard.listsAsNote(widget.notes.notes);
 
+  /// Whether the list's own notes, before the filter and a search narrow
+  /// them, include a pinned one.
+  bool get _pinnedListed {
+    final pinned = widget.notes.pinnedNoteIds;
+    if (pinned.isEmpty) return false;
+    final listed = _listsAsNote;
+    return _narrowed(
+      widget.notes.search(''),
+    ).any((note) => pinned.contains(note.id) && listed(note));
+  }
+
   List<Note> get _visibleNotes {
     final notes = _filtered(
       _archiveMode
@@ -5633,6 +5644,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               onPinnedShownChanged: phoneWindow(context)
                   ? null
                   : (shown) => widget.prefs.pinnedShown = shown,
+              pinnedListed: _pinnedListed,
               windowBar: SidebarWindowBar(
                 title: _showingPinnedOnly ? 'Pinned' : _listTitle,
                 count: _showingPinnedOnly

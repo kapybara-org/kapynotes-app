@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
+import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/ui/compact_icon_button.dart';
@@ -255,6 +256,7 @@ void main() {
               onPinnedOnlyChanged: (_) {},
               pinnedShown: false,
               onPinnedShownChanged: (_) {},
+              pinnedListed: true,
             ),
           ),
         ),
@@ -348,5 +350,74 @@ void main() {
       find.byKey(const ValueKey('command-menu-row-Call with Arjun')),
       findsOneWidget,
     );
+  }, variant: macOS);
+
+  testWidgets('ticking a View filter that leaves no pinned note in view keeps '
+      'the View menu open, and the pin where it was', (tester) async {
+    await home(tester);
+    final menu = find.byKey(const ValueKey('notes-filter-menu'));
+    await tester.tap(filter);
+    await tester.pumpAndSettle();
+    expect(menu, findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('media-filter-video')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('notes-filter-chip')), findsOneWidget);
+    expect(menu, findsOneWidget);
+    expect(toggle, findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('media-filter-all')));
+    await tester.pumpAndSettle();
+    expect(menu, findsOneWidget);
+    expect(toggle, findsOneWidget);
+  }, variant: macOS);
+
+  testWidgets('the count is the pinned notes the row would show under the '
+      'filters, and goes at none', (tester) async {
+    final notes = NotesStore(MemoryStore());
+    await notes.load();
+    final first = notes.create(body: 'Lisbon trip budget\nFlights for two');
+    final second = notes.create(body: 'Reading list\nPiranesi');
+    notes
+      ..togglePinned(first.id)
+      ..togglePinned(second.id);
+    final count = find.descendant(
+      of: find.byType(PinnedToggle),
+      matching: find.byType(CountBadge),
+    );
+    Future<void> pump(List<Note> shown, {bool listed = true}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: Sidebar(
+              notes: shown,
+              pinnedNoteIds: notes.pinnedNoteIds,
+              selectedId: null,
+              query: '',
+              displayTime: (time) => time,
+              onSearch: () {},
+              onSelect: (_) {},
+              windowBar: const SizedBox(),
+              onPinnedOnlyChanged: (_) {},
+              pinnedShown: false,
+              onPinnedShownChanged: (_) {},
+              pinnedListed: listed,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await pump([first, second]);
+    expect(tester.widget<CountBadge>(count).count, 2);
+    await pump([first]);
+    expect(tester.widget<CountBadge>(count).count, 1);
+    await pump(const []);
+    expect(toggle, findsOneWidget);
+    expect(count, findsNothing);
+    await pump(const [], listed: false);
+    expect(toggle, findsNothing);
   }, variant: macOS);
 }
