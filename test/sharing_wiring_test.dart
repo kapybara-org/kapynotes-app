@@ -507,13 +507,13 @@ void main() {
     await pumpApp(tester, phone: false);
 
     final avatars = find.byKey(const ValueKey('toolbar-members'));
-    final more = find.byKey(const ValueKey('page-more'));
+    final next = find.byKey(const ValueKey('page-calendar'));
     bool tabsShown() =>
         tester.widget<TabRowReveal>(find.byType(TabRowReveal)).shown;
     void flushRight(String where) {
       expect(avatars, findsOneWidget, reason: where);
       expect(
-        tester.getTopLeft(more).dx - tester.getTopRight(avatars).dx,
+        tester.getTopLeft(next).dx - tester.getTopRight(avatars).dx,
         closeTo(8, 0.01),
         reason: where,
       );

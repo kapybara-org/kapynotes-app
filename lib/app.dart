@@ -11,6 +11,7 @@ import 'ai/kapy_chat_book.dart';
 import 'ai/kapy_memory.dart';
 import 'ai/note_media.dart';
 import 'calendar/calendar_source.dart';
+import 'calendar/calendar_times.dart';
 import 'core/app_zoom.dart';
 import 'core/keyring.dart';
 import 'core/platform.dart';
@@ -124,6 +125,7 @@ class KapyNotesApp extends StatefulWidget {
     this.deepLinks,
     this.usage,
     this.calendars,
+    this.calendarTimes,
   });
 
   final LocalStore store;
@@ -200,6 +202,10 @@ class KapyNotesApp extends StatefulWidget {
   /// The calendars, for a test to hand over. Left out, a computer makes its
   /// own, which reads nothing until something shows them.
   final CalendarSource? calendars;
+
+  /// The times tasks and notes keep, for a test to hand over. Left out, the
+  /// ones this build keeps.
+  final CalendarTimes? calendarTimes;
 
   @override
   State<KapyNotesApp> createState() => _KapyNotesAppState();
@@ -1168,6 +1174,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                     recaps: _recaps,
                     titleModel: _titleModel,
                     storeUpdates: _storeUpdates,
+                    calendarTimes: widget.calendarTimes,
                   ),
                 ),
               ),

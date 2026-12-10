@@ -2895,7 +2895,7 @@ class SidebarWindowBar extends StatelessWidget {
     super.key,
     required this.title,
     required this.count,
-    required this.onCreate,
+    this.onCreate,
     required this.onHide,
     this.noun = 'note',
     this.newNoteShortcut,
@@ -2922,7 +2922,9 @@ class SidebarWindowBar extends StatelessWidget {
   /// How many notes the space holds, whatever a search has narrowed the list
   /// to.
   final int count;
-  final VoidCallback onCreate;
+
+  /// New, as a + before hide. Null leaves it out, as over Calendar.
+  final VoidCallback? onCreate;
   final VoidCallback onHide;
 
   /// Named in the + button's tooltip, "New note  ⌘N".
@@ -2949,6 +2951,7 @@ class SidebarWindowBar extends StatelessWidget {
     final onAskKapy = this.onAskKapy;
     final askKapyShortcut = this.askKapyShortcut;
     final onBack = this.onBack;
+    final onCreate = this.onCreate;
     final desktop = AppPlatform.hasPointer;
     final titleStyle = handTitle(
       size: 22,
@@ -3058,19 +3061,21 @@ class SidebarWindowBar extends StatelessWidget {
                     ),
                     gap(),
                   ],
-                  CompactIconButton(
-                    key: const ValueKey('sidebar-new-note'),
-                    tooltip: newTooltip(noun, newNoteShortcut),
-                    semanticLabel: 'New $noun',
-                    extent: extent,
-                    radius: AppRadii.control,
-                    onPressed: onCreate,
-                    icon: KapyIcon(
-                      KapyIcons.addRounded,
-                      size: AppControlMetrics.iconAction,
+                  if (onCreate != null) ...[
+                    CompactIconButton(
+                      key: const ValueKey('sidebar-new-note'),
+                      tooltip: newTooltip(noun, newNoteShortcut),
+                      semanticLabel: 'New $noun',
+                      extent: extent,
+                      radius: AppRadii.control,
+                      onPressed: onCreate,
+                      icon: KapyIcon(
+                        KapyIcons.addRounded,
+                        size: AppControlMetrics.iconAction,
+                      ),
                     ),
-                  ),
-                  gap(),
+                    gap(),
+                  ],
                   CompactIconButton(
                     key: const ValueKey('sidebar-hide'),
                     tooltip: hideShortcut == null

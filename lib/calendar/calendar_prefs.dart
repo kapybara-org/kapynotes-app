@@ -77,6 +77,11 @@ class CalendarPrefs extends ChangeNotifier {
   bool get linkEarlierNotes => _flag('linkEarlier', true);
   set linkEarlierNotes(bool value) => _setFlag('linkEarlier', value);
 
+  /// Whether the calendar panel has shown its first run, the one time it
+  /// offers to connect a calendar.
+  bool get panelIntroSeen => _flag('panelIntroSeen', false);
+  set panelIntroSeen(bool value) => _setFlag('panelIntroSeen', value);
+
   static String _digest(String text) =>
       sha256.convert(utf8.encode(text)).toString().substring(0, 16);
 

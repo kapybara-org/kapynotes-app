@@ -2,15 +2,19 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:kapy_notes/calendar/apple_calendar.dart';
 import 'package:kapy_notes/calendar/calendar_http.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/calendar/calendar_oauth.dart';
 import 'package:kapy_notes/calendar/calendar_prefs.dart';
 import 'package:kapy_notes/calendar/calendar_source.dart';
+import 'package:kapy_notes/calendar/calendar_times.dart';
 import 'package:kapy_notes/calendar/calendar_tokens.dart';
 import 'package:kapy_notes/core/permissions.dart';
 import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/task_board.dart';
+import 'package:kapy_notes/data/task_index.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 
 /// A keychain in memory, counting what it's asked.
@@ -293,3 +297,63 @@ CalendarSource fakeSource({
   now: now,
   probeKeyring: () async {},
 );
+
+/// Times for tasks and notes, as KAPY-116's records will keep them: tasks
+/// found by their words, notes by their ids. Writes are kept and counted.
+class FakeCalendarTimes extends ChangeNotifier implements CalendarTimes {
+  FakeCalendarTimes({
+    Map<String, CalendarTime>? tasks,
+    Map<String, CalendarTime>? notes,
+    this.keeps = true,
+  }) : tasks = tasks ?? {},
+       notes = notes ?? {};
+
+  /// By the task's words.
+  final Map<String, CalendarTime> tasks;
+
+  /// By the note's id.
+  final Map<String, CalendarTime> notes;
+
+  /// Whether a write is kept, or refused as a full account would.
+  bool keeps;
+
+  final List<(String, CalendarTime?)> taskWrites = [];
+  final List<(String, DateTime, CalendarTime?)> noteWrites = [];
+
+  @override
+  CalendarTime? ofTask(TaskEntry entry) {
+    for (final MapEntry(:key, :value) in tasks.entries) {
+      if (wordsDigest(key) == entry.words.v) return value;
+    }
+    return null;
+  }
+
+  @override
+  CalendarTime? ofNote(String noteId) => notes[noteId];
+
+  @override
+  bool setTask(TaskItem task, CalendarTime? time) {
+    taskWrites.add((task.words, time));
+    if (!keeps) return false;
+    if (time == null) {
+      tasks.remove(task.words);
+    } else {
+      tasks[task.words] = time;
+    }
+    notifyListeners();
+    return true;
+  }
+
+  @override
+  bool setNote(String noteId, DateTime day, CalendarTime? time) {
+    noteWrites.add((noteId, day, time));
+    if (!keeps) return false;
+    if (time == null) {
+      notes.remove(noteId);
+    } else {
+      notes[noteId] = time;
+    }
+    notifyListeners();
+    return true;
+  }
+}
