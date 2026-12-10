@@ -64,13 +64,14 @@ void main() {
     TargetPlatform platform = TargetPlatform.macOS,
     Size size = const Size(1440, 900),
     bool withTasks = false,
+    Brightness brightness = Brightness.dark,
   }) async {
     final source = await boardSource(tester, events: events ?? [pricing()]);
     source.prefs.panelIntroSeen = true;
     await pumpForGolden(
       tester,
       size: size,
-      brightness: Brightness.dark,
+      brightness: brightness,
       platform: platform,
       calendars: source,
       withDays: true,
@@ -430,5 +431,45 @@ void main() {
           if (entry.time.v != null) entry,
       ], isEmpty);
     }, variant: onIPhone);
+  });
+
+  group('goldens', () {
+    for (final brightness in Brightness.values) {
+      final name = brightness.name;
+
+      testWidgets('a meeting note beside its Details, $name', (tester) async {
+        await app(tester, brightness: brightness);
+        await openPanel(tester);
+        await meetingNote(tester, pricing());
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/meeting_note_macos_$name.png'),
+        );
+      }, variant: onMac);
+
+      testWidgets("a meeting note as a phone's page, $name", (tester) async {
+        await app(
+          tester,
+          platform: TargetPlatform.iOS,
+          size: const Size(393, 852),
+          brightness: brightness,
+        );
+        final back = key('note-back');
+        if (back.evaluate().isNotEmpty) {
+          await tester.tap(back);
+          await tester.pumpAndSettle();
+        }
+        await tester.tap(key('bar-calendar'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Pricing review with Arjun'));
+        await tester.pumpAndSettle();
+        await tester.tap(key('calendar-details-meeting-note'));
+        await tester.pumpAndSettle();
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/meeting_note_phone_$name.png'),
+        );
+      }, variant: onIPhone);
+    }
   });
 }

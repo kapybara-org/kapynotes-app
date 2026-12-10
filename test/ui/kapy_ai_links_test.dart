@@ -40,13 +40,23 @@ void main() {
   late List<String> opened;
   late bool hasNote;
 
-  Future<void> pump(WidgetTester tester, FakeKapyAi ai) async {
+  Future<void> pump(
+    WidgetTester tester,
+    FakeKapyAi ai, {
+    Brightness brightness = Brightness.dark,
+  }) async {
     opened = [];
+    tester.view.physicalSize = const Size(420, 760);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final controller = KapyAiPanelController()..open();
     addTearDown(controller.dispose);
     await tester.pumpWidget(
       MaterialApp(
-        theme: KapyTheme.dark(),
+        debugShowCheckedModeBanner: false,
+        theme: brightness == Brightness.dark
+            ? KapyTheme.dark()
+            : KapyTheme.light(),
         home: Scaffold(
           body: Center(
             child: SizedBox(
@@ -167,4 +177,23 @@ void main() {
       'Read your calendar, 1 note and 3 tasks',
     );
   });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('golden: a Get me ready answer, ${brightness.name}', (
+      tester,
+    ) async {
+      hasNote = false;
+      await pump(
+        tester,
+        aiWith(answer('a', said), links: const [meeting, note, task]),
+        brightness: brightness,
+      );
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile(
+          'goldens/kapy_ai_get_me_ready_${brightness.name}.png',
+        ),
+      );
+    });
+  }
 }

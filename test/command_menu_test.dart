@@ -1392,6 +1392,16 @@ void main() {
       expect(row('Pricing review'), findsNothing);
     });
 
+    testWidgets('typing finds meetings, dark', (tester) async {
+      await setUpNotes(tester);
+      await pumpMenu(tester, meetings: found);
+      await type(tester, 'pricing');
+      await expectLater(
+        find.byKey(const ValueKey('command-menu')),
+        matchesGoldenFile('goldens/command_menu_dark_meetings.png'),
+      );
+    });
+
     testWidgets('with no calendar there is no Meetings group or pill', (
       tester,
     ) async {
