@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/audio/voice_player.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/context_menu.dart';
 import 'package:kapy_notes/ui/settings_rows.dart';
@@ -291,6 +292,19 @@ void main() {
     await tester.pumpWidget(harness(recording(), player, recordedAt: thisYear));
     expect(find.textContaining('5 Jan · 14:03 · 1:00'), findsOneWidget);
     expect(find.textContaining('${thisYear.year}'), findsNothing);
+    player.dispose();
+  });
+
+  testWidgets("the header's time follows the device's 12-hour clock", (
+    tester,
+  ) async {
+    RegionTime.current.value = const RegionTime(use24Hour: false);
+    addTearDown(() => RegionTime.current.value = const RegionTime());
+    final player = VoicePlayer(backend: _FakeBackend(), files: _alreadyHere);
+    await tester.pumpWidget(
+      harness(recording(), player, recordedAt: DateTime(2025, 11, 19, 18, 40)),
+    );
+    expect(find.text('Wed 19 Nov 2025 · 6:40 PM · 1:00'), findsOneWidget);
     player.dispose();
   });
 
