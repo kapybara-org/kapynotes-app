@@ -29,6 +29,7 @@ import 'package:kapy_notes/sync/account.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_store.dart';
 import 'package:kapy_notes/sync/sync_state.dart';
+import 'package:kapy_notes/ui/calendar/phone_calendar.dart';
 import 'package:kapy_notes/ui/day_strip.dart' show DayPicker;
 import 'package:kapy_notes/ui/editor/note_editor.dart'
     show NoteEditor, NoteEditorState;
@@ -1062,10 +1063,26 @@ void main() {
       await tester.tap(day(17));
       await tester.pumpAndSettle();
       expect(openNoteBody(tester), startsWith('Gym plan'));
+      expect(tabs, findsNWidgets(2));
+    });
+
+    testWidgets('the day already shown, tapped again in the week, opens '
+        'Calendar at that day', (tester) async {
+      seed();
+      await pump(tester);
       await tester.tap(day(17));
       await tester.pumpAndSettle();
-      expect(openNoteBody(tester), startsWith('Gym plan'));
-      expect(tabs, findsNWidgets(2));
+      expect(openNoteBody(tester), startsWith('Budget'));
+
+      await tester.tap(day(17));
+      await tester.pumpAndSettle();
+      expect(find.byType(PhoneCalendar), findsOneWidget);
+      expect(
+        tester.widget<PhoneSpaces>(find.byType(PhoneSpaces)).tab,
+        PhoneTab.calendar,
+      );
+      expect(find.text('Monday'), findsOneWidget);
+      expect(find.textContaining('17 Nov'), findsOneWidget);
     });
 
     testWidgets('a later day tapped in the week shows its notes, which wait '
