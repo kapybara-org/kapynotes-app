@@ -234,6 +234,7 @@ extension _PrivacySection on _SettingsDialogState {
       AppPermission.speechRecognition => 'Speech recognition',
       AppPermission.camera => 'Camera',
       AppPermission.reminders => 'Reminders',
+      AppPermission.calendars => 'Calendars',
       AppPermission.appleNotes => 'Apple Notes, for importing',
     };
     final words = switch (state) {

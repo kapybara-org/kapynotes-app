@@ -11,6 +11,7 @@ enum AppPermission {
   speechRecognition,
   camera,
   reminders,
+  calendars,
   appleNotes,
 }
 
@@ -35,8 +36,8 @@ Future<void> _openAppSettings() => const CameraPhone().openSettings();
 /// A read only asks for the current answer. It never shows the system's
 /// question, so Settings can list every permission without prompting for any.
 ///
-/// Each platform lists the permissions it has: the Mac all five, an iPhone
-/// all but Notes, Android the microphone and camera. Windows and Linux have
+/// Each platform lists the permissions it has: the Mac all six, an iPhone
+/// all but Calendars and Notes, Android the microphone and camera. Windows and Linux have
 /// no such list, so they are never asked. Where the runner can't answer, or
 /// fails to, the map comes back empty and the list stays hidden rather than
 /// showing an error.
@@ -59,7 +60,9 @@ class Permissions {
     if (AppPlatform.isIOS) {
       return [
         for (final permission in AppPermission.values)
-          if (permission != AppPermission.appleNotes) permission,
+          if (permission != AppPermission.appleNotes &&
+              permission != AppPermission.calendars)
+            permission,
       ];
     }
     if (AppPlatform.isAndroid) {
@@ -111,6 +114,7 @@ class Permissions {
       AppPermission.speechRecognition => 'Privacy_SpeechRecognition',
       AppPermission.camera => 'Privacy_Camera',
       AppPermission.reminders => 'Privacy_Reminders',
+      AppPermission.calendars => 'Privacy_Calendars',
       AppPermission.appleNotes => 'Privacy_Automation',
     }}',
   );
