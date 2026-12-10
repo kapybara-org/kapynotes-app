@@ -8,6 +8,7 @@ import 'lexer.dart';
 import 'parser.dart';
 import 'phrases.dart';
 import 'temporal.dart';
+import 'unit.dart';
 import 'unit_registry.dart';
 import 'value.dart';
 
@@ -202,6 +203,13 @@ class CalcEngine {
   /// The date the exchange rates are from, as the total's hover says it.
   final String? ratesAsOf;
 
+  /// The ISO 4217 code a plain number is in, as `500 in usd` and the note's
+  /// total read it: the device region's currency. Null leaves a plain
+  /// number without one, as it is where that currency has no rate.
+  final String? defaultCurrency;
+
+  late final Unit? _plainCurrency = registry.currency(defaultCurrency);
+
   late final Phrases _phrases = Phrases(
     registry: registry,
     now: _now,
@@ -216,6 +224,7 @@ class CalcEngine {
     DateTime Function()? now,
     this.timeZoneId,
     this.ratesAsOf,
+    this.defaultCurrency,
   }) : registry = UnitRegistry(ratesPerUsd: ratesPerUsd),
        _now = now ?? DateTime.now;
 
@@ -228,6 +237,7 @@ class CalcEngine {
     now: _fixed(_now()),
     timeZoneId: timeZoneId,
     ratesAsOf: ratesAsOf,
+    defaultCurrency: defaultCurrency,
   );
 
   CalcEngine._({
@@ -236,6 +246,7 @@ class CalcEngine {
     required DateTime Function() now,
     required this.timeZoneId,
     required this.ratesAsOf,
+    required this.defaultCurrency,
   }) : _now = now;
 
   static DateTime Function() _fixed(DateTime at) =>
@@ -257,7 +268,7 @@ class CalcEngine {
     String body, {
     bool titled = false,
   }) {
-    final scope = CalcScope();
+    final scope = CalcScope(plainCurrency: _plainCurrency);
     final evaluator = Evaluator(
       registry: registry,
       scope: scope,
@@ -482,7 +493,9 @@ class CalcEngine {
   ) {
     final prepared = _prepare(rawLine, scope);
     if (prepared == null) return null;
-    final source = Phrases.spoken(prepared) ?? prepared;
+    final source =
+        Phrases.spoken(prepared, plainCurrency: _plainCurrency != null) ??
+        prepared;
 
     final whole = _evaluateExpression(source, index, evaluator, scope);
     if (whole != null) {

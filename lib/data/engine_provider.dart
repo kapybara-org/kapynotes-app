@@ -6,8 +6,8 @@ import '../calc/highlight.dart';
 import 'layout_prefs.dart';
 import 'rates.dart';
 
-/// Keeps a [CalcEngine] in step with the current exchange rates and the
-/// number system the user has chosen, dating it by [_now]: the clock the
+/// Keeps a [CalcEngine] in step with the current exchange rates, the number
+/// system the user has chosen and the device region's currency, dating it by [_now]: the clock the
 /// notes are dated by, so "today" in a line and "Today" on its card agree.
 ///
 /// The engine is immutable in both, so either change means building a new
@@ -23,10 +23,12 @@ class EngineProvider extends ChangeNotifier {
   int _ratesRevision = -1;
   late DigitGrouping _grouping;
   String? _timeZoneId;
+  late String _currency;
 
   EngineProvider(this._rates, this._prefs, this._now) {
     _grouping = _prefs.digitGrouping;
     _timeZoneId = _prefs.timeZoneId;
+    _currency = _prefs.defaultCurrency;
     _rebuild();
     _rates.addListener(_onRatesChanged);
     _prefs.addListener(_onPrefsChanged);
@@ -48,9 +50,15 @@ class EngineProvider extends ChangeNotifier {
   void _onPrefsChanged() {
     final grouping = _prefs.digitGrouping;
     final timeZoneId = _prefs.timeZoneId;
-    if (grouping == _grouping && timeZoneId == _timeZoneId) return;
+    final currency = _prefs.defaultCurrency;
+    if (grouping == _grouping &&
+        timeZoneId == _timeZoneId &&
+        currency == _currency) {
+      return;
+    }
     _grouping = grouping;
     _timeZoneId = timeZoneId;
+    _currency = currency;
     _rebuild();
     notifyListeners();
   }
@@ -62,6 +70,7 @@ class EngineProvider extends ChangeNotifier {
       timeZoneId: _timeZoneId,
       now: _now,
       ratesAsOf: _rates.refreshedDate.isEmpty ? null : _rates.refreshedDate,
+      defaultCurrency: _currency,
     );
     _highlighter = Highlighter(_engine.registry);
   }

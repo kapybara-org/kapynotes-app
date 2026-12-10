@@ -62,7 +62,7 @@ jobs:
   # No secrets and no approval: a wrong input, copy over a limit or art of the
   # wrong size fails here, before anyone is asked to approve a run.
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -101,7 +101,7 @@ jobs:
   listing:
     needs: verify
     environment: store-release
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     env:
       DRY_RUN: ${{ inputs.dry_run && 'true' || '' }}

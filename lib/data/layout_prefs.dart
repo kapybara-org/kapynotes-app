@@ -4,6 +4,7 @@ import 'dart:ui' show Locale, Offset, PlatformDispatcher, Rect, Size;
 import 'package:flutter/foundation.dart';
 
 import '../calc/format.dart';
+import '../calc/region_currency.dart';
 import '../core/appearance.dart';
 import '../core/editor_font.dart';
 import '../core/platform.dart';
@@ -483,6 +484,12 @@ class LayoutPrefs extends ChangeNotifier {
   /// That choice resolved against the device — what results are formatted in.
   DigitGrouping get digitGrouping =>
       _numberSystem.resolve(_locale(), region: _region);
+
+  /// The currency a plain number is in, an ISO 4217 code: the device
+  /// region's, as [digitGrouping] reads it, so INR in India. US dollars,
+  /// which the rates are quoted in, where the device names no region.
+  String get defaultCurrency =>
+      currencyForRegion(_region ?? _locale().countryCode) ?? 'USD';
 
   /// The sample the settings dialog shows beside [system], resolved against
   /// the same device results are formatted for: 12,34,567 or 1,234,567.
@@ -1215,9 +1222,9 @@ class LayoutPrefs extends ChangeNotifier {
   Future<void> _loadRegion() async {
     final region = await _readRegion();
     if (region == null || region == _region) return;
-    final before = digitGrouping;
+    final before = (digitGrouping, defaultCurrency);
     _region = region;
-    if (digitGrouping != before) notifyListeners();
+    if ((digitGrouping, defaultCurrency) != before) notifyListeners();
   }
 
   /// An unrecognised stored name means a downgrade or a hand-edited file;

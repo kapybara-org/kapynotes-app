@@ -215,9 +215,10 @@ class Phrases {
   ]);
 
   /// A scaled amount converted to a currency, as '2 lakh in usd', with no
-  /// currency of its own. The scale words are Indian, so the amount counts as
-  /// rupees. One with a currency before it, as '₹2 lakh in usd' and 'INR 2 lakh
-  /// in usd', is left to [_scaled] and the engine.
+  /// currency of its own. It is a plain number, in the default currency where
+  /// the engine has one, and in rupees, as the scale words are Indian, where
+  /// it has none. One with a currency before it, as '₹2 lakh in usd' and 'INR
+  /// 2 lakh in usd', is left to [_scaled] and the engine.
   static final RegExp _scaledToConvert = _spokenPattern(
     '(?<![\\p{L}\\p{M}\\p{N}.,])(?<!(?:$_money)\\s*)'
     '$_number\\s*($_scale)$_end\\s+(?:in|to)\\s+($_money)$_end',
@@ -270,8 +271,10 @@ class Phrases {
   );
 
   /// [text] with its spoken amounts written as ordinary ones, '15 dollars and
-  /// 20 cents' as '15.2 usd', or null where it holds none.
-  static String? spoken(String source) {
+  /// 20 cents' as '15.2 usd', or null where it holds none. With
+  /// [plainCurrency], a plain number has a currency, which a scaled amount
+  /// converted as '2 lakh in usd' is left in.
+  static String? spoken(String source, {bool plainCurrency = false}) {
     final text = _decomposed(source);
     var written = text.replaceAllMapped(_spelled, (m) {
       final number = _spelledValue(text, m);
@@ -298,7 +301,8 @@ class Phrases {
         return m.group(0)!;
       }
       final scale = _scales[m.group(2)!.toLowerCase()]!;
-      return '${double.parse(m.group(1)!) * scale} inr in $target';
+      final amount = double.parse(m.group(1)!) * scale;
+      return plainCurrency ? '$amount in $target' : '$amount inr in $target';
     });
     written = written.replaceAllMapped(_compoundAmount, (m) {
       final code = _majors[m.group(2)!.toLowerCase()]!;

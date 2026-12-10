@@ -33,7 +33,7 @@ env:
 jobs:
   android:
     if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'widgets'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -61,6 +61,10 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
 
       - run: flutter pub get --enforce-lockfile
+
+      # The NDK Flutter asks for, with retries, before Gradle fetches it once
+      # with none (KAP-832).
+      - run: bash tool/ci/android_ndk.sh
 
       - name: Build the app and its widget tests
         run: |

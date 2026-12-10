@@ -692,8 +692,9 @@ The spec described an Electron build. These changed for Flutter:
   append position without saving empty lines. It can be disabled in Settings
   › General.
 - Shortcuts: `⌘/Ctrl N` new note, `⌘/Ctrl F` find in the open note,
-  `⌘/Ctrl K` search every note (`⇧⌘F` / `Ctrl+Shift+F` does too), and link
-  the selected words while some are selected, `⌘/Ctrl S` toggle sidebar,
+  `⌘/Ctrl K` search every note, wherever the caret is (`⇧⌘F` /
+  `Ctrl+Shift+F` does too), `⇧⌘K` / `Ctrl+Shift+K` link the selected words,
+  `⌘/Ctrl S` toggle sidebar,
   `⇧⌘⌫` / `Ctrl+Shift+Delete` archive the note, `⇧⌘T` / `Ctrl+Shift+T`
   reopen closed tabs, the last first. Two more are registered with the OS
   and answer from inside any other app — which also means every other app

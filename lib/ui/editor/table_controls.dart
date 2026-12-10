@@ -2,7 +2,15 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart'
-    show PointerDeviceKind, kPrimaryButton, kSecondaryButton, kTouchSlop;
+    show
+        GestureBinding,
+        PointerDeviceKind,
+        PointerEvent,
+        PointerHoverEvent,
+        PointerRemovedEvent,
+        kPrimaryButton,
+        kSecondaryButton,
+        kTouchSlop;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -582,6 +590,11 @@ typedef _Resize = ({
 
 class _TableControlsLayerState extends State<TableControlsLayer> {
   Offset? _pointer;
+
+  /// Where the mouse is over the layer. Over the open cell it stands in for
+  /// [_pointer], since the cell's field is drawn above this layer and keeps
+  /// the pointer's hover from reaching it.
+  Offset? _mouse;
   bool _rebuildScheduled = false;
   _Drag? _drag;
   _Resize? _resize;
@@ -596,6 +609,7 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
     super.initState();
     widget.repaint.addListener(_afterLayout);
     widget.controller.addListener(_afterLayout);
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_followOverCell);
   }
 
   @override
@@ -613,6 +627,7 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
 
   @override
   void dispose() {
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_followOverCell);
     _clearGesture();
     widget.repaint.removeListener(_afterLayout);
     widget.controller.removeListener(_afterLayout);
@@ -629,6 +644,50 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
       if (mounted) setState(() {});
     });
     SchedulerBinding.instance.ensureVisualUpdate();
+  }
+
+  /// Follows the mouse over the layer, so that the open cell knows where it
+  /// rests: after the click that opened the cell, too, which lands before the
+  /// cell is open.
+  void _followOverCell(PointerEvent event) {
+    if (widget.touch || event.kind != PointerDeviceKind.mouse) return;
+    if (event is! PointerHoverEvent &&
+        event is! PointerDownEvent &&
+        event is! PointerUpEvent &&
+        event is! PointerRemovedEvent) {
+      return;
+    }
+    final box = context.findRenderObject() as RenderBox?;
+    final inside =
+        event is! PointerRemovedEvent &&
+        box != null &&
+        box.attached &&
+        box.hasSize &&
+        box.size.contains(box.globalToLocal(event.position));
+    final at = inside ? event.position : null;
+    if (at == _mouse) return;
+    _mouse = at;
+    if (widget.editing != null && mounted) setState(() {});
+  }
+
+  /// [_mouse] when it is over the open cell, read once the grid is laid out.
+  Offset? _mouseOverOpenCell() {
+    final at = _mouse;
+    final editing = widget.editing;
+    if (at == null || editing == null) return null;
+    final frame = _frame(editing.table);
+    if (frame == null ||
+        editing.row >= frame.rows ||
+        editing.column >= frame.columns) {
+      return null;
+    }
+    final cell = Rect.fromLTRB(
+      frame.columnEdges[editing.column],
+      frame.rowEdges[editing.row],
+      frame.columnEdges[editing.column + 1],
+      frame.rowEdges[editing.row + 1],
+    );
+    return cell.contains(at) ? at : null;
   }
 
   TableFrame? _frame(int table) {
@@ -847,7 +906,7 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
     final selected = widget.controller.selected;
     final drag = _drag;
     final resize = _resize;
-    final pointer = _pointer;
+    final pointer = _pointer ?? _mouseOverOpenCell();
     final children = <Widget>[];
     final handles = <Rect>[];
     widget.controller._handles = handles;

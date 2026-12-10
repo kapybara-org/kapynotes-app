@@ -917,6 +917,42 @@ void main() {
       expect(controller.text, 'Read the [site](https://kapynotes.app) today');
     });
 
+    testWidgets('link: at 400 px the field gives up width, so Link and its '
+        'way back stay in the window', (tester) async {
+      tester.view.physicalSize = const Size(400, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      _taken.value = const EdgeInsets.only(left: 48);
+      addTearDown(() => _taken.value = EdgeInsets.zero);
+      await tester.pumpWidget(_editor('Read the site today'));
+      await tester.pumpAndSettle();
+      await _select(tester, 'today');
+      await _chord(tester, ShortcutAction.formatLink);
+
+      final field = find.byKey(const ValueKey('selection-link-field'));
+      expect(field, findsOneWidget);
+      final pane = tester.getRect(find.byType(NoteEditor));
+      for (final key in [
+        'selection-bubble',
+        'selection-link-apply',
+        'selection-link-cancel',
+      ]) {
+        final rect = tester.getRect(find.byKey(ValueKey(key)));
+        expect(rect.left, greaterThanOrEqualTo(pane.left), reason: key);
+        expect(rect.right, lessThanOrEqualTo(pane.right), reason: key);
+      }
+      expect(tester.getSize(field).width, greaterThan(120));
+      expect(tester.takeException(), isNull);
+
+      await tester.enterText(field, 'https://kapynotes.app');
+      await tester.tap(find.byKey(const ValueKey('selection-link-apply')));
+      await tester.pumpAndSettle();
+      expect(
+        _controller(tester).text,
+        'Read the site [today](https://kapynotes.app)',
+      );
+    });
+
     testWidgets('Text ▾ turns the line into a heading or a list', (
       tester,
     ) async {

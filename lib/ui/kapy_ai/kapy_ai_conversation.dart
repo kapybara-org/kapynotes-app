@@ -1944,7 +1944,12 @@ class KapyAiNotice extends StatelessWidget {
         [...offersIn(fallbacks, alwaysPick: !retry), if (retry) tryAgain],
       ),
     };
-    return DecoratedBox(
+    final lead = switch (pending) {
+      KapyCloudLocked(signIn: true) when !upFront && onSignIn != null =>
+        _signedOutLine(ai.accounts),
+      _ => null,
+    };
+    final card = DecoratedBox(
       key: const ValueKey('kapy-ai-notice'),
       decoration: BoxDecoration(
         color: palette.editorBackground,
@@ -2004,6 +2009,42 @@ class KapyAiNotice extends StatelessWidget {
         ),
       ),
     );
+    if (lead == null) return card;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          lead,
+          key: const ValueKey('kapy-ai-signed-out-line'),
+          style: kapyText(13.5, 21, palette.textPrimary),
+        ),
+        const SizedBox(height: 10),
+        card,
+      ],
+    );
+  }
+
+  /// Said above the card when nobody is signed in, the way an answer would
+  /// be: the apps this platform lets the person connect, which answer without
+  /// Pro. Null where it offers none, since the card says the rest.
+  static String? _signedOutLine(List<KapyAccountState> accounts) {
+    String named(Iterable<KapyAccountState> tools) =>
+        tools.map((tool) => kapyAccountName(tool.kind)).join(' or ');
+    final tools = [
+      for (final account in accounts)
+        if (account.kind != KapyAccountKind.openRouter) account,
+    ];
+    final ready = [
+      for (final tool in tools)
+        if (tool.enabled && tool.status == KapyAccountStatus.connected) tool,
+    ];
+    if (ready.isNotEmpty) {
+      return '${named(ready)} can answer this now. Switch to '
+          '${ready.length == 1 ? 'it' : 'one'} below.';
+    }
+    if (tools.isEmpty) return null;
+    return '${named(tools)} can answer without Pro. Connect '
+        '${tools.length == 1 ? 'it' : 'one'} to ask now.';
   }
 
   /// Kapy AI Cloud won't answer yet: what the person can do about it, and

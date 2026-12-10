@@ -64,6 +64,7 @@ void main() {
           width: 240,
           child: TreeNoteFace(
             note: Note(id: 'n', body: 'Trip', createdAt: now, updatedAt: now),
+            line: null,
             inset: 8,
             selected: false,
             hovering: true,
