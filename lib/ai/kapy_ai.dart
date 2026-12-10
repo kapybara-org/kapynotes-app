@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../recaps/recap_period.dart';
 import 'answer_engine.dart';
+import 'meeting_brief.dart';
 import 'answer_markdown.dart';
 import 'kapy_actions.dart';
 import 'kapy_memory.dart';
@@ -1030,6 +1031,17 @@ abstract class KapyAi extends ChangeNotifier {
   /// notes it read that are still here and not hidden. Empty makes no link
   /// live.
   String linkSources(KapyChat chat, KapyMessage answer) => '';
+
+  /// Where a question that asks to get ready for a meeting finds it, the
+  /// last note with the same people and what's still open (F11). Set by the
+  /// window that holds the calendar; null where there is none.
+  KapyMeetingReader? meetings;
+
+  /// For an answer about a meeting, the meetings, notes and tasks it may
+  /// name, each a link that opens it (V10); null for any other answer, which
+  /// shows the notes it read. Held in memory only: a meeting's details never
+  /// leave this device.
+  List<KapyLink>? linksOf(KapyMessage answer) => null;
 
   /// The sources box's line under each note [answer] looked at more of than
   /// its words, by note id: "2 pictures · a drawing · budget.pdf".

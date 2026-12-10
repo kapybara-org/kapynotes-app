@@ -17,6 +17,7 @@ import '../calendar/calendar_region.dart';
 import '../calendar/calendar_source.dart';
 import '../calendar/calendar_times.dart';
 import '../calendar/meeting_notes.dart';
+import '../ai/meeting_brief.dart';
 import '../audio/voice_player.dart';
 import '../audio/voice_recording_controller.dart';
 import '../billing/note_limit.dart';
@@ -165,6 +166,7 @@ import 'calendar/calendar_parts.dart';
 import 'calendar/calendar_sidebar.dart';
 import 'calendar/calendar_when.dart';
 import 'calendar/meeting_line.dart';
+import 'kapy_ai/kapy_ai_links.dart';
 import 'calendar/phone_calendar.dart';
 import 'store_update_notice.dart';
 import 'storage_full_sheet.dart';
@@ -691,6 +693,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _kapyPanel.addListener(_onKapyPanel);
     _calendarMemory.addListener(_onCalendarPanel);
     _kapyAi?.periods = _readPeriod;
+    _kapyAi?.meetings = _meetingBrief;
     _kapyAi?.host = _kapyHost;
     if (widget.titleModel case final model?) {
       _namer = NoteNamer(
@@ -805,6 +808,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _newFolder.dispose();
     _kapyAi?.removeListener(_onKapyAi);
     if (_kapyAi?.periods == _readPeriod) _kapyAi?.periods = null;
+    if (_kapyAi?.meetings == _meetingBrief) _kapyAi?.meetings = null;
     if (_kapyAi?.host == _kapyHost) _kapyAi?.host = null;
     _kapyPanel.removeListener(_onKapyPanel);
     _calendarMemory.removeListener(_onCalendarPanel);
@@ -4584,23 +4588,25 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // Built with the page, so "This note" is the note on screen whenever a
     // tab, a day or a note opened from anywhere changes it.
     _kapyPanel.follow(_kapyNoteOnScreen, quietly: true);
-    return KapyAiPanel(
-      kapyAi: ai,
-      compact: compact,
-      inSheet: inSheet,
-      besideChats: besideChats,
-      onExpand: onExpand,
-      controller: _kapyPanel,
-      noteOf: _kapyNoteOf,
-      onOpenNote: onOpenNote,
-      onManageAccounts: () => _manageKapyAccounts(ai),
-      onSignIn: _kapySignIn,
-      onUpgrade: _kapyUpgrade,
-      onAddToNote: _kapyAddToNote,
-      addToNoteTitle: widget.notes.byId(_selectedId ?? '')?.title,
-      onClose: onClose,
-      now: widget.notes.now,
-      mentionPlace: _kapyMentionPlace,
+    return _withKapyLinks(
+      KapyAiPanel(
+        kapyAi: ai,
+        compact: compact,
+        inSheet: inSheet,
+        besideChats: besideChats,
+        onExpand: onExpand,
+        controller: _kapyPanel,
+        noteOf: _kapyNoteOf,
+        onOpenNote: onOpenNote,
+        onManageAccounts: () => _manageKapyAccounts(ai),
+        onSignIn: _kapySignIn,
+        onUpgrade: _kapyUpgrade,
+        onAddToNote: _kapyAddToNote,
+        addToNoteTitle: widget.notes.byId(_selectedId ?? '')?.title,
+        onClose: onClose,
+        now: widget.notes.now,
+        mentionPlace: _kapyMentionPlace,
+      ),
     );
   }
 
@@ -4794,8 +4800,131 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       : MeetingLineScope(
           open: _openNoteMeeting,
           colorOf: _meetingColor,
+          child: _withKapyLinks(child),
+        );
+
+  /// [child] with a meeting answer's names opening what they name.
+  Widget _withKapyLinks(Widget child) => _calendars == null
+      ? child
+      : KapyLinkScope(
+          open: _openKapyLink,
+          meetingNote: _kapyMeetingNote,
+          hasMeetingNote: _kapyHasMeetingNote,
           child: child,
         );
+
+  /// The meeting a Kapy AI link names, while the calendar still holds it.
+  CalendarEvent? _linkedMeeting(KapyLink link) {
+    final source = _calendars;
+    if (source == null) return null;
+    final window = source.window;
+    return source
+        .eventsBetween(window.start, window.end)
+        .where((event) => event.key == link.id)
+        .firstOrNull;
+  }
+
+  /// A name in a meeting answer: a meeting opens its Details, a note opens
+  /// beside it, a task opens in Tasks.
+  void _openKapyLink(KapyLink link) {
+    switch (link.kind) {
+      case KapyLinkKind.meeting:
+        final event = _linkedMeeting(link);
+        if (event == null) return;
+        if (_touchLayout) {
+          unawaited(
+            showCalendarDetails(
+              context,
+              pick: MeetingPick(event),
+              agenda: _calendarAgenda(),
+              events: [event],
+              source: _calendars,
+              actions: _calendarActions,
+              now: widget.notes.now,
+            ),
+          );
+        } else {
+          _calendarMemory
+            ..setPanelOpen(true)
+            ..pickInPanel(MeetingPick(event));
+        }
+      case KapyLinkKind.note:
+        _openKapySource(link.id);
+      case KapyLinkKind.task:
+        _openCalendarTask(link.id);
+    }
+  }
+
+  void _kapyMeetingNote(KapyLink link) {
+    if (_linkedMeeting(link) case final event?) _meetingNote(event);
+  }
+
+  bool _kapyHasMeetingNote(KapyLink link) => switch (_linkedMeeting(link)) {
+    final event? => _meetingNoteOf(event) != null,
+    null => false,
+  };
+
+  /// "Get me ready" (F11): the meeting a question asks about, today's or
+  /// tomorrow's among what the calendar already holds, with the last note
+  /// with any of the same people and what's still open in it. Reads no
+  /// calendar: only what a calendar view read before.
+  KapyMeetingBrief? _meetingBrief(String question) {
+    final source = _calendars;
+    if (source == null) return null;
+    final now = widget.notes.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final events = [
+      for (final event in source.eventsBetween(
+        today,
+        DateTime(today.year, today.month, today.day + 2),
+      ))
+        if (!event.allDay) event,
+    ];
+    final next = events.indexWhere((event) => event.end.isAfter(now));
+    final picked = namedMeeting(question, [
+      for (final event in events) event.title,
+    ], next: next < 0 ? null : next);
+    if (picked == null) return null;
+    final event = events[picked];
+    final days = widget.days;
+    final earlierId = days == null
+        ? null
+        : earlierNoteWithSamePeople(event, days, widget.notes.byId);
+    final agenda = _calendarAgenda();
+    final earlier = earlierId == null ? null : agenda.note(earlierId);
+    final open = earlier == null
+        ? const <AgendaTask>[]
+        : agenda.openTasksIn(earlier.note.id);
+    return KapyMeetingBrief(
+      text: meetingBriefText(
+        event,
+        now: now,
+        region: CalendarRegion.of(context),
+        place: eventPlace(event),
+        earlier: earlier == null
+            ? null
+            : (title: earlier.note.title, day: earlier.day),
+        open: [
+          for (final task in open)
+            (
+              words: task.words,
+              time: switch (task.time) {
+                final time? => calendarTimeStart(time),
+                null => null,
+              },
+            ),
+        ],
+      ),
+      noteIds: [?earlier?.note.id],
+      links: [
+        KapyLink(KapyLinkKind.meeting, event.key, event.title.trim()),
+        if (earlier != null)
+          KapyLink(KapyLinkKind.note, earlier.note.id, earlier.note.title),
+        for (final task in open)
+          KapyLink(KapyLinkKind.task, task.id, task.words),
+      ],
+    );
+  }
 
   Color _meetingColor(NoteMeeting meeting) =>
       eventColor(_calendars, meetingEventOf(meeting, _calendars));
@@ -6145,6 +6274,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                       assistant: _kapyAiButton(
                                         extent: PageToolbar.buttonExtent,
                                         pageBar: true,
+                                      ),
+                                      moreActions: const [
+                                        KapyMenuAction(
+                                          value: 'calendar-settings',
+                                          label: 'Calendar settings',
+                                          icon: KapyIcons.settingsGearOutlined,
+                                        ),
+                                      ],
+                                      onMore: (_, _) => _showSettings(
+                                        section: SettingsSection.calendars,
                                       ),
                                       updates: widget.updates,
                                     ),

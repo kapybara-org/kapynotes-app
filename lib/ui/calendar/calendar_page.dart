@@ -745,8 +745,8 @@ class _GridMeeting extends StatelessWidget {
   final bool past;
   final VoidCallback onTap;
 
-  /// The titles of the notes made from it, under its time where there's
-  /// room.
+  /// The titles of the notes made from it: a note mark after its title
+  /// (V03), naming them on hover.
   final List<String> notes;
 
   @override
@@ -781,18 +781,37 @@ class _GridMeeting extends StatelessWidget {
                         ? MainAxisAlignment.center
                         : MainAxisAlignment.start,
                     children: [
-                      Text(
-                        event.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: chromeStyle(
-                          size: 11.5,
-                          line: 15,
-                          weight: AppWeight.medium,
-                          color: past
-                              ? palette.textSecondary
-                              : palette.textPrimary,
-                        ),
+                      Row(
+                        spacing: 4,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              event.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: chromeStyle(
+                                size: 11.5,
+                                line: 15,
+                                weight: AppWeight.medium,
+                                color: past
+                                    ? palette.textSecondary
+                                    : palette.textPrimary,
+                              ),
+                            ),
+                          ),
+                          if (notes.isNotEmpty)
+                            Tooltip(
+                              message: notes.join('\n'),
+                              child: KapyIcon(
+                                KapyIcons.noteOutlined,
+                                key: ValueKey(
+                                  'calendar-meeting-notes-${event.key}',
+                                ),
+                                size: 11,
+                                color: palette.textSecondary,
+                              ),
+                            ),
+                        ],
                       ),
                       if (box.maxHeight >= 34)
                         Text(
@@ -804,36 +823,6 @@ class _GridMeeting extends StatelessWidget {
                             weight: AppWeight.regular,
                             color: palette.textSecondary,
                             tabular: true,
-                          ),
-                        ),
-                      if (notes.isNotEmpty && box.maxHeight >= 52)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 3),
-                          child: Row(
-                            key: ValueKey(
-                              'calendar-meeting-notes-${event.key}',
-                            ),
-                            spacing: 4,
-                            children: [
-                              KapyIcon(
-                                KapyIcons.noteOutlined,
-                                size: 11,
-                                color: palette.textSecondary,
-                              ),
-                              Flexible(
-                                child: Text(
-                                  notes.first,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: chromeStyle(
-                                    size: 11,
-                                    line: 14,
-                                    weight: AppWeight.regular,
-                                    color: palette.textSecondary,
-                                  ),
-                                ),
-                              ),
-                            ],
                           ),
                         ),
                     ],
