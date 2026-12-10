@@ -332,4 +332,21 @@ void main() {
     expect(toggle, findsNothing);
     expect(find.byKey(const ValueKey('phone-pinned-cards')), findsOneWidget);
   });
+
+  testWidgets('Quick find still finds a pinned note while Pinned is put '
+      'away', (tester) async {
+    await home(tester);
+    expect(row, findsNothing);
+    await tester.tap(find.byKey(const ValueKey('sidebar-search-box')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('command-menu-field')),
+      'Arjun',
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('command-menu-row-Call with Arjun')),
+      findsOneWidget,
+    );
+  }, variant: macOS);
 }
