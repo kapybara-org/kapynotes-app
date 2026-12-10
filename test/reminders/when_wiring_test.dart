@@ -8,8 +8,12 @@ import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/task_board.dart';
 import 'package:kapy_notes/data/task_index.dart';
 import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/notify/reminder_scheduler.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
+import 'package:kapy_notes/ui/reminders/when_route.dart' show showWhen;
+import 'package:kapy_notes/ui/reminders/when_picker.dart' show WhenFor;
+import 'package:kapy_notes/ui/reminders/reminder_scope.dart';
 import 'package:kapy_notes/ui/reminders/reminder_notices.dart';
 import 'package:kapy_notes/ui/reminders/reminder_time.dart';
 import 'package:kapy_notes/ui/tasks/task_details_sheet.dart';
@@ -19,6 +23,7 @@ import 'package:kapy_notes/ui/tasks/tasks_screen.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../kapy_icon_finder.dart';
+import '../notify/fakes.dart' show FakeHost;
 import '../test_fonts.dart';
 
 class _MemoryStore extends LocalStore {
@@ -352,7 +357,7 @@ void main() {
     Future<void> pumpRow(
       WidgetTester tester, {
       required bool touch,
-      required bool reminds,
+      KapyIconData? timeMark,
     }) async {
       AppPlatform.debugTargetPlatformOverride = touch
           ? TargetPlatform.iOS
@@ -373,7 +378,7 @@ void main() {
                 note: note,
                 glance: NoteGlance.of(note, null),
                 date: 'Fri 10:00',
-                reminds: reminds,
+                timeMark: timeMark,
                 selected: false,
                 hovering: false,
                 touch: touch,
@@ -386,25 +391,91 @@ void main() {
 
     for (final touch in [false, true]) {
       final where = touch ? 'phone' : 'desktop';
-      testWidgets('a grey bell before the time when it reminds ($where)', (
-        tester,
-      ) async {
-        await pumpRow(tester, touch: touch, reminds: true);
-        final bell = find.byKey(const ValueKey('note-row-bell'));
-        expect(bell, findsOneWidget);
-        expect(
-          find.descendant(of: bell, matching: find.text('Fri 10:00')),
-          findsOneWidget,
-        );
-        final icon = tester.widget<KapyIcon>(
-          find.descendant(of: bell, matching: findKapyIcon(ReminderIcons.bell)),
-        );
-        expect(icon.color, tester.element(bell).palette.textTertiary);
+      for (final (mark, what) in [
+        (ReminderIcons.bell, 'a bell when it reminds'),
+        (KapyIcons.scheduleRounded, "a clock when it doesn't"),
+      ]) {
+        testWidgets('a grey glyph before the time: $what ($where)', (
+          tester,
+        ) async {
+          await pumpRow(tester, touch: touch, timeMark: mark);
+          final marked = find.byKey(const ValueKey('note-row-time'));
+          expect(marked, findsOneWidget);
+          expect(
+            find.descendant(of: marked, matching: find.text('Fri 10:00')),
+            findsOneWidget,
+          );
+          final icon = tester.widget<KapyIcon>(
+            find.descendant(of: marked, matching: findKapyIcon(mark)),
+          );
+          final palette = tester.element(marked).palette;
+          expect(icon.color, palette.textTertiary);
+          final bellSize = icon.size;
 
-        await pumpRow(tester, touch: touch, reminds: false);
-        expect(find.byKey(const ValueKey('note-row-bell')), findsNothing);
-        expect(find.text('Fri 10:00'), findsOneWidget);
-      });
+          await pumpRow(tester, touch: touch, timeMark: ReminderIcons.bell);
+          expect(
+            tester.widget<KapyIcon>(findKapyIcon(ReminderIcons.bell)).size,
+            bellSize,
+            reason: 'the clock takes the bell\'s size',
+          );
+
+          await pumpRow(tester, touch: touch);
+          expect(find.byKey(const ValueKey('note-row-time')), findsNothing);
+          expect(find.text('Fri 10:00'), findsOneWidget);
+        });
+      }
     }
+  });
+
+  testWidgets("on Linux, When's Keep running… closes When and opens Settings "
+      'at that row', (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+    final reminders = ReminderScheduler(
+      host: FakeHost(),
+      read: () => const [],
+      store: _MemoryStore(),
+    );
+    addTearDown(reminders.dispose);
+    final opened = <String>[];
+    await tester.binding.setSurfaceSize(const Size(1000, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: KapyTheme.dark(),
+        builder: (context, child) => ReminderScope(
+          reminders: reminders,
+          syncOn: () => false,
+          keepsRunning: () => false,
+          openKeepRunning: () => opened.add('keep running'),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showWhen(
+                context,
+                kind: WhenFor.task,
+                now: () => DateTime(2026, 11, 17, 9),
+                onSave: (_) {},
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('when-popover')), findsOneWidget);
+    expect(
+      find.text(
+        'Kapy Notes needs to be running on this computer to remind you.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Keep running\u2026'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('when-popover')), findsNothing);
+    expect(opened, ['keep running']);
   });
 }

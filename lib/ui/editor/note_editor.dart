@@ -9456,6 +9456,7 @@ class NoteEditorState extends State<NoteEditor> with WidgetsBindingObserver {
                     NoteDayScope.maybeOf(context)?.shownDayOf(widget.noteId) ??
                     dateOnly(displayTime(widget.lastUpdatedAt ?? now)),
                 phone: widget.phone,
+                now: widget.now ?? DateTime.now,
               ),
               edited: displayTime(widget.lastUpdatedAt ?? now),
               today: displayTime(now),

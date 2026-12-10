@@ -123,6 +123,7 @@ Future<_Panel> _pumpPanel(WidgetTester tester, {required bool takesKey}) async {
             find: () => opened.add('find'),
             newTask: () => opened.add('new task'),
             openSettings: () => opened.add('settings'),
+            openKeepRunning: () => opened.add('keep running'),
             explainNoteLimit: () => opened.add('limit'),
           )),
           isTaken: (_) => false,

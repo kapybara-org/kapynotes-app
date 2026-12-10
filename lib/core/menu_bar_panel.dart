@@ -16,6 +16,7 @@ typedef MenuBarWindowActions = ({
   VoidCallback find,
   VoidCallback newTask,
   VoidCallback openSettings,
+  VoidCallback openKeepRunning,
   VoidCallback explainNoteLimit,
 });
 

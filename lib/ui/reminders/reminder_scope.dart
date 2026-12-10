@@ -17,6 +17,7 @@ class ReminderScope extends InheritedNotifier<Listenable> {
     required this.reminders,
     required this.syncOn,
     required this.keepsRunning,
+    this.openKeepRunning,
     required super.child,
   }) : super(notifier: reminders.deviceState);
 
@@ -28,6 +29,10 @@ class ReminderScope extends InheritedNotifier<Listenable> {
   /// Whether the app stays running with its window closed, which is the only
   /// way Linux reminds.
   final bool Function() keepsRunning;
+
+  /// Opens Settings at Keep running, for Linux's can't-remind line. Null
+  /// where the app has no window to open it in.
+  final VoidCallback? openKeepRunning;
 
   static ReminderScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<ReminderScope>();
@@ -50,15 +55,24 @@ class ReminderScope extends InheritedNotifier<Listenable> {
   void askPermission() => unawaited(reminders.askPermission());
 
   /// The line When shows above its button, if any: this device can't remind
-  /// (P10, D5), or Android may run a reminder late (P9).
-  Widget? notice() {
+  /// (P10, D5), or Android may run a reminder late (P9). A link that leads
+  /// elsewhere in the app first calls [leave], which closes When.
+  Widget? notice({required VoidCallback leave}) {
     if (cantRemind) {
       return CantRemindLine(
         device: device,
         hasAsked: reminders.hasAsked,
         syncOn: syncOn(),
         onAskPermission: askPermission,
-        onOpenSettings: () => unawaited(_openSettings()),
+        onOpenSettings: device != ReminderDevice.linux
+            ? () => unawaited(_openSettings())
+            : switch (openKeepRunning) {
+                null => null,
+                final open => () {
+                  leave();
+                  open();
+                },
+              },
       );
     }
     if (reminders.mayComeLate.value) {

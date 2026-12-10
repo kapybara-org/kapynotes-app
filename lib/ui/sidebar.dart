@@ -40,6 +40,7 @@ import '../recaps/recap_period.dart';
 import '../recaps/recap_timeline.dart';
 import 'note_day_scope.dart';
 import 'notes_grouping.dart';
+import 'reminders/reminder_notices.dart' show ReminderIcons;
 import 'reminders/reminder_time.dart' show atMinute, listWhen;
 import 'notes_list.dart';
 import 'phone_home_header.dart' show PhoneTitleBar;
@@ -4618,7 +4619,9 @@ class _NoteRowState extends State<NoteRow> {
       ),
       NoteRowStyle.row || NoteRowStyle.touch => NoteListRowFace(
         touch: touch,
-        reminds: upcoming && noteTime.alert && (touch || live == null),
+        timeMark: upcoming && (touch || live == null)
+            ? (noteTime.alert ? ReminderIcons.bell : KapyIcons.scheduleRounded)
+            : null,
         carded: widget.carded,
         onPage: widget.onPage,
         note: note,

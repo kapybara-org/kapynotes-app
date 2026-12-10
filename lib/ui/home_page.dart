@@ -759,6 +759,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       find: () => unawaited(_openCommandMenu()),
       newTask: _newTask,
       openSettings: _showSettings,
+      openKeepRunning: () => _showSettings(
+        section: SettingsSection.general,
+        reveal: 'keep-running-toggle',
+      ),
       explainNoteLimit: () => unawaited(_explainNoteLimit(creating: true)),
     );
     // The controller owns the microphone but knows nothing about notes or
@@ -2749,12 +2753,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     }, focus: false);
   }
 
-  /// Remind me… or Change reminder…, opening When for [note].
+  /// Remind me…, Change reminder… or Change time…, opening When for [note].
   KapyMenuAction _whenAction(Note note) => KapyMenuAction(
     value: 'when',
-    label: widget.days?.timeOf(note.id) == null
-        ? 'Remind me…'
-        : 'Change reminder…',
+    label: switch (widget.days?.timeOf(note.id)) {
+      null => 'Remind me…',
+      NoteTime(alert: true) => 'Change reminder…',
+      _ => 'Change time…',
+    },
     icon: ReminderIcons.bell,
   );
 

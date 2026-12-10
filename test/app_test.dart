@@ -4783,6 +4783,24 @@ void main() {
     expect(find.byKey(const ValueKey('keep-running-toggle')), findsOneWidget);
   });
 
+  testWidgets("the window's Keep running action opens Settings at that row, "
+      "as Linux's can't-remind line asks", (tester) async {
+    AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+    final integration = DesktopIntegration(layoutPrefs: prefs);
+    await pumpApp(tester, desktopIntegration: integration);
+    await tester.pumpAndSettle();
+
+    integration.window!.openKeepRunning();
+    await tester.pumpAndSettle();
+    final keepRunning = find.byKey(const ValueKey('keep-running-toggle'));
+    expect(keepRunning, findsOneWidget);
+    final row = tester.getRect(keepRunning);
+    final screen = tester.getRect(find.byType(MaterialApp).first);
+    expect(row.top, greaterThanOrEqualTo(screen.top));
+    expect(row.bottom, lessThanOrEqualTo(screen.bottom));
+  });
+
   testWidgets('the system-wide new-note shortcut lands on a blank note', (
     tester,
   ) async {

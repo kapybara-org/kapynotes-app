@@ -114,9 +114,13 @@ void main() {
     });
 
     testWidgets('Linux says the app has to be running, as its bell does, '
-        'with no link to follow', (tester) async {
+        'and Keep running… opens Settings at that row', (tester) async {
       for (final asked in [false, true]) {
-        await pumpIn(tester, line(ReminderDevice.linux, hasAsked: asked));
+        final calls = <String>[];
+        await pumpIn(
+          tester,
+          line(ReminderDevice.linux, hasAsked: asked, calls: calls),
+        );
         expect(
           find.text(
             'Kapy Notes needs to be running on this computer to remind you. '
@@ -124,9 +128,34 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(find.byType(TextButton), findsNothing);
         expect(findKapyIcon(ReminderIcons.bellOff), findsOneWidget);
+        expect(
+          find.widgetWithText(TextButton, 'Keep running\u2026'),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Keep running\u2026'));
+        expect(calls, ['settings']);
       }
+    });
+
+    testWidgets('with nowhere to open, the line has no link', (tester) async {
+      await pumpIn(
+        tester,
+        const CantRemindLine(
+          device: ReminderDevice.linux,
+          hasAsked: true,
+          syncOn: false,
+          onAskPermission: _nothing,
+          onOpenSettings: null,
+        ),
+      );
+      expect(
+        find.text(
+          'Kapy Notes needs to be running on this computer to remind you.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(TextButton), findsNothing);
     });
 
     for (final dark in [true, false]) {
@@ -279,3 +308,5 @@ void main() {
     });
   });
 }
+
+void _nothing() {}

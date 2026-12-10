@@ -31,7 +31,7 @@ Future<void> showWhen(
   ({DateTime day, int minute})? opensAt,
   DateTime? noteDay,
   VoidCallback? onRemove,
-  DateTime Function()? now,
+  required DateTime Function() now,
 }) {
   final phone = !AppPlatform.hasPointer;
   Widget picker(BuildContext route) {
@@ -39,12 +39,12 @@ Future<void> showWhen(
     void close() => Navigator.of(route).pop();
     return WhenPicker(
       kind: kind,
-      now: now ?? DateTime.now,
+      now: now,
       current: current,
       opensAt: opensAt,
       noteDay: noteDay,
       phone: phone,
-      notice: scope?.notice(),
+      notice: scope?.notice(leave: close),
       askPermission: () => scope?.askPermission(),
       onSave: (choice) {
         close();
@@ -95,15 +95,14 @@ Future<void> editTime(
   required VoidCallback restore,
   DateTime? noteDay,
   Rect? anchor,
-  DateTime Function()? now,
+  required DateTime Function() now,
 }) {
-  final clock = now ?? DateTime.now;
   final overlay = Overlay.of(context, rootOverlay: true);
   return showWhen(
     context,
     kind: kind,
     anchor: anchor,
-    now: clock,
+    now: now,
     noteDay: noteDay,
     current: current,
     onSave: (choice) {
@@ -111,7 +110,7 @@ Future<void> editTime(
       final when = reminderWhen(
         choice.day,
         choice.minute,
-        today: dateOnly(clock()),
+        today: dateOnly(now()),
         midSentence: true,
       );
       Toast.showOn(overlay, 'Reminder set for $when');
@@ -152,7 +151,7 @@ Future<void> editNoteTime(
   required String noteId,
   required DateTime noteDay,
   Rect? anchor,
-  DateTime Function()? now,
+  required DateTime Function() now,
 }) {
   final time = days.timeOf(noteId);
   final day = days.dayOf(noteId) ?? noteDay;
