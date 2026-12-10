@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
@@ -74,4 +77,16 @@ Future<void> pace(WidgetTester tester, [int times = 12]) async {
   for (var i = 0; i < times; i++) {
     await tester.pump(const Duration(milliseconds: 250));
   }
+}
+
+/// The camera's colour where the boards draw it, dark in either theme.
+const cameraColor = Color(0xFF262626);
+
+/// The WCAG contrast of the words [label] draws against [background].
+double contrastOf(WidgetTester tester, String label, Color background) {
+  final paragraph = tester.renderObject<RenderParagraph>(find.text(label));
+  final color = paragraph.text.style!.color!;
+  final a = Color.alphaBlend(color, background).computeLuminance();
+  final b = background.computeLuminance();
+  return (math.max(a, b) + 0.05) / (math.min(a, b) + 0.05);
 }

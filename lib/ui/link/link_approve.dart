@@ -484,6 +484,15 @@ class _CodeCardState extends State<_CodeCard> with _Approving<_CodeCard> {
   /// What the last typed code came to. It stays under the field while a
   /// fresh code of this device's own takes the one the typing voided.
   String? _typedError;
+
+  /// The last code this device showed, drawn dimmed under a failure that
+  /// took it away.
+  LinkCode? _lastCode;
+
+  void _remember() {
+    if (link.value.code case final code?) _lastCode = code;
+  }
+
   final _focus = FocusNode();
 
   @override
@@ -494,12 +503,14 @@ class _CodeCardState extends State<_CodeCard> with _Approving<_CodeCard> {
   @override
   void initState() {
     super.initState();
+    link.addListener(_remember);
     startApproving();
     unawaited(link.offer());
   }
 
   @override
   void dispose() {
+    link.removeListener(_remember);
     stopApproving();
     field.dispose();
     _focus.dispose();
@@ -585,7 +596,7 @@ class _CodeCardState extends State<_CodeCard> with _Approving<_CodeCard> {
             ? const Center(key: ValueKey('sent'), child: LinkSentCheck())
             : LinkCodeTile(
                 key: const ValueKey('code'),
-                code: view.code,
+                code: explained ? view.code ?? _lastCode : view.code,
                 size: 176,
                 dimmed:
                     waiting ||

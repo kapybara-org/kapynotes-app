@@ -43,6 +43,7 @@ import 'phone_cursor_test.dart' as phone_cursor;
 import 'phone_format_bar_test.dart' as phone_format_bar;
 import 'phone_home_test.dart' as phone_home;
 import 'phone_keyboard_test.dart' as phone_keyboard;
+import 'phone_link_test.dart' as phone_link;
 import 'phone_note_open_test.dart' as phone_note_open;
 import 'phone_note_page_test.dart' as phone_note_page;
 import 'phone_note_swipe_test.dart' as phone_note_swipe;
@@ -78,6 +79,7 @@ const _tests = <String, void Function()>{
   'phone_format_bar': phone_format_bar.main,
   'phone_home': phone_home.main,
   'phone_keyboard': phone_keyboard.main,
+  'phone_link': phone_link.main,
   'phone_note_open': phone_note_open.main,
   'phone_note_page': phone_note_page.main,
   'phone_note_swipe': phone_note_swipe.main,

@@ -499,6 +499,7 @@ class _JoinLinkScreenState extends State<JoinLinkScreen> {
                   label: 'Show a code',
                   onPressed: _showCode,
                   phone: true,
+                  onCamera: true,
                 ),
                 const SizedBox(width: 4),
               ],

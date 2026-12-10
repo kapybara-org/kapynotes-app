@@ -16,6 +16,12 @@ object ScreenCapture {
 
     fun register(messenger: BinaryMessenger, activity: Activity) {
         MethodChannel(messenger, CHANNEL).setMethodCallHandler { call, result ->
+            if (call.method == "secure") {
+                // Whether the window is FLAG_SECURE now, for the phone tests.
+                val flags = activity.window.attributes.flags
+                result.success((flags and WindowManager.LayoutParams.FLAG_SECURE) != 0)
+                return@setMethodCallHandler
+            }
             if (call.method != "protect") {
                 result.notImplemented()
                 return@setMethodCallHandler

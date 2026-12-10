@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/sync/account.dart';
 import 'package:kapy_notes/sync/link_flow.dart';
 import 'package:kapy_notes/ui/hidden_notes_gate.dart';
@@ -281,6 +282,22 @@ void main() {
       );
     });
 
+    testWidgets('"didn\'t finish" keeps the last code, dimmed, beside its '
+        'line', (tester) async {
+      await pumpPane(tester);
+      final shown = link().value.code;
+      link().value = const LinkView(
+        phase: LinkPhase.failed,
+        failure: LinkFailure.notCollected,
+        peer: samsIphone,
+      );
+      await tester.pumpAndSettle();
+      final tile = tester.widget<LinkCodeTile>(find.byType(LinkCodeTile));
+      expect(tile.code, shown);
+      expect(tile.dimmed, isTrue);
+      expect(find.text('Show a new code'), findsOneWidget);
+    });
+
     testWidgets('settings can be left behind', (tester) async {
       await pumpPane(tester);
       await ask(tester);
@@ -472,6 +489,37 @@ void main() {
       await tester.tap(find.text('Link a device'));
       await tester.pumpAndSettle();
     }
+
+    testWidgets('"Type a code instead" reads clearly under the camera in '
+        'light', (tester) async {
+      fakeCamera(fakeLinkUrl);
+      final account = await ready(tester);
+      await pumpLinkScreen(
+        tester,
+        Builder(
+          builder: (context) => Center(
+            child: TextButton(
+              onPressed: () => openLinkOnPhone(
+                context,
+                account: account,
+                onUnlock: () {},
+                authenticator: unlock,
+              ),
+              child: const Text('Link a device'),
+            ),
+          ),
+        ),
+        platform: TargetPlatform.iOS,
+        brightness: Brightness.light,
+      );
+      await tester.tap(find.text('Link a device'));
+      await tester.pumpAndSettle();
+      final sheet = KapyTheme.light().extension<CalcPalette>()!.cardBackground;
+      expect(
+        contrastOf(tester, 'Type a code instead', sheet),
+        greaterThanOrEqualTo(4.5),
+      );
+    });
 
     testWidgets('opens straight to the camera; a yes sends, and Done closes', (
       tester,
