@@ -498,8 +498,13 @@ class AccountLinks implements LinkFlows {
 
 final Random _random = Random.secure();
 
-Uint8List _randomBytes(int length) =>
+/// Every linkId, S and C a device draws. Tests wrap it to see that each code
+/// gets fresh ones; nothing else replaces it.
+@visibleForTesting
+Uint8List Function(int length) linkRandomBytes = (length) =>
     Uint8List.fromList(List<int>.generate(length, (_) => _random.nextInt(256)));
+
+Uint8List _randomBytes(int length) => linkRandomBytes(length);
 
 void _zero(Uint8List? bytes) => bytes?.fillRange(0, bytes.length, 0);
 

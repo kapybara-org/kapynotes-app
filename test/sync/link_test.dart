@@ -784,4 +784,86 @@ void main() {
     await approver.readScanned(shown.value.code!.url);
     expect(approver.value.peer!.name, 'Evil device');
   });
+
+  group('every code is drawn fresh', () {
+    late List<Uint8List> secrets;
+    late Uint8List Function(int length) real;
+
+    setUp(() {
+      secrets = [];
+      real = linkRandomBytes;
+      linkRandomBytes = (length) {
+        final bytes = real(length);
+        if (length == 5) secrets.add(Uint8List.fromList(bytes));
+        return bytes;
+      };
+    });
+    tearDown(() => linkRandomBytes = real);
+
+    void allDifferent(Iterable<Object> values) =>
+        expect(values.toSet(), hasLength(values.length));
+
+    String hex(Uint8List bytes) => bytes.join('.');
+
+    void expectFreshDraws(int tries) {
+      expect(links.attempts, hasLength(tries));
+      allDifferent(links.attempts.map((a) => a.linkId));
+      allDifferent(links.attempts.map((a) => a.locator));
+      allDifferent(links.attempts.map((a) => a.proofQr));
+      allDifferent(links.attempts.map((a) => a.proofTyped));
+      expect(secrets, hasLength(tries));
+      allDifferent(secrets.map(hex));
+    }
+
+    test(
+      'taken on create redraws linkId, locator, C and both proofs',
+      () async {
+        links.refuseAsTaken = 2;
+        final join = AccountLinks(
+          api: links,
+          host: _Host(),
+          timings: _quick,
+          kdf: _cheap,
+        ).joining();
+        await join.show();
+        expect(join.value.phase, LinkPhase.showing);
+        expectFreshDraws(3);
+        final shown = parseTypedLinkCode(join.value.code!.typed)!;
+        expect(shown.locator, links.attempts.last.locator);
+        expect(hex(shown.secret), hex(secrets.last));
+      },
+    );
+
+    test('taken on offer redraws them too', () async {
+      final a = await ready();
+      links.refuseAsTaken = 2;
+      final approve = a.account.links!.approving();
+      await approve.offer();
+      expect(approve.value.phase, LinkPhase.showing);
+      expectFreshDraws(3);
+    });
+
+    test('every refresh gets a new C under its new locator', () async {
+      links.openLife = const Duration(milliseconds: 150);
+      final join = AccountLinks(
+        api: links,
+        host: _Host(),
+        timings: const LinkTimings(
+          unreachableAfter: Duration(seconds: 5),
+          retryAfter: Duration(milliseconds: 10),
+          codeLife: Duration(milliseconds: 150),
+        ),
+        kdf: _cheap,
+      ).joining();
+      final typed = <String>{};
+      join.addListener(() {
+        if (join.value.code case final code?) typed.add(code.typed);
+      });
+      await join.show();
+      await _until(join, _failed(LinkFailure.ranOut));
+      expectFreshDraws(5);
+      expect(typed, hasLength(5));
+      allDifferent(typed.map((code) => code.substring(5)));
+    });
+  });
 }

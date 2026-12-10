@@ -106,6 +106,12 @@ class FakeLinkServer implements LinkApi {
   /// Claims and joins whose proof didn't check.
   int wrongProofs = 0;
 
+  /// Every create and offer as sent, the refused ones included.
+  final List<
+    ({String linkId, String locator, String proofQr, String proofTyped})
+  >
+  attempts = [];
+
   final List<String> calls = [];
   int creates = 0;
   int collects = 0;
@@ -215,6 +221,12 @@ class FakeLinkServer implements LinkApi {
     bool offered = false,
   }) {
     final id = b64u(linkId);
+    attempts.add((
+      linkId: id,
+      locator: locator,
+      proofQr: b64u(proofQr),
+      proofTyped: b64u(proofTyped),
+    ));
     if (refuseAsTaken > 0) {
       refuseAsTaken--;
       _refuse(409, 'taken');
