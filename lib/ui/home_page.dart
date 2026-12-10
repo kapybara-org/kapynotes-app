@@ -134,7 +134,7 @@ import 'note_picks.dart';
 import 'note_tabs.dart';
 import 'notes_grouping.dart';
 import 'reminders/reminder_notices.dart' show ReminderIcons;
-import 'reminders/when_route.dart' show editNoteTime, globalRectOf;
+import 'reminders/when_route.dart' show addChosen, editNoteTime, globalRectOf;
 import 'notes_list.dart';
 import 'page_pane.dart';
 import 'page_toolbar.dart';
@@ -159,6 +159,7 @@ import 'calendar/calendar_memory.dart';
 import 'calendar/calendar_page.dart';
 import 'calendar/calendar_panel.dart';
 import 'calendar/calendar_parts.dart';
+import 'calendar/calendar_when.dart' show calendarWhen;
 import 'calendar/calendar_sidebar.dart';
 import 'store_update_notice.dart';
 import 'storage_full_sheet.dart';
@@ -598,7 +599,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   );
 
   late final CalendarTimes _calendarTimes =
-      widget.calendarTimes ?? KeptCalendarTimes(widget.days);
+      widget.calendarTimes ??
+      KeptCalendarTimes(widget.days, tasks: _taskController);
 
   /// The note that was open when a space it is not in was chosen, and the
   /// item that space opened in its place. Choosing a space that holds the
@@ -4748,6 +4750,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       unawaited(_taskController?.setDone(task.item, done: done));
     },
     connect: () => _showSettings(section: SettingsSection.calendars),
+    when: calendarWhen(
+      times: _calendarTimes,
+      now: widget.notes.now,
+      add: (choice) => addChosen(
+        choice,
+        tasks: _taskController,
+        notes: widget.notes,
+        days: widget.days,
+      ),
+    ),
   );
 
   /// A note from the calendar, in Notes: from the page, where it lives; from

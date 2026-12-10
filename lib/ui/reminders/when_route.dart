@@ -146,6 +146,11 @@ void removeTime(
   );
 }
 
+/// Why a note can't be given a time, once 20,000 notes have a day.
+const noteDayCapMessage =
+    "Couldn't give this note a time. 20,000 notes already have a day, "
+    'the most Kapy Notes keeps.';
+
 /// When for a note: its time on [days]. [noteDay] is the day the note sits
 /// on, its own or its last edit's.
 Future<void> editNoteTime(
@@ -176,12 +181,7 @@ Future<void> editNoteTime(
         alert: choice.alert,
       );
       if (!saved) {
-        Toast.showOn(
-          overlay,
-          "Couldn't give this note a time. 20,000 notes already have a day, "
-          'the most Kapy Notes keeps.',
-          isError: true,
-        );
+        Toast.showOn(overlay, noteDayCapMessage, isError: true);
       }
       return saved;
     },
@@ -197,18 +197,19 @@ Future<void> editNoteTime(
 /// Makes what When chose from an empty hour: a task, added where Tasks adds
 /// one and given the time, or a note named by the title, on the day and at
 /// the time. Returns the new task's or note's id, or null, having made
-/// nothing, when there is no title, the task could not be added, or no more
-/// notes may be given a day.
+/// nothing, when there is no title, no tasks or days to add to, the task
+/// could not be added, or no more notes may be given a day.
 Future<String?> addChosen(
   WhenChoice choice, {
-  required TasksController tasks,
+  required TasksController? tasks,
   required NotesStore notes,
-  required NoteDayStore days,
+  required NoteDayStore? days,
 }) async {
   final title = choice.title?.trim() ?? '';
   if (title.isEmpty) return null;
   switch (choice.kind) {
     case WhenFor.task:
+      if (tasks == null) return null;
       final id = await tasks.add(title);
       final item = id == null ? null : tasks.read().byId(id);
       if (item == null) return null;
@@ -218,7 +219,7 @@ Future<String?> addChosen(
       );
       return id;
     case WhenFor.note:
-      if (days.room == 0) return null;
+      if (days == null || days.room == 0) return null;
       final note = notes.create(body: title);
       days.setTime(note.id, choice.day, choice.minute, alert: choice.alert);
       return note.id;

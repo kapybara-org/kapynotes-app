@@ -298,7 +298,7 @@ CalendarSource fakeSource({
   probeKeyring: () async {},
 );
 
-/// Times for tasks and notes, as KAPY-116's records will keep them: tasks
+/// Times for tasks and notes, as their records keep them: tasks
 /// found by their words, notes by their ids. Writes are kept and counted.
 class FakeCalendarTimes extends ChangeNotifier implements CalendarTimes {
   FakeCalendarTimes({
