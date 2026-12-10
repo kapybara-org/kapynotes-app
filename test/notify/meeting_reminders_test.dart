@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
@@ -279,4 +280,18 @@ void main() {
       }, initialTime: start);
     });
   }
+
+  test("Android's backups leave out the system's copy of a scheduled "
+      "reminder, which holds a meeting's title", () {
+    const rule =
+        '<exclude domain="sharedpref" path="scheduled_notifications.xml"/>';
+    final legacy = File(
+      'android/app/src/main/res/xml/backup_rules.xml',
+    ).readAsStringSync();
+    final modern = File(
+      'android/app/src/main/res/xml/data_extraction_rules.xml',
+    ).readAsStringSync();
+    expect(legacy, contains(rule));
+    expect(RegExp(RegExp.escape(rule)).allMatches(modern), hasLength(2));
+  });
 }

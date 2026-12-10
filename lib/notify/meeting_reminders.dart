@@ -24,9 +24,12 @@ abstract interface class UpcomingMeetings {
 /// The calendars are read only while [isOn] says the switch is on: when it
 /// starts, every [every] while the app runs, on [refresh] (the system's
 /// background refresh, where there is one), and as the switch turns on.
-/// What a read finds is kept in memory alone and replaces the read before
-/// it; turning the switch off drops it. Nothing of it is written anywhere,
-/// synced or sent, and none of it asks for permission.
+/// What a read finds is kept in memory and replaces the read before it;
+/// turning the switch off drops it. The app writes none of it down, syncs
+/// it or sends it, and none of it asks for permission. The system's
+/// notification store holds each reminder handed to it, title included,
+/// until it goes off or is taken back; Android's backups and device
+/// transfers leave that store out.
 class MeetingReminders extends ChangeNotifier {
   MeetingReminders({
     required this.source,
