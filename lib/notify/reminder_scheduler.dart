@@ -205,7 +205,8 @@ class ReminderScheduler {
 
   /// Asks the system for permission, once per install, and only from the
   /// person's own action on this device: Save or Add in When with Remind me
-  /// on, or When's can't-remind link before the app has ever asked. A
+  /// on, When's can't-remind link before the app has ever asked, or turning
+  /// on the meeting-start reminder in Settings › Calendars. A
   /// reminder that arrives by sync never asks, and neither does anything at
   /// launch: iOS gives one question per install and a decline is final, so
   /// it is not spent on something the person did on another device. Until

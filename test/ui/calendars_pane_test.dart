@@ -15,12 +15,15 @@ import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
+import 'package:kapy_notes/notify/reminder_scheduler.dart';
 import 'package:kapy_notes/ui/calendars_pane.dart';
+import 'package:kapy_notes/ui/reminders/reminder_scope.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
 import 'package:kapy_notes/ui/settings_rows.dart' show SettingsToggleRow;
 import 'package:material_ui/material_ui.dart';
 
 import '../calendar/calendar_fakes.dart';
+import '../notify/fakes.dart' show FakeHost, MemoryStore;
 
 final _work = calendar(googleAccount(), 'work', 'Work', color: work);
 final _team = calendar(outlookAccount, 'team', 'Team', color: team);
@@ -54,26 +57,39 @@ Future<LayoutPrefs> _open(
   WidgetTester tester,
   CalendarSource source, {
   Brightness brightness = Brightness.dark,
+  ReminderScheduler? reminders,
+  bool meetingStart = false,
 }) async {
   tester.view.physicalSize = const Size(1000, 1100);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final store = MemoryLocalStore();
   final layoutPrefs = LayoutPrefs(store)..load();
+  if (meetingStart) layoutPrefs.meetingStartReminders = true;
+  Widget scoped(Widget child) => reminders == null
+      ? child
+      : ReminderScope(
+          reminders: reminders,
+          syncOn: () => false,
+          keepsRunning: () => true,
+          child: child,
+        );
   await tester.pumpWidget(
-    CalendarScope(
-      source: source,
-      child: MaterialApp(
-        theme: brightness == Brightness.dark
-            ? KapyTheme.dark()
-            : KapyTheme.light(),
-        home: Scaffold(
-          body: SettingsDialog(
-            layoutPrefs: layoutPrefs,
-            shortcuts: ShortcutPrefs(store)..load(),
-            rates: RatesRepository(store),
-            notes: NotesStore(store),
-            section: SettingsSection.calendars,
+    scoped(
+      CalendarScope(
+        source: source,
+        child: MaterialApp(
+          theme: brightness == Brightness.dark
+              ? KapyTheme.dark()
+              : KapyTheme.light(),
+          home: Scaffold(
+            body: SettingsDialog(
+              layoutPrefs: layoutPrefs,
+              shortcuts: ShortcutPrefs(store)..load(),
+              rates: RatesRepository(store),
+              notes: NotesStore(store),
+              section: SettingsSection.calendars,
+            ),
           ),
         ),
       ),
@@ -415,6 +431,48 @@ void main() {
       'Off',
     );
   }, variant: _on(TargetPlatform.macOS));
+
+  group('turning the meeting-start reminder on', () {
+    late FakeHost host;
+    late ReminderScheduler reminders;
+
+    setUp(() {
+      host = FakeHost();
+      reminders = ReminderScheduler(
+        host: host,
+        store: MemoryStore(),
+        read: () => const [],
+      );
+      addTearDown(reminders.dispose);
+    });
+
+    Finder row() => find.byKey(const ValueKey('calendars-meeting-start'));
+
+    testWidgets('asks for permission the first time, as the person\'s own '
+        'action, and never again', (tester) async {
+      _follow();
+      final layoutPrefs = await _open(tester, make(), reminders: reminders);
+      expect(host.asked, 0, reason: 'opening Settings asks nothing');
+      await tester.tap(row());
+      await tester.pumpAndSettle();
+      expect(layoutPrefs.meetingStartReminders, isTrue);
+      expect(host.asked, 1);
+      expect(reminders.hasAsked, isTrue);
+      await tester.tap(row());
+      await tester.pumpAndSettle();
+      expect(host.asked, 1, reason: 'turning it off asks nothing');
+      await tester.tap(row());
+      await tester.pumpAndSettle();
+      expect(host.asked, 1, reason: 'asked once per install');
+    }, variant: _on(TargetPlatform.macOS));
+
+    testWidgets('already on, Settings asks nothing', (tester) async {
+      _follow();
+      await _open(tester, make(), reminders: reminders, meetingStart: true);
+      expect(host.asked, 0);
+      expect(reminders.hasAsked, isFalse);
+    }, variant: _on(TargetPlatform.macOS));
+  });
 
   testWidgets('every search entry lands on a row in the pane', (tester) async {
     _follow();

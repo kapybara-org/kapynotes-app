@@ -13,6 +13,7 @@ import '../core/theme.dart';
 import '../data/layout_prefs.dart';
 import 'settings/settings_sections.dart';
 import 'settings_rows.dart';
+import 'reminders/reminder_scope.dart';
 import 'settings_search.dart';
 
 /// Hands the window's calendars to whatever shows them: Settings now, the
@@ -259,8 +260,10 @@ class _CalendarsPaneState extends State<CalendarsPane> {
                 key: const ValueKey('calendars-meeting-start'),
                 title: _meetingStart,
                 value: widget.layoutPrefs.meetingStartReminders,
-                onChanged: (on) =>
-                    widget.layoutPrefs.meetingStartReminders = on,
+                onChanged: (on) {
+                  widget.layoutPrefs.meetingStartReminders = on;
+                  if (on) ReminderScope.maybeOf(context)?.askPermission();
+                },
               ),
             ),
           ],
