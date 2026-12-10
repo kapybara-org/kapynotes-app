@@ -195,6 +195,43 @@ void main() {
     expect(find.byKey(const ValueKey('rail-archive')), findsNothing);
   });
 
+  for (final (name, theme) in [
+    ('dark', KapyTheme.dark()),
+    ('light', KapyTheme.light()),
+  ]) {
+    for (final wroteToday in [true, false]) {
+      testWidgets('the streak flame is the $name theme\'s red '
+          '${wroteToday ? 'once today is written' : 'while it waits'}', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: Material(
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  height: 760,
+                  child: rail(
+                    streak: WritingStreak(days: 9, wroteToday: wroteToday),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final flame = find.descendant(
+          of: find.byKey(const ValueKey('rail-streak')),
+          matching: findKapyIcon(KapyIcons.fireOutlined),
+        );
+        expect(tester.widget<KapyIcon>(flame).color, theme.colorScheme.error);
+        expect(find.text('9 days'), findsOneWidget);
+      });
+    }
+  }
+
   testWidgets('a run of days shows as a flame, and no run shows nothing', (
     tester,
   ) async {

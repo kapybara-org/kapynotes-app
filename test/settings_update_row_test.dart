@@ -1,0 +1,468 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/data/update_checker.dart';
+import 'package:kapy_notes/data/update_installer.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'fake_update_installer.dart';
+import 'support/update_row.dart';
+import 'test_fonts.dart';
+
+/// What the updates row says, in the order a person reads it: its title, the
+/// quiet line beside the button, and the button, each null when absent.
+void expectRow(
+  WidgetTester tester, {
+  required String title,
+  String? status,
+  String? button,
+}) {
+  expect(find.text(title), findsOneWidget, reason: 'title');
+  final line = find.byKey(const ValueKey('update-status'));
+  if (status == null) {
+    expect(line, findsNothing, reason: 'status');
+  } else {
+    expect(tester.widget<Text>(line).data, status, reason: 'status');
+  }
+  final action = find.byKey(const ValueKey('update-action'));
+  if (button == null) {
+    expect(action, findsNothing, reason: 'button');
+    expect(find.widgetWithText(TextButton, 'Download'), findsNothing);
+  } else {
+    final label = tester.widget<Text>(
+      find.descendant(of: action, matching: find.byType(Text)),
+    );
+    expect(label.data, button, reason: 'button');
+    expect(
+      tester.widget<TextButton>(find.byType(TextButton).last).onPressed,
+      isNotNull,
+      reason: 'a button that shows is a button that works',
+    );
+  }
+}
+
+List<Object?> mockLaunches() {
+  final launched = <Object?>[];
+  const channel = MethodChannel('plugins.flutter.io/url_launcher');
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'launch') launched.add(call.arguments);
+        return true;
+      });
+  addTearDown(
+    () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, null),
+  );
+  return launched;
+}
+
+void main() {
+  setUpAll(loadTestFonts);
+
+  Finder action() => find.byKey(const ValueKey('update-action'));
+
+  group('on macOS', () {
+    testWidgets('an app that has never checked offers the check', (
+      tester,
+    ) async {
+      final store = UpdateRowStore();
+      await pumpUpdateRow(tester, store, updateRowChecker(store));
+
+      expectRow(
+        tester,
+        title: 'Check for updates',
+        status: 'Checks once a day',
+        button: 'Check',
+      );
+    });
+
+    testWidgets('a check in progress says so and offers nothing', (
+      tester,
+    ) async {
+      final store = UpdateRowStore();
+      final answer = Completer<http.Response>();
+      final updates = updateRowChecker(
+        store,
+        client: MockClient((_) => answer.future),
+      );
+      await pumpUpdateRow(tester, store, updates);
+
+      await tester.tap(action());
+      await tester.pump();
+      expectRow(tester, title: 'Checking for updates');
+
+      answer.complete(
+        http.Response('{"version": "1.0.0", "build": 1, "notesUrl": ""}', 200),
+      );
+      await tester.pumpAndSettle();
+      expectRow(
+        tester,
+        title: 'Up to date',
+        status: 'Checked today',
+        button: 'Check',
+      );
+    });
+
+    testWidgets('an app that is current says when it last checked', (
+      tester,
+    ) async {
+      final store = UpdateRowStore()..seedCheck(version: null);
+      await pumpUpdateRow(tester, store, updateRowChecker(store));
+
+      expectRow(
+        tester,
+        title: 'Up to date',
+        status: 'Checked today',
+        button: 'Check',
+      );
+    });
+
+    testWidgets('with automatic downloads off, a release waits for Download', (
+      tester,
+    ) async {
+      final store = UpdateRowStore()
+        ..put('updates.autoDownload.v1', false)
+        ..seedCheck();
+      final installer = FakeUpdateInstaller();
+      await pumpUpdateRow(
+        tester,
+        store,
+        updateRowChecker(store, installer: installer),
+      );
+
+      expectRow(
+        tester,
+        title: 'Version 1.0.1 available',
+        status: 'Current 1.0.0',
+        button: 'Download',
+      );
+      expect(installer.downloads, isEmpty);
+    });
+
+    testWidgets('a background download says so and offers no Download', (
+      tester,
+    ) async {
+      final store = UpdateRowStore()..seedCheck();
+      final installer = FakeUpdateInstaller(progress: null);
+      final updates = updateRowChecker(store, installer: installer);
+      await updates.checkIfDue();
+      await pumpUpdateRow(tester, store, updates);
+
+      expect(updates.isDownloading, isTrue);
+      expectRow(
+        tester,
+        title: 'Downloading version 1.0.1',
+        status: 'In the background · Current 1.0.0',
+      );
+      expect(installer.downloads, hasLength(1));
+    });
+
+    testWidgets('a download that reports progress shows it, still with no '
+        'button', (tester) async {
+      final store = UpdateRowStore()..seedCheck();
+      final installer = FakeUpdateInstaller();
+      final updates = updateRowChecker(store, installer: installer);
+      await updates.checkIfDue();
+      await pumpUpdateRow(tester, store, updates);
+
+      expectRow(
+        tester,
+        title: 'Downloading version 1.0.1',
+        status: '50% · Current 1.0.0',
+      );
+    });
+
+    testWidgets('Download starts one download and takes itself away', (
+      tester,
+    ) async {
+      final store = UpdateRowStore()
+        ..put('updates.autoDownload.v1', false)
+        ..seedCheck();
+      final installer = FakeUpdateInstaller();
+      final updates = updateRowChecker(store, installer: installer);
+      await pumpUpdateRow(tester, store, updates);
+
+      await tester.tap(action());
+      await tester.pump();
+
+      expectRow(
+        tester,
+        title: 'Downloading version 1.0.1',
+        status: '50% · Current 1.0.0',
+      );
+      expect(installer.downloads, hasLength(1));
+      expect(await updates.download(), isFalse);
+      expect(installer.downloads, hasLength(1));
+
+      installer.finish();
+      await tester.pumpAndSettle();
+      expectRow(
+        tester,
+        title: 'Version 1.0.1 is ready',
+        button: 'Update and restart',
+      );
+      expect(installer.downloads, hasLength(1));
+    });
+
+    testWidgets('a download that fails says why and offers Download again', (
+      tester,
+    ) async {
+      final store = UpdateRowStore()
+        ..put('updates.autoDownload.v1', false)
+        ..seedCheck();
+      final installer = FakeUpdateInstaller();
+      await pumpUpdateRow(
+        tester,
+        store,
+        updateRowChecker(store, installer: installer),
+      );
+
+      await tester.tap(action());
+      await tester.pump();
+      installer.fail('The download was interrupted');
+      await tester.pumpAndSettle();
+      expectRow(
+        tester,
+        title: 'Version 1.0.1 available',
+        status: 'The download was interrupted',
+        button: 'Download',
+      );
+
+      await tester.tap(action());
+      await tester.pump();
+      expectRow(
+        tester,
+        title: 'Downloading version 1.0.1',
+        status: '50% · Current 1.0.0',
+      );
+      expect(installer.downloads, hasLength(2));
+    });
+
+    testWidgets('a release on disk offers the restart and nothing else', (
+      tester,
+    ) async {
+      final store = UpdateRowStore()..seedCheck();
+      final installer = FakeUpdateInstaller()
+        ..onDisk = const StagedUpdate(version: '1.0.1', build: 2);
+      final updates = updateRowChecker(store, installer: installer);
+      await updates.checkIfDue();
+      await pumpUpdateRow(tester, store, updates);
+
+      expectRow(
+        tester,
+        title: 'Version 1.0.1 is ready',
+        button: 'Update and restart',
+      );
+      expect(installer.downloads, isEmpty);
+    });
+
+    testWidgets('a newer release downloading beats the older one on disk', (
+      tester,
+    ) async {
+      final store = UpdateRowStore()..seedCheck(version: '1.0.2');
+      final installer = FakeUpdateInstaller(progress: null)
+        ..onDisk = const StagedUpdate(version: '1.0.1', build: 2);
+      final updates = updateRowChecker(store, installer: installer);
+      await updates.checkIfDue();
+      await pumpUpdateRow(tester, store, updates);
+
+      expectRow(
+        tester,
+        title: 'Downloading version 1.0.2',
+        status: 'In the background · Current 1.0.0',
+      );
+    });
+
+    testWidgets('an install that fails says why and keeps the restart', (
+      tester,
+    ) async {
+      final store = UpdateRowStore()..seedCheck();
+      final installer = FakeUpdateInstaller(quitsTheApp: true)
+        ..onDisk = const StagedUpdate(version: '1.0.1', build: 2)
+        ..installError = const UpdateInstallerException(
+          'The installer is gone',
+        );
+      final updates = updateRowChecker(store, installer: installer);
+      await updates.checkIfDue();
+      await pumpUpdateRow(tester, store, updates);
+
+      await tester.tap(action());
+      await tester.pumpAndSettle();
+      expectRow(
+        tester,
+        title: 'Version 1.0.1 is ready',
+        status: 'The installer is gone',
+        button: 'Update and restart',
+      );
+    });
+
+    testWidgets('restarting says so, offers nothing, and comes back if the '
+        'app never quits', (tester) async {
+      final store = UpdateRowStore()..seedCheck();
+      final installer = FakeUpdateInstaller(quitsTheApp: true)
+        ..onDisk = const StagedUpdate(version: '1.0.1', build: 2);
+      final updates = updateRowChecker(store, installer: installer);
+      await updates.checkIfDue();
+      await pumpUpdateRow(tester, store, updates);
+
+      await tester.tap(action());
+      await tester.pump();
+      expectRow(tester, title: 'Restarting to update');
+      expect(installer.installs, 1);
+
+      await tester.pump(UpdateChecker.restartTimeout);
+      expectRow(
+        tester,
+        title: 'Version 1.0.1 is ready',
+        status: 'Kapy Notes did not restart',
+        button: 'Update and restart',
+      );
+    });
+  });
+
+  group('on Windows', () {
+    testWidgets('a download in progress shows its percentage and no button', (
+      tester,
+    ) async {
+      final store = UpdateRowStore()..seedCheck();
+      final installer = FakeUpdateInstaller();
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final updates = updateRowChecker(store, installer: installer);
+      await updates.checkIfDue();
+      await pumpUpdateRow(
+        tester,
+        store,
+        updates,
+        platform: TargetPlatform.windows,
+      );
+
+      expectRow(
+        tester,
+        title: 'Downloading version 1.0.1',
+        status: '50% · Current 1.0.0',
+      );
+      expect(installer.downloads, hasLength(1));
+    });
+
+    testWidgets('a downloaded release restarts through the installer', (
+      tester,
+    ) async {
+      final store = UpdateRowStore()..seedCheck();
+      final installer = FakeUpdateInstaller()
+        ..onDisk = const StagedUpdate(version: '1.0.1', build: null);
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      final updates = updateRowChecker(store, installer: installer);
+      await updates.checkIfDue();
+      await pumpUpdateRow(
+        tester,
+        store,
+        updates,
+        platform: TargetPlatform.windows,
+      );
+
+      expectRow(
+        tester,
+        title: 'Version 1.0.1 is ready',
+        button: 'Update and restart',
+      );
+      await tester.tap(action());
+      await tester.pump();
+      expect(installer.installs, 1);
+      expectRow(tester, title: 'Restarting to update');
+    });
+  });
+
+  group('on Linux', () {
+    testWidgets('a release is a Download that opens the page, with no '
+        'automatic downloads to switch', (tester) async {
+      final store = UpdateRowStore()..seedCheck(linux: true);
+      final launched = mockLaunches();
+      await pumpUpdateRow(
+        tester,
+        store,
+        updateRowChecker(store),
+        platform: TargetPlatform.linux,
+      );
+
+      expectRow(
+        tester,
+        title: 'Version 1.0.1 available',
+        status: 'Current 1.0.0',
+        button: 'Download',
+      );
+      expect(find.byKey(const ValueKey('update-auto-download')), findsNothing);
+      expect(
+        find.textContaining('Download opens the new version in your browser'),
+        findsOneWidget,
+      );
+
+      await tester.tap(action());
+      await tester.pumpAndSettle();
+      expect(
+        launched.single,
+        containsPair('url', 'https://example.test/linux'),
+      );
+      expectRow(
+        tester,
+        title: 'Version 1.0.1 available',
+        status: 'Current 1.0.0',
+        button: 'Download',
+      );
+    });
+
+    testWidgets('a check in progress says so and offers nothing', (
+      tester,
+    ) async {
+      final store = UpdateRowStore();
+      final answer = Completer<http.Response>();
+      await pumpUpdateRow(
+        tester,
+        store,
+        updateRowChecker(store, client: MockClient((_) => answer.future)),
+        platform: TargetPlatform.linux,
+      );
+
+      await tester.tap(action());
+      await tester.pump();
+      expectRow(tester, title: 'Checking for updates');
+
+      answer.complete(
+        http.Response('{"version": "1.0.0", "build": 1, "notesUrl": ""}', 200),
+      );
+      await tester.pumpAndSettle();
+      expectRow(
+        tester,
+        title: 'Up to date',
+        status: 'Checked today',
+        button: 'Check',
+      );
+    });
+
+    testWidgets('a Flatpak has no row, because Flatpak does the updating', (
+      tester,
+    ) async {
+      AppPlatform.debugIsFlatpakOverride = true;
+      addTearDown(() => AppPlatform.debugIsFlatpakOverride = null);
+      final store = UpdateRowStore()..seedCheck(linux: true);
+      await pumpUpdateRow(
+        tester,
+        store,
+        updateRowChecker(store),
+        platform: TargetPlatform.linux,
+      );
+
+      expect(action(), findsNothing);
+      expect(find.byKey(const ValueKey('update-auto-download')), findsNothing);
+      expect(
+        find.textContaining('Flatpak keeps Kapy Notes up to date'),
+        findsOne,
+      );
+    });
+  });
+}
