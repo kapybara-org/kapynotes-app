@@ -106,6 +106,16 @@ void main() {
     await desk.clickKey('table-column-grip-$column');
   }
 
+  /// Opens the cell under [at] with the mouse the test hovers with, which
+  /// stays there.
+  Future<void> openCell(Desk desk, Offset at) async {
+    final pointer = await hover(desk.tester, at);
+    await pointer.down(at);
+    await desk.tester.pump(const Duration(milliseconds: 60));
+    await pointer.up();
+    await desk.settle();
+  }
+
   Future<void> choose(Desk desk, TableCommand command) =>
       desk.clickKey('table-menu-${command.name}');
 
@@ -169,6 +179,25 @@ void main() {
     expect(find.byKey(editor), findsNothing);
     expect(desk.text, _body);
   }, variant: _mac);
+
+  testWidgets('the mouse over the open cell keeps its row and column '
+      'controls', (tester) async {
+    final (desk, frame) = await open(tester);
+    await openCell(desk, cell(frame, 2, 0));
+    expect(find.byKey(const ValueKey('table-cell-editor')), findsOneWidget);
+    expect(find.byKey(const ValueKey('table-row-grip-2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('table-column-grip-0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('table-add-row')), findsOneWidget);
+
+    await hover(tester, cell(frame, 2, 0) + const Offset(12, 0));
+    expect(find.byKey(const ValueKey('table-row-grip-2')), findsOneWidget);
+
+    await hover(tester, Offset(frame.grid.left + 10, frame.grid.bottom + 120));
+    expect(find.byKey(const ValueKey('table-row-grip-2')), findsNothing);
+
+    await pickRow(desk, 2);
+    expect(find.byKey(const ValueKey('table-menu-deleteRow')), findsOneWidget);
+  }, variant: desktopPlatforms);
 
   group('the "+" controls', () {
     testWidgets('past the last row adds one, and one undo takes it away', (
@@ -240,6 +269,61 @@ void main() {
       );
       await expectOneUndo(desk, _body);
     }, variant: _mac);
+
+    String editing(WidgetTester tester) => tester
+        .widget<TextField>(find.byKey(const ValueKey('table-cell-editor')))
+        .controller!
+        .text;
+
+    testWidgets('with a cell open, a new row takes the caret to its first '
+        'cell', (tester) async {
+      final (desk, frame) = await open(tester);
+      await openCell(desk, cell(frame, 0, 1));
+      expect(editing(tester), 'Who');
+      await hover(tester, cell(frame, 2, 1));
+      await desk.clickKey('table-add-row');
+      expect(desk.text, _with('$_table\n|  |  |  |'));
+      expect(editing(tester), isEmpty);
+      await expectOneUndo(desk, _body);
+
+      await openCell(desk, cell(frameOf(desk), 1, 2));
+      await hover(tester, cell(frameOf(desk), 2, 1));
+      await desk.clickKey('table-add-row');
+      await desk.typeInField('Lunch');
+      expect(desk.text, _with('$_table\n| Lunch |  |  |'));
+    }, variant: desktopPlatforms);
+
+    testWidgets('with a cell open, a new row between two takes the caret '
+        'there', (tester) async {
+      final (desk, frame) = await open(tester);
+      await openCell(desk, cell(frame, 3, 2));
+      expect(editing(tester), '38');
+      await hover(tester, Offset(frame.grid.left + 2, frame.rowEdges[2] + 1));
+      await desk.clickKey('table-row-gap-2');
+      await desk.typeInField('Lunch');
+      expect(
+        desk.text,
+        _body.replaceFirst('| Hotel', '| Lunch |  |  |\n| Hotel'),
+      );
+    }, variant: desktopPlatforms);
+
+    testWidgets('with a cell open, a new column takes the caret to its cell '
+        'in that row', (tester) async {
+      final (desk, frame) = await open(tester);
+      await openCell(desk, cell(frame, 2, 0));
+      expect(editing(tester), 'Hotel');
+      await hover(tester, cell(frame, 2, 1));
+      await desk.clickKey('table-add-column');
+      expect(editing(tester), isEmpty);
+      await expectOneUndo(desk, _body);
+
+      await openCell(desk, cell(frameOf(desk), 3, 0));
+      await hover(tester, cell(frameOf(desk), 2, 1));
+      await desk.clickKey('table-add-column');
+      await desk.typeInField('Paid');
+      expect(desk.text, contains('| Taxi | Ana | 38 | Paid |'));
+      expect(desk.text, contains('| Tickets | Ana | 412 |  |'));
+    }, variant: desktopPlatforms);
   });
 
   group('a grip', () {
