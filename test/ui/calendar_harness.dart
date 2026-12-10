@@ -288,54 +288,58 @@ pumpCalendarPage(
     tester,
     region: region,
     brightness: brightness,
-    Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SizedBox(
-          width: 260,
-          child: CalendarSidebar(
-            memory: memory,
-            source: source,
-            agenda: agenda,
-            actions: log.actions,
-            now: () => calendarNow,
-            windowBar: SidebarWindowBar(
-              title: 'Calendar',
-              count: agenda.toPlan(calendarToday).length,
-              noun: 'task',
-              countLabel: 'to plan',
-              onHide: () {},
+    CalendarKeys(
+      memory: memory,
+      enabled: true,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: 260,
+            child: CalendarSidebar(
+              memory: memory,
+              source: source,
+              agenda: agenda,
+              actions: log.actions,
+              now: () => calendarNow,
+              windowBar: SidebarWindowBar(
+                title: 'Calendar',
+                count: agenda.toPlan(calendarToday).length,
+                noun: 'task',
+                countLabel: 'to plan',
+                onHide: () {},
+              ),
             ),
           ),
-        ),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                height: 56,
-                child: Row(
-                  children: [
-                    CalendarPageTitle(memory: memory),
-                    const Spacer(),
-                    CalendarViewControls(memory: memory),
-                  ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  height: 56,
+                  child: Row(
+                    children: [
+                      CalendarPageTitle(memory: memory),
+                      const Spacer(),
+                      CalendarViewControls(memory: memory),
+                    ],
+                  ),
                 ),
-              ),
-              Expanded(
-                child: CalendarPageBody(
-                  memory: memory,
-                  source: source,
-                  agenda: agenda,
-                  times: times,
-                  actions: log.actions,
-                  now: () => calendarNow,
+                Expanded(
+                  child: CalendarPageBody(
+                    memory: memory,
+                    source: source,
+                    agenda: agenda,
+                    times: times,
+                    actions: log.actions,
+                    now: () => calendarNow,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     ),
   );
   return (memory: memory, log: log, times: times);

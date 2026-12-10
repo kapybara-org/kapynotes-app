@@ -81,6 +81,118 @@ bool dropOnCalendar(
   }
 }
 
+/// The Calendar page's keys, wherever focus is on the page: D, W and M for
+/// the view, the arrows to step, T for today and Esc to close Details. They
+/// leave a text field's typing alone, and a click on the page brings focus
+/// back inside it. Off, it passes everything through untouched, so the
+/// window keeps one shape whichever space shows.
+class CalendarKeys extends StatefulWidget {
+  const CalendarKeys({
+    super.key,
+    required this.memory,
+    required this.enabled,
+    required this.child,
+  });
+
+  final CalendarMemory memory;
+  final bool enabled;
+  final Widget child;
+
+  @override
+  State<CalendarKeys> createState() => _CalendarKeysState();
+}
+
+class _CalendarKeysState extends State<CalendarKeys> {
+  final _node = FocusNode(debugLabel: 'Calendar page', skipTraversal: true);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.enabled) _claim();
+  }
+
+  @override
+  void didUpdateWidget(CalendarKeys old) {
+    super.didUpdateWidget(old);
+    if (widget.enabled && !old.enabled) _claim();
+  }
+
+  @override
+  void dispose() {
+    _node.dispose();
+    super.dispose();
+  }
+
+  /// Takes focus once this frame's own focus changes have settled, unless
+  /// something on the page already holds it.
+  void _claim() {
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (mounted && widget.enabled && !_node.hasFocus) _node.requestFocus();
+      })
+      ..scheduleFrame();
+  }
+
+  static bool get _typing =>
+      FocusManager.instance.primaryFocus?.context
+          ?.findAncestorStateOfType<EditableTextState>() !=
+      null;
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (!widget.enabled || event is KeyUpEvent || _typing) {
+      return KeyEventResult.ignored;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isMetaPressed ||
+        keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
+    final memory = widget.memory;
+    final key = event.logicalKey;
+    final step = switch (key) {
+      LogicalKeyboardKey.arrowLeft => -1,
+      LogicalKeyboardKey.arrowRight => 1,
+      _ => 0,
+    };
+    if (step != 0) {
+      memory.step(step);
+      return KeyEventResult.handled;
+    }
+    if (event is KeyRepeatEvent) return KeyEventResult.ignored;
+    switch (key) {
+      case LogicalKeyboardKey.keyD:
+        memory.setView(CalendarView.day);
+      case LogicalKeyboardKey.keyW:
+        memory.setView(CalendarView.week);
+      case LogicalKeyboardKey.keyM:
+        memory.setView(CalendarView.month);
+      case LogicalKeyboardKey.keyT:
+        memory.showToday();
+      case LogicalKeyboardKey.escape when memory.pagePick != null:
+        memory.pickOnPage(null);
+      default:
+        return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    behavior: HitTestBehavior.translucent,
+    onPointerDown: (_) {
+      if (widget.enabled) _claim();
+    },
+    child: Focus(
+      focusNode: _node,
+      canRequestFocus: widget.enabled,
+      onKeyEvent: _onKey,
+      child: widget.child,
+    ),
+  );
+}
+
 /// The page's title over its view: "Thursday 10 December" for a day, and
 /// "December 2026" for a week or a month.
 class CalendarPageTitle extends StatelessWidget {
@@ -262,53 +374,29 @@ class CalendarPageBody extends StatelessWidget {
       listenable: memory,
       builder: (context, _) {
         final (from, to) = calendarRange(memory.view, memory.day, region);
-        return CallbackShortcuts(
-          bindings: {
-            const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
-                memory.step(-1),
-            const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
-                memory.step(1),
-            const SingleActivator(LogicalKeyboardKey.keyT): memory.showToday,
-            const SingleActivator(LogicalKeyboardKey.keyD): () =>
-                memory.setView(CalendarView.day),
-            const SingleActivator(LogicalKeyboardKey.keyW): () =>
-                memory.setView(CalendarView.week),
-            const SingleActivator(LogicalKeyboardKey.keyM): () =>
-                memory.setView(CalendarView.month),
-            if (memory.pagePick != null)
-              const SingleActivator(LogicalKeyboardKey.escape): () =>
-                  memory.pickOnPage(null),
+        return CalendarEvents(
+          source: source,
+          from: from,
+          to: to,
+          builder: (context, events) {
+            final view = _ViewArgs(
+              memory: memory,
+              source: source,
+              agenda: agenda,
+              times: times,
+              actions: actions,
+              now: now(),
+              region: region,
+              events: events,
+              from: from,
+              to: to,
+            );
+            return switch (memory.view) {
+              CalendarView.day => _DayView(view),
+              CalendarView.week => _WeekView(view),
+              CalendarView.month => _MonthView(view),
+            };
           },
-          child: FocusScope(
-            child: Focus(
-              autofocus: true,
-              skipTraversal: true,
-              child: CalendarEvents(
-                source: source,
-                from: from,
-                to: to,
-                builder: (context, events) {
-                  final view = _ViewArgs(
-                    memory: memory,
-                    source: source,
-                    agenda: agenda,
-                    times: times,
-                    actions: actions,
-                    now: now(),
-                    region: region,
-                    events: events,
-                    from: from,
-                    to: to,
-                  );
-                  return switch (memory.view) {
-                    CalendarView.day => _DayView(view),
-                    CalendarView.week => _WeekView(view),
-                    CalendarView.month => _MonthView(view),
-                  };
-                },
-              ),
-            ),
-          ),
         );
       },
     );

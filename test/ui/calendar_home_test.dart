@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/calendar/calendar_source.dart';
+import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
 import 'package:kapy_notes/ui/calendar/calendar_page.dart';
 import 'package:kapy_notes/ui/calendar/calendar_panel.dart';
 import 'package:kapy_notes/ui/kapy_ai/kapy_ai_panel.dart';
@@ -67,6 +68,42 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(CalendarPageBody), findsOneWidget);
     expect(FocusManager.instance.primaryFocus?.skipTraversal, isTrue);
+  }, variant: onMac);
+
+  testWidgets('the page\'s keys work after the list is hidden and shown '
+      'again, and leave the notes alone once Notes shows', (tester) async {
+    await app(tester);
+    await tester.tap(key('rail-calendar'));
+    await tester.pumpAndSettle();
+    final memory = tester
+        .widget<CalendarPageBody>(find.byType(CalendarPageBody))
+        .memory;
+    Future<void> keys(String after) async {
+      for (final (key, view) in [
+        (LogicalKeyboardKey.keyW, CalendarView.week),
+        (LogicalKeyboardKey.keyM, CalendarView.month),
+        (LogicalKeyboardKey.keyD, CalendarView.day),
+      ]) {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(memory.view, view, reason: after);
+      }
+    }
+
+    await keys('opening the page');
+    await tester.tap(key('sidebar-hide'));
+    await tester.pumpAndSettle();
+    expect(key('sidebar-hide').hitTestable(), findsNothing);
+    await keys('hiding the list');
+    await tester.tap(key('page-show-list'));
+    await tester.pumpAndSettle();
+    await keys('showing the list');
+
+    await tester.tap(key('rail-notes'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyW);
+    await tester.pumpAndSettle();
+    expect(memory.view, CalendarView.day);
   }, variant: onMac);
 
   testWidgets('the note header\'s calendar opens the panel beside the note, '

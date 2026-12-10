@@ -5810,239 +5810,251 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   signedOut: _signedOutWords,
                 ),
                 Expanded(
-                  child: SplitView(
-                    sidebarVisible: listShown,
-                    overlay: !listFits,
-                    sidebarWidth: widget.prefs.sidebarWidth,
-                    minSidebarWidth: LayoutPrefs.minSidebarWidth,
-                    maxSidebarWidth: LayoutPrefs.maxSidebarWidth,
-                    onWidthChanged: (value) =>
-                        widget.prefs.sidebarWidth = value,
-                    onHide: () => _setListShown(false),
-                    sidebar: agenda != null
-                        ? CalendarSidebar(
-                            memory: _calendarMemory,
-                            source: _calendars,
-                            agenda: agenda,
-                            actions: _calendarActions,
-                            now: widget.notes.now,
-                            windowBar: SidebarWindowBar(
-                              title: LibrarySpace.calendar.title,
-                              count: agenda.toPlan(_todayShown).length,
-                              noun: 'task',
-                              countLabel: 'to plan',
-                              onHide: () => _setListShown(false),
-                              hideShortcut: widget.shortcuts.hintFor(
-                                ShortcutAction.toggleSidebar,
-                              ),
-                            ),
-                          )
-                        : tasks != null && taskBoard != null
-                        ? BackForwardArea(
-                            steps: _taskSteps,
-                            onStep: _stepTasks,
-                            child: TasksSidebar(
-                              board: taskBoard,
-                              today: taskToday,
-                              filter: _taskFilter,
-                              onFilter: (filter) =>
-                                  setState(() => _taskFilter = filter),
-                              labelOf: _taskNoteLabel,
-                              onSearch: _openCommandMenu,
-                              searchShortcut: widget.shortcuts.hintFor(
-                                ShortcutAction.findNotes,
-                              ),
-                              searchPlaceholder: _searchPlaceholder,
-                              onNoteMenu: _showTaskNoteMenu,
-                              onGotIt: switch (_taskFolds) {
-                                final folds? when !folds.howSeen =>
-                                  () => setState(folds.markHowSeen),
-                                _ => null,
-                              },
+                  child: CalendarKeys(
+                    memory: _calendarMemory,
+                    enabled: _calendarMode,
+                    child: SplitView(
+                      sidebarVisible: listShown,
+                      overlay: !listFits,
+                      sidebarWidth: widget.prefs.sidebarWidth,
+                      minSidebarWidth: LayoutPrefs.minSidebarWidth,
+                      maxSidebarWidth: LayoutPrefs.maxSidebarWidth,
+                      onWidthChanged: (value) =>
+                          widget.prefs.sidebarWidth = value,
+                      onHide: () => _setListShown(false),
+                      sidebar: agenda != null
+                          ? CalendarSidebar(
+                              memory: _calendarMemory,
+                              source: _calendars,
+                              agenda: agenda,
+                              actions: _calendarActions,
+                              now: widget.notes.now,
                               windowBar: SidebarWindowBar(
-                                title: space.title,
-                                count: taskToday.length,
-                                countLabel: 'open',
-                                noun: createNoun,
-                                onCreate: _createInSpace,
-                                newNoteShortcut: newNoteShortcut,
+                                title: LibrarySpace.calendar.title,
+                                count: agenda.toPlan(_todayShown).length,
+                                noun: 'task',
+                                countLabel: 'to plan',
                                 onHide: () => _setListShown(false),
                                 hideShortcut: widget.shortcuts.hintFor(
                                   ShortcutAction.toggleSidebar,
                                 ),
                               ),
-                            ),
-                          )
-                        : BackForwardArea(
-                            onStep: _stepList,
-                            child: LayoutBuilder(
-                              builder: (_, box) => NotePreview(
-                                images: widget.notes.blobs,
-                                results: _previewResults,
-                                child: sidebar(box.maxWidth),
+                            )
+                          : tasks != null && taskBoard != null
+                          ? BackForwardArea(
+                              steps: _taskSteps,
+                              onStep: _stepTasks,
+                              child: TasksSidebar(
+                                board: taskBoard,
+                                today: taskToday,
+                                filter: _taskFilter,
+                                onFilter: (filter) =>
+                                    setState(() => _taskFilter = filter),
+                                labelOf: _taskNoteLabel,
+                                onSearch: _openCommandMenu,
+                                searchShortcut: widget.shortcuts.hintFor(
+                                  ShortcutAction.findNotes,
+                                ),
+                                searchPlaceholder: _searchPlaceholder,
+                                onNoteMenu: _showTaskNoteMenu,
+                                onGotIt: switch (_taskFolds) {
+                                  final folds? when !folds.howSeen =>
+                                    () => setState(folds.markHowSeen),
+                                  _ => null,
+                                },
+                                windowBar: SidebarWindowBar(
+                                  title: space.title,
+                                  count: taskToday.length,
+                                  countLabel: 'open',
+                                  noun: createNoun,
+                                  onCreate: _createInSpace,
+                                  newNoteShortcut: newNoteShortcut,
+                                  onHide: () => _setListShown(false),
+                                  hideShortcut: widget.shortcuts.hintFor(
+                                    ShortcutAction.toggleSidebar,
+                                  ),
+                                ),
+                              ),
+                            )
+                          : BackForwardArea(
+                              onStep: _stepList,
+                              child: LayoutBuilder(
+                                builder: (_, box) => NotePreview(
+                                  images: widget.notes.blobs,
+                                  results: _previewResults,
+                                  child: sidebar(box.maxWidth),
+                                ),
                               ),
                             ),
-                          ),
-                    // No bottom inset here: on a tablet the note's footer
-                    // holds its own controls above the home indicator, and
-                    // the empty state does the same with its paper.
-                    body: SafeArea(
-                      left: false,
-                      bottom: false,
-                      child: _withKapyAi(
-                        PagePane(
-                          divided: listFits && listShown,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (agenda != null) ...[
-                                if (!cramped)
-                                  PageToolbar(
-                                    crumb: CalendarPageTitle(
-                                      memory: _calendarMemory,
-                                    ),
-                                    listVisible: listFits && listShown,
-                                    underList: !listFits && listShown,
-                                    onShowList: _toggleList,
-                                    showListShortcut: _sidebarShortcut,
-                                    actions: [
-                                      CalendarViewControls(
+                      // No bottom inset here: on a tablet the note's footer
+                      // holds its own controls above the home indicator, and
+                      // the empty state does the same with its paper.
+                      body: SafeArea(
+                        left: false,
+                        bottom: false,
+                        child: _withKapyAi(
+                          PagePane(
+                            divided: listFits && listShown,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (agenda != null) ...[
+                                  if (!cramped)
+                                    PageToolbar(
+                                      crumb: CalendarPageTitle(
                                         memory: _calendarMemory,
                                       ),
-                                    ],
-                                    assistant: _kapyAiButton(
-                                      extent: PageToolbar.buttonExtent,
-                                      pageBar: true,
+                                      listVisible: listFits && listShown,
+                                      underList: !listFits && listShown,
+                                      onShowList: _toggleList,
+                                      showListShortcut: _sidebarShortcut,
+                                      actions: [
+                                        CalendarViewControls(
+                                          memory: _calendarMemory,
+                                        ),
+                                      ],
+                                      assistant: _kapyAiButton(
+                                        extent: PageToolbar.buttonExtent,
+                                        pageBar: true,
+                                      ),
+                                      updates: widget.updates,
                                     ),
-                                    updates: widget.updates,
+                                  Expanded(
+                                    child: CalendarPageBody(
+                                      memory: _calendarMemory,
+                                      source: _calendars,
+                                      agenda: agenda,
+                                      times: _calendarTimes,
+                                      actions: _calendarActions,
+                                      now: widget.notes.now,
+                                    ),
                                   ),
-                                Expanded(
-                                  child: CalendarPageBody(
-                                    memory: _calendarMemory,
-                                    source: _calendars,
-                                    agenda: agenda,
-                                    times: _calendarTimes,
-                                    actions: _calendarActions,
-                                    now: widget.notes.now,
-                                  ),
-                                ),
-                              ] else if (tasks != null)
-                                _buildTasksPage(
-                                  tasks,
-                                  listVisible: listFits && listShown,
-                                  underList: !listFits && listShown,
-                                  create: create,
-                                )
-                              else ...[
-                                if (!cramped)
-                                  PageToolbar(
-                                    path: pageDays == null
-                                        ? _pagePath(selected)
-                                        : null,
-                                    days: pageDays,
-                                    onOpenFolder: widget.folders == null
-                                        ? null
-                                        : _openFolder,
+                                ] else if (tasks != null)
+                                  _buildTasksPage(
+                                    tasks,
                                     listVisible: listFits && listShown,
                                     underList: !listFits && listShown,
-                                    onShowList: _toggleList,
-                                    showListShortcut: _sidebarShortcut,
                                     create: create,
-                                    noteOpen: selected != null,
-                                    save: _save,
-                                    unloadedPictures: unloaded.length,
-                                    onShowUnloadedPicture: unloaded.isEmpty
-                                        ? null
-                                        : () => _selectedEditor?.showAttachment(
-                                            unloaded.first.offset,
-                                          ),
-                                    members: _selectedMembers,
-                                    present: _selectedPresence,
-                                    currentUserId:
-                                        widget.account?.sharing?.userId ?? '',
-                                    onShare: _shareSelected,
-                                    calculations: _folderInFront == null
-                                        ? _calculationsButton(
-                                            selected,
-                                            phone: false,
-                                            extent: PageToolbar.buttonExtent,
-                                            radius: PageToolbar.buttonRadius,
-                                            iconSize: 16,
-                                          )
-                                        : null,
-                                    calendar: _calendars == null
-                                        ? null
-                                        : CalendarPanelButton(
-                                            window: _calendarMemory,
-                                            extent: PageToolbar.buttonExtent,
-                                            radius: PageToolbar.buttonRadius,
-                                          ),
-                                    assistant: assistant,
-                                    actions: _folderInFront == null
-                                        ? null
-                                        : const [],
-                                    moreActions: moreActions,
-                                    onMore: moreActions.isEmpty
-                                        ? null
-                                        : (action, at) => _runPageAction(
+                                  )
+                                else ...[
+                                  if (!cramped)
+                                    PageToolbar(
+                                      path: pageDays == null
+                                          ? _pagePath(selected)
+                                          : null,
+                                      days: pageDays,
+                                      onOpenFolder: widget.folders == null
+                                          ? null
+                                          : _openFolder,
+                                      listVisible: listFits && listShown,
+                                      underList: !listFits && listShown,
+                                      onShowList: _toggleList,
+                                      showListShortcut: _sidebarShortcut,
+                                      create: create,
+                                      noteOpen: selected != null,
+                                      save: _save,
+                                      unloadedPictures: unloaded.length,
+                                      onShowUnloadedPicture: unloaded.isEmpty
+                                          ? null
+                                          : () =>
+                                                _selectedEditor?.showAttachment(
+                                                  unloaded.first.offset,
+                                                ),
+                                      members: _selectedMembers,
+                                      present: _selectedPresence,
+                                      currentUserId:
+                                          widget.account?.sharing?.userId ?? '',
+                                      onShare: _shareSelected,
+                                      calculations: _folderInFront == null
+                                          ? _calculationsButton(
+                                              selected,
+                                              phone: false,
+                                              extent: PageToolbar.buttonExtent,
+                                              radius: PageToolbar.buttonRadius,
+                                              iconSize: 16,
+                                            )
+                                          : null,
+                                      calendar: _calendars == null
+                                          ? null
+                                          : CalendarPanelButton(
+                                              window: _calendarMemory,
+                                              extent: PageToolbar.buttonExtent,
+                                              radius: PageToolbar.buttonRadius,
+                                            ),
+                                      assistant: assistant,
+                                      actions: _folderInFront == null
+                                          ? null
+                                          : const [],
+                                      moreActions: moreActions,
+                                      onMore: moreActions.isEmpty
+                                          ? null
+                                          : (action, at) => _runPageAction(
+                                              action,
+                                              selected,
+                                              at,
+                                            ),
+                                      onSubmenu: (action, beside) =>
+                                          _openPageSubmenu(
                                             action,
                                             selected,
-                                            at,
+                                            beside,
                                           ),
-                                    onSubmenu: (action, beside) =>
-                                        _openPageSubmenu(
-                                          action,
-                                          selected,
-                                          beside,
-                                        ),
-                                    updates: widget.updates,
+                                      updates: widget.updates,
+                                    ),
+                                  TabRowReveal(
+                                    shown:
+                                        !_ownPage &&
+                                        !cramped &&
+                                        _workspace.tabs.isNotEmpty,
+                                    child: BackForwardArea(
+                                      steps: _pageSteps,
+                                      onStep: _stepTabs,
+                                      child: _buildTabRow(),
+                                    ),
                                   ),
-                                TabRowReveal(
-                                  shown:
-                                      !_ownPage &&
-                                      !cramped &&
-                                      _workspace.tabs.isNotEmpty,
-                                  child: BackForwardArea(
-                                    steps: _pageSteps,
-                                    onStep: _stepTabs,
-                                    child: _buildTabRow(),
-                                  ),
-                                ),
-                                Expanded(
-                                  child: BackForwardSlide(
-                                    child: LayoutBuilder(
-                                      builder: (context, page) => DateLineSaved(
-                                        save: _saveOnDateLine(
-                                          selected,
-                                          page.maxWidth,
-                                          unloadedPictures: unloaded.length,
-                                          withNew: !listShown,
-                                        ),
-                                        child: switch ((
-                                          widget.folders,
-                                          pageDays,
-                                        )) {
-                                          (final folders?, _?) => NoteFolders(
-                                            tree: folders.tree,
-                                            onOpenFolder: _openFolder,
-                                            child: _buildWideWorkspace(
-                                              sidebar(
-                                                widget.prefs.sidebarWidth,
+                                  Expanded(
+                                    child: BackForwardSlide(
+                                      child: LayoutBuilder(
+                                        builder: (context, page) =>
+                                            DateLineSaved(
+                                              save: _saveOnDateLine(
+                                                selected,
+                                                page.maxWidth,
+                                                unloadedPictures:
+                                                    unloaded.length,
+                                                withNew: !listShown,
                                               ),
-                                              cramped: cramped,
+                                              child: switch ((
+                                                widget.folders,
+                                                pageDays,
+                                              )) {
+                                                (final folders?, _?) =>
+                                                  NoteFolders(
+                                                    tree: folders.tree,
+                                                    onOpenFolder: _openFolder,
+                                                    child: _buildWideWorkspace(
+                                                      sidebar(
+                                                        widget
+                                                            .prefs
+                                                            .sidebarWidth,
+                                                      ),
+                                                      cramped: cramped,
+                                                    ),
+                                                  ),
+                                                _ => _buildWideWorkspace(
+                                                  sidebar(
+                                                    widget.prefs.sidebarWidth,
+                                                  ),
+                                                  cramped: cramped,
+                                                ),
+                                              },
                                             ),
-                                          ),
-                                          _ => _buildWideWorkspace(
-                                            sidebar(widget.prefs.sidebarWidth),
-                                            cramped: cramped,
-                                          ),
-                                        },
                                       ),
                                     ),
                                   ),
-                                ),
+                                ],
                               ],
-                            ],
+                            ),
                           ),
                         ),
                       ),

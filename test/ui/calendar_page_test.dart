@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/ui/calendar/calendar_memory.dart';
@@ -260,6 +261,99 @@ void main() {
     await tester.pumpAndSettle();
     expect(memory.view, CalendarView.day);
     expect(memory.day, calendarToday);
+  }, variant: onMac);
+
+  testWidgets('the keys keep working after a click anywhere on the page: '
+      'the sidebar\'s toggle, a day in the small month, a calendar\'s box, '
+      'a meeting and the divider', (tester) async {
+    final source = await boardSource(tester);
+    final (:memory, log: _, times: _) = await pumpCalendarPage(
+      tester,
+      source: source,
+    );
+    Future<void> keys(String after) async {
+      for (final (key, view) in [
+        (LogicalKeyboardKey.keyW, CalendarView.week),
+        (LogicalKeyboardKey.keyM, CalendarView.month),
+        (LogicalKeyboardKey.keyD, CalendarView.day),
+      ]) {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+        expect(memory.view, view, reason: after);
+      }
+    }
+
+    await tester.tap(find.byKey(const ValueKey('sidebar-hide')));
+    await tester.pumpAndSettle();
+    await keys('the toggle');
+    await tester.tap(key('calendar-small-12-17'));
+    await tester.pumpAndSettle();
+    expect(memory.day, DateTime(2026, 12, 17));
+    await keys('a day in the small month');
+    await tester.tap(key('calendar-show-team'));
+    await tester.pumpAndSettle();
+    await keys('a calendar\'s box');
+    memory.showDay(calendarToday);
+    await tester.pumpAndSettle();
+    await tester.tap(key('calendar-meeting-${boardMeetings()[2].key}'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(memory.pagePick, isNull);
+    await keys('a meeting');
+    await tester.tap(key('calendar-day-divider'));
+    await tester.pumpAndSettle();
+    await keys('the divider');
+  }, variant: onMac);
+
+  testWidgets('typing in a text field on the page types; the page\'s keys '
+      'wait until it lets go', (tester) async {
+    final memory = memoryAt(calendarNow);
+    final field = TextEditingController();
+    addTearDown(field.dispose);
+    await pumpCalendar(
+      tester,
+      CalendarKeys(
+        memory: memory,
+        enabled: true,
+        child: Column(
+          children: [
+            TextField(key: const ValueKey('field'), controller: field),
+            const Expanded(child: SizedBox.expand()),
+          ],
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('field')));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyW);
+    await tester.enterText(find.byKey(const ValueKey('field')), 'Weekly m');
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+    await tester.pump();
+    expect(memory.view, CalendarView.day);
+    expect(field.text, 'Weekly m');
+
+    await tester.tapAt(const Offset(700, 600), kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyW);
+    await tester.pump();
+    expect(memory.view, CalendarView.week);
+  }, variant: onMac);
+
+  testWidgets('switched off, it lets every key through', (tester) async {
+    final memory = memoryAt(calendarNow);
+    await pumpCalendar(
+      tester,
+      CalendarKeys(
+        memory: memory,
+        enabled: false,
+        child: const SizedBox.expand(),
+      ),
+    );
+    await tester.tapAt(const Offset(700, 600));
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyW);
+    await tester.pump();
+    expect(memory.view, CalendarView.day);
   }, variant: onMac);
 
   testWidgets('the view buttons and arrows do the same', (tester) async {
