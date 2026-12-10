@@ -208,9 +208,8 @@ class KapyNotesApp extends StatefulWidget {
   /// platform's stream never completes, so a test that built one would hang.
   final DeepLinks? deepLinks;
 
-  /// The calendars: the ones main() built for the meeting-start reminders
-  /// too, or a test's. Left out, a computer makes its own, which reads
-  /// nothing until something shows them.
+  /// The calendars, for a test to hand over. Left out, a computer makes its
+  /// own, which reads nothing until something shows them.
   final CalendarSource? calendars;
 
   /// The times tasks and notes keep, for a test to hand over. Left out, the
