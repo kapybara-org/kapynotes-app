@@ -1,0 +1,711 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../calendar/calendar_http.dart';
+import '../calendar/calendar_model.dart';
+import '../calendar/calendar_oauth.dart';
+import '../calendar/calendar_prefs.dart';
+import '../calendar/calendar_source.dart';
+import '../core/keyring.dart';
+import '../core/permissions.dart';
+import '../core/theme.dart';
+import 'settings/settings_sections.dart';
+import 'settings_rows.dart';
+import 'settings_search.dart';
+
+/// Hands the window's calendars to whatever shows them: Settings now, the
+/// panel and the Calendar page later.
+class CalendarScope extends InheritedNotifier<CalendarSource> {
+  const CalendarScope({
+    super.key,
+    required CalendarSource source,
+    required super.child,
+  }) : super(notifier: source);
+
+  static CalendarSource? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<CalendarScope>()?.notifier;
+
+  /// The source without listening to it, for a question asked outside a
+  /// build: whether there are calendars at all.
+  static CalendarSource? peek(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<CalendarScope>()?.notifier;
+}
+
+const String _onThisMac = 'On this Mac';
+const String _accounts = 'Accounts';
+const String _show = 'Show';
+const String _meetingNotes = 'Meeting notes';
+
+/// What settings search finds in Calendars.
+List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
+  CalendarSource source,
+) {
+  const words = ['calendar', 'meetings', 'events'];
+  SettingsSearchEntry<SettingsSection> entry(
+    String title, {
+    required String target,
+    required String group,
+    String? value,
+    List<String> keywords = const [],
+  }) => SettingsSearchEntry(
+    section: SettingsSection.calendars,
+    sectionLabel: SettingsSection.calendars.label,
+    title: title,
+    icon: SettingsSection.calendars.icon,
+    target: target,
+    group: group,
+    value: value,
+    keywords: [...keywords, ...words],
+  );
+  String onOff(bool on) => on ? 'On' : 'Off';
+  final prefs = source.prefs;
+  return [
+    if (source.apple != null)
+      entry(
+        CalendarKind.apple.label,
+        target: 'calendars-apple',
+        group: _onThisMac,
+        value: onOff(prefs.appleCalendar),
+        keywords: const ['iCloud', 'Mac'],
+      ),
+    if (source.providers.isNotEmpty || source.accounts.isNotEmpty)
+      entry(
+        'Add an account',
+        target: 'calendars-accounts',
+        group: _accounts,
+        keywords: [
+          for (final provider in source.providers) provider.kind.label,
+          'connect',
+          'Microsoft',
+          'Google',
+        ],
+      ),
+    entry(
+      'All-day events',
+      target: 'calendars-all-day',
+      group: _show,
+      value: onOff(prefs.allDayEvents),
+    ),
+    entry(
+      'Meetings you declined',
+      target: 'calendars-declined',
+      group: _show,
+      value: onOff(prefs.declinedMeetings),
+    ),
+    entry(
+      'Put the time and people in the note',
+      target: 'calendars-meeting-details',
+      group: _meetingNotes,
+      value: onOff(prefs.meetingDetails),
+      keywords: const ['attendees'],
+    ),
+    entry(
+      'Link earlier notes with the same people',
+      target: 'calendars-link-earlier',
+      group: _meetingNotes,
+      value: onOff(prefs.linkEarlierNotes),
+    ),
+  ];
+}
+
+/// Settings › Calendars: the Mac's own calendars, the connected Google and
+/// Outlook accounts with their calendars, what's shown, and how meeting
+/// notes start.
+class CalendarsPane extends StatefulWidget {
+  const CalendarsPane({super.key});
+
+  @override
+  State<CalendarsPane> createState() => _CalendarsPaneState();
+}
+
+class _CalendarsPaneState extends State<CalendarsPane> {
+  CalendarSource? _source;
+
+  /// The calendar whose colours are spread out to pick from.
+  String? _picking;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final source = CalendarScope.maybeOf(context);
+    if (identical(source, _source)) return;
+    _source?.close(events: false);
+    _source = source?..open(events: false);
+  }
+
+  @override
+  void dispose() {
+    _source?.close(events: false);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final source = CalendarScope.maybeOf(context);
+    if (source == null) return const SizedBox.shrink();
+    final prefs = source.prefs;
+    final gap = SizedBox(height: SettingsMetrics.groupGap);
+    final error = Theme.of(context).colorScheme.error;
+    final connectProblem = source.connectProblem;
+    final showAccounts =
+        source.accounts.isNotEmpty || source.providers.isNotEmpty;
+    return Column(
+      key: const ValueKey('calendars-pane'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (source.apple != null) ...[
+          const SettingsLabel(_onThisMac),
+          SettingsGroup(
+            children: [
+              _appleRow(source),
+              ..._calendarRows(source, _grouped(source.appleCalendars)),
+            ],
+          ),
+          if (_appleRefused(source))
+            SettingsNote(
+              key: const ValueKey('calendars-apple-refused'),
+              "Kapy Notes isn't allowed to see your calendars.",
+              link: 'Open System Settings',
+              linkKey: const ValueKey('calendars-apple-open-settings'),
+              onLink: () => unawaited(source.openAppleSettings()),
+            )
+          else
+            const SettingsNote(
+              'Windows and Linux connect Google Calendar or Outlook below.',
+            ),
+          gap,
+        ],
+        if (showAccounts) ...[
+          const SettingsLabel(_accounts),
+          if (source.keyringMissing) const SettingsNote(KeyringNotice.connect),
+          SettingsGroup(
+            children: [
+              for (final account in source.accounts) ...[
+                _AccountRow(
+                  key: ValueKey('calendars-account-${account.key}'),
+                  account: account,
+                  problem: source.problemOf(account),
+                  onReconnect:
+                      source.connecting == null &&
+                          source.providers.any((p) => p.kind == account.kind)
+                      ? () => unawaited(source.connect(account.kind))
+                      : null,
+                  onRemove: () => unawaited(source.remove(account)),
+                ),
+                ..._calendarRows(source, source.calendarsOf(account)),
+              ],
+              if (source.providers.isNotEmpty) _addRow(source),
+            ],
+          ),
+          if (connectProblem != null)
+            SettingsNote(
+              key: const ValueKey('calendars-connect-problem'),
+              _connectWords(connectProblem),
+              color: error,
+            ),
+          gap,
+        ],
+        const SettingsLabel(_show),
+        SettingsGroup(
+          children: [
+            SettingsToggleRow(
+              key: const ValueKey('calendars-all-day'),
+              title: 'All-day events',
+              value: prefs.allDayEvents,
+              onChanged: (on) => prefs.allDayEvents = on,
+            ),
+            SettingsToggleRow(
+              key: const ValueKey('calendars-declined'),
+              title: 'Meetings you declined',
+              value: prefs.declinedMeetings,
+              onChanged: (on) => prefs.declinedMeetings = on,
+            ),
+          ],
+        ),
+        gap,
+        const SettingsLabel(_meetingNotes),
+        SettingsGroup(
+          children: [
+            SettingsToggleRow(
+              key: const ValueKey('calendars-meeting-details'),
+              title: 'Put the time and people in the note',
+              value: prefs.meetingDetails,
+              onChanged: (on) => prefs.meetingDetails = on,
+            ),
+            SettingsToggleRow(
+              key: const ValueKey('calendars-link-earlier'),
+              title: 'Link earlier notes with the same people',
+              value: prefs.linkEarlierNotes,
+              onChanged: (on) => prefs.linkEarlierNotes = on,
+            ),
+          ],
+        ),
+        const SettingsNote(
+          'Kapy Notes only reads your calendars and never changes them.',
+        ),
+      ],
+    );
+  }
+
+  bool _appleRefused(CalendarSource source) =>
+      source.appleAccess == PermissionState.denied ||
+      source.appleAccess == PermissionState.restricted;
+
+  Widget _appleRow(CalendarSource source) {
+    final on =
+        source.prefs.appleCalendar &&
+        source.appleAccess == PermissionState.allowed;
+    final restricted = source.appleAccess == PermissionState.restricted;
+    return _HeadRow(
+      key: const ValueKey('calendars-apple'),
+      title: CalendarKind.apple.label,
+      subtitle: 'iCloud and the accounts in System Settings',
+      toggled: on,
+      onTap: restricted || !source.loaded
+          ? null
+          : () => unawaited(source.setAppleCalendar(!on)),
+      trailing: ExcludeSemantics(
+        child: SettingsSwitch(value: on, enabled: !restricted),
+      ),
+    );
+  }
+
+  /// The Mac's calendars under the account System Settings files them in,
+  /// in Calendar's own order, the account named only when there's more than
+  /// one.
+  List<Object> _grouped(List<CalendarInfo> calendars) {
+    final groups = <String, List<CalendarInfo>>{};
+    for (final calendar in calendars) {
+      (groups[calendar.group ?? ''] ??= []).add(calendar);
+    }
+    if (groups.length < 2) return calendars;
+    return [
+      for (final MapEntry(:key, :value) in groups.entries) ...[key, ...value],
+    ];
+  }
+
+  List<Widget> _calendarRows(CalendarSource source, List<Object> items) => [
+    for (final item in items)
+      if (item is CalendarInfo)
+        _CalendarRow(
+          key: ValueKey('calendars-calendar-${item.key}'),
+          name: item.name,
+          shown: source.prefs.isShown(item),
+          color: source.prefs.colorOf(item) ?? context.palette.textTertiary,
+          picking: _picking == item.key,
+          onToggle: () => source.setShown(item, !source.prefs.isShown(item)),
+          onPick: () =>
+              setState(() => _picking = _picking == item.key ? null : item.key),
+          onColor: (color) {
+            source.prefs.setColor(item, color);
+            setState(() => _picking = null);
+          },
+        )
+      else if (item is String && item.isNotEmpty)
+        _GroupRow(item),
+  ];
+
+  Widget _addRow(CalendarSource source) {
+    final connecting = source.connecting;
+    return _HeadRow(
+      key: const ValueKey('calendars-accounts'),
+      title: 'Add an account',
+      subtitle: connecting == null
+          ? null
+          : 'Finish connecting ${connecting.label} in your browser',
+      weight: AppWeight.regular,
+      trailing: connecting != null
+          ? SettingsRowButton(
+              key: const ValueKey('calendars-connect-cancel'),
+              label: 'Cancel',
+              onPressed: () => unawaited(source.cancelConnect()),
+            )
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final provider in source.providers) ...[
+                  if (provider != source.providers.first)
+                    const SizedBox(width: 6),
+                  SettingsRowButton(
+                    key: ValueKey('calendars-connect-${provider.kind.name}'),
+                    label: provider.kind.label,
+                    onPressed: () => unawaited(source.connect(provider.kind)),
+                  ),
+                ],
+              ],
+            ),
+    );
+  }
+
+  static String _connectWords(CalendarAuthProblem problem) => switch (problem) {
+    CalendarAuthProblem.refused =>
+      "Access wasn't allowed, so nothing was connected.",
+    CalendarAuthProblem.needsAdmin =>
+      'Your work account needs your IT admin to allow Kapy Notes first.',
+    CalendarAuthProblem.missingAccess =>
+      'Kapy Notes needs to see your calendars and events. Try again and '
+          'leave both boxes ticked.',
+    CalendarAuthProblem.offline =>
+      "Couldn't connect. Check your internet connection and try again.",
+    CalendarAuthProblem.cancelled ||
+    CalendarAuthProblem.needsReconnecting ||
+    CalendarAuthProblem.failed => "That didn't connect. Try again.",
+  };
+}
+
+/// A row that leads a list of calendars: its name a little heavier.
+class _HeadRow extends StatelessWidget {
+  const _HeadRow({
+    super.key,
+    required this.title,
+    required this.trailing,
+    this.subtitle,
+    this.onTap,
+    this.toggled,
+    this.weight = AppWeight.medium,
+  });
+
+  final String title;
+  final String? subtitle;
+  final Widget trailing;
+  final VoidCallback? onTap;
+  final bool? toggled;
+  final double weight;
+
+  @override
+  Widget build(BuildContext context) {
+    final subtitle = this.subtitle;
+    final row = Container(
+      constraints: BoxConstraints(
+        minHeight: subtitle == null
+            ? SettingsMetrics.minRowHeight
+            : SettingsMetrics.describedRowHeight,
+      ),
+      padding: EdgeInsets.symmetric(
+        horizontal: SettingsMetrics.inset,
+        vertical: subtitle == null ? 0 : 8,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: SettingsRowCopy(
+              title: title,
+              subtitle: subtitle,
+              titleWeight: weight,
+              maxSubtitleLines: 1,
+            ),
+          ),
+          SizedBox(width: SettingsMetrics.gap),
+          trailing,
+        ],
+      ),
+    );
+    final onTap = this.onTap;
+    final toggled = this.toggled;
+    if (toggled == null) return row;
+    return Semantics(
+      toggled: toggled,
+      button: true,
+      enabled: onTap != null,
+      label: title,
+      child: onTap == null
+          ? row
+          : InkWell(
+              onTap: onTap,
+              hoverColor: context.palette.hoverWash,
+              child: row,
+            ),
+    );
+  }
+}
+
+/// A connected account: its name, the address it signed in with, and the
+/// way to remove it, or to sign in again when it stopped working.
+class _AccountRow extends StatelessWidget {
+  const _AccountRow({
+    super.key,
+    required this.account,
+    required this.problem,
+    required this.onReconnect,
+    required this.onRemove,
+  });
+
+  final CalendarAccount account;
+  final CalendarReadProblem? problem;
+  final VoidCallback? onReconnect;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = account.label.isEmpty ? null : account.label;
+    final said = switch (problem) {
+      CalendarReadProblem.needsReconnecting => 'Signed out',
+      CalendarReadProblem.notAllowed => "Can't read its calendars",
+      CalendarReadProblem.offline || null => null,
+    };
+    final subtitle = [?label, ?said].join(' · ');
+    return _HeadRow(
+      title: account.kind.label,
+      subtitle: subtitle.isEmpty ? null : subtitle,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (problem == CalendarReadProblem.needsReconnecting) ...[
+            SettingsRowButton(
+              key: ValueKey('calendars-reconnect-${account.key}'),
+              label: 'Reconnect',
+              prominent: true,
+              onPressed: onReconnect,
+            ),
+            const SizedBox(width: 6),
+          ],
+          SettingsRowButton(
+            key: ValueKey('calendars-remove-${account.key}'),
+            label: 'Remove',
+            onPressed: onRemove,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The name of the account a run of the Mac's calendars is filed under.
+class _GroupRow extends StatelessWidget {
+  const _GroupRow(this.name);
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    constraints: const BoxConstraints(minHeight: 30),
+    alignment: Alignment.centerLeft,
+    padding: EdgeInsets.only(
+      left: SettingsMetrics.inset + 24,
+      right: SettingsMetrics.inset,
+    ),
+    child: Text(
+      name,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: chromeStyle(
+        size: SettingsMetrics.subtitleSize,
+        line: SettingsMetrics.subtitleLine,
+        weight: AppWeight.regular,
+        color: context.palette.textTertiary,
+      ),
+    ),
+  );
+}
+
+/// One calendar: a box in its colour that says whether it's shown, its
+/// name, and its colour, which opens into the colours to pick from.
+class _CalendarRow extends StatelessWidget {
+  const _CalendarRow({
+    super.key,
+    required this.name,
+    required this.shown,
+    required this.color,
+    required this.picking,
+    required this.onToggle,
+    required this.onPick,
+    required this.onColor,
+  });
+
+  final String name;
+  final bool shown;
+  final Color color;
+  final bool picking;
+  final VoidCallback onToggle;
+  final VoidCallback onPick;
+  final ValueChanged<Color> onColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Semantics(
+      checked: shown,
+      child: InkWell(
+        onTap: onToggle,
+        hoverColor: palette.hoverWash,
+        child: Container(
+          constraints: BoxConstraints(minHeight: SettingsMetrics.minRowHeight),
+          padding: EdgeInsets.only(
+            left: SettingsMetrics.inset + 24,
+            right: SettingsMetrics.inset,
+          ),
+          child: Row(
+            children: [
+              _ShownBox(shown: shown, color: color),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: chromeStyle(
+                    size: SettingsMetrics.titleSize,
+                    line: SettingsMetrics.titleLine,
+                    weight: AppWeight.regular,
+                    color: shown ? palette.textPrimary : palette.textSecondary,
+                  ),
+                ),
+              ),
+              SizedBox(width: SettingsMetrics.gap),
+              if (picking)
+                _Swatches(selected: color, onColor: onColor)
+              else
+                _ColorButton(color: color, name: name, onPressed: onPick),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The box beside a calendar: filled in its colour with a tick when shown,
+/// an outline in its colour when not.
+class _ShownBox extends StatelessWidget {
+  const _ShownBox({required this.shown, required this.color});
+
+  final bool shown;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 14,
+    height: 14,
+    decoration: BoxDecoration(
+      color: shown ? color : null,
+      borderRadius: BorderRadius.circular(4),
+      border: shown ? null : Border.all(color: color, width: 1.3),
+    ),
+    child: shown
+        ? const CustomPaint(painter: _TickPainter())
+        : const SizedBox.shrink(),
+  );
+}
+
+class _TickPainter extends CustomPainter {
+  const _TickPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final scale = 10 / 24;
+    final inset = (size.width - 10) / 2;
+    final path = Path()
+      ..moveTo(inset + 5 * scale, inset + 14 * scale)
+      ..lineTo(inset + 8.5 * scale, inset + 17.5 * scale)
+      ..lineTo(inset + 19 * scale, inset + 6.5 * scale);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = const Color(0xFFFFFFFF)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.6 * scale
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_TickPainter oldDelegate) => false;
+}
+
+/// A calendar's colour as a dot, with a chevron saying it opens.
+class _ColorButton extends StatelessWidget {
+  const _ColorButton({
+    required this.color,
+    required this.name,
+    required this.onPressed,
+  });
+
+  final Color color;
+  final String name;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: 'Colour for $name',
+    child: InkResponse(
+      onTap: onPressed,
+      radius: 14,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _Dot(color: color, size: 10),
+            const SizedBox(width: 4),
+            KapyIcon(
+              KapyIcons.chevronDownRounded,
+              size: 11,
+              color: context.palette.textTertiary,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// The colours to pick from, the calendar's own ringed.
+class _Swatches extends StatelessWidget {
+  const _Swatches({required this.selected, required this.onColor});
+
+  final Color selected;
+  final ValueChanged<Color> onColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final card = context.palette.cardBackground;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final color in calendarColors) ...[
+          if (color != calendarColors.first) const SizedBox(width: 8),
+          Semantics(
+            button: true,
+            selected: color == selected,
+            child: InkResponse(
+              key: ValueKey('calendars-color-${color.toARGB32()}'),
+              onTap: () => onColor(color),
+              radius: 12,
+              child: Container(
+                width: 16,
+                height: 16,
+                decoration: BoxDecoration(
+                  color: color,
+                  shape: BoxShape.circle,
+                  boxShadow: color == selected
+                      ? [
+                          BoxShadow(color: color, spreadRadius: 3.5),
+                          BoxShadow(color: card, spreadRadius: 2),
+                        ]
+                      : null,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _Dot extends StatelessWidget {
+  const _Dot({required this.color, required this.size});
+
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+  );
+}

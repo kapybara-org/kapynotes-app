@@ -10,6 +10,7 @@ import 'ai/kapy_ai_controller.dart';
 import 'ai/kapy_chat_book.dart';
 import 'ai/kapy_memory.dart';
 import 'ai/note_media.dart';
+import 'calendar/calendar_source.dart';
 import 'core/app_zoom.dart';
 import 'core/keyring.dart';
 import 'core/platform.dart';
@@ -77,6 +78,7 @@ import 'ui/join/join_link_listener.dart';
 import 'ui/join/joining_ui.dart';
 import 'ui/sharing_notice_listener.dart';
 import 'ui/instant_capture.dart';
+import 'ui/calendars_pane.dart';
 import 'ui/mcp_pane.dart';
 import 'ui/menu_bar_panel.dart';
 import 'ui/tasks/tasks_controller.dart';
@@ -121,6 +123,7 @@ class KapyNotesApp extends StatefulWidget {
     this.hiddenNotesGate,
     this.deepLinks,
     this.usage,
+    this.calendars,
   });
 
   final LocalStore store;
@@ -193,6 +196,10 @@ class KapyNotesApp extends StatefulWidget {
   /// native side, as in every widget test, cancelling a subscription to the
   /// platform's stream never completes, so a test that built one would hang.
   final DeepLinks? deepLinks;
+
+  /// The calendars, for a test to hand over. Left out, a computer makes its
+  /// own, which reads nothing until something shows them.
+  final CalendarSource? calendars;
 
   @override
   State<KapyNotesApp> createState() => _KapyNotesAppState();
@@ -310,6 +317,14 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// The MCP server and its settings, on the Mac and Windows only: the
   /// computers an assistant runs on, and where the app can listen locally.
   McpService? _mcp;
+
+  /// The person's calendars, on the computers. Built here and read only
+  /// once Settings or a calendar view opens it.
+  late final CalendarSource? _calendars =
+      widget.calendars ??
+      (AppPlatform.isDesktop
+          ? CalendarSource.forThisDevice(widget.store)
+          : null);
 
   /// The speech models on this device. Held here rather than in the settings
   /// dialog so that closing settings does not abandon a download of two
@@ -931,6 +946,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     _recaps?.dispose();
     if (widget.kapyAi == null) _kapyAi?.dispose();
     if (widget.storeUpdates == null) _storeUpdates?.dispose();
+    if (widget.calendars == null) _calendars?.dispose();
     _localModels?.dispose();
     _noise?.dispose();
     if (_mcp case final mcp?) {
@@ -1161,7 +1177,13 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       },
     );
     final mcp = _mcp;
-    final scoped = mcp == null ? app : McpScope(service: mcp, child: app);
+    final calendars = _calendars;
+    final withCalendars = calendars == null
+        ? app
+        : CalendarScope(source: calendars, child: app);
+    final scoped = mcp == null
+        ? withCalendars
+        : McpScope(service: mcp, child: withCalendars);
     if (integration == null || panelTasks == null) return scoped;
     return ViewAnchor(
       view: MenuBarPanelView(
