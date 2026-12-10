@@ -52,7 +52,7 @@ void main() {
   group('the link', () {
     test('copies which event it is, its title, time and the people other '
         'than this device\'s', () {
-      final link = meetingLinkOf(meeting())!;
+      final link = meetingCopyOf(meeting())!;
       expect(link.source, MeetingSource.google);
       expect(link.calendar, 'work@example.com');
       expect(link.event, 'pricing');
@@ -71,7 +71,7 @@ void main() {
           CalendarPerson(name: 'Person $i', email: 'p$i@example.com'),
       ];
       final event = meeting(people: twelve);
-      final link = meetingLinkOf(event)!;
+      final link = meetingCopyOf(event)!;
       expect(link.people, hasLength(meetingPeopleMax));
       expect(link.people.last.name, 'Person 8');
       final body = meetingNoteBody(event, details: true, region: monday24);
@@ -82,23 +82,26 @@ void main() {
     });
 
     test('each source keeps its own name; a phone\'s own calendars on '
-        'Android make no link yet', () {
+        'Android link as this device\'s', () {
       expect(meetingSourceOf(CalendarKind.apple), MeetingSource.apple);
       expect(meetingSourceOf(CalendarKind.google), MeetingSource.google);
       expect(meetingSourceOf(CalendarKind.outlook), MeetingSource.microsoft);
-      expect(meetingSourceOf(CalendarKind.android), isNull);
+      expect(meetingSourceOf(CalendarKind.android), MeetingSource.device);
       final android = meeting(kind: CalendarKind.android);
-      expect(meetingLinkOf(android), isNull);
-      expect(eventMeetingKey(android), isNull);
-      expect(
-        meetingNoteBody(android, details: true, region: monday24),
-        startsWith('Pricing review with Arjun\n'),
-      );
+      final link = meetingCopyOf(android)!;
+      expect(link.source, MeetingSource.device);
+      expect(link.event, 'pricing');
+      expect(eventMeetingKey(android), meetingKey(link));
+      expect(eventMeetingKey(android), isNot(eventMeetingKey(meeting())));
+      final copy = eventFromCopy(link);
+      expect(copy.kind, CalendarKind.android);
+      expect(copy.title, 'Pricing review with Arjun');
+      expect(meetingEventOf(link, null).title, 'Pricing review with Arjun');
     });
 
     test('an id the contract can\'t keep makes no link', () {
-      expect(meetingLinkOf(meeting(id: 'ünïcode')), isNull);
-      expect(meetingLinkOf(meeting(id: 'x' * 161)), isNull);
+      expect(meetingCopyOf(meeting(id: 'ünïcode')), isNull);
+      expect(meetingCopyOf(meeting(id: 'x' * 161)), isNull);
     });
 
     test('each occurrence of a repeating meeting is its own', () {
@@ -112,11 +115,11 @@ void main() {
         occurrence: DateTime.utc(2026, 12, 11, 4),
       );
       expect(
-        meetingLinkOf(first)!.occurrence,
+        meetingCopyOf(first)!.occurrence,
         first.occurrence!.millisecondsSinceEpoch,
       );
       expect(eventMeetingKey(first), isNot(eventMeetingKey(second)));
-      expect(meetingKey(meetingLinkOf(first)!), eventMeetingKey(first));
+      expect(meetingKey(meetingCopyOf(first)!), eventMeetingKey(first));
     });
   });
 
@@ -131,20 +134,20 @@ void main() {
     );
 
     test('is kept as midnight UTC of its dates, the end exclusive', () {
-      final link = meetingLinkOf(holiday)!;
+      final link = meetingCopyOf(holiday)!;
       expect(link.allDay, isTrue);
       expect(link.start, christmas.millisecondsSinceEpoch);
       expect(link.end, DateTime.utc(2026, 12, 26).millisecondsSinceEpoch);
     });
 
     test('is read back as its dates, wherever the device is', () {
-      final back = eventFromCopy(meetingLinkOf(holiday)!);
+      final back = eventFromCopy(meetingCopyOf(holiday)!);
       expect(back.allDay, isTrue);
       expect(back.start, christmas);
       expect(back.end, DateTime.utc(2026, 12, 26));
       expect(meetingDay(back), DateTime(2026, 12, 25));
       expect(meetingDay(holiday), DateTime(2026, 12, 25));
-      expect(meetingTime(meetingLinkOf(holiday)!, monday24), 'All day');
+      expect(meetingTime(meetingCopyOf(holiday)!, monday24), 'All day');
     });
 
     test('an occurrence the calendar gave at local midnight is its date', () {
@@ -157,7 +160,7 @@ void main() {
         kind: CalendarKind.apple,
         occurrence: DateTime(2026, 12, 25).toUtc(),
       );
-      final link = meetingLinkOf(repeating)!;
+      final link = meetingCopyOf(repeating)!;
       expect(link.occurrence, christmas.millisecondsSinceEpoch);
       expect(eventMeetingKey(eventFromCopy(link)), eventMeetingKey(repeating));
     });
@@ -242,34 +245,34 @@ void main() {
       );
       note('n1');
       expect(meetingNoteOf(first, days, notes.get), isNull);
-      expect(days.setMeeting('n1', meetingLinkOf(first)), isTrue);
+      expect(days.setMeeting('n1', meetingCopyOf(first)), isTrue);
       expect(meetingNoteOf(first, days, notes.get), 'n1');
       expect(meetingNoteOf(second, days, notes.get), isNull);
     });
 
     test('a deleted, trashed or hidden note no longer counts', () {
       final event = meeting();
-      days.setMeeting('gone', meetingLinkOf(event));
+      days.setMeeting('gone', meetingCopyOf(event));
       expect(meetingNoteOf(event, days, notes.get), isNull);
       note('trashed', trashed: today);
-      days.setMeeting('trashed', meetingLinkOf(event));
+      days.setMeeting('trashed', meetingCopyOf(event));
       note('hidden', hidden: today);
-      days.setMeeting('hidden', meetingLinkOf(event));
+      days.setMeeting('hidden', meetingCopyOf(event));
       expect(meetingNoteOf(event, days, notes.get), isNull);
       note('kept');
-      days.setMeeting('kept', meetingLinkOf(event));
+      days.setMeeting('kept', meetingCopyOf(event));
       expect(meetingNoteOf(event, days, notes.get), 'kept');
     });
 
     test('the link survives every day edit to the note', () {
       final event = meeting();
       note('n1');
-      days.setMeeting('n1', meetingLinkOf(event));
+      days.setMeeting('n1', meetingCopyOf(event));
       days.setDay('n1', DateTime(2026, 12, 12));
       days.setTime('n1', DateTime(2026, 12, 13), 600, alert: true);
       days.clearTime('n1');
       days.clearDay('n1');
-      expect(days.meetingOf('n1'), meetingLinkOf(event));
+      expect(days.meetingOf('n1'), meetingCopyOf(event));
       expect(meetingNoteOf(event, days, notes.get), 'n1');
     });
 
@@ -310,7 +313,7 @@ void main() {
         ('own', now),
       ]) {
         note(id);
-        days.setMeeting(id, meetingLinkOf(event));
+        days.setMeeting(id, meetingCopyOf(event));
       }
       expect(earlierNoteWithSamePeople(now, days, notes.get), 'last');
       notes['last'] = note('last', trashed: today);

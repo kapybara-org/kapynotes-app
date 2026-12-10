@@ -4784,7 +4784,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       details: _calendars?.prefs.meetingDetails ?? true,
       region: CalendarRegion.of(context),
     );
-    final link = meetingLinkOf(event);
+    final link = meetingCopyOf(event);
     final day = meetingDay(event);
     if (_calendarMode) _showSpace(LibrarySpace.notes);
     if (_touchLayout && _phoneTab == PhoneTab.calendar) {

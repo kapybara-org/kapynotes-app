@@ -4,20 +4,23 @@ import 'calendar_model.dart';
 import 'calendar_region.dart';
 import 'calendar_source.dart';
 
-/// Where a meeting note's link says [kind]'s events come from. Null for
-/// a phone's own calendars on Android, which the link has no source for
-/// yet (KAP-850 adds one): their notes are made without a link.
-MeetingSource? meetingSourceOf(CalendarKind kind) => switch (kind) {
+/// Where a meeting note's link says [kind]'s events come from. Android's
+/// own calendars, Google accounts on the phone included, link as [device]:
+/// the calendar provider's ids name the event on that phone only, and its
+/// Google ids are missing until an event syncs and are shared by a
+/// repeating meeting's plain occurrences.
+MeetingSource meetingSourceOf(CalendarKind kind) => switch (kind) {
   CalendarKind.apple => MeetingSource.apple,
   CalendarKind.google => MeetingSource.google,
   CalendarKind.outlook => MeetingSource.microsoft,
-  CalendarKind.android => null,
+  CalendarKind.android => MeetingSource.device,
 };
 
 CalendarKind _kindOf(MeetingSource source) => switch (source) {
   MeetingSource.apple => CalendarKind.apple,
   MeetingSource.google => CalendarKind.google,
   MeetingSource.microsoft => CalendarKind.outlook,
+  MeetingSource.device => CalendarKind.android,
 };
 
 /// [at] as a whole UTC day: an all-day event's date as it is, or for an
@@ -34,13 +37,13 @@ final RegExp _space = RegExp(r'\s+');
 /// [text] on one line: a run of spaces or line breaks is one space.
 String _oneLine(String text) => text.replaceAll(_space, ' ').trim();
 
-/// [event] as the copy a note keeps: which event it is, and its title, time
+/// [event] as the link a note keeps: which event it is, and its title, time
 /// and first [meetingPeopleMax] people other than this device's, trimmed to
 /// what the contract takes. Null when its ids can't be kept.
 ///
 /// An all-day meeting is kept as midnight UTC of its dates, the end
 /// exclusive, the way the calendar wrote them.
-NoteMeeting? meetingCopyOf(CalendarEvent event, {MeetingSource? source}) {
+NoteMeeting? meetingCopyOf(CalendarEvent event) {
   final others = [
     for (final person in event.attendees)
       if (!person.self) person,
@@ -50,7 +53,7 @@ NoteMeeting? meetingCopyOf(CalendarEvent event, {MeetingSource? source}) {
     others.add(organizer);
   }
   return NoteMeeting(
-    source: source ?? meetingSourceOf(event.kind) ?? MeetingSource.apple,
+    source: meetingSourceOf(event.kind),
     calendar: event.calendarId,
     event: event.eventId,
     occurrence: switch (event.occurrence) {
@@ -74,13 +77,6 @@ NoteMeeting? meetingCopyOf(CalendarEvent event, {MeetingSource? source}) {
   ).trimmed();
 }
 
-/// The link a note made from [event] keeps, or null where its calendar has
-/// no source to link it by.
-NoteMeeting? meetingLinkOf(CalendarEvent event) {
-  final source = meetingSourceOf(event.kind);
-  return source == null ? null : meetingCopyOf(event, source: source);
-}
-
 /// What names one meeting, or one occurrence of a repeating one, the same
 /// from its link and from the calendar.
 String meetingKey(NoteMeeting meeting) => [
@@ -91,7 +87,7 @@ String meetingKey(NoteMeeting meeting) => [
 ].join('\u0000');
 
 /// [meetingKey] for [event], or null where it can't be linked.
-String? eventMeetingKey(CalendarEvent event) => switch (meetingLinkOf(event)) {
+String? eventMeetingKey(CalendarEvent event) => switch (meetingCopyOf(event)) {
   final link? => meetingKey(link),
   null => null,
 };
