@@ -1942,6 +1942,13 @@ void main() {
       final time = days.timeOf('renewal')!;
       expect((time.minute, time.alert), (720, false));
       expect(find.textContaining('Reminder set'), findsNothing);
+      await openMore(tester);
+      expect(
+        find.descendant(of: item('when'), matching: find.text('Change time…')),
+        findsOneWidget,
+      );
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
       final mark = find.byKey(const ValueKey('note-time'));
       expect(
         find.descendant(of: mark, matching: find.text('12:00')),
