@@ -896,7 +896,7 @@ void main() {
     final tabs = find.byType(NoteTabRow);
     List<NoteTab> shown() => tester.widget<NoteTabRow>(tabs).tabs;
     expect([for (final tab in shown()) tab.title], ['Renewal notes']);
-    expect(shown().single.day, isNull);
+    expect(shown().single.listedUnder, isNull);
 
     await tester.tap(
       row('Call with Arjun'),
@@ -909,7 +909,7 @@ void main() {
       find.widgetWithText(KapyMenuActionRow, 'Open in new tab'),
     );
     expect(
-      [for (final tab in shown()) (tab.title, tab.day)],
+      [for (final tab in shown()) (tab.title, tab.listedUnder)],
       [('Renewal notes', null), ('Call with Arjun', 'Today')],
     );
     expect(
@@ -922,6 +922,24 @@ void main() {
       reason: "the week counts the day's own note, not the tab from today",
     );
     await boardShot(tester, 'kap820-tab-from-another-day');
+
+    // A pinned note opens on its own day, today, where the list shows it under
+    // Pinned rather than among the day's notes, and its tab says so.
+    await click(
+      tester,
+      find.descendant(
+        of: find.byKey(const ValueKey('desktop-pinned-row')),
+        matching: find.text('Reading list'),
+      ),
+    );
+    expect(
+      [
+        for (final tab in shown())
+          if (tab.title == 'Reading list') tab.listedUnder,
+      ],
+      ['Pinned'],
+    );
+    await boardShot(tester, 'kap820-pinned-tab');
   });
 
   // A tab pinned from its menu: it comes to the front with a pin in its

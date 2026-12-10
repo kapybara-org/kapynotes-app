@@ -31,7 +31,7 @@ class PhoneTabRow extends StatefulWidget {
     super.key,
     required this.notes,
     required this.pinned,
-    this.days = const {},
+    this.listedUnder = const {},
     required this.open,
     required this.onOpen,
     required this.onClose,
@@ -47,9 +47,10 @@ class PhoneTabRow extends StatefulWidget {
   final List<Note> notes;
   final int pinned;
 
-  /// The day each tab holding another day's note names after its title,
-  /// muted, by note id: "Fri 4".
-  final Map<String, String> days;
+  /// Where the list shows each tab's note, by note id, where that isn't
+  /// under the day the tabs are on, named muted after its title: "Fri 4" or
+  /// "Pinned".
+  final Map<String, String> listedUnder;
 
   /// The note open on the page, whose tab is underlined.
   final String? open;
@@ -210,10 +211,10 @@ class _PhoneTabRowState extends State<PhoneTabRow>
         (open ? _closeGap + _closeExtent : 0);
   }
 
-  /// The muted " · Fri 4" after the title of a tab holding another day's
-  /// note.
-  String? _dayText(Note note) => switch (widget.days[note.id]) {
-    final day? => ' · $day',
+  /// The muted " · Fri 4" or " · Pinned" after the title of a tab whose
+  /// note the list shows elsewhere than under the day.
+  String? _listedText(Note note) => switch (widget.listedUnder[note.id]) {
+    final place? => ' · $place',
     null => null,
   };
 
@@ -225,7 +226,7 @@ class _PhoneTabRowState extends State<PhoneTabRow>
   );
 
   double _dayWidth(BuildContext context, Note note) {
-    final text = _dayText(note);
+    final text = _listedText(note);
     if (text == null) return 0;
     final painter = TextPainter(
       text: TextSpan(text: text, style: _dayStyle(context)),
@@ -515,7 +516,7 @@ class _PhoneTabRowState extends State<PhoneTabRow>
             style: _titleStyle(context, open: open),
           ),
         ),
-        if (_dayText(note) case final day?)
+        if (_listedText(note) case final day?)
           Text(
             day,
             key: ValueKey('phone-day-of-tab-${note.id}'),
@@ -570,7 +571,7 @@ class _PhoneTabRowState extends State<PhoneTabRow>
       selected: open,
       label: [
         note.title,
-        ?widget.days[note.id],
+        ?widget.listedUnder[note.id],
         if (pinned) 'pinned',
       ].join(', '),
       onTap: () => widget.onOpen(note.id),

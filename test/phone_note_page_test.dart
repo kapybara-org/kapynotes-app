@@ -1265,6 +1265,19 @@ void main() {
       expect(tester.getRect(tab('arjun')).left, greaterThan(rowRect.left));
     });
 
+    testWidgets("a pinned note's tab on its own day says it is pinned, and "
+        'one from another day names its day (KAP-820)', (tester) async {
+      await threeTabs(tester);
+      Finder why(String id) => find.byKey(ValueKey('phone-day-of-tab-$id'));
+      expect(why('arjun'), findsNothing);
+      expect(tester.widget<Text>(why('tue')).data, ' · Yesterday');
+
+      notes.pinAll(['arjun', 'tue'], pinned: true);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(why('arjun')).data, ' · Pinned');
+      expect(tester.widget<Text>(why('tue')).data, ' · Pinned');
+    });
+
     testWidgets("a tab tells a screen reader it's open, and offers Pin tab, "
         'Close tab and a move', (tester) async {
       final semantics = tester.ensureSemantics();
