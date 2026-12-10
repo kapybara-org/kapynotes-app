@@ -300,21 +300,29 @@ class LinkQuietButton extends StatelessWidget {
     required this.label,
     required this.onPressed,
     required this.phone,
+    this.onCamera = false,
   });
 
   final String label;
   final VoidCallback? onPressed;
   final bool phone;
 
+  /// Drawn over the camera, which is dark in either theme.
+  final bool onCamera;
+
+  /// The words over the camera, as its round back button draws them.
+  static const cameraWords = Color(0xFFEDEDED);
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final color = onCamera ? cameraWords : p.textSecondary;
     return SizedBox(
       height: phone ? 44 : 28,
       child: TextButton(
         onPressed: onPressed,
         style: TextButton.styleFrom(
-          foregroundColor: p.textSecondary,
+          foregroundColor: color,
           minimumSize: Size.zero,
           padding: const EdgeInsets.symmetric(horizontal: 8),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -322,7 +330,7 @@ class LinkQuietButton extends StatelessWidget {
             size: phone ? 16 : 13,
             line: 20,
             weight: AppWeight.regular,
-            color: p.textSecondary,
+            color: color,
           ),
         ),
         child: Text(label),

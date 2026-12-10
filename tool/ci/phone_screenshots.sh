@@ -85,7 +85,7 @@ wanted() {
   [[ -z ${PHONE_TESTS:-} || " $PHONE_TESTS " == *" $1 "* ]]
 }
 
-tests=(phone_v2 phone_back phone_format_bar phone_sharing phone_home kapy_ai_page kapy_ai_sheet kapy_ai_notice phone_keyboard phone_cursor phone_tasks phone_note_page phone_about phone_note_swipe phone_trash phone_voice_chip phone_card_move phone_voice_window phone_time_line phone_video phone_video_shrink ai_media_native phone_camera phone_page_turn phone_recap_story phone_note_open phone_recap_rail phone_update_notice)
+tests=(phone_v2 phone_back phone_format_bar phone_sharing phone_home kapy_ai_page kapy_ai_sheet kapy_ai_notice phone_keyboard phone_cursor phone_tasks phone_note_page phone_about phone_note_swipe phone_trash phone_voice_chip phone_card_move phone_voice_window phone_time_line phone_video phone_video_shrink ai_media_native phone_camera phone_page_turn phone_recap_story phone_note_open phone_recap_rail phone_update_notice phone_link)
 phone_tests=" ${tests[*]} phone_reminders_refused phone_reminders phone_remove_noise phone_recording_away phone_bar_android "
 picked=
 set -f

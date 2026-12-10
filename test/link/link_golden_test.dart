@@ -235,16 +235,16 @@ void main() {
                 key: const ValueKey('pane'),
                 width: 680,
                 height: 480,
-                child: Padding(
+                // Settings lists a pane's parts, so each takes its own height.
+                child: ListView(
                   padding: const EdgeInsets.all(24),
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: LinkDevicePane(
+                  children: [
+                    LinkDevicePane(
                       account: account,
                       onUnlock: () {},
                       authenticator: FakeUnlock(),
                     ),
-                  ),
+                  ],
                 ),
               ),
             ),
@@ -273,11 +273,13 @@ void main() {
         tester,
         Material(
           type: MaterialType.transparency,
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: LinkDevicePane(account: account, onUnlock: () {}),
+          child: Center(
+            child: SizedBox(
+              width: 680,
+              child: ListView(
+                padding: const EdgeInsets.all(24),
+                children: [LinkDevicePane(account: account, onUnlock: () {})],
+              ),
             ),
           ),
         ),

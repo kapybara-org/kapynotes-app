@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/sync/link_flow.dart';
 import 'package:kapy_notes/ui/link/link_join.dart';
 import 'package:kapy_notes/ui/link/link_parts.dart';
+import 'package:kapy_notes/ui/link/link_scanner.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../test_fonts.dart';
@@ -24,6 +25,7 @@ void main() {
     WidgetTester tester, {
     required bool phone,
     bool free = false,
+    Brightness brightness = Brightness.dark,
   }) => pumpLinkScreen(
     tester,
     JoinLinkScreen(
@@ -33,7 +35,22 @@ void main() {
       freePlan: () => free,
     ),
     platform: phone ? TargetPlatform.iOS : TargetPlatform.macOS,
+    brightness: brightness,
   );
+
+  for (final brightness in Brightness.values) {
+    testWidgets('the scanner\'s "Show a code" reads clearly on the camera, '
+        '${brightness.name}', (tester) async {
+      fakeCamera(fakeLinkUrl);
+      addTearDown(() => LinkScanner.debugCamera = null);
+      await pumpJoin(tester, phone: true, brightness: brightness);
+      await tester.pumpAndSettle();
+      expect(
+        contrastOf(tester, 'Show a code', cameraColor),
+        greaterThanOrEqualTo(4.5),
+      );
+    });
+  }
 
   group('a new computer', () {
     testWidgets('shows its code with one line and the time left, and '
