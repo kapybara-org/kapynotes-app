@@ -1,0 +1,4 @@
+Pinned tucks away on tablets.
+
+- On a tablet, Pinned tucks away behind a pin next to the filter, with a count while it’s hidden. Tap the pin to show it.
+- Phones keep their Pinned row as before.

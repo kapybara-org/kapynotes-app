@@ -1,0 +1,8 @@
+Kapy Notes 1.35.30
+
+- Kapy AI can now do things for you: pin, rename, tag and file notes, add and tick off tasks, and change settings. One Undo puts it all back. Deleting, sharing and anything about your account still wait for your own tap.
+- On iPad, Pinned tucks away behind a pin next to the filter, with a count while it’s hidden. Tap the pin to show it.
+- A plain number counts in your region’s currency, so “500 in usd” converts from yours.
+- A tab says “· Pinned” when its note sits under Pinned.
+- In the folder list, a note still called New Note shows its first line.
+- The streak flame is red.
