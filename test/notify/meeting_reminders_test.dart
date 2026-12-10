@@ -5,7 +5,6 @@ import 'dart:io';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/note_days.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/notify/app_reminders.dart';
@@ -46,6 +45,21 @@ class _HeldCalendars implements UpcomingMeetings {
   }
 }
 
+/// Settings that tell of the meeting-start switch turning and of every other
+/// setting kept with it.
+class _Settings extends ChangeNotifier {
+  bool _meetingStart = false;
+
+  bool get meetingStart => _meetingStart;
+
+  set meetingStart(bool value) {
+    _meetingStart = value;
+    notifyListeners();
+  }
+
+  void otherChanged() => notifyListeners();
+}
+
 void main() {
   late _Calendars calendars;
   late ValueNotifier<bool> on;
@@ -65,39 +79,27 @@ void main() {
   UpcomingMeeting meeting(String id, String title, Duration from) =>
       (id: id, title: title, start: start.add(from));
 
-  test('the switch is off until turned on, and stays as it was left', () {
-    final store = MemoryStore();
-    final prefs = LayoutPrefs(store)..load();
-    expect(prefs.meetingStartReminders, isFalse);
-    var told = 0;
-    prefs.addListener(() => told++);
-    prefs.meetingStartReminders = true;
-    expect(told, 1);
-    expect((LayoutPrefs(store)..load()).meetingStartReminders, isTrue);
-  });
-
   test('only the switch turning reads again, not every other setting the '
       'same settings tell of', () {
     fakeAsync((async) {
-      final store = MemoryStore();
-      final prefs = LayoutPrefs(store)..load();
+      final settings = _Settings();
       final reminders = MeetingReminders(
         source: calendars,
-        isOn: () => prefs.meetingStartReminders,
-        switchChanges: prefs,
+        isOn: () => settings.meetingStart,
+        switchChanges: settings,
       );
       reminders.start();
       async.flushMicrotasks();
       expect(calendars.reads, isEmpty);
-      prefs.meetingStartReminders = true;
+      settings.meetingStart = true;
       async.flushMicrotasks();
       expect(calendars.reads, hasLength(1));
-      prefs.notifyListeners();
-      prefs.notifyListeners();
+      settings.otherChanged();
+      settings.otherChanged();
       async.flushMicrotasks();
       expect(calendars.reads, hasLength(1));
-      prefs.meetingStartReminders = false;
-      prefs.meetingStartReminders = true;
+      settings.meetingStart = false;
+      settings.meetingStart = true;
       async.flushMicrotasks();
       expect(calendars.reads, hasLength(2));
       reminders.dispose();

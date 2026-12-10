@@ -9,11 +9,14 @@ import 'reminder.dart';
 /// occurrence, its title as the calendar has it, and when it starts.
 typedef UpcomingMeeting = ({String id, String title, DateTime start});
 
-/// The person's calendars, read for the meeting-start reminder. The calendar
-/// reader implements it; nothing here reads a calendar itself.
+/// The person's calendars, read for the meeting-start reminder. The caller
+/// supplies it, and it reads only the window it is asked for, the next 24
+/// hours, never the wider span a calendar view keeps. Nothing here reads a
+/// calendar itself.
 abstract interface class UpcomingMeetings {
-  /// The meetings starting from [from] up to [to], read fresh. Throws when
-  /// the calendars can't be read; the last read then stands.
+  /// The meetings starting from [from] up to [to], read fresh for that window
+  /// alone. Throws when the calendars can't be read; the last read then
+  /// stands.
   Future<List<UpcomingMeeting>> between(DateTime from, DateTime to);
 }
 
@@ -24,6 +27,8 @@ abstract interface class UpcomingMeetings {
 /// The calendars are read only while [isOn] says the switch is on: when it
 /// starts, every [every] while the app runs, on [refresh] (the system's
 /// background refresh, where there is one), and as the switch turns on.
+/// Each read asks [source], which the caller supplies, for the next [ahead]
+/// alone (24 hours), so the source must read only that window.
 /// What a read finds is kept in memory and replaces the read before it;
 /// turning the switch off drops it. The app writes none of it down, syncs
 /// it or sends it, and none of it asks for permission. The system's
