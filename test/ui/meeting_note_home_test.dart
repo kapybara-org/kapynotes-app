@@ -1,0 +1,275 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:kapy_notes/calendar/calendar_source.dart';
+import 'package:kapy_notes/calendar/meeting_notes.dart';
+import 'package:kapy_notes/data/note.dart';
+import 'package:kapy_notes/data/note_days.dart';
+import 'package:kapy_notes/ui/calendar/calendar_panel.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../golden_test.dart' show goldenDays, goldenNotes, pumpForGolden;
+import '../test_fonts.dart';
+import 'calendar_harness.dart';
+
+/// Meeting to note (F10, V09, P04) through the whole window: Meeting note in
+/// a meeting's Details makes the note on the meeting's day with its link,
+/// and from then on opens it.
+void main() {
+  setUpAll(loadTestFonts);
+
+  Finder key(String name) => find.byKey(ValueKey(name));
+
+  /// The golden window's day, 1 September 2026, at 15:38.
+  final day = DateTime(2026, 9, 1);
+
+  CalendarEvent pricing({
+    String id = 'pricing',
+    DateTime? start,
+    DateTime? occurrence,
+    int people = 2,
+  }) => CalendarEvent(
+    kind: workCalendar.kind,
+    accountId: workCalendar.accountId,
+    calendarId: workCalendar.id,
+    eventId: id,
+    occurrence: occurrence,
+    title: 'Pricing review with Arjun',
+    start: (start ?? DateTime(2026, 9, 1, 16)).toUtc(),
+    end: (start ?? DateTime(2026, 9, 1, 16))
+        .add(const Duration(minutes: 45))
+        .toUtc(),
+    attendees: [
+      const CalendarPerson(name: 'Sam', self: true),
+      for (var i = 1; i <= people; i++)
+        CalendarPerson(
+          name: i == 1
+              ? 'Arjun Mehta'
+              : i == 2
+              ? 'Nadia Khan'
+              : 'Person $i',
+          email: 'p$i@example.com',
+        ),
+    ],
+  );
+
+  Future<CalendarSource> app(
+    WidgetTester tester, {
+    List<CalendarEvent>? events,
+    TargetPlatform platform = TargetPlatform.macOS,
+    Size size = const Size(1440, 900),
+  }) async {
+    final source = await boardSource(tester, events: events ?? [pricing()]);
+    source.prefs.panelIntroSeen = true;
+    await pumpForGolden(
+      tester,
+      size: size,
+      brightness: Brightness.dark,
+      platform: platform,
+      calendars: source,
+      withDays: true,
+    );
+    await tester.pumpAndSettle();
+    return source;
+  }
+
+  Future<void> openPanel(WidgetTester tester) async {
+    await tester.tap(key('page-calendar'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CalendarPanel), findsOneWidget);
+  }
+
+  Note? madeFrom(CalendarEvent event) {
+    for (final note in goldenNotes.notes) {
+      final meeting = goldenDays.meetingOf(note.id);
+      if (meeting != null && meetingKey(meeting) == eventMeetingKey(event)) {
+        return note;
+      }
+    }
+    return null;
+  }
+
+  Future<void> meetingNote(WidgetTester tester, CalendarEvent event) async {
+    await tester.tap(key('calendar-meeting-${event.key}'));
+    await tester.pumpAndSettle();
+    await tester.tap(key('calendar-details-meeting-note'));
+    await tester.pumpAndSettle();
+  }
+
+  group('on a computer', () {
+    testWidgets('Meeting note makes a note titled after the meeting on its '
+        'day, linked to it, with its time and people, open in a tab', (
+      tester,
+    ) async {
+      final event = pricing();
+      await app(tester);
+      await openPanel(tester);
+      final before = goldenNotes.notes.length;
+      await meetingNote(tester, event);
+
+      expect(goldenNotes.notes, hasLength(before + 1));
+      final note = madeFrom(event)!;
+      expect(
+        note.body,
+        startsWith(
+          'Pricing review with Arjun\n'
+          '16:00–16:45 · With Arjun Mehta and Nadia Khan\n',
+        ),
+      );
+      expect(goldenDays.dayOf(note.id), day);
+      final link = goldenDays.meetingOf(note.id)!;
+      expect(link.source, MeetingSource.google);
+      expect(link.event, 'pricing');
+      expect(
+        [for (final p in link.people) p.name],
+        ['Arjun Mehta', 'Nadia Khan'],
+      );
+      expect(key('note-meeting-line'), findsOneWidget);
+      expect(find.text('16:00–16:45 · Arjun Mehta and Nadia Khan'), findsOne);
+
+      // Its Details now open it, and it sits under its meeting.
+      expect(find.text('Open note'), findsOneWidget);
+      await tester.tap(key('calendar-details-meeting-note'));
+      await tester.pumpAndSettle();
+      expect(goldenNotes.notes, hasLength(before + 1));
+      await tester.tap(key('calendar-details-back'));
+      await tester.pumpAndSettle();
+      expect(key('calendar-meeting-note-${note.id}'), findsOneWidget);
+    }, variant: onMac);
+
+    testWidgets('a meeting with twelve people copies eight, in the link and '
+        'in the note', (tester) async {
+      final event = pricing(people: 12);
+      await app(tester, events: [event]);
+      await openPanel(tester);
+      await meetingNote(tester, event);
+      final note = madeFrom(event)!;
+      expect(goldenDays.meetingOf(note.id)!.people, hasLength(8));
+      expect(note.body, contains('Person 8'));
+      expect(note.body, isNot(contains('Person 9')));
+      expect(note.body, isNot(contains('Person 12')));
+    }, variant: onMac);
+
+    testWidgets('with "Put the time and people in the note" off, the note '
+        'starts with the title alone', (tester) async {
+      final event = pricing();
+      final source = await app(tester);
+      source.prefs.meetingDetails = false;
+      await openPanel(tester);
+      await meetingNote(tester, event);
+      expect(madeFrom(event)!.body, 'Pricing review with Arjun\n\n');
+    }, variant: onMac);
+
+    testWidgets('a deleted note no longer counts: Meeting note makes another', (
+      tester,
+    ) async {
+      final event = pricing();
+      await app(tester);
+      await openPanel(tester);
+      await meetingNote(tester, event);
+      final first = madeFrom(event)!;
+      expect(find.text('Open note'), findsOneWidget);
+      goldenNotes.delete(first.id);
+      await tester.pumpAndSettle();
+      expect(find.text('Meeting note'), findsOneWidget);
+      await tester.tap(key('calendar-details-meeting-note'));
+      await tester.pumpAndSettle();
+      expect(madeFrom(event)!.id, isNot(first.id));
+    }, variant: onMac);
+
+    testWidgets('each occurrence of a repeating meeting gets its own note', (
+      tester,
+    ) async {
+      final today = pricing(
+        id: 'weekly',
+        occurrence: DateTime(2026, 9, 1, 16).toUtc(),
+      );
+      final nextWeek = pricing(
+        id: 'weekly',
+        start: DateTime(2026, 9, 8, 16),
+        occurrence: DateTime(2026, 9, 8, 16).toUtc(),
+      );
+      await app(tester, events: [today, nextWeek]);
+      await openPanel(tester);
+      await meetingNote(tester, today);
+      expect(madeFrom(today), isNotNull);
+      expect(madeFrom(nextWeek), isNull);
+      expect(meetingNoteOf(nextWeek, goldenDays, goldenNotes.byId), isNull);
+    }, variant: onMac);
+
+    testWidgets('the meeting line of a note whose calendar this device '
+        'doesn\'t have opens Details from the note\'s copy', (tester) async {
+      await app(tester, events: const []);
+      final note = goldenNotes.notes.firstWhere((n) => !n.isDrawing);
+      expect(
+        goldenDays.setMeeting(
+          note.id,
+          const NoteMeeting(
+            source: MeetingSource.microsoft,
+            calendar: 'elsewhere',
+            event: 'gone',
+            title: 'Budget sync',
+            start: 1788271200000,
+            end: 1788274800000,
+            people: [MeetingPerson(name: 'Asha Rao', email: '')],
+          ),
+        ),
+        isTrue,
+      );
+      await tester.tap(find.text(note.title).first);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: key('note-meeting-line'),
+          matching: find.textContaining('Budget sync · '),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(key('note-meeting-line'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CalendarPanel), findsOneWidget);
+      expect(key('calendar-details'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: key('calendar-details'),
+          matching: find.text('Budget sync'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Asha Rao'), findsOneWidget);
+      expect(find.text('Open note'), findsOneWidget);
+    }, variant: onMac);
+  });
+
+  group('on a phone', () {
+    testWidgets('Meeting note leaves the Details sheet for the new note\'s '
+        'page', (tester) async {
+      final event = pricing();
+      await app(
+        tester,
+        platform: TargetPlatform.iOS,
+        size: const Size(393, 852),
+      );
+      final back = key('note-back');
+      if (back.evaluate().isNotEmpty) {
+        await tester.tap(back);
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(key('bar-calendar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pricing review with Arjun'));
+      await tester.pumpAndSettle();
+      expect(key('phone-calendar-details'), findsOneWidget);
+      await tester.tap(key('calendar-details-meeting-note'));
+      await tester.pumpAndSettle();
+      expect(key('phone-calendar-details'), findsNothing);
+      final note = madeFrom(event)!;
+      expect(goldenDays.dayOf(note.id), day);
+      expect(key('note-meeting-line'), findsOneWidget);
+
+      await tester.tap(key('note-meeting-line'));
+      await tester.pumpAndSettle();
+      expect(key('phone-calendar-details'), findsOneWidget);
+      expect(find.text('Open note'), findsOneWidget);
+    }, variant: onIPhone);
+  });
+}
