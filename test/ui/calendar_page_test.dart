@@ -340,6 +340,27 @@ void main() {
     expect(memory.view, CalendarView.week);
   }, variant: onMac);
 
+  testWidgets('with Cmd, Ctrl, Alt or Shift held, the page leaves W, M and '
+      'D alone', (tester) async {
+    final (:memory, log: _, times: _) = await pumpCalendarPage(tester);
+    for (final modifier in [
+      LogicalKeyboardKey.metaLeft,
+      LogicalKeyboardKey.controlLeft,
+      LogicalKeyboardKey.altLeft,
+      LogicalKeyboardKey.shiftLeft,
+    ]) {
+      await tester.sendKeyDownEvent(modifier);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyW);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+      await tester.sendKeyUpEvent(modifier);
+      await tester.pumpAndSettle();
+      expect(memory.view, CalendarView.day, reason: modifier.debugName);
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyW);
+    await tester.pumpAndSettle();
+    expect(memory.view, CalendarView.week);
+  }, variant: onMac);
+
   testWidgets('switched off, it lets every key through', (tester) async {
     final memory = memoryAt(calendarNow);
     await pumpCalendar(
