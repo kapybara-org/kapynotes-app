@@ -298,4 +298,38 @@ void main() {
       );
     });
   }
+
+  testWidgets('a change that pins nothing leaves Pinned put away', (
+    tester,
+  ) async {
+    final app = await home(tester);
+    app.notes.create(body: 'Not a pin');
+    await tester.pumpAndSettle();
+    expect(row, findsNothing);
+    expect(app.store.data['pinnedShown.v1'], isNot(true));
+  }, variant: macOS);
+
+  testWidgets('the arrows walk past pinned notes put away', (tester) async {
+    await home(tester);
+    final rows = find.byType(NoteRow);
+    await tester.tap(rows.first);
+    await tester.pumpAndSettle();
+    String? selected() =>
+        tester.widget<Sidebar>(find.byType(Sidebar)).selectedId;
+    final seen = {selected()};
+    for (var i = 0; i < 3; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      seen.add(selected());
+    }
+    expect(seen.where(pins.contains), isEmpty);
+  }, variant: macOS);
+
+  testWidgets('a phone keeps its Pinned cards and has no pin', (tester) async {
+    final app = TimelineApp()..sample();
+    app.store.data['pinnedNoteIds.v1'] = pins;
+    await app.pump(tester, phone: true);
+    expect(toggle, findsNothing);
+    expect(find.byKey(const ValueKey('phone-pinned-cards')), findsOneWidget);
+  });
 }
