@@ -25,16 +25,23 @@ import 'sealed_box.dart';
 ///   base32, read forgivingly (case, spaces and dashes ignored; I and L read as
 ///   1, O as 0).
 ///
-/// ## The MAC keys (only the two devices hold them)
+/// The showing device draws linkId, S, C and the locator. The server keeps
+/// the locator unique among live links and answers 409 taken on a clash, and
+/// the device then draws all four again.
+///
+/// ## Keys and proofs (only the two devices hold the keys)
+/// - T = SHA-256("kapynotes link v1 typed " ‖ locator), first 16 bytes: the
+///   salt of every typed code, in both flows, so a reader can derive it from
+///   the typed code alone.
+/// - A = Argon2id(the 5 bytes of C, salt T), the vault's default cost
+///   (19 MiB, t=2, p=1), 32 bytes out, run once per code.
 /// - K_qr = HKDF-SHA256(ikm S, salt linkId, info "kapynotes link v1 qr").
-/// - K_typed = HKDF-SHA256(ikm Argon2id(C), salt, info "kapynotes link v1
-///   typed"), where Argon2id runs on the 5 bytes of C with the same salt and
-///   the vault's default cost (19 MiB, t=2, p=1), 32 bytes out.
-///   - The salt is linkId when the new device shows the code (§3.4).
-///   - When a signed-in device shows the code (§3.5) and the new device
-///     types it, the new device must send its MAC before it can learn
-///     linkId, so the salt is SHA-256("kapynotes link v1 offer " ‖ locator),
-///     first 16 bytes, and the hello MAC binds the locator in linkId's place.
+/// - K_typed = HKDF-SHA256(ikm A, salt T, info "kapynotes link v1 typed").
+/// - proofQr = HKDF-SHA256(ikm S, salt linkId, info "kapynotes link v1
+///   proof qr"); proofTyped = HKDF-SHA256(ikm A, salt T, info "kapynotes link
+///   v1 proof typed"). Create and offer send SHA-256 of each; a claim or join
+///   sends the proof itself, and the server compares hashes. HKDF is one-way,
+///   so a proof gives the server no MAC key.
 ///
 /// ## The MAC inputs (HMAC-SHA256, 32 bytes out)
 /// Every field is framed as frame(x) = uint32 big-endian length(x) ‖ x, so no
@@ -47,8 +54,10 @@ import 'sealed_box.dart';
 ///           ‖ frame(sealed.ephemeralPublic) ‖ frame(sealed.nonce)
 ///           ‖ frame(sealed.wrapped) ‖ uint32 big-endian sealed.version
 ///
-/// bind is linkId (16 bytes), except an offered link's typed join, where it
-/// is the locator's 4 ASCII bytes. A new device that shows its code sends
+/// bind is linkId (16 bytes) whenever the device writing the hello knows it.
+/// The one case it doesn't is a new device typing a signed-in device's code:
+/// it sends its MAC before the server tells it linkId, so bind is the
+/// locator's 4 ASCII bytes there. A new device that shows its code sends
 /// both macQr (under K_qr) and macTyped (under K_typed), and accepts a grant
 /// under either, since it can't know which way its code was read.
 ///
@@ -192,16 +201,23 @@ Future<Uint8List> _derive(List<int> ikm, List<int> salt, String info) async {
   return Uint8List.fromList(await key.extractBytes());
 }
 
-/// K_qr.
-Future<Uint8List> qrLinkKey(Uint8List secret, Uint8List linkId) =>
-    _derive(secret, linkId, 'kapynotes link v1 qr');
+/// A code's MAC key and the proof a reader presents.
+typedef LinkKeys = ({Uint8List key, Uint8List proof});
 
-/// K_typed, Argon2id off the UI isolate as the vault runs it.
-Future<Uint8List> typedLinkKey(
+/// K_qr and proofQr.
+Future<LinkKeys> qrLinkKeys(Uint8List secret, Uint8List linkId) async => (
+  key: await _derive(secret, linkId, 'kapynotes link v1 qr'),
+  proof: await _derive(secret, linkId, 'kapynotes link v1 proof qr'),
+);
+
+/// K_typed and proofTyped, with Argon2id off the UI isolate as the vault
+/// runs it.
+Future<LinkKeys> typedLinkKeys(
   Uint8List secret,
-  Uint8List salt, {
+  String locator, {
   LinkKdf kdf = const LinkKdf(),
 }) async {
+  final salt = await typedSalt(locator);
   final memory = kdf.memory;
   final iterations = kdf.iterations;
   final parallelism = kdf.parallelism;
@@ -221,19 +237,32 @@ Future<Uint8List> typedLinkKey(
     return Uint8List.fromList(await key.extractBytes());
   });
   try {
-    return await _derive(stretched, salt, 'kapynotes link v1 typed');
+    return (
+      key: await _derive(stretched, salt, 'kapynotes link v1 typed'),
+      proof: await _derive(stretched, salt, 'kapynotes link v1 proof typed'),
+    );
   } finally {
     stretched.fillRange(0, stretched.length, 0);
   }
 }
 
-/// The Argon2id salt and the hello bind for an offered link's typed code.
-Future<Uint8List> offerTypedSalt(String locator) async {
+/// T: the salt of a typed code.
+Future<Uint8List> typedSalt(String locator) async {
   final hash = await Sha256().hash(
-    utf8.encode('kapynotes link v1 offer $locator'),
+    utf8.encode('kapynotes link v1 typed $locator'),
   );
   return Uint8List.fromList(hash.bytes.sublist(0, 16));
 }
+
+/// What create and offer send for a proof.
+Future<Uint8List> proofHash(Uint8List proof) async =>
+    Uint8List.fromList((await Sha256().hash(proof)).bytes);
+
+/// A locator, drawn by the showing device.
+String drawLocator() => List.generate(
+  4,
+  (_) => _crockford[_random.nextInt(_crockford.length)],
+).join();
 
 Uint8List locatorBind(String locator) =>
     Uint8List.fromList(ascii.encode(locator));
@@ -474,6 +503,12 @@ Uint8List _randomBytes(int length) =>
 
 void _zero(Uint8List? bytes) => bytes?.fillRange(0, bytes.length, 0);
 
+/// The other device as the view shows it, its name cleaned of control
+/// characters and direction marks.
+LinkPeer? _clean(LinkPeer? peer) => peer == null
+    ? null
+    : LinkPeer(name: cleanLinkName(peer.name), platform: peer.platform);
+
 /// Everything both sides share: the view, the live link, its wait loop, its
 /// timers and its secrets.
 abstract class _Link extends ChangeNotifier
@@ -494,6 +529,7 @@ abstract class _Link extends ChangeNotifier
   List<LinkStep> _steps = const [];
   double? _notes;
   bool _unreachable = false;
+  LinkVia? _via;
   LinkView _view = const LinkView();
   bool _disposed = false;
 
@@ -535,6 +571,7 @@ abstract class _Link extends ChangeNotifier
       steps: _steps,
       notesProgress: _notes,
       unreachable: _unreachable,
+      via: _via,
     );
     notifyListeners();
   }
@@ -565,6 +602,7 @@ abstract class _Link extends ChangeNotifier
     _auth = null;
     _since = LinkState.open;
     _peer = null;
+    _via = null;
     _failure = null;
     _retryAfter = null;
     _step = null;
@@ -735,6 +773,7 @@ abstract class _Link extends ChangeNotifier
     _auth = null;
     _code = null;
     _peer = null;
+    _via = null;
     _failure = null;
     _retryAfter = null;
     _unreachable = false;
@@ -780,7 +819,7 @@ class _Joining extends _Link implements JoiningLink {
     final pair = await X25519().newKeyPair();
     _jPrivate = Uint8List.fromList(await pair.extractPrivateKeyBytes());
     _jPublic = Uint8List.fromList((await pair.extractPublicKey()).bytes);
-    final name = (await _host.deviceName()).trim();
+    final name = cleanLinkName(await _host.deviceName());
     final version = (await _host.appVersion()).trim();
     return LinkHello(
       joinPublic: _jPublic!,
@@ -812,23 +851,30 @@ class _Joining extends _Link implements JoiningLink {
         final linkId = _randomBytes(16);
         final s = _randomBytes(32);
         final c = _randomBytes(5);
+        final locator = drawLocator();
         final hello = await _hello();
-        final keyQr = await qrLinkKey(s, linkId);
-        final keyTyped = await typedLinkKey(c, linkId, kdf: _kdf);
-        final bind = linkId;
-        final macQr = await linkMac(keyQr, helloMacInput(bind, hello));
-        final macTyped = await linkMac(keyTyped, helloMacInput(bind, hello));
+        final qr = await qrLinkKeys(s, linkId);
+        final typed = await typedLinkKeys(c, locator, kdf: _kdf);
+        final macQr = await linkMac(qr.key, helloMacInput(linkId, hello));
+        final macTyped = await linkMac(typed.key, helloMacInput(linkId, hello));
+        final proofQr = await proofHash(qr.proof);
+        final proofTyped = await proofHash(typed.proof);
+        _zero(qr.proof);
+        _zero(typed.proof);
         if (run != _run) return;
         final LinkCreated created;
         try {
           created = await _api.create(
             linkId: linkId,
+            locator: locator,
             hello: hello,
             macQr: macQr,
             macTyped: macTyped,
+            proofQr: proofQr,
+            proofTyped: proofTyped,
           );
         } on LinkApiException catch (error) {
-          if (error.code == 'taken' && attempt < 2) continue;
+          if (error.code == 'taken' && attempt < 4) continue;
           rethrow;
         }
         if (run != _run) return;
@@ -837,10 +883,9 @@ class _Joining extends _Link implements JoiningLink {
         _since = LinkState.open;
         _s = s;
         _c = c;
-        _key = keyQr;
-        _keyTyped = keyTyped;
+        _key = qr.key;
+        _keyTyped = typed.key;
         _codes++;
-        final locator = normalizeCrockford(created.locator) ?? created.locator;
         _code = _newCode(
           linkCodeUrl(linkId, s),
           formatTypedLinkCode(locator, c),
@@ -863,23 +908,27 @@ class _Joining extends _Link implements JoiningLink {
     final run = _begin();
     try {
       final hello = await _hello();
-      final key = await qrLinkKey(read.secret, read.linkId);
-      final mac = await linkMac(key, helloMacInput(read.linkId, hello));
+      final qr = await qrLinkKeys(read.secret, read.linkId);
+      final mac = await linkMac(qr.key, helloMacInput(read.linkId, hello));
       if (run != _run) return true;
       final joined = await _api.join(
         linkId: read.linkId,
         hello: hello,
         mac: mac,
-        via: LinkVia.qr,
+        via: LinkReadBy.qr,
+        proof: qr.proof,
       );
-      _joined(run, read.linkId, key, joined);
+      _joined(run, read.linkId, qr.key, joined, LinkVia.scanned);
     } on LinkApiException catch (error) {
       if (run != _run) return true;
-      // A square code the server doesn't know has gone.
+      // A square code the server doesn't know, or whose proof doesn't
+      // check, has gone as far as this device can tell.
       _failWith(
         error,
         instead: error.code == 'not_found' ? LinkFailure.ranOut : null,
       );
+    } finally {
+      _zero(read.secret);
     }
     return true;
   }
@@ -891,10 +940,10 @@ class _Joining extends _Link implements JoiningLink {
     if (code == null) return _fail(LinkFailure.wrongCode);
     try {
       final hello = await _hello();
-      final salt = await offerTypedSalt(code.locator);
-      final key = await typedLinkKey(code.secret, salt, kdf: _kdf);
+      final keys = await typedLinkKeys(code.secret, code.locator, kdf: _kdf);
+      // linkId isn't known until the server answers, so the locator binds.
       final mac = await linkMac(
-        key,
+        keys.key,
         helloMacInput(locatorBind(code.locator), hello),
       );
       if (run != _run) return;
@@ -902,9 +951,10 @@ class _Joining extends _Link implements JoiningLink {
         locator: code.locator,
         hello: hello,
         mac: mac,
-        via: LinkVia.typed,
+        via: LinkReadBy.typed,
+        proof: keys.proof,
       );
-      _joined(run, joined.linkId!, key, joined);
+      _joined(run, joined.linkId!, keys.key, joined, LinkVia.typed);
     } on LinkApiException catch (error) {
       if (run == _run) _failWith(error);
     } finally {
@@ -912,13 +962,20 @@ class _Joining extends _Link implements JoiningLink {
     }
   }
 
-  void _joined(int run, Uint8List linkId, Uint8List key, LinkJoined joined) {
+  void _joined(
+    int run,
+    Uint8List linkId,
+    Uint8List key,
+    LinkJoined joined,
+    LinkVia via,
+  ) {
     if (run != _run) return;
     _linkId = linkId;
     _auth = PollAuth(joined.pollToken);
     _since = LinkState.claimed;
     _key = key;
-    _peer = joined.peer;
+    _peer = _clean(joined.peer);
+    _via = via;
     _to(LinkPhase.claimed);
     _listenQuiet(run);
     unawaited(_watch(run));
@@ -931,7 +988,7 @@ class _Joining extends _Link implements JoiningLink {
         return true;
       case LinkState.claimed:
         _expiry?.cancel();
-        _peer = got.peer ?? _peer;
+        _peer = _clean(got.peer) ?? _peer;
         _to(LinkPhase.claimed);
         _listenQuiet(run);
         return true;
@@ -1056,7 +1113,26 @@ class _Approving extends _Link implements ApprovingLink {
   /// The locator of a code this device shows.
   String? _locator;
 
+  /// The typed code's key of a code this device shows; [_key] holds K_qr.
+  Uint8List? _keyTyped;
+
   String? _ready() => _host.ready ? _host.token : null;
+
+  @override
+  void _wipe() {
+    super._wipe();
+    _zero(_keyTyped);
+    _keyTyped = null;
+  }
+
+  Future<String> _name() async {
+    final name = cleanLinkName(await _host.deviceName());
+    return name.isEmpty
+        ? 'Signed-in device'
+        : name.length > 80
+        ? name.substring(0, 80)
+        : name;
+  }
 
   @override
   Future<void> offer() async {
@@ -1070,25 +1146,41 @@ class _Approving extends _Link implements ApprovingLink {
     final token = _ready();
     if (token == null) return _fail(LinkFailure.notReady);
     try {
-      final name = await _host.deviceName();
+      final name = await _name();
       for (var attempt = 0; ; attempt++) {
         final linkId = _randomBytes(16);
+        final s = _randomBytes(32);
+        final c = _randomBytes(5);
+        final locator = drawLocator();
+        final qr = await qrLinkKeys(s, linkId);
+        final typed = await typedLinkKeys(c, locator, kdf: _kdf);
+        final proofQr = await proofHash(qr.proof);
+        final proofTyped = await proofHash(typed.proof);
+        _zero(qr.proof);
+        _zero(typed.proof);
+        if (run != _run) return;
         final LinkCreated created;
         try {
-          created = await _api.offer(token: token, linkId: linkId, name: name);
+          created = await _api.offer(
+            token: token,
+            linkId: linkId,
+            locator: locator,
+            name: name,
+            proofQr: proofQr,
+            proofTyped: proofTyped,
+          );
         } on LinkApiException catch (error) {
-          if (error.code == 'taken' && attempt < 2) continue;
+          if (error.code == 'taken' && attempt < 4) continue;
           rethrow;
         }
         if (run != _run) return;
-        final s = _randomBytes(32);
-        final c = _randomBytes(5);
-        final locator = normalizeCrockford(created.locator) ?? created.locator;
         _linkId = linkId;
         _auth = SessionAuth(token);
         _since = LinkState.open;
         _s = s;
         _c = c;
+        _key = qr.key;
+        _keyTyped = typed.key;
         _locator = locator;
         _codes++;
         _code = _newCode(
@@ -1117,15 +1209,16 @@ class _Approving extends _Link implements ApprovingLink {
       return true;
     }
     try {
+      final qr = await qrLinkKeys(read.secret, read.linkId);
       final claimed = await _api.claim(
         token: token,
         linkId: read.linkId,
-        name: await _host.deviceName(),
+        name: await _name(),
+        proof: qr.proof,
       );
       if (run != _run) return true;
-      _claimed(token, claimed);
-      final key = await qrLinkKey(read.secret, claimed.linkId);
-      await _check(run, key, claimed.linkId, claimed.hello, claimed.macQr);
+      _claimed(token, claimed, LinkVia.scanned);
+      await _check(run, qr.key, claimed.linkId, claimed.hello, claimed.macQr);
     } on LinkApiException catch (error) {
       if (run != _run) return true;
       _failWith(
@@ -1146,15 +1239,23 @@ class _Approving extends _Link implements ApprovingLink {
     final token = _ready();
     if (token == null) return _fail(LinkFailure.notReady);
     try {
+      final keys = await typedLinkKeys(code.secret, code.locator, kdf: _kdf);
+      if (run != _run) return;
       final claimed = await _api.claim(
         token: token,
         locator: code.locator,
-        name: await _host.deviceName(),
+        name: await _name(),
+        proof: keys.proof,
       );
       if (run != _run) return;
-      _claimed(token, claimed);
-      final key = await typedLinkKey(code.secret, claimed.linkId, kdf: _kdf);
-      await _check(run, key, claimed.linkId, claimed.hello, claimed.macTyped);
+      _claimed(token, claimed, LinkVia.typed);
+      await _check(
+        run,
+        keys.key,
+        claimed.linkId,
+        claimed.hello,
+        claimed.macTyped,
+      );
     } on LinkApiException catch (error) {
       if (run == _run) _failWith(error);
     } finally {
@@ -1162,11 +1263,12 @@ class _Approving extends _Link implements ApprovingLink {
     }
   }
 
-  void _claimed(String token, LinkClaimed claimed) {
+  void _claimed(String token, LinkClaimed claimed, LinkVia via) {
     _linkId = claimed.linkId;
     _auth = SessionAuth(token);
     _since = LinkState.claimed;
-    _peer = claimed.peer;
+    _peer = _clean(claimed.peer);
+    _via = via;
   }
 
   /// The hello's MAC under the code's key; on a match, ask.
@@ -1185,11 +1287,6 @@ class _Approving extends _Link implements ApprovingLink {
     }
     _key = key;
     _hello = hello;
-    // Read once; nothing else needs the code.
-    _zero(_s);
-    _zero(_c);
-    _s = null;
-    _c = null;
     _to(LinkPhase.asking);
     unawaited(_watch(run));
   }
@@ -1203,7 +1300,7 @@ class _Approving extends _Link implements ApprovingLink {
       case LinkState.claimed:
         // A new device read this device's own code.
         _expiry?.cancel();
-        _peer = got.peer ?? _peer;
+        _peer = _clean(got.peer) ?? _peer;
         final hello = got.hello;
         final mac = got.mac;
         final via = got.via;
@@ -1212,22 +1309,9 @@ class _Approving extends _Link implements ApprovingLink {
           _voidAndFail(LinkVoidReason.mismatch, LinkFailure.didntMatch);
           return false;
         }
-        _to(LinkPhase.working);
-        final Uint8List key;
-        final Uint8List bind;
-        if (via == LinkVia.qr) {
-          key = await qrLinkKey(_s!, linkId);
-          bind = linkId;
-        } else {
-          final locator = _locator!;
-          key = await typedLinkKey(
-            _c!,
-            await offerTypedSalt(locator),
-            kdf: _kdf,
-          );
-          bind = locatorBind(locator);
-        }
-        if (run != _run) return false;
+        final scanned = via == LinkReadBy.qr;
+        final key = scanned ? _key! : _keyTyped!;
+        final bind = scanned ? linkId : locatorBind(_locator!);
         final matches = await linkMacMatches(
           key,
           helloMacInput(bind, hello),
@@ -1235,16 +1319,19 @@ class _Approving extends _Link implements ApprovingLink {
         );
         if (run != _run) return false;
         if (!matches) {
-          _zero(key);
           _voidAndFail(LinkVoidReason.mismatch, LinkFailure.didntMatch);
           return false;
         }
-        _key = key;
+        // Keep only the key the new device used; the code is done with.
+        _key = Uint8List.fromList(key);
         _hello = hello;
+        _via = scanned ? LinkVia.theyScanned : LinkVia.theyTyped;
         _zero(_s);
         _zero(_c);
+        _zero(_keyTyped);
         _s = null;
         _c = null;
+        _keyTyped = null;
         _to(LinkPhase.asking);
         return true;
       case LinkState.done:

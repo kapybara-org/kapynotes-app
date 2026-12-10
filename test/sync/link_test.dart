@@ -220,6 +220,8 @@ void main() {
       expect(approve.value.phase, LinkPhase.asking);
       expect(approve.value.peer!.name, 'Sam’s ThinkPad');
       expect(join.value.peer!.platform, 'Mac');
+      expect(approve.value.via, LinkVia.scanned);
+      expect(join.value.via, isNull);
 
       final steps = <LinkStep?>[];
       join.addListener(() {
@@ -271,6 +273,7 @@ void main() {
     final approve = a.account.links!.approving();
     await approve.readTyped(sloppy);
     await _until(approve, _at(LinkPhase.asking));
+    expect(approve.value.via, LinkVia.typed);
     await approve.approve(copySettings: false);
     await _until(join, _at(LinkPhase.done));
     expect(b.account.state, AccountState.ready);
@@ -299,8 +302,10 @@ void main() {
       expect(await join.readScanned(approve.value.code!.url), isTrue);
       expect(join.value.phase, LinkPhase.claimed);
       expect(join.value.peer!.name, 'Sam’s Mac');
+      expect(join.value.via, LinkVia.scanned);
       await _until(approve, _at(LinkPhase.asking));
       expect(approve.value.peer!.name, 'Sam’s ThinkPad');
+      expect(approve.value.via, LinkVia.theyScanned);
       await approve.approve(copySettings: true);
       await _until(join, _at(LinkPhase.done));
       await _until(approve, _at(LinkPhase.done));
@@ -318,8 +323,10 @@ void main() {
     final join = b.account.links!.joining();
     await join.readTyped(approve.value.code!.typed.toLowerCase());
     expect(join.value.phase, LinkPhase.claimed);
-    expect(links.links.values.single.via, LinkVia.typed);
+    expect(links.links.values.single.via, LinkReadBy.typed);
     await _until(approve, _at(LinkPhase.asking));
+    expect(join.value.via, LinkVia.typed);
+    expect(approve.value.via, LinkVia.theyTyped);
     await approve.approve(copySettings: false);
     await _until(join, _at(LinkPhase.done));
     expect(b.account.state, AccountState.ready);
@@ -372,6 +379,18 @@ void main() {
       await approve.readScanned(join.value.code!.url);
       await refused(a, b, join, approve);
     });
+  });
+
+  group('a wrong proof is refused, voids nothing and reveals nothing', () {
+    Future<void> untouched(JoiningLink join) async {
+      expect(links.wrongProofs, 1);
+      expect(links.calls, isNot(contains('void')));
+      final record = links.links.values.single;
+      expect(record.state, LinkState.open);
+      expect(record.boundToken, isNull);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(join.value.phase, LinkPhase.showing);
+    }
 
     test('a wrong S', () async {
       final a = await ready();
@@ -383,7 +402,9 @@ void main() {
       await approve.readScanned(
         linkCodeUrl(read.linkId, Uint8List.fromList(read.secret)..[5] ^= 1),
       );
-      await refused(a, b, join, approve);
+      expect(approve.value.failure, LinkFailure.ranOut);
+      expect(approve.value.peer, isNull);
+      await untouched(join);
     });
 
     test('a wrong C', () async {
@@ -399,7 +420,32 @@ void main() {
           Uint8List.fromList(shown.secret)..[4] ^= 1,
         ),
       );
-      await refused(a, b, join, approve);
+      expect(approve.value.failure, LinkFailure.wrongCode);
+      expect(approve.value.peer, isNull);
+      await untouched(join);
+      // The right code still works afterwards.
+      await approve.readTyped(join.value.code!.typed);
+      await _until(approve, _at(LinkPhase.asking));
+    });
+
+    test('a wrong C on an offered code', () async {
+      final a = await ready();
+      final b = await fresh();
+      final approve = a.account.links!.approving();
+      await approve.offer();
+      final shown = parseTypedLinkCode(approve.value.code!.typed)!;
+      final join = b.account.links!.joining();
+      await join.readTyped(
+        formatTypedLinkCode(
+          shown.locator,
+          Uint8List.fromList(shown.secret)..[0] ^= 1,
+        ),
+      );
+      expect(join.value.failure, LinkFailure.wrongCode);
+      expect(join.value.peer, isNull);
+      expect(links.wrongProofs, 1);
+      expect(links.links.values.single.state, LinkState.open);
+      expect(approve.value.phase, LinkPhase.showing);
     });
   });
 
@@ -698,5 +744,44 @@ void main() {
     await b.account.resolveAccountSwitch(keepLocalNotes: true);
     expect(b.account.state, AccountState.ready);
     expect(await b.keys.readMasterKey(), await a.keys.readMasterKey());
+  });
+
+  test('a locator clash draws a new one, and its typed code works', () async {
+    final a = await ready();
+    final b = await fresh();
+    links.refuseAsTaken = 1;
+    final join = b.account.links!.joining();
+    await join.show();
+    expect(join.value.phase, LinkPhase.showing);
+    expect(links.calls.where((call) => call == 'create'), hasLength(2));
+    final shown = parseTypedLinkCode(join.value.code!.typed)!;
+    expect(links.links.values.single.locator, shown.locator);
+    final approve = a.account.links!.approving();
+    await approve.readTyped(join.value.code!.typed);
+    await _until(approve, _at(LinkPhase.asking));
+  });
+
+  test('names go without control characters or direction marks', () async {
+    final a = await ready();
+    a.account.deviceName = (_) async => 'Sam\u202Es Mac\u200E';
+    final b = await fresh();
+    b.account.deviceName = (_) async => '\u2066Sam’s\u0007 ThinkPad\u2069';
+    final (join, approve) = await shownAndScanned(a, b);
+    expect(links.links.values.single.hello!.name, 'Sam’s ThinkPad');
+    expect(approve.value.peer!.name, 'Sam’s ThinkPad');
+    expect(join.value.peer!.name, 'Sams Mac');
+
+    // A peer name passed on unchecked is cleaned before it's shown.
+    links.joinerName = 'Evil\u202E device';
+    final shown = AccountLinks(
+      api: links,
+      host: _Host(),
+      timings: _quick,
+      kdf: _cheap,
+    ).joining();
+    await shown.show();
+    final approver = a.account.links!.approving();
+    await approver.readScanned(shown.value.code!.url);
+    expect(approver.value.peer!.name, 'Evil device');
   });
 }

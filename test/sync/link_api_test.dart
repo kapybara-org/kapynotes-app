@@ -11,6 +11,7 @@ import 'package:kapy_notes/sync/link_flow.dart';
 
 final _linkId = Uint8List.fromList(List.generate(16, (i) => i));
 final _mac = Uint8List(32)..[0] = 1;
+final _proof = Uint8List(32)..[0] = 3;
 final _hello = LinkHello(
   joinPublic: Uint8List(32)..[0] = 2,
   name: 'Sam’s iPhone',
@@ -36,14 +37,23 @@ void main() {
     'create posts v 1, the hello and both MACs, without a session',
     () async {
       late http.Request seen;
-      final created = await _api((request) async {
-        seen = request;
-        return _json(201, {
-          'locator': 'K7QM',
-          'pollToken': 'poll',
-          'expiresAt': _expires,
-        });
-      }).create(linkId: _linkId, hello: _hello, macQr: _mac, macTyped: _mac);
+      final created =
+          await _api((request) async {
+            seen = request;
+            return _json(201, {
+              'locator': 'K7QM',
+              'pollToken': 'poll',
+              'expiresAt': _expires,
+            });
+          }).create(
+            linkId: _linkId,
+            locator: 'K7QM',
+            hello: _hello,
+            macQr: _mac,
+            macTyped: _mac,
+            proofQr: _proof,
+            proofTyped: _proof,
+          );
       expect(seen.method, 'POST');
       expect(seen.url.toString(), 'https://sync.test/link');
       expect(seen.headers.containsKey('authorization'), isFalse);
@@ -53,6 +63,9 @@ void main() {
       expect(body['linkId'], isNot(contains('=')));
       expect((body['hello'] as Map)['joinPublic'], hasLength(43));
       expect(body['macQr'], hasLength(43));
+      expect(body['locator'], 'K7QM');
+      expect(body['proofQr'], b64u(_proof));
+      expect(body['proofTyped'], b64u(_proof));
       expect(created.locator, 'K7QM');
       expect(created.pollToken, 'poll');
       expect(created.expiresAt, DateTime.parse(_expires));
@@ -131,14 +144,20 @@ void main() {
         'linkId': b64u(_linkId),
       });
     });
-    final claimed = await api.claim(token: 't', locator: 'K7QM', name: 'Mac');
+    final claimed = await api.claim(
+      token: 't',
+      locator: 'K7QM',
+      name: 'Mac',
+      proof: _proof,
+    );
     expect(claimed.hello.name, 'Sam’s iPhone');
     expect(claimed.peer.platform, 'iPhone');
     final joined = await api.join(
       locator: 'K7QM',
       hello: _hello,
       mac: _mac,
-      via: LinkVia.typed,
+      via: LinkReadBy.typed,
+      proof: _proof,
     );
     expect(joined.linkId, _linkId);
     expect(seen, ['/link/by-locator/K7QM/claim', '/link/by-locator/K7QM/join']);
@@ -165,7 +184,7 @@ void main() {
       try {
         await _api(
           (_) async => _json(status, body),
-        ).claim(token: 't', locator: 'K7QM', name: 'Mac');
+        ).claim(token: 't', locator: 'K7QM', name: 'Mac', proof: _proof);
       } on LinkApiException catch (error) {
         return error;
       }
@@ -220,7 +239,15 @@ void main() {
       try {
         await _api(
           (_) async => throw http.ClientException('Failed host lookup'),
-        ).create(linkId: _linkId, hello: _hello, macQr: _mac, macTyped: _mac);
+        ).create(
+          linkId: _linkId,
+          locator: 'K7QM',
+          hello: _hello,
+          macQr: _mac,
+          macTyped: _mac,
+          proofQr: _proof,
+          proofTyped: _proof,
+        );
         fail('no error');
       } on LinkApiException catch (error) {
         expect(error.failure, LinkFailure.offline);

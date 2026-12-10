@@ -111,14 +111,19 @@ void main() {
       expect(await linkMacMatches(key, input, mac.sublist(0, 31)), isFalse);
     });
 
-    test('K_qr depends on S and on linkId', () async {
+    test('K_qr and proofQr depend on S and linkId, and differ', () async {
       final s = Uint8List(32)..[0] = 1;
-      final a = await qrLinkKey(s, Uint8List(16));
-      final b = await qrLinkKey(s, Uint8List(16)..[0] = 1);
-      final c = await qrLinkKey(Uint8List(32), Uint8List(16));
-      expect(a, isNot(b));
-      expect(a, isNot(c));
-      expect(a, hasLength(32));
+      final a = await qrLinkKeys(s, Uint8List(16));
+      final b = await qrLinkKeys(s, Uint8List(16)..[0] = 1);
+      final c = await qrLinkKeys(Uint8List(32), Uint8List(16));
+      expect(a.key, isNot(b.key));
+      expect(a.key, isNot(c.key));
+      expect(a.proof, isNot(b.proof));
+      expect(a.key, isNot(a.proof));
+      expect(a.key, hasLength(32));
+      expect(a.proof, hasLength(32));
+      expect(await proofHash(a.proof), hasLength(32));
+      expect(await proofHash(a.proof), isNot(a.proof));
     });
   });
 
@@ -130,23 +135,46 @@ void main() {
       expect(kdf.parallelism, KdfParams.defaultParallelism);
     });
 
-    test('stays fast with injected test parameters, and is salted', () async {
-      const cheap = LinkKdf(memory: 8, iterations: 1, parallelism: 1);
-      final c = Uint8List.fromList([1, 2, 3, 4, 5]);
-      final watch = Stopwatch()..start();
-      final a = await typedLinkKey(c, Uint8List(16), kdf: cheap);
-      final b = await typedLinkKey(c, Uint8List(16)..[0] = 1, kdf: cheap);
-      final again = await typedLinkKey(c, Uint8List(16), kdf: cheap);
-      watch.stop();
-      expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
-      expect(a, again);
-      expect(a, isNot(b));
-      expect(a, isNot(await qrLinkKey(Uint8List(32), Uint8List(16))));
+    test(
+      'stays fast with injected test parameters, salted by the locator',
+      () async {
+        const cheap = LinkKdf(memory: 8, iterations: 1, parallelism: 1);
+        final c = Uint8List.fromList([1, 2, 3, 4, 5]);
+        final watch = Stopwatch()..start();
+        final a = await typedLinkKeys(c, 'K7QM', kdf: cheap);
+        final b = await typedLinkKeys(c, 'K7QN', kdf: cheap);
+        final again = await typedLinkKeys(c, 'K7QM', kdf: cheap);
+        watch.stop();
+        expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
+        expect(a.key, again.key);
+        expect(a.proof, again.proof);
+        expect(a.key, isNot(b.key));
+        expect(a.key, isNot(a.proof));
+      },
+    );
+
+    test('T is the first 16 bytes of SHA-256 over the locator', () async {
+      expect(await typedSalt('K7QM'), hasLength(16));
+      expect(await typedSalt('K7QM'), isNot(await typedSalt('K7QN')));
     });
 
-    test('an offered code\'s salt comes from its locator', () async {
-      expect(await offerTypedSalt('K7QM'), hasLength(16));
-      expect(await offerTypedSalt('K7QM'), isNot(await offerTypedSalt('K7QN')));
+    test('a drawn locator is four characters a typed code reads', () {
+      for (var i = 0; i < 50; i++) {
+        final locator = drawLocator();
+        expect(normalizeCrockford(locator), locator);
+        expect(locator, hasLength(4));
+      }
+    });
+  });
+
+  group('names', () {
+    test('control characters and direction marks are stripped', () {
+      expect(
+        cleanLinkName('Sam\u202Es\u200F iPhone\u0007\n\u2066'),
+        'Sams iPhone',
+      );
+      expect(cleanLinkName('  Zoë’s Mac  '), 'Zoë’s Mac');
+      expect(cleanLinkName('\u061C\u2069'), '');
     });
   });
 

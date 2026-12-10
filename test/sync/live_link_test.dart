@@ -233,9 +233,12 @@ void main() {
     await _until(approve, (v) => v.phase == LinkPhase.asking);
     final read = parseLinkCodeUrl(join.value.code!.url)!;
     await expectLater(
-      HttpLinkApi(
-        baseUrl: base,
-      ).claim(token: other, linkId: read.linkId, name: 'Stranger'),
+      HttpLinkApi(baseUrl: base).claim(
+        token: other,
+        linkId: read.linkId,
+        name: 'Stranger',
+        proof: (await qrLinkKeys(read.secret, read.linkId)).proof,
+      ),
       throwsA(
         isA<LinkApiException>().having(
           (e) => e.failure,

@@ -40,8 +40,17 @@ String _reasonName(LinkVoidReason reason) => switch (reason) {
   LinkVoidReason.lockChanged => 'lock_changed',
 };
 
-/// How the reading device read the code.
-enum LinkVia { qr, typed }
+/// How the reading device read the code, as the wire names it.
+enum LinkReadBy { qr, typed }
+
+final RegExp _unsafeInName = RegExp(
+  r'[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]',
+  unicode: true,
+);
+
+/// A device name without control characters or direction marks, which the
+/// server refuses in a name sent and which could reorder a name shown.
+String cleanLinkName(String name) => name.replaceAll(_unsafeInName, '').trim();
 
 /// base64url with the padding dropped, as every byte field on the wire is.
 String b64u(List<int> bytes) => base64Url.encode(bytes).replaceAll('=', '');
@@ -186,7 +195,7 @@ class LinkWaited {
   final LinkPeer? peer;
   final LinkHello? hello;
   final Uint8List? mac;
-  final LinkVia? via;
+  final LinkReadBy? via;
   final LinkVoidReason? reason;
 }
 
@@ -257,19 +266,27 @@ class SessionAuth extends LinkAuth {
 /// Fakeable, as [AuthApi] and the sync API are. Every method throws
 /// [LinkApiException] for anything but a 2xx.
 abstract class LinkApi {
-  /// 1: a joining device shows a code.
+  /// 1: a joining device shows a code. [locator] is drawn by the device;
+  /// [proofQr] and [proofTyped] are the SHA-256 of the two proofs a reader
+  /// must present.
   Future<LinkCreated> create({
     required Uint8List linkId,
+    required String locator,
     required LinkHello hello,
     required Uint8List macQr,
     required Uint8List macTyped,
+    required Uint8List proofQr,
+    required Uint8List proofTyped,
   });
 
   /// 2: a ready device shows a code, bound to its account and session.
   Future<LinkCreated> offer({
     required String token,
     required Uint8List linkId,
+    required String locator,
     required String name,
+    required Uint8List proofQr,
+    required Uint8List proofTyped,
   });
 
   /// 3 and 4: a ready device read a joining device's code, by its id (the
@@ -279,6 +296,7 @@ abstract class LinkApi {
     Uint8List? linkId,
     String? locator,
     required String name,
+    required Uint8List proof,
   });
 
   /// 5 and 6: a joining device read a ready device's code.
@@ -287,7 +305,8 @@ abstract class LinkApi {
     String? locator,
     required LinkHello hello,
     required Uint8List mac,
-    required LinkVia via,
+    required LinkReadBy via,
+    required Uint8List proof,
   });
 
   /// 7: returns at once when the state isn't [since], otherwise holds up to
@@ -460,23 +479,28 @@ class HttpLinkApi implements LinkApi {
   @override
   Future<LinkCreated> create({
     required Uint8List linkId,
+    required String locator,
     required LinkHello hello,
     required Uint8List macQr,
     required Uint8List macTyped,
+    required Uint8List proofQr,
+    required Uint8List proofTyped,
   }) async {
     final body = await _send(
       'POST',
       '/',
       body: {
         'linkId': b64u(linkId),
+        'locator': locator,
         'hello': hello.toJson(),
         'macQr': b64u(macQr),
         'macTyped': b64u(macTyped),
+        'proofQr': b64u(proofQr),
+        'proofTyped': b64u(proofTyped),
       },
     );
-    final locator = body['locator'];
     final poll = body['pollToken'];
-    if (locator is! String || poll is! String) _malformed();
+    if (poll is! String) _malformed();
     return LinkCreated(
       locator: locator,
       pollToken: poll,
@@ -488,16 +512,24 @@ class HttpLinkApi implements LinkApi {
   Future<LinkCreated> offer({
     required String token,
     required Uint8List linkId,
+    required String locator,
     required String name,
+    required Uint8List proofQr,
+    required Uint8List proofTyped,
   }) async {
     final body = await _send(
       'POST',
       '/',
       auth: SessionAuth(token),
-      body: {'linkId': b64u(linkId), 'offer': true, 'name': name},
+      body: {
+        'linkId': b64u(linkId),
+        'offer': true,
+        'locator': locator,
+        'name': name,
+        'proofQr': b64u(proofQr),
+        'proofTyped': b64u(proofTyped),
+      },
     );
-    final locator = body['locator'];
-    if (locator is! String) _malformed();
     return LinkCreated(locator: locator, expiresAt: _expires(body));
   }
 
@@ -507,6 +539,7 @@ class HttpLinkApi implements LinkApi {
     Uint8List? linkId,
     String? locator,
     required String name,
+    required Uint8List proof,
   }) async {
     final path = linkId != null
         ? '/${b64u(linkId)}/claim'
@@ -515,7 +548,7 @@ class HttpLinkApi implements LinkApi {
       'POST',
       path,
       auth: SessionAuth(token),
-      body: {'name': name},
+      body: {'name': name, 'proof': b64u(proof)},
     );
     final id = fromB64u(body['linkId'], 16);
     final hello = LinkHello.fromJson(body['hello']);
@@ -545,7 +578,8 @@ class HttpLinkApi implements LinkApi {
     String? locator,
     required LinkHello hello,
     required Uint8List mac,
-    required LinkVia via,
+    required LinkReadBy via,
+    required Uint8List proof,
   }) async {
     final path = linkId != null
         ? '/${b64u(linkId)}/join'
@@ -553,7 +587,12 @@ class HttpLinkApi implements LinkApi {
     final body = await _send(
       'POST',
       path,
-      body: {'hello': hello.toJson(), 'mac': b64u(mac), 'via': via.name},
+      body: {
+        'hello': hello.toJson(),
+        'mac': b64u(mac),
+        'via': via.name,
+        'proof': b64u(proof),
+      },
     );
     final poll = body['pollToken'];
     final peer = _peer(body['peer']);
@@ -590,9 +629,9 @@ class HttpLinkApi implements LinkApi {
       hello: LinkHello.fromJson(body['hello']),
       mac: fromB64u(body['mac'], 32),
       via: via == 'qr'
-          ? LinkVia.qr
+          ? LinkReadBy.qr
           : via == 'typed'
-          ? LinkVia.typed
+          ? LinkReadBy.typed
           : null,
       reason: _reason(body['reason']),
     );

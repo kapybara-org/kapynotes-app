@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:cryptography_plus/cryptography_plus.dart';
+
 import 'package:kapy_notes/sync/auth_api.dart';
 import 'package:kapy_notes/sync/key_wrap.dart';
 import 'package:kapy_notes/sync/link_api.dart';
@@ -29,10 +31,12 @@ class FakeLink {
   LinkPeer? approver;
   LinkPeer? joiner;
   LinkHello? hello;
+  Uint8List? proofQr;
+  Uint8List? proofTyped;
   Uint8List? macQr;
   Uint8List? macTyped;
   Uint8List? mac;
-  LinkVia? via;
+  LinkReadBy? via;
   SealedToPublicKey? sealed;
   Uint8List? macGrant;
   Completer<void> changed = Completer<void>();
@@ -85,6 +89,9 @@ class FakeLinkServer implements LinkApi {
 
   /// What the server reads from user agents.
   String joinerPlatform = 'iPhone';
+
+  /// A peer name as a careless server might pass it on, unchecked.
+  String? joinerName;
   String approverPlatform = 'Mac';
 
   /// A server that cheats or breaks: flips a byte of every hello MAC it hands
@@ -93,8 +100,11 @@ class FakeLinkServer implements LinkApi {
   bool swapJoinPublic = false;
   bool tamperGrant = false;
 
-  /// Locators handed out, in order, before random ones.
-  final List<String> nextLocators = [];
+  /// Creates and offers answered 409 taken before one is let through.
+  int refuseAsTaken = 0;
+
+  /// Claims and joins whose proof didn't check.
+  int wrongProofs = 0;
 
   final List<String> calls = [];
   int creates = 0;
@@ -160,39 +170,72 @@ class FakeLinkServer implements LinkApi {
     }
   }
 
-  String _locator() {
-    if (nextLocators.isNotEmpty) return nextLocators.removeAt(0);
-    const alphabet = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-    while (true) {
-      final locator = List.generate(
-        4,
-        (_) => alphabet[_random.nextInt(alphabet.length)],
-      ).join();
-      if (_byLocator(locator) == null) return locator;
-    }
-  }
-
+  /// Live links only: a locator is unique among those.
   FakeLink? _byLocator(String locator) {
     for (final link in links.values) {
       _tick(link);
-      if (link.locator == locator && link.state != LinkState.expired) {
-        return link;
-      }
+      final live =
+          link.state == LinkState.open ||
+          link.state == LinkState.claimed ||
+          link.state == LinkState.approved;
+      if (live && link.locator == locator) return link;
     }
     return null;
   }
 
+  static final RegExp _unsafe = RegExp(
+    r'[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]',
+    unicode: true,
+  );
+
+  void _name(String name) {
+    if (name.isEmpty || name.length > 80 || _unsafe.hasMatch(name)) {
+      _refuse(400, 'bad_request');
+    }
+  }
+
+  /// SHA-256(proof) against the stored hash, as the server compares.
+  Future<bool> _proves(Uint8List proof, Uint8List? hash) async {
+    if (hash == null) return false;
+    final got = (await Sha256().hash(proof)).bytes;
+    var diff = got.length ^ hash.length;
+    for (var i = 0; i < got.length && i < hash.length; i++) {
+      diff |= got[i] ^ hash[i];
+    }
+    return diff == 0;
+  }
+
   String _token() => List.generate(32, (_) => _random.nextInt(256)).join('.');
 
-  FakeLink _add(Uint8List linkId, {bool offered = false}) {
+  FakeLink _add(
+    Uint8List linkId,
+    String locator,
+    Uint8List proofQr,
+    Uint8List proofTyped, {
+    bool offered = false,
+  }) {
     final id = b64u(linkId);
-    if (links.containsKey(id)) _refuse(409, 'taken');
+    if (refuseAsTaken > 0) {
+      refuseAsTaken--;
+      _refuse(409, 'taken');
+    }
+    if (!RegExp(r'^[0-9A-HJKMNP-TV-Z]{4}$').hasMatch(locator) ||
+        proofQr.length != 32 ||
+        proofTyped.length != 32) {
+      _refuse(400, 'bad_request');
+    }
+    if (links.containsKey(id) || _byLocator(locator) != null) {
+      _refuse(409, 'taken');
+    }
     final link = FakeLink(
       linkId: linkId,
-      locator: _locator(),
+      locator: locator,
       expiresAt: now.add(openLife),
       offered: offered,
     );
+    link
+      ..proofQr = proofQr
+      ..proofTyped = proofTyped;
     links[id] = link;
     return link;
   }
@@ -213,17 +256,24 @@ class FakeLinkServer implements LinkApi {
   @override
   Future<LinkCreated> create({
     required Uint8List linkId,
+    required String locator,
     required LinkHello hello,
     required Uint8List macQr,
     required Uint8List macTyped,
+    required Uint8List proofQr,
+    required Uint8List proofTyped,
   }) async {
     _net('create');
-    final link = _add(linkId)
+    _name(hello.name);
+    final link = _add(linkId, locator, proofQr, proofTyped)
       ..hello = hello
       ..macQr = macQr
       ..macTyped = macTyped
       ..pollToken = _token()
-      ..joiner = LinkPeer(name: hello.name, platform: joinerPlatform);
+      ..joiner = LinkPeer(
+        name: joinerName ?? hello.name,
+        platform: joinerPlatform,
+      );
     creates++;
     return LinkCreated(
       locator: link.locator,
@@ -236,11 +286,15 @@ class FakeLinkServer implements LinkApi {
   Future<LinkCreated> offer({
     required String token,
     required Uint8List linkId,
+    required String locator,
     required String name,
+    required Uint8List proofQr,
+    required Uint8List proofTyped,
   }) async {
     _net('offer');
     _user(token);
-    final link = _add(linkId, offered: true)
+    _name(name);
+    final link = _add(linkId, locator, proofQr, proofTyped, offered: true)
       ..boundToken = token
       ..approver = LinkPeer(name: name, platform: approverPlatform);
     creates++;
@@ -253,19 +307,23 @@ class FakeLinkServer implements LinkApi {
     Uint8List? linkId,
     String? locator,
     required String name,
+    required Uint8List proof,
   }) async {
     _net('claim');
     final user = _user(token);
-    FakeLink? link;
-    if (linkId != null) {
-      link = links[b64u(linkId)];
-    } else {
-      final wrong = _wrongLocators[user] ?? 0;
-      if (wrong >= 5) _refuse(429, 'rate_limited', retryAfter: 600);
-      link = _byLocator(locator!);
-      if (link == null) _wrongLocators[user] = wrong + 1;
+    _name(name);
+    final wrong = _wrongLocators[user] ?? 0;
+    if (wrong >= 5) _refuse(429, 'rate_limited', retryAfter: 600);
+    final link = linkId != null ? links[b64u(linkId)] : _byLocator(locator!);
+    final proven =
+        link != null &&
+        !link.offered &&
+        await _proves(proof, linkId != null ? link.proofQr : link.proofTyped);
+    if (!proven) {
+      if (link != null) wrongProofs++;
+      _wrongLocators[user] = wrong + 1;
+      _refuse(404, 'not_found');
     }
-    if (link == null || link.offered) _refuse(404, 'not_found');
     _tick(link);
     if (link.state == LinkState.claimed || link.state == LinkState.approved) {
       if (link.boundToken == token) return _claimed(link);
@@ -295,11 +353,20 @@ class FakeLinkServer implements LinkApi {
     String? locator,
     required LinkHello hello,
     required Uint8List mac,
-    required LinkVia via,
+    required LinkReadBy via,
+    required Uint8List proof,
   }) async {
     _net('join');
+    _name(hello.name);
     final link = linkId != null ? links[b64u(linkId)] : _byLocator(locator!);
-    if (link == null || !link.offered) _refuse(404, 'not_found');
+    final proven =
+        link != null &&
+        link.offered &&
+        await _proves(proof, linkId != null ? link.proofQr : link.proofTyped);
+    if (!proven) {
+      if (link != null) wrongProofs++;
+      _refuse(404, 'not_found');
+    }
     _tick(link);
     _over(link);
     if (link.state != LinkState.open) {
