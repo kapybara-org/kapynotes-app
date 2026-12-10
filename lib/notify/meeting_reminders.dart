@@ -17,9 +17,6 @@ abstract interface class UpcomingMeetings {
   Future<List<UpcomingMeeting>> between(DateTime from, DateTime to);
 }
 
-/// What the meeting-start reminder says under a meeting's title.
-const String meetingReminderBody = 'Starting now. Tap to take notes.';
-
 /// "Remind me to take notes when a meeting starts": one reminder per meeting
 /// starting in the next [ahead], for the scheduler to hand over with the
 /// rest.
@@ -127,7 +124,7 @@ class MeetingReminders extends ChangeNotifier {
       day: DateTime(start.year, start.month, start.day),
       minute: start.hour * 60 + start.minute,
       title: String.fromCharCodes(title.runes.take(80)),
-      body: meetingReminderBody,
+      body: 'Starting now',
     );
   }
 

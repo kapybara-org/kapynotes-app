@@ -281,6 +281,28 @@ void main() {
         );
       }, variant: variant);
 
+      testWidgets('adding is headed by what it adds, as the switch says; a '
+          "task's or a note's own time keeps When", (tester) async {
+        await pumpWhen(tester, phone: phone, kind: WhenFor.task);
+        expect(find.text('When'), findsOneWidget);
+        await pumpWhen(
+          tester,
+          phone: phone,
+          kind: WhenFor.added,
+          dated: false,
+          opensAt: (day: today, minute: 15 * 60),
+        );
+        expect(find.text('New task'), findsOneWidget);
+        expect(find.text('When'), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('when-add-note')));
+        await tester.pump();
+        expect(find.text('New note'), findsOneWidget);
+        expect(find.text('New task'), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('when-add-task')));
+        await tester.pump();
+        expect(find.text('New task'), findsOneWidget);
+      }, variant: variant);
+
       testWidgets('an empty hour takes a title, starts on its hour and adds '
           'a task', (tester) async {
         final calls = await pumpWhen(
@@ -418,8 +440,8 @@ void main() {
   }
 
   group('on a phone', () {
-    testWidgets('a new reminder names its outcome on the button, and plainly '
-        'Save once Remind me is off', (tester) async {
+    testWidgets('a new time names its outcome on the button: Remind me with '
+        'Remind me on, Set for with it off', (tester) async {
       await pumpWhen(tester);
       expect(find.text('Remind me Fri 21 at 9:00'), findsOneWidget);
       expect(find.text('Other…'), findsOneWidget);
@@ -427,8 +449,10 @@ void main() {
       await tester.pump();
       expect(find.text('Remind me today at 9:00'), findsOneWidget);
       await tester.tap(find.byKey(remindRow));
+      await tester.tap(find.byKey(time(720)));
       await tester.pump();
-      expect(find.text('Save'), findsOneWidget);
+      expect(find.text('Set for today at 12:00'), findsOneWidget);
+      expect(find.text('Save'), findsNothing);
     });
 
     testWidgets('the 12-hour clock writes the chips and the button its way', (
@@ -540,6 +564,16 @@ void main() {
 
   group('on a desktop', () {
     final desktop = TargetPlatformVariant.only(TargetPlatform.macOS);
+
+    testWidgets('a new time saves with Save, Remind me on or off', (
+      tester,
+    ) async {
+      await pumpWhen(tester, phone: false);
+      expect(find.text('Save'), findsOneWidget);
+      await tester.tap(find.byKey(remindRow));
+      await tester.pump();
+      expect(find.text('Save'), findsOneWidget);
+    }, variant: desktop);
 
     for (final dark in [true, false]) {
       testWidgets('is F08\'s popover: 316 wide on the flat menu surface '

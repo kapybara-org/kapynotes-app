@@ -100,7 +100,7 @@ void main() {
       expect(first.kind, ReminderKind.meeting);
       expect(first.noteId, isEmpty);
       expect(first.title, 'Pricing review');
-      expect(first.body, meetingReminderBody);
+      expect(first.body, 'Starting now');
       expect(first.wallClock, start.add(const Duration(hours: 1)));
       expect(read[1].title, 'Standup notes', reason: 'one line');
 
