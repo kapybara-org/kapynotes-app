@@ -7315,6 +7315,126 @@ void main() {
       expect(dayOfTab(), findsNothing);
     });
 
+    // Sanjay's Sun 6 on 1.35.28: two notes listed under the day and two
+    // dots, and a third tab, a pinned note last edited that day, that the
+    // list shows under Pinned.
+    Finder whyOfTab(String title) => find.descendant(
+      of: find
+          .ancestor(
+            of: find.descendant(
+              of: find.byType(NoteTabRow),
+              matching: find.text(title),
+            ),
+            matching: find.byType(Row),
+          )
+          .first,
+      matching: find.textContaining(' · '),
+    );
+
+    testWidgets("a pinned note's tab on its own day says it is pinned, since "
+        "the list shows it under Pinned and not the day's notes (KAP-820)", (
+      tester,
+    ) async {
+      final days = NoteDayStore(store);
+      await days.load();
+      await library(tester, days: days);
+      days
+        ..setDay('October plan', DateTime(2026, 11, 18))
+        ..setDay('Pricing ideas', DateTime(2026, 11, 18));
+      notes.pinAll(['Pricing ideas'], pinned: true);
+      await tester.pumpAndSettle();
+
+      await tap(
+        tester,
+        find.descendant(
+          of: find.byKey(const ValueKey('desktop-pinned-row')),
+          matching: find.text('Pricing ideas'),
+        ),
+      );
+      expect(tester.getSemantics(day(18)), isSemantics(isSelected: true));
+      await tap(tester, find.widgetWithText(NoteRow, 'Standup notes'));
+      await tap(tester, find.widgetWithText(NoteRow, 'October plan'));
+      expect(
+        tabTitles(tester),
+        unorderedEquals(['Pricing ideas', 'Standup notes', 'October plan']),
+      );
+      expect(dots(18), findsNWidgets(2));
+      expect(tester.widget<Text>(whyOfTab('Pricing ideas')).data, ' · Pinned');
+      expect(whyOfTab('Standup notes'), findsNothing);
+      expect(whyOfTab('October plan'), findsNothing);
+    });
+
+    testWidgets("a day's tabs saved before 1.35.28, which its pick opened with "
+        'a pinned note among them, come back with that tab saying it is '
+        'pinned (KAP-820)', (tester) async {
+      store.data[EditorWorkspace.storeKey] = {
+        'shown': WritingStreak.dayOf(DateTime(2026, 11, 18)),
+        'tabs': [
+          for (final id in ['October plan', 'Standup notes', 'Pricing ideas'])
+            {
+              'panes': [id],
+            },
+        ],
+        'tab': 1,
+      };
+      store.data['pinnedNoteIds.v1'] = ['Pricing ideas'];
+      final days = NoteDayStore(store);
+      await days.load();
+      days
+        ..setDay('October plan', DateTime(2026, 11, 18))
+        ..setDay('Pricing ideas', DateTime(2026, 11, 18));
+      await library(tester, days: days);
+      await tap(tester, day(19));
+      await tap(tester, day(18));
+      expect(tabTitles(tester), [
+        'October plan',
+        'Standup notes',
+        'Pricing ideas',
+      ]);
+      expect(dots(18), findsNWidgets(2));
+      expect(tester.widget<Text>(whyOfTab('Pricing ideas')).data, ' · Pinned');
+    });
+
+    testWidgets("once, a pinned note's tab that a day's pick before 1.35.28 "
+        'opened on its own, and that was never opened since, leaves the '
+        "day's tabs (KAP-820)", (tester) async {
+      store.data[EditorWorkspace.storeKey] = {
+        'shown': WritingStreak.dayOf(DateTime(2026, 11, 18)),
+        'tabs': [
+          {
+            'panes': ['October plan'],
+            'byDay': true,
+          },
+          {
+            'panes': ['Standup notes'],
+            'byDay': true,
+          },
+          {
+            'panes': ['Pricing ideas'],
+            'byDay': true,
+          },
+        ],
+        'tab': 1,
+      };
+      store.data['pinnedNoteIds.v1'] = ['Pricing ideas'];
+      final days = NoteDayStore(store);
+      await days.load();
+      days
+        ..setDay('October plan', DateTime(2026, 11, 18))
+        ..setDay('Pricing ideas', DateTime(2026, 11, 18));
+      await library(tester, days: days);
+      await tap(tester, day(18));
+      expect(tabTitles(tester), ['October plan', 'Standup notes']);
+      expect(dots(18), findsNWidgets(2));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('desktop-pinned-row')),
+          matching: find.text('Pricing ideas'),
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets("a note opened from the list shows its own day's tabs and "
         'lights that day, and its tab stays with that day', (tester) async {
       await library(tester);

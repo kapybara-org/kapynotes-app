@@ -659,6 +659,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final ids = _rowNoteIds;
     _workspace = EditorWorkspace(widget.store);
     final saved = _workspace.load(availableNoteIds: ids);
+    _workspace.dropPickedOffDay(widget.notes.pinnedNoteIds.contains);
     // The first launch of a day shows today; a launch later the same day comes
     // back to the day it was left on. The note Settings opens on, where one
     // is set, comes forward on its own day, as a note opened from the list
@@ -6545,7 +6546,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
               title: note.title,
               icon: _tabIcon(note),
               pinned: tab.pinned,
-              day: _otherDayOf(note, pinned: tab.pinned),
+              listedUnder: _listedUnder(note, pinned: tab.pinned),
               noteId: tab.noteIds.length == 1 ? note.id : null,
               fileable: tab.noteIds.length == 1 && _canMoveToFolder(note),
             ),
@@ -7993,9 +7994,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           : PhoneTabRow(
               notes: tabs.notes,
               pinned: tabs.pinned,
-              days: {
+              listedUnder: {
                 for (final (index, note) in tabs.notes.indexed)
-                  note.id: ?_otherDayOf(note, pinned: index < tabs.pinned),
+                  note.id: ?_listedUnder(note, pinned: index < tabs.pinned),
               },
               open: note?.id,
               onOpen: (id) => _select(id, focusEditor: false, toRead: true),
@@ -8155,11 +8156,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       if (!widget.notes.pinnedNoteIds.contains(note.id)) note,
   ];
 
-  /// The day [note] sits on, as a tab on another day's row names it beside
-  /// its title ("Fri 4"); null on its own day, and for a tab pinned to every
-  /// day.
-  String? _otherDayOf(Note note, {required bool pinned}) {
+  /// Where the list shows [note] when that isn't under the day on screen,
+  /// as its tab names it beside its title: "Pinned" for a pinned note, which
+  /// the list keeps under Pinned, or the day it sits on ("Fri 4"). Null for
+  /// one of the day's own notes, and for a tab pinned to every day.
+  String? _listedUnder(Note note, {required bool pinned}) {
     if (pinned || !_noteDays) return null;
+    if (widget.notes.pinnedNoteIds.contains(note.id)) return 'Pinned';
     final day = _dayOfNote(note);
     return day == _shownDate
         ? null

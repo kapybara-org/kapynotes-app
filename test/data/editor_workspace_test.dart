@@ -69,6 +69,51 @@ void _expectEven(EditorWorkspace workspace) {
 }
 
 void main() {
+  test("once, a day's row drops the tabs its pick opened on its own for notes "
+      'the list keeps off the day, and keeps the ones used and the one in '
+      'front (KAP-820)', () {
+    final store = _MemoryStore();
+    EditorWorkspace(store)
+      ..load(availableNoteIds: _notes)
+      ..showDay(
+        _today - 1,
+        notes: () => ['alpha', 'bravo'],
+        front: () => 'alpha',
+      )
+      ..showDay(_today, notes: () => ['charlie', 'delta'], front: () => 'delta')
+      ..open('charlie')
+      ..open('delta');
+
+    const offDay = {'bravo', 'charlie', 'delta'};
+    final restarted = EditorWorkspace(store)..load(availableNoteIds: _notes);
+    expect(restarted.dropPickedOffDay(offDay.contains), isTrue);
+    expect(_tabsOf(restarted), [
+      ['charlie'],
+      ['delta'],
+    ]);
+    restarted.showDay(_today - 1, notes: () => ['alpha', 'bravo']);
+    expect(_tabsOf(restarted), [
+      ['alpha'],
+    ]);
+
+    // Done once, it never runs again, here or after the next restart.
+    restarted
+      ..showDay(
+        _today + 1,
+        notes: () => ['alpha', 'bravo'],
+        front: () => 'alpha',
+      )
+      ..showDay(_today + 2, notes: () => ['delta']);
+    expect(restarted.dropPickedOffDay(offDay.contains), isFalse);
+    final again = EditorWorkspace(store)..load(availableNoteIds: _notes);
+    expect(again.dropPickedOffDay(offDay.contains), isFalse);
+    again.showDay(_today + 1, notes: () => const []);
+    expect(_tabsOf(again), [
+      ['alpha'],
+      ['bravo'],
+    ]);
+  });
+
   test('a note opens in the focused pane, and one already open is focused', () {
     final workspace = _opened('alpha');
     expect(_notesIn(workspace), ['alpha']);
