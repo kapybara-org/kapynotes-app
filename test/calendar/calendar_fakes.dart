@@ -1,0 +1,295 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ui';
+
+import 'package:kapy_notes/calendar/apple_calendar.dart';
+import 'package:kapy_notes/calendar/calendar_http.dart';
+import 'package:kapy_notes/calendar/calendar_model.dart';
+import 'package:kapy_notes/calendar/calendar_oauth.dart';
+import 'package:kapy_notes/calendar/calendar_prefs.dart';
+import 'package:kapy_notes/calendar/calendar_source.dart';
+import 'package:kapy_notes/calendar/calendar_tokens.dart';
+import 'package:kapy_notes/core/permissions.dart';
+import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/sync/key_store.dart';
+
+/// A keychain in memory, counting what it's asked.
+class MemorySecureStore implements SecureStore {
+  final Map<String, String> entries = {};
+  int reads = 0;
+  int writes = 0;
+  bool failWrites = false;
+
+  @override
+  Future<String?> read(String key) async {
+    reads++;
+    return entries[key];
+  }
+
+  @override
+  Future<void> write(String key, String value) async {
+    writes++;
+    if (failWrites) throw StateError('no keyring');
+    entries[key] = value;
+  }
+
+  @override
+  Future<void> delete(String key) async => entries.remove(key);
+}
+
+/// Preferences in memory, never on disk.
+class MemoryLocalStore extends LocalStore {
+  MemoryLocalStore() : super(fileName: 'calendar-test.json');
+
+  @override
+  Future<void> load() async {}
+
+  @override
+  Future<void> flush() async {}
+
+  @override
+  void put(String key, Object? value) => data[key] = value;
+
+  @override
+  void putNow(String key, Object? value) => data[key] = value;
+}
+
+/// A provider with a made-up client, for a test that connects.
+CalendarProvider testProvider(
+  CalendarKind kind, {
+  List<String> wantedScopes = const [],
+  String secret = '',
+}) {
+  final real = CalendarProvider.forKind(kind);
+  return CalendarProvider(
+    kind: kind,
+    clientId: 'client-${kind.name}',
+    clientSecret: secret,
+    authorizeUrl: real.authorizeUrl,
+    tokenUrl: real.tokenUrl,
+    revokeUrl: real.revokeUrl,
+    scopes: real.scopes,
+    wantedScopes: wantedScopes,
+    loopbackHost: real.loopbackHost,
+    extraParameters: real.extraParameters,
+  );
+}
+
+/// An unsigned ID token naming [sub] and [email].
+String idToken({String sub = 'person-1', String? email, String? username}) {
+  String part(Map<String, Object?> json) =>
+      base64Url.encode(utf8.encode(jsonEncode(json))).replaceAll('=', '');
+  return '${part({'alg': 'none'})}.${part({'sub': sub, 'email': ?email, 'preferred_username': ?username})}.';
+}
+
+const Color work = Color(0xFF6D88BE);
+const Color team = Color(0xFF9C77B4);
+const Color workColor = work;
+const Color teamColor = team;
+
+CalendarAccount googleAccount({bool needsReconnecting = false}) =>
+    CalendarAccount(
+      kind: CalendarKind.google,
+      id: 'g-1',
+      label: 'sam@rivera.studio',
+      needsReconnecting: needsReconnecting,
+    );
+
+const CalendarAccount outlookAccount = CalendarAccount(
+  kind: CalendarKind.outlook,
+  id: 'o-1',
+  label: 'sam@acme.com',
+);
+
+CalendarInfo calendar(
+  CalendarAccount account,
+  String id,
+  String name, {
+  Color? color,
+  bool shownByDefault = true,
+}) => CalendarInfo(
+  kind: account.kind,
+  accountId: account.id,
+  id: id,
+  name: name,
+  color: color,
+  shownByDefault: shownByDefault,
+);
+
+CalendarEvent event(
+  CalendarInfo calendar,
+  String id,
+  DateTime start, {
+  Duration length = const Duration(minutes: 30),
+  bool allDay = false,
+  CalendarResponse response = CalendarResponse.accepted,
+  bool cancelled = false,
+}) => CalendarEvent(
+  kind: calendar.kind,
+  accountId: calendar.accountId,
+  calendarId: calendar.id,
+  eventId: id,
+  title: 'Event $id',
+  start: start,
+  end: start.add(length),
+  allDay: allDay,
+  response: response,
+  cancelled: cancelled,
+);
+
+/// One account's calendars and events, counting the reads.
+class FakeReader implements RemoteCalendarReader {
+  FakeReader(this.list, [Map<String, List<CalendarEvent>>? events])
+    : byCalendar = events ?? {};
+
+  List<CalendarInfo> list;
+  final Map<String, List<CalendarEvent>> byCalendar;
+  int calendarReads = 0;
+  int eventReads = 0;
+  CalendarReadException? fail;
+  final List<CalendarWindow> windows = [];
+
+  @override
+  Future<List<CalendarInfo>> calendars() async {
+    calendarReads++;
+    final failure = fail;
+    if (failure != null) throw failure;
+    return list;
+  }
+
+  @override
+  Future<List<CalendarEvent>> events(
+    CalendarInfo calendar,
+    CalendarWindow window,
+  ) async {
+    eventReads++;
+    windows.add(window);
+    return byCalendar[calendar.id] ?? const [];
+  }
+}
+
+class FakeAppleCalendar implements AppleCalendar {
+  FakeAppleCalendar({
+    this.access = PermissionState.notAsked,
+    this.grant = true,
+  });
+
+  PermissionState access;
+  final bool grant;
+  List<CalendarInfo> list = const [];
+  List<CalendarEvent> all = const [];
+  int requests = 0;
+  int eventReads = 0;
+  int watches = 0;
+  int unwatches = 0;
+  VoidCallback? onChange;
+
+  @override
+  Future<PermissionState> status() async => access;
+
+  @override
+  Future<PermissionState> request() async {
+    requests++;
+    if (access == PermissionState.notAsked) {
+      access = grant ? PermissionState.allowed : PermissionState.denied;
+    }
+    return access;
+  }
+
+  @override
+  Future<List<CalendarInfo>> calendars() async => list;
+
+  @override
+  Future<List<CalendarEvent>> events(
+    Iterable<String> calendarIds,
+    CalendarWindow window,
+  ) async {
+    eventReads++;
+    final ids = calendarIds.toSet();
+    return [
+      for (final e in all)
+        if (ids.contains(e.calendarId)) e,
+    ];
+  }
+
+  @override
+  Future<void> watch(VoidCallback onChange) async {
+    watches++;
+    this.onChange = onChange;
+  }
+
+  @override
+  Future<void> unwatch() async {
+    unwatches++;
+    onChange = null;
+  }
+}
+
+/// A sign-in that answers straight away, recording what it's asked.
+class FakeSignIn extends CalendarSignIn {
+  FakeSignIn({this.answer, this.failure}) : super(browser: (_) async => true);
+
+  ({CalendarAccount account, CalendarTokens tokens})? answer;
+  CalendarAuthException? failure;
+  final List<String> revoked = [];
+  Completer<void>? hold;
+
+  @override
+  Future<({CalendarAccount account, CalendarTokens tokens})> signIn(
+    CalendarProvider provider, {
+    Pkce? pkce,
+  }) async {
+    await hold?.future;
+    final failure = this.failure;
+    if (failure != null) throw failure;
+    return answer!;
+  }
+
+  @override
+  Future<void> cancel() async {
+    hold?.complete();
+    hold = null;
+  }
+
+  @override
+  Future<void> revoke(CalendarProvider provider, String token) async =>
+      revoked.add(token);
+}
+
+/// Stores [accounts] in [keychain] as connected.
+Future<void> connectAccounts(
+  MemorySecureStore keychain,
+  List<CalendarAccount> accounts,
+) async {
+  final tokens = CalendarTokenStore(keychain);
+  for (final account in accounts) {
+    await tokens.put(
+      StoredCalendarAccount(
+        account: account,
+        refreshToken: 'refresh-${account.id}',
+        accessToken: 'access-${account.id}',
+        expiresAt: DateTime.utc(2100),
+      ),
+    );
+  }
+}
+
+/// A source over fakes.
+CalendarSource fakeSource({
+  required MemorySecureStore keychain,
+  LocalStore? store,
+  AppleCalendar? apple,
+  Map<String, FakeReader> readers = const {},
+  List<CalendarProvider> providers = const [],
+  CalendarSignIn? signIn,
+  DateTime Function()? now,
+}) => CalendarSource(
+  prefs: CalendarPrefs(store ?? MemoryLocalStore()),
+  tokens: CalendarTokenStore(keychain),
+  apple: apple,
+  providers: providers,
+  signIn: signIn ?? FakeSignIn(),
+  readerFor: (account) => readers[account.key] ?? FakeReader(const []),
+  now: now,
+  probeKeyring: () async {},
+);
