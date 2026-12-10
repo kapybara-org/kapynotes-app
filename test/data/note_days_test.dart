@@ -518,4 +518,213 @@ void main() {
       );
     });
   });
+
+  group('meeting', () {
+    NoteMeeting standup({
+      String title = 'Standup',
+      List<MeetingPerson> people = const [
+        MeetingPerson(name: 'Asha', email: 'asha@example.com'),
+      ],
+      String calendar = 'cal-1',
+      String event = 'evt-1',
+      int start = 1765353600000,
+      int end = 1765355400000,
+    }) => NoteMeeting(
+      source: MeetingSource.google,
+      calendar: calendar,
+      event: event,
+      title: title,
+      start: start,
+      end: end,
+      people: people,
+    );
+
+    test('lives on its own record, which no day edit reaches', () {
+      days.setDay(noteA, DateTime(2026, 11, 21));
+      expect(days.setMeeting(noteA, standup()), isTrue);
+      expect(days.meetingOf(noteA), standup());
+      final record = days.owedMeetings.single;
+      expect(record.payload!['kind'], 'noteMeeting');
+      expect(jsonEncode(record.payload!['meeting']), startsWith('{"at":'));
+      expect(days.owed.single.payload!.containsKey('meeting'), isFalse);
+      acknowledgeAll(days);
+      days.acknowledgeMeeting(record);
+
+      days.setDay(noteA, DateTime(2026, 11, 24));
+      expect(days.meetingOf(noteA), standup(), reason: 'moved');
+      days.clearDay(noteA);
+      expect(days.meetingOf(noteA), standup(), reason: 'cleared');
+      days.setDay(noteA, DateTime(2026, 11, 21));
+      expect(days.meetingOf(noteA), standup(), reason: 'given again');
+      days.startOn(noteB, DateTime(2026, 11, 21));
+      expect(days.owedMeetings, isEmpty, reason: 'no day edit touched it');
+    });
+
+    test('round-trips, and survives a reload', () async {
+      days.setMeeting(noteA, standup());
+      final read = NoteMeetingLink.fromPayload(
+        jsonDecode(jsonEncode(days.owedMeetings.single.payload)),
+      )!;
+      expect(read.meeting.v, standup());
+      expect(read.extra, isEmpty);
+      final again = NoteDayStore(store, now: tick);
+      expect(await again.load(), isTrue);
+      expect(again.meetingOf(noteA), standup());
+      expect(again.owedMeetings.single.key, noteA);
+    });
+
+    test('unlinking writes null, and beats an older link', () {
+      days.setMeeting(noteA, standup());
+      final linked = NoteMeetingLink.fromPayload(
+        days.owedMeetings.single.payload,
+      )!;
+      expect(days.setMeeting(noteA, null), isTrue);
+      expect(days.meetingOf(noteA), isNull);
+      final unlinked = NoteMeetingLink.fromPayload(
+        days.owedMeetings.single.payload,
+      )!;
+      expect(unlinked.meeting.v, isNull);
+      expect(unlinked.meeting.at, greaterThan(linked.meeting.at));
+      expect(linked.merge(unlinked).meeting.v, isNull);
+      expect(unlinked.merge(linked).meeting.v, isNull);
+
+      days.applyRemoteMeeting(linked, linked.meeting.at);
+      expect(days.meetingOf(noteA), isNull, reason: 'the older link');
+    });
+
+    test('a newer link from elsewhere wins over one here', () {
+      days.setMeeting(noteA, standup());
+      final at = clock.millisecondsSinceEpoch + 1000;
+      days.applyRemoteMeeting(
+        NoteMeetingLink(
+          noteId: noteA,
+          meeting: Stamped(standup(title: 'Retro'), at),
+        ),
+        at,
+      );
+      expect(days.meetingOf(noteA)!.title, 'Retro');
+    });
+
+    test('forgetting the note deletes it; dropping it never sends it', () {
+      days.setMeeting(noteA, standup());
+      days.acknowledgeMeeting(days.owedMeetings.single);
+      days.forgetNote(noteA);
+      expect(days.meetingOf(noteA), isNull);
+      final deleted = days.owedMeetings.single;
+      expect(deleted.payload, isNull);
+      days.acknowledgeMeeting(deleted);
+      expect(days.meetingNoteIds, isEmpty);
+
+      days.setMeeting(noteB, standup());
+      days.dropNote(noteB);
+      expect(days.owedMeetings, isEmpty);
+      expect(days.meetingOf(noteB), isNull);
+    });
+
+    test('a full account links no more meetings', () {
+      days.hold();
+      for (var i = 0; i < meetingRecordsMax; i++) {
+        days.applyRemoteMeeting(
+          NoteMeetingLink(noteId: noteIdFor(i), meeting: Stamped(standup(), 4)),
+          4,
+        );
+      }
+      days.release();
+      expect(days.setMeeting(noteA, standup()), isFalse);
+      expect(days.meetingOf(noteA), isNull);
+      expect(days.setMeeting(noteIdFor(0), standup(title: 'Retro')), isTrue);
+    });
+
+    test(
+      'text past the caps is trimmed, and what can\'t be kept is dropped',
+      () {
+        final long = standup(
+          title: 'Plan\u0007 the ${'q' * 100}',
+          people: [
+            for (var i = 0; i < 10; i++)
+              MeetingPerson(name: 'Person $i ${'n' * 40}', email: 'p$i@x.io'),
+            const MeetingPerson(name: 'Zoë', email: 'zoë@example.com'),
+            const MeetingPerson(name: '\u0000', email: ''),
+          ],
+        );
+        expect(days.setMeeting(noteA, long), isTrue);
+        final kept = days.meetingOf(noteA)!;
+        expect(kept.title, startsWith('Plan the '));
+        expect(kept.title.length, meetingTitleMax);
+        expect(kept.people, hasLength(meetingPeopleMax));
+        expect(kept.people.first.name.length, meetingPersonNameMax);
+        expect(
+          kept.people.map((p) => p.email),
+          isNot(contains('zoë@example.com')),
+        );
+
+        expect(
+          standup(
+            title: 'A \uD83D\uDE00 and a lone \uD800 one',
+          ).trimmed()!.title,
+          'A \uD83D\uDE00 and a lone  one',
+        );
+        expect(
+          standup(title: '${'a' * 79}\uD83D\uDE00').trimmed()!.title,
+          'a' * 79,
+          reason: 'a pair is never split',
+        );
+
+        for (final bad in [
+          standup(calendar: 'kalender-ü'),
+          standup(event: 'say "hi"'),
+          standup(event: 'x' * (meetingIdMax + 1)),
+          standup(event: ''),
+          standup(start: 10, end: 5),
+        ]) {
+          expect(days.setMeeting(noteB, bad), isFalse, reason: bad.event);
+        }
+        expect(days.meetingOf(noteB), isNull);
+      },
+    );
+
+    test('one this build cannot read is refused whole', () {
+      final good = standup().toJson();
+      for (final odd in <Map<String, Object?>>[
+        {...good, 'source': 'yahoo'},
+        {...good, 'calendar': ''},
+        {...good, 'event': 'é'},
+        {...good, 'title': 't' * (meetingTitleMax + 1)},
+        {...good, 'title': 'bell\u0007'},
+        {...good, 'end': 1},
+        {...good, 'occurrence': -1},
+        {...good, 'allDay': 'no'},
+        {...good}..remove('occurrence'),
+        {
+          ...good,
+          'people': [
+            for (var i = 0; i <= meetingPeopleMax; i++)
+              {'name': 'P', 'email': ''},
+          ],
+        },
+        {
+          ...good,
+          'people': [
+            {'name': '', 'email': ''},
+          ],
+        },
+      ]) {
+        expect(NoteMeeting.fromJson(odd), isNull, reason: '$odd');
+        final link = NoteMeetingLink.fromPayload({
+          'kind': 'noteMeeting',
+          'noteId': noteA,
+          'meeting': {'at': 4, 'v': odd},
+        });
+        expect(link, isNull, reason: '$odd');
+      }
+      expect(NoteMeeting.fromJson(good), standup());
+      final later = NoteMeetingLink.fromPayload({
+        'kind': 'noteMeeting',
+        'noteId': noteA,
+        'meeting': {'at': 4, 'v': good},
+        'pinned': true,
+      })!;
+      expect(later.toPayload()['pinned'], isTrue);
+    });
+  });
 }

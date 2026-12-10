@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import 'local_store.dart';
@@ -78,6 +80,304 @@ class NoteTime {
 
   @override
   int get hashCode => Object.hash(minute, alert);
+}
+
+/// The longest a meeting's calendar or event id may be. Mirrors
+/// `MEETING_ID_MAX` in packages/contract/src/days.ts.
+const int meetingIdMax = 160;
+
+/// The longest a meeting's title may be, cut to before it is written.
+/// Mirrors `MEETING_TITLE_MAX`.
+const int meetingTitleMax = 80;
+
+/// The most people a meeting copies: its first this many. Mirrors
+/// `MEETING_PEOPLE_MAX`.
+const int meetingPeopleMax = 8;
+
+/// The longest a person's name may be, cut to before it is written. Mirrors
+/// `MEETING_PERSON_NAME_MAX`.
+const int meetingPersonNameMax = 32;
+
+/// The longest a person's email may be. Mirrors `MEETING_PERSON_EMAIL_MAX`.
+const int meetingPersonEmailMax = 80;
+
+/// The most note-meeting records an account holds live. Mirrors
+/// `MEETING_RECORDS_MAX`.
+const int meetingRecordsMax = 20000;
+
+/// Printable ASCII without a quote or a backslash: what an id and an email
+/// may hold.
+final RegExp _plainAscii = RegExp(r'^[\x20\x21\x23-\x5B\x5D-\x7E]*$');
+
+bool _plain(String text, int max) =>
+    text.length <= max && _plainAscii.hasMatch(text);
+
+final RegExp _control = RegExp(r'\p{Cc}', unicode: true);
+
+bool _high(int unit) => unit >= 0xD800 && unit <= 0xDBFF;
+bool _low(int unit) => unit >= 0xDC00 && unit <= 0xDFFF;
+
+/// Whether [text] fits [max] and holds no control character and no lone
+/// surrogate: a line of a meeting's text as the contract takes it.
+bool _line(String text, int max) {
+  if (text.length > max || _control.hasMatch(text)) return false;
+  for (var i = 0; i < text.length; i++) {
+    final unit = text.codeUnitAt(i);
+    if (_high(unit)) {
+      if (i + 1 >= text.length || !_low(text.codeUnitAt(i + 1))) return false;
+      i++;
+    } else if (_low(unit)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// [text] as a line the contract takes: control characters and lone
+/// surrogates stripped, then cut to [max] without splitting a pair.
+String _toLine(String text, int max) {
+  final kept = StringBuffer();
+  final stripped = text.replaceAll(_control, '');
+  for (var i = 0; i < stripped.length; i++) {
+    final unit = stripped.codeUnitAt(i);
+    if (_high(unit)) {
+      if (i + 1 < stripped.length && _low(stripped.codeUnitAt(i + 1))) {
+        if (kept.length + 2 > max) break;
+        kept.writeCharCode(unit);
+        kept.writeCharCode(stripped.codeUnitAt(++i));
+      }
+    } else if (!_low(unit)) {
+      if (kept.length + 1 > max) break;
+      kept.writeCharCode(unit);
+    }
+  }
+  return kept.toString();
+}
+
+/// Where a meeting came from: the computer's own calendars, Google Calendar
+/// or Outlook.
+enum MeetingSource { apple, google, microsoft }
+
+/// Someone at a meeting: a name, an email or both.
+@immutable
+class MeetingPerson {
+  const MeetingPerson({required this.name, required this.email});
+
+  final String name;
+  final String email;
+
+  Map<String, Object?> toJson() => {'name': name, 'email': email};
+
+  static MeetingPerson? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final name = raw['name'];
+    final email = raw['email'];
+    if (name is! String || email is! String) return null;
+    if (!_line(name, meetingPersonNameMax) ||
+        !_plain(email, meetingPersonEmailMax) ||
+        (name.isEmpty && email.isEmpty)) {
+      return null;
+    }
+    return MeetingPerson(name: name, email: email);
+  }
+
+  /// As the contract takes it: the name stripped and cut, or null when the
+  /// email is not plain ASCII within its cap, or nothing is left.
+  MeetingPerson? trimmed() {
+    if (!_plain(email, meetingPersonEmailMax)) return null;
+    final name = _toLine(this.name, meetingPersonNameMax);
+    if (name.isEmpty && email.isEmpty) return null;
+    return MeetingPerson(name: name, email: email);
+  }
+}
+
+/// The calendar event a meeting note was made from: which event it is, and a
+/// copy of its title, time and people taken when the note was made, so a
+/// device without that calendar still shows the meeting's line. Mirrors
+/// `Meeting` in packages/contract/src/days.ts.
+@immutable
+class NoteMeeting {
+  const NoteMeeting({
+    required this.source,
+    required this.calendar,
+    required this.event,
+    required this.title,
+    required this.start,
+    required this.end,
+    this.occurrence,
+    this.allDay = false,
+    this.people = const [],
+  });
+
+  final MeetingSource source;
+
+  /// The calendar's and the event's ids in [source].
+  final String calendar;
+  final String event;
+
+  /// The start of the repeating meeting's date this note is for, epoch
+  /// milliseconds; null for a meeting that doesn't repeat.
+  final int? occurrence;
+  final String title;
+
+  /// Real instants, epoch milliseconds: a meeting happens at one moment for
+  /// everyone.
+  final int start;
+  final int end;
+  final bool allDay;
+  final List<MeetingPerson> people;
+
+  Map<String, Object?> toJson() => {
+    'source': source.name,
+    'calendar': calendar,
+    'event': event,
+    'occurrence': occurrence,
+    'title': title,
+    'start': start,
+    'end': end,
+    'allDay': allDay,
+    'people': [for (final person in people) person.toJson()],
+  };
+
+  static bool _instant(Object? v) => v is int && v >= 0 && v <= _stampMax;
+
+  /// Null for anything the contract would refuse.
+  static NoteMeeting? fromJson(Object? raw) {
+    if (raw is! Map || !raw.containsKey('occurrence')) return null;
+    final source = MeetingSource.values
+        .where((source) => source.name == raw['source'])
+        .firstOrNull;
+    final calendar = raw['calendar'];
+    final event = raw['event'];
+    final occurrence = raw['occurrence'];
+    final title = raw['title'];
+    final start = raw['start'];
+    final end = raw['end'];
+    final allDay = raw['allDay'];
+    final people = raw['people'];
+    if (source == null ||
+        calendar is! String ||
+        event is! String ||
+        title is! String ||
+        start is! int ||
+        end is! int ||
+        allDay is! bool ||
+        people is! List ||
+        (occurrence != null && !_instant(occurrence)) ||
+        !_instant(start) ||
+        !_instant(end) ||
+        end < start ||
+        calendar.isEmpty ||
+        event.isEmpty ||
+        !_plain(calendar, meetingIdMax) ||
+        !_plain(event, meetingIdMax) ||
+        !_line(title, meetingTitleMax) ||
+        people.length > meetingPeopleMax) {
+      return null;
+    }
+    final read = [for (final person in people) MeetingPerson.fromJson(person)];
+    if (read.contains(null)) return null;
+    return NoteMeeting(
+      source: source,
+      calendar: calendar,
+      event: event,
+      occurrence: occurrence as int?,
+      title: title,
+      start: start,
+      end: end,
+      allDay: allDay,
+      people: [for (final person in read) person!],
+    );
+  }
+
+  /// As the contract takes it, to write: the title stripped and cut, people
+  /// whose email is not plain ASCII left out and the first
+  /// [meetingPeopleMax] kept. Null when an id is not plain ASCII within its
+  /// cap, or the meeting ends before it starts.
+  NoteMeeting? trimmed() {
+    if (calendar.isEmpty ||
+        event.isEmpty ||
+        !_plain(calendar, meetingIdMax) ||
+        !_plain(event, meetingIdMax) ||
+        !_instant(start) ||
+        !_instant(end) ||
+        end < start ||
+        (occurrence != null && !_instant(occurrence))) {
+      return null;
+    }
+    return NoteMeeting(
+      source: source,
+      calendar: calendar,
+      event: event,
+      occurrence: occurrence,
+      title: _toLine(title, meetingTitleMax),
+      start: start,
+      end: end,
+      allDay: allDay,
+      people: [
+        for (final person in people) ?person.trimmed(),
+      ].take(meetingPeopleMax).toList(),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is NoteMeeting && jsonEncode(other) == jsonEncode(this);
+
+  @override
+  int get hashCode => jsonEncode(this).hashCode;
+}
+
+/// A meeting note's link to its event: a record of its own, so moving the
+/// note's day, clearing it and giving it again never reach it. Mirrors
+/// `NoteMeetingPayload` in packages/contract/src/days.ts.
+@immutable
+class NoteMeetingLink {
+  const NoteMeetingLink({
+    required this.noteId,
+    required this.meeting,
+    this.extra = const {},
+  });
+
+  static const String kind = 'noteMeeting';
+
+  final String noteId;
+
+  /// The meeting, or null once unlinked, a removal that keeps its stamp.
+  /// Written stamp first: see [Stamped.toJsonStampFirst].
+  final Stamped<NoteMeeting?> meeting;
+
+  /// Fields a later build wrote, kept and written back untouched.
+  final Map<String, Object?> extra;
+
+  static const _known = {'kind', 'noteId', 'meeting'};
+
+  /// The later link or unlink wins, the same whichever side merges.
+  NoteMeetingLink merge(NoteMeetingLink other) => NoteMeetingLink(
+    noteId: noteId,
+    meeting: meeting.merge(other.meeting),
+    extra: mergeExtra(extra, other.extra),
+  );
+
+  Map<String, Object?> toPayload() => {
+    ...extra,
+    'kind': kind,
+    'noteId': noteId,
+    'meeting': meeting.toJsonStampFirst((v) => v?.toJson()),
+  };
+
+  /// Null for a payload missing anything this build needs.
+  static NoteMeetingLink? fromPayload(Object? raw) {
+    if (raw is! Map) return null;
+    final noteId = raw['noteId'];
+    final meeting = _fieldOf(raw['meeting'], NoteMeeting.fromJson);
+    if (noteId is! String || meeting == null) return null;
+    return NoteMeetingLink(
+      noteId: noteId,
+      meeting: meeting,
+      extra: extraOf(raw, _known),
+    );
+  }
 }
 
 /// A stamped field as a payload holds it, or null when it holds none this
@@ -171,6 +471,10 @@ class NoteDayStore extends ChangeNotifier {
   final DateTime Function() _now;
 
   static const String _key = 'noteDays.v1';
+
+  /// Meeting links, kept beside the days under a key of their own, which a
+  /// build from before them leaves alone.
+  static const String _meetingsKey = 'noteMeetings.v1';
 
   /// Keyed by note id. A cleared day keeps its record, deleted, while that
   /// delete is ahead of this device's clock, so giving the note a day again
@@ -330,6 +634,51 @@ class NoteDayStore extends ChangeNotifier {
     return true;
   }
 
+  /// Each meeting note's link to its event, by note id: a record of its own,
+  /// which no day edit reaches. A note deleted for good deletes it.
+  final _meetings = RecordBook<NoteMeetingLink>(
+    keepDeleted: false,
+    merge: (mine, theirs) => mine.merge(theirs),
+    encode: (link) => link.toPayload(),
+    decode: (noteId, raw) {
+      final link = NoteMeetingLink.fromPayload(raw);
+      return link?.noteId == noteId ? link : null;
+    },
+  );
+
+  /// The meeting [noteId] was made from, or null when it has none.
+  NoteMeeting? meetingOf(String noteId) => _meetings.live(noteId)?.meeting.v;
+
+  /// Links [noteId] to [meeting], trimmed to what the contract takes, or
+  /// with null unlinks it. False, changing nothing, for a meeting whose ids
+  /// can't be kept, or once the account holds [meetingRecordsMax] links and
+  /// this note has none.
+  bool setMeeting(String noteId, NoteMeeting? meeting) {
+    final trimmed = meeting?.trimmed();
+    if (meeting != null && trimmed == null) return false;
+    final held = _meetings.live(noteId);
+    if (held == null) {
+      if (trimmed == null) return true;
+      final live = _meetings.slots.values.where((slot) => !slot.deleted);
+      if (live.length >= meetingRecordsMax) return false;
+    }
+    if (held != null && held.meeting.v == trimmed) return true;
+    final now = _stamp();
+    _meetings.write(
+      noteId,
+      NoteMeetingLink(
+        noteId: noteId,
+        meeting: held == null
+            ? Stamped(trimmed, now)
+            : _over(held.meeting, trimmed, now),
+        extra: held?.extra ?? const {},
+      ),
+      now,
+    );
+    _changed();
+    return true;
+  }
+
   /// Takes the day away, so the note goes back to the day it was last edited.
   /// False, changing nothing, when it had no day of its own.
   bool clearDay(String noteId) {
@@ -340,9 +689,15 @@ class NoteDayStore extends ChangeNotifier {
     return true;
   }
 
-  /// A note deleted for good takes its day with it, and once the server has
-  /// that, nothing of it stays: the note is never dated again.
+  /// A note deleted for good takes its day and its meeting with it, and once
+  /// the server has that, nothing of it stays: the note is never dated
+  /// again.
   void forgetNote(String noteId) {
+    final meeting = _meetings.slots[noteId];
+    if (meeting != null && !meeting.deleted) {
+      _meetings.delete(noteId, _stamp());
+      _changed();
+    }
     final slot = _days.slots[noteId];
     if (slot == null || (slot.deleted && slot.dirty)) return;
     if (slot.deleted) {
@@ -354,9 +709,11 @@ class NoteDayStore extends ChangeNotifier {
     }
   }
 
-  /// A note the server never had takes its day with it, unsent.
+  /// A note the server never had takes its day and meeting with it, unsent.
   void dropNote(String noteId) {
-    if (_days.slots.remove(noteId) != null) _changed();
+    final day = _days.slots.remove(noteId);
+    final meeting = _meetings.slots.remove(noteId);
+    if (day != null || meeting != null) _changed();
   }
 
   /// Lets go of [noteId]'s record once it is a delete the server has and this
@@ -387,6 +744,7 @@ class NoteDayStore extends ChangeNotifier {
       return false;
     }
     _days.load(raw['days']);
+    _meetings.load(_store.data[_meetingsKey]);
     notifyListeners();
     return true;
   }
@@ -412,7 +770,9 @@ class NoteDayStore extends ChangeNotifier {
 
   void _save() {
     _unsaved = _held;
-    if (!_held) _store.put(_key, _toJson());
+    if (_held) return;
+    _store.put(_key, _toJson());
+    _store.put(_meetingsKey, _meetings.toJson());
   }
 
   void _changed() {
@@ -435,7 +795,7 @@ class NoteDayStore extends ChangeNotifier {
   Iterable<String> get noteIds => _days.slots.keys;
 
   /// Whether the server is owed anything.
-  bool get owes => _days.owes;
+  bool get owes => _days.owes || _meetings.owes;
 
   /// What the server has not been told, dated and cleared.
   List<OwedRecord> get owed => _days.owed(NoteDay.kind);
@@ -445,6 +805,30 @@ class NoteDayStore extends ChangeNotifier {
     _days.acknowledge(record.key, record.updatedAt);
     _letGo(record.key);
     _save();
+  }
+
+  /// The notes this device holds a meeting link for.
+  Iterable<String> get meetingNoteIds => _meetings.slots.keys;
+
+  /// What the server has not been told of the meeting links, linked,
+  /// unlinked and deleted.
+  List<OwedRecord> get owedMeetings => _meetings.owed(NoteMeetingLink.kind);
+
+  /// The server took the meeting record as sent.
+  void acknowledgeMeeting(OwedRecord record) {
+    _meetings.acknowledge(record.key, record.updatedAt);
+    _save();
+  }
+
+  /// A live meeting link as the server holds it.
+  void applyRemoteMeeting(NoteMeetingLink link, int updatedAt) {
+    _meetings.applyRemote(link.noteId, link, updatedAt);
+    _changed();
+  }
+
+  /// A deleted meeting record as the server holds it, by [noteId].
+  void applyRemoteMeetingDelete(String noteId, int updatedAt) {
+    if (_meetings.applyRemoteDelete(noteId, updatedAt)) _changed();
   }
 
   /// A live day as the server holds it.
@@ -469,12 +853,14 @@ class NoteDayStore extends ChangeNotifier {
   void forgetAccount() {
     _days.slots.removeWhere((_, slot) => slot.deleted);
     _days.forgetAccount();
+    _meetings.forgetAccount();
     _save();
   }
 
   /// Drops everything, for notes let go of on signing in as someone else.
   void clear() {
     _days.slots.clear();
+    _meetings.slots.clear();
     _changed();
   }
 }
