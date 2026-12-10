@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -315,6 +316,10 @@ mixin _Approving<T extends StatefulWidget> on State<T> {
   DeviceAuthenticator get authenticator;
 
   late final ApprovingLink link = account.links!.approving();
+
+  /// The typed code, cleared once the link it read ends either way.
+  final field = TextEditingController();
+  LinkView? _ended;
   bool _prompting = false;
   LinkView? _toasted;
 
@@ -336,6 +341,12 @@ mixin _Approving<T extends StatefulWidget> on State<T> {
     if (view.phase == LinkPhase.asking && !_prompting) {
       unawaited(_ask());
     }
+    final ended =
+        view.phase == LinkPhase.done || view.phase == LinkPhase.failed;
+    if (ended && !identical(view, _ended)) {
+      _ended = view;
+      field.clear();
+    }
     if (view.phase == LinkPhase.failed && !identical(view, _toasted)) {
       _toasted = view;
       final failure = view.failure ?? LinkFailure.other;
@@ -343,6 +354,7 @@ mixin _Approving<T extends StatefulWidget> on State<T> {
         Toast.show(context, words);
       }
       if (approvingStartsOver(failure)) startOver();
+      failed(failure);
     }
     if (mounted) setState(() {});
   }
@@ -365,6 +377,9 @@ mixin _Approving<T extends StatefulWidget> on State<T> {
 
   /// After a no, a second device or no answer: a fresh code, or the camera.
   void startOver();
+
+  /// Any failure, once, after its toast.
+  void failed(LinkFailure failure) {}
 }
 
 /// Settings › Link a device on a computer: this device's code and one line,
@@ -465,7 +480,10 @@ class _CodeCardState extends State<_CodeCard> with _Approving<_CodeCard> {
 
   /// This device read a typed code, rather than showing its own.
   bool _read = false;
-  final _field = TextEditingController();
+
+  /// What the last typed code came to. It stays under the field while a
+  /// fresh code of this device's own takes the one the typing voided.
+  String? _typedError;
   final _focus = FocusNode();
 
   @override
@@ -483,7 +501,7 @@ class _CodeCardState extends State<_CodeCard> with _Approving<_CodeCard> {
   @override
   void dispose() {
     stopApproving();
-    _field.dispose();
+    field.dispose();
     _focus.dispose();
     super.dispose();
   }
@@ -491,18 +509,35 @@ class _CodeCardState extends State<_CodeCard> with _Approving<_CodeCard> {
   @override
   void startOver() {
     _read = false;
+    _typedError = null;
+    unawaited(link.offer());
+  }
+
+  @override
+  void failed(LinkFailure failure) {
+    if (!_read) return;
+    final error = typedCodeError(view);
+    if (error == null) return;
+    _typedError = error;
+    _read = false;
     unawaited(link.offer());
   }
 
   void _newCode() {
-    setState(() => _read = false);
+    setState(() {
+      _read = false;
+      _typedError = null;
+    });
     unawaited(link.offer());
   }
 
   void _submit() {
-    final typed = _field.text.trim();
+    final typed = field.text.trim();
     if (typed.isEmpty || view.phase == LinkPhase.working) return;
-    setState(() => _read = true);
+    setState(() {
+      _read = true;
+      _typedError = null;
+    });
     unawaited(link.readTyped(typed));
   }
 
@@ -511,7 +546,7 @@ class _CodeCardState extends State<_CodeCard> with _Approving<_CodeCard> {
     final p = context.palette;
     final view = this.view;
     final failure = view.phase == LinkPhase.failed ? view.failure : null;
-    final typedError = _read ? typedCodeError(view) : null;
+    final typedError = _read ? typedCodeError(view) : _typedError;
     final explained =
         failure != null && typedError == null && !approvingStartsOver(failure);
     final done = view.phase == LinkPhase.done;
@@ -567,42 +602,56 @@ class _CodeCardState extends State<_CodeCard> with _Approving<_CodeCard> {
       ),
       child: Padding(
         padding: const EdgeInsets.all(20),
-        child: Row(
-          children: [
-            tile,
-            const SizedBox(width: 24),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  LinkCrossfade(
-                    child: Text(
-                      line,
-                      key: ValueKey(line),
-                      style: waiting && !_read
-                          ? text.copyWith(color: p.textSecondary)
-                          : text,
-                    ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final side = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                LinkCrossfade(
+                  child: Text(
+                    line,
+                    key: ValueKey(line),
+                    style: waiting && !_read
+                        ? text.copyWith(color: p.textSecondary)
+                        : text,
                   ),
-                  const SizedBox(height: 12),
-                  if (action != null)
-                    LinkEnter(
-                      delay: Duration(milliseconds: done ? 150 : 0),
-                      duration: const Duration(milliseconds: 200),
-                      rise: 0,
-                      child: SettingsRowButton(
-                        key: const ValueKey('link-card-action'),
-                        label: action,
-                        onPressed: _newCode,
-                      ),
-                    )
-                  else if (!waiting && view.code != null && !_read)
-                    LinkTimePie(code: view.code),
+                ),
+                const SizedBox(height: 12),
+                if (action != null)
+                  LinkEnter(
+                    delay: Duration(milliseconds: done ? 150 : 0),
+                    duration: const Duration(milliseconds: 200),
+                    rise: 0,
+                    child: SettingsRowButton(
+                      key: const ValueKey('link-card-action'),
+                      label: action,
+                      onPressed: _newCode,
+                    ),
+                  )
+                else if (!waiting && view.code != null && !_read)
+                  LinkTimePie(code: view.code),
+              ],
+            );
+            // Too narrow for the words beside the code: they go under it.
+            if (constraints.maxWidth < 440) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(child: tile),
+                  const SizedBox(height: 16),
+                  side,
                 ],
-              ),
-            ),
-          ],
+              );
+            }
+            return Row(
+              children: [
+                tile,
+                const SizedBox(width: 24),
+                Expanded(child: side),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -650,7 +699,7 @@ class _CodeCardState extends State<_CodeCard> with _Approving<_CodeCard> {
               children: [
                 Expanded(
                   child: LinkCodeField(
-                    controller: _field,
+                    controller: field,
                     focusNode: _focus,
                     error: error != null,
                     phone: false,
@@ -756,19 +805,40 @@ class _TypedCodeFormatter extends TextInputFormatter {
     TextEditingValue oldValue,
     TextEditingValue newValue,
   ) {
-    final raw = newValue.text.toUpperCase().replaceAll(RegExp('[^0-9A-Z]'), '');
-    final kept = raw.length > 12 ? raw.substring(0, 12) : raw;
+    final caret = newValue.selection.isValid
+        ? newValue.selection.extentOffset.clamp(0, newValue.text.length)
+        : newValue.text.length;
+    // A full code takes no more: a letter typed into it is the one refused.
+    if (_letters(newValue.text).length > 12 &&
+        _letters(oldValue.text).length == 12) {
+      return oldValue;
+    }
+    final kept = _code(newValue.text);
+    final before = math.min(
+      _code(newValue.text.substring(0, caret)).length,
+      kept.length,
+    );
     final grouped = StringBuffer();
+    var offset = 0;
     for (var i = 0; i < kept.length; i++) {
       if (i > 0 && i % 4 == 0) grouped.write(' ');
       grouped.write(kept[i]);
+      if (i + 1 == before) offset = grouped.length;
     }
-    final text = grouped.toString();
     return TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: text.length),
+      text: grouped.toString(),
+      selection: TextSelection.collapsed(offset: offset),
     );
   }
+
+  /// The code's own letters and digits, upper case, at most 12.
+  static String _code(String text) {
+    final raw = _letters(text);
+    return raw.length > 12 ? raw.substring(0, 12) : raw;
+  }
+
+  static String _letters(String text) =>
+      text.toUpperCase().replaceAll(RegExp('[^0-9A-Z]'), '');
 }
 
 /// Opens Settings › Link a device on a phone: straight to the camera, with
@@ -819,7 +889,6 @@ class _LinkScanPageState extends State<LinkScanPage>
 
   /// A failure the person has moved past.
   LinkView? _cleared;
-  final _field = TextEditingController();
   late final AppLifecycleListener _lifecycle;
 
   @override
@@ -844,7 +913,7 @@ class _LinkScanPageState extends State<LinkScanPage>
   void dispose() {
     _lifecycle.dispose();
     if (_ready) stopApproving();
-    _field.dispose();
+    field.dispose();
     super.dispose();
   }
 
@@ -863,7 +932,7 @@ class _LinkScanPageState extends State<LinkScanPage>
   }
 
   void _submit() {
-    final typed = _field.text.trim();
+    final typed = field.text.trim();
     if (typed.isEmpty || view.phase == LinkPhase.working) return;
     unawaited(link.readTyped(typed));
   }
@@ -1151,7 +1220,7 @@ class _LinkScanPageState extends State<LinkScanPage>
                 ),
                 const SizedBox(height: 20),
                 LinkCodeField(
-                  controller: _field,
+                  controller: field,
                   error: error != null,
                   phone: true,
                   onSubmitted: _submit,

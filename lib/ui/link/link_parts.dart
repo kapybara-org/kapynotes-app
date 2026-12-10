@@ -315,6 +315,9 @@ class LinkQuietButton extends StatelessWidget {
         onPressed: onPressed,
         style: TextButton.styleFrom(
           foregroundColor: p.textSecondary,
+          minimumSize: Size.zero,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           textStyle: chromeStyle(
             size: phone ? 16 : 13,
             line: 20,
