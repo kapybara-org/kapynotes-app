@@ -1150,6 +1150,43 @@ void main() {
     }
   }
 
+  // The row open, and a tag that none of the pinned notes has.
+  for (final brightness in Brightness.values) {
+    testWidgets('desktop ${brightness.name} pinned none here', (tester) async {
+      await pumpForGolden(
+        tester,
+        size: const Size(760, 520),
+        brightness: brightness,
+        withPinnedNote: true,
+        withYesterday: true,
+      );
+      await tester.tap(find.byKey(const ValueKey('notes-pinned-toggle')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('notes-view')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('notes-filter-tags')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('tags-filter-menu')),
+          matching: find.text('Trip'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('sidebar-pinned-empty')),
+        findsOneWidget,
+      );
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile('goldens/desktop_${brightness.name}_pinned_none.png'),
+      );
+    });
+  }
+
   testWidgets('desktop dark narrow, results at line ends', (tester) async {
     await pumpForGolden(
       tester,

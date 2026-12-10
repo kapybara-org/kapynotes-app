@@ -1471,6 +1471,17 @@ extension on Sidebar {
       !pinnedOnly &&
       query.trim().isEmpty;
 
+  /// Whether the row is open with no pinned note to show under the filters,
+  /// which the list says in the row's place.
+  bool _pinnedNoneHere(SidebarNoteGroups groups) =>
+      _pinnedRow &&
+      onPinnedShownChanged != null &&
+      pinnedListed &&
+      pinnedShown &&
+      !_specialMode &&
+      !pinnedOnly &&
+      groups.pinned.isEmpty;
+
   /// The pin beside the filter, while the list holds a pinned note. Null
   /// where there is no row to put away: a phone, Drawings, the Folders tab,
   /// the page of every pinned note and the archive. Its count is how many
@@ -2361,6 +2372,21 @@ extension on Sidebar {
         } else {
           section(pinned);
         }
+      } else if (_pinnedNoneHere(groups)) {
+        rows.add(
+          (_) => Padding(
+            key: const ValueKey('sidebar-pinned-empty'),
+            padding: EdgeInsets.fromLTRB(margin + 2, 4, end, 12),
+            child: Text(
+              'No pinned notes here',
+              style: TextStyle(
+                fontSize: AppTypeScale.small,
+                height: 16 / AppTypeScale.small,
+                color: palette.textTertiary,
+              ),
+            ),
+          ),
+        );
       }
       if (pickedLater case (:final day, :final notes) when notes.isNotEmpty) {
         heading(

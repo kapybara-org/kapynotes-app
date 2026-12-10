@@ -420,4 +420,85 @@ void main() {
     await pump(const [], listed: false);
     expect(toggle, findsNothing);
   }, variant: macOS);
+
+  testWidgets('a pin that comes or goes while the View menu is open leaves '
+      'the menu open', (tester) async {
+    final app = await home(tester, pinned: const []);
+    final menu = find.byKey(const ValueKey('notes-filter-menu'));
+    expect(toggle, findsNothing);
+    await tester.tap(filter);
+    await tester.pumpAndSettle();
+    expect(menu, findsOneWidget);
+
+    app.notes.pinAll(['arjun'], pinned: true);
+    await tester.pumpAndSettle();
+    expect(toggle, findsOneWidget);
+    expect(menu, findsOneWidget);
+
+    app.notes.pinAll(['arjun'], pinned: false);
+    await tester.pumpAndSettle();
+    expect(toggle, findsNothing);
+    expect(menu, findsOneWidget);
+  }, variant: macOS);
+
+  testWidgets('Archive and Recently deleted have no pin', (tester) async {
+    await home(tester);
+    expect(toggle, findsOneWidget);
+    for (final show in ['archive', 'trash']) {
+      await tester.tap(filter);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(ValueKey('notes-filter-$show')));
+      await tester.pumpAndSettle();
+      expect(toggle, findsNothing, reason: show);
+      await tester.tap(filter);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('notes-filter-all')));
+      await tester.pumpAndSettle();
+      expect(toggle, findsOneWidget, reason: show);
+    }
+  }, variant: macOS);
+
+  testWidgets('with the row open and a filter that leaves no pinned note, the '
+      'list says so in its place', (tester) async {
+    final notes = NotesStore(MemoryStore());
+    await notes.load();
+    final pinned = notes.create(body: 'Lisbon trip budget\nFlights for two');
+    final other = notes.create(body: 'Reading list\nPiranesi');
+    notes.togglePinned(pinned.id);
+    final none = find.byKey(const ValueKey('sidebar-pinned-empty'));
+    Future<void> pump(List<Note> shown, {required bool open}) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: KapyTheme.dark(),
+          home: Scaffold(
+            body: Sidebar(
+              notes: shown,
+              pinnedNoteIds: notes.pinnedNoteIds,
+              selectedId: null,
+              query: '',
+              displayTime: (time) => time,
+              onSearch: () {},
+              onSelect: (_) {},
+              windowBar: const SizedBox(),
+              onPinnedOnlyChanged: (_) {},
+              pinnedShown: open,
+              onPinnedShownChanged: (_) {},
+              pinnedListed: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await pump([other], open: true);
+    expect(
+      find.descendant(of: none, matching: find.text('No pinned notes here')),
+      findsOneWidget,
+    );
+    await pump([other], open: false);
+    expect(none, findsNothing);
+    await pump([pinned, other], open: true);
+    expect(none, findsNothing);
+  }, variant: macOS);
 }
