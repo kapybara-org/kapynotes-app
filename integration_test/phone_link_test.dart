@@ -56,7 +56,6 @@ class _Recorded implements DeviceAuthenticator {
       return answers.last;
     }
     final answer = await _real.authenticate();
-    answers.add(answer);
     if (answer == DeviceAuthenticationResult.failed) {
       try {
         await LocalAuthentication().authenticate(localizedReason: 'Link');
@@ -67,6 +66,8 @@ class _Recorded implements DeviceAuthenticator {
       }
       debugPrint('The device unlock answered failed ($refusal)');
     }
+    // Recorded once the unlock is over, so the prompt is ready again.
+    answers.add(answer);
     return answer;
   }
 }
@@ -128,13 +129,15 @@ void main() {
   /// A simulator has no camera and CI's emulator none either; a device that
   /// has one would ask for it, so its own camera is left out.
   Future<bool> noCamera(WidgetTester tester) async {
-    try {
-      final cameras = await tester.runAsync(availableCameras);
-      return cameras?.isEmpty ?? true;
-    } on PlatformException {
-      // CI's emulator fails to start its camera service, having none.
-      return true;
-    }
+    final none = await tester.runAsync(() async {
+      try {
+        return (await availableCameras()).isEmpty;
+      } on PlatformException {
+        // CI's emulator fails to start its camera service, having none.
+        return true;
+      }
+    });
+    return none ?? true;
   }
 
   const steps = [LinkStep.signingIn, LinkStep.unlocking, LinkStep.notes];
@@ -288,7 +291,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('link-approve')));
       // The system's own unlock: none is set on a simulator or an emulator,
       // and a device with none links on the prompt alone.
-      for (var i = 0; i < 100 && unlock.answers.isEmpty; i++) {
+      for (var i = 0; i < 300 && unlock.answers.isEmpty; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
       await tester.pumpAndSettle();
