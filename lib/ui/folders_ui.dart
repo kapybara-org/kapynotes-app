@@ -1267,13 +1267,39 @@ class _FolderNameFieldState extends State<_FolderNameField> {
   }
 }
 
+/// A note's name in the folder tree, as the notes list names it: its title,
+/// and for a note still titled [Note.untitled], the line the list shows
+/// under that title after it, quieter, so notes left untitled tell apart.
+Text _treeName(
+  Note note,
+  String? line, {
+  required TextStyle style,
+  required Color quiet,
+  required int maxLines,
+}) => Text.rich(
+  TextSpan(
+    text: note.title,
+    children: [
+      if (note.hasDefaultTitle && line != null)
+        TextSpan(
+          text: '  $line',
+          style: TextStyle(color: quiet),
+        ),
+    ],
+  ),
+  maxLines: maxLines,
+  overflow: TextOverflow.ellipsis,
+  style: style,
+);
+
 /// A note inside an open folder: its icon [inset] in, as its folder's own
-/// folders', and its title on a 32 row. The open note's row is raised, with
+/// folders', and its name on a 32 row. The open note's row is raised, with
 /// a firmer title.
 class TreeNoteFace extends StatelessWidget {
   const TreeNoteFace({
     super.key,
     required this.note,
+    required this.line,
     required this.inset,
     required this.selected,
     required this.hovering,
@@ -1281,6 +1307,9 @@ class TreeNoteFace extends StatelessWidget {
   });
 
   final Note note;
+
+  /// The line the notes list shows under the note's title.
+  final String? line;
   final double inset;
   final bool selected;
   final bool hovering;
@@ -1312,10 +1341,11 @@ class TreeNoteFace extends StatelessWidget {
           KapyIcon(KapyIcons.noteOutlined, size: 16, color: colour),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              note.title,
+            child: _treeName(
+              note,
+              line,
               maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              quiet: palette.textTertiary,
               style: _chrome(
                 13,
                 16,
@@ -1341,12 +1371,16 @@ class PhoneTreeNoteFace extends StatelessWidget {
   const PhoneTreeNoteFace({
     super.key,
     required this.note,
+    required this.line,
     required this.inset,
     required this.date,
     required this.selected,
   });
 
   final Note note;
+
+  /// The line the notes list shows under the note's title.
+  final String? line;
   final double inset;
   final String date;
   final bool selected;
@@ -1382,10 +1416,11 @@ class PhoneTreeNoteFace extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  note.title,
+                _treeName(
+                  note,
+                  line,
                   maxLines: _phoneTitleLines(context),
-                  overflow: TextOverflow.ellipsis,
+                  quiet: palette.textTertiary,
                   style: _phoneTitle(palette),
                 ),
                 if (below) ...[const SizedBox(height: 2), day],

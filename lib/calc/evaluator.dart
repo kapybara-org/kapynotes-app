@@ -16,6 +16,13 @@ import 'value.dart';
 /// line read and what it changed. [reuse] then tells whether the same text
 /// would do exactly the same again in another scope, and if so does it.
 class CalcScope {
+  CalcScope({this.plainCurrency});
+
+  /// The currency a plain number is in, where one is known: a total in
+  /// money is shown in it, other currencies converted, and `500 in usd`
+  /// converts 500 of it.
+  final Unit? plainCurrency;
+
   final Map<String, CalcValue> _variables = {};
   CalcValue? _prev;
 
@@ -132,8 +139,10 @@ class CalcScope {
     if (_stale) _addUp();
     final sum = _unitSum;
     if (sum == null) return _bareSum;
-    if (!_inMoney || _plainSum == null) return sum;
-    return Arith.add(sum, _plainSum!);
+    if (!_inMoney) return sum;
+    final home = plainCurrency;
+    final money = home == null ? sum : Arith.convert(sum, home);
+    return _plainSum == null ? money : Arith.add(money, _plainSum!);
   }
 
   int get _totalCount {
@@ -586,6 +595,16 @@ class Evaluator {
             !scope.defines(name) && aggregateNames.contains(name.toLowerCase()),
           _ => false,
         };
+        final home = scope.plainCurrency;
+        if (value is NumberValue &&
+            target.isCurrency &&
+            home != null &&
+            target.simple?.rated != false) {
+          return Arith.convert(
+            QuantityValue(value.value, home, value.decimals, value.places),
+            target,
+          );
+        }
         if (readout && value is NumberValue && target.isCurrency) {
           return QuantityValue(
             value.value,

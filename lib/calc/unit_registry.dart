@@ -108,6 +108,13 @@ class UnitRegistry {
 
   bool isCurrency(String raw) => lookup(raw)?.isCurrency ?? false;
 
+  /// The currency [code] names, or null for none or one with no rate.
+  Unit? currency(String? code) {
+    if (code == null) return null;
+    final def = lookup(code, dimension: Dimension.base(Dimension.currency));
+    return def != null && def.isCurrency && def.rated ? Unit.single(def) : null;
+  }
+
   void _registerCurrencies(Map<String, double> ratesPerUsd) {
     // USD is the pivot: every rate is "units of X per 1 USD", so one X is
     // worth 1/rate USD.

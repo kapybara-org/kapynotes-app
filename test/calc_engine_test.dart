@@ -1177,6 +1177,99 @@ void main() {
     });
   });
 
+  // KAP-828: a plain number, lakh and crore included, is in the default
+  // currency, the device region's, and the total is shown in it.
+  group('a plain number in the default currency', () {
+    CalcEngine inr() => CalcEngine(ratesPerUsd: _rates, defaultCurrency: 'INR');
+    String? say(CalcEngine engine, String body, [int line = 0]) =>
+        engine.evaluateDocument(body)[line]?.text;
+
+    test('converts to another currency, as "500 in usd" asks', () {
+      final engine = inr();
+      expect(say(engine, '500 in usd'), '6.25 USD');
+      expect(say(engine, '500 to eur'), '3.13 EUR');
+      expect(say(engine, '2 lakh in usd'), '2,500.00 USD');
+      expect(say(engine, '1.5 crore in usd'), '187,500.00 USD');
+      expect(say(engine, '₹2 lakh in usd'), '2,500.00 USD');
+      expect(say(engine, '500 in inr'), '500.00 INR');
+      expect(say(engine, '\$10 in inr'), '800.00 INR');
+      expect(
+        engine.evaluateDocumentWithSummary('500 in usd').results[0]!.shows,
+        isTrue,
+      );
+    });
+
+    test('a scaled amount is in the default currency wherever that is', () {
+      final usd = CalcEngine(ratesPerUsd: _rates, defaultCurrency: 'USD');
+      expect(say(usd, '2 lakh in eur'), '100,000.00 EUR');
+      expect(say(usd, '500 in eur'), '250.00 EUR');
+    });
+
+    test('the total is in the default currency, other money converted at the '
+        'same rates', () {
+      final engine = inr();
+      final mixed = engine.evaluateDocumentWithSummary(
+        'rent: 500\nbooks ₹1000\nlunch \$10\n1.5 crore',
+      );
+      expect(mixed.totalText, '15,002,300.00 INR');
+      expect(
+        mixed.totalDetail,
+        startsWith('4 amounts · INR · USD converted at 1 INR = 0.0125 USD'),
+      );
+      expect(
+        say(engine, 'rent 500\nlunch \$10\ntotal', 2),
+        '1,300.00 INR',
+        reason: 'a total line reads the same total',
+      );
+      expect(say(engine, 'rent 500\nlunch \$10\ntotal in usd', 2), '16.25 USD');
+      expect(
+        engine.evaluateDocumentWithSummary('\$10\n\$5').totalText,
+        '1,200.00 INR',
+      );
+    });
+
+    test('a note of plain numbers keeps a plain total, and converts it from '
+        'the default currency', () {
+      final engine = inr();
+      expect(say(engine, 'rent 12000\nfood 3000\ntotal', 2), '15,000');
+      expect(
+        say(engine, 'rent 12000\nfood 3000\ntotal in usd', 2),
+        '187.50 USD',
+      );
+    });
+
+    test('leaves a count of something out of a total in money', () {
+      final evaluation = inr().evaluateDocumentWithSummary(
+        'Hotel: 7 nights\nnightly = 128 eur\ntotal',
+      );
+      expect(evaluation.results[2]!.text, '20,480.00 INR');
+      expect(evaluation.results[0]!.count!.mark, isTrue);
+    });
+
+    test('keeps prose and labels quiet', () {
+      final engine = inr();
+      expect(say(engine, '2 lakh people came'), isNull);
+      expect(say(engine, 'meet in 5 min'), isNull);
+      expect(
+        engine
+            .evaluateDocumentWithSummary('Flat 2 rent 12000')
+            .results[0]
+            ?.shows,
+        isNot(isTrue),
+      );
+    });
+
+    test('with no rate for the default currency, a plain number has none', () {
+      final engine = CalcEngine(ratesPerUsd: _rates, defaultCurrency: 'AUD');
+      expect(say(engine, '500 in usd'), isNull);
+      expect(say(engine, '2 lakh in usd'), '2,500.00 USD');
+      expect(
+        engine.evaluateDocumentWithSummary('rent: 1200\n\$10').totalText,
+        '1,210.00 USD',
+      );
+    });
+  });
+
   group('date and time', () {
     test('does calendar arithmetic with deterministic clock input', () {
       engine = clockEngine();

@@ -8997,29 +8997,62 @@ void main() {
       return editor;
     }
 
-    testWidgets('K links the words selected in a note, and opens Search where '
-        'none are', (tester) async {
+    testWidgets('K opens Search with words selected or none, and Shift and K '
+        'links the words selected', (tester) async {
       await pumpApp(tester);
       final editor = await openNoteField(tester);
       final key = shortcuts.bindingFor(ShortcutAction.findNotes)!;
-      expect(key, shortcuts.bindingFor(ShortcutAction.formatLink));
+      final link = shortcuts.bindingFor(ShortcutAction.formatLink)!;
+      expect(link.logicalKey, LogicalKeyboardKey.keyK);
+      expect(link.shift, isTrue);
+      expect(key.shift, isFalse);
+      final menu = find.byKey(const ValueKey('command-menu'));
+      final field = find.byKey(const ValueKey('selection-link-field'));
+
+      for (final selection in const [
+        TextSelection(baseOffset: 9, extentOffset: 23),
+        TextSelection.collapsed(offset: 4),
+      ]) {
+        tester.widget<NoteField>(editor).controller.selection = selection;
+        await tester.pump();
+        await pressShortcut(tester, key);
+        expect(menu, findsOneWidget, reason: '$selection');
+        expect(field, findsNothing, reason: '$selection');
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      }
 
       tester.widget<NoteField>(editor).controller.selection =
           const TextSelection(baseOffset: 9, extentOffset: 23);
       await tester.pump();
-      await pressShortcut(tester, key);
-      expect(find.byKey(const ValueKey('command-menu')), findsNothing);
-      expect(
-        find.byKey(const ValueKey('selection-link-field')),
-        findsOneWidget,
-      );
+      await pressShortcut(tester, link);
+      expect(menu, findsNothing);
+      expect(field, findsOneWidget);
+    });
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    testWidgets("K opens Search from a new note, whose title the caret "
+        'selects as it lands', (tester) async {
+      await pumpApp(tester);
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.newNote)!,
+      );
       await tester.pumpAndSettle();
-      tester.widget<NoteField>(editor).controller.selection =
-          const TextSelection.collapsed(offset: 4);
+      final editor = find.descendant(
+        of: find.byType(NoteEditor),
+        matching: noteField,
+      );
+      final controller = tester.widget<NoteField>(editor).controller;
+      controller.selection = const TextSelection(
+        baseOffset: 0,
+        extentOffset: Note.untitled.length,
+      );
       await tester.pump();
-      await pressShortcut(tester, key);
+
+      await pressShortcut(
+        tester,
+        shortcuts.bindingFor(ShortcutAction.findNotes)!,
+      );
       expect(find.byKey(const ValueKey('command-menu')), findsOneWidget);
       expect(find.byKey(const ValueKey('selection-link-field')), findsNothing);
     });
@@ -9071,8 +9104,8 @@ void main() {
       expect(find.byKey(const ValueKey('command-menu')), findsOneWidget);
     });
 
-    testWidgets("a Search key of someone's own keeps K for Link alone, and "
-        'Shift and F is theirs too', (tester) async {
+    testWidgets("a Search key of someone's own leaves K and Shift and F "
+        'free', (tester) async {
       final own = ShortcutBinding(
         logicalKey: LogicalKeyboardKey.keyU,
         physicalKey: PhysicalKeyboardKey.keyU,

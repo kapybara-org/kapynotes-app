@@ -399,8 +399,15 @@ class ShortcutPrefs extends ChangeNotifier {
       final replacement = defaultFor(action);
       // Unless something else already answers to the new default. An old
       // default that still works beats two actions on one chord — and a
-      // system-wide one would swallow the other's key outright.
+      // system-wide one would swallow the other's key outright. Link's K is
+      // the exception: it is Search's now, so with Shift+K taken as well,
+      // Link waits in Settings with no key rather than take K back.
       if (replacement == null || conflictFor(action, replacement) != null) {
+        if (action == ShortcutAction.formatLink &&
+            conflictFor(action, current) != null) {
+          _bindings.remove(action);
+          migrated = true;
+        }
         continue;
       }
       _bindings[action] = replacement;
@@ -508,8 +515,8 @@ class ShortcutPrefs extends ChangeNotifier {
       ],
       // Cmd/Ctrl+F, when this was the sidebar's find field, which Find in
       // note answers to now. Then Cmd/Ctrl+Shift+F, while Cmd/Ctrl+K was
-      // Link's alone. Search is back on K, and Shift+F stays as its second
-      // key. See [defaultFor] and [searchAlias].
+      // Link's alone. Search is back on K, Link is on Shift+K, and Shift+F
+      // stays as Search's second key. See [defaultFor] and [searchAlias].
       ShortcutAction.findNotes => [
         ShortcutBinding(
           logicalKey: LogicalKeyboardKey.keyF,
@@ -518,6 +525,17 @@ class ShortcutPrefs extends ChangeNotifier {
           control: !useMeta,
         ),
         searchAlias,
+      ],
+      // Cmd/Ctrl+K, which Search shared while words were selected. A new
+      // note's title is selected as the caret lands in it, so K there made a
+      // link rather than opening Search. See [defaultFor].
+      ShortcutAction.formatLink => [
+        ShortcutBinding(
+          logicalKey: LogicalKeyboardKey.keyK,
+          physicalKey: PhysicalKeyboardKey.keyK,
+          meta: useMeta,
+          control: !useMeta,
+        ),
       ],
       // Cmd/Ctrl+Shift+T until there were tabs, which is what every tabbed
       // app reopens a closed tab with. See [defaultFor].
@@ -572,18 +590,10 @@ class ShortcutPrefs extends ChangeNotifier {
   ) {
     for (final entry in _bindings.entries) {
       if (entry.key == action || entry.value != candidate) continue;
-      if (sharesChord(action, entry.key)) continue;
       return entry.key;
     }
     return null;
   }
-
-  /// Link answers only while words are selected, and leaves its chord to
-  /// Search everywhere else, so the two may share one.
-  static bool sharesChord(ShortcutAction a, ShortcutAction? b) => {
-    a,
-    b,
-  }.containsAll(const {ShortcutAction.findNotes, ShortcutAction.formatLink});
 
   /// Search's second key, Shift+F beside Find in note's F, which it was on
   /// from 1.35.0 until K came back. Only the default has it: a person who
@@ -733,8 +743,7 @@ class ShortcutPrefs extends ChangeNotifier {
         control: !useMeta,
       ),
       // The key a command menu answers to, as Notion's and every editor's
-      // does. Link keeps it too, for the words that are selected: Search
-      // takes it wherever none are. [searchAlias] opens it as well.
+      // does, wherever the caret is. [searchAlias] opens it as well.
       ShortcutAction.findNotes => ShortcutBinding(
         logicalKey: LogicalKeyboardKey.keyK,
         physicalKey: PhysicalKeyboardKey.keyK,
@@ -916,8 +925,8 @@ class ShortcutPrefs extends ChangeNotifier {
         alt: !useMeta,
         shift: !useMeta,
       ),
-      // J sits under the right hand beside K, which Link takes, and nothing
-      // here or in the editor binds it.
+      // J sits under the right hand beside K, which Search takes, and
+      // nothing here or in the editor binds it.
       ShortcutAction.toggleKapyAi => ShortcutBinding(
         logicalKey: LogicalKeyboardKey.keyJ,
         physicalKey: PhysicalKeyboardKey.keyJ,
@@ -1051,11 +1060,14 @@ class ShortcutPrefs extends ChangeNotifier {
         meta: useMeta,
         control: !useMeta,
       ),
+      // Shift on Search's K, as Slack and Linear put link when K opens
+      // their own command menus. See [_supersededDefaults].
       ShortcutAction.formatLink => ShortcutBinding(
         logicalKey: LogicalKeyboardKey.keyK,
         physicalKey: PhysicalKeyboardKey.keyK,
         meta: useMeta,
         control: !useMeta,
+        shift: true,
       ),
       ShortcutAction.formatBullets => ShortcutBinding(
         logicalKey: LogicalKeyboardKey.keyB,

@@ -2250,6 +2250,76 @@ void main() {
         expect(ai.calls, ['answerWith:apple']);
       });
 
+      // KAP-828: with no account, a plain line comes first, as an answer
+      // would, saying what the person can do, and naming only the apps this
+      // platform lets them connect.
+      testWidgets('signed out: a plain line above the card says how to ask', (
+        tester,
+      ) async {
+        const codex = KapyAccountState(
+          kind: KapyAccountKind.codex,
+          status: KapyAccountStatus.notConnected,
+        );
+        const claude = KapyAccountState(
+          kind: KapyAccountKind.claudeCode,
+          status: KapyAccountStatus.notConnected,
+        );
+        const key = KapyAccountState(
+          kind: KapyAccountKind.openRouter,
+          status: KapyAccountStatus.notConnected,
+        );
+        final line = find.byKey(const ValueKey('kapy-ai-signed-out-line'));
+        for (final (accounts, said) in [
+          (
+            [codex, claude, key],
+            'To ask Kapy AI, sign in or connect Codex or Claude Code.',
+          ),
+          (
+            [
+              const KapyAccountState(
+                kind: KapyAccountKind.codex,
+                status: KapyAccountStatus.connected,
+              ),
+              claude,
+              key,
+            ],
+            'To ask Kapy AI, sign in or use Codex.',
+          ),
+          ([key], 'To ask Kapy AI, sign in or use your own AI account.'),
+        ]) {
+          await hold(
+            tester,
+            const KapyCloudLocked(signIn: true, upgrade: true),
+            ai: FakeKapyAi(accountList: accounts),
+            onSignIn: () {},
+            onUpgrade: () {},
+          );
+          expect(tester.widget<Text>(line).data, said);
+          expect(
+            tester.getRect(line).bottom,
+            lessThan(
+              tester.getRect(find.byKey(const ValueKey('kapy-ai-notice'))).top,
+            ),
+          );
+          expect(find.text('Kapy AI Cloud is part of Pro'), findsOneWidget);
+        }
+
+        await hold(
+          tester,
+          const KapyCloudLocked(signIn: false, upgrade: true),
+          ai: FakeKapyAi(accountList: const [codex]),
+          onSignIn: () {},
+          onUpgrade: () {},
+        );
+        expect(line, findsNothing, reason: 'signed in already');
+        await hold(
+          tester,
+          const KapyCloudLocked(signIn: true, upgrade: true),
+          ai: FakeKapyAi(accountList: const [codex]),
+        );
+        expect(line, findsNothing, reason: 'no way to sign in in this build');
+      });
+
       testWidgets('signed in without Pro: Upgrade and their own account', (
         tester,
       ) async {

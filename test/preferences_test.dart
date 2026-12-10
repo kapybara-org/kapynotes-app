@@ -7,8 +7,10 @@ import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:material_ui/material_ui.dart' show TextScaler, ThemeMode;
+import 'package:kapy_notes/data/engine_provider.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/time_zones.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 
@@ -336,6 +338,42 @@ void main() {
     await pumpEventQueue();
 
     expect(prefs.digitGrouping, DigitGrouping.international);
+  });
+
+  // KAP-828: a plain number is in the device region's currency, read the way
+  // the number system reads the region, with no setting of its own.
+  test('a plain number is in the device region\'s currency, which outranks '
+      'the language', () async {
+    final prefs = LayoutPrefs(
+      _MemoryStore(),
+      locale: () => const Locale('en', 'US'),
+      region: () async => 'IN',
+    )..load();
+    var told = 0;
+    prefs.addListener(() => told++);
+    expect(prefs.defaultCurrency, 'USD');
+    await pumpEventQueue();
+    expect(prefs.defaultCurrency, 'INR');
+    expect(told, 1);
+
+    final rates = RatesRepository(_MemoryStore());
+    final engines = EngineProvider(rates, prefs, DateTime.now);
+    addTearDown(engines.dispose);
+    expect(engines.engine.defaultCurrency, 'INR');
+
+    for (final (locale, currency) in [
+      (const Locale('en', 'GB'), 'GBP'),
+      (const Locale('de', 'DE'), 'EUR'),
+      (const Locale('hi'), 'USD'),
+    ]) {
+      final other = LayoutPrefs(
+        _MemoryStore(),
+        locale: () => locale,
+        region: () async => null,
+      )..load();
+      await pumpEventQueue();
+      expect(other.defaultCurrency, currency, reason: '$locale');
+    }
   });
 
   test('an unreadable stored number system falls back to the region', () {
@@ -838,30 +876,30 @@ void main() {
     expect(everything.keycapLabel, 'Ctrl+Alt+Shift+Super+K');
   });
 
-  // Search and Link share K, Link only while words are selected, and Shift+F
-  // is Search's second key, on every platform, so the keycaps in Settings, the
+  // Search has K wherever the caret is, Link is Shift+K, and Shift+F is
+  // Search's second key, on every platform, so the keycaps in Settings, the
   // sidebar and the menu bar read the same chord the site and the README name.
-  test('Search is Cmd or Ctrl+K and Shift+F too, Link keeps K, and Find in '
-      'note is F', () {
+  test('Search is Cmd or Ctrl+K and Shift+F too, Link is Shift+K, and Find '
+      'in note is F', () {
     addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
 
     const expected = {
       TargetPlatform.macOS: (
         search: '⌘K',
         alias: '⇧⌘F',
-        link: '⌘K',
+        link: '⇧⌘K',
         find: '⌘F',
       ),
       TargetPlatform.windows: (
         search: 'Ctrl+K',
         alias: 'Ctrl+Shift+F',
-        link: 'Ctrl+K',
+        link: 'Ctrl+Shift+K',
         find: 'Ctrl+F',
       ),
       TargetPlatform.linux: (
         search: 'Ctrl+K',
         alias: 'Ctrl+Shift+F',
-        link: 'Ctrl+K',
+        link: 'Ctrl+Shift+K',
         find: 'Ctrl+F',
       ),
     };
@@ -891,7 +929,7 @@ void main() {
       expect(
         prefs.conflictFor(
           ShortcutAction.findNotes,
-          prefs.bindingFor(ShortcutAction.formatLink)!,
+          prefs.bindingFor(ShortcutAction.findNotes)!,
         ),
         isNull,
         reason: platform.name,
@@ -1003,7 +1041,7 @@ void main() {
       final claimed = <ShortcutBinding, ShortcutAction>{};
       for (final action in ShortcutAction.values) {
         final binding = ShortcutPrefs.defaultFor(action);
-        if (binding == null || action == ShortcutAction.formatLink) continue;
+        if (binding == null) continue;
         expect(
           claimed[binding],
           isNull,
@@ -1365,8 +1403,7 @@ void main() {
   test('formatting shortcuts have distinct OS-specific defaults', () {
     final prefs = ShortcutPrefs(_MemoryStore())..load();
     final defaults = [
-      for (final action in ShortcutAction.values)
-        if (action != ShortcutAction.formatLink) ?prefs.bindingFor(action),
+      for (final action in ShortcutAction.values) ?prefs.bindingFor(action),
     ];
 
     expect(defaults.toSet(), hasLength(defaults.length));
@@ -1558,7 +1595,7 @@ void main() {
         );
         expect(
           reloaded.bindingFor(ShortcutAction.formatLink)!.keycapLabel,
-          useMeta ? '⌘K' : 'Ctrl+K',
+          useMeta ? '⇧⌘K' : 'Ctrl+Shift+K',
           reason: reason,
         );
         expect(
@@ -1573,6 +1610,96 @@ void main() {
         );
       }
     }
+  });
+
+  // Link shared K with Search while words were selected, and a new note's
+  // title is selected as the caret lands in it, so K there made a link. Link
+  // moves to Shift+K for anyone still on K, and K is Search's alone.
+  group('Link moves to Shift+K', () {
+    tearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+
+    ShortcutBinding k({bool shift = false}) => ShortcutBinding(
+      logicalKey: LogicalKeyboardKey.keyK,
+      physicalKey: PhysicalKeyboardKey.keyK,
+      meta: AppPlatform.isMacOS,
+      control: !AppPlatform.isMacOS,
+      shift: shift,
+    );
+
+    test('from the old K, on every desktop, and K is left to Search', () {
+      for (final platform in [
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+        TargetPlatform.linux,
+      ]) {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        final store = _MemoryStore();
+        store.data['shortcuts.v1'] = {
+          'findNotes': k().toJson(),
+          'formatLink': k().toJson(),
+        };
+        ShortcutPrefs(store).load();
+
+        final reloaded = ShortcutPrefs(store)..load();
+        expect(
+          reloaded.bindingFor(ShortcutAction.formatLink),
+          k(shift: true),
+          reason: platform.name,
+        );
+        expect(
+          reloaded.bindingFor(ShortcutAction.findNotes),
+          k(),
+          reason: platform.name,
+        );
+        expect(
+          reloaded.conflictFor(ShortcutAction.formatLink, k()),
+          ShortcutAction.findNotes,
+          reason: platform.name,
+        );
+      }
+    });
+
+    test('a Link key of their own stays theirs', () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
+      final own = ShortcutBinding(
+        logicalKey: LogicalKeyboardKey.keyL,
+        physicalKey: PhysicalKeyboardKey.keyL,
+        control: true,
+        alt: true,
+      );
+      final store = _MemoryStore();
+      store.data['shortcuts.v1'] = {'formatLink': own.toJson()};
+      expect(
+        (ShortcutPrefs(store)..load()).bindingFor(ShortcutAction.formatLink),
+        own,
+      );
+    });
+
+    test('with Shift+K given to something else, Link waits with no key and '
+        'K stays Search\'s', () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.windows;
+      final store = _MemoryStore();
+      store.data['shortcuts.v1'] = {
+        'findNotes': k().toJson(),
+        'formatLink': k().toJson(),
+        'newDrawing': k(shift: true).toJson(),
+      };
+      ShortcutPrefs(store).load();
+
+      final reloaded = ShortcutPrefs(store)..load();
+      expect(reloaded.bindingFor(ShortcutAction.formatLink), isNull);
+      expect(reloaded.bindingFor(ShortcutAction.newDrawing), k(shift: true));
+      expect(reloaded.bindingFor(ShortcutAction.findNotes), k());
+    });
+
+    test('K can no longer be given to Link while Search has it', () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
+      final prefs = ShortcutPrefs(_MemoryStore())..load();
+      expect(
+        prefs.conflictFor(ShortcutAction.formatLink, k()),
+        ShortcutAction.findNotes,
+      );
+    });
   });
 
   group('Search on K keeps what people chose', () {
@@ -1967,7 +2094,7 @@ void main() {
       final seen = <String, ShortcutAction>{};
       for (final action in ShortcutAction.values) {
         final label = prefs.bindingFor(action)?.keycapLabel;
-        if (label == null || action == ShortcutAction.formatLink) continue;
+        if (label == null) continue;
         expect(
           seen[label],
           isNull,
