@@ -13,7 +13,6 @@ import 'package:flutter/gestures.dart'
     show PointerDeviceKind, kPrimaryButton, kSecondaryButton;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -27,6 +26,7 @@ import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
 import 'sharing_support.dart' show pumpUntil, shown;
@@ -45,7 +45,7 @@ class _MemoryStore extends LocalStore {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   const mouse = PointerDeviceKind.mouse;
 
@@ -68,12 +68,15 @@ void main() {
 
     final grocery = make('Grocery list\nOats, lemons, coffee');
     final draft = make('Draft for the team\nWeekly update, first pass');
-    make('Reading list\nThe Overstory, Piranesi');
-    final trip = make('Trip budget\nFlights for two, 640');
-    make('Call with Arjun\nPricing page by Friday');
     notes.trashAll([grocery]);
     clock = clock.add(const Duration(days: 12));
     notes.trashAll([draft]);
+    // The notes still in the list are today's, so the list shows them and
+    // no earlier month folds them away.
+    clock = DateTime.now().subtract(const Duration(minutes: 4));
+    make('Reading list\nThe Overstory, Piranesi');
+    final trip = make('Trip budget\nFlights for two, 640');
+    make('Call with Arjun\nPricing page by Friday');
     clock = DateTime.now();
     if (!prefs.sidebarVisible) prefs.toggleSidebar();
 

@@ -1,0 +1,839 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:file_selector/file_selector.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../core/platform.dart';
+import '../../core/theme.dart';
+import '../../data/attachment_limits.dart';
+import '../../data/folders.dart';
+import '../../data/note_days.dart';
+import '../../data/notes_store.dart';
+import '../../data/tags.dart';
+import '../../export/archive.dart';
+import '../../export/archive_service.dart';
+import '../../export/importer.dart' as backup;
+import '../../import/import_model.dart';
+import '../../import/import_session.dart';
+import '../../import/import_writer.dart';
+import '../../sync/account.dart';
+import '../billing/pro_sheet.dart';
+import '../checklist_pie.dart';
+import '../sharing_sheet.dart';
+import 'import_parts.dart';
+
+/// Picks the files or folder an import reads; a test passes its own.
+abstract class ImportFilePicker {
+  const ImportFilePicker();
+
+  Future<List<ImportInput>> files(List<String> extensions);
+
+  Future<ImportInput?> folder();
+}
+
+class _SystemPicker extends ImportFilePicker {
+  const _SystemPicker();
+
+  @override
+  Future<List<ImportInput>> files(List<String> extensions) async {
+    final picked = await openFiles(
+      acceptedTypeGroups: [
+        XTypeGroup(
+          label: 'Exports',
+          extensions: extensions,
+          uniformTypeIdentifiers: const ['public.data'],
+        ),
+      ],
+    );
+    return [for (final file in picked) ImportInput(file.path)];
+  }
+
+  @override
+  Future<ImportInput?> folder() async {
+    final path = await getDirectoryPath();
+    return path == null ? null : ImportInput(path);
+  }
+}
+
+/// Opens Import: a dialog on a desktop, a sheet on a phone. [dropped] are
+/// files dropped on the window, read straight away as whichever app made
+/// them. [onShowFolder] opens the folder an import went into. Resolves true
+/// when the person finished with Done or Show notes, and false when they
+/// closed it any other way, Esc and the system's back included.
+Future<bool> showImportNotes(
+  BuildContext context, {
+  required NotesStore notes,
+  FolderStore? folders,
+  TagStore? tags,
+  NoteDayStore? days,
+  Account? account,
+  List<ImportInput> dropped = const [],
+  ValueChanged<String>? onShowFolder,
+  NoteArchiveService? archives,
+  ImportFilePicker? picker,
+}) => showSharingSheet<bool>(
+  context,
+  (asSheet) => ImportNotes(
+    asSheet: asSheet,
+    notes: notes,
+    folders: folders,
+    tags: tags,
+    days: days,
+    account: account,
+    dropped: dropped,
+    onShowFolder: onShowFolder,
+    archives: archives,
+    picker: picker,
+  ),
+).then((finished) => finished ?? false);
+
+/// The apps the list offers here: Notes and Reminders only where they are.
+List<ImportApp> get importAppsHere => [
+  ImportApp.evernote,
+  if (AppPlatform.isMacOS || AppPlatform.isIOS) ...[
+    ImportApp.appleNotes,
+    ImportApp.reminders,
+  ],
+  ImportApp.keep,
+  ImportApp.todoist,
+  ImportApp.ticktick,
+  ImportApp.other,
+  ImportApp.kapyBackup,
+];
+
+class ImportNotes extends StatefulWidget {
+  const ImportNotes({
+    super.key,
+    required this.asSheet,
+    required this.notes,
+    this.folders,
+    this.tags,
+    this.days,
+    this.account,
+    this.dropped = const [],
+    this.onShowFolder,
+    this.archives,
+    this.picker,
+  });
+
+  final bool asSheet;
+  final NotesStore notes;
+  final FolderStore? folders;
+  final TagStore? tags;
+  final NoteDayStore? days;
+  final Account? account;
+  final List<ImportInput> dropped;
+  final ValueChanged<String>? onShowFolder;
+  final NoteArchiveService? archives;
+  final ImportFilePicker? picker;
+
+  @override
+  State<ImportNotes> createState() => _ImportNotesState();
+}
+
+class _ImportNotesState extends State<ImportNotes> {
+  late final ImportSession _session = ImportSession(
+    notes: widget.notes,
+    folders: widget.folders,
+    tags: widget.tags,
+    days: widget.days,
+    limits: _limits,
+  )..addListener(_changed);
+
+  /// The app whose steps show. A desktop opens on the first; a phone opens
+  /// on the list.
+  ImportApp? _app;
+  String _inputLabel = '';
+  bool _picking = false;
+
+  ArchiveContents? _backup;
+  backup.ImportMode _mode = backup.ImportMode.restore;
+  int? _restored;
+  String? _backupFault;
+
+  ImportFilePicker get _picker => widget.picker ?? const _SystemPicker();
+
+  @override
+  void initState() {
+    super.initState();
+    _app = widget.asSheet ? null : importAppsHere.first;
+    if (widget.dropped.isNotEmpty) unawaited(_read(widget.dropped));
+  }
+
+  @override
+  void dispose() {
+    _session.dispose();
+    super.dispose();
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  ImportLimits _limits() {
+    final account = widget.account;
+    final entitlements = account?.billing?.entitlements;
+    final storage = entitlements?.storageBytes ?? 0;
+    return ImportLimits(
+      maxFileBytes: entitlements?.attachmentMaxBytes ?? freeAttachmentMaxBytes,
+      noteLimit: account?.noteLimit?.limit,
+      noteCount: account?.noteLimit?.count ?? 0,
+      storageRoom: storage > 0
+          ? math.max(0, storage - entitlements!.storageUsedBytes)
+          : null,
+    );
+  }
+
+  Future<void> _read(List<ImportInput> inputs, {ImportApp? app}) async {
+    _inputLabel = _names(inputs.map((i) => i.name).toList());
+    await _session.read(inputs, app: app);
+    if (!mounted) return;
+    setState(() => _app = _session.app ?? app ?? _app);
+  }
+
+  Future<void> _choose(ImportApp app, {bool folder = false}) async {
+    if (_picking) return;
+    if (app == ImportApp.kapyBackup) return _chooseBackup();
+    setState(() => _picking = true);
+    try {
+      final inputs = folder
+          ? [?await _picker.folder()]
+          : await _picker.files(_extensions(app));
+      if (inputs.isEmpty || !mounted) return;
+      await _read(inputs, app: app);
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
+  Future<void> _chooseBackup() async {
+    setState(() => _picking = true);
+    final contents = await (widget.archives ?? NoteArchiveService())
+        .openArchive();
+    if (!mounted) return;
+    setState(() {
+      _picking = false;
+      if (contents == null) return;
+      _restored = null;
+      _mode = backup.ImportMode.restore;
+      _backupFault = contents.isReadable
+          ? null
+          : switch (contents.fault) {
+              ArchiveFault.noManifest => 'This file isn’t a Kapy Notes backup',
+              ArchiveFault.futureSchema =>
+                'This backup is from a newer Kapy Notes',
+              _ => 'This backup couldn’t be read',
+            };
+      _backup = contents.isReadable ? contents : null;
+    });
+  }
+
+  backup.ImportPlan _backupPlan(ArchiveContents contents) =>
+      backup.ImportPlan.from(
+        archive: contents,
+        existing: widget.notes.allNotes,
+        tombstones: widget.notes.tombstones,
+        mode: _mode,
+        now: DateTime.now(),
+      );
+
+  Future<void> _restore(ArchiveContents contents) async {
+    final plan = _backupPlan(contents);
+    // Pictures first: a note restored before its pictures would show holes.
+    await backup.restoreImportedImages(widget.notes.blobs, contents);
+    final written = backup.applyImportPlan(widget.notes, plan);
+    if (mounted) setState(() => _restored = written);
+  }
+
+  Future<void> _back() async {
+    await _session.reset();
+    if (!mounted) return;
+    setState(() {
+      _backup = null;
+      _backupFault = null;
+      _restored = null;
+      if (widget.asSheet) _app = null;
+    });
+  }
+
+  void _pick(ImportApp app) {
+    setState(() {
+      _app = app;
+      _backupFault = null;
+    });
+    unawaited(_session.reset());
+  }
+
+  void _close({bool finished = false}) =>
+      unawaited(Navigator.of(context).maybePop(finished));
+
+  void _finish() => _close(finished: true);
+
+  void _showNotes() {
+    final folder = _session.result?.rootFolderId;
+    _finish();
+    if (folder != null) widget.onShowFolder?.call(folder);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final writing = _session.stage == ImportStage.writing;
+    return PopScope(
+      canPop: !writing,
+      child: ImportFrame(
+        asSheet: widget.asSheet,
+        view: _view(),
+        onClose: writing ? null : _close,
+      ),
+    );
+  }
+
+  ImportView _view() {
+    final app = _app;
+    if (_restored case final written?) return _backupDone(written);
+    if (_backup case final contents?) return _backupPreview(contents);
+    return switch (_session.stage) {
+      ImportStage.reading => _steps(app!, reading: true),
+      ImportStage.preview => _preview(),
+      ImportStage.writing => _progress(),
+      ImportStage.done => _done(),
+      null when app == null => _list(),
+      null => _steps(app!),
+    };
+  }
+
+  Widget _appList() => ImportAppList(
+    apps: importAppsHere,
+    selected: widget.asSheet ? null : _app,
+    onPick: _pick,
+    asSheet: widget.asSheet,
+  );
+
+  ImportView _list() => ImportView(title: 'Import notes', body: _appList());
+
+  ImportView _steps(ImportApp app, {bool reading = false}) {
+    final words = ImportAppWords.of(app);
+    if (_session.readsHere(app)) return _readHere(app, words, reading: reading);
+    final fault = app == ImportApp.kapyBackup ? _backupFault : null;
+    final (String? heading, String? detail) = switch (_session.problem) {
+      ImportProblem.notThisApp => (
+        'This file isn’t ${_article(app)} export',
+        words.which,
+      ),
+      ImportProblem.unknown => (
+        'Kapy Notes can’t tell which app made this',
+        'Pick the app it came from, then choose the files.',
+      ),
+      _ when fault != null => (fault, words.which),
+      _ => (null, null),
+    };
+    final folder = app == ImportApp.other && AppPlatform.isDesktop;
+    final busy = reading || _picking;
+    final one = app == ImportApp.kapyBackup || app == ImportApp.keep;
+    return ImportView(
+      title: widget.asSheet ? app.label : 'Import notes',
+      app: app,
+      back: widget.asSheet ? () => unawaited(_back()) : null,
+      body: ImportSteps(
+        app: app,
+        heading: heading,
+        detail: detail,
+        steps: widget.asSheet ? words.phoneStepsOrSteps : words.steps,
+        note: words.note,
+        showTitle: !widget.asSheet,
+      ),
+      list: widget.asSheet ? null : _appList(),
+      footerNote: widget.asSheet || app == ImportApp.kapyBackup
+          ? null
+          : 'Or drop the files on this window',
+      actions: [
+        if (words.link case final link?)
+          ImportAction(
+            key: const ValueKey('import-open-link'),
+            label: link.label,
+            onPressed: () => unawaited(
+              launchUrl(link.url, mode: LaunchMode.externalApplication),
+            ),
+          ),
+        if (folder)
+          ImportAction(
+            key: const ValueKey('import-choose-files'),
+            label: 'Choose files…',
+            onPressed: busy ? null : () => unawaited(_choose(app)),
+          ),
+        ImportAction(
+          key: const ValueKey('import-choose'),
+          label: reading
+              ? 'Reading…'
+              : folder
+              ? 'Choose a folder…'
+              : widget.asSheet
+              ? (one ? 'Choose the file' : 'Choose files')
+              : (one ? 'Choose the file…' : 'Choose files…'),
+          onPressed: busy
+              ? null
+              : () => unawaited(_choose(app, folder: folder)),
+          primary: true,
+        ),
+      ],
+    );
+  }
+
+  /// The steps for an app read straight from this device, with the one
+  /// button that reads it, or that opens the setting it needs.
+  ImportView _readHere(
+    ImportApp app,
+    ImportAppWords words, {
+    required bool reading,
+  }) {
+    final (String? heading, String? detail) = switch (_session.problem) {
+      ImportProblem.notAllowed => (words.notAllowed, words.allowIt),
+      ImportProblem.unreachable => (
+        'Kapy Notes couldn’t read ${words.short}',
+        'Try again in a moment.',
+      ),
+      _ => (null, null),
+    };
+    final total = _session.total;
+    return ImportView(
+      title: widget.asSheet ? app.label : 'Import notes',
+      app: app,
+      back: widget.asSheet ? () => unawaited(_back()) : null,
+      body: ImportSteps(
+        app: app,
+        heading: heading,
+        detail: detail,
+        steps: widget.asSheet ? words.phoneStepsOrSteps : words.steps,
+        note: words.note,
+        showTitle: !widget.asSheet,
+      ),
+      list: widget.asSheet ? null : _appList(),
+      actions: [
+        if (_session.problem == ImportProblem.notAllowed)
+          ImportAction(
+            key: const ValueKey('import-open-settings'),
+            label: AppPlatform.isMacOS
+                ? 'Open System Settings'
+                : 'Open Settings',
+            onPressed: () => unawaited(
+              launchUrl(
+                Uri.parse(switch (app) {
+                  _ when !AppPlatform.isMacOS => 'app-settings:',
+                  ImportApp.appleNotes =>
+                    'x-apple.systempreferences:com.apple.preference.security'
+                        '?Privacy_Automation',
+                  _ =>
+                    'x-apple.systempreferences:com.apple.preference.security'
+                        '?Privacy_Reminders',
+                }),
+                mode: LaunchMode.externalApplication,
+              ),
+            ),
+            primary: true,
+          )
+        else
+          ImportAction(
+            key: const ValueKey('import-read'),
+            label: !reading
+                ? 'Read from ${words.short}'
+                : total == 0
+                ? 'Reading…'
+                : 'Reading ${_session.done} of $total…',
+            onPressed: reading
+                ? null
+                : () => unawaited(_read(const [], app: app)),
+            primary: true,
+          ),
+      ],
+    );
+  }
+
+  ImportView _preview() {
+    final plan = _session.plan!;
+    final app = _session.app!;
+    final cut = plan.read.cutOff;
+    final title = widget.asSheet ? app.label : 'Import notes';
+    final shown = widget.asSheet ? app : null;
+
+    if (_session.problem == ImportProblem.nothing || plan.nothingNew) {
+      final nothing = _session.problem == ImportProblem.nothing;
+      final broken = nothing && cut.isNotEmpty;
+      return ImportView(
+        title: title,
+        app: shown,
+        back: () => unawaited(_back()),
+        body: ImportMessage(
+          heading: broken
+              ? '${_names(cut)} couldn’t be read'
+              : nothing
+              ? 'Nothing to import here'
+              : 'Everything here is already in Kapy Notes',
+          detail: broken
+              ? 'It may have been cut off, so try exporting it again.'
+              : nothing && _session.readsHere(app)
+              ? '${ImportAppWords.of(app).short} has nothing to import.'
+              : nothing
+              ? 'These files hold no notes or tasks.'
+              : 'Nothing new to add.',
+        ),
+        actions: [
+          ImportAction(
+            key: const ValueKey('import-done'),
+            label: 'Done',
+            onPressed: _finish,
+          ),
+        ],
+      );
+    }
+
+    final count = plan.noteTotal;
+    final limit = plan.noteLimit;
+    final billing = widget.account?.billing;
+    return ImportView(
+      title: title,
+      app: shown,
+      back: () => unawaited(_back()),
+      body: ImportSummary(
+        source: _inputLabel,
+        heading: cut.isEmpty
+            ? _counts(plan)
+            : 'Part of ${_names(cut)} couldn’t be read',
+        lines: [
+          if (cut.isNotEmpty)
+            '$count ${count == 1 ? 'note is' : 'notes are'} ready. The rest '
+                'may have been cut off, so try exporting '
+                '${cut.length == 1 ? 'that' : 'those'} again.'
+          else
+            ImportAppWords.of(app).goes(plan),
+        ],
+        leftOut: _leftOut(plan, app),
+        limit: plan.readOnly == 0 || limit == null
+            ? null
+            : 'You can edit $limit notes on Free. The other '
+                  '${plan.readOnly} you import can be read, copied and '
+                  'exported.',
+        onUpgrade: plan.readOnly == 0 || billing == null
+            ? null
+            : () => unawaited(showProSheet(context, billing: billing)),
+        storage: plan.storageShort == 0
+            ? null
+            : 'Your pictures and files need ${_size(plan.fileBytes)} and you '
+                  'have ${_size(plan.storageRoom ?? 0)} left. Everything will '
+                  'be on this device; what doesn’t fit won’t reach your other '
+                  'devices until you add room.',
+      ),
+      actions: [
+        if (!widget.asSheet)
+          ImportAction(
+            key: const ValueKey('import-back'),
+            label: cut.isEmpty ? 'Back' : 'Cancel',
+            onPressed: () => unawaited(_back()),
+          ),
+        ImportAction(
+          key: const ValueKey('import-confirm'),
+          label: 'Import $count ${count == 1 ? 'note' : 'notes'}',
+          onPressed: () => unawaited(_session.write()),
+          primary: true,
+        ),
+      ],
+    );
+  }
+
+  ImportView _progress() {
+    final palette = context.palette;
+    final total = _session.total;
+    return ImportView(
+      title: widget.asSheet ? _session.app!.label : 'Import notes',
+      app: widget.asSheet ? _session.app : null,
+      body: ImportProgress(
+        pie: ChecklistPie(
+          done: _session.done,
+          total: math.max(total, 1),
+          fill: palette.accentFill,
+          check: palette.accentFill,
+        ),
+        heading:
+            'Importing ${_session.done} of $total '
+            '${total == 1 ? 'note' : 'notes'}',
+        detail: 'Stopping keeps what’s in so far. You can undo it after.',
+      ),
+      actions: [
+        ImportAction(
+          key: const ValueKey('import-stop'),
+          label: 'Stop',
+          onPressed: _session.stop,
+        ),
+      ],
+    );
+  }
+
+  ImportView _done() {
+    final result = _session.result!;
+    final plan = _session.plan!;
+    final app = _session.app!;
+    final title = widget.asSheet ? app.label : 'Import notes';
+    final shown = widget.asSheet ? app : null;
+    final close = widget.asSheet ? 'Done' : null;
+    if (_session.undone) {
+      return ImportView(
+        title: title,
+        app: shown,
+        close: close,
+        body: const ImportMessage(
+          heading: 'Import undone',
+          detail: 'The notes are in Recently deleted for 30 days.',
+        ),
+        actions: [
+          ImportAction(
+            key: const ValueKey('import-put-back'),
+            label: 'Put back',
+            onPressed: () => unawaited(_session.putBack()),
+          ),
+        ],
+      );
+    }
+    final notes = result.notes;
+    final tasks = plan.taskTotal;
+    final heading = result.stopped
+        ? 'Imported $notes of ${plan.noteTotal} notes'
+        : 'Imported $notes ${notes == 1 ? 'note' : 'notes'}'
+              '${tasks == 0 ? '' : ' and $tasks ${tasks == 1 ? 'task' : 'tasks'}'}';
+    return ImportView(
+      title: title,
+      app: shown,
+      close: close,
+      body: ImportSummary(
+        heading: heading,
+        large: true,
+        lines: [
+          ImportAppWords.of(
+            app,
+          ).went(plan, unfiled: result.unfiled, notes: result.notes),
+        ],
+        leftOut: _leftOut(plan, app, result: result),
+      ),
+      actions: [
+        ImportAction(
+          key: const ValueKey('import-undo'),
+          label: 'Undo',
+          onPressed: notes == 0 ? null : _session.undo,
+        ),
+        if (widget.onShowFolder != null &&
+            result.rootFolderId != null &&
+            result.unfiled < notes)
+          ImportAction(
+            key: const ValueKey('import-show-notes'),
+            label: 'Show notes',
+            onPressed: _showNotes,
+            primary: true,
+          )
+        else if (!widget.asSheet)
+          ImportAction(
+            key: const ValueKey('import-done'),
+            label: 'Done',
+            onPressed: _finish,
+            primary: true,
+          ),
+      ],
+    );
+  }
+
+  ImportView _backupPreview(ArchiveContents contents) {
+    final plan = _backupPlan(contents);
+    final manifest = contents.manifest!;
+    final count = plan.applyCount;
+    return ImportView(
+      title: widget.asSheet ? ImportApp.kapyBackup.label : 'Import notes',
+      app: widget.asSheet ? ImportApp.kapyBackup : null,
+      back: () => unawaited(_back()),
+      body: ImportBackupPreview(
+        saved:
+            'Saved ${_day(manifest.exportedAt)} · '
+            '${manifest.notes.length} notes',
+        // On a device with nothing on it there is only one sensible answer.
+        mode: widget.notes.allNotes.isEmpty ? null : _mode,
+        onMode: (mode) => setState(() => _mode = mode),
+        lines: _backupLines(plan),
+        problems: plan.problems,
+      ),
+      actions: [
+        if (!widget.asSheet)
+          ImportAction(label: 'Back', onPressed: () => unawaited(_back())),
+        ImportAction(
+          key: const ValueKey('import-confirm'),
+          label: plan.isEmpty
+              ? 'Nothing to import'
+              : 'Import $count ${count == 1 ? 'note' : 'notes'}',
+          onPressed: plan.isEmpty ? null : () => unawaited(_restore(contents)),
+          primary: true,
+        ),
+      ],
+    );
+  }
+
+  ImportView _backupDone(int written) => ImportView(
+    title: widget.asSheet ? ImportApp.kapyBackup.label : 'Import notes',
+    app: widget.asSheet ? ImportApp.kapyBackup : null,
+    close: widget.asSheet ? 'Done' : null,
+    body: ImportMessage(
+      heading: written == 0
+          ? 'Everything in this backup is already here'
+          : 'Imported $written ${written == 1 ? 'note' : 'notes'}',
+    ),
+    actions: [
+      ImportAction(
+        key: const ValueKey('import-done'),
+        label: 'Done',
+        onPressed: _finish,
+        primary: true,
+      ),
+    ],
+  );
+
+  List<String> _backupLines(backup.ImportPlan plan) {
+    String count(int value, String noun) =>
+        '$value ${value == 1 ? noun : '${noun}s'}';
+    final same = plan.countOf(backup.ImportOutcome.alreadyHere);
+    final newer = plan.countOf(backup.ImportOutcome.keptNewer);
+    final deleted = plan.countOf(backup.ImportOutcome.deletedSince);
+    final missing = plan.countOf(backup.ImportOutcome.missingFile);
+    return [
+      if (plan.mode == backup.ImportMode.copies)
+        '${count(plan.applyCount, 'note')} will be added as copies.'
+      else if (plan.applyCount == 0)
+        'No notes need writing.'
+      else
+        '${count(plan.applyCount, 'note')} will be written.',
+      if (same > 0) '${count(same, 'note')} already up to date.',
+      if (newer > 0)
+        '${count(newer, 'note')} kept because this device has a newer copy.',
+      if (deleted > 0) '${count(deleted, 'note')} deleted since this backup.',
+      if (missing > 0) '${count(missing, 'note')} missing from the backup.',
+      if (plan.handEditedCount > 0)
+        '${count(plan.handEditedCount, 'file')} edited since the backup; '
+            'formatting will be read from the text.',
+    ];
+  }
+
+  List<String> _leftOut(
+    ImportPlan plan,
+    ImportApp app, {
+    ImportResult? result,
+  }) {
+    final skipped = plan.read.skipped;
+    int count(ImportSkipReason reason) =>
+        skipped.where((s) => s.reason == reason).length;
+    List<String> named(ImportSkipReason reason) => [
+      for (final s in skipped)
+        if (s.reason == reason && s.name != null) s.name!,
+    ];
+    final short = ImportAppWords.of(app).short;
+    final locked = count(ImportSkipReason.locked);
+    final empty = count(ImportSkipReason.empty);
+    final trashed = count(ImportSkipReason.trashed);
+    final unreadable = named(ImportSkipReason.unreadable);
+    final unnamed = count(ImportSkipReason.unreadable) - unreadable.length;
+    final big = [
+      ...named(ImportSkipReason.tooBig),
+      ...(result?.tooBig ?? plan.tooBig),
+    ];
+    final stayed = named(ImportSkipReason.filesStayed);
+    final them = locked == 1 ? 'it' : 'them';
+    final again = _session.readsHere(app) ? 'import' : 'export';
+    return [
+      if (locked > 0)
+        '$locked locked ${locked == 1 ? 'note' : 'notes'}. Unlock $them in '
+            '$short and $again again to bring $them.',
+      if (trashed > 0)
+        '$trashed ${trashed == 1 ? 'note' : 'notes'} in '
+            '${app == ImportApp.appleNotes ? 'Recently Deleted' : '$short’s bin'}',
+      if (stayed.isNotEmpty)
+        'Pictures or files stayed in $short for ${stayed.length} '
+            '${stayed.length == 1 ? 'note' : 'notes'}: ${stayed.join(', ')}',
+      if (empty > 0) '$empty empty ${empty == 1 ? 'note' : 'notes'}',
+      if (big.isNotEmpty)
+        '${big.length} ${big.length == 1 ? 'file' : 'files'} over '
+            '${plan.maxFileBytes ~/ (1024 * 1024)} MB: ${big.join(', ')}',
+      if (unreadable.isNotEmpty)
+        '${unreadable.length} ${unreadable.length == 1 ? 'file' : 'files'} '
+            'couldn’t be read: ${unreadable.join(', ')}',
+      if (unnamed > 0)
+        '$unnamed ${unnamed == 1 ? 'note' : 'notes'} couldn’t be read from '
+            '$short',
+    ];
+  }
+
+  static String _counts(ImportPlan plan) {
+    String n(int value, String noun) =>
+        '$value ${value == 1 ? noun : '${noun}s'}';
+    final kept = [
+      for (final entry in plan.writing)
+        if (entry.fate == ImportFate.fresh)
+          for (final place in entry.note.content.files)
+            if (place.file.size <= plan.maxFileBytes) place.file,
+    ];
+    final pictures = kept.where((file) => file.isImage).length;
+    final files = kept.length;
+    final parts = [
+      n(plan.noteTotal, 'note'),
+      if (plan.taskTotal > 0) n(plan.taskTotal, 'task'),
+      if (files > 0)
+        pictures == files
+            ? n(files, 'picture')
+            : pictures == 0
+            ? n(files, 'file')
+            : '$files pictures and files',
+    ];
+    if (parts.length == 2 && !parts.last.contains(' and ')) {
+      return '${parts.first} and ${parts.last}';
+    }
+    return parts.join(', ');
+  }
+
+  static String _names(List<String> names) => switch (names.length) {
+    0 => '',
+    1 => names.single,
+    2 => '${names.first} and ${names.last}',
+    _ => '${names.first} and ${names.length - 1} more',
+  };
+
+  static String _article(ImportApp app) =>
+      '${RegExp('^[AEIOU]').hasMatch(app.label) ? 'an' : 'a'} ${app.label}';
+
+  static String _size(int bytes) {
+    const gb = 1024 * 1024 * 1024;
+    if (bytes >= gb) return '${(bytes / gb).toStringAsFixed(1)} GB';
+    return '${(bytes / (1024 * 1024)).ceil()} MB';
+  }
+
+  static String _day(DateTime at) {
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final local = at.toLocal();
+    return '${local.day} ${months[local.month - 1]} ${local.year}';
+  }
+
+  static List<String> _extensions(ImportApp app) => switch (app) {
+    ImportApp.evernote => const ['enex'],
+    ImportApp.keep || ImportApp.kapyBackup => const ['zip'],
+    ImportApp.todoist => const ['zip', 'csv'],
+    ImportApp.ticktick => const ['csv'],
+    ImportApp.appleNotes ||
+    ImportApp.other ||
+    ImportApp.reminders => const ['md', 'markdown', 'txt'],
+  };
+}

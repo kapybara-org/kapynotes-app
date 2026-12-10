@@ -64,6 +64,8 @@ enum VideoShrink {
             }
           }
         )
+      case "canShrink":
+        result(true)
       case "cancel":
         if let id = args["id"] as? String { jobs[id]?.cancel() }
         result(nil)

@@ -4,6 +4,7 @@ import 'dart:ui' show Locale, Offset, PlatformDispatcher, Rect, Size;
 import 'package:flutter/foundation.dart';
 
 import '../calc/format.dart';
+import '../calc/region_currency.dart';
 import '../core/appearance.dart';
 import '../core/editor_font.dart';
 import '../core/platform.dart';
@@ -100,19 +101,33 @@ class LayoutPrefs extends ChangeNotifier {
 
   static const double minSidebarWidth = 150;
   static const double maxSidebarWidth = 420;
-  static const double defaultSidebarWidth = 336;
+  static const double defaultSidebarWidth = 344;
+
+  /// A list's note beside Tasks: as wide as Kapy AI's panel to begin with,
+  /// and dragged no narrower than a short line of the note or wider than
+  /// leaves the tasks their room.
+  static const double minTaskNoteWidth = 300;
+  static const double maxTaskNoteWidth = 560;
+  static const double defaultTaskNoteWidth = 360;
 
   /// v1 recorded the old results column folded away to make room. Results
   /// now take no width, so they start out shown again.
   static const String _resultsVisibleKey = 'resultsVisible.v2';
   static const String _sidebarKey = 'sidebar.v1';
+  static const String _taskNoteShownKey = 'taskNoteShown.v1';
+  static const String _taskNoteWidthKey = 'taskNoteWidth.v1';
   static const String _hiddenFolderVisibleKey = 'hiddenFolderVisible.v1';
+  static const String _sidebarVisibleKey = 'sidebarVisible.v2';
+  static const String _settingsSuggestionsDismissedKey =
+      'settingsSuggestionsDismissed.v1';
   static const String _askBeforeDeletingKey = 'askBeforeDeleting.v1';
-  static const String _noteCardsKey = 'noteCards.v1';
+  static const String _shareUsageCountsKey = 'shareUsageCounts.v1';
   static const String _notesGroupingKey = 'notesGrouping.v1';
   static const String _foldersShownKey = 'foldersShown.v1';
   static const String _openFoldersKey = 'openFolders.v1';
   static const String _addNotesShownKey = 'addNotesShown.v1';
+  static const String _signedOutHintShownKey = 'signedOutHintShown.v1';
+  static const String _wasSignedInKey = 'wasSignedIn.v1';
   static const String _windowWidthKey = 'windowWidth.v1';
   static const String _windowHeightKey = 'windowHeight.v1';
   static const String _windowXKey = 'windowX.v1';
@@ -135,6 +150,7 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _lastSlashCommandKey = 'lastSlashCommand.v1';
   static const String _cameraVideoKey = 'cameraVideo.v1';
   static const String _phoneNoteOpenKey = 'phoneNoteOpen.v1';
+  static const String _phoneFoldersKey = 'phoneFoldersHeading.v1';
   static const String _cameraDeviceKey = 'cameraDevice.v1';
 
   /// The version whose "What's new" notice was closed. A later version shows
@@ -152,6 +168,7 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _appTextSizeKey = 'appTextSize.v1';
   static const String _zoomKey = 'zoom.v1';
   static const String _paperKey = 'paper.v1';
+  static const String _pageWidthKey = 'pageWidth.v1';
   static const String _defaultNoteKey = 'defaultNote.v1';
 
   final LocalStore _store;
@@ -171,17 +188,22 @@ class LayoutPrefs extends ChangeNotifier {
 
   bool _resultsVisible = true;
   double _sidebarWidth = defaultSidebarWidth;
+  bool _taskNoteShown = false;
+  double _taskNoteWidth = defaultTaskNoteWidth;
   bool _sidebarVisible = false;
+  Set<String> _settingsSuggestionsDismissed = const {};
   bool _hiddenFolderVisible = true;
   bool _askBeforeDeleting = true;
-  bool _noteCards = true;
+  bool _shareUsageCounts = true;
   NotesGrouping _notesGrouping = NotesGrouping.byDate;
   bool _foldersShown = false;
   Set<String> _openFolders = const {};
   bool _addNotesShown = true;
+  bool _signedOutHintShown = false;
+  bool _wasSignedIn = false;
   Size _windowSize = defaultWindowSize;
   Offset? _windowPosition;
-  bool _readyToTypeOnOpen = true;
+  bool? _readyToTypeOnOpen;
   bool _dailySeparatorsEnabled = true;
   bool _spellCheckEnabled = true;
   bool _autoTitlesEnabled = autoTitlesByDefault;
@@ -202,6 +224,7 @@ class LayoutPrefs extends ChangeNotifier {
   );
   final ValueNotifier<double> _zoom = ValueNotifier(1);
   PaperStyle _paperStyle = PaperStyle.plain;
+  PageWidth _pageWidth = PageWidth.standard;
   final ValueNotifier<bool> _transparencyEnabled = ValueNotifier(false);
   final ValueNotifier<double> _transparencyAmount = ValueNotifier(
     defaultTransparencyAmount,
@@ -213,6 +236,7 @@ class LayoutPrefs extends ChangeNotifier {
   String? _lastSlashCommand;
   bool _cameraVideo = false;
   bool _phoneNoteOpen = true;
+  bool _phoneFoldersHeading = false;
   String? _cameraDevice;
   String? _dismissedWhatsNewVersion;
   bool _alwaysOnTop = false;
@@ -231,6 +255,13 @@ class LayoutPrefs extends ChangeNotifier {
 
   bool get resultsVisible => _resultsVisible;
   double get sidebarWidth => _sidebarWidth;
+
+  /// Whether Tasks shows a list's note beside it, from the last time it was
+  /// shown or hidden.
+  bool get taskNoteShown => _taskNoteShown;
+
+  /// How wide that note is, as last dragged.
+  double get taskNoteWidth => _taskNoteWidth;
   bool get sidebarVisible => _sidebarVisible;
   bool get hiddenFolderVisible => _hiddenFolderVisible;
 
@@ -240,9 +271,9 @@ class LayoutPrefs extends ChangeNotifier {
   /// preference here is.
   bool get askBeforeDeleting => _askBeforeDeleting;
 
-  /// Whether the desktop notes list draws its notes as sticky cards rather
-  /// than as rows. Cards are how the list first appears.
-  bool get noteCards => _noteCards;
+  /// Whether the app sends its anonymous daily usage count (UsageCounts).
+  /// On until somebody turns it off.
+  bool get shareUsageCounts => _shareUsageCounts;
 
   /// How the notes list groups its notes: by date until another way is
   /// picked.
@@ -258,6 +289,14 @@ class LayoutPrefs extends ChangeNotifier {
   /// Whether a folder's page has Add notes beside it: until its × closes
   /// it, and again once the page's Add notes or a new folder opens it.
   bool get addNotesShown => _addNotesShown;
+
+  /// Whether the one hint that notes are only on this device, while nobody
+  /// is signed in, has been shown. It shows once on an install, never again.
+  bool get signedOutHintShown => _signedOutHintShown;
+
+  /// Whether this install has ever been signed in, so its notes have been in
+  /// an account and signing out leaves them there as well as here.
+  bool get wasSignedIn => _wasSignedIn;
   Size get windowSize => _windowSize;
   Offset? get windowPosition => _windowPosition;
 
@@ -269,7 +308,14 @@ class LayoutPrefs extends ChangeNotifier {
     return position == null ? null : position & _windowSize;
   }
 
-  bool get readyToTypeOnOpen => _readyToTypeOnOpen;
+  /// Whether a note opened puts the cursor where it was left, ready to type:
+  /// on unless turned off.
+  bool get readyToTypeOnOpen => _readyToTypeOnOpen ?? true;
+
+  /// [readyToTypeOnOpen] on a [phone] or not: a phone's note opens to be
+  /// read, with the keyboard down, unless turned on.
+  bool readyToTypeOnOpenFor({required bool phone}) =>
+      _readyToTypeOnOpen ?? !phone;
   bool get dailySeparatorsEnabled => _dailySeparatorsEnabled;
   bool get spellCheckEnabled => _spellCheckEnabled;
 
@@ -344,6 +390,10 @@ class LayoutPrefs extends ChangeNotifier {
 
   /// What the sheet behind the writing looks like.
   PaperStyle get paperStyle => _paperStyle;
+
+  /// How wide notes are on this computer's page. Kept on the device: it's how
+  /// this window shows notes, not part of them.
+  PageWidth get pageWidth => _pageWidth;
   bool get transparencyEnabled => _transparencyEnabled.value;
 
   /// A property-specific signal for the app theme.
@@ -435,22 +485,38 @@ class LayoutPrefs extends ChangeNotifier {
   DigitGrouping get digitGrouping =>
       _numberSystem.resolve(_locale(), region: _region);
 
+  /// The currency a plain number is in, an ISO 4217 code: the device
+  /// region's, as [digitGrouping] reads it, so INR in India. US dollars,
+  /// which the rates are quoted in, where the device names no region.
+  String get defaultCurrency =>
+      currencyForRegion(_region ?? _locale().countryCode) ?? 'USD';
+
   /// The sample the settings dialog shows beside [system], resolved against
-  /// the same device results are formatted for.
-  String exampleFor(NumberSystem system) =>
-      ResultFormatter.sample(system.resolve(_locale(), region: _region));
+  /// the same device results are formatted for: 12,34,567 or 1,234,567.
+  String exampleFor(NumberSystem system) => ResultFormatter.sample(
+    system.resolve(_locale(), region: _region),
+    1234567,
+  );
 
   void load() {
     _resultsVisible = _store.read<bool>(_resultsVisibleKey) ?? true;
     _sidebarWidth = _clampSidebar(
       _readDouble(_sidebarKey) ?? defaultSidebarWidth,
     );
-    // Every launch begins on the page itself. Sidebar visibility is a window
-    // state for this session, not a preference carried into the next one.
-    _sidebarVisible = false;
+    _taskNoteShown = _store.read<bool>(_taskNoteShownKey) ?? false;
+    _taskNoteWidth = _clampTaskNote(
+      _readDouble(_taskNoteWidthKey) ?? defaultTaskNoteWidth,
+    );
+    _sidebarVisible = _store.read<bool>(_sidebarVisibleKey) ?? false;
+    _settingsSuggestionsDismissed = Set.unmodifiable(
+      _store
+              .read<List<Object?>>(_settingsSuggestionsDismissedKey)
+              ?.whereType<String>() ??
+          const <String>[],
+    );
     _hiddenFolderVisible = _store.read<bool>(_hiddenFolderVisibleKey) ?? true;
     _askBeforeDeleting = _store.read<bool>(_askBeforeDeletingKey) ?? true;
-    _noteCards = _store.read<bool>(_noteCardsKey) ?? true;
+    _shareUsageCounts = _store.read<bool>(_shareUsageCountsKey) ?? true;
     final grouping = _store.read<String>(_notesGroupingKey);
     _notesGrouping = NotesGrouping.values.firstWhere(
       (each) => each.name == grouping,
@@ -458,6 +524,8 @@ class LayoutPrefs extends ChangeNotifier {
     );
     _foldersShown = _store.read<bool>(_foldersShownKey) ?? false;
     _addNotesShown = _store.read<bool>(_addNotesShownKey) ?? true;
+    _signedOutHintShown = _store.read<bool>(_signedOutHintShownKey) ?? false;
+    _wasSignedIn = _store.read<bool>(_wasSignedInKey) ?? false;
     final open = _store.data[_openFoldersKey];
     _openFolders = Set.unmodifiable({
       if (open is List)
@@ -471,7 +539,7 @@ class LayoutPrefs extends ChangeNotifier {
       ),
     );
     _windowPosition = _readWindowPosition();
-    _readyToTypeOnOpen = _store.read<bool>(_readyToTypeOnOpenKey) ?? true;
+    _readyToTypeOnOpen = _store.read<bool>(_readyToTypeOnOpenKey);
     _dailySeparatorsEnabled = _store.read<bool>(_dailySeparatorsKey) ?? true;
     _spellCheckEnabled = _store.read<bool>(_spellCheckKey) ?? true;
     _autoTitlesEnabled =
@@ -498,6 +566,9 @@ class LayoutPrefs extends ChangeNotifier {
     );
     _zoom.value = _nearestZoomLevel(_readDouble(_zoomKey) ?? 1);
     _paperStyle = _readEnum(_paperKey, PaperStyle.values, PaperStyle.plain);
+    _pageWidth = _store.read<String>(_pageWidthKey) == 'full'
+        ? PageWidth.wide
+        : _readEnum(_pageWidthKey, PageWidth.values, PageWidth.standard);
     _transparencyEnabled.value =
         supportsTransparency && (_store.read<bool>(_transparencyKey) ?? false);
     _transparencyAmount.value =
@@ -515,6 +586,7 @@ class LayoutPrefs extends ChangeNotifier {
     _lastSlashCommand = _store.read<String>(_lastSlashCommandKey);
     _cameraVideo = _store.read<bool>(_cameraVideoKey) ?? false;
     _phoneNoteOpen = _store.read<bool>(_phoneNoteOpenKey) ?? true;
+    _phoneFoldersHeading = _store.read<bool>(_phoneFoldersKey) ?? false;
     _cameraDevice = _store.read<String>(_cameraDeviceKey);
     final dismissed = _store.read<String>(_whatsNewDismissedKey)?.trim();
     _dismissedWhatsNewVersion = dismissed == null || dismissed.isEmpty
@@ -556,6 +628,21 @@ class LayoutPrefs extends ChangeNotifier {
     if (clamped == _sidebarWidth) return;
     _sidebarWidth = clamped;
     _store.putNow(_sidebarKey, clamped);
+    notifyListeners();
+  }
+
+  set taskNoteShown(bool value) {
+    if (value == _taskNoteShown) return;
+    _taskNoteShown = value;
+    _store.putNow(_taskNoteShownKey, value);
+    notifyListeners();
+  }
+
+  set taskNoteWidth(double value) {
+    final clamped = _clampTaskNote(value);
+    if (clamped == _taskNoteWidth) return;
+    _taskNoteWidth = clamped;
+    _store.putNow(_taskNoteWidthKey, clamped);
     notifyListeners();
   }
 
@@ -678,6 +765,13 @@ class LayoutPrefs extends ChangeNotifier {
     if (value == _paperStyle) return;
     _paperStyle = value;
     _store.putNow(_paperKey, value.name);
+    notifyListeners();
+  }
+
+  set pageWidth(PageWidth value) {
+    if (value == _pageWidth) return;
+    _pageWidth = value;
+    _store.putNow(_pageWidthKey, value.name);
     notifyListeners();
   }
 
@@ -978,6 +1072,16 @@ class LayoutPrefs extends ChangeNotifier {
     _store.put(_phoneNoteOpenKey, value);
   }
 
+  /// Whether a phone's Notes tab was last on its Folders heading rather than
+  /// Notes, so it opens there again. Silent, as nothing on screen reads it.
+  bool get phoneFoldersHeading => _phoneFoldersHeading;
+
+  set phoneFoldersHeading(bool value) {
+    if (value == _phoneFoldersHeading) return;
+    _phoneFoldersHeading = value;
+    _store.put(_phoneFoldersKey, value);
+  }
+
   /// Whether the camera was last left in Video, which it opens in next time.
   bool get cameraVideo => _cameraVideo;
 
@@ -1037,10 +1141,10 @@ class LayoutPrefs extends ChangeNotifier {
     notifyListeners();
   }
 
-  set noteCards(bool value) {
-    if (value == _noteCards) return;
-    _noteCards = value;
-    _store.putNow(_noteCardsKey, value);
+  set shareUsageCounts(bool value) {
+    if (value == _shareUsageCounts) return;
+    _shareUsageCounts = value;
+    _store.putNow(_shareUsageCountsKey, value);
     notifyListeners();
   }
 
@@ -1065,6 +1169,19 @@ class LayoutPrefs extends ChangeNotifier {
     notifyListeners();
   }
 
+  void markSignedOutHintShown() {
+    if (_signedOutHintShown) return;
+    _signedOutHintShown = true;
+    _store.putNow(_signedOutHintShownKey, true);
+  }
+
+  void markWasSignedIn() {
+    if (_wasSignedIn) return;
+    _wasSignedIn = true;
+    _store.putNow(_wasSignedInKey, true);
+    notifyListeners();
+  }
+
   void setFolderOpen(String folderId, bool open) {
     if (_openFolders.contains(folderId) == open) return;
     _openFolders = Set.unmodifiable(
@@ -1076,6 +1193,23 @@ class LayoutPrefs extends ChangeNotifier {
 
   void toggleSidebar() {
     _sidebarVisible = !_sidebarVisible;
+    _store.put(_sidebarVisibleKey, _sidebarVisible);
+    notifyListeners();
+  }
+
+  /// The suggestions in Settings › General that were closed with ×, by id.
+  Set<String> get settingsSuggestionsDismissed => _settingsSuggestionsDismissed;
+
+  void dismissSettingsSuggestion(String id) {
+    if (_settingsSuggestionsDismissed.contains(id)) return;
+    _settingsSuggestionsDismissed = Set.unmodifiable({
+      ..._settingsSuggestionsDismissed,
+      id,
+    });
+    _store.putNow(
+      _settingsSuggestionsDismissedKey,
+      _settingsSuggestionsDismissed.toList(),
+    );
     notifyListeners();
   }
 
@@ -1088,9 +1222,9 @@ class LayoutPrefs extends ChangeNotifier {
   Future<void> _loadRegion() async {
     final region = await _readRegion();
     if (region == null || region == _region) return;
-    final before = digitGrouping;
+    final before = (digitGrouping, defaultCurrency);
     _region = region;
-    if (digitGrouping != before) notifyListeners();
+    if ((digitGrouping, defaultCurrency) != before) notifyListeners();
   }
 
   /// An unrecognised stored name means a downgrade or a hand-edited file;
@@ -1170,6 +1304,10 @@ class LayoutPrefs extends ChangeNotifier {
     final clean = value?.trim() ?? '';
     return clean.isEmpty ? null : clean;
   }
+
+  static double _clampTaskNote(double value) => value.isFinite
+      ? value.clamp(minTaskNoteWidth, maxTaskNoteWidth).toDouble()
+      : defaultTaskNoteWidth;
 
   static double _clampSidebar(double value) => value.isFinite
       ? value.clamp(minSidebarWidth, maxSidebarWidth)

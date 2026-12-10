@@ -1,12 +1,13 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/audio/audio_decode.dart';
 import 'package:kapy_notes/speech/local_model_store.dart';
 import 'package:kapy_notes/speech/local_models.dart';
 import 'package:kapy_notes/speech/sherpa_transcriber.dart';
 import 'package:kapy_notes/speech/transcriber.dart';
+
+import 'offline_binding.dart';
 
 /// The only test that can answer "does the local recogniser actually work".
 ///
@@ -20,7 +21,7 @@ import 'package:kapy_notes/speech/transcriber.dart';
 /// in Settings, or by dropping the four files into the store's directory,
 /// whose path this prints when it finds nothing.
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   test('Parakeet turns a recording into words, on this machine', () async {
     final models = LocalModelStore(catalogue: localSpeechModels);

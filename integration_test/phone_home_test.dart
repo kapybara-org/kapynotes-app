@@ -7,20 +7,19 @@
 //     --dart-define=KAPYNOTES_SYNC=false
 //
 // The list comes a day at a time (#203): Today, Yesterday, then the older
-// day, each row under its own day with its time, and a tagged row with its
-// dot after the time. Home is the timeline's rail, which gives only this
-// week its own day headings and folds earlier weeks into cards, so which of
-// Yesterday and the older day sit on it depends on the weekday of the run:
-// the list opens every card, and the test reads the days as the rail names
-// them. Pinned (KAP-302) is a row of cards over the days,
-// with View all and its count, which opens every pinned note as rows;
+// day, each row under its own day with its time, or with its weekday under a
+// day before today's (15O3-0), and a tagged row with its dots before it. Home
+// is the timeline's rail, which gives only this week its own day headings and
+// folds earlier weeks into cards: the list opens every card, and the test
+// reads the days as the rail names them, on a clock fixed at a Tuesday.
+// Pinned (KAP-302) is a row of cards over the days, with View all and its
+// count, which opens every pinned note as rows;
 // Back returns to Notes: the page's arrow and a swipe in from the left edge
 // on both phones, and Android's system back. Folders lists only folders, and
 // a folder's Add notes is a sheet of the notes in no folder (KAP-342). Each
 // state is taken light and dark, and the list again at 2× text, as
 // screenshots in build/screenshots.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -39,6 +38,8 @@ import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:kapy_notes/ui/tag_colours.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../test/support/store_updates.dart';
+import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
 import 'sharing_support.dart' show pumpUntil, shown;
@@ -57,9 +58,13 @@ class _MemoryStore extends LocalStore {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
-  final today = DateTime.now();
+  // A Tuesday in the middle of a month, so which days the rail names, and
+  // which sit under a week's or a month's card, never depends on the day the
+  // test runs: Yesterday is this week's and the older day is a Saturday of
+  // the week before.
+  final today = DateTime(2026, 11, 17, 12);
   final older = DateTime(today.year, today.month, today.day - 3);
   late LayoutPrefs prefs;
 
@@ -133,6 +138,7 @@ void main() {
     await tester.pumpWidget(
       KapyNotesApp(
         store: store,
+        storeUpdates: quietStoreUpdates(store),
         notes: notes,
         rates: offlineRates(store),
         prefs: prefs,
@@ -162,13 +168,23 @@ void main() {
               .first,
         )
         .position;
+    // Opening a month on the rail can bring up its weeks, still folded, so the
+    // card tapped is what has to open, not the count of folded cards that has
+    // to drop.
     while (folded.evaluate().isNotEmpty) {
-      final left = folded.evaluate().length;
-      await tester.ensureVisible(folded.first);
+      final card = folded.first;
+      final key = tester.widget<RecapPeriodCard>(card).key;
+      await tester.ensureVisible(card);
       await tester.pumpAndSettle();
-      await tester.tap(folded.first);
+      await tester.tap(card);
       await tester.pumpAndSettle();
-      expect(folded.evaluate().length, lessThan(left));
+      expect(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is RecapPeriodCard && !widget.open && widget.key == key,
+        ),
+        findsNothing,
+      );
     }
     position.jumpTo(position.minScrollExtent);
     await tester.pumpAndSettle();
@@ -218,22 +234,9 @@ void main() {
     // Pinned's count is View all's badge, not the heading's (KAP-418).
     expect(days[0], 'Pinned');
     expect(days[1], startsWith('Today '));
-    // Weeks start where the device's region says, Sunday when it says
-    // nothing. A day of an earlier week is under its card, named by its
+    expect(days[2], startsWith('Yesterday '));
+    // The older day is in an earlier week, under its card, named by its
     // weekday and date alone.
-    final start = RegionTime.current.value.firstWeekday ?? DateTime.sunday;
-    final yesterday = DateTime(today.year, today.month, today.day - 1);
-    final weekStart = DateTime(
-      today.year,
-      today.month,
-      today.day - (today.weekday - start) % 7,
-    );
-    expect(
-      days[2],
-      yesterday.isBefore(weekStart)
-          ? endsWith(' ${yesterday.day}')
-          : startsWith('Yesterday '),
-    );
     expect(days[3], endsWith(' ${older.day}'));
     final tops = [
       for (var i = 0; i < days.length; i++)
@@ -243,17 +246,19 @@ void main() {
     expect(tester.getTopLeft(pinnedCards).dy, greaterThan(tops[0]));
     expect(tester.getBottomLeft(pinnedCards).dy, lessThan(tops[1]));
 
-    for (final (title, day, time) in [
-      // In the simulator's own clock, 12- or 24-hour.
+    // Today's rows keep their time. A row under an earlier day's heading names
+    // its weekday, as the heading names the day (15O3-0).
+    for (final (title, day, stamp) in [
+      // Today's in the phone's own clock, 12- or 24-hour.
       ('Call with Arjun', 0, clockTime(DateTime(2000, 1, 1, 9, 12))),
-      ('Groceries', 1, clockTime(DateTime(2000, 1, 1, 18, 40))),
-      ('Offsite agenda', 2, clockTime(DateTime(2000, 1, 1, 10))),
+      ('Groceries', 1, 'Mon'),
+      ('Offsite agenda', 2, 'Sat'),
     ]) {
       final top = tester.getTopLeft(row(title)).dy;
       expect(top, greaterThan(tops[day + 1]), reason: title);
       if (day < 2) expect(top, lessThan(tops[day + 2]), reason: title);
       expect(
-        find.descendant(of: row(title), matching: find.text(time)),
+        find.descendant(of: row(title), matching: find.text(stamp)),
         findsOneWidget,
         reason: title,
       );
@@ -263,15 +268,14 @@ void main() {
       matching: find.byType(TagDots),
     );
     expect(dots, findsOneWidget);
+    // On Home's rows the dots come before the date; only a page's rows, as
+    // Pinned's, keep them after it in a slot of their own.
     expect(
-      tester.getTopLeft(dots).dx,
-      greaterThan(
+      tester.getTopRight(dots).dx,
+      lessThan(
         tester
-            .getTopRight(
-              find.descendant(
-                of: row('Groceries'),
-                matching: find.text(clockTime(DateTime(2000, 1, 1, 18, 40))),
-              ),
+            .getTopLeft(
+              find.descendant(of: row('Groceries'), matching: find.text('Mon')),
             )
             .dx,
       ),
@@ -360,8 +364,8 @@ void main() {
     }
 
     final title = find.byKey(const ValueKey('phone-list-title'));
-    await tap('bar-folders');
-    expect(tester.widget<Text>(title).data, 'Folders');
+    await tap('home-title-folders');
+    expect(find.byKey(const ValueKey('phone-folders')), findsOneWidget);
     expect(find.byKey(const ValueKey('folders-drawings-tile')), findsOneWidget);
     expect(find.textContaining('Deck flow · '), findsOneWidget);
     for (final name in ['Work', 'Clients', 'Acme', 'Product', 'Personal']) {
@@ -378,6 +382,7 @@ void main() {
     await board('m03-drawings');
 
     await tap('bar-notes');
+    await tap('home-title-notes');
     await tester.longPress(find.byKey(const ValueKey('phone-new')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('phone-new-dim')), findsOneWidget);
@@ -417,7 +422,7 @@ void main() {
         find.descendant(of: sheet, matching: find.text(text));
     for (final mode in [AppearanceMode.dark, AppearanceMode.light]) {
       prefs.appearance = mode;
-      await tap(find.byKey(const ValueKey('bar-folders')));
+      await tap(find.byKey(const ValueKey('home-title-folders')));
       expect(find.text('Not in a folder'), findsNothing);
       expect(row('Groceries'), findsNothing);
       await board('folders-only-folders', mode);
@@ -467,7 +472,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await tap(find.byKey(const ValueKey('bar-folders')));
+    await tap(find.byKey(const ValueKey('home-title-folders')));
     await shot(tester, 'kap352-folders');
     await tap(find.text('Clients'));
     expect(row('Call with Arjun'), findsOneWidget);

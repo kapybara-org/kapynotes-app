@@ -154,7 +154,8 @@ bool Win32Window::Create(const std::wstring& title,
 }
 
 bool Win32Window::Show() {
-  return ShowWindow(window_handle_, SW_SHOWNORMAL);
+  return ShowWindow(window_handle_,
+                    IsIconic(window_handle_) ? SW_RESTORE : SW_SHOWNORMAL);
 }
 
 // static

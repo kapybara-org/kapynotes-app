@@ -98,7 +98,13 @@ class Sharing extends ChangeNotifier {
 
   /// Whether the server cannot be reached right now. Every action here asks
   /// it first, so they wait until it can.
-  bool get isOffline => _sync.status == SyncStatus.offline;
+  bool get isOffline =>
+      _sync.status == SyncStatus.offline ||
+      _sync.status == SyncStatus.unreachable;
+
+  /// Whether that is because this device has no network, rather than the
+  /// server not answering.
+  bool get noNetwork => _sync.status == SyncStatus.offline;
 
   /// Whether sync is holding [spaceId] back until somebody in it has Pro.
   bool needsPro(String spaceId) => _sync.spacesNeedingPro.contains(spaceId);
@@ -1359,29 +1365,59 @@ class ShareGroup {
   /// "With Priya", "With Aoife and Kwame", "From Wen", "Waiting for tomas",
   /// and "With Aoife, waiting for kwame" while only some have joined.
   String get title {
-    final firsts = [for (final person in people) person.firstName];
-    String nameOf(int index) =>
-        firsts.where((first) => first == firsts[index]).length > 1
-        ? people[index].name
-        : firsts[index];
-    String list(Iterable<String> names) => switch (names.toList()) {
-      [final one] => one,
-      [final one, final two] => '$one and $two',
-      [final one, final two, final three] => '$one, $two and $three',
-      final many => '${many[0]}, ${many[1]} and ${many.length - 2} others',
-    };
-    final all = [for (var i = 0; i < people.length; i++) nameOf(i)];
-    if (kind == ShareGroupKind.from) return 'From ${list(all)}';
-    if (kind == ShareGroupKind.waiting) return 'Waiting for ${list(all)}';
-    final invited = [
-      for (var i = 0; i < people.length; i++)
-        if (people[i].isInvited) nameOf(i),
-    ];
+    final all = _list(_shortNames);
+    if (kind == ShareGroupKind.from) return 'From $all';
+    if (kind == ShareGroupKind.waiting) return 'Waiting for $all';
+    final invited = _invited;
     final joined = [
-      for (var i = 0; i < people.length; i++)
-        if (!people[i].isInvited) nameOf(i),
+      for (final (index, name) in _shortNames.indexed)
+        if (!people[index].isInvited) name,
     ];
-    if (invited.isEmpty || joined.isEmpty) return 'With ${list(all)}';
-    return 'With ${list(joined)}, waiting for ${list(invited)}';
+    if (invited.isEmpty || joined.isEmpty) return 'With $all';
+    return 'With ${_list(joined)}, waiting for ${_list(invited)}';
   }
+
+  /// Who a phone's Shared heading names: one person in full, "Priya Nair",
+  /// or several by their first names, "Aoife and Kwame".
+  String get names =>
+      people.length == 1 ? people.single.name : _list(_shortNames);
+
+  /// The quiet line under [names] on a phone, for its [notes]: which way
+  /// they go and how many, "Shared 1 note with you" or "You shared 2 notes",
+  /// and who hasn't joined yet.
+  String line(int notes) {
+    final count = notes == 1 ? '1 note' : '$notes notes';
+    final invited = _invited;
+    return switch (kind) {
+      ShareGroupKind.from => 'Shared $count with you',
+      ShareGroupKind.waiting => 'You shared $count · not joined yet',
+      ShareGroupKind.sharedWith when invited.isEmpty => 'You shared $count',
+      ShareGroupKind.sharedWith =>
+        'You shared $count · waiting for ${_list(invited)}',
+    };
+  }
+
+  /// Each person by their first name, or their whole name where two share
+  /// a first name.
+  List<String> get _shortNames {
+    final firsts = [for (final person in people) person.firstName];
+    return [
+      for (final (index, first) in firsts.indexed)
+        firsts.where((other) => other == first).length > 1
+            ? people[index].name
+            : first,
+    ];
+  }
+
+  List<String> get _invited => [
+    for (final (index, name) in _shortNames.indexed)
+      if (people[index].isInvited) name,
+  ];
+
+  static String _list(List<String> names) => switch (names) {
+    [final one] => one,
+    [final one, final two] => '$one and $two',
+    [final one, final two, final three] => '$one, $two and $three',
+    final many => '${many[0]}, ${many[1]} and ${many.length - 2} others',
+  };
 }

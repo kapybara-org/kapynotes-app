@@ -28,7 +28,10 @@ typedef MarkdownRunStyle =
 /// * Given a width, the columns are shrunk to fit inside it and cell words wrap
 ///   onto as many lines as they need. A phone's writing column is narrower than
 ///   most tables, and hiding half a cell behind an ellipsis is no way to edit
-///   one.
+///   one. Given a [reach] past that width too, a table that wants more room
+///   than the writing column takes it, up to the reach, before any words wrap.
+///   A table whose longest words alone need more than the reach keeps them
+///   whole, and is scrolled sideways inside a frame the reach wide.
 ///
 /// Either way a `<br>` in a cell starts a new line of it, so a cell has as
 /// many lines as it was written with at the least: one each, cut short one by
@@ -41,10 +44,14 @@ class TableGeometry {
     required TextScaler scaler,
     required MarkdownRunStyle runStyle,
     this.fitToWidth,
+    double? reach,
     this.fill = false,
     this.minRowHeight = 0,
+    Color? hintColor,
     TableGeometry? reuse,
-  }) {
+  }) : reach = fitToWidth == null
+           ? null
+           : math.max(fitToWidth, reach ?? fitToWidth) {
     final fitting = fitToWidth != null;
     final count = table.rows.fold<int>(
       0,
@@ -54,6 +61,8 @@ class TableGeometry {
     // The longest word in each column: narrower than that, a word has to be
     // broken in the middle to fit.
     final longestWord = List<double>.filled(count, 0);
+    // Each column's header on one line.
+    final heading = List<double>.filled(count, 0);
 
     for (final row in table.rows) {
       final source = analysis.text.substring(row.start, row.end);
@@ -66,6 +75,9 @@ class TableGeometry {
         for (var c = 0; c < kept.widths.length; c++) {
           natural[c] = math.max(natural[c], kept.widths[c].natural);
           longestWord[c] = math.max(longestWord[c], kept.widths[c].longestWord);
+          if (row.header) {
+            heading[c] = math.max(heading[c], kept.widths[c].natural);
+          }
         }
         continue;
       }
@@ -85,13 +97,24 @@ class TableGeometry {
             ),
         ];
         final broken = words.any((span) => span.text!.contains('\n'));
+        final hinted =
+            row.header &&
+            hintColor != null &&
+            words.every((span) => span.text!.isEmpty);
         final painter = TextPainter(
-          text: TextSpan(
-            style: base,
-            children: fitting || !broken
-                ? words
-                : _cutShort(words, base, scaler, maxCellWidth),
-          ),
+          text: hinted
+              ? TextSpan(
+                  text: hintFor(c),
+                  style: runStyle(base, const {
+                    MarkdownStyle.tableHeader,
+                  }, '').copyWith(color: hintColor),
+                )
+              : TextSpan(
+                  style: base,
+                  children: fitting || !broken
+                      ? words
+                      : _cutShort(words, base, scaler, maxCellWidth),
+                ),
           textDirection: TextDirection.ltr,
           textScaler: scaler,
           maxLines: fitting || broken ? null : 1,
@@ -99,8 +122,11 @@ class TableGeometry {
         )..layout(maxWidth: maxCellWidth);
         natural[c] = math.max(natural[c], painter.width);
         longestWord[c] = math.max(longestWord[c], painter.minIntrinsicWidth);
+        if (row.header) heading[c] = math.max(heading[c], painter.width);
         painters.add(painter);
-        sources.add(sourcesOf(analysis, cell, painter.plainText));
+        sources.add(
+          hinted ? const [] : sourcesOf(analysis, cell, painter.plainText),
+        );
         widths.add((
           natural: painter.width,
           longestWord: painter.minIntrinsicWidth,
@@ -117,24 +143,48 @@ class TableGeometry {
       for (var c = 0; c < count; c++)
         c < dashes.length ? markdownTableColumnWidth(dashes[c]) : null,
     ];
-    columns = fitting && set.any((width) => width != null)
-        ? _preferred([
-            for (var c = 0; c < count; c++)
-              (set[c] == null ? natural[c] : set[c]! * charWidth) + padding * 2,
-          ], fitToWidth!)
+    final wanted = [
+      for (var c = 0; c < count; c++)
+        (set[c] == null ? natural[c] : set[c]! * charWidth) + padding * 2,
+    ];
+    minimums = [
+      for (var c = 0; c < count; c++)
+        math.min(
+          natural[c] + padding * 2,
+          math.max(minColumnWidth, longestWord[c] + padding * 2),
+        ),
+    ];
+    readable = [
+      for (var c = 0; c < count; c++)
+        math.min(
+          natural[c] + padding * 2,
+          math.max(
+            minimums[c],
+            math.max(
+                  heading[c],
+                  math.min(
+                    natural[c],
+                    scaler.scale(base.fontSize ?? 14) * readableEms,
+                  ),
+                ) +
+                padding * 2,
+          ),
+        ),
+    ];
+    final sized = set.any((width) => width != null);
+    final measured = fitting && sized
+        ? _preferred(wanted, minimums, this.reach!)
         : fitting
         ? _fitted(
             [for (final width in natural) width + padding * 2],
-            [for (final width in longestWord) width + padding * 2],
-            fitToWidth!,
-            minColumnWidth,
+            readable,
+            this.reach!,
           )
         : [for (final width in natural) width + padding * 2];
     // A table someone has sized keeps those sizes rather than stretching.
-    if (fill && fitting && set.every((width) => width == null)) {
-      final spare = fitToWidth! - width;
-      if (spare > 0) columns[0] += spare;
-    }
+    columns = fill && fitting && !sized
+        ? _evened(measured, fitToWidth!)
+        : measured;
 
     // Measured again inside the column each cell ended up with, so that words
     // too long for it wrap rather than spill over the next one.
@@ -159,9 +209,12 @@ class TableGeometry {
   /// cells' painters stay [measured]'s, and go when it is disposed.
   TableGeometry._movedTo(this.table, TableGeometry measured)
     : fitToWidth = measured.fitToWidth,
+      reach = measured.reach,
       fill = measured.fill,
       minRowHeight = measured.minRowHeight {
     columns = measured.columns;
+    minimums = measured.minimums;
+    readable = measured.readable;
     charWidth = measured.charWidth;
     for (var i = 0; i < table.rows.length; i++) {
       final row = measured.table.rows[i];
@@ -178,6 +231,10 @@ class TableGeometry {
     }
   }
 
+  /// The grey words an empty header cell shows in place of its own, which
+  /// are never written into the note: what a new table's headers start as.
+  static String hintFor(int column) => 'Column ${column + 1}';
+
   /// The air between a cell's words and its column's edges, and above and
   /// below them: Paper's 14 across and 36px rows.
   static const double padding = 14;
@@ -190,6 +247,31 @@ class TableGeometry {
   /// The narrowest a column is shrunk to when a table is fitted. Below this
   /// there is nothing left to read and nothing worth tapping.
   static const double minColumnWidth = padding * 2 + 24;
+
+  /// How wide, in ems of the cells' face, a long cell's lines stay when the
+  /// table is fitted: about 25 characters. Narrower, and a sentence reads a
+  /// word or two at a time.
+  static const double readableEms = 12;
+
+  /// How wide the window onto the grid is: the whole grid, up to [reach].
+  double get frameWidth => math.min(width, reach ?? width);
+
+  /// Where the frame's left edge is, from the writing column's: a grid wider
+  /// than the column reaches out as far on either side of it.
+  double get frameLeft =>
+      math.min(0, ((fitToWidth ?? frameWidth) - frameWidth) / 2);
+
+  /// How far the grid can be scrolled sideways inside its frame.
+  double get maxScroll => math.max(0, width - frameWidth);
+
+  /// How far the grid is scrolled sideways inside its frame. The editor keeps
+  /// it for each table and sets it on whichever grid is drawn.
+  double get scroll => _scroll;
+  double _scroll = 0;
+  set scroll(double value) => _scroll = value.clamp(0, maxScroll).toDouble();
+
+  /// Where the grid's left edge is drawn, from the writing column's.
+  double get left => frameLeft - _scroll;
 
   final MarkdownTable table;
 
@@ -209,23 +291,82 @@ class TableGeometry {
     return width;
   }
 
-  /// Widths someone set, kept while they fit in [available], and all scaled
-  /// down together when they do not: a set width is a preference, and a table
-  /// never runs out of the column it is written in.
-  static List<double> _preferred(List<double> wanted, double available) {
-    final total = wanted.fold<double>(0, (sum, width) => sum + width);
-    if (total <= available) return wanted;
-    return [
-      for (final width in wanted)
-        math.max(minColumnWidth, width * available / total),
+  /// [widths] widened to fill [available], the narrowest first, until the
+  /// columns are as wide as each other or as wide as their words want: the
+  /// even columns Word and Docs start a table with, where a column that wants
+  /// more than its share keeps it.
+  static List<double> _evened(List<double> widths, double available) {
+    final total = widths.fold<double>(0, (sum, width) => sum + width);
+    if (total >= available) return widths;
+    final widest = [...widths]..sort((a, b) => b.compareTo(a));
+    var rest = available;
+    var count = widths.length;
+    for (final width in widest) {
+      if (width <= rest / count) break;
+      rest -= width;
+      count--;
+    }
+    final share = rest / count;
+    return [for (final width in widths) math.max(width, share)];
+  }
+
+  /// Widths someone set, kept while they fit in [available]. When they do not,
+  /// each column gives up its room above its [minimum] in proportion to how
+  /// much it has, so a column someone widened takes the loss and the others keep
+  /// their words whole. When the minimums alone do not fit, the table keeps
+  /// them and scrolls.
+  static List<double> _preferred(
+    List<double> wanted,
+    List<double> minimum,
+    double available,
+  ) {
+    final floored = [
+      for (var c = 0; c < wanted.length; c++) math.max(wanted[c], minimum[c]),
     ];
+    final total = floored.fold<double>(0, (sum, width) => sum + width);
+    if (total <= available) return floored;
+    final needed = minimum.fold<double>(0, (sum, width) => sum + width);
+    if (needed >= available) return minimum;
+    final share = (available - needed) / (total - needed);
+    return [
+      for (var c = 0; c < floored.length; c++)
+        minimum[c] + (floored[c] - minimum[c]) * share,
+    ];
+  }
+
+  /// The narrowest each column may be and keep its longest word whole, the
+  /// padding included: where a dragged border stops, and the floor a fitted
+  /// table shrinks a column to while every column's can still fit.
+  late final List<double> minimums;
+
+  /// The narrowest a fitted column goes before the table scrolls instead: its
+  /// longest word, its header on one line, and [readableEms] of its words, or
+  /// its whole width when that is less.
+  late final List<double> readable;
+
+  /// The widest column [column] may be dragged to inside [reach], with every
+  /// other column at its minimum, or null when no width is given.
+  double? maximumWidth(int column) {
+    final available = reach;
+    if (available == null) return null;
+    var others = 0.0;
+    for (var c = 0; c < minimums.length; c++) {
+      if (c != column) others += minimums[c];
+    }
+    return math.max(minimums[column], available - others);
   }
 
   /// The width the table is fitted into, or null to let it be its natural size.
   final double? fitToWidth;
 
-  /// Whether a table narrower than [fitToWidth] is widened to it, its first
-  /// column taking what is spare, as Paper's page sets a table.
+  /// The widest a table that wants more room than [fitToWidth] grows to, at
+  /// least [fitToWidth]: on the page, the window less its margins. Null when no
+  /// width is given.
+  final double? reach;
+
+  /// Whether a table narrower than [fitToWidth] is widened to it, its columns
+  /// sharing what is spare so that they start out even, as a new table does in
+  /// Word and Docs.
   final bool fill;
 
   /// The shortest a row may be, whatever its words need. The editor passes the
@@ -438,8 +579,18 @@ class TableGeometry {
     };
     return Offset(
       padding + math.max(0, aligned),
-      (rowHeight(row) - painter.height) / 2,
+      wordsTop(row, painter.height),
     );
+  }
+
+  /// How far below [row]'s top a cell's words [height] tall start: centred
+  /// in a row of one line, and at the top of a row that a cell of several
+  /// lines made taller, as in Word and Google Docs.
+  double wordsTop(MarkdownTableRow row, double height) {
+    final rowHeight = this.rowHeight(row);
+    return rowHeight > minRowHeight
+        ? verticalPadding
+        : (rowHeight - height) / 2;
   }
 
   /// The words a cell has room for, inside its padding.
@@ -447,24 +598,24 @@ class TableGeometry {
       ? 0
       : columns[column] - padding * 2;
 
-  /// Where a column's left edge sits, measured from the grid's own left edge.
+  /// Where a column's left edge is drawn, from the writing column's left edge.
   double columnLeft(int column) {
-    var x = 0.0;
+    var x = left;
     for (var c = 0; c < column && c < columns.length; c++) {
       x += columns[c];
     }
     return x;
   }
 
-  /// Which column [dx] falls in, measured from the grid's left edge, or null
-  /// outside the grid.
+  /// Which column [dx] falls in, measured from the writing column's left
+  /// edge, or null outside the grid or its frame.
   ///
   /// A caller hit-testing a tap clamps this itself: the edge of the last column
   /// is the edge of the table, and whether a press there counts is a question
   /// about taps rather than about geometry.
   int? columnAt(double dx) {
-    if (dx < 0) return null;
-    var x = 0.0;
+    if (dx < frameLeft || dx >= frameLeft + frameWidth) return null;
+    var x = left;
     for (var c = 0; c < columns.length; c++) {
       x += columns[c];
       if (dx < x) return c;
@@ -555,37 +706,22 @@ class TableGeometry {
   /// column of numbers therefore loses the room, which is the sharing a reader
   /// would choose.
   ///
-  /// No column is capped below its longest word while every column's longest
-  /// word still fits: a phone-width table whose prose column broke `breakfast`
-  /// into `breakfa` and `st` while a column of short labels kept its whole
-  /// width was the wrong way round. Only when even that cannot fit are words
-  /// broken, and then every column gives up room in proportion to its longest
-  /// word — or all share it equally below [floor] each; a table that narrow is
-  /// hard to read either way, and this at least keeps it inside the writing
-  /// column.
+  /// No column is capped below its [minimum]: its longest word, its header on
+  /// one line and a readable measure of its words. A phone-width table whose
+  /// prose column broke `breakfast` into `breakfa` and `st`, or ran a word
+  /// or two a line, while a column of short labels kept its whole width was
+  /// the wrong way round. When the minimums cannot fit, every column keeps its
+  /// own and the table scrolls sideways.
   static List<double> _fitted(
     List<double> natural,
-    List<double> longestWord,
+    List<double> minimum,
     double available,
-    double floor,
   ) {
     if (natural.isEmpty) return natural;
     double sum(Iterable<double> widths) =>
         widths.fold<double>(0, (sum, width) => sum + width);
     if (sum(natural) <= available) return natural;
-    final minimum = [
-      for (var i = 0; i < natural.length; i++)
-        math.min(natural[i], math.max(floor, longestWord[i])),
-    ];
-    final needed = sum(minimum);
-    if (needed > available) {
-      if (available <= floor * natural.length) {
-        final each = available / natural.length;
-        return [for (var i = 0; i < natural.length; i++) each];
-      }
-      final share = available / needed;
-      return [for (final width in minimum) width * share];
-    }
+    if (sum(minimum) >= available) return minimum;
     List<double> capped(double cap) => [
       for (var i = 0; i < natural.length; i++)
         math.max(minimum[i], math.min(natural[i], cap)),
@@ -676,7 +812,16 @@ double placeholderLineOverhead({
   return _overheads[key] = math.max(0, next - top - asked);
 }
 
-typedef _Key = (String, TextStyle, TextScaler, double?, bool, double, Object?);
+typedef _Key = (
+  String,
+  TextStyle,
+  TextScaler,
+  double?,
+  double?,
+  bool,
+  double,
+  Object?,
+);
 
 /// The geometry of a note's tables, kept for as long as each table's words
 /// and the style it is drawn in stay the same.
@@ -693,8 +838,10 @@ class TableGeometryCache {
   Map<_Key, TableGeometry> _previous = {};
   MarkdownAnalysis? _analysis;
 
-  /// [style] names whatever else [runStyle] draws with, such as the theme's
-  /// colours: a grid is measured again when it changes.
+  /// [style] names whatever else [runStyle] and [hintColor] draw with, such
+  /// as the theme's colours: a grid is measured again when it changes.
+  /// [hintColor] draws [TableGeometry.hintFor] in an empty header cell, and
+  /// none is drawn without it.
   TableGeometry of({
     required MarkdownTable table,
     required MarkdownAnalysis analysis,
@@ -702,8 +849,10 @@ class TableGeometryCache {
     required TextScaler scaler,
     required MarkdownRunStyle runStyle,
     double? fitToWidth,
+    double? reach,
     bool fill = false,
     double minRowHeight = 0,
+    Color? hintColor,
     Object? style,
   }) {
     if (!identical(analysis, _analysis)) {
@@ -717,6 +866,7 @@ class TableGeometryCache {
       base,
       scaler,
       fitToWidth,
+      reach,
       fill,
       minRowHeight,
       style,
@@ -731,8 +881,10 @@ class TableGeometryCache {
           scaler: scaler,
           runStyle: runStyle,
           fitToWidth: fitToWidth,
+          reach: reach,
           fill: fill,
           minRowHeight: minRowHeight,
+          hintColor: hintColor,
         );
     return identical(measured.table, table)
         ? measured
@@ -751,8 +903,10 @@ class TableGeometryCache {
     required TextScaler scaler,
     required MarkdownRunStyle runStyle,
     required double? fitToWidth,
+    required double? reach,
     required bool fill,
     required double minRowHeight,
+    required Color? hintColor,
   }) {
     final before = _previous.entries
         .where(
@@ -763,7 +917,8 @@ class TableGeometryCache {
               entry.key.$4 == key.$4 &&
               entry.key.$5 == key.$5 &&
               entry.key.$6 == key.$6 &&
-              entry.key.$7 == key.$7,
+              entry.key.$7 == key.$7 &&
+              entry.key.$8 == key.$8,
         )
         .firstOrNull;
     if (before != null) _previous.remove(before.key);
@@ -774,8 +929,10 @@ class TableGeometryCache {
       scaler: scaler,
       runStyle: runStyle,
       fitToWidth: fitToWidth,
+      reach: reach,
       fill: fill,
       minRowHeight: minRowHeight,
+      hintColor: hintColor,
       reuse: before?.value,
     );
     before?.value.dispose();

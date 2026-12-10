@@ -16,7 +16,7 @@ import 'recap_fixtures.dart';
 import 'recap_story_samples.dart';
 
 void main() {
-  final thursday = dayOf(DateTime(2026, 11, 19));
+  final november = periodOf(DateTime(2026, 11, 19), RecapKind.month);
   final made = DateTime(2026, 11, 20, 9);
   late RecapWorld world;
 
@@ -55,22 +55,21 @@ void main() {
   });
 
   KapyChat recap() {
-    final material = world.material(thursday);
+    final material = world.material(november);
     return recapChat(
       null,
       record: RecapRecord(
-        period: thursday,
+        period: november,
         timeZone: 'UTC',
         firstWeekday: DateTime.monday,
         madeAt: made,
-        numbers: RecapNumbers.of(world.digest(thursday), material),
+        numbers: RecapNumbers.of(world.digest(november), material),
         fingerprint: material.fingerprint,
       ),
       answer: [
         'TITLE: A full day',
         'HIGHLIGHT: Trip | Booked, one left to pay',
         'HIGHLIGHT: Plan | The plan for today',
-        'QUOTE: Pricing call | 0:10 | We ship the annual plan first.',
         'NEXT: Pay for the trip',
       ].join('\n'),
       model: KapyModel.cloud,
@@ -85,25 +84,21 @@ void main() {
   }) async {
     write(hidden: hidden, hiddenAt: hiddenAt);
     await world.load();
-    return RecapStory.read(chat, world.material(thursday))!;
+    return RecapStory.read(chat, world.material(november))!;
   }
 
   group('opening a recap again', () {
-    test('reads its newest answer against what the day holds now', () async {
+    test('reads its newest answer against what the month holds now', () async {
       final story = await reopen(recap());
-      expect(story.name, 'Recap · Thu 19');
+      expect(story.name, 'Recap · November');
       expect(story.title, 'A full day');
       expect(story.lines.highlights.map((it) => it.noteId), ['trip', 'plan']);
-      expect(story.lines.quote?.at, const Duration(seconds: 10));
-      expect(story.voice?.hash, 'call');
       expect(story.done, ['Book']);
       expect(story.open, ['Pay']);
       expect(story.cards, [
         RecapCard.cover,
-        RecapCard.numbers,
-        RecapCard.highlights,
-        RecapCard.tasks,
-        RecapCard.voice,
+        RecapCard.calendar,
+        RecapCard.topics,
         RecapCard.closing,
       ]);
     });
@@ -113,7 +108,6 @@ void main() {
       expect(story.lines.highlights.map((it) => it.noteId), ['plan']);
       expect(story.done, isEmpty);
       expect(story.open, isEmpty);
-      expect(story.cards, isNot(contains(RecapCard.tasks)));
       expect(story.numbers.counts.tasksDone, 1, reason: 'numbers stay as made');
     });
 
@@ -139,36 +133,26 @@ void main() {
       );
       final story = RecapStory.read(
         chat,
-        world.material(thursday),
+        world.material(november),
         gone: {'Secret plan'},
       )!;
-      expect(story.title, 'Your day');
+      expect(story.title, 'Your month');
       expect(story.lines.topics, isEmpty);
       expect(story.lines.next, isNull);
       expect(story.lines.highlights.map((it) => it.noteId), ['plan']);
       expect(story.note.body.toLowerCase(), isNot(contains('secret')));
     });
 
-    test(
-      'drops the quote of a voice note hidden since, and its card',
-      () async {
-        final story = await reopen(recap(), hidden: {'standup'});
-        expect(story.lines.quote, isNull);
-        expect(story.voice, isNull);
-        expect(story.cards, isNot(contains(RecapCard.voice)));
-      },
-    );
-
     test('drops a highlight of a note deleted since', () async {
       final chat = recap();
       world.notes.removeWhere((note) => note.id == 'plan');
       await world.load();
-      final story = RecapStory.read(chat, world.material(thursday))!;
+      final story = RecapStory.read(chat, world.material(november))!;
       expect(story.lines.highlights.map((it) => it.noteId), ['trip']);
     });
 
     test(
-      'with nothing left to show, leaves out the cards, never empty',
+      'with every note hidden since, still shows the month’s cards',
       () async {
         final story = await reopen(
           recap(),
@@ -177,7 +161,8 @@ void main() {
         );
         expect(story.cards, [
           RecapCard.cover,
-          RecapCard.numbers,
+          RecapCard.calendar,
+          RecapCard.topics,
           RecapCard.closing,
         ]);
         expect(story.title, 'A full day');
@@ -195,8 +180,8 @@ void main() {
         messages: [asked.messages.first],
         recap: asked.recap,
       );
-      final story = RecapStory.read(chat, world.material(thursday))!;
-      expect(story.title, 'Your day');
+      final story = RecapStory.read(chat, world.material(november))!;
+      expect(story.title, 'Your month');
       expect(story.lines.text, isEmpty);
       expect(story.wordsGone, isFalse);
       expect(story.dropped, isFalse);
@@ -214,7 +199,7 @@ void main() {
         model: KapyModel.cloud,
         messages: const [],
       );
-      expect(RecapStory.read(plain, world.material(thursday)), isNull);
+      expect(RecapStory.read(plain, world.material(november)), isNull);
     });
   });
 
@@ -223,13 +208,12 @@ void main() {
     const answer = [
       'TITLE: A full day',
       'HIGHLIGHT: Trip | Booked, one left to pay',
-      'QUOTE: Pricing call | 0:10 | We ship the annual plan first.',
       'NEXT: Pay for it before Friday',
     ];
 
     /// The day's recap, its one part having read every note of the day.
     KapyChat parted() {
-      final material = world.material(thursday);
+      final material = world.material(november);
       final record = recapOf(recap())!;
       return recapChat(
         null,
@@ -269,7 +253,7 @@ void main() {
         archivedAt: archivedAt,
       );
       await world.load();
-      return RecapStory.read(chat, world.material(thursday))!;
+      return RecapStory.read(chat, world.material(november))!;
     }
 
     Future<MemoryStore> storeAt(DateTime now) async {
@@ -284,7 +268,6 @@ void main() {
       expect(story.lines.next, isNull, reason: 'Pay for it before Friday');
       expect(story.lines.title, isNull);
       expect(story.lines.highlights, isEmpty);
-      expect(story.lines.quote, isNull, reason: 'the part read the trip too');
       expect(story.wordsGone, isTrue);
       expect(story.note.body.toLowerCase(), isNot(contains('friday')));
     }
@@ -321,7 +304,7 @@ void main() {
         now: later,
       )!;
       expect(
-        RecapStory.read(pruned, world.material(thursday))!.wordsGone,
+        RecapStory.read(pruned, world.material(november))!.wordsGone,
         isTrue,
         reason: 'the answer before it, under the same record, had words',
       );
@@ -339,7 +322,6 @@ void main() {
       );
       expect(story.lines.next, 'Pay for it before Friday');
       expect(story.lines.title, 'A full day');
-      expect(story.lines.quote, isNotNull);
       expect(story.wordsGone, isFalse);
     });
 
@@ -362,7 +344,6 @@ void main() {
       final story = await reopenWith(parted(), archivedAt: since);
       expect(story.lines.next, 'Pay for it before Friday');
       expect(story.lines.title, 'A full day');
-      expect(story.lines.quote, isNotNull);
       expect(story.wordsGone, isFalse);
     });
 
@@ -373,7 +354,6 @@ void main() {
         void expectKept(RecapStory story, String how) {
           expect(story.lines.next, 'Pay for it before Friday', reason: how);
           expect(story.lines.title, 'A full day', reason: how);
-          expect(story.lines.quote, isNotNull, reason: how);
           expect(story.wordsGone, isFalse, reason: how);
         }
 
@@ -381,10 +361,10 @@ void main() {
 
         await storeAt(DateTime.utc(2026, 11, 25));
         world.store.holdDelete(['trip']);
-        expectKept(RecapStory.read(chat, world.material(thursday))!, 'held');
+        expectKept(RecapStory.read(chat, world.material(november))!, 'held');
         world.store.deleteAll(['trip']);
         expect(world.store.tombstones.single.deletedAt.isAfter(made), isTrue);
-        expectAllLeftOut(RecapStory.read(chat, world.material(thursday))!);
+        expectAllLeftOut(RecapStory.read(chat, world.material(november))!);
       },
     );
 
@@ -392,7 +372,7 @@ void main() {
       final chat = parted();
       await storeAt(DateTime.utc(2026, 11, 25));
       world.store.delete('trip');
-      expectAllLeftOut(RecapStory.read(chat, world.material(thursday))!);
+      expectAllLeftOut(RecapStory.read(chat, world.material(november))!);
     });
 
     test('a delete arriving by sync takes its words out', () async {
@@ -403,7 +383,7 @@ void main() {
           Tombstone(id: 'trip', deletedAt: DateTime.utc(2026, 11, 24)),
         ],
       );
-      expectAllLeftOut(RecapStory.read(chat, world.material(thursday))!);
+      expectAllLeftOut(RecapStory.read(chat, world.material(november))!);
     });
 
     test('a delete less than a day before the recap was made takes its words '
@@ -415,7 +395,7 @@ void main() {
         world.store.applyRemote(
           tombstones: [Tombstone(id: 'trip', deletedAt: made.subtract(before))],
         );
-        return RecapStory.read(chat, world.material(thursday))!;
+        return RecapStory.read(chat, world.material(november))!;
       }
 
       expectAllLeftOut(
@@ -431,19 +411,18 @@ void main() {
       final chat = parted();
       await storeAt(DateTime.utc(2026, 11, 25));
       void expectKept(String how) {
-        final story = RecapStory.read(chat, world.material(thursday))!;
+        final story = RecapStory.read(chat, world.material(november))!;
         expect(story.lines.next, 'Pay for it before Friday', reason: how);
         expect(story.lines.title, 'A full day', reason: how);
-        expect(story.lines.quote, isNotNull, reason: how);
         expect(story.wordsGone, isFalse, reason: how);
       }
 
       final before = world.store.trashAll(['trip']);
-      expectAllLeftOut(RecapStory.read(chat, world.material(thursday))!);
+      expectAllLeftOut(RecapStory.read(chat, world.material(november))!);
       world.store.undoTrash(before);
       expectKept('undone');
       world.store.trashAll(['trip']);
-      expectAllLeftOut(RecapStory.read(chat, world.material(thursday))!);
+      expectAllLeftOut(RecapStory.read(chat, world.material(november))!);
       world.store.putBackAll(['trip']);
       expectKept('put back');
     });
@@ -456,7 +435,7 @@ void main() {
       Future<RecapStory> trashedAt(Duration before) async {
         await storeAt(made.subtract(before));
         world.store.trashAll(['trip']);
-        return RecapStory.read(chat, world.material(thursday))!;
+        return RecapStory.read(chat, world.material(november))!;
       }
 
       expectAllLeftOut(
@@ -473,7 +452,7 @@ void main() {
       final local = await storeAt(DateTime.utc(2026, 11, 25));
       world.store.delete('trip');
       final pruned = recapPruned(
-        RecapStory.read(chat, world.material(thursday))!,
+        RecapStory.read(chat, world.material(november))!,
         now: DateTime.utc(2026, 11, 25),
       )!;
       await Future<void>.delayed(Duration.zero);
@@ -484,9 +463,9 @@ void main() {
       world.store = NotesStore(local, now: () => DateTime.utc(2027, 1, 5));
       await world.store.load();
       expect(world.store.tombstones, isEmpty, reason: 'synced, 41 days on');
-      expectAllLeftOut(RecapStory.read(pruned, world.material(thursday))!);
+      expectAllLeftOut(RecapStory.read(pruned, world.material(november))!);
       expect(
-        RecapStory.read(chat, world.material(thursday))!.lines.title,
+        RecapStory.read(chat, world.material(november))!.lines.title,
         'A full day',
         reason: 'without the kept drop, the words would come back',
       );
@@ -501,7 +480,7 @@ void main() {
       await world.store.load();
       world.store.hide('trip');
       final pruned = recapPruned(
-        RecapStory.read(chat, world.material(thursday))!,
+        RecapStory.read(chat, world.material(november))!,
         now: DateTime.utc(2026, 11, 25),
       )!;
       expect(pruned.recap, chat.recap, reason: 'the record stays as made');
@@ -518,11 +497,12 @@ void main() {
         world.store.allNotes.map((note) => note.id),
         isNot(contains('trip')),
       );
-      final story = RecapStory.read(pruned, world.material(thursday))!;
+      final story = RecapStory.read(pruned, world.material(november))!;
       expectAllLeftOut(story);
       expect(story.cards, [
         RecapCard.cover,
-        RecapCard.numbers,
+        RecapCard.calendar,
+        RecapCard.topics,
         RecapCard.closing,
       ]);
       expect(recapPruned(story, now: DateTime.utc(2027, 1, 5)), isNull);
@@ -534,11 +514,11 @@ void main() {
         model: KapyModel.cloud,
         now: DateTime.utc(2027, 1, 5),
       );
-      final fresh = RecapStory.read(remade, world.material(thursday))!;
+      final fresh = RecapStory.read(remade, world.material(november))!;
       expect(fresh.wordsGone, isFalse, reason: 'a remake with words');
       expect(fresh.title, 'A quieter day');
       expect(
-        RecapStory.read(chat, world.material(thursday))!.lines.next,
+        RecapStory.read(chat, world.material(november))!.lines.next,
         'Pay for it before Friday',
         reason: 'unkept, its words come back once the note is gone',
       );
@@ -562,32 +542,35 @@ void main() {
       expectAllLeftOut(await reopenWith(chat, hiddenAt: since));
     });
 
-    test('in a week, only the part that read it loses its words', () async {
-      final week = periodOf(DateTime(2026, 11, 19), RecapKind.week);
+    test('in a month, only the part that read it loses its words', () async {
       world = RecapWorld();
       world.note('deck', '2026-11-16T10:00:00Z', body: 'Deck\nDrafted');
       world.note('fri', '2026-11-20T10:00:00Z', body: 'Friday\nOff early');
       await world.load();
-      final material = world.material(week);
+      final material = world.material(november);
       RecapFilter read(DateTime first, DateTime last) => RecapFilter.of([
         for (final item in material.within(first, last)) item.note.id,
       ]);
       final chat = recapChat(
         null,
         record: RecapRecord(
-          period: week,
+          period: november,
           timeZone: 'UTC',
           firstWeekday: DateTime.monday,
           madeAt: made,
-          numbers: RecapNumbers.of(world.digest(week), material),
+          numbers: RecapNumbers.of(world.digest(november), material),
           fingerprint: material.fingerprint,
           read: [
             (
-              first: 0,
-              last: 3,
-              notes: read(week.first, DateTime(2026, 11, 19)),
+              first: 14,
+              last: 18,
+              notes: read(DateTime(2026, 11, 15), DateTime(2026, 11, 19)),
             ),
-            (first: 4, last: 6, notes: read(DateTime(2026, 11, 20), week.last)),
+            (
+              first: 19,
+              last: 29,
+              notes: read(DateTime(2026, 11, 20), november.last),
+            ),
           ],
         ),
         answer: [
@@ -606,7 +589,7 @@ void main() {
         hiddenAt: since,
       );
       await world.load();
-      final story = RecapStory.read(chat, world.material(week))!;
+      final story = RecapStory.read(chat, world.material(november))!;
       expect(story.lines.title, isNull);
       expect(story.lines.topics, isEmpty);
       expect(story.lines.next, isNull);
@@ -616,14 +599,13 @@ void main() {
       final pruned = recapPruned(story, now: made)!;
       expect(pruned.messages, hasLength(chat.messages.length + 1));
       expect(recapAnswer(pruned), 'HIGHLIGHT: Deck | Drafted on Monday');
-      final again = RecapStory.read(pruned, world.material(week))!;
+      final again = RecapStory.read(pruned, world.material(november))!;
       expect(again.cards, story.cards);
       expect(again.lines.text, story.lines.text);
       expect(again.dropped, isFalse);
     });
 
-    group('in a week, a hide takes out only the parts that read it', () {
-      final week = periodOf(DateTime(2026, 11, 19), RecapKind.week);
+    group('in a month, a hide takes out only the parts that read it', () {
       late RecapMaterial material;
       late KapyChat chat;
 
@@ -631,11 +613,11 @@ void main() {
           recapChat(
             null,
             record: RecapRecord(
-              period: week,
+              period: november,
               timeZone: 'UTC',
               firstWeekday: DateTime.monday,
               madeAt: made,
-              numbers: RecapNumbers.of(world.digest(week), material),
+              numbers: RecapNumbers.of(world.digest(november), material),
               fingerprint: material.fingerprint,
               read: read,
               allRead: allRead,
@@ -657,10 +639,10 @@ void main() {
         world.note('fri', '2026-11-20T10:00:00Z', body: 'Friday\nOff early');
         world.note('sat', '2026-11-21T10:00:00Z', body: 'Saturday\nA walk');
         await world.load();
-        material = world.material(week);
+        material = world.material(november);
         chat = recapReading([
-          (first: 0, last: 3, notes: RecapFilter.of(['deck', 'old'])),
-          (first: 4, last: 6, notes: RecapFilter.of(['fri', 'sat'])),
+          (first: 14, last: 18, notes: RecapFilter.of(['deck', 'old'])),
+          (first: 19, last: 29, notes: RecapFilter.of(['fri', 'sat'])),
         ]);
       });
 
@@ -679,7 +661,7 @@ void main() {
         return RecapStory.read(
           chat,
           RecapMaterial.gather(
-            week,
+            november,
             store: world.store,
             tasks: world.board,
             tags: world.tags,
@@ -709,8 +691,8 @@ void main() {
       test('nothing, where the whole recap\'s filter says no part read it, '
           'whatever the parts say', () async {
         chat = recapReading([
-          (first: 0, last: 3, notes: RecapFilter.of(['deck', 'old', 'fri'])),
-          (first: 4, last: 6, notes: RecapFilter.of(['fri', 'sat'])),
+          (first: 14, last: 18, notes: RecapFilter.of(['deck', 'old', 'fri'])),
+          (first: 19, last: 29, notes: RecapFilter.of(['fri', 'sat'])),
         ], allRead: RecapFilter.of(['deck', 'old', 'sat']));
         final story = await hide('fri');
         expect(story.lines.title, 'Drafts and a walk');
@@ -721,8 +703,8 @@ void main() {
         'a set that does not read back takes out more, never less',
         () async {
           chat = recapReading([
-            (first: 0, last: 3, notes: RecapFilter.of(['deck', 'old'])),
-            (first: 4, last: 6, notes: RecapFilter.of(['fri', 'sat'])),
+            (first: 14, last: 18, notes: RecapFilter.of(['deck', 'old'])),
+            (first: 19, last: 29, notes: RecapFilter.of(['fri', 'sat'])),
           ]);
           KapyChat broken({bool part = false, bool whole = false}) {
             String cut(String bits) => bits.substring(0, bits.length - 4);
@@ -760,8 +742,8 @@ void main() {
         world.note('new', '2026-11-26T10:00:00Z', body: 'New\nAfter it');
         await world.load();
         chat = recapReading([
-          (first: 0, last: 3, notes: RecapFilter.of(['deck', 'old'])),
-          (first: 4, last: 6, notes: RecapFilter.of(['fri', 'sat'])),
+          (first: 14, last: 18, notes: RecapFilter.of(['deck', 'old'])),
+          (first: 19, last: 29, notes: RecapFilter.of(['fri', 'sat'])),
         ]);
         expect((await hide('new')).lines.title, 'Drafts and a walk');
         final recap = chat.recap!;
@@ -817,7 +799,7 @@ void main() {
         return RecapStory.read(
           chat,
           RecapMaterial.gather(
-            week,
+            november,
             store: world.store,
             tasks: world.board,
             tags: world.tags,
@@ -850,8 +832,8 @@ void main() {
         // Made on the 20th on the page of the 17th, which a past day's page
         // or Move to another day allows, so the first part read it.
         chat = recapReading([
-          (first: 0, last: 3, notes: RecapFilter.of(['deck', 'old', 'fri'])),
-          (first: 4, last: 6, notes: RecapFilter.of(['sat'])),
+          (first: 14, last: 18, notes: RecapFilter.of(['deck', 'old', 'fri'])),
+          (first: 19, last: 29, notes: RecapFilter.of(['sat'])),
         ]);
         world.note(
           'fri',
@@ -864,7 +846,7 @@ void main() {
         final story = RecapStory.read(
           chat,
           RecapMaterial.gather(
-            week,
+            november,
             store: world.store,
             tasks: world.board,
             tags: world.tags,
@@ -941,20 +923,19 @@ void main() {
           hiddenAt: '2026-11-18T08:00:00Z',
         );
         final note = story.note;
-        expect(note.names, ['trip', 'standup']);
+        expect(note.names, ['trip']);
         expect(note.body, contains('- Trip: Booked, one left to pay'));
         expect(note.body, isNot(contains('Plan')));
         expect(note.body.split('\n').take(3), [
-          'Recap · Thu 19',
+          'Recap · November',
           'A full day',
-          '3 notes · 1 task done · 1 minute recorded',
+          '3 notes · 1 task done · 1\u00A0minute recorded',
         ]);
-        expect(note.body, contains('“We ship the annual plan first.”'));
       },
     );
 
     test('starts no line of Kapy AI’s with what a note would format', () {
-      final story = sampleDay(
+      final story = sampleYear(
         lines: const RecapLines(
           title: '# - [ ] **Big** [link](https://example.com)',
           next: '> 1. Done',
@@ -989,7 +970,7 @@ void main() {
 
   test('a topic only Kapy AI named comes after, with no count', () {
     final story = RecapStory(
-      record: sampleWeek().record,
+      record: sampleMonth().record,
       lines: const RecapLines(topics: [(name: 'Garden', line: 'Seeds in')]),
     );
     expect(story.topics.last, (
@@ -1008,29 +989,29 @@ void main() {
     final chat = recapChat(
       null,
       record: RecapRecord(
-        period: thursday,
+        period: november,
         timeZone: 'UTC',
         firstWeekday: DateTime.monday,
         madeAt: made,
         numbers: RecapNumbers.of(
-          world.digest(thursday),
-          world.material(thursday),
+          world.digest(november),
+          world.material(november),
         ),
-        fingerprint: world.material(thursday).fingerprint,
+        fingerprint: world.material(november).fingerprint,
       ),
       answer: 'TOPIC: Garden | Seeds in',
       model: KapyModel.cloud,
       now: made,
     );
     expect(
-      RecapStory.read(chat, world.material(thursday))!.topics,
+      RecapStory.read(chat, world.material(november))!.topics,
       contains((name: 'Work', notes: 1, line: null, colour: 'teal')),
     );
     world.tags.recolour(work.id, 'plum');
-    final story = RecapStory.read(chat, world.material(thursday))!;
+    final story = RecapStory.read(chat, world.material(november))!;
     expect(
       story.topics.map((topic) => (topic.name, topic.colour)),
-      unorderedEquals([('Work', 'plum'), ('Travel', null)]),
+      unorderedEquals([('Work', 'plum'), ('Travel', null), ('Garden', null)]),
     );
   });
 
@@ -1042,15 +1023,15 @@ void main() {
     final chat = recapChat(
       null,
       record: RecapRecord(
-        period: thursday,
+        period: november,
         timeZone: 'UTC',
         firstWeekday: DateTime.monday,
         madeAt: made,
         numbers: RecapNumbers.of(
-          world.digest(thursday),
-          world.material(thursday),
+          world.digest(november),
+          world.material(november),
         ),
-        fingerprint: world.material(thursday).fingerprint,
+        fingerprint: world.material(november).fingerprint,
       ),
       answer: 'TITLE: A day',
       model: KapyModel.cloud,
@@ -1059,7 +1040,7 @@ void main() {
     expect(
       RecapStory.read(
         chat,
-        world.material(thursday),
+        world.material(november),
       )!.topics.map((topic) => (topic.name, topic.colour)),
       contains(('話' * 13, 'rose')),
     );
@@ -1069,21 +1050,26 @@ void main() {
     final month = sampleMonth();
     expect(month.day(month.busiest!), DateTime(2026, 11, 18));
     expect(month.run, (DateTime(2026, 11, 15), DateTime(2026, 11, 26)));
-    expect(sampleWeek().day(sampleWeek().busiest!), DateTime(2026, 11, 18));
     expect(sampleYear().run, isNull);
   });
 
-  test('the day set beside the day before', () {
-    expect(sampleDay().comparison, '2 more notes than Wed 18.');
-  });
-
   test('durations and figures', () {
-    expect(recapDuration(1), '1 minute');
-    expect(recapDuration(12), '12 minutes');
-    expect(recapDuration(60), '1 hour');
-    expect(recapDuration(200), '3 h 20');
+    expect(recapDuration(1), '1\u00A0minute');
+    expect(recapDuration(12), '12\u00A0minutes');
+    expect(recapDuration(60), '1\u00A0hour');
+    expect(recapDuration(200), '3\u00A0h\u00A020');
+    expect(recapDuration(1862), '31\u00A0h\u00A02');
     expect(recapFigures(1086), '1,086');
     expect(recapFigures(1234567), '1,234,567');
+  });
+
+  test('a duration never breaks between its number and its unit', () {
+    for (var minutes = 1; minutes <= 6000; minutes++) {
+      final text = recapDuration(minutes);
+      expect(text, isNot(contains(' ')), reason: '$minutes minutes');
+      expect(text, matches(RegExp(r'^[\d,]+\u00A0\S+(\u00A0\d+)?$')));
+    }
+    expect(recapHoursAndMinutes(3, 20), '3\u00A0h\u00A020');
   });
 
   test('shown text has no control or direction characters', () {
@@ -1091,8 +1077,6 @@ void main() {
   });
 
   test('the closing card names what comes next', () {
-    expect(sampleDay().closingLabel, 'What’s next');
-    expect(sampleWeek().closingLabel, 'Next week');
     expect(sampleMonth().closingLabel, 'December');
     expect(sampleYear().closingLabel, 'Into 2027');
     expect(
@@ -1105,6 +1089,14 @@ void main() {
         RecapCard.closing,
       ],
     );
-    expect(sampleWeek().period.kind, RecapKind.week);
+    expect(
+      RecapStory(record: sampleMonth().record, lines: const RecapLines()).cards,
+      [
+        RecapCard.cover,
+        RecapCard.calendar,
+        RecapCard.topics,
+        RecapCard.closing,
+      ],
+    );
   });
 }

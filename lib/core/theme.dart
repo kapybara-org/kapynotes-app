@@ -42,13 +42,20 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   final Color controlBackground;
   final Color controlBorder;
   final Color selectedBackground;
-  final Color selectedBorder;
 
-  /// The keyboard focus ring: the accent, deepened where it would fall under
-  /// 3:1 on a surface a ring can sit on.
+  /// What marks focus: the keyboard focus ring and a focused field's edge. A
+  /// quiet neutral grey, deepened where it would fall under 3:1 on a surface
+  /// a ring can sit on, so focus never reads as the accent.
   final Color focusRing;
   final Color selection;
+
+  /// A row, tile or cell under the pointer on a card or the page: a step
+  /// below [selectedBackground], so what is hovered never reads as chosen.
   final Color hover;
+
+  /// The same on the window, the rail's and sidebar's ground, which in light
+  /// sits a step darker than a card.
+  final Color windowHover;
   final Color paperFiber;
 
   /// The hairline under each row when the paper is ruled.
@@ -144,12 +151,26 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// headings, at [AppTimeline.rail] and [AppTimeline.rowLine].
   final Color timelineLine;
 
+  /// The ring a focused date takes on a desktop's notes list: the accent, a
+  /// step deeper in light so the ring holds on the window.
+  final Color dayOutline;
+
+  /// A date under the pointer, straight on the window: a step off it.
+  final Color dayHover;
+
+  /// A row under the pointer inside a list's card: a step off the card,
+  /// short of [selectedBackground].
+  final Color cardRowHover;
+
   /// A switch's thumb while it is on, standing on the sage track.
   final Color switchThumb;
 
-  /// The sunken track a segmented choice or a stepper sits in, below the
-  /// card it is on, and the raised segment that is chosen inside it.
+  /// The sunken well a stepper or a field sits in, below the card it is on.
   final Color wellBackground;
+
+  /// The track a segmented choice or a tag pill sits in, and the raised
+  /// segment that is chosen inside it.
+  final Color trackBackground;
   final Color segmentSelected;
 
   /// What casts every shadow, with its alpha as the strength: black in dark,
@@ -195,29 +216,31 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// draws the keyboard focus ring wider.
   final bool increasedContrast;
 
+  /// A focused field's edge: a hairline in [focusRing], made heavier by
+  /// Increase contrast.
+  BorderSide get focusEdge =>
+      BorderSide(color: focusRing, width: increasedContrast ? 1.5 : 1);
+
+  /// The outline round what is chosen, hovered, pressed or dragged over: the
+  /// same neutral as focus, so no outline ever reads as the accent.
+  Color get selectedBorder => focusRing;
+
   /// The shadow a black at [alpha] casts in dark, scaled by [shadow]'s own
   /// strength so the dark values stay exact and light ones soften with it.
   Color shadowAt(int alpha) => shadow.withAlpha((shadow.a * alpha).round());
 
-  /// What every menu and popover stands on. In dark it is the raised fill: a
-  /// menu on the page's own colour reads as a hole cut in the card under it.
-  /// In light it is the page's white, which a menu's shadow already lifts.
-  Color get menuBackground =>
-      brightness == Brightness.dark ? controlBackground : surfaceBackground;
+  /// What every menu and popover stands on: the card colour, one step off
+  /// the window (Paper 1SUW-0, 1V10-0).
+  Color get menuBackground => cardBackground;
 
-  /// The soft shadow under a menu or popover, which is all that sets one off
-  /// from a card of the same fill behind it.
-  List<BoxShadow> get menuShadow => [
-    BoxShadow(
-      color: shadowAt(0x80),
-      offset: const Offset(0, 12),
-      blurRadius: 28,
-      spreadRadius: -14,
-    ),
-  ];
+  /// Menus and popovers are flat: no shadow in either theme.
+  List<BoxShadow> get menuShadow => const [];
 
-  /// The line round a menu or popover, the same one pixel in both themes.
-  BorderSide get menuEdge => BorderSide(color: separator);
+  /// The ring round a menu or popover: the in-card hairline, one pixel, so a
+  /// card-coloured menu still stands off a card-coloured note (Paper 1TGR-0's
+  /// bubble).
+  BorderSide get menuEdge =>
+      BorderSide(color: brightness == Brightness.dark ? pageBorder : separator);
 
   /// The find's match it is on, over the page. The others are [clay] at a
   /// fifth; this is the accent at over half, so the one you are on stands out
@@ -235,12 +258,11 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// What lifts a row, chip or cell off [surface]: [hoverWash] laid over it.
   Color highlightOn(Color surface) => Color.alphaBlend(hoverWash, surface);
 
-  /// What lifts a row, chip or cell off [menuBackground]: its hover, its
-  /// chosen choice. In dark the raised fill is the menu itself, so this is a
-  /// step above it; in light the raised fill already stands out on white.
-  Color get menuHighlight => brightness == Brightness.dark
-      ? highlightOn(controlBackground)
-      : controlBackground;
+  /// What lifts a row off [menuBackground]: its hover, its keyboard
+  /// highlight, its chosen choice. The pointer's wash on the card, so a row
+  /// the keys are on looks like the one under the pointer: about the
+  /// selected fill in both themes.
+  Color get menuHighlight => highlightOn(menuBackground);
 
   /// How much of the desktop the window's chrome lets through: a multiplier on
   /// the alpha of every [GlassSurface]. 1 is fully opaque.
@@ -281,15 +303,11 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
   /// them off a wallpaper. Thinned with the rest of the chrome it also came
   /// out further through than the paper beside it — [translucency] sits a
   /// step below [paperTranslucency] — which read as the list being the more
-  /// transparent of the two rather than the steadier one.
-  ///
-  /// The 0.96 is not translucency. It is the shade the sidebar has always sat
-  /// at against the paper, resolved to a colour here rather than left as an
-  /// alpha for whatever happens to be behind the window.
-  Color get sidebarColor => Color.alphaBlend(
-    sidebarBackground.withMultipliedAlpha(0.96),
-    editorBackground,
-  );
+  /// transparent of the two rather than the steadier one. So it is the
+  /// window's own colour, as the rail beside it is, laid on the paper only to
+  /// stay solid.
+  Color get sidebarColor =>
+      Color.alphaBlend(sidebarBackground, editorBackground);
 
   /// The glass rim: a hairline of light along the top edge of a translucent
   /// surface, the way a real pane catches the light. Nothing in an opaque
@@ -364,8 +382,8 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
       checkboxBorder: outline,
       quoteBar: outline,
       accent: strongAccent,
-      selectedBorder: strongAccent,
       focusRing: _mix(focusRing, extreme, 0.18),
+      dayOutline: _mix(dayOutline, extreme, 0.18),
       accentFill: deeperFill,
       totalPillBackground: deeperFill,
       accentText: _mix(accentText, extreme, 0.3),
@@ -399,10 +417,10 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     required this.controlBackground,
     required this.controlBorder,
     required this.selectedBackground,
-    required this.selectedBorder,
     required this.focusRing,
     required this.selection,
     required this.hover,
+    required this.windowHover,
     required this.paperFiber,
     required this.paperRuling,
     required this.railBackground,
@@ -438,8 +456,12 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     required this.pageBorder,
     required this.textDivider,
     required this.timelineLine,
+    required this.dayOutline,
+    required this.dayHover,
+    required this.cardRowHover,
     required this.switchThumb,
     required this.wellBackground,
+    required this.trackBackground,
     required this.segmentSelected,
     required this.shadow,
     required this.accent,
@@ -484,10 +506,10 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     Color? controlBackground,
     Color? controlBorder,
     Color? selectedBackground,
-    Color? selectedBorder,
     Color? focusRing,
     Color? selection,
     Color? hover,
+    Color? windowHover,
     Color? paperFiber,
     Color? paperRuling,
     Color? railBackground,
@@ -523,8 +545,12 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     Color? pageBorder,
     Color? textDivider,
     Color? timelineLine,
+    Color? dayOutline,
+    Color? dayHover,
+    Color? cardRowHover,
     Color? switchThumb,
     Color? wellBackground,
+    Color? trackBackground,
     Color? segmentSelected,
     Color? shadow,
     Color? accent,
@@ -566,10 +592,10 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     controlBackground: controlBackground ?? this.controlBackground,
     controlBorder: controlBorder ?? this.controlBorder,
     selectedBackground: selectedBackground ?? this.selectedBackground,
-    selectedBorder: selectedBorder ?? this.selectedBorder,
     focusRing: focusRing ?? this.focusRing,
     selection: selection ?? this.selection,
     hover: hover ?? this.hover,
+    windowHover: windowHover ?? this.windowHover,
     paperFiber: paperFiber ?? this.paperFiber,
     paperRuling: paperRuling ?? this.paperRuling,
     railBackground: railBackground ?? this.railBackground,
@@ -605,8 +631,12 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
     pageBorder: pageBorder ?? this.pageBorder,
     textDivider: textDivider ?? this.textDivider,
     timelineLine: timelineLine ?? this.timelineLine,
+    dayOutline: dayOutline ?? this.dayOutline,
+    dayHover: dayHover ?? this.dayHover,
+    cardRowHover: cardRowHover ?? this.cardRowHover,
     switchThumb: switchThumb ?? this.switchThumb,
     wellBackground: wellBackground ?? this.wellBackground,
+    trackBackground: trackBackground ?? this.trackBackground,
     segmentSelected: segmentSelected ?? this.segmentSelected,
     shadow: shadow ?? this.shadow,
     accent: accent ?? this.accent,
@@ -654,10 +684,10 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
       controlBackground: mix(controlBackground, other.controlBackground),
       controlBorder: mix(controlBorder, other.controlBorder),
       selectedBackground: mix(selectedBackground, other.selectedBackground),
-      selectedBorder: mix(selectedBorder, other.selectedBorder),
       focusRing: mix(focusRing, other.focusRing),
       selection: mix(selection, other.selection),
       hover: mix(hover, other.hover),
+      windowHover: mix(windowHover, other.windowHover),
       paperFiber: mix(paperFiber, other.paperFiber),
       paperRuling: mix(paperRuling, other.paperRuling),
       railBackground: mix(railBackground, other.railBackground),
@@ -696,8 +726,12 @@ class CalcPalette extends ThemeExtension<CalcPalette> {
       pageBorder: mix(pageBorder, other.pageBorder),
       textDivider: mix(textDivider, other.textDivider),
       timelineLine: mix(timelineLine, other.timelineLine),
+      dayOutline: mix(dayOutline, other.dayOutline),
+      dayHover: mix(dayHover, other.dayHover),
+      cardRowHover: mix(cardRowHover, other.cardRowHover),
       switchThumb: mix(switchThumb, other.switchThumb),
       wellBackground: mix(wellBackground, other.wellBackground),
+      trackBackground: mix(trackBackground, other.trackBackground),
       segmentSelected: mix(segmentSelected, other.segmentSelected),
       shadow: mix(shadow, other.shadow),
       accent: mix(accent, other.accent),
@@ -747,56 +781,73 @@ extension CrispFills on CalcPalette {
       increasedContrast ? controlBorder : const Color(0x00000000);
 }
 
+/// Pro's gold: its words, its chip and the crown's edge. Worked out from the
+/// brightness rather than listed, so every theme carries the same pair; the
+/// words read at 5:1 or more on the chip and on a card, light and dark.
+extension ProGold on CalcPalette {
+  bool get _dark => brightness == Brightness.dark;
+
+  Color get goldText =>
+      _dark ? const Color(0xFFF2C14E) : const Color(0xFF8A5D00);
+  Color get goldChip =>
+      _dark ? const Color(0xFF33280A) : const Color(0xFFFFF3D1);
+  Color get goldEdge =>
+      _dark ? const Color(0xFFC9900E) : const Color(0xFFB7820A);
+}
+
 /// Editor metrics shared by the text field, its measurer and the gutter.
 /// Any mismatch between these three shows up as misaligned results, so they
 /// are defined exactly once.
 class EditorMetrics {
   const EditorMetrics._();
 
-  /// Whether the note is laid out as Riverbank's page: a 680px column under
-  /// a title with its meta row, headings with room above them, and rows of
-  /// [lineHeight] that may grow. Phones keep their own structure.
+  /// Whether the note is laid out as Riverbank's page: a column as wide as the
+  /// page width chosen, under a title with its meta row, headings with room
+  /// above them, and rows of [lineHeight] that may grow. Phones keep their own
+  /// structure.
   static bool get page => !AppPlatform.isMobile;
 
   /// How far in a quote's words start on the page, past its 3px bar and the
   /// 14px after it.
   static const double quoteIndent = 17;
 
-  /// One row of writing: Paper's 28px line, and 27pt on a phone.
-  static double get lineHeight => AppPlatform.isMobile ? 27 : 28;
-
-  /// The writing column on the page. A window narrower than this plus
-  /// [padding] gives the column what it has.
-  static const double columnWidth = 680;
+  /// One row of writing: Refine D v2's 24px line (2KEM-0), and 29pt on a
+  /// phone (2IW2-0).
+  static double get lineHeight => AppPlatform.isMobile ? 29 : 24;
 
   /// The note's first line, its title: 28 semibold, the one title on the
-  /// page, so it names the note without shouting over it. The meta row sits under it, 10 below the title and 24
-  /// above the body. On a tablet it keeps a second line's room for the tags;
-  /// a phone's facts and tags share one line, as M07 draws them.
+  /// page, so it names the note without shouting over it, on a 30 line drawn
+  /// 0.3 tighter (2KEM-0), and on a phone's 36 (2IW2-0). The meta row sits
+  /// under it, 10 below the title and 29 above the body on the page, 22 on a
+  /// phone. On a tablet it keeps a second line's room for the tags; a phone's
+  /// facts and tags share one line, as 2IW2-0 draws them.
   static const double titleFontSize = 28;
-  static const double titleRow = 32;
+  static double get titleRow => AppPlatform.isMobile ? 36 : 30;
+  static double get titleTracking => AppPlatform.isMobile ? 0 : -0.3;
   static const FontWeight titleWeight = FontWeight.w600;
   static const double metaGap = 10;
-  static double get metaRow => AppPlatform.isMobile ? 16 + 8 + 22 : 16;
-  static const double metaBottom = 24;
+  static double get metaRow => AppPlatform.isMobile ? 16 + 8 + 22 : 17.5;
+  static double get metaBottom => AppPlatform.isMobile ? 22 : 29;
   static double get titleReserve => metaGap + metaRow + metaBottom;
-  static const double phoneMetaRow = 22;
+  static const double phoneMetaRow = 16;
 
   /// While the page's days have the bar's top left, a filed note's folders
-  /// sit in a line of their own [pathGap] above its title.
+  /// sit in a line of their own [pathGap] above its title: 9 on the page,
+  /// where the board's 14 line sits in the middle of this 16 and 10 above the
+  /// title, and 6 on a phone.
   static const double pathRow = 16;
-  static const double pathGap = 8;
+  static double get pathGap => AppPlatform.isMobile ? 6 : 9;
 
-  /// A heading against 16px writing: on the page 22, 19 and 17, each in a
-  /// 28px line at the bottom of a row of 40 for the first level and 36 below
-  /// it, and a step smaller on a phone. Set with proportional leading, nearly
-  /// all of what the row adds goes above the words. Deeper levels are the
-  /// writing's own size. Every level stays well under the title.
+  /// A heading against Clean's writing: on the page 22, 19 and 17, each at
+  /// the bottom of a row of 40 for the first level and 36 below it, and a
+  /// step smaller on a phone. Set with proportional leading, nearly all of
+  /// what the row adds goes above the words. Deeper levels are the writing's
+  /// own size. Every level stays well under the title.
   static double headingFontSize(int level) => switch (level) {
     <= 1 => AppPlatform.isMobile ? 20 : 22,
     2 => AppPlatform.isMobile ? 18 : 19,
     3 => 17,
-    _ => 16,
+    _ => WritingFont.clean.editorSize,
   };
   static double headingRow(int level) => level <= 1 ? 40 : 36;
 
@@ -830,14 +881,11 @@ class EditorMetrics {
   static const double linkChipIcon = 14;
   static const double codeChipReach = 6;
 
-  static const EdgeInsets padding = EdgeInsets.symmetric(
-    horizontal: 28,
-    vertical: 20,
-  );
-  static const EdgeInsets phonePadding = EdgeInsets.symmetric(
-    horizontal: 20,
-    vertical: 14,
-  );
+  /// Round the writing column: a filed note's folders start 48 under the
+  /// bar on the page (2KEM-0), 47 for [pathRow]'s extra line above them, and
+  /// 22 under the tasks line on a phone (2IW2-0).
+  static const EdgeInsets padding = EdgeInsets.fromLTRB(28, 47, 28, 20);
+  static const EdgeInsets phonePadding = EdgeInsets.fromLTRB(20, 22, 20, 14);
 
   /// The editor's text style.
   ///
@@ -864,16 +912,25 @@ class EditorMetrics {
       wordSpacing: 0,
       fontWeight: FontWeight.w400,
       fontStyle: FontStyle.normal,
-      fontVariations: [
-        ...font.faceVariations,
-        if (color.computeLuminance() > 0.5) const FontVariation('wght', 370),
-      ],
+      fontVariations: writingWeight(font, FontWeight.w400),
       textBaseline: TextBaseline.alphabetic,
       // A calculator column only lines up with tabular figures.
       fontFeatures: const [FontFeature.tabularFigures()],
       leadingDistribution: TextLeadingDistribution.even,
     );
   }
+
+  /// [font]'s axes with `wght` at [weight] as [AppWeight.drawn] draws it,
+  /// for every run of writing that sets a weight: the page's text, its
+  /// title, headings and bold. A child run inherits its parent's `wght`, so
+  /// one that changes the weight sets both.
+  static List<FontVariation> writingWeight(
+    WritingFont? font,
+    FontWeight weight,
+  ) => AppWeight.variations(
+    AppWeight.drawn(weight.value.toDouble()),
+    extra: font?.faceVariations ?? const [],
+  );
 
   static const double cursorWidth = 1.7;
 
@@ -937,6 +994,9 @@ class AppRadii {
   static const double group = 8;
   static const double surface = 12;
   static const double card = 14;
+
+  /// A menu, quick find or picker floating over the window.
+  static const double menu = 20;
   static const double phoneList = 18;
   static const double pill = 999;
 }
@@ -973,8 +1033,8 @@ class AppTimeline {
   /// A heading's line.
   static const double rowLine = 1;
 
-  /// The column the rail and its nodes take at the start of each row.
-  static double column({required bool phone}) => phone ? 24 : 20;
+  /// The column a phone's rail and its nodes take at the start of each row.
+  static const double column = 24;
 }
 
 /// Control geometry shared by every app surface, resolved per input device.
@@ -1225,14 +1285,6 @@ class AppTypeScale {
       ? 15.5
       : 14.5;
 
-  /// A dialog's title: the same step as [title] on a desktop, where the
-  /// references set "Preferences" at 14.5, and larger on a phone.
-  static double get heading => _touch
-      ? 20
-      : _windows
-      ? 15.5
-      : 14.5;
-
   /// The name of the space the notes list is showing, over the list. On a
   /// phone it is the screen's large title, the same 26 as an open note's.
   static double get spaceTitle => _touch
@@ -1364,12 +1416,71 @@ class AppWeight {
   /// A style's `fontWeight` for [step], Bold Text included.
   static FontWeight font(double step) => named(bold(step));
 
-  /// A style's `fontVariations` for [step], Bold Text included, keeping any
-  /// [extra] axes. Pair it with [font], so the same step reaches every face.
+  /// The appearance the windows are drawn in, which [drawn] reads for a
+  /// style built under it. Each window sets it from its look as it builds.
+  static ThemeMode mode = ThemeMode.system;
+
+  /// [axis] as the `wght` to draw it at, so text weighs what the boards
+  /// show.
+  ///
+  /// Flutter on a Mac and an iPhone draws text heavier than the boards at
+  /// the same `wght`: in the notes list's strings, 10 to 16% more ink in
+  /// light, 19 to 28% more in dark on a Retina screen, and up to 36% more in
+  /// dark on a standard one, where a stroke is fewer pixels wide (KAPY-130
+  /// measured the app on the Mac runner against the Paper board's export at
+  /// the same density). Each step here is the `wght` that brings that ink
+  /// back to the board's. Other platforms keep the design's axis: Flutter's
+  /// FreeType text came within 8% of the boards on a 2x screen.
+  ///
+  /// Text under 13 px at [size] comes down by at most [smallStep], so an
+  /// 11 px caption in dark on a standard screen stays at 300 rather than
+  /// thinning to 210, where its strokes read faint. [brightness] is for a
+  /// theme built for an appearance that may not be showing, and [ratio] for
+  /// text in a view other than the window's, such as the menu bar panel,
+  /// which can sit on a screen of another density.
+  static double drawn(
+    double axis, {
+    Brightness? brightness,
+    double? size,
+    double? ratio,
+  }) {
+    if (!AppPlatform.isMacOS && !AppPlatform.isIOS) return axis;
+    final dispatcher = WidgetsBinding.instance.platformDispatcher;
+    final appearance =
+        brightness ??
+        switch (mode) {
+          ThemeMode.dark => Brightness.dark,
+          ThemeMode.light => Brightness.light,
+          ThemeMode.system => dispatcher.platformBrightness,
+        };
+    final density = ratio ?? dispatcher.implicitView?.devicePixelRatio ?? 2;
+    final step = switch ((appearance, density)) {
+      (Brightness.light, < 1.5) => 70.0,
+      (Brightness.light, _) => 85.0,
+      (Brightness.dark, < 1.5) => 190.0,
+      (Brightness.dark, < 2.5) => 150.0,
+      (Brightness.dark, _) => 130.0,
+    };
+    final small = size != null && size < 13;
+    return axis - (small ? math.min(step, smallStep) : step);
+  }
+
+  /// The most [drawn] takes off text under 13 px.
+  static const double smallStep = 100;
+
+  /// A style's `fontVariations` for [step], Bold Text included and [drawn]
+  /// for this screen, keeping any [extra] axes. Pair it with [font], so the
+  /// same step reaches every face.
   static List<FontVariation> wght(
     double step, {
     List<FontVariation> extra = const [],
-  }) => variations(bold(step), extra: extra);
+    Brightness? brightness,
+    double? size,
+    double? ratio,
+  }) => variations(
+    drawn(bold(step), brightness: brightness, size: size, ratio: ratio),
+    extra: extra,
+  );
 
   /// `wght` at [axis], keeping any other axes already set.
   static List<FontVariation> variations(
@@ -1401,6 +1512,7 @@ TextStyle chromeStyle({
   bool tabular = false,
   double? letterSpacing,
   FontStyle? fontStyle,
+  double? ratio,
 }) {
   final axis = AppWeight.bold(weight);
   final geist = family == null || family == AppFonts.ui;
@@ -1411,7 +1523,10 @@ TextStyle chromeStyle({
     height: line == null ? null : line / size,
     leadingDistribution: TextLeadingDistribution.even,
     fontWeight: AppWeight.named(axis),
-    fontVariations: AppWeight.variations(axis, extra: extra),
+    fontVariations: AppWeight.variations(
+      AppWeight.drawn(axis, size: size, ratio: ratio),
+      extra: extra,
+    ),
     color: color,
     letterSpacing: letterSpacing ?? (geist ? AppTracking.of(size) : 0),
     fontStyle: fontStyle,
@@ -1453,35 +1568,48 @@ TextStyle handTitle({
   extra: WritingFont.handwritten.faceVariations,
 );
 
-/// The same ladder, applied to a style the theme already built.
-TextStyle? ladder(TextStyle? style, double weight) {
+/// A surface's own title: a dialog's, a sheet's or a Settings pane's, and the
+/// only semibold line on it. 16/22 beside a pointer, on every desktop, and
+/// 17/22 on a phone, in the heading ink.
+TextStyle surfaceTitleStyle(CalcPalette palette) => chromeStyle(
+  size: AppPlatform.hasPointer ? 16 : 17,
+  line: 22,
+  weight: AppWeight.semibold,
+  color: palette.textHeading,
+);
+
+/// The heading over a group of rows: 12/16 medium beside a pointer, where
+/// the rows under it are regular, and 13/16 regular on a phone, as Refine D
+/// v2 draws Settings there; in the secondary grey either way.
+TextStyle groupHeadingStyle(CalcPalette palette, {double line = 16}) =>
+    chromeStyle(
+      size: AppPlatform.hasPointer ? 12 : 13,
+      line: line,
+      weight: AppPlatform.hasPointer ? AppWeight.medium : AppWeight.regular,
+      color: palette.textSecondary,
+    );
+
+/// The same ladder, applied to a style the theme already built, for
+/// [brightness] when the theme is built for one.
+TextStyle? ladder(
+  TextStyle? style,
+  double weight, {
+  Brightness? brightness,
+  double? ratio,
+}) {
   if (style == null) return null;
   final axis = AppWeight.bold(weight);
   return style.copyWith(
     fontWeight: AppWeight.named(axis),
     fontVariations: AppWeight.variations(
-      axis,
+      AppWeight.drawn(
+        axis,
+        brightness: brightness,
+        size: style.fontSize,
+        ratio: ratio,
+      ),
       extra: style.fontVariations ?? const [],
     ),
-  );
-}
-
-/// Whether the keyboard focus ring is showing round the text field that has
-/// focus. The ring is then the one mark of focus, and the field's own focused
-/// border steps aside; a field focused by a click or a tap has no ring, so it
-/// keeps its border. The ring sets this and rebuilds the field it moves to
-/// and from, so a border that reads it while it is resolved follows the ring.
-abstract final class FieldFocusRing {
-  static bool showing = false;
-
-  /// [rest] until the field has focus, and [focused] while it has focus and no
-  /// ring is round it.
-  static InputBorder border({
-    required InputBorder rest,
-    required InputBorder focused,
-  }) => WidgetStateInputBorder.resolveWith(
-    (states) =>
-        states.contains(WidgetState.focused) && !showing ? focused : rest,
   );
 }
 
@@ -1520,27 +1648,45 @@ class KapyTheme {
     return Colors.transparent;
   });
 
+  /// The filled button for the answer of a confirmation that deletes or clears:
+  /// the accent button in the danger colour, so it never looks like the Cancel
+  /// beside it. Any other confirmation's answer is the plain filled button.
+  static ButtonStyle destructiveButton(BuildContext context) {
+    final palette = context.palette;
+    return ButtonStyle(
+      backgroundColor: fillStates(
+        Theme.of(context).colorScheme.error,
+        ink: palette.onAccent,
+        disabled: palette.controlBackground,
+      ),
+    );
+  }
+
   static ThemeData light({
     AppTheme theme = AppTheme.riverbank,
     bool increaseContrast = false,
     bool transparency = false,
     double amount = defaultGlassAmount,
+    double? ratio,
   }) => _themed(
     palette(theme, Brightness.light),
     increaseContrast: increaseContrast,
     transparency: transparency,
     amount: amount,
+    ratio: ratio,
   );
   static ThemeData dark({
     AppTheme theme = AppTheme.riverbank,
     bool increaseContrast = false,
     bool transparency = false,
     double amount = defaultGlassAmount,
+    double? ratio,
   }) => _themed(
     palette(theme, Brightness.dark),
     increaseContrast: increaseContrast,
     transparency: transparency,
     amount: amount,
+    ratio: ratio,
   );
 
   static ThemeData _themed(
@@ -1548,11 +1694,15 @@ class KapyTheme {
     required bool increaseContrast,
     required bool transparency,
     required double amount,
+    required double? ratio,
   }) {
     final colours = increaseContrast
         ? palette.withIncreasedContrast()
         : palette;
-    return _build(transparency ? glassPalette(colours, amount) : colours);
+    return _build(
+      transparency ? glassPalette(colours, amount) : colours,
+      ratio: ratio,
+    );
   }
 
   /// [theme]'s palette for [brightness]. Midnight has no light side of its
@@ -1564,7 +1714,9 @@ class KapyTheme {
 
   /// What a window wears for these choices at [wallClock], the time on the
   /// clock the app shows: [theme]'s two sides in [mode], or, while At night
-  /// covers the hour, the night theme's dark side whatever the mode.
+  /// covers the hour, the night theme's dark side whatever the mode. Text
+  /// weighs itself for the density of the screen at [ratio], the window's
+  /// when it is null.
   static WindowLook window({
     required AppearanceMode mode,
     required AppTheme theme,
@@ -1573,6 +1725,7 @@ class KapyTheme {
     bool increaseContrast = false,
     bool transparency = false,
     double amount = defaultGlassAmount,
+    double? ratio,
   }) {
     final atNight = night.activeAt(wallClock);
     return (
@@ -1581,12 +1734,14 @@ class KapyTheme {
         increaseContrast: increaseContrast,
         transparency: transparency,
         amount: amount,
+        ratio: ratio,
       ),
       dark: dark(
         theme: atNight ? night.theme : theme,
         increaseContrast: increaseContrast,
         transparency: transparency,
         amount: amount,
+        ratio: ratio,
       ),
       mode: atNight ? ThemeMode.dark : mode.themeMode,
     );
@@ -1683,7 +1838,13 @@ class KapyTheme {
     hairline: Color(0xFF262626),
     divider: Color(0xFF2E2E2E),
     chip: Color(0xFF262626),
-    switchOff: Color(0xFF333333),
+    switchOff: Color(0xFF2A2A2A),
+    hover: Color(0xFF1F1F1F),
+    windowHover: Color(0xFF1F1F1F),
+    dayHover: Color(0xFF171717),
+    cardHover: Color(0xFF212121),
+    track: Color(0xFF1E1E1E),
+    segment: Color(0xFF2A2A2A),
     ring: Color(0xFF5C5C5C),
     text: Color(0xFFEDEDED),
     title: Color(0xFFEDEDED),
@@ -1719,7 +1880,13 @@ class KapyTheme {
     hairline: Color(0xFFF0F0F0),
     divider: Color(0xFFE5E5E5),
     chip: Color(0xFFF1F1F1),
-    switchOff: Color(0xFFDCDCDC),
+    switchOff: Color(0xFFEDEDED),
+    hover: Color(0xFFF2F2F2),
+    windowHover: Color(0xFFEFEFEF),
+    dayHover: Color(0xFFEDEDED),
+    cardHover: Color(0xFFF5F5F5),
+    track: Color(0xFFF1F1F1),
+    segment: Color(0xFFFFFFFF),
     ring: Color(0xFFA3A3A3),
     text: Color(0xFF171717),
     title: Color(0xFF171717),
@@ -1862,9 +2029,14 @@ class KapyTheme {
     ],
   );
 
-  static ThemeData _build(CalcPalette palette) {
+  static ThemeData _build(CalcPalette palette, {double? ratio}) {
     final brightness = palette.brightness;
     final dark = brightness == Brightness.dark;
+    final regular = AppWeight.wght(
+      AppWeight.regular,
+      brightness: brightness,
+      ratio: ratio,
+    );
     final compactControls = AppPlatform.isDesktop;
     final accent = palette.accent;
     final onAccent = palette.onAccent;
@@ -1914,66 +2086,66 @@ class KapyTheme {
         .copyWith(
           displayLarge: base.textTheme.displayLarge?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
           ),
           displayMedium: base.textTheme.displayMedium?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
           ),
           displaySmall: base.textTheme.displaySmall?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
           ),
           headlineLarge: base.textTheme.headlineLarge?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
           ),
           headlineMedium: base.textTheme.headlineMedium?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
           ),
           headlineSmall: base.textTheme.headlineSmall?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
           ),
           titleLarge: base.textTheme.titleLarge?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
           ),
           titleMedium: base.textTheme.titleMedium?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
           ),
           titleSmall: base.textTheme.titleSmall?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
           ),
           bodyLarge: base.textTheme.bodyLarge?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
           ),
           bodyMedium: base.textTheme.bodyMedium?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
           ),
           bodySmall: base.textTheme.bodySmall?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
             fontSize: AppPlatform.isWindows ? AppTypeScale.caption : null,
             height: AppPlatform.isWindows ? 1.3 : null,
           ),
           labelLarge: base.textTheme.labelLarge?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
           ),
           labelMedium: base.textTheme.labelMedium?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
             fontSize: AppPlatform.isWindows ? AppTypeScale.caption : null,
           ),
           labelSmall: base.textTheme.labelSmall?.copyWith(
             fontWeight: AppWeight.font(AppWeight.regular),
-            fontVariations: AppWeight.wght(AppWeight.regular),
+            fontVariations: regular,
             fontSize: AppPlatform.isWindows ? AppTypeScale.micro : null,
             height: AppPlatform.isWindows ? 1.2 : null,
           ),
@@ -1993,10 +2165,11 @@ class KapyTheme {
       if (states.contains(WidgetState.error)) {
         return fieldBorder(scheme.error, width: focused ? 1.25 : 1.0);
       }
-      if (!focused || FieldFocusRing.showing) {
-        return fieldBorder(Colors.transparent);
-      }
-      return fieldBorder(accent, width: 1.25);
+      if (!focused) return fieldBorder(Colors.transparent);
+      return fieldBorder(
+        palette.focusEdge.color,
+        width: palette.focusEdge.width,
+      );
     });
 
     return base.copyWith(
@@ -2027,11 +2200,13 @@ class KapyTheme {
         foregroundColor: palette.textPrimary,
         titleTextStyle: ladder(
           base.textTheme.titleMedium!.copyWith(
-            color: palette.textPrimary,
+            color: palette.textHeading,
             fontSize: AppTypeScale.title,
             letterSpacing: 0,
           ),
           AppWeight.semibold,
+          brightness: brightness,
+          ratio: ratio,
         ),
       ),
       drawerTheme: DrawerThemeData(
@@ -2046,13 +2221,7 @@ class KapyTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         shadowColor: Colors.transparent,
-        titleTextStyle: ladder(
-          base.textTheme.titleMedium!.copyWith(
-            color: palette.textPrimary,
-            fontSize: AppTypeScale.heading,
-          ),
-          AppWeight.semibold,
-        ),
+        titleTextStyle: surfaceTitleStyle(palette),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.surface),
           side: BorderSide(color: palette.controlBorder),
@@ -2068,14 +2237,14 @@ class KapyTheme {
         surfaceTintColor: Colors.transparent,
         shadowColor: Colors.transparent,
         elevation: 0,
-        menuPadding: EdgeInsets.all(compactControls ? 6 : 8),
+        menuPadding: const EdgeInsets.all(4),
         position: PopupMenuPosition.under,
         textStyle: base.textTheme.bodyMedium?.copyWith(
           fontSize: AppTypeScale.control,
           color: palette.textPrimary,
         ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.surface),
+          borderRadius: BorderRadius.circular(AppRadii.menu),
           side: palette.menuEdge,
         ),
       ),
@@ -2118,6 +2287,8 @@ class KapyTheme {
                   fontSize: AppTypeScale.control,
                 ),
                 AppWeight.regular,
+                brightness: brightness,
+                ratio: ratio,
               ),
             ).copyWith(
               backgroundColor: fillStates(
@@ -2150,6 +2321,8 @@ class KapyTheme {
                   fontSize: AppTypeScale.control,
                 ),
                 AppWeight.regular,
+                brightness: brightness,
+                ratio: ratio,
               ),
             ).copyWith(
               // A quiet fill, no border. Keyboard focus is the shared ring,
@@ -2196,6 +2369,8 @@ class KapyTheme {
                   fontSize: AppTypeScale.control,
                 ),
                 AppWeight.regular,
+                brightness: brightness,
+                ratio: ratio,
               ),
             ).copyWith(
               backgroundColor: WidgetStateProperty.resolveWith((states) {
@@ -2237,6 +2412,8 @@ class KapyTheme {
           textStyle: ladder(
             base.textTheme.labelLarge?.copyWith(fontSize: AppTypeScale.control),
             AppWeight.regular,
+            brightness: brightness,
+            ratio: ratio,
           ),
           overlayColor: Colors.transparent,
           animationDuration: const Duration(milliseconds: 120),
@@ -2398,6 +2575,10 @@ class _Tones {
     required this.divider,
     required this.chip,
     required this.switchOff,
+    required this.hover,
+    required this.windowHover,
+    required this.track,
+    required this.segment,
     required this.ring,
     required this.text,
     required this.title,
@@ -2406,6 +2587,8 @@ class _Tones {
     required this.quiet,
     required this.mark,
     required this.timeline,
+    required this.dayHover,
+    required this.cardHover,
     required this.accent,
     required this.onAccent,
     required this.accentFill,
@@ -2436,6 +2619,16 @@ class _Tones {
   final Color chip;
   final Color switchOff;
 
+  /// A row, tile or cell under the pointer, on a card and on the window: a
+  /// step short of [selected], so what is hovered never reads as chosen.
+  final Color hover;
+  final Color windowHover;
+
+  /// The track a segmented choice or a tag pill sits in, and the segment
+  /// chosen inside it.
+  final Color track;
+  final Color segment;
+
   /// An empty checkbox's ring.
   final Color ring;
 
@@ -2453,6 +2646,10 @@ class _Tones {
   /// The timeline's dotted rail and heading lines (tokens.md, replacing
   /// #E5E5E5 there).
   final Color timeline;
+
+  /// A date under the pointer on the window, and a row under it in a card.
+  final Color dayHover;
+  final Color cardHover;
 
   final Color accent;
   final Color onAccent;
@@ -2473,6 +2670,10 @@ class _Tones {
         divider: move(divider),
         chip: move(chip),
         switchOff: move(switchOff),
+        hover: move(hover),
+        windowHover: move(windowHover),
+        track: move(track),
+        segment: move(segment),
         ring: move(ring),
         text: text,
         title: title,
@@ -2481,6 +2682,8 @@ class _Tones {
         quiet: quiet,
         mark: mark,
         timeline: move(timeline),
+        dayHover: move(dayHover),
+        cardHover: move(cardHover),
         accent: accent,
         onAccent: onAccent,
         accentFill: accentFill,
@@ -2536,10 +2739,10 @@ CalcPalette _fromTones(_Tones t) {
     controlBackground: t.raised,
     controlBorder: t.divider,
     selectedBackground: t.selected,
-    selectedBorder: accent,
-    focusRing: _legible(accent, grounds, toward: t.text, ratio: 3),
+    focusRing: _legible(t.tertiary, grounds, toward: t.text, ratio: 3),
     selection: accent.withAlpha(dark ? 0x4D : 0x40),
-    hover: t.selected,
+    hover: t.hover,
+    windowHover: t.windowHover,
     paperFiber: dark ? const Color(0x00000000) : t.tertiary.withAlpha(0x08),
     paperRuling: t.hairline,
     railBackground: t.window,
@@ -2551,7 +2754,7 @@ CalcPalette _fromTones(_Tones t) {
     keycapBackground: t.raised,
     keycapBorder: t.raised,
     keycapText: secondary,
-    scrim: dark ? const Color(0xB3000000) : t.text.withAlpha(0x33),
+    scrim: dark ? const Color(0xA3000000) : const Color(0x66000000),
     resultPillBackground: t.chip,
     resultPillText: t.text,
     totalPillBackground: t.accentFill,
@@ -2573,9 +2776,16 @@ CalcPalette _fromTones(_Tones t) {
     pageBorder: t.hairline,
     textDivider: t.mark,
     timelineLine: t.timeline,
+    // The accent, deepened where a 1 px line would fall under 3:1 on a
+    // surface it can sit on: #CF6529 on Riverbank light, about tokens.md's
+    // #D0662A.
+    dayOutline: _legible(t.accent, grounds, toward: t.text, ratio: 3),
+    dayHover: t.dayHover,
+    cardRowHover: t.cardHover,
     switchThumb: const Color(0xFFFFFFFF),
     wellBackground: t.raised,
-    segmentSelected: t.raised,
+    trackBackground: t.track,
+    segmentSelected: t.segment,
     shadow: dark ? const Color(0xFF000000) : t.text.withAlpha(0x66),
     accent: accent,
     onAccent: t.onAccent,

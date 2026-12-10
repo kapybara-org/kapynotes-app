@@ -32,7 +32,7 @@ class _Store extends LocalStore {
 final _about = find.byKey(const ValueKey('settings-section-about'));
 final _release = find.byKey(const ValueKey('changelog'));
 final _storeButton = find.byKey(const ValueKey('store-update-open'));
-final _allChanges = find.byKey(const ValueKey('store-release-all-changes'));
+final _earlier = find.byKey(const ValueKey('earlier-versions'));
 
 Finder _marked(String text) =>
     find.descendant(of: _about, matching: find.text(text));
@@ -77,11 +77,28 @@ Future<void> _pump(
   await tester.pumpAndSettle();
 }
 
+/// The system's back, which steps a category's page out to the list.
+Future<void> _back(WidgetTester tester) async {
+  await tester.binding.handlePopRoute();
+  await tester.pumpAndSettle();
+}
+
 Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
   await tester.tap(finder);
   await tester.pumpAndSettle();
+}
+
+/// The store's page inside the app, which can't open here, so the button
+/// goes on to the store's own app or the web.
+void _noStoreInApp() {
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(StoreUpdates.channel, (_) async => null);
+  addTearDown(
+    () => messenger.setMockMethodCallHandler(StoreUpdates.channel, null),
+  );
 }
 
 /// Every link opened from here on, each opening or not as [opens] says.
@@ -115,26 +132,36 @@ void main() {
 
     await _tap(tester, _about);
     for (final text in [
+      'Version 1.35.4 (46)',
       'Version 1.35.5 is out',
-      '25 Nov 2026',
-      'Swipe actions on notes, a Back that goes where you expect, and a '
-          'calmer Home and Folders.',
+      'Released 25 Nov 2026',
       'Swipe a note on Home to pin or archive it.',
       'Update on the App Store',
-      '1.35.4',
-      '23 Nov 2026',
-      'Installed',
-      'Changelog',
+      'Earlier versions',
+      'Changelog on kapynotes.com',
     ]) {
       expect(find.text(text), findsOneWidget, reason: text);
     }
+    // The card says what is new in a few lines; every change is a level in.
     expect(find.text('Folders open where you left them.'), findsNothing);
     expect(find.textContaining('latest version'), findsNothing);
 
-    await _tap(tester, _allChanges);
-    expect(find.text('Folders open where you left them.'), findsOneWidget);
+    // p-J-0 ends the card with the action, under what the update brings.
+    expect(
+      tester.getTopLeft(_storeButton).dy,
+      greaterThan(
+        tester
+            .getTopLeft(find.text('Swipe a note on Home to pin or archive it.'))
+            .dy,
+      ),
+    );
 
-    await _tap(tester, find.byKey(const ValueKey('settings-sheet-back')));
+    await _tap(tester, _earlier);
+    await _tap(tester, find.byKey(const ValueKey('release-1.35.5')));
+    expect(find.text('Folders open where you left them.'), findsOneWidget);
+    await _back(tester);
+
+    await _back(tester);
     expect(_marked('Update available'), findsNothing);
     expect(store.data['storeUpdate.seen.v1'], '1.35.5');
   });
@@ -150,6 +177,7 @@ void main() {
     await _pump(tester, TargetPlatform.iOS, store, updates);
     await _tap(tester, _about);
 
+    _noStoreInApp();
     var opens = (String url) => url.startsWith('https:');
     final launched = _launches((url) => opens(url));
     await _tap(tester, _storeButton);
@@ -185,9 +213,9 @@ void main() {
     expect(find.text('A new version is out'), findsOneWidget);
     expect(find.text('Update on Google Play'), findsOneWidget);
     expect(find.textContaining('Swipe'), findsNothing);
-    expect(_allChanges, findsNothing);
-    expect(find.text('Installed'), findsOneWidget);
+    expect(find.text('Version 1.35.4 (46)'), findsOneWidget);
 
+    _noStoreInApp();
     final launched = _launches((_) => true);
     await _tap(tester, _storeButton);
     expect(launched, ['market://details?id=com.kapybara.kapynotes']);
@@ -204,7 +232,7 @@ void main() {
     await _pump(tester, TargetPlatform.android, store, updates);
     await _tap(tester, _about);
     expect(find.text('Version 1.35.5 is out'), findsOneWidget);
-    expect(find.text('25 Nov 2026'), findsOneWidget);
+    expect(find.text('Released 25 Nov 2026'), findsOneWidget);
     expect(
       find.text('Swipe a note on Home to pin or archive it.'),
       findsOneWidget,
@@ -229,15 +257,14 @@ void main() {
     await _pump(tester, TargetPlatform.iOS, store, updates);
     await _tap(tester, _about);
     expect(find.text('Version 1.35.5 is out'), findsOneWidget);
-    expect(find.text('25 Nov 2026'), findsOneWidget);
+    expect(find.text('Released 25 Nov 2026'), findsOneWidget);
     expect(find.text('Swipe a note to pin it.'), findsOneWidget);
     expect(find.text('Home puts your notes first.'), findsOneWidget);
     expect(find.textContaining('Kapy Notes 1.35.5'), findsNothing);
-    expect(_allChanges, findsNothing);
   });
 
-  testWidgets('the latest version says so, and All changes opens the whole '
-      'list in place', (tester) async {
+  testWidgets('the latest version says so, and Earlier versions opens every '
+      'change', (tester) async {
     final store = _Store();
     final updates = fakeStoreUpdates(
       store,
@@ -249,11 +276,14 @@ void main() {
 
     await _tap(tester, _about);
     expect(
-      find.descendant(of: _release, matching: find.text('Version 1.35.4')),
+      find.descendant(
+        of: _release,
+        matching: find.text("What's new in 1.35.4"),
+      ),
       findsOneWidget,
     );
     expect(
-      find.text('23 Nov 2026 · You have the latest version'),
+      find.text('Released 23 Nov 2026 · You have the latest version'),
       findsOneWidget,
     );
     expect(
@@ -264,14 +294,22 @@ void main() {
       findsOneWidget,
     );
     expect(_storeButton, findsNothing);
-    expect(find.text('Installed'), findsNothing);
     expect(find.byKey(const ValueKey('changelog-page')), findsOneWidget);
 
     const later = 'Tasks remember the folder they were made in.';
     expect(find.text(later), findsNothing);
-    await _tap(tester, _allChanges);
+    await _tap(tester, _earlier);
+    final installed = find.byKey(const ValueKey('release-1.35.4'));
+    expect(
+      find.descendant(
+        of: installed,
+        matching: find.text('23 Nov 2026 · Installed'),
+      ),
+      findsOneWidget,
+    );
+    await _tap(tester, installed);
     expect(find.text(later), findsOneWidget);
-    await _tap(tester, _allChanges);
+    await _tap(tester, installed);
     expect(find.text(later), findsNothing);
   });
 
@@ -290,7 +328,7 @@ void main() {
       await _tap(tester, _about);
       expect(tester.takeException(), isNull);
       expect(find.text('Update on the App Store'), findsOneWidget);
-      await _tap(tester, _allChanges);
+      await _tap(tester, _earlier);
       expect(tester.takeException(), isNull);
     });
   }
@@ -309,10 +347,13 @@ void main() {
 
       await _tap(tester, _about);
       expect(
-        find.descendant(of: _release, matching: find.text('Version 1.35.4')),
+        find.descendant(
+          of: _release,
+          matching: find.text("What's new in 1.35.4"),
+        ),
         findsOneWidget,
       );
-      expect(find.text('23 Nov 2026'), findsOneWidget);
+      expect(find.text('Released 23 Nov 2026'), findsOneWidget);
       expect(find.textContaining('latest version'), findsNothing);
       expect(_storeButton, findsNothing);
     });

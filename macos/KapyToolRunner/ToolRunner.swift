@@ -44,6 +44,11 @@ enum ToolRunner {
     let maxOutput: Int
     let freshHome: Bool
     let expectedVersion: String?
+    /// The app's id for the run, which a stop message names.
+    let runId: String?
+    /// Send the output as it is read, in chunk messages, and none of it in
+    /// the response.
+    let stream: Bool
   }
 
   /// test/ai/tool_runner_swift_test.dart checks that Dart's `HelperOutcome`
@@ -65,18 +70,24 @@ enum ToolRunner {
   }
 
   static let longestRun: TimeInterval = 120
-  static let largestOutput = 2 * 1024 * 1024
+  static let largestOutput = 4 * 1024 * 1024
 
   /// The newest Codex, as major and minor, that is run; nil while no live
   /// canary has passed, and then no Codex answer is run at all. Mirrors
   /// `CodexCli.testedUpTo`, and is set only with it.
   static let codexTestedUpTo: (major: Int, minor: Int)? = (0, 160)
 
-  /// One request in, one response out, both JSON.
-  static func handle(_ data: Data) -> Data {
+  /// The runs going on now, for every connection.
+  static let runs = Runs()
+
+  /// One request in, one response out, both JSON. A streamed run's output
+  /// goes to [output] with its run id, as it is read.
+  static func handle(_ data: Data, output: @escaping (String, Data) -> Void) -> Data {
     let response: Response
     if let request = try? JSONDecoder().decode(Request.self, from: data) {
-      response = run(request)
+      var sink: ((Data) -> Void)?
+      if request.stream, let id = request.runId { sink = { output(id, $0) } }
+      response = run(request, output: sink)
     } else {
       response = Response(outcome: .refused)
     }
@@ -86,9 +97,15 @@ enum ToolRunner {
   static func run(
     _ request: Request, home: String = Account.current.home,
     systemDirectories: [String] = systemDirectories,
-    codexPin: (major: Int, minor: Int)? = codexTestedUpTo
+    codexPin: (major: Int, minor: Int)? = codexTestedUpTo,
+    runs: Runs = ToolRunner.runs, output: ((Data) -> Void)? = nil
   ) -> Response {
     guard check(request) else { return Response(outcome: .refused) }
+    let watch = request.runId.map { Runs.Watch(runs: runs, id: $0) }
+    if let watch {
+      guard runs.begin(watch.id) else { return Response(outcome: .refused) }
+    }
+    defer { if let watch { runs.finish(watch.id) } }
     let path = searchPath(request.tool, home: home, system: systemDirectories)
     guard let program = locate(request.tool, in: path) else {
       return Response(outcome: .notInstalled)
@@ -101,7 +118,7 @@ enum ToolRunner {
         let before = FileIdentity(program),
         let said = try? spawnInScratch(
           program, ["--version"], path: path, home: home, stdin: nil,
-          timeout: min(timeout, 20), cap: 4096, freshHome: false),
+          timeout: min(timeout, 20), cap: 4096, freshHome: false, watch: watch),
         said.end == .exited(0),
         String(decoding: said.stdout, as: UTF8.self)
           .trimmingCharacters(in: .whitespacesAndNewlines) == expected,
@@ -113,7 +130,7 @@ enum ToolRunner {
         let probe = { (arguments: [String], freshHome: Bool, cap: Int, limit: TimeInterval) in
           try? spawnInScratch(
             program, arguments, path: path, home: home, stdin: nil,
-            timeout: min(timeout, limit), cap: cap, freshHome: freshHome)
+            timeout: min(timeout, limit), cap: cap, freshHome: freshHome, watch: watch)
         }
         guard
           let features = probe(["features", "list"] + Lockdown.codexSwitches, true, 1024 * 1024, 30),
@@ -131,7 +148,8 @@ enum ToolRunner {
       result = try spawnInScratch(
         program, request.arguments, path: path, home: home,
         stdin: request.stdin.map { Data($0.utf8) },
-        timeout: timeout, cap: cap, freshHome: request.freshHome)
+        timeout: timeout, cap: cap, freshHome: request.freshHome, watch: watch,
+        output: output)
     } catch {
       return Response(outcome: .failed)
     }
@@ -229,14 +247,13 @@ enum ToolRunner {
         return false
       }
     case .claude:
-      let tail = ["--output-format", "json", "--system-prompt"]
       let lockdownEnd = 3 + Lockdown.claude.count
       if args == ["--version"] || args == ["auth", "status"] {
         answers = false
-      } else if args.count == lockdownEnd + tail.count + 1,
+      } else if args.count > lockdownEnd,
         args.starts(with: ["--print", "--model"]), isModel(args[2]),
         Array(args[3..<lockdownEnd]) == Lockdown.claude,
-        Array(args[lockdownEnd..<(args.count - 1)]) == tail,
+        Lockdown.claudeOutputs.contains(Array(args[lockdownEnd..<(args.count - 1)])),
         isPrompt(args[args.count - 1])
       {
         answers = true
@@ -244,6 +261,8 @@ enum ToolRunner {
         return false
       }
     }
+    if let id = request.runId, !isRunId(id) { return false }
+    if request.stream && request.runId == nil { return false }
     guard !request.freshHome else { return false }
     return answers ? request.expectedVersion?.isEmpty == false : request.expectedVersion == nil
   }
@@ -252,6 +271,11 @@ enum ToolRunner {
   /// no CLI can read as an option.
   static func isModel(_ text: String) -> Bool {
     text.range(of: #"^[A-Za-z0-9][A-Za-z0-9._:/\[\]-]{0,127}$"#, options: .regularExpression) != nil
+  }
+
+  /// A UUID, as the app makes one for each run.
+  static func isRunId(_ text: String) -> Bool {
+    text.range(of: #"^[A-Za-z0-9-]{1,64}$"#, options: .regularExpression) != nil
   }
 
   static func isPrompt(_ text: String) -> Bool {
@@ -342,7 +366,8 @@ enum ToolRunner {
   /// CODEX_HOME), both deleted afterwards whatever happened.
   static func spawnInScratch(
     _ program: String, _ arguments: [String], path: [String], home: String,
-    stdin: Data?, timeout: TimeInterval, cap: Int, freshHome: Bool
+    stdin: Data?, timeout: TimeInterval, cap: Int, freshHome: Bool,
+    watch: Runs.Watch? = nil, output: ((Data) -> Void)? = nil
   ) throws -> Spawned {
     let scratch = try temporaryDirectory("kapy-ai-")
     defer { try? FileManager.default.removeItem(atPath: scratch) }
@@ -364,7 +389,7 @@ enum ToolRunner {
     if let codexHome { environment["CODEX_HOME"] = codexHome }
     return try spawn(
       program, arguments, environment: environment, directory: scratch,
-      stdin: stdin, timeout: timeout, cap: cap)
+      stdin: stdin, timeout: timeout, cap: cap, watch: watch, output: output)
   }
 
   static func temporaryDirectory(_ prefix: String) throws -> String {
@@ -377,10 +402,13 @@ enum ToolRunner {
   /// stdout open to it (stderr goes nowhere), every signal at its default,
   /// and no other descriptor inherited. Waits for it to exit, the timeout,
   /// or the cap, then kills the whole group and every descendant it can
-  /// still find, so nothing it started outlives the run.
+  /// still find, so nothing it started outlives the run. With [watch], a
+  /// stop message can kill it too while it runs; with [output], what it
+  /// writes goes there as it is read, and none of it into the result.
   static func spawn(
     _ program: String, _ arguments: [String], environment: [String: String],
-    directory: String, stdin: Data?, timeout: TimeInterval, cap: Int
+    directory: String, stdin: Data?, timeout: TimeInterval, cap: Int,
+    watch: Runs.Watch? = nil, output stream: ((Data) -> Void)? = nil
   ) throws -> Spawned {
     var input: [Int32] = [-1, -1]
     var output: [Int32] = [-1, -1]
@@ -430,6 +458,7 @@ enum ToolRunner {
       close(output[0])
       throw POSIXError(POSIXErrorCode(rawValue: started) ?? .EIO)
     }
+    watch?.started(pid)
 
     let writer = input[1]
     let writing = DispatchGroup()
@@ -450,7 +479,7 @@ enum ToolRunner {
       close(writer)
     }
 
-    let reader = Reader(fd: output[0], cap: cap) { killTree(pid) }
+    let reader = Reader(fd: output[0], cap: cap, output: stream) { killTree(pid) }
     let reading = DispatchGroup()
     DispatchQueue.global().async(group: reading) { reader.read() }
 
@@ -468,7 +497,9 @@ enum ToolRunner {
       exited.wait()
     }
     // The leader stays a zombie until it is reaped below, so its process
-    // group id cannot be handed to anyone else before the group is killed.
+    // group id cannot be handed to anyone else before the group is killed,
+    // and no stop can reach it once it is reaped.
+    watch?.ended()
     killTree(pid)
     var status: Int32 = 0
     while waitpid(pid, &status, 0) < 0, errno == EINTR {}
@@ -510,19 +541,23 @@ enum ToolRunner {
   }
 
   /// Reads a run's stdout until it closes, until it says more than the cap,
-  /// which kills the run, or until it is told to stop.
+  /// which kills the run, or until it is told to stop. With [output], each
+  /// read goes there, in order, instead of into [data].
   final class Reader {
     private let fd: Int32
     private let cap: Int
+    private let output: ((Data) -> Void)?
     private let overflow: () -> Void
     private let lock = NSLock()
     private var stopped = false
+    private var total = 0
     private(set) var data = Data()
     private(set) var tooLong = false
 
-    init(fd: Int32, cap: Int, overflow: @escaping () -> Void) {
+    init(fd: Int32, cap: Int, output: ((Data) -> Void)? = nil, overflow: @escaping () -> Void) {
       self.fd = fd
       self.cap = cap
+      self.output = output
       self.overflow = overflow
     }
 
@@ -548,13 +583,76 @@ enum ToolRunner {
         let count = Darwin.read(fd, &buffer, buffer.count)
         if count < 0 && errno == EINTR { continue }
         if count <= 0 { return }
-        if data.count + count > cap {
+        if total + count > cap {
           tooLong = true
           overflow()
           return
         }
-        data.append(buffer, count: count)
+        total += count
+        if let output {
+          output(Data(buffer[0..<count]))
+        } else {
+          data.append(buffer, count: count)
+        }
       }
+    }
+  }
+
+  /// The requests going on now that the app gave an id, and the program each
+  /// is running, so a stop message on any connection can end one. A stop
+  /// that comes between two programs of a request ends the next as it
+  /// starts.
+  final class Runs {
+    struct Watch {
+      let runs: Runs
+      let id: String
+
+      func started(_ pid: pid_t) { runs.started(id, pid) }
+      func ended() { runs.ended(id) }
+    }
+
+    private let lock = NSLock()
+    private var running: [String: pid_t?] = [:]
+    private var stopped: Set<String> = []
+
+    /// False when a request with this id is already going.
+    func begin(_ id: String) -> Bool {
+      lock.lock()
+      defer { lock.unlock() }
+      guard running[id] == nil else { return false }
+      running[id] = .some(nil)
+      return true
+    }
+
+    func finish(_ id: String) {
+      lock.lock()
+      defer { lock.unlock() }
+      running[id] = nil
+      stopped.remove(id)
+    }
+
+    /// Kills the request's program, whatever it has started, and every
+    /// program it would start after. An id that is not going is ignored.
+    func stop(_ id: String) {
+      lock.lock()
+      defer { lock.unlock() }
+      guard let pid = running[id] else { return }
+      stopped.insert(id)
+      if let pid { killTree(pid) }
+    }
+
+    fileprivate func started(_ id: String, _ pid: pid_t) {
+      lock.lock()
+      defer { lock.unlock() }
+      guard running[id] != nil else { return }
+      running[id] = pid
+      if stopped.contains(id) { killTree(pid) }
+    }
+
+    fileprivate func ended(_ id: String) {
+      lock.lock()
+      defer { lock.unlock() }
+      if running[id] != nil { running[id] = .some(nil) }
     }
   }
 }
@@ -645,6 +743,18 @@ enum Lockdown {
   ]
 
   static let codexExec = codexExecHead + codexSwitches + codexExecTail
+
+  /// What may follow `claude`, before the prompt: one JSON object at the
+  /// end, or a line per event with the words as they are written.
+  /// `ClaudeCodeCli.streamedOutput` mirrors the second.
+  static let claudeJsonOutput: [String] = ["--output-format", "json", "--system-prompt"]
+
+  static let claudeStreamOutput: [String] = [
+    "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+    "--system-prompt",
+  ]
+
+  static let claudeOutputs = [claudeJsonOutput, claudeStreamOutput]
 
   static let claude: [String] = [
     "--tools", "",

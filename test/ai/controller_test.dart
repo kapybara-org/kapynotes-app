@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -10,13 +11,16 @@ import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_ai_controller.dart';
 import 'package:kapy_notes/ai/kapy_chat_book.dart';
 import 'package:kapy_notes/ai/local_tools.dart';
+import 'package:kapy_notes/ai/note_media.dart';
 import 'package:kapy_notes/ai/recording_context.dart';
 import 'package:kapy_notes/ai/recording_translation.dart';
+import 'package:kapy_notes/ai/retrieval.dart';
 import 'package:kapy_notes/ai/tool_helper.dart';
 import 'package:kapy_notes/billing/billing.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/local_store.dart';
+import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/note_attachment.dart';
 import 'package:kapy_notes/data/notes_store.dart';
 import 'package:kapy_notes/speech/live_translation.dart';
@@ -124,6 +128,7 @@ void main() {
     bool realTools = false,
     String? Function()? token,
     LiveTranslationEngine? translator,
+    NoteMediaReader? media,
   }) async {
     final controller = KapyAiController(
       store: local ?? store,
@@ -149,6 +154,7 @@ void main() {
       now: () => testNow,
       environment: environment,
       toolHelper: toolHelper ?? FakeToolHelper(answers: false),
+      media: media,
     );
     addTearDown(controller.dispose);
     return controller;
@@ -323,7 +329,8 @@ void main() {
       );
       expect(ai.defaultModel, FakeDeviceModel.gemma);
       await ai.ask('Lisbon?');
-      expect(sent, isEmpty);
+      // Pro's usage is read at start, the answer never leaves the device.
+      expect(sent.where((r) => r.url.path != '/ai/usage'), isEmpty);
       expect(ai.current!.messages.last.text, 'device answer');
     });
 
@@ -395,6 +402,310 @@ void main() {
       expect(failed.fallbacks, contains(KapyModel.cloud));
       expect(failed.fallbacks, contains(codex.models.first));
       expect(sent.where((r) => r.method == 'POST'), isEmpty);
+    });
+  });
+
+  group('what a question picks with @', () {
+    Future<({KapyAiController ai, Map<String, Object?> body})> ask(
+      List<KapyMention> mentions, {
+      String? noteId = 'trip',
+    }) async {
+      store.data['kapyAi.v1'] = {'cloudMediaConsent': true};
+      final ai = await build(
+        billing: await billingOn(pro: true),
+        notes: [
+          noteJson('trip', 'Trip budget\nFlights 420'),
+          noteJson('est', 'Estimates\n${'kitchen ' * 3000}'),
+          noteJson('menu', 'Dinner menu\nPasta'),
+          noteJson('lisbon', 'Lisbon trip\nflights'),
+          for (var i = 0; i < 13; i++) noteJson('n$i', 'Note $i'),
+        ],
+      );
+      await ai.ask('Compare these', noteId: noteId, mentions: mentions);
+      final call = sent.lastWhere((r) => r.url.path.endsWith('/ai/answer'));
+      return (ai: ai, body: jsonDecode(call.body) as Map<String, Object?>);
+    }
+
+    List<Object?> titles(Map<String, Object?> body) => [
+      for (final note in body['notes']! as List)
+        (note as Map<String, Object?>)['title'],
+    ];
+
+    test('reads This note and each pick, says what it read only in part, '
+        'and the question keeps its picks', () async {
+      const est = KapyMention(
+        kind: KapyMentionKind.note,
+        id: 'est',
+        label: 'Estimates',
+      );
+      final (:ai, :body) = await ask([est]);
+      expect(titles(body), ['Trip budget', 'Estimates']);
+      expect(body['leftOut'], ['Read the first part of “Estimates”.']);
+      final [question, answer] = ai.current!.messages;
+      expect(question.mentions, [
+        const KapyMention(
+          kind: KapyMentionKind.note,
+          id: 'trip',
+          label: 'Trip budget',
+        ),
+        est,
+      ]);
+      expect(answer.leftOut, ['Read the first part of “Estimates”.']);
+    });
+
+    test('asked again on this device, the question keeps its picks', () async {
+      const est = KapyMention(
+        kind: KapyMentionKind.note,
+        id: 'est',
+        label: 'Estimates',
+      );
+      final (:ai, body: _) = await ask([est]);
+      await ai.answerWith(FakeDeviceModel.apple);
+      final question = ai.current!.messages.lastWhere(
+        (message) => message.role == KapyRole.user,
+      );
+      expect(question.mentions.map((mention) => mention.id), ['trip', 'est']);
+      expect(ai.current!.messages.last.text, 'device answer');
+      expect(
+        ai.current!.messages.last.read.map((note) => note.noteId),
+        containsAll(['trip', 'est']),
+      );
+    });
+
+    test('Try again reads the same picks again', () async {
+      const est = KapyMention(
+        kind: KapyMentionKind.note,
+        id: 'est',
+        label: 'Estimates',
+      );
+      final (:ai, body: _) = await ask([est]);
+      await ai.tryAgain();
+      final call = sent.lastWhere((r) => r.url.path.endsWith('/ai/answer'));
+      final again = jsonDecode(call.body) as Map<String, Object?>;
+      expect(titles(again), ['Trip budget', 'Estimates']);
+      expect(again['leftOut'], ['Read the first part of “Estimates”.']);
+      final messages = ai.current!.messages;
+      expect(
+        [for (final message in messages) message.role],
+        [KapyRole.user, KapyRole.assistant, KapyRole.assistant],
+      );
+      expect(messages.first.mentions.map((mention) => mention.id), [
+        'trip',
+        'est',
+      ]);
+      expect(messages.last.leftOut, ['Read the first part of “Estimates”.']);
+    });
+
+    test('a day or a folder reads the notes it held when picked', () async {
+      final (ai: _, :body) = await ask([
+        const KapyMention(
+          kind: KapyMentionKind.day,
+          id: '2026-11-17',
+          label: 'Today',
+          noteIds: ['menu', 'lisbon'],
+        ),
+      ], noteId: null);
+      expect(titles(body), ['Dinner menu', 'Lisbon trip']);
+      expect(body['leftOut'], isNull);
+    });
+
+    test('more than one answer reads: the answer says how many it left '
+        'out', () async {
+      final (ai: _, :body) = await ask([
+        KapyMention(
+          kind: KapyMentionKind.folder,
+          id: 'f1',
+          label: 'Work',
+          noteIds: [for (var i = 0; i < 13; i++) 'n$i'],
+        ),
+      ]);
+      expect(titles(body), [
+        'Trip budget',
+        for (var i = 0; i < 11; i++) 'Note $i',
+      ]);
+      expect(body['leftOut'], [
+        'Left out 2 notes you picked. Kapy AI reads up to 12 at once.',
+      ]);
+    });
+
+    test('a folder past the most one pick brings counts every note it left '
+        'out', () async {
+      final (ai: _, :body) = await ask([
+        KapyMention(
+          kind: KapyMentionKind.folder,
+          id: 'f1',
+          label: 'Work',
+          noteIds: [for (var i = 0; i < 13; i++) 'n$i'],
+          beyond: 15,
+        ),
+      ]);
+      expect(body['leftOut'], [
+        'Left out 17 notes you picked. Kapy AI reads up to 12 at once.',
+      ]);
+    });
+  });
+
+  group('when no note holds the question’s words', () {
+    Future<Map<String, Object?>> ask(
+      String question, {
+      String? onScreen,
+    }) async {
+      store.data['kapyAi.v1'] = {'cloudMediaConsent': true};
+      final ai = await build(
+        billing: await billingOn(pro: true),
+        notes: [
+          noteJson('standup', 'Standup\nShip the beta'),
+          noteJson('groceries', 'Groceries\nMilk'),
+        ],
+      );
+      await ai.ask(question, onScreen: onScreen);
+      final call = sent.lastWhere((r) => r.url.path.endsWith('/ai/answer'));
+      final body = jsonDecode(call.body) as Map<String, Object?>;
+      expect(ai.current!.messages.last.leftOut, body['leftOut'] ?? isEmpty);
+      return body;
+    }
+
+    test('it reads nothing, not even the note on screen, and says what it '
+        'looked for', () async {
+      final body = await ask('What did the Dentist say?', onScreen: 'standup');
+      expect(body['notes'], isEmpty);
+      expect(body['leftOut'], [
+        'No note mentions “Dentist”. Type @ to pick the notes to ask about.',
+      ]);
+    });
+
+    test('the note on screen ranks first when it matches', () async {
+      final body = await ask('What about the beta?', onScreen: 'standup');
+      expect(
+        [
+          for (final note in body['notes']! as List)
+            (note as Map<String, Object?>)['title'],
+        ],
+        ['Standup'],
+      );
+      expect(body['leftOut'], isNull);
+    });
+
+    test('a question of a place and a topic names its own words', () async {
+      final body = await ask('How much is the Lisbon trip so far?');
+      expect(body['notes'], isEmpty);
+      expect(body['leftOut'], [
+        'No note mentions “Lisbon” or “trip”. Type @ to pick the notes to ask '
+            'about.',
+      ]);
+    });
+  });
+
+  group('what a note holds beyond its words', () {
+    final picture = Uint8List.fromList([0xff, 0xd8, 0xff, 9]);
+
+    Future<({KapyAiController ai, Map<String, Object?> body, _Media media})>
+    ask(Object? credits) async {
+      store.data['kapyAi.v1'] = {'cloudMediaConsent': true};
+      server = (request) => request.url.path.endsWith('/ai/usage')
+          ? http.Response(jsonEncode(_usage), 200)
+          : http.Response(
+              jsonEncode({
+                'answer': 'Friday.',
+                'usage': _usage,
+                'credits': ?credits,
+              }),
+              200,
+            );
+      final media = _Media(picture);
+      final ai = await build(billing: await billingOn(pro: true), media: media);
+      await ai.ask('What does the photo of Lisbon say?');
+      final call = sent.lastWhere((r) => r.url.path.endsWith('/ai/answer'));
+      return (
+        ai: ai,
+        body: jsonDecode(call.body) as Map<String, Object?>,
+        media: media,
+      );
+    }
+
+    test('Kapy AI Cloud is sent the pictures, and the answer keeps what it '
+        'looked at and what it cost', () async {
+      final (:ai, :body, :media) = await ask(2);
+      expect(media.pictures, [true]);
+      expect(body['images'], [
+        {'note': 0, 'kind': 'picture', 'data': base64.encode(picture)},
+      ]);
+      expect(body['leftOut'], [
+        'Left out 1 video. Kapy AI looks at up to 2 in one answer.',
+      ]);
+      expect(
+        (body['notes']! as List).single,
+        containsPair(
+          'text',
+          'Lisbon trip\nflights\n\n[File "plan.txt"]\nFerry',
+        ),
+      );
+      final answer = ai.current!.messages.last;
+      expect(answer.credits, 2);
+      expect(answer.read.single.media, const KapyMediaRead(pictures: 1));
+      expect(answer.leftOut, [
+        'Left out 1 video. Kapy AI looks at up to 2 in one answer.',
+      ]);
+      expect(ai.mediaLines(answer), {'lisbon': '1 picture'});
+    });
+
+    test('a server that ignored the pictures: the answer says it left them '
+        'out', () async {
+      final (:ai, body: _, media: _) = await ask(null);
+      final answer = ai.current!.messages.last;
+      expect(answer.read.single.media, isNull);
+      expect(answer.credits, isNull);
+      expect(
+        answer.leftOut.first,
+        "Left out the pictures. Kapy AI Cloud couldn't look at them just now.",
+      );
+    });
+  });
+
+  group('the "This note" chip', () {
+    final notes = [
+      noteJson('phase', '3 phase requirements\n2 x 63amp TPN MCB'),
+      noteJson('pricing', 'Pricing\nWhat do you think about three tiers'),
+      noteJson('dfg', 'dfgdfgdfgdf\nthink of a post', archived: true),
+    ];
+
+    Future<({KapyAiController ai, Map<String, Object?> body})> ask({
+      String? noteId,
+    }) async {
+      store.data['kapyAi.v1'] = {'cloudMediaConsent': true};
+      final ai = await build(billing: await billingOn(pro: true), notes: notes);
+      await ai.ask('what do you think about these', noteId: noteId);
+      final call = sent.lastWhere((r) => r.url.path.endsWith('/ai/answer'));
+      return (ai: ai, body: jsonDecode(call.body) as Map<String, Object?>);
+    }
+
+    List<Object?> titles(Map<String, Object?> body) => [
+      for (final note in body['notes']! as List) (note as Map)['title'],
+    ];
+
+    test('reads that note alone, and asks about it by name', () async {
+      final (:ai, :body) = await ask(noteId: 'phase');
+      expect(titles(body), ['3 phase requirements']);
+      expect(
+        body['question'],
+        'About the note "3 phase requirements":\n'
+        'what do you think about these',
+      );
+      final answer = ai.current!.messages.last;
+      expect(answer.read.map((ref) => ref.noteId), ['phase']);
+      expect(answer.matching, 0);
+      expect(
+        ai.current!.messages.first.text,
+        'what do you think about these',
+        reason: 'the chat keeps the question as it was asked',
+      );
+    });
+
+    test('without it, every note is searched, Archive included', () async {
+      final (:ai, :body) = await ask();
+      expect(titles(body), containsAll(['Pricing', 'dfgdfgdfgdf']));
+      expect(body['question'], 'what do you think about these');
+      expect(ai.current!.messages.last.matching, 2);
     });
   });
 
@@ -613,7 +924,7 @@ void main() {
     test('offline keeps the question for Try again', () async {
       var offline = true;
       server = (request) {
-        if (offline) throw http.ClientException('no route');
+        if (offline) throw const SocketException("Failed host lookup: 'x'");
         return http.Response(
           jsonEncode({'answer': 'back', 'usage': _usage}),
           200,
@@ -629,6 +940,29 @@ void main() {
       expect(ai.current!.messages.map((m) => m.text), ['Lisbon?', 'back']);
     });
 
+    test('a server that does not answer is not "offline": it offers what '
+        'else can answer, and keeps the question for Try again', () async {
+      var down = true;
+      server = (request) {
+        if (down) throw http.ClientException('Connection refused');
+        return http.Response(
+          jsonEncode({'answer': 'back', 'usage': _usage}),
+          200,
+        );
+      };
+      final ai = await build(billing: await billingOn(pro: true));
+      await ai.ask('Lisbon?');
+      await ai.proceed();
+      final unreachable = ai.pending! as KapyUnreachable;
+      expect(unreachable.model, KapyModel.cloud);
+      expect(unreachable.fallbacks, contains(FakeDeviceModel.apple));
+      expect(ai.current!.messages.map((m) => m.text), ['Lisbon?']);
+      down = false;
+      await ai.proceed();
+      expect(ai.pending, isNull);
+      expect(ai.current!.messages.map((m) => m.text), ['Lisbon?', 'back']);
+    });
+
     test(
       'a signed-out tool is an account error, Check again retries',
       () async {
@@ -638,7 +972,10 @@ void main() {
         ai.pickModel(codex.model);
         await ai.ask('Lisbon?');
         await ai.proceed();
-        codex.failure = const AnswerAccountRejected(KapyAccountKind.codex);
+        codex.failure = const AnswerAccountRejected(
+          KapyAccountKind.codex,
+          trouble: KapyToolTrouble.signedOut,
+        );
         await ai.ask('Again?');
         final error = ai.pending! as KapyAccountError;
         expect(error.account, KapyAccountKind.codex);
@@ -650,6 +987,49 @@ void main() {
         await ai.proceed();
         expect(ai.pending, isNull);
         expect(ai.current!.messages.last.text, 'tool answer');
+      },
+    );
+
+    test('a rejected answer marks the tool with the reason it gave', () async {
+      final ai = await build();
+      ai.accounts;
+      await settle();
+      ai.pickModel(claude.model);
+      claude.failure = const AnswerAccountRejected(
+        KapyAccountKind.claudeCode,
+        trouble: KapyToolTrouble.couldNotRun,
+      );
+      await ai.ask('Lisbon?');
+      await ai.proceed();
+      expect(ai.pending, isA<KapyAccountError>());
+      final account = ai.accounts.firstWhere(
+        (a) => a.kind == KapyAccountKind.claudeCode,
+      );
+      expect(account.status, KapyAccountStatus.error);
+      expect(account.trouble, KapyToolTrouble.couldNotRun);
+    });
+
+    test(
+      'a rejected answer with no reason checks again, not "Signed out"',
+      () async {
+        final ai = await build();
+        ai.accounts;
+        await settle();
+        ai.pickModel(claude.model);
+        claude.failure = const AnswerAccountRejected(
+          KapyAccountKind.claudeCode,
+        );
+        claude.status = KapyAccountStatus.error;
+        claude.trouble = KapyToolTrouble.unsupportedVersion;
+        await ai.ask('Lisbon?');
+        await ai.proceed();
+        await settle();
+        expect(ai.pending, isA<KapyAccountError>());
+        final account = ai.accounts.firstWhere(
+          (a) => a.kind == KapyAccountKind.claudeCode,
+        );
+        expect(account.status, KapyAccountStatus.error);
+        expect(account.trouble, KapyToolTrouble.unsupportedVersion);
       },
     );
 
@@ -706,6 +1086,21 @@ void main() {
         KapyAccountStatus.error,
       );
     });
+  });
+
+  test('a check says why a tool cannot be used', () async {
+    final ai = await build();
+    ai.accounts;
+    await settle();
+    claude
+      ..status = KapyAccountStatus.error
+      ..trouble = KapyToolTrouble.couldNotRun;
+    await ai.checkClaudeCode();
+    final account = ai.accounts.firstWhere(
+      (a) => a.kind == KapyAccountKind.claudeCode,
+    );
+    expect(account.status, KapyAccountStatus.error);
+    expect(account.trouble, KapyToolTrouble.couldNotRun);
   });
 
   group('Windows', () {
@@ -809,7 +1204,7 @@ void main() {
             body: KapyAiPanel(
               kapyAi: ai,
               controller: KapyAiPanelController()..open(),
-              noteTitle: (_) => 'Lisbon trip',
+              noteOf: (_) => (title: 'Lisbon trip', archived: false),
               onOpenNote: (_) {},
               onManageAccounts: () {},
               onClose: () {},
@@ -996,6 +1391,82 @@ void main() {
       );
     });
 
+    test('Try again writes the latest answer again, as a version of it, and '
+        'what comes after reads only the last', () async {
+      final ai = await build();
+      await ai.ask('What did I plan for Lisbon?');
+      final first = ai.current!.messages.last;
+      expect(ai.canTryAgain(ai.current!, first), isTrue);
+
+      device.reply = 'a better answer';
+      await ai.tryAgain();
+      final messages = ai.current!.messages;
+      expect(
+        [for (final message in messages) message.role],
+        [KapyRole.user, KapyRole.assistant, KapyRole.assistant],
+      );
+      expect(messages.last.text, 'a better answer');
+      expect(
+        device.asked.last.question,
+        contains('What did I plan for Lisbon?'),
+      );
+      expect(device.asked.last.history, isEmpty);
+      expect(ai.canTryAgain(ai.current!, first), isFalse);
+      expect(ai.canTryAgain(ai.current!, messages.last), isTrue);
+
+      await ai.ask('And the hotel?');
+      expect(
+        [for (final message in device.asked.last.history) message.text],
+        ['What did I plan for Lisbon?', 'a better answer'],
+      );
+      expect(
+        ai.linkSources(ai.current!, messages.last),
+        startsWith('What did I plan for Lisbon?'),
+      );
+    });
+
+    test('Try again with another model, and after a failure, keeps to the '
+        'same question until a new one is asked', () async {
+      final ai = await build();
+      await ai.ask('Lisbon?');
+      device.failure = const AnswerFailed(
+        'Kapy AI couldn\'t answer. Try again.',
+      );
+      await ai.tryAgain();
+      expect(ai.pending, isA<KapyFailed>());
+      expect(ai.canTryAgain(ai.current!, ai.current!.messages.last), isFalse);
+
+      device.failure = null;
+      device.reply = 'second try';
+      await ai.proceed();
+      expect(ai.pending, isNull);
+      expect(
+        [for (final message in ai.current!.messages) message.text],
+        ['Lisbon?', 'device answer', 'second try'],
+      );
+
+      await ai.tryAgain(model: KapyModel.cloud);
+      expect(ai.pending, isA<KapyCloudLocked>());
+      device.reply = 'third try';
+      await ai.answerWith(FakeDeviceModel.apple);
+      await ai.ask('Something else');
+      expect(
+        [for (final message in ai.current!.messages) message.text],
+        [
+          'Lisbon?',
+          'device answer',
+          'second try',
+          'third try',
+          'Something else',
+          'third try',
+        ],
+      );
+      expect(
+        [for (final message in device.asked.last.history) message.text],
+        ['Lisbon?', 'third try'],
+      );
+    });
+
     test('a recap stays out of the chat list', () async {
       final book = KapyChatBook(store);
       await book.load();
@@ -1028,6 +1499,27 @@ void main() {
       final ai = await build();
       await ai.ask('x' * 100);
       expect(ai.current!.title, '${'x' * 60}…');
+    });
+
+    test('a long first question is cut after a whole word for the title, '
+        'and never inside an emoji', () async {
+      final ai = await build();
+      await ai.ask(
+        'What should I add to my packing list for the Lisbon trip, given '
+        'the rain?',
+      );
+      expect(
+        ai.current!.title,
+        'What should I add to my packing list for the Lisbon trip…',
+      );
+      ai.newChat();
+      await ai.ask('${'x' * 59}😀 and more');
+      expect(ai.current!.title, '${'x' * 59}😀…');
+      for (final emoji in ['🇵🇹', '👍🏽', '👨‍👩‍👧']) {
+        ai.newChat();
+        await ai.ask('${'x' * 59}$emoji and more');
+        expect(ai.current!.title, '${'x' * 59}$emoji…');
+      }
     });
 
     test('picking with no chat open sets the next chat\'s model', () async {
@@ -1118,7 +1610,7 @@ void main() {
 
     test('a Hidden note never reaches what a chat would send', () async {
       const secret = 'HIDDEN-SECRET-4410';
-      store.data['kapyAi.v1'] = {'cloudConsent': true};
+      store.data['kapyAi.v1'] = {'cloudMediaConsent': true};
       final book = KapyChatBook(store);
       final ai = await build(
         billing: await billingOn(pro: true),
@@ -1500,7 +1992,7 @@ void main() {
 
       test('offline or out of answers, it offers no device model', () async {
         final ai = await pro(_voice(minutes: 2));
-        server = (_) => throw http.ClientException('no route');
+        server = (_) => throw const SocketException("Failed host lookup: 'x'");
         await ai.ask('Translate the transcript to Spanish', recording: _link);
         await ai.proceed();
         expect((ai.pending! as KapyOffline).fallback, isNull);
@@ -1946,17 +2438,15 @@ void main() {
       expect(answers(), hasLength(2));
     });
 
-    test('another model answers the same question again', () async {
+    test('another model writes the answer again, after the first', () async {
       final ai = await build(notes: notes());
       await ai.ask('What did we decide?', recording: _link);
       await ai.answerWith(FakeDeviceModel.apple);
       final messages = ai.current!.messages;
       expect(
         [for (final message in messages) message.role],
-        [KapyRole.user, KapyRole.assistant, KapyRole.user, KapyRole.assistant],
+        [KapyRole.user, KapyRole.assistant, KapyRole.assistant],
       );
-      expect(messages[2].text, 'What did we decide?');
-      expect(messages[2].id, isNot(messages[0].id));
       expect(messages.last.model, FakeDeviceModel.apple);
       expect(device.asked, hasLength(2));
       expect(device.asked.last.notes.single.id, 'standup');
@@ -2024,4 +2514,49 @@ void main() {
       expect(recordingQuestions(said({0: 'Sanjay'}, people: 1)), two);
     });
   });
+}
+
+/// A [NoteMediaReader] that hands back one picture and one left-out line
+/// for the first note, and records whether pictures were asked for.
+class _Media implements NoteMediaReader {
+  _Media(this.jpeg);
+
+  final Uint8List jpeg;
+  final pictures = <bool>[];
+
+  @override
+  Future<void> warm() async {}
+
+  @override
+  String wordsFor(Note note) => '';
+
+  @override
+  Future<GatheredMedia> gather({
+    required List<ReadNote> notes,
+    required NotesStore store,
+    required RetrievalBudget budget,
+    required bool pictures,
+  }) async {
+    this.pictures.add(pictures);
+    final first = notes.first;
+    return GatheredMedia(
+      notes: [
+        ReadNote(
+          id: first.id,
+          title: first.title,
+          text: '${first.text}\n\n[File "plan.txt"]\nFerry',
+          edited: first.edited,
+        ),
+        ...notes.skip(1),
+      ],
+      images: [
+        if (pictures)
+          AnswerImage(note: 0, kind: KapyMediaKind.picture, jpeg: jpeg),
+      ],
+      leftOut: const [
+        'Left out 1 video. Kapy AI looks at up to 2 in one answer.',
+      ],
+      read: {if (pictures) first.id: const KapyMediaRead(pictures: 1)},
+    );
+  }
 }

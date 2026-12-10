@@ -59,16 +59,32 @@ List<Map<String, Object?>> aboutReleases() => [
   },
 ];
 
+/// A phone's store that says nothing, for a test that isn't about updates: it
+/// runs the build the platform names, and asking never leaves the test, as
+/// the real check did on a simulator or emulator with a network (KAP-690).
+/// The test disposes of it when it ends.
+StoreUpdates quietStoreUpdates(LocalStore store) {
+  final updates = StoreUpdates(
+    store,
+    client: MockClient((_) async => throw StateError('no network in a test')),
+    lookup: (_) async => null,
+  );
+  addTearDown(updates.dispose);
+  return updates;
+}
+
 /// What a phone hears from its store, for a test: it runs [installed] as
 /// [build], the store answers with [answer] (nothing, when it is left out),
-/// and the changelog, when given, is [releases] as read today. Nothing
-/// reaches the network, and the test disposes of it when it ends.
+/// and the changelog, when given, is [releases] as read today. The store's
+/// page outside the app goes to [launch] when it is given.
+/// Nothing reaches the network, and the test disposes of it when it ends.
 StoreUpdates fakeStoreUpdates(
   LocalStore store, {
   String installed = '1.35.4',
   int build = 46,
   Future<StoreOffer?> Function()? answer,
   List<Map<String, Object?>>? releases,
+  Future<bool> Function(Uri listing)? launch,
 }) {
   if (releases != null) {
     store.data['changelog.v1'] = {
@@ -86,6 +102,7 @@ StoreUpdates fakeStoreUpdates(
       buildNumber: '$build',
     ),
     lookup: (_) async => answer?.call(),
+    launch: launch,
   );
   addTearDown(updates.dispose);
   return updates;

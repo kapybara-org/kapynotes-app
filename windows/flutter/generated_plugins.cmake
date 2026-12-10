@@ -14,6 +14,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   just_audio_windows
   local_auth_windows
   pasteboard
+  printing
   record_windows
   screen_retriever_windows
   tray_manager

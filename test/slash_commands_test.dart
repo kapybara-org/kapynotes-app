@@ -51,7 +51,7 @@ void main() {
   test('table template counts content rows and columns', () {
     expect(
       markdownTableTemplate(rows: 2, columns: 3),
-      '| Column 1 | Column 2 | Column 3 |\n'
+      '|  |  |  |\n'
       '| --- | --- | --- |\n'
       '|  |  |  |',
     );

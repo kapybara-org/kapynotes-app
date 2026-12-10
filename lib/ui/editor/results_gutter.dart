@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../calc/engine.dart';
+import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../core/toast.dart';
 
@@ -88,9 +89,7 @@ class ResultChip extends StatefulWidget {
     final painter = TextPainter(
       text: TextSpan(
         text: result.text,
-        style: DefaultTextStyle.of(
-          context,
-        ).style.merge(_textStyle()),
+        style: DefaultTextStyle.of(context).style.merge(_textStyle()),
       ),
       textDirection: TextDirection.ltr,
       textScaler: scaler,
@@ -125,9 +124,7 @@ class ResultChip extends StatefulWidget {
     final painter = TextPainter(
       text: TextSpan(
         text: result.text,
-        style: DefaultTextStyle.of(
-          context,
-        ).style.merge(_textStyle()),
+        style: DefaultTextStyle.of(context).style.merge(_textStyle()),
       ),
       textDirection: TextDirection.ltr,
       textScaler: scaler,
@@ -201,6 +198,27 @@ class _ResultChipState extends State<ResultChip> {
     }
   }
 
+  /// What hovering the chip says: the result in words when they help, then,
+  /// quieter, what a click does and why the total left the line out.
+  TextSpan _hint(CalcPalette palette) {
+    final result = widget.result;
+    final words = result.words;
+    final into = result.count?.into;
+    final quiet = TextStyle(color: palette.textSecondary);
+    final copy = AppPlatform.hasPointer ? 'Click to copy' : 'Tap to copy';
+    return TextSpan(
+      children: [
+        if (words != null) TextSpan(text: '$words\n'),
+        TextSpan(text: copy, style: words == null ? null : quiet),
+        if (into != null)
+          TextSpan(
+            text: '\nNot added to the total, which is in $into',
+            style: quiet,
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -208,9 +226,14 @@ class _ResultChipState extends State<ResultChip> {
     // The figure a list of amounts builds up to gets the strongest pill.
     final total = widget.result.isTotal;
     final ink = total ? palette.totalPillText : palette.resultPillText;
+    // A phone's note lies on the canvas, a step under the pane a desktop's
+    // pill is drawn for, so its pill takes the raised fill the page's other
+    // chips have (2IW2-0 / 2J0E-0).
     final background = total
         ? palette.totalPillBackground
-        : palette.resultPillBackground;
+        : pill
+        ? palette.resultPillBackground
+        : palette.controlBackground;
     final fill = KapyTheme.fillStates(
       background,
       ink: ink,
@@ -286,7 +309,7 @@ class _ResultChipState extends State<ResultChip> {
         onTap: _copy,
         behavior: HitTestBehavior.opaque,
         child: Tooltip(
-          message: widget.result.tooltipText,
+          richMessage: _hint(palette),
           child: ConstrainedBox(
             // Hovering lets a truncated result grow leftward over the text.
             constraints: BoxConstraints(

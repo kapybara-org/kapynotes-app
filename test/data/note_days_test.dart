@@ -68,6 +68,55 @@ void main() {
     expect(days.owed, isEmpty);
   });
 
+  test('a note started on a day is shown on it with nothing written, until '
+      'its first words give it the day', () {
+    var told = 0;
+    days.addListener(() => told++);
+
+    days.startOn(noteA, DateTime(2026, 11, 17));
+    days.startOn(noteA, DateTime(2026, 11, 20));
+    expect(days.shownDayOf(noteA), DateTime(2026, 11, 17));
+    expect(days.dayOf(noteA), isNull);
+    expect(days.unwrittenIds, [noteA]);
+    expect(days.owed, isEmpty);
+    expect(told, 1);
+
+    expect(days.settle(noteA, write: true), isTrue);
+    expect(days.shownDayOf(noteA), DateTime(2026, 11, 17));
+    expect(days.dayOf(noteA), DateTime(2026, 11, 17));
+    expect(days.unwrittenIds, isEmpty);
+    expect(days.owed.single.key, noteA);
+  });
+
+  test('a day picked for a note started on another day replaces its start, '
+      'and its first words keep the pick', () {
+    days.startOn(noteA, DateTime(2026, 11, 17));
+    expect(days.setDay(noteA, DateTime(2026, 11, 20)), isTrue);
+    expect(days.shownDayOf(noteA), DateTime(2026, 11, 20));
+    expect(days.unwrittenIds, isEmpty);
+
+    expect(days.settle(noteA, write: true), isTrue);
+    expect(days.shownDayOf(noteA), DateTime(2026, 11, 20));
+  });
+
+  test('a note started on a day and dropped leaves nothing behind', () {
+    days.startOn(noteA, DateTime(2026, 11, 17));
+    expect(days.settle(noteA, write: false), isTrue);
+    expect(days.shownDayOf(noteA), isNull);
+    expect(days.owed, isEmpty);
+    expect(days.settle(noteA, write: true), isTrue, reason: 'nothing pending');
+    expect(days.owed, isEmpty);
+  });
+
+  test('a note started past the cap stays off its day and says so', () {
+    for (var i = 0; i < noteDayRecordsMax; i++) {
+      days.setDay(noteIdFor(i), DateTime(2026, 11, 20));
+    }
+    days.startOn(noteA, DateTime(2026, 11, 17));
+    expect(days.settle(noteA, write: true), isFalse);
+    expect(days.shownDayOf(noteA), isNull);
+  });
+
   test('a day is a calendar date, so a time it carries is dropped', () {
     days.setDay(noteA, DateTime(2026, 11, 21, 15, 40));
     expect(days.dayOf(noteA), DateTime(2026, 11, 21));

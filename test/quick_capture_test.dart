@@ -183,6 +183,13 @@ void main() {
       expect(await QuickCapture.launchIntent(), LaunchIntent.capture);
     });
 
+    test('a tap on noise removal\'s notice names its note, once', () async {
+      stubLaunchIntent('noiseRemoved:note-7');
+      expect(await QuickCapture.launchIntent(), LaunchIntent.noiseRemoved);
+      expect(QuickCapture.takeNoiseNote(), 'note-7');
+      expect(QuickCapture.takeNoiseNote(), isNull);
+    });
+
     test('an action this version has never heard of opens normally', () async {
       // An app rolled back under a widget that outran it. Opening on the note
       // is the part of every action this version can still honour.

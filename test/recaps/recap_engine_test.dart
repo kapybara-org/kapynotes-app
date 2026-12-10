@@ -96,19 +96,11 @@ void main() {
 
     test("is the plan's calls, which is what the server counts", () async {
       final table = {
-        'day': plan(dayOf(DateTime(2026, 11, 19))).calls,
-        'week': plan(periodOf(DateTime(2026, 11, 19), RecapKind.week)).calls,
         'month': plan(periodOf(DateTime(2026, 11, 1), RecapKind.month)).calls,
         'February': plan(periodOf(DateTime(2026, 2, 1), RecapKind.month)).calls,
         'year': plan(periodOf(DateTime(2026, 1, 1), RecapKind.year)).calls,
       };
-      expect(table, {
-        'day': 1,
-        'week': 2,
-        'month': 6,
-        'February': 5,
-        'year': 13,
-      });
+      expect(table, {'month': 6, 'February': 5, 'year': 13});
       final ai = ScriptedEngine();
       await make(periodOf(DateTime(2026, 11, 1), RecapKind.month), ai);
       expect(ai.paid, 6);
@@ -122,11 +114,11 @@ void main() {
     });
 
     test('costs no credits through the own account or the device', () {
-      final week = plan(periodOf(DateTime(2026, 11, 19), RecapKind.week));
-      expect(week.credits(KapyModel.cloud), 2);
-      expect(week.credits(FakeDeviceModel.apple), 0);
+      final month = plan(periodOf(DateTime(2026, 11, 19), RecapKind.month));
+      expect(month.credits(KapyModel.cloud), 6);
+      expect(month.credits(FakeDeviceModel.apple), 0);
       expect(
-        week.credits(
+        month.credits(
           const KapyModel(kind: KapyModelKind.codex, id: 'm', label: 'Model'),
         ),
         0,
@@ -141,72 +133,81 @@ void main() {
     });
   });
 
-  test('a day is one call, kept as a recap chat', () async {
-    world.note('trip', '2026-11-19T08:00:00Z', body: 'Trip to Lisbon\nFlights');
-    world.note(
-      'standup',
-      '2026-11-19T10:00:00Z',
-      body: '${NoteAttachmentRef.placeholder}\nStandup',
-      attachments: [recapVoice()],
-    );
-    world.note(
-      'secret',
-      '2026-11-19T11:00:00Z',
-      body: 'Bank PIN 4321',
-      hidden: true,
-    );
-    await notesOn(2025, const []);
-    final ai = ScriptedEngine([
-      'TITLE: Plans and pricing\n'
-          'HIGHLIGHT: Trip to Lisbon | Flights booked\n'
-          'HIGHLIGHT: Bank PIN 4321 | Your PIN\n'
-          'QUOTE: Pricing call | 0:10 | We ship the annual plan first.\n'
-          'NEXT: Pack',
-    ]);
-    final day = dayOf(DateTime(2026, 11, 19));
-    final outcome = await make(day, ai) as RecapMade;
-    expect(ai.asked.single.notes.map((n) => n.title), [
-      'Trip to Lisbon',
-      'Standup',
-      'Pricing call',
-    ]);
-    expect(
-      ai.asked.single.notes.map((n) => n.text).join(),
-      isNot(contains('PIN')),
-    );
-    expect(outcome.lines.highlights.single.noteId, 'trip');
-    expect(outcome.lines.quote!.at, const Duration(seconds: 10));
-    final chat = book.chats.single;
-    expect(chat.title, 'Recap · Thu 19');
-    expect(chat.messages.first.text, 'Make a recap of Thu 19');
-    expect(recapAnswer(chat), outcome.lines.text);
-    final record = recapOf(chat)!;
-    expect(record.period, day);
-    expect(record.numbers.counts.notes, 2);
-    expect(record.numbers.counts.voiceNotes, 1);
-    expect(record.digest, isNull);
-    expect(record.changesSince(world.material(day)), 0);
-  });
+  test(
+    'a month is kept as a recap chat, with its digest once it is over',
+    () async {
+      world.note(
+        'trip',
+        '2026-11-19T08:00:00Z',
+        body: 'Trip to Lisbon\nFlights',
+      );
+      world.note(
+        'standup',
+        '2026-11-19T10:00:00Z',
+        body: '${NoteAttachmentRef.placeholder}\nStandup',
+        attachments: [recapVoice()],
+      );
+      world.note(
+        'secret',
+        '2026-11-19T11:00:00Z',
+        body: 'Bank PIN 4321',
+        hidden: true,
+      );
+      await notesOn(2025, const []);
+      final ai = ScriptedEngine([
+        'Trip to Lisbon: flights booked. Standup went well.',
+        'TITLE: Plans and pricing\n'
+            'HIGHLIGHT: Trip to Lisbon | Flights booked\n'
+            'HIGHLIGHT: Bank PIN 4321 | Your PIN\n'
+            'NEXT: Pack',
+      ]);
+      final november = periodOf(DateTime(2026, 11, 19), RecapKind.month);
+      final outcome = await make(november, ai) as RecapMade;
+      expect(ai.asked.first.notes.map((n) => n.title), [
+        'Trip to Lisbon',
+        'Standup',
+        'Pricing call',
+      ]);
+      expect(
+        ai.asked
+            .map((request) => request.notes.map((n) => n.text).join())
+            .join(),
+        isNot(contains('PIN')),
+      );
+      expect(outcome.lines.highlights.single.noteId, 'trip');
+      final chat = book.chats.single;
+      expect(chat.title, 'Recap · November');
+      expect(chat.messages.first.text, 'Make a recap of November');
+      expect(recapAnswer(chat), outcome.lines.text);
+      final record = recapOf(chat)!;
+      expect(record.period, november);
+      expect(record.numbers.counts.notes, 2);
+      expect(record.numbers.counts.voiceNotes, 1);
+      expect(record.digest, contains('Trip to Lisbon: Flights booked'));
+      expect(record.changesSince(world.material(november)), 0);
+    },
+  );
 
   test(
-    'a week reads its digest with its last days, and names their notes',
+    'a month reads its digests, and names the notes they were made from',
     () async {
-      world.note('mon', '2026-11-16T10:00:00Z', body: 'Monday plans\nShip it');
+      world.note('mon', '2026-11-02T10:00:00Z', body: 'Monday plans\nShip it');
       world.note('fri', '2026-11-20T10:00:00Z', body: 'Friday review\nShipped');
       await notesOn(2025, const []);
       final ai = ScriptedEngine([
         'Monday plans said to ship it.',
+        'Friday review said it shipped.',
         'TITLE: Shipped\n'
             'HIGHLIGHT: Monday plans | The plan\n'
             'HIGHLIGHT: Friday review | The review',
       ]);
       final outcome =
-          await make(periodOf(DateTime(2026, 11, 19), RecapKind.week), ai)
+          await make(periodOf(DateTime(2026, 11, 19), RecapKind.month), ai)
               as RecapMade;
       expect(ai.asked.first.notes.single.title, 'Monday plans');
       expect(ai.asked.last.notes.map((n) => (n.title, n.text)), [
-        ('16–19 Nov', 'Monday plans said to ship it.'),
-        ('Friday review', 'Friday review\nShipped'),
+        ('1–7 Nov', 'Monday plans said to ship it.'),
+        ('15–21 Nov', 'Friday review said it shipped.'),
       ]);
       expect(outcome.lines.highlights.map((it) => it.noteId), ['mon', 'fri']);
       expectWithinContract(ai);
@@ -218,15 +219,17 @@ void main() {
     world.note('secret', '2026-11-19T11:00:00Z', body: 'Secret plan\nQuit');
     await notesOn(2025, const []);
     world.store.holdDelete(['secret']);
-    final items = world.material(dayOf(DateTime(2026, 11, 19))).items;
+    final items = world
+        .material(periodOf(DateTime(2026, 11, 19), RecapKind.month))
+        .items;
     expect(items.map((item) => item.note.id), ['trip']);
   });
 
   group('a note hidden while the recap is made', () {
-    final week = periodOf(DateTime(2026, 11, 19), RecapKind.week);
+    final november = periodOf(DateTime(2026, 11, 19), RecapKind.month);
     setUp(() async {
-      world.note('mon', '2026-11-16T10:00:00Z', body: 'Monday plans\nShip it');
-      world.note('secret', '2026-11-17T10:00:00Z', body: 'Secret plan\nQuit');
+      world.note('mon', '2026-11-02T10:00:00Z', body: 'Monday plans\nShip it');
+      world.note('secret', '2026-11-03T10:00:00Z', body: 'Secret plan\nQuit');
       world.note('fri', '2026-11-20T10:00:00Z', body: 'Friday review\nShipped');
       await notesOn(2025, const []);
     });
@@ -238,6 +241,28 @@ void main() {
         'HIGHLIGHT: Friday review | The review\n'
         'NEXT: Talk about the Secret plan';
 
+    /// Answers the first digest with [first] after [hiding] runs, the second
+    /// with [second], and then the recap itself.
+    ScriptedEngine script(
+      String first, {
+      String second = 'Friday review said it shipped.',
+      void Function()? hiding,
+    }) {
+      final ai = ScriptedEngine();
+      ai.reply = (request) {
+        switch (ai.asked.length) {
+          case 1:
+            hiding?.call();
+            return first;
+          case 2:
+            return second;
+          default:
+            return recap;
+        }
+      };
+      return ai;
+    }
+
     void expectLeftOut(ScriptedEngine ai, RecapMade made) {
       expect(
         ai.asked.last.notes.map((n) => '${n.title}\n${n.text}').join('\n'),
@@ -245,35 +270,27 @@ void main() {
       );
       expect(made.lines.highlights.map((it) => it.noteId), ['fri']);
       expect(made.lines.next, isNull);
-      expect(ai.paid, 2);
-      expect(ai.asked.last.notes.map((n) => n.title), ['Friday review']);
+      expect(ai.paid, 3);
+      expect(ai.asked.last.notes.map((n) => n.title), ['15–21 Nov']);
       expect(made.lines.text, isNot(contains('Secret')));
       expect(recapAnswer(book.chats.single), isNot(contains('Secret')));
     }
 
     test('leaves the part out where its digest names it', () async {
-      final ai = ScriptedEngine();
-      ai.reply = (request) {
-        if (ai.asked.length == 1) {
-          world.store.hide('secret');
-          return 'Monday plans said to ship it. Secret plan: quit in '
-              'June.\nShip on Friday.';
-        }
-        return recap;
-      };
-      expectLeftOut(ai, await make(week, ai) as RecapMade);
+      final ai = script(
+        'Monday plans said to ship it. Secret plan: quit in June.\n'
+        'Ship on Friday.',
+        hiding: () => world.store.hide('secret'),
+      );
+      expectLeftOut(ai, await make(november, ai) as RecapMade);
     });
 
     test('leaves the part out where its digest never names it', () async {
-      final ai = ScriptedEngine();
-      ai.reply = (request) {
-        if (ai.asked.length == 1) {
-          world.store.hide('secret');
-          return 'Monday plans said to ship it. Someone may quit in June.';
-        }
-        return recap;
-      };
-      expectLeftOut(ai, await make(week, ai) as RecapMade);
+      final ai = script(
+        'Monday plans said to ship it. Someone may quit in June.',
+        hiding: () => world.store.hide('secret'),
+      );
+      expectLeftOut(ai, await make(november, ai) as RecapMade);
     });
 
     test('asks nothing more when no part is left', () async {
@@ -298,12 +315,12 @@ void main() {
       () async {
         final ai = ScriptedEngine();
         ai.reply = (request) {
-          if (ai.asked.length == 1) return 'Monday plans said to ship it.';
+          if (ai.asked.length < 3) return 'Monday plans said to ship it.';
           world.store.hide('mon');
           return recap;
         };
         world.store.hide('secret');
-        final made = await make(week, ai) as RecapMade;
+        final made = await make(november, ai) as RecapMade;
         expect(made.lines.highlights.map((it) => it.noteId), ['fri']);
         expect(made.lines.text, isNot(contains('Monday plans')));
       },
@@ -311,26 +328,26 @@ void main() {
   });
 
   group('which notes each part read', () {
-    final week = periodOf(DateTime(2026, 11, 19), RecapKind.week);
+    final november = periodOf(DateTime(2026, 11, 19), RecapKind.month);
 
-    test('a part a slice, and one for what the last call read', () async {
-      world.note('mon', '2026-11-16T10:00:00Z', body: 'Monday plans\nShip it');
+    test('a part a slice', () async {
+      world.note('mon', '2026-11-02T10:00:00Z', body: 'Monday plans\nShip it');
       world.note('thu', '2026-11-19T10:00:00Z', body: 'Thursday\nDemo');
       world.note('fri', '2026-11-20T10:00:00Z', body: 'Friday review\nShipped');
       await notesOn(2025, const []);
-      await make(week, ScriptedEngine()..reply = (_) => 'TITLE: Shipped');
+      await make(november, ScriptedEngine()..reply = (_) => 'TITLE: Shipped');
       final read = recapOf(book.chats.single)!.read!;
-      expect(read.map((part) => (part.first, part.last)), [(0, 3), (4, 6)]);
+      expect(read.map((part) => (part.first, part.last)), [(0, 6), (14, 20)]);
       expect(read[0].notes.mayHold('mon'), isTrue);
-      expect(read[0].notes.mayHold('thu'), isTrue);
-      expect(read[0].notes.mayHold('fri'), isFalse);
+      expect(read[0].notes.mayHold('thu'), isFalse);
+      expect(read[1].notes.mayHold('thu'), isTrue);
       expect(read[1].notes.mayHold('fri'), isTrue);
       expect(read[1].notes.mayHold('mon'), isFalse);
     });
 
     test('a part left out meanwhile gets none', () async {
-      world.note('mon', '2026-11-16T10:00:00Z', body: 'Monday plans\nShip it');
-      world.note('secret', '2026-11-17T10:00:00Z', body: 'Secret plan\nQuit');
+      world.note('mon', '2026-11-02T10:00:00Z', body: 'Monday plans\nShip it');
+      world.note('secret', '2026-11-03T10:00:00Z', body: 'Secret plan\nQuit');
       world.note('fri', '2026-11-20T10:00:00Z', body: 'Friday review\nShipped');
       await notesOn(2025, const []);
       final ai = ScriptedEngine();
@@ -338,9 +355,9 @@ void main() {
         if (ai.asked.length == 1) world.store.hide('secret');
         return 'TITLE: Shipped';
       };
-      await make(week, ai);
+      await make(november, ai);
       final read = recapOf(book.chats.single)!.read!;
-      expect(read.map((part) => (part.first, part.last)), [(4, 6)]);
+      expect(read.map((part) => (part.first, part.last)), [(14, 20)]);
     });
 
     test(
@@ -383,10 +400,10 @@ void main() {
   });
 
   group('a note hidden while the recap is made, more ways', () {
-    final week = periodOf(DateTime(2026, 11, 19), RecapKind.week);
+    final november = periodOf(DateTime(2026, 11, 19), RecapKind.month);
     setUp(() async {
-      world.note('mon', '2026-11-16T10:00:00Z', body: 'Monday plans\nShip it');
-      world.note('secret', '2026-11-17T10:00:00Z', body: 'Secret plan\nQuit');
+      world.note('mon', '2026-11-02T10:00:00Z', body: 'Monday plans\nShip it');
+      world.note('secret', '2026-11-03T10:00:00Z', body: 'Secret plan\nQuit');
       world.note('fri', '2026-11-20T10:00:00Z', body: 'Friday review\nShipped');
       world.note(
         'old',
@@ -403,8 +420,10 @@ void main() {
       await notesOn(2025, const []);
     });
 
-    String last(ScriptedEngine ai) =>
-        ai.asked.last.notes.map((n) => '${n.title}\n${n.text}').join('\n');
+    String sent(ScriptedEngine ai) => ai.asked
+        .expand((request) => request.notes)
+        .map((n) => '${n.title}\n${n.text}')
+        .join('\n');
 
     test("leaves out a later day's note held for deleting meanwhile", () async {
       final ai = ScriptedEngine();
@@ -415,9 +434,9 @@ void main() {
         }
         return 'TITLE: Shipped';
       };
-      await make(week, ai);
-      expect(ai.paid, 2);
-      expect(last(ai), isNot(contains('Friday')));
+      await make(november, ai);
+      expect(ai.paid, 4);
+      expect(sent(ai), isNot(contains('Friday')));
     });
 
     test('drops the sentence after the one naming it, too', () async {
@@ -430,10 +449,10 @@ void main() {
         }
         return 'TITLE: Shipped';
       };
-      await make(week, ai);
-      expect(ai.paid, 2);
+      await make(november, ai);
+      expect(ai.paid, 4);
       expect(
-        last(ai),
+        sent(ai),
         isNot(contains(RegExp('june|bob', caseSensitive: false))),
       );
     });
@@ -445,15 +464,15 @@ void main() {
       test('leaves out the tasks of a note $how meanwhile', () async {
         final ai = ScriptedEngine();
         ai.reply = (request) {
-          if (ai.asked.length == 1) {
+          if (ai.asked.length == 2) {
             gone('old');
-            return 'Monday plans said to ship it. Booked the biopsy.';
+            return 'Clinic: booked the biopsy.';
           }
           return 'TITLE: Shipped';
         };
-        await make(week, ai);
-        expect(ai.paid, 2);
-        for (final request in ai.asked.skip(1)) {
+        await make(november, ai);
+        expect(ai.paid, 4);
+        for (final request in ai.asked.skip(2)) {
           expect(
             request.notes.map((n) => '${n.title}\n${n.text}').join('\n'),
             isNot(contains('biopsy')),
@@ -547,18 +566,19 @@ void main() {
 
   group('asked too fast', () {
     setUp(() => notesOn(2026, [19]));
-    final day = dayOf(DateTime(2026, 11, 19));
+    final november = periodOf(DateTime(2026, 11, 19), RecapKind.month);
 
     test('waits for Retry-After and asks again, at no cost', () async {
       final ai = ScriptedEngine([
         const AnswerTooFast('busy', Duration(seconds: 7)),
         const AnswerTooFast('busy', Duration(minutes: 10)),
+        'Digest.',
         'TITLE: Done',
       ]);
-      expect(await make(day, ai), isA<RecapMade>());
+      expect(await make(november, ai), isA<RecapMade>());
       expect(waits, [const Duration(seconds: 7), const Duration(minutes: 1)]);
-      expect(ai.asked, hasLength(3));
-      expect(ai.paid, 1);
+      expect(ai.asked, hasLength(4));
+      expect(ai.paid, 2);
     });
 
     test('stops after asking three times', () async {
@@ -566,7 +586,7 @@ void main() {
         for (var i = 0; i < 3; i++)
           const AnswerTooFast('busy', Duration(seconds: 6)),
       ]);
-      final stopped = await make(day, ai) as RecapStopped;
+      final stopped = await make(november, ai) as RecapStopped;
       expect(stopped.failure, isA<AnswerTooFast>());
       expect(waits, hasLength(2));
     });
@@ -651,7 +671,7 @@ void main() {
     );
   });
 
-  test('every call stays within the contract on a busy day', () async {
+  test('every call stays within the contract on a busy month', () async {
     for (var i = 0; i < 30; i++) {
       world.note(
         'busy-$i',
@@ -660,10 +680,10 @@ void main() {
       );
     }
     await notesOn(2025, const []);
-    final ai = ScriptedEngine(['TITLE: Busy']);
-    await make(dayOf(DateTime(2026, 11, 19)), ai);
+    final ai = ScriptedEngine(['Busy digest.', 'TITLE: Busy']);
+    await make(periodOf(DateTime(2026, 11, 19), RecapKind.month), ai);
     expectWithinContract(ai);
-    expect(ai.asked.single.notes, hasLength(12));
+    expect(ai.asked.first.notes, hasLength(12));
   });
 
   test(
@@ -672,9 +692,10 @@ void main() {
       await notesOn(2026, [19]);
       world.note('long', '2026-11-19T12:00:00Z', body: 'Long\n${'x' * 20000}');
       await notesOn(2025, const []);
+      final november = periodOf(DateTime(2026, 11, 19), RecapKind.month);
       final codex = FakeLocalTool(KapyAccountKind.codex);
       final outcome = await make(
-        dayOf(DateTime(2026, 11, 19)),
+        november,
         ScriptedEngine(),
         model: codex.model,
       );
@@ -683,14 +704,9 @@ void main() {
       final device = FakeDeviceModel();
       final budget = RetrievalBudget.device(device.noteChars);
       final ai = ScriptedEngine();
-      await make(
-        dayOf(DateTime(2026, 11, 19)),
-        ai,
-        model: FakeDeviceModel.apple,
-        budget: budget,
-      );
+      await make(november, ai, model: FakeDeviceModel.apple, budget: budget);
       expect(
-        ai.asked.single.notes.fold(0, (sum, n) => sum + n.text.length),
+        ai.asked.first.notes.fold(0, (sum, n) => sum + n.text.length),
         lessThanOrEqualTo(device.noteChars),
       );
       expect(book.chats.single.messages, hasLength(3));
@@ -705,13 +721,13 @@ void main() {
     test('never sends a note $how after the plan was made', () async {
       world.note('secret', '2026-11-19T11:00:00Z', body: 'Secret plan\nQuit');
       await notesOn(2026, [19]);
-      final day = dayOf(DateTime(2026, 11, 19));
-      final planned = plan(day);
+      final november = periodOf(DateTime(2026, 11, 19), RecapKind.month);
+      final planned = plan(november);
       gone('secret');
-      final ai = ScriptedEngine(['TITLE: Day']);
+      final ai = ScriptedEngine(['Digest.', 'TITLE: Month']);
       await engine.make(
         planned,
-        digest: () => world.digest(day),
+        digest: () => world.digest(november),
         model: KapyModel.cloud,
         engine: ai,
         budget: RetrievalBudget.cloud,
@@ -719,7 +735,10 @@ void main() {
         firstWeekday: DateTime.monday,
       );
       expect(
-        ai.asked.single.notes.map((n) => '${n.title}\n${n.text}').join('\n'),
+        ai.asked
+            .expand((request) => request.notes)
+            .map((n) => '${n.title}\n${n.text}')
+            .join('\n'),
         isNot(contains('Secret')),
       );
     });
@@ -728,21 +747,24 @@ void main() {
   test(
     'a note hidden during the last call drops its words on reopening',
     () async {
-      world.note('mon', '2026-11-16T10:00:00Z', body: 'Monday plans\nShip it');
+      world.note('mon', '2026-11-02T10:00:00Z', body: 'Monday plans\nShip it');
       world.note('fri', '2026-11-20T10:00:00Z', body: 'Friday review\nQuit');
       await notesOn(2025, const []);
-      final week = periodOf(DateTime(2026, 11, 19), RecapKind.week);
+      final november = periodOf(DateTime(2026, 11, 19), RecapKind.month);
       now = testNow.subtract(const Duration(hours: 1));
       final ai = ScriptedEngine();
       ai.reply = (request) {
-        if (ai.asked.length == 1) return 'Monday plans said to ship it.';
+        if (ai.asked.length < 3) return 'Monday plans said to ship it.';
         world.store.hide('fri');
         now = testNow.add(const Duration(hours: 1));
         return 'TITLE: Leaving soon\nNEXT: Hand in the notice';
       };
-      await make(week, ai);
+      await make(november, ai);
       expect(world.store.byId('fri')!.hiddenAt, testNow);
-      final story = RecapStory.read(book.chats.single, world.material(week))!;
+      final story = RecapStory.read(
+        book.chats.single,
+        world.material(november),
+      )!;
       expect(story.lines.title, isNull);
       expect(story.lines.next, isNull);
     },

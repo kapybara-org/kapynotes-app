@@ -1,4 +1,5 @@
-import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, kMiddleMouseButton, kSecondaryButton;
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart'
     show CustomSemanticsAction, SemanticsAction, SemanticsNode;
@@ -8,6 +9,7 @@ import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/core/toast.dart';
+import 'package:kapy_notes/data/editor_workspace.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/data/notes_store.dart';
@@ -17,6 +19,7 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/context_menu.dart';
 import 'package:kapy_notes/ui/editor_panes.dart';
 import 'package:kapy_notes/ui/hidden_notes_gate.dart';
+import 'package:kapy_notes/ui/note_tabs.dart' show NoteTabRow;
 import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:material_ui/material_ui.dart';
@@ -38,6 +41,9 @@ class _OpenGate implements HiddenNotesGate {
   Future<bool> unlock(BuildContext context) async => true;
 
   @override
+  Future<bool> isConfigured() async => true;
+
+  @override
   Future<bool> usesPin() async => false;
 
   @override
@@ -46,7 +52,8 @@ class _OpenGate implements HiddenNotesGate {
 
 /// The desktop app, on a Mac unless [platform] says otherwise, with the list
 /// beside the page, holding [bodies] newest last: the list reads them bottom
-/// up.
+/// up. It was left with one tab, the newest note's, so the day's row starts
+/// there rather than with every note of the day.
 Future<void> _pump(
   WidgetTester tester, {
   List<String> bodies = const ['First', 'Second', 'Third', 'Fourth'],
@@ -64,6 +71,14 @@ Future<void> _pump(
     notes.create();
     notes.updateBody(notes.notes.first.id, body);
   }
+  store.data[EditorWorkspace.storeKey] = {
+    'tabs': [
+      {
+        'panes': [notes.notes.first.id],
+      },
+    ],
+    'tab': 0,
+  };
   prefs.load();
   if (!prefs.sidebarVisible) prefs.toggleSidebar();
   await tester.pumpWidget(
@@ -114,6 +129,12 @@ bool _open(WidgetTester tester, String title) =>
 
 bool _tabbed(WidgetTester tester, String title) =>
     tester.widget<NoteRow>(_row(title)).tabbed;
+
+/// The open tabs, left to right.
+List<String> _tabs(WidgetTester tester) => [
+  for (final tab in tester.widget<NoteTabRow>(find.byType(NoteTabRow)).tabs)
+    tab.title,
+];
 
 Future<void> _click(
   WidgetTester tester,
@@ -200,35 +221,58 @@ void main() {
     prefs = LayoutPrefs(store);
   });
 
-  testWidgets('with nothing picked, a click with Cmd opens the note in a tab '
-      'behind and picks nothing; a note with a tab stays where it is', (
+  testWidgets('with nothing picked, a click with Cmd picks the open note and '
+      'the one clicked and opens no tab; clicking a picked note lets it go', (
     tester,
   ) async {
     await _pump(tester);
     await _click(tester, 'Second');
+    final tabs = _tabs(tester);
 
     await _click(tester, 'Fourth', holding: LogicalKeyboardKey.metaLeft);
-    expect(_picked(tester), isEmpty);
-    expect(find.textContaining('selected'), findsNothing);
-    expect(_tabbed(tester, 'Fourth'), isTrue);
+    expect(_picked(tester), ['Fourth', 'Second']);
+    expect(find.text('2 selected'), findsOneWidget);
+    expect(_tabs(tester), tabs);
     expect(_open(tester, 'Second'), isTrue);
     expect(_open(tester, 'Fourth'), isFalse);
 
     await _click(tester, 'Second', holding: LogicalKeyboardKey.metaLeft);
-    expect(_picked(tester), isEmpty);
+    expect(_picked(tester), ['Fourth']);
     expect(_open(tester, 'Second'), isTrue);
-    expect(_open(tester, 'Fourth'), isFalse);
-  });
+
+    await _click(tester, 'Fourth', holding: LogicalKeyboardKey.metaLeft);
+    expect(_picked(tester), isEmpty);
+    expect(find.textContaining('selected'), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  testWidgets('a middle click still opens a note in a tab behind and picks '
+      'nothing', (tester) async {
+    await _pump(tester);
+    await _click(tester, 'Second');
+    expect(_tabbed(tester, 'Third'), isFalse);
+
+    await tester.tap(
+      _row('Third'),
+      buttons: kMiddleMouseButton,
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(_picked(tester), isEmpty);
+    expect(_tabbed(tester, 'Third'), isTrue);
+    expect(_tabs(tester), ['Fourth', 'Second', 'Third']);
+    expect(_open(tester, 'Second'), isTrue);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets('with nothing picked, a click with Shift picks from the open '
       'note to the one clicked, and opens no tab', (tester) async {
     await _pump(tester);
     await _click(tester, 'Second');
+    final tabs = _tabs(tester);
 
     await _click(tester, 'Fourth', holding: LogicalKeyboardKey.shiftLeft);
     expect(_picked(tester), ['Fourth', 'Third', 'Second']);
     expect(find.text('3 selected'), findsOneWidget);
-    expect(_tabbed(tester, 'Fourth'), isFalse);
+    expect(_tabs(tester), tabs);
     expect(_open(tester, 'Second'), isTrue);
   });
 
@@ -240,10 +284,11 @@ void main() {
     await _click(tester, 'Second');
     await _click(tester, 'Third', holding: LogicalKeyboardKey.shiftLeft);
     expect(_picked(tester), ['Third', 'Second']);
+    final tabs = _tabs(tester);
 
     await _click(tester, 'Fourth', holding: LogicalKeyboardKey.metaLeft);
     expect(_picked(tester), ['Fourth', 'Third', 'Second']);
-    expect(_tabbed(tester, 'Fourth'), isFalse);
+    expect(_tabs(tester), tabs);
 
     await _click(tester, 'Second', holding: LogicalKeyboardKey.metaLeft);
     expect(_picked(tester), ['Fourth', 'Third']);
@@ -261,34 +306,69 @@ void main() {
     expect(_open(tester, 'Second'), isTrue);
   });
 
-  testWidgets('on Windows Ctrl does what Cmd does on a Mac, and a click with '
-      'the Windows key only opens the note', (tester) async {
-    await _pump(tester, platform: TargetPlatform.windows);
+  for (final platform in [TargetPlatform.windows, TargetPlatform.linux]) {
+    testWidgets('on ${platform.name} Ctrl does what Cmd does on a Mac, and a '
+        'click with the Windows key only opens the note', (tester) async {
+      await _pump(tester, platform: platform);
+      await _click(tester, 'Second');
+
+      await _click(tester, 'Fourth', holding: LogicalKeyboardKey.metaLeft);
+      expect(_picked(tester), isEmpty);
+      expect(_open(tester, 'Fourth'), isTrue);
+      final tabs = _tabs(tester);
+
+      await _click(tester, 'Second', holding: LogicalKeyboardKey.controlLeft);
+      expect(_picked(tester), ['Fourth', 'Second']);
+      expect(_tabs(tester), tabs);
+      expect(_open(tester, 'Fourth'), isTrue);
+
+      await _click(tester, 'Second', holding: LogicalKeyboardKey.controlLeft);
+      expect(_picked(tester), ['Fourth']);
+
+      await _click(tester, 'First', holding: LogicalKeyboardKey.controlLeft);
+      expect(_picked(tester), ['Fourth', 'First']);
+      expect(find.text('2 selected'), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(_picked(tester), isEmpty);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('4 selected'), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(platform));
+  }
+
+  testWidgets('on a Mac Ctrl-click is the context click, so it only opens '
+      'the note', (tester) async {
+    await _pump(tester);
     await _click(tester, 'Second');
 
-    await _click(tester, 'Fourth', holding: LogicalKeyboardKey.metaLeft);
+    await _click(tester, 'Fourth', holding: LogicalKeyboardKey.controlLeft);
     expect(_picked(tester), isEmpty);
     expect(_open(tester, 'Fourth'), isTrue);
+    expect(_tabs(tester), ['Fourth', 'Second']);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-    await _click(tester, 'Second', holding: LogicalKeyboardKey.controlLeft);
-    expect(_picked(tester), isEmpty);
-    expect(_tabbed(tester, 'Second'), isTrue);
-    expect(_open(tester, 'Fourth'), isTrue);
+  testWidgets('Shift-click picks from the open note across Pinned and the '
+      'day groups, and Cmd-click picks a pinned card', (tester) async {
+    await _pump(tester);
+    notes.togglePinned(_note('First').id);
+    await tester.pumpAndSettle();
+    await _click(tester, 'Second');
+    final tabs = _tabs(tester);
 
-    await _click(tester, 'Third', holding: LogicalKeyboardKey.shiftLeft);
-    await _click(tester, 'First', holding: LogicalKeyboardKey.controlLeft);
-    expect(_picked(tester), ['Fourth', 'Third', 'First']);
-    expect(find.text('3 selected'), findsOneWidget);
+    await _click(tester, 'First', holding: LogicalKeyboardKey.shiftLeft);
+    expect(_picked(tester), ['First', 'Fourth', 'Third', 'Second']);
+    expect(find.text('4 selected'), findsOneWidget);
+    expect(_tabs(tester), tabs);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
-    expect(_picked(tester), isEmpty);
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-    await tester.pumpAndSettle();
-    expect(find.text('4 selected'), findsOneWidget);
-  });
+    await _click(tester, 'First', holding: LogicalKeyboardKey.metaLeft);
+    expect(_picked(tester), ['First', 'Second']);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   testWidgets('a row hands a ⌘-click with nothing picked to its one handler, '
       'every click to picking once notes are picked, and Shift to a range '
@@ -617,7 +697,7 @@ void main() {
   });
 
   testWidgets('the bar archives every picked note in one change, and the open '
-      "one's place goes to the next note down", (tester) async {
+      "one's tab closes, showing the tab beside it", (tester) async {
     await _pump(tester);
     await _click(tester, 'Third');
     await _click(tester, 'Second', holding: LogicalKeyboardKey.shiftLeft);
@@ -632,7 +712,9 @@ void main() {
     expect(changes, 1);
     expect(find.text('Moved 2 notes to Archive'), findsOneWidget);
     expect(_picked(tester), isEmpty);
-    expect(_open(tester, 'First'), isTrue);
+    expect(_tabs(tester), ['Fourth']);
+    expect(_open(tester, 'Fourth'), isTrue);
+    expect(_open(tester, 'First'), isFalse);
   });
 
   testWidgets('the archive shortcut files every picked note away', (
@@ -684,8 +766,8 @@ void main() {
     );
     expect(notes.tombstones, isEmpty);
 
+    expect(find.byType(NoteTabRow), findsNothing);
     await _click(tester, 'First', holding: LogicalKeyboardKey.shiftLeft);
-    await _click(tester, 'Second');
     expect(_picked(tester), ['First']);
     await tester.tap(find.byKey(const ValueKey('picked-delete')));
     await tester.pumpAndSettle();

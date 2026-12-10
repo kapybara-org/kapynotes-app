@@ -217,14 +217,21 @@ void main() {
         'Settings to ask for it', () async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
       installDisplay();
-      linuxRunner();
+      final runner = linuxRunner();
 
       await integration.initialize(ShortcutPrefs(_MemoryStore())..load());
       await settle();
 
       expect(
-        window.lastArguments['setMinimumSize'],
+        runner.lastArguments['setMinimumSize'],
         size(smallest.width, smallest.height),
+      );
+      expect(
+        window.calls,
+        isNot(contains('setMinimumSize')),
+        reason:
+            'the plugin sets it on the GdkWindow, where a header bar '
+            'takes its shadow out of it',
       );
       expect(window.calls, isNot(contains('setBounds')));
     });
@@ -234,7 +241,7 @@ void main() {
       () async {
         AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
         installDisplay();
-        linuxRunner();
+        final runner = linuxRunner();
         window.answers['getBounds'] = {
           'x': 100.0,
           'y': 80.0,
@@ -246,7 +253,7 @@ void main() {
         await settle();
 
         expect(
-          window.lastArguments['setMinimumSize'],
+          runner.lastArguments['setMinimumSize'],
           size(smallest.width, smallest.height),
         );
         expect(
@@ -259,14 +266,14 @@ void main() {
     test('Linux keeps the zoom a saved window had', () async {
       AppPlatform.debugTargetPlatformOverride = TargetPlatform.linux;
       installDisplay();
-      linuxRunner();
+      final runner = linuxRunner();
       prefs.zoom = 1.5;
 
       await integration.initialize(ShortcutPrefs(_MemoryStore())..load());
       await settle();
 
       expect(
-        window.lastArguments['setMinimumSize'],
+        runner.lastArguments['setMinimumSize'],
         size(smallest.width * 1.5, smallest.height * 1.5),
       );
     });
@@ -391,6 +398,23 @@ void main() {
       window.calls,
       containsAllInOrder(['isMaximized', 'isFullScreen', 'getBounds']),
     );
+  });
+
+  test('a minimised window, parked off screen, is not remembered', () async {
+    prefs.rememberWindowBounds(const Rect.fromLTWH(914, 62, 600, 720));
+    window.answers['isMinimized'] = true;
+    window.answers['getBounds'] = {
+      'x': -32000.0,
+      'y': -32000.0,
+      'width': 160.0,
+      'height': 28.0,
+    };
+
+    integration.onWindowMoved();
+    await integration.save();
+
+    expect(prefs.windowBounds, const Rect.fromLTWH(914, 62, 600, 720));
+    expect(window.calls, isNot(contains('getBounds')));
   });
 
   test('maximized bounds do not replace the last normal placement', () async {
@@ -649,7 +673,7 @@ void main() {
 
     final error = await integration.trySystemShortcut(
       ShortcutAction.openApp,
-      ShortcutPrefs.defaultFor(ShortcutAction.openApp),
+      ShortcutPrefs.defaultFor(ShortcutAction.openApp)!,
     );
 
     expect(hotKeys.calls, ['register']);
@@ -882,7 +906,7 @@ void main() {
         hotKeys.log.clear();
         await subject.trySystemShortcut(
           ShortcutAction.openMenuBarPanel,
-          ShortcutPrefs.defaultFor(ShortcutAction.openMenuBarPanel),
+          ShortcutPrefs.defaultFor(ShortcutAction.openMenuBarPanel)!,
         );
         expect(
           held('register'),

@@ -8,9 +8,11 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/semantics.dart' show SemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kapy_notes/core/type_ahead.dart';
 import 'package:kapy_notes/calc/engine.dart';
 import 'package:kapy_notes/calc/highlight.dart';
 import 'package:kapy_notes/core/editor_font.dart';
+import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/editor/highlighting_controller.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
@@ -59,7 +61,7 @@ Widget _app(NoteField field) => MaterialApp(
   home: Align(
     alignment: Alignment.topLeft,
     child: SizedBox(
-      width: EditorMetrics.columnWidth,
+      width: PageWidth.standard.column,
       height: 600,
       child: field,
     ),
@@ -611,7 +613,11 @@ void main() {
         controller.selection,
         TextSelection.collapsed(offset: text.length),
       );
-      expect(scroll.position.pixels, scroll.position.maxScrollExtent);
+      expect(
+        field.lineTop(field.lines.length),
+        moreOrLessEquals(scroll.position.viewportDimension),
+        reason: 'the last line ends on the bottom, not in the room after it',
+      );
       final start = _expectInSync(field, ime);
       expect(start + ime.text.length, text.length);
 
@@ -955,7 +961,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       final box = _lastCall(tester, 'TextInput.setEditableSizeAndTransform');
-      expect(box['width'], EditorMetrics.columnWidth);
+      expect(box['width'], PageWidth.standard.column);
       expect(box['height'], 600);
       final caret = _rect(_lastCall(tester, 'TextInput.setCaretRect'));
       expect(caret.height, greaterThan(0));
@@ -1183,6 +1189,29 @@ void main() {
       expect(field.layout.marks.caretColor, color);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.linux),
+  );
+
+  testWidgets(
+    'typing draws one frame a key, with no second one for an overlay that '
+    'shows nothing (KAP-518)',
+    (tester) async {
+      final field = await _pumpField(tester, _note(10));
+      await _click(
+        tester,
+        tester.getTopLeft(find.byType(NoteField)) + const Offset(30, 10),
+      );
+      await tester.pumpAndSettle();
+      for (var key = 0; key < 3; key++) {
+        field.userUpdateTextEditingValue(
+          typedInto(field.widget.controller.value, 'x'),
+          SelectionChangedCause.keyboard,
+        );
+        await tester.pump();
+        expect(tester.binding.hasScheduledFrame, isFalse, reason: 'key $key');
+      }
+      expect(field.widget.controller.text, contains('xxx'));
+    },
+    variant: TargetPlatformVariant.desktop(),
   );
 
   testWidgets('elsewhere the caret goes on blinking while the field waits', (

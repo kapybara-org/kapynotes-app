@@ -12,9 +12,14 @@ void main() {
 
   group('Hidden notes', () {
     test('are never listed, searched or counted', () {
-      final listed = f.library.list(includeArchived: true).map((n) => n.id);
+      final listed = f.library
+          .list(place: McpPlace.notesAndArchive)
+          .map((n) => n.id);
       expect(listed, isNot(contains(f.hidden)));
-      expect(f.library.list(query: 'diary', includeArchived: true), isEmpty);
+      expect(
+        f.library.list(query: 'diary', place: McpPlace.notesAndArchive),
+        isEmpty,
+      );
       expect(
         f.library.tasks().map((t) => t.note.id),
         isNot(contains(f.hidden)),
@@ -66,7 +71,7 @@ void main() {
     test('are listed only when asked for, and read', () {
       expect(f.library.list().map((n) => n.id), isNot(contains(f.archived)));
       expect(
-        f.library.list(includeArchived: true).map((n) => n.id),
+        f.library.list(place: McpPlace.notesAndArchive).map((n) => n.id),
         contains(f.archived),
       );
       expect(f.library.read(f.archived).id, f.archived);
@@ -173,12 +178,12 @@ void main() {
   });
 
   test('appends on a new line', () {
-    final note = f.library.append(f.plain, 'Remember the charger');
+    final note = f.library.append(f.plain, 'Remember the charger').note;
     expect(note.body, endsWith('☑ Pack bag\nRemember the charger'));
   });
 
   test('adds a task in the style the note already uses', () {
-    final task = f.library.addTask(f.plain, 'Print tickets');
+    final task = f.library.addTask(f.plain, 'Print tickets').task;
     expect(f.notes.byId(f.plain)!.body, endsWith('\n☐ Print tickets'));
     expect(task.done, isFalse);
 
@@ -191,9 +196,9 @@ void main() {
     final taxi = f.library
         .tasks(noteId: f.plain)
         .firstWhere((t) => t.text == 'Book taxi');
-    expect(f.library.setTaskDone(taxi.id, done: true).done, isTrue);
+    expect(f.library.setTaskDone(taxi.id, done: true).task.done, isTrue);
     expect(f.notes.byId(f.plain)!.body, contains('☑ Book taxi'));
-    expect(f.library.setTaskDone(taxi.id, done: false).done, isFalse);
+    expect(f.library.setTaskDone(taxi.id, done: false).task.done, isFalse);
     expect(f.notes.byId(f.plain)!.body, contains('☐ Book taxi'));
 
     final markdown = f.notes.create(body: 'Chores\n- [ ] Laundry').id;

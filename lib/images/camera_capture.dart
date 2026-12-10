@@ -12,6 +12,7 @@ import 'package:video_player/video_player.dart';
 
 import '../core/platform.dart';
 import '../core/theme.dart';
+import '../core/toast.dart';
 import '../video/video_ingest.dart';
 import 'image_picker.dart' show libraryFailedMessage;
 
@@ -640,9 +641,7 @@ class _CameraCapturePageState extends State<CameraCapturePage>
   }
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+    Toast.show(context, message);
   }
 
   @override

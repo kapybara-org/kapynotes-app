@@ -37,6 +37,11 @@ dependencies:
   # Opens note links and the active exchange-rate source attribution in the
   # platform browser.
   url_launcher: ^6.3.2
+  flutter_svg: ^2.3.0
+  # Settings draws its section tiles and small chevrons from the design's own
+  # path data, synchronously. Already present through flutter_svg; named here
+  # because this is a direct use.
+  path_parsing: ^1.1.0
   # Lets the update check compare the manifest against the running build. The
   # version is native (Info.plist / the .rc), not a Dart constant. The updater
   # itself has no package: Sparkle is a pod driven by macos/Runner/Updater.swift,
@@ -60,6 +65,7 @@ dependencies:
   # headings, lists, tables, links and pictures. Already present
   # transitively; named here because this is a direct use.
   html: ^0.15.7
+  xml: ^7.0.1
   # The save and open dialogs export and import need. Flutter-team federated
   # plugin; `getSaveLocation` is desktop-only, and the mobile path writes into
   # the app's own documents directory instead.
@@ -117,6 +123,12 @@ dependencies:
   # just_audio has no Windows implementation of its own; this is the WinRT
   # MediaPlayer one, and is a no-op everywhere else.
   just_audio_windows: ^0.2.3
+  # Printing a note. printing opens the system print dialog on all five
+  # platforms and hands it a PDF; pdf lays the note out as real text in the
+  # app's own fonts. Both Apache-2.0, from DavBfr. Pinned, because printing's
+  # Windows and Linux builds download PDFium at a version this fixes.
+  printing: 5.15.1
+  pdf: 3.13.1
 
   # Video attachments use Flutter's platform players on Android, iOS and
   # macOS. Windows supplies the same video_player interface through Media
@@ -263,6 +275,11 @@ flutter:
     # Platform app icons are native. Keep only the small brand bitmaps used by
     # the running app here so unused source variants stay out of the bundle.
     - assets/branding/kapy_notes_logo.png
+    # The apps Import reads from, where their owners allow the logo's use;
+    # assets/import/logos/SOURCES.md says where each came from.
+    - assets/import/logos/evernote.svg
+    - assets/import/logos/ticktick.svg
+    - assets/import/logos/todoist.svg
     - assets/mascot/kapy_cursor_peek.webp
     - assets/mascot/kapy_standing.webp
     - assets/mascot/kapy_sleeping.webp
@@ -277,6 +294,19 @@ flutter:
     - assets/fonts/Geist-OFL.txt
     - assets/fonts/GeistMono-OFL.txt
     - assets/fonts/GeistPixel-OFL.txt
+    # Fixed-weight copies of the writing fonts, gzipped, that a printed note
+    # embeds: a PDF can't set a variable font's weight. assets/fonts/README.md
+    # says how they're made.
+    - assets/fonts/print/Geist-400.ttf.gz
+    - assets/fonts/print/Geist-600.ttf.gz
+    - assets/fonts/print/Geist-Italic-400.ttf.gz
+    - assets/fonts/print/Geist-Italic-600.ttf.gz
+    - assets/fonts/print/GeistMono-400.ttf.gz
+    - assets/fonts/print/GeistMono-600.ttf.gz
+    - assets/fonts/print/ShantellSans-400.ttf.gz
+    - assets/fonts/print/ShantellSans-600.ttf.gz
+    - assets/fonts/print/ShantellSans-Italic-400.ttf.gz
+    - assets/fonts/print/ShantellSans-Italic-600.ttf.gz
     # The notice KaTeX's fonts come with, which flutter_math_fork bundles
     # without: its own LICENSE is the package's, not the fonts'.
     - packages/flutter_math_fork/katex_fonts/LICENSE

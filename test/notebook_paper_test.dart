@@ -14,6 +14,7 @@ Future<ui.Image> _sheet(
   double lineHeight = 20,
   double topInset = 10,
   ScrollController? scroll,
+  bool canvas = false,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -30,6 +31,7 @@ Future<ui.Image> _sheet(
               lineHeight: lineHeight,
               topInset: topInset,
               scroll: scroll,
+              canvas: canvas,
               child: const SizedBox.expand(),
             ),
           ),
@@ -117,6 +119,39 @@ void main() {
         await _markedPixels(tester, image),
         greaterThan(0),
         reason: 'ruling nobody can see is not ruling',
+      );
+    }
+  });
+
+  testWidgets('on the canvas a phone note lies on, ruling keeps its step: the '
+      'pane in dark and the divider in light', (tester) async {
+    for (final brightness in Brightness.values) {
+      final image = await _sheet(
+        tester,
+        style: PaperStyle.ruled,
+        brightness: brightness,
+        canvas: true,
+      );
+      final palette = tester.element(find.byType(NotebookPaper)).palette;
+      final want = brightness == Brightness.dark
+          ? palette.editorBackground
+          : palette.separator;
+      final data = (await tester.runAsync(
+        () => image.toByteData(format: ui.ImageByteFormat.rawStraightRgba),
+      ))!;
+      final bytes = data.buffer.asUint8List();
+      final rows = await _inkedRows(tester, image);
+      expect(rows, isNotEmpty);
+      final at = rows.first * image.width * 4 + 40 * 4;
+      expect(
+        Color.fromARGB(255, bytes[at], bytes[at + 1], bytes[at + 2]),
+        Color.fromARGB(
+          255,
+          (want.r * 255).round(),
+          (want.g * 255).round(),
+          (want.b * 255).round(),
+        ),
+        reason: '$brightness',
       );
     }
   });

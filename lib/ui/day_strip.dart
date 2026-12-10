@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/physics.dart';
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:material_ui/material_ui.dart';
 
@@ -15,6 +16,7 @@ import 'notes_grouping.dart';
 import 'sheet_grabber.dart';
 import 'sidebar_timestamp.dart';
 import 'tag_ui.dart' show PopoverAtPoint;
+import 'touch_sheet.dart';
 
 TextStyle _chrome(double size, double line, FontWeight weight, Color color) =>
     chromeStyle(
@@ -53,10 +55,7 @@ typedef PlaceDays = Widget Function(Widget month, Widget? week);
 /// move a week at a time. A day has a dot for each of its notes, up to three.
 ///
 /// A click on a day picks it, with the notes on it, and the list stays whole.
-/// With [opensTabs] the page opens them as its tabs, or a page to write on
-/// that day when it has none, and a click on the picked day brings back the
-/// tabs from before. The month opens a calendar that picks a day the same
-/// way. On a narrow page one button for the day stands in the month's place
+/// The month opens a calendar that picks a day the same way. On a narrow page one button for the day stands in the month's place
 /// with no week.
 class DayStrip extends StatefulWidget {
   const DayStrip({
@@ -71,8 +70,8 @@ class DayStrip extends StatefulWidget {
     this.ownDay,
     this.compact = false,
     this.phone = false,
-    this.opensTabs = false,
-  });
+    this.regular = false,
+  }) : assert(!(phone && regular), 'a strip is a phone\'s or a regular one');
 
   /// The day the list shows as today.
   final DateTime today;
@@ -106,35 +105,54 @@ class DayStrip extends StatefulWidget {
   /// A phone note's week: always seven days, the calendar week from
   /// [firstWeekday] that holds the picked day, each day its weekday over its
   /// date across the whole width, and no month. A day picked goes to
-  /// [onPick], which opens its one note, its several as tabs, or with none a
-  /// page to write on it. A swipe on it turns the weeks under the finger, a
+  /// [onPick], which lists its notes in a sheet, or with none offers a page
+  /// to write on it. A swipe on it turns the weeks under the finger, a
   /// fling carries on for as many as its speed would, and it comes to rest on
   /// a whole week. It has no arrows, which read as Back on a phone.
   final bool phone;
 
-  /// Whether a day picked opens its notes as the page's tabs, as a screen
-  /// reader is told, and a click on the [picked] day brings back the tabs
-  /// from before, as its tooltip says.
-  final bool opensTabs;
+  /// A regular layout's note strip, on a touch screen wide enough for the
+  /// list beside the note: ‹, then as many days as the width holds (seven,
+  /// five or three), then ›, each day 44 across and 56 tall, weekday over
+  /// date, and no month. The day picked, or today while none is, stays in the
+  /// middle, filled. ‹ and › move the days by as many as are shown and leave
+  /// the pick alone. A day tapped goes to [onPick] and comes to the middle,
+  /// as does a day picked from outside.
+  final bool regular;
 
-  /// The chip a day sits in, and the room the whole week needs at [days] of
-  /// them: the chips, 2 between them, and an arrow with 2 clear at each end.
-  /// With the Mac's 24 arrows, seven days need 540, five 400, three 260, and
-  /// today alone 120; a touch screen's arrows keep their 48 to press.
-  static const double _dayWidth = 68;
-  static const double _dayGap = 2;
-  static const double _arrowGap = 2;
+  /// The room the whole week is given at [days] days: 68 a day, 2 between
+  /// them, and an arrow with 2 clear at each end. With the Mac's 24 arrows,
+  /// seven days need 540, five 400, three 260, and today alone 120; a touch
+  /// screen's arrows keep their 48 to press. Each day hugs its label inside
+  /// that room, 4 from the next, as Refine D v2 (2KEM-0) draws the week.
+  static const double _dayRoom = 68;
+  static const double _roomGap = 2;
+  static const double _dayGap = 4;
+
+  /// How many days a regular strip shows in [room], the width between its
+  /// edges: seven from 396, five from 308 and otherwise three, each day
+  /// 44 across between two 44 arrows.
+  static int regularDaysIn(double room) => room >= 396
+      ? 7
+      : room >= 308
+      ? 5
+      : 3;
 
   /// How wide an arrow is: 24 under a pointer, and the 48 a finger needs.
   static double get _arrowWidth =>
       AppPlatform.hasPointer ? 24 : kMinInteractiveDimension;
+
+  /// An arrow as the week draws it: its 14 glyph 4 clear of the days under a
+  /// pointer, inside the room [_arrowWidth] gives it.
+  static double get _arrowDrawn =>
+      AppPlatform.hasPointer ? 22 : kMinInteractiveDimension;
 
   /// How many days [room] holds with arrows [arrow] wide, on the widths
   /// Sanjay fixed: 7 days from 980 of header, then 5 from 840, 3 from 700,
   /// and today alone below that.
   static int daysIn(double room, {double arrow = 24}) {
     double week(int days) =>
-        days * _dayWidth + (days - 1) * _dayGap + 2 * (arrow + _arrowGap);
+        days * _dayRoom + (days - 1) * _roomGap + 2 * (arrow + _roomGap);
     for (final days in const [7, 5, 3, 1]) {
       if (room >= week(days)) return days;
     }
@@ -145,12 +163,27 @@ class DayStrip extends StatefulWidget {
   State<DayStrip> createState() => _DayStripState();
 }
 
-class _DayStripState extends State<DayStrip> {
+class _DayStripState extends State<DayStrip>
+    with SingleTickerProviderStateMixin {
   /// How many days the strip last had the room for.
   int days = 0;
 
-  /// How many days the week is paged away from today's, in days.
+  /// How many days the week is paged away from today's, in days: the day in
+  /// its middle, which is the day picked once it is picked.
   int _shift = 0;
+
+  /// The slide from [_slideFrom], the week's [_shift] before, to the one it
+  /// has now, as a day picked comes to the middle.
+  late final AnimationController _slide = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 250),
+    value: 1,
+  );
+  int _slideFrom = 0;
+
+  /// The day a regular strip is turned to, in the middle, while that is not
+  /// the day picked or today: a day tapped, or the arrows' turn.
+  DateTime? _centre;
 
   /// Whether the calendar is open, which turns its button tonal.
   bool _choosing = false;
@@ -206,10 +239,23 @@ class _DayStripState extends State<DayStrip> {
     ];
   }
 
+  /// How many days [day] is from today.
+  int _fromToday(DateTime day) {
+    final today = widget.today;
+    return DateTime.utc(
+      day.year,
+      day.month,
+      day.day,
+    ).difference(DateTime.utc(today.year, today.month, today.day)).inDays;
+  }
+
   @override
   void initState() {
     super.initState();
-    if (!widget.phone) return;
+    if (!widget.phone) {
+      _shift = _fromToday(widget.picked ?? widget.today);
+      return;
+    }
     days = 7;
     _weeks = PageController(
       initialPage: _pageOf(widget.picked ?? widget.today),
@@ -219,21 +265,35 @@ class _DayStripState extends State<DayStrip> {
 
   @override
   void dispose() {
+    _slide.dispose();
     _weeks?.dispose();
     super.dispose();
   }
 
-  /// A day picked in the calendar brings its week into view.
+  /// A day picked brings its week into view, or on a desktop's week, to its
+  /// middle.
   @override
   void didUpdateWidget(DayStrip oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.regular) {
+      if (widget.picked != oldWidget.picked) _centre = null;
+      return;
+    }
+    // A new day keeps the day picked, or today, in the middle.
+    if (widget.today != oldWidget.today) {
+      _shift = _fromToday(widget.picked ?? widget.today);
+      _slideFrom = _shift;
+    }
     if (widget.picked case final picked? when picked != oldWidget.picked) {
       _bringIntoView(picked);
     }
   }
 
-  /// Pages the week to the one that holds [day], sliding there from the
-  /// week beside it, as a page turned to the next day does.
+  /// Pages a phone's weeks to the one that holds [day], sliding there from
+  /// the week beside it, as a page turned to the next day does. A desktop's
+  /// week slides [day] to its middle, with days either side of it, unless
+  /// animations are off or it is further than the week shows, when it is
+  /// there at once.
   void _bringIntoView(DateTime day) {
     if (_weeks case final weeks?) {
       final page = _pageOf(day);
@@ -243,15 +303,87 @@ class _DayStripState extends State<DayStrip> {
       }
       return;
     }
-    if (_shown.contains(day)) return;
-    final today = widget.today;
-    final apart = DateTime.utc(
-      day.year,
-      day.month,
-      day.day,
-    ).difference(DateTime.utc(today.year, today.month, today.day)).inDays;
-    _shift = (apart ~/ 7) * 7;
+    final to = _fromToday(day);
+    if (to == _shift) return;
+    _slideFrom = _shift;
+    _shift = to;
+    if (days == 0 ||
+        (to - _slideFrom).abs() >= days ||
+        MediaQuery.disableAnimationsOf(context)) {
+      _slide.value = 1;
+    } else {
+      unawaited(_slide.forward(from: 0));
+    }
   }
+
+  /// The week's [days], drawn by [dayOf]: while it slides, every day from
+  /// where it was to where it goes on one line, moved and clipped to show
+  /// the days in view at each moment. The days keep their place in one row
+  /// throughout, so a day with the keyboard on it keeps it.
+  Widget _slidingWeek(
+    BuildContext context,
+    double dayWidth,
+    Widget Function(DateTime) dayOf,
+  ) => AnimatedBuilder(
+    animation: _slide,
+    builder: (context, _) {
+      final from = _slide.isAnimating ? _slideFrom : _shift;
+      final today = widget.today;
+      final centre = (days - 1) ~/ 2;
+      final first = math.min(from, _shift) - centre;
+      final all = [
+        for (var at = first; at < math.max(from, _shift) - centre + days; at++)
+          DateTime(today.year, today.month, today.day + at),
+      ];
+      double? width;
+      var left = 0.0;
+      if (from != _shift) {
+        final widths = [for (final _ in all) dayWidth];
+        final starts = <double>[];
+        var x = 0.0;
+        for (final width in widths) {
+          starts.add(x);
+          x += width + DayStrip._dayGap;
+        }
+        double start(int shift) => starts[shift - centre - first];
+        double span(int shift) {
+          final last = shift - centre - first + days - 1;
+          return starts[last] + widths[last] - start(shift);
+        }
+
+        final t = Curves.easeOutCubic.transform(_slide.value);
+        double between(double a, double b) => a + (b - a) * t;
+        width = between(span(from), span(_shift));
+        left = between(start(from), start(_shift));
+      }
+      return ClipRect(
+        child: SizedBox(
+          width: width,
+          child: OverflowBox(
+            alignment: Alignment.centerLeft,
+            maxWidth: double.infinity,
+            fit: OverflowBoxFit.deferToChild,
+            child: Transform.translate(
+              offset: Offset(-left, 0),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final (index, day) in all.indexed) ...[
+                    if (index > 0)
+                      SizedBox(
+                        key: ValueKey('day-strip-gap-${_date(day)}'),
+                        width: DayStrip._dayGap,
+                      ),
+                    dayOf(day),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
 
   /// How many of the notes fall on each day that has any.
   Map<DateTime, int> _countsByDay() {
@@ -342,12 +474,21 @@ class _DayStripState extends State<DayStrip> {
         : [name(first), name(last)].join(full ? ' to ' : '–');
   }
 
-  /// How wide [label] is: 8, its text, 4, a 12 chevron and 8.
-  static double _labelWidth(BuildContext context, String label) {
+  /// How wide [label] is set at 13, with tabular [figures] as a day's.
+  static double _labelWidth(
+    BuildContext context,
+    String label, {
+    bool figures = false,
+  }) {
     final painter = TextPainter(
       text: TextSpan(
         text: label,
-        style: _chrome(13, 16, FontWeight.w400, context.palette.textPrimary),
+        style: _chrome(
+          13,
+          16,
+          FontWeight.w400,
+          context.palette.textPrimary,
+        ).copyWith(fontFeatures: figures ? _figures : null),
       ),
       textDirection: TextDirection.ltr,
       textScaler: MediaQuery.textScalerOf(context),
@@ -357,6 +498,28 @@ class _DayStripState extends State<DayStrip> {
     painter.dispose();
     return width;
   }
+
+  /// How wide every day on the page's bar is: the widest weekday and
+  /// two-figure date with 10 either side, so the week keeps its width and
+  /// place on every day it is turned to, as "Wed 2" gives way to "Mon 30".
+  static double _dayWidth(BuildContext context) =>
+      [
+        for (var weekday = 0; weekday < 7; weekday++)
+          _labelWidth(
+            context,
+            SidebarTimestamp.weekdayAndDay(DateTime(2026, 11, 23 + weekday)),
+            figures: true,
+          ),
+      ].reduce(math.max) +
+      20;
+
+  /// How wide the week is drawn at [count] days: each day [_dayWidth], 4
+  /// between them, and an arrow at each end. Larger text can make that more
+  /// than the room [DayStrip.daysIn] gives it.
+  double _drawnWidth(BuildContext context, int count) =>
+      count * _dayWidth(context) +
+      (count - 1) * DayStrip._dayGap +
+      2 * DayStrip._arrowDrawn;
 
   /// The room the month's button needs (8, the month, 4, a 12 chevron and
   /// 8), or with compact the one button's: 12, the calendar 16, 4, [label],
@@ -371,6 +534,9 @@ class _DayStripState extends State<DayStrip> {
   Widget build(BuildContext context) {
     if (widget.phone) {
       return widget.place(const SizedBox.shrink(), _phoneWeek());
+    }
+    if (widget.regular) {
+      return widget.place(const SizedBox.shrink(), _regularWeek());
     }
     final palette = context.palette;
     final compact = widget.compact;
@@ -401,10 +567,14 @@ class _DayStripState extends State<DayStrip> {
           ? null
           : LayoutBuilder(
               builder: (context, constraints) {
-                final fits = DayStrip.daysIn(
+                var fits = DayStrip.daysIn(
                   constraints.maxWidth,
                   arrow: DayStrip._arrowWidth,
                 );
+                while (fits > 0 &&
+                    _drawnWidth(context, fits) > constraints.maxWidth) {
+                  fits = const {7: 5, 5: 3, 3: 1, 1: 0}[fits]!;
+                }
                 if (fits != days) {
                   days = fits;
                   // The month over the week names the days that fit.
@@ -413,9 +583,9 @@ class _DayStripState extends State<DayStrip> {
                   });
                 }
                 if (days == 0) return const SizedBox.shrink();
+                final dayWidth = _dayWidth(context);
                 final today = widget.today;
-                final shown = _shown;
-                final counts = _counts(shown);
+                final counts = _countsByDay();
                 final filled = picked ?? today;
                 return BackForwardArea(
                   onStep: (step) {
@@ -431,47 +601,40 @@ class _DayStripState extends State<DayStrip> {
                         key: const ValueKey('day-strip-back'),
                         tooltip: 'The week before',
                         extent: 32,
-                        width: DayStrip._arrowWidth,
+                        width: DayStrip._arrowDrawn,
                         radius: 8,
                         onPressed: () => setState(() => _shift -= 7),
                         icon: const KapyIcon(
                           KapyIcons.chevronLeftRounded,
-                          size: 16,
+                          size: 14,
                         ),
                       ),
-                      const SizedBox(width: DayStrip._arrowGap),
                       BackForwardSlide(
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            for (final (index, day) in shown.indexed) ...[
-                              if (index > 0)
-                                const SizedBox(width: DayStrip._dayGap),
-                              _Day(
-                                key: ValueKey('day-strip-${_date(day)}'),
-                                day: day,
-                                today: day == today,
-                                picked: day == picked,
-                                filled: day == filled,
-                                count: counts[day]!,
-                                opensTabs: widget.opensTabs,
-                                onTap: () => _choose(day),
-                              ),
-                            ],
-                          ],
+                        child: _slidingWeek(
+                          context,
+                          dayWidth,
+                          (day) => _Day(
+                            key: ValueKey('day-strip-${_date(day)}'),
+                            width: dayWidth,
+                            day: day,
+                            today: day == today,
+                            picked: day == picked,
+                            filled: day == filled,
+                            count: counts[day] ?? 0,
+                            onTap: () => _choose(day),
+                          ),
                         ),
                       ),
-                      const SizedBox(width: DayStrip._arrowGap),
                       CompactIconButton(
                         key: const ValueKey('day-strip-forward'),
                         tooltip: 'The week after',
                         extent: 32,
-                        width: DayStrip._arrowWidth,
+                        width: DayStrip._arrowDrawn,
                         radius: 8,
                         onPressed: () => setState(() => _shift += 7),
                         icon: const KapyIcon(
                           KapyIcons.chevronRightRounded,
-                          size: 16,
+                          size: 14,
                         ),
                       ),
                     ],
@@ -515,7 +678,7 @@ class _DayStripState extends State<DayStrip> {
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       color: context.palette.controlBackground,
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(7),
                     ),
                   ),
                 ),
@@ -559,6 +722,95 @@ class _DayStripState extends State<DayStrip> {
             physics: const _WeekScrollPhysics(),
             itemBuilder: week,
           ),
+        ),
+      ),
+    );
+  }
+
+  /// A regular note's strip: ‹, the days with the middle one filled, ›.
+  Widget _regularWeek() {
+    final palette = context.palette;
+    final today = widget.today;
+    final picked = widget.picked;
+    final filled = picked ?? today;
+    final middle = _centre ?? filled;
+    final counts = _countsByDay();
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: SizedBox(
+        height: 60,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final count = DayStrip.regularDaysIn(constraints.maxWidth);
+            final centre = (count - 1) ~/ 2;
+            DateTime moved(int days) =>
+                DateTime(middle.year, middle.month, middle.day + days);
+            Widget arrow(
+              String key,
+              String tooltip,
+              KapyIconData icon,
+              int by,
+            ) => CompactIconButton(
+              key: ValueKey(key),
+              tooltip: tooltip,
+              semanticLabel: tooltip,
+              extent: 44,
+              radius: 10,
+              onPressed: () => setState(() => _centre = moved(by * count)),
+              icon: KapyIcon(icon, size: 16),
+            );
+            return Row(
+              children: [
+                arrow(
+                  'day-strip-back',
+                  'Earlier days',
+                  KapyIcons.chevronLeftRounded,
+                  -1,
+                ),
+                for (var index = 0; index < count; index++)
+                  Expanded(
+                    child: Center(
+                      child: Builder(
+                        builder: (context) {
+                          final day = moved(index - centre);
+                          return DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: day == filled
+                                  ? palette.controlBackground
+                                  : null,
+                              borderRadius: BorderRadius.circular(7),
+                            ),
+                            child: SizedBox(
+                              width: 44,
+                              height: 56,
+                              child: _Day(
+                                key: ValueKey('day-strip-${_date(day)}'),
+                                day: day,
+                                today: day == today,
+                                picked: day == picked,
+                                filled: day == filled,
+                                count: counts[day] ?? 0,
+                                stacked: true,
+                                onTap: () {
+                                  setState(() => _centre = day);
+                                  _choose(day);
+                                },
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                arrow(
+                  'day-strip-forward',
+                  'Later days',
+                  KapyIcons.chevronRightRounded,
+                  1,
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -624,7 +876,7 @@ class _DayStripState extends State<DayStrip> {
                   ? BorderSide(color: palette.controlBorder)
                   : BorderSide.none,
             ),
-            textStyle: _chrome(13, 18, FontWeight.w400, palette.textPrimary),
+            textStyle: _chrome(13, 15, FontWeight.w400, palette.textPrimary),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -657,8 +909,15 @@ class _Day extends StatefulWidget {
     required this.count,
     required this.onTap,
     this.stacked = false,
-    this.opensTabs = false,
+    this.width,
   });
+
+  /// How wide a day on the page's bar is, its label in the middle.
+  final double? width;
+
+  /// How tall a day is on the page's bar: its label in the middle and its
+  /// dots 2 above the foot.
+  static const double height = 26;
 
   /// How tall a phone's day is: its weekday, its date and its dots.
   static const double phoneHeight = 52;
@@ -669,7 +928,7 @@ class _Day extends StatefulWidget {
   /// fraction of the text's own rounding overflows it.
   static double stackedHeight(TextScaler scaler) => math.max(
     phoneHeight,
-    (scaler.scale(13) * 16 / 13 + scaler.scale(17) * 22 / 17 + 6)
+    (scaler.scale(12) * 16 / 12 + scaler.scale(16) * 22 / 16 + 6)
         .ceilToDouble(),
   );
 
@@ -690,10 +949,6 @@ class _Day extends StatefulWidget {
   final int count;
   final VoidCallback onTap;
 
-  /// Whether a click opens the day's notes as the page's tabs, or on the
-  /// picked day brings back the tabs from before.
-  final bool opensTabs;
-
   @override
   State<_Day> createState() => _DayState();
 }
@@ -704,7 +959,6 @@ class _DayState extends State<_Day> {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final sage = Theme.of(context).colorScheme.primary;
     final day = widget.day;
     final filled = widget.filled;
     final dots = math.min(widget.count, 3);
@@ -719,7 +973,7 @@ class _DayState extends State<_Day> {
               width: 3,
               height: 3,
               decoration: BoxDecoration(
-                color: widget.today ? sage : palette.textTertiary,
+                color: filled ? palette.textSecondary : palette.textDivider,
                 shape: BoxShape.circle,
               ),
             ),
@@ -737,20 +991,20 @@ class _DayState extends State<_Day> {
                   SidebarTimestamp.shortWeekday(day),
                   maxLines: 1,
                   style: _chrome(
-                    13,
+                    12,
                     16,
-                    widget.today ? FontWeight.w600 : FontWeight.w400,
-                    widget.today ? sage : palette.textSecondary,
+                    FontWeight.w400,
+                    filled ? palette.textPrimary : palette.textTertiary,
                   ),
                 ),
                 Text(
                   '${day.day}',
                   maxLines: 1,
                   style: _chrome(
-                    17,
+                    16,
                     22,
-                    widget.today ? FontWeight.w600 : FontWeight.w400,
-                    widget.today ? sage : palette.textPrimary,
+                    FontWeight.w500,
+                    palette.textPrimary,
                   ).copyWith(fontFeatures: _figures),
                 ),
                 const SizedBox(height: 3),
@@ -758,54 +1012,35 @@ class _DayState extends State<_Day> {
               ],
             ),
           )
-        : SizedBox(
-            width: DayStrip._dayWidth,
-            height: 40,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+        : Container(
+            height: _Day.height,
+            width: widget.width,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: filled
+                  ? palette.tonalBackground
+                  : _hovered
+                  ? palette.controlBackground
+                  : null,
+              borderRadius: BorderRadius.circular(7),
+            ),
+            child: Stack(
+              alignment: Alignment.center,
               children: [
-                Container(
-                  height: 30,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: filled
-                        ? palette.tonalBackground
-                        : _hovered
-                        ? palette.controlBackground
-                        : null,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    SidebarTimestamp.weekdayAndDay(day),
-                    maxLines: 1,
-                    style: _chrome(
-                      13,
-                      16,
-                      widget.today || filled
-                          ? FontWeight.w600
-                          : FontWeight.w400,
-                      filled
-                          ? palette.tonalForeground
-                          : widget.today
-                          ? sage
-                          : palette.textPrimary,
-                    ).copyWith(fontFeatures: _figures),
-                  ),
+                Text(
+                  SidebarTimestamp.weekdayAndDay(day),
+                  maxLines: 1,
+                  style: _chrome(
+                    13,
+                    15,
+                    FontWeight.w400,
+                    filled ? palette.tonalForeground : palette.textSecondary,
+                  ).copyWith(fontFeatures: _figures),
                 ),
-                const SizedBox(height: 4),
-                dotRow,
+                Positioned(left: 0, right: 0, bottom: 2, child: dotRow),
               ],
             ),
           );
-    final hint = !widget.opensTabs
-        ? null
-        : widget.picked
-        ? 'Back to your tabs'
-        : widget.count == 0
-        ? 'Opens a page to write on it'
-        : widget.count == 1
-        ? 'Opens its note'
-        : 'Opens its notes as tabs';
     return TextButton(
       onPressed: widget.onTap,
       onHover: (hovered) => setState(() => _hovered = hovered),
@@ -822,11 +1057,8 @@ class _DayState extends State<_Day> {
       child: Semantics(
         selected: widget.picked,
         label: _spoken(day, today: widget.today, notes: widget.count),
-        hint: hint,
         excludeSemantics: true,
-        child: widget.opensTabs && widget.picked
-            ? Tooltip(message: hint, child: column)
-            : column,
+        child: column,
       ),
     );
   }
@@ -954,9 +1186,9 @@ class _DayPickerState extends State<DayPicker> {
       final filled = day == widget.filled;
       final notes = counts[day] ?? 0;
       final (weight, color) = filled
-          ? (FontWeight.w600, palette.tonalForeground)
+          ? (FontWeight.w500, palette.tonalForeground)
           : day == today
-          ? (FontWeight.w600, sage)
+          ? (FontWeight.w500, sage)
           : notes > 0
           ? (FontWeight.w400, palette.textPrimary)
           : (FontWeight.w400, palette.textTertiary);
@@ -1019,7 +1251,7 @@ class _DayPickerState extends State<DayPicker> {
                       ? monthName
                       : '$monthName ${month.year}',
                   key: const ValueKey('day-month-name'),
-                  style: _chrome(15, 20, FontWeight.w600, palette.textPrimary),
+                  style: _chrome(15, 20, FontWeight.w500, palette.textPrimary),
                 ),
               ),
               TextButton(
@@ -1144,14 +1376,16 @@ class _DayPickerState extends State<DayPicker> {
 }
 
 /// Asks for a day on a month to pick from, and gives the day picked: Move to
-/// another day. In the middle of the window, or on a phone as a sheet over
-/// the dimmed page under its name (M12).
+/// another day, or what [title] says. In the middle of the window, or on a
+/// touch screen as a sheet over the dimmed page under its name (M12), a
+/// centred card at regular width.
 Future<DateTime?> showDayPicker(
   BuildContext context, {
   required DateTime today,
   required DateTime filled,
   required int firstWeekday,
   bool sheet = false,
+  String title = 'Move to another day',
 }) {
   Widget picker(BuildContext context) => DayPicker(
     month: DateTime(filled.year, filled.month),
@@ -1173,9 +1407,9 @@ Future<DateTime?> showDayPicker(
       ),
     );
   }
-  return showModalBottomSheet<DateTime>(
-    context: context,
-    isScrollControlled: true,
+  return showTouchSheet<DateTime>(
+    context,
+    backgroundColor: null,
     builder: (context) => SafeArea(
       top: false,
       child: Padding(
@@ -1186,15 +1420,7 @@ Future<DateTime?> showDayPicker(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const SheetGrabber(),
-            Text(
-              'Move to another day',
-              style: _chrome(
-                17,
-                22,
-                FontWeight.w600,
-                context.palette.textPrimary,
-              ),
-            ),
+            Text(title, style: surfaceTitleStyle(context.palette)),
             const SizedBox(height: 20),
             picker(context),
           ],

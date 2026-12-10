@@ -15,22 +15,42 @@ String _iso(DateTime day) =>
     '${day.day.toString().padLeft(2, '0')}';
 
 /// The rows as lines: a day with its notes, a card folded (+) or open (-),
-/// and a section heading, each indented by its depth.
-List<String> _lay(List<RecapRow> rows) => [
-  for (final row in rows)
-    switch (row) {
-      RecapDayRow() =>
-        '${'  ' * row.depth}day ${_iso(row.period.first)} '
-            '${row.notes.map((note) => note.id).join(',')}',
-      RecapGroupRow() =>
-        '${'  ' * row.depth}${row.open ? '-' : '+'} '
-            '${row.period.kind.name} ${_iso(row.period.first)}',
-      RecapSectionRow(:final period) =>
-        period == null
-            ? 'earlier years'
-            : 'earlier ${period.kind.name} ${_iso(period.first)}',
-    },
-];
+/// and a section heading, each indented once for every open card above it
+/// that holds it.
+List<String> _lay(List<RecapRow> rows) {
+  final open = <RecapPeriod>[];
+  String indent(DateTime first, DateTime last) {
+    while (open.isNotEmpty &&
+        (first.isBefore(open.last.first) || last.isAfter(open.last.last))) {
+      open.removeLast();
+    }
+    return '  ' * open.length;
+  }
+
+  return [
+    for (final row in rows)
+      switch (row) {
+        RecapDayRow(:final day) =>
+          '${indent(day, day)}day ${_iso(day)} '
+              '${row.notes.map((note) => note.id).join(',')}',
+        RecapGroupRow(:final period) => () {
+          final line =
+              '${indent(period.first, period.last)}${row.open ? '-' : '+'} '
+              '${period.kind.name} ${_iso(period.first)}';
+          if (row.open) open.add(period);
+          return line;
+        }(),
+        RecapSectionRow(:final period) => () {
+          open.clear();
+          return row.thisWeek
+              ? 'earlier this week'
+              : period == null
+              ? 'earlier years'
+              : 'earlier ${period.kind.name} ${_iso(period.first)}';
+        }(),
+      },
+  ];
+}
 
 RecapPeriod _of(int year, int month, int day, RecapKind kind) =>
     RecapPeriod.containing(
@@ -120,20 +140,18 @@ void main() {
         ..note('old secret', '2023-05-05T06:00:00Z', hidden: true);
     });
 
-    test('goes day by day this week, then folds earlier weeks, months and '
-        'years', () {
+    test('goes day by day this week and this month, then folds earlier '
+        'months and years', () {
       expect(_lay(timeline(now).rows(RecapFolds())), [
         'day 2026-11-19 today',
         'day 2026-11-17 tue',
         'day 2026-11-16 late',
         'earlier month 2026-11-01',
-        '+ week 2026-11-09',
-        '+ week 2026-11-02',
-        '+ week 2026-10-26',
+        'day 2026-11-12 nov12',
+        'day 2026-11-03 nov3',
         'earlier year 2026-01-01',
         '+ month 2026-10-01',
         '+ month 2026-09-01',
-        '+ month 2026-01-01',
         'earlier years',
         '+ year 2025-01-01',
         '+ year 2024-01-01',
@@ -160,29 +178,23 @@ void main() {
       final folds = RecapFolds();
       final made = timeline(now);
       folds
-        ..toggle(_of(2026, 11, 9, RecapKind.week))
         ..toggle(_of(2025, 1, 1, RecapKind.year))
-        ..toggle(_of(2025, 6, 1, RecapKind.month))
-        ..toggle(_of(2025, 6, 1, RecapKind.week));
+        ..toggle(_of(2025, 6, 1, RecapKind.month));
       expect(_lay(made.rows(folds)), [
         'day 2026-11-19 today',
         'day 2026-11-17 tue',
         'day 2026-11-16 late',
         'earlier month 2026-11-01',
-        '- week 2026-11-09',
-        '  day 2026-11-12 nov12',
-        '+ week 2026-11-02',
-        '+ week 2026-10-26',
+        'day 2026-11-12 nov12',
+        'day 2026-11-03 nov3',
         'earlier year 2026-01-01',
         '+ month 2026-10-01',
         '+ month 2026-09-01',
-        '+ month 2026-01-01',
         'earlier years',
         '- year 2025-01-01',
         '  + month 2025-12-01',
         '  - month 2025-06-01',
-        '    - week 2025-05-26',
-        '      day 2025-06-01 jun1',
+        '    day 2025-06-01 jun1',
         '+ year 2024-01-01',
       ]);
       folds.toggle(_of(2025, 1, 1, RecapKind.year));
@@ -190,7 +202,7 @@ void main() {
       expect(folded, contains('+ year 2025-01-01'));
       expect(folded, isNot(contains('  - month 2025-06-01')));
       folds.toggle(_of(2025, 1, 1, RecapKind.year));
-      expect(_lay(made.rows(folds)), contains('      day 2025-06-01 jun1'));
+      expect(_lay(made.rows(folds)), contains('    day 2025-06-01 jun1'));
     });
 
     test('names the cards that fold a note away, outermost first', () {
@@ -198,14 +210,13 @@ void main() {
       expect(made.holding('jun1'), [
         _of(2025, 1, 1, RecapKind.year),
         _of(2025, 6, 1, RecapKind.month),
-        _of(2025, 5, 26, RecapKind.week),
       ]);
       expect(made.holding('dec30'), [
-        _of(2026, 1, 1, RecapKind.month),
-        _of(2025, 12, 29, RecapKind.week),
+        _of(2025, 1, 1, RecapKind.year),
+        _of(2025, 12, 1, RecapKind.month),
       ]);
-      expect(made.holding('oct28'), [_of(2026, 10, 26, RecapKind.week)]);
-      expect(made.holding('nov12'), [_of(2026, 11, 9, RecapKind.week)]);
+      expect(made.holding('oct28'), [_of(2026, 10, 1, RecapKind.month)]);
+      expect(made.holding('nov12'), isEmpty);
       expect(made.holding('today'), isEmpty);
       expect(made.holding('late'), isEmpty);
       expect(made.holding('secret'), isEmpty);
@@ -223,17 +234,17 @@ void main() {
       expect(
         _lay(made.rows(folds)),
         containsAllInOrder([
-          '- month 2026-01-01',
-          '  - week 2025-12-29',
+          '- year 2025-01-01',
+          '  - month 2025-12-01',
           '    day 2025-12-30 dec30',
         ]),
       );
       folds.open(made.holding('dec30'));
       folds.open(made.holding('today'));
       expect(heard, 1);
-      folds.toggle(_of(2026, 1, 1, RecapKind.month));
+      folds.toggle(_of(2025, 12, 1, RecapKind.month));
       expect(heard, 2);
-      expect(folds.isOpen(_of(2026, 1, 1, RecapKind.month)), isFalse);
+      expect(folds.isOpen(_of(2025, 12, 1, RecapKind.month)), isFalse);
     });
 
     test('every row counts what RecapCounts.of counts', () {
@@ -256,7 +267,10 @@ void main() {
       expect(rows.length, greaterThan(20));
       for (final row in rows) {
         final (period, counts) = switch (row) {
-          RecapDayRow() => (row.period, row.counts),
+          RecapDayRow(:final day) => () {
+            final period = _of(day.year, day.month, day.day, RecapKind.day);
+            return (period, made.countsOf(period));
+          }(),
           RecapGroupRow() => (row.period, row.counts),
           RecapSectionRow() => (row.period, row.counts),
         };
@@ -273,7 +287,35 @@ void main() {
           voiceMinutes: 3,
         ),
       );
-      expect(_lay(rows), contains('      day 2025-07-09 jun1'));
+      expect(_lay(rows), contains('    day 2025-07-09 jun1'));
+    });
+  });
+
+  group('from one build to the next (KAP-518)', () {
+    test('an edit moves its note to the day it was made on', () {
+      world
+        ..note('a', '2026-11-10T05:00:00Z')
+        ..note('b', '2026-11-10T06:00:00Z');
+      final day10 = _of(2026, 11, 10, RecapKind.day);
+      final day19 = _of(2026, 11, 19, RecapKind.day);
+      expect(timeline(now).countsOf(day10), const RecapCounts(notes: 2));
+      world.note('a', '2026-11-19T05:00:00Z');
+      final after = timeline(now);
+      expect(after.countsOf(day10), const RecapCounts(notes: 1));
+      expect(after.countsOf(day19), const RecapCounts(notes: 1));
+      expect(_lay(after.rows(RecapFolds())).first, 'day 2026-11-19 a');
+    });
+
+    test('a task ticked counts on the day it was ticked', () {
+      world.tick('2026-11-12T05:00:00Z', () {
+        world.note('list', '2026-11-12T05:00:00Z', body: 'List\n☐ Call');
+      });
+      final day = _of(2026, 11, 19, RecapKind.day);
+      expect(timeline(now).countsOf(day).tasksDone, 0);
+      world.tick('2026-11-19T05:00:00Z', () {
+        world.note('list', '2026-11-19T05:00:00Z', body: 'List\n☑ Call');
+      });
+      expect(timeline(now).countsOf(day).tasksDone, 1);
     });
   });
 
@@ -290,14 +332,32 @@ void main() {
       expect(_lay(timeline(now).rows(RecapFolds())), [
         'day 2026-11-19 today',
         'earlier month 2026-11-01',
-        '+ week 2026-11-09',
+        'day 2026-11-15 late',
       ]);
       zone = 'America/Los_Angeles';
       expect(_lay(timeline('2026-11-19T06:00:00Z').rows(RecapFolds())), [
         'day 2026-11-18 today',
         'earlier month 2026-11-01',
-        '+ week 2026-11-09',
+        'day 2026-11-15 late',
       ]);
+    });
+
+    test('starts over when the zone changes but keeps its name and offset', () {
+      world.note('summer', '2026-07-01T06:30:00Z');
+      List<String> summer() {
+        final rail = timeline('2027-01-10T18:00:00Z');
+        final folds = RecapFolds();
+        openAll(rail, folds);
+        return [
+          for (final line in _lay(rail.rows(folds)))
+            if (line.contains('summer')) line.trim(),
+        ];
+      }
+
+      zone = 'America/Denver';
+      expect(summer(), ['day 2026-07-01 summer']);
+      zone = 'America/Phoenix';
+      expect(summer(), ['day 2026-06-30 summer']);
     });
 
     test('keeps a day whole when the clocks go back', () {
@@ -309,12 +369,10 @@ void main() {
         ..note('d', '2026-11-02T04:30:00Z')
         ..note('e', '2026-11-02T05:30:00Z');
       final made = timeline('2026-11-05T17:00:00Z');
-      final folds = RecapFolds()..open([_of(2026, 10, 26, RecapKind.week)]);
-      expect(_lay(made.rows(folds)), [
+      expect(_lay(made.rows(RecapFolds())), [
         'day 2026-11-02 e',
         'earlier month 2026-11-01',
-        '- week 2026-10-26',
-        '  day 2026-11-01 a,b,c,d',
+        'day 2026-11-01 a,b,c,d',
       ]);
       expect(made.countsOf(_of(2026, 11, 1, RecapKind.day)).notes, 4);
     });
@@ -339,13 +397,13 @@ void main() {
       expect(_lay(timeline(now).rows(RecapFolds())), [
         'day 2026-11-19 today',
         'earlier month 2026-11-01',
-        '+ week 2026-11-09',
+        'day 2026-11-15 sun',
       ]);
     });
   });
 
   group('period edges', () {
-    test('puts a week that spans two months under the month it ends in', () {
+    test('puts each day under its own month, in a week across two', () {
       world
         ..note('sep29', '2026-09-29T06:00:00Z')
         ..note('oct2', '2026-10-02T06:00:00Z');
@@ -354,22 +412,17 @@ void main() {
         ..open([
           _of(2026, 10, 1, RecapKind.month),
           _of(2026, 9, 1, RecapKind.month),
-          _of(2026, 9, 28, RecapKind.week),
         ]);
       expect(_lay(made.rows(folds)), [
         'earlier year 2026-01-01',
         '- month 2026-10-01',
-        '  - week 2026-09-28',
-        '    day 2026-10-02 oct2',
-        '    day 2026-09-29 sep29',
+        '  day 2026-10-02 oct2',
         '- month 2026-09-01',
+        '  day 2026-09-29 sep29',
       ]);
       expect(made.countsOf(_of(2026, 9, 1, RecapKind.month)).notes, 1);
       expect(made.countsOf(_of(2026, 9, 28, RecapKind.week)).notes, 2);
-      expect(made.holding('sep29'), [
-        _of(2026, 10, 1, RecapKind.month),
-        _of(2026, 9, 28, RecapKind.week),
-      ]);
+      expect(made.holding('sep29'), [_of(2026, 9, 1, RecapKind.month)]);
     });
 
     test('crosses the new year day by day, and folds the old year whole', () {
@@ -384,7 +437,6 @@ void main() {
         ..open([
           _of(2025, 1, 1, RecapKind.year),
           _of(2025, 12, 1, RecapKind.month),
-          _of(2025, 1, 1, RecapKind.month),
         ]);
       expect(_lay(made.rows(folds)), [
         'day 2026-01-01 nyd',
@@ -393,21 +445,18 @@ void main() {
         'earlier years',
         '- year 2025-01-01',
         '  - month 2025-12-01',
-        '    + week 2025-12-15',
-        '  - month 2025-01-01',
-        '    + week 2024-12-30',
+        '    day 2025-12-20 dec20',
         '+ year 2024-01-01',
       ]);
       expect(made.countsOf(_of(2025, 1, 1, RecapKind.year)).notes, 3);
       expect(made.holding('y24'), [
-        _of(2025, 1, 1, RecapKind.year),
-        _of(2025, 1, 1, RecapKind.month),
-        _of(2024, 12, 30, RecapKind.week),
+        _of(2024, 1, 1, RecapKind.year),
+        _of(2024, 12, 1, RecapKind.month),
       ]);
       expect(made.holding('eve'), isEmpty);
     });
 
-    test('heads January\'s earlier weeks with the year alone', () {
+    test('heads January\'s earlier days with the year alone', () {
       world
         ..note('wed', '2027-01-06T06:00:00Z')
         ..note('sat', '2027-01-02T06:00:00Z')
@@ -416,11 +465,15 @@ void main() {
       expect(_lay(made.rows(RecapFolds())), [
         'day 2027-01-06 wed',
         'earlier year 2027-01-01',
-        '+ week 2026-12-28',
+        'day 2027-01-02 sat',
         'earlier years',
         '+ year 2026-01-01',
       ]);
-      expect(made.holding('dec29'), [_of(2026, 12, 28, RecapKind.week)]);
+      expect(made.holding('sat'), isEmpty);
+      expect(made.holding('dec29'), [
+        _of(2026, 1, 1, RecapKind.year),
+        _of(2026, 12, 1, RecapKind.month),
+      ]);
     });
 
     test('gives the periods still going no row at the top', () {
@@ -489,8 +542,7 @@ void main() {
           openAll(made, folds);
           expect(_lay(made.rows(folds)), [
             'earlier month 2026-11-01',
-            '- week 2026-11-02',
-            '  day 2026-11-03 kept',
+            'day 2026-11-03 kept',
           ]);
           expect(
             made.countsOf(_of(2026, 1, 1, RecapKind.year)),
@@ -552,10 +604,14 @@ void main() {
         expect(heard, 0);
         final october = _of(2026, 10, 1, RecapKind.month);
         expect(folds.isOpen(october), isTrue);
-        expect(folds.isOpen(_of(2026, 9, 28, RecapKind.week)), isTrue);
+        expect(made.holding('oct1'), [october]);
         folds.toggle(october);
         folds.reveal('oct1', made.holding);
-        expect(folds.isOpen(october), isFalse, reason: 'folded again, it stays');
+        expect(
+          folds.isOpen(october),
+          isFalse,
+          reason: 'folded again, it stays',
+        );
         folds.reveal(null, made.holding);
         folds.reveal('today', made.holding);
         expect(folds.isOpen(october), isFalse);
@@ -576,7 +632,6 @@ void main() {
         madeAt: at,
         numbers: const RecapNumbers(
           counts: RecapCounts(notes: 6),
-          tasksOpen: 0,
           chart: [1, 1, 1, 1, 1, 1, 0],
           longestRun: 6,
           topics: [],
@@ -603,17 +658,19 @@ void main() {
           '2026-09-${day.toString().padLeft(2, '0')}T06:00:00Z',
         );
       }
+      for (var day = 1; day <= 10; day++) {
+        world.note(
+          'aug$day',
+          '2026-08-${day.toString().padLeft(2, '0')}T06:00:00Z',
+        );
+      }
     });
 
+    final september = _of(2026, 9, 1, RecapKind.month);
+
     test('tells ready, made, too little and still going apart', () {
-      final older = recap(
-        _of(2026, 11, 2, RecapKind.week),
-        DateTime.utc(2026, 11, 9),
-      );
-      final newer = recap(
-        _of(2026, 11, 2, RecapKind.week),
-        DateTime.utc(2026, 11, 10),
-      );
+      final older = recap(september, DateTime.utc(2026, 11, 9));
+      final newer = recap(september, DateTime.utc(2026, 11, 10));
       final plain = KapyChat(
         id: 'plain',
         title: 'Plans',
@@ -625,25 +682,25 @@ void main() {
       final rows = {
         for (final row in made.rows(RecapFolds()))
           if (row
-              case RecapDayRow(:final period, :final state) ||
-                  RecapGroupRow(:final period, :final state))
+              case RecapGroupRow(:final period, :final state) ||
+                  RecapSectionRow(period: final period?, :final state?))
             period: state,
       };
-      final today = rows[_of(2026, 11, 19, RecapKind.day)]!;
-      expect(today.stage, RecapStage.going);
-      expect(today.passed, closeTo(11.5 / 24, 1e-9));
-      final week = rows[_of(2026, 11, 2, RecapKind.week)]!;
-      expect(week.stage, RecapStage.made);
-      expect(week.chat, same(newer));
-      expect(
-        rows[_of(2026, 11, 9, RecapKind.week)]!.stage,
-        RecapStage.tooLittle,
-      );
+      expect(rows[september]!.stage, RecapStage.made);
+      expect(rows[september]!.chat, same(newer));
       expect(
         rows[_of(2026, 10, 1, RecapKind.month)]!.stage,
         RecapStage.tooLittle,
       );
-      expect(rows[_of(2026, 9, 1, RecapKind.month)]!.stage, RecapStage.ready);
+      expect(rows[_of(2026, 8, 1, RecapKind.month)]!.stage, RecapStage.ready);
+      expect(
+        rows.keys.where(
+          (period) =>
+              period.kind == RecapKind.day || period.kind == RecapKind.week,
+        ),
+        isEmpty,
+        reason: 'only a month and a year have a recap to show',
+      );
 
       final month = made
           .rows(RecapFolds())
@@ -655,16 +712,16 @@ void main() {
     });
 
     test('shows the parts of a recap being made over every other state', () {
+      final august = _of(2026, 8, 1, RecapKind.month);
+      final november = _of(2026, 11, 19, RecapKind.month);
       final progress = <RecapPeriod, RecapProgress>{
-        _of(2026, 11, 9, RecapKind.week): (made: 1, parts: 2),
-        _of(2026, 11, 2, RecapKind.week): (made: 0, parts: 2),
-        _of(2026, 11, 19, RecapKind.day): (made: 0, parts: 1),
+        august: (made: 1, parts: 2),
+        september: (made: 0, parts: 2),
+        november: (made: 0, parts: 1),
       };
       final line = timeline(
         now,
-        chats: [
-          recap(_of(2026, 11, 2, RecapKind.week), DateTime.utc(2026, 11, 9)),
-        ],
+        chats: [recap(september, DateTime.utc(2026, 11, 9))],
         making: (period) => progress[period],
       );
       for (final MapEntry(key: period, value: (:made, :parts))
@@ -674,33 +731,41 @@ void main() {
         expect(state.made, made);
         expect(state.parts, parts);
       }
-      progress.remove(_of(2026, 11, 2, RecapKind.week));
-      expect(
-        line.stateOf(_of(2026, 11, 2, RecapKind.week)).stage,
-        RecapStage.made,
-      );
+      progress.remove(september);
+      expect(line.stateOf(september).stage, RecapStage.made);
     });
 
     test('marks only the period a recap was made of', () {
       final made = timeline(
         now,
-        firstWeekday: DateTime.sunday,
-        chats: [
-          recap(_of(2026, 11, 2, RecapKind.week), DateTime.utc(2026, 11, 9)),
-        ],
+        chats: [recap(september, DateTime.utc(2026, 11, 9))],
       );
+      expect(made.stateOf(september).stage, RecapStage.made);
       expect(
-        made
-            .stateOf(
-              RecapPeriod.containing(
-                DateTime(2026, 11, 2),
-                RecapKind.week,
-                firstWeekday: DateTime.sunday,
-              ),
-            )
-            .stage,
+        made.stateOf(_of(2026, 8, 1, RecapKind.month)).stage,
         RecapStage.ready,
       );
+      expect(
+        made.stateOf(_of(2026, 9, 1, RecapKind.year)).stage,
+        isNot(RecapStage.made),
+        reason: 'a year is not the month it holds',
+      );
+    });
+
+    test('leaves a day or week recap an older build made alone', () {
+      final old = [
+        recap(_of(2026, 11, 2, RecapKind.week), DateTime.utc(2026, 11, 9)),
+        recap(_of(2026, 11, 19, RecapKind.day), DateTime.utc(2026, 11, 20)),
+      ];
+      final bare = timeline(now);
+      final made = timeline(now, chats: old);
+      expect(
+        [for (final row in made.rows(RecapFolds())) row.runtimeType],
+        [for (final row in bare.rows(RecapFolds())) row.runtimeType],
+      );
+      for (final period in [september, _of(2026, 11, 19, RecapKind.month)]) {
+        expect(made.stateOf(period).stage, bare.stateOf(period).stage);
+      }
     });
   });
 
@@ -749,5 +814,93 @@ void main() {
       5000,
     );
     expect(watch.elapsedMilliseconds, lessThan(2000));
+  });
+
+  group("a desktop's layout, today apart (E3)", () {
+    test('a week that starts in this month goes under Earlier in the month, '
+        'with the month\'s own days before the week', () {
+      world
+        ..note('dec6', '2026-12-06T05:00:00Z')
+        ..note('dec5', '2026-12-05T06:00:00Z')
+        ..note('dec3', '2026-12-03T06:00:00Z')
+        ..note('dec1', '2026-12-01T06:00:00Z')
+        ..note('nov20', '2026-11-20T06:00:00Z')
+        ..note('jun1', '2025-06-01T06:00:00Z');
+      final made = timeline(
+        '2026-12-06T06:00:00Z',
+        firstWeekday: DateTime.sunday,
+      );
+      expect(_lay(made.rows(RecapFolds(), todayApart: true)), [
+        'day 2026-12-06 dec6',
+        'earlier month 2026-12-01',
+        'day 2026-12-05 dec5',
+        'day 2026-12-03 dec3',
+        'day 2026-12-01 dec1',
+        'earlier year 2026-01-01',
+        '+ month 2026-11-01',
+        'earlier years',
+        '+ year 2025-01-01',
+      ]);
+    });
+
+    test('a week reaching into last month goes under Earlier this week, and '
+        'last year rolls up whole under Earlier years', () {
+      world
+        ..note('jan2', '2027-01-02T05:00:00Z')
+        ..note('jan1', '2027-01-01T06:00:00Z')
+        ..note('dec31', '2026-12-31T06:00:00Z')
+        ..note('dec28', '2026-12-28T06:00:00Z')
+        ..note('dec20', '2026-12-20T06:00:00Z')
+        ..note('jun1', '2025-06-01T06:00:00Z');
+      final made = timeline('2027-01-02T06:00:00Z');
+      final rows = made.rows(RecapFolds(), todayApart: true);
+      expect(_lay(rows), [
+        'day 2027-01-02 jan2',
+        'earlier this week',
+        'day 2027-01-01 jan1',
+        'day 2026-12-31 dec31',
+        'day 2026-12-28 dec28',
+        'earlier years',
+        '+ year 2026-01-01',
+        '+ year 2025-01-01',
+      ]);
+      final week = rows.whereType<RecapSectionRow>().first;
+      expect((week.period, week.counts, week.state), (null, null, null));
+      final year = rows.whereType<RecapGroupRow>().first;
+      expect(year.counts, const RecapCounts(notes: 3));
+      expect(made.holding('dec31'), isEmpty);
+      final y2026 = _of(2026, 1, 1, RecapKind.year);
+      expect(made.folds(y2026, DateTime(2026, 12, 31)), isFalse);
+      expect(made.folds(y2026, DateTime(2026, 12, 28)), isFalse);
+      expect(made.folds(y2026, DateTime(2026, 12, 20)), isTrue);
+      expect(
+        made.folds(_of(2025, 1, 1, RecapKind.year), DateTime(2026, 12, 20)),
+        isFalse,
+      );
+      expect(made.holding('dec20'), [
+        _of(2026, 1, 1, RecapKind.year),
+        _of(2026, 12, 1, RecapKind.month),
+      ]);
+    });
+
+    test('no notes today leaves Today out, and the rest stays', () {
+      world
+        ..note('dec5', '2026-12-05T06:00:00Z')
+        ..note('nov20', '2026-11-20T06:00:00Z');
+      expect(
+        _lay(
+          timeline(
+            '2026-12-06T06:00:00Z',
+            firstWeekday: DateTime.sunday,
+          ).rows(RecapFolds(), todayApart: true),
+        ),
+        [
+          'earlier month 2026-12-01',
+          'day 2026-12-05 dec5',
+          'earlier year 2026-01-01',
+          '+ month 2026-11-01',
+        ],
+      );
+    });
   });
 }

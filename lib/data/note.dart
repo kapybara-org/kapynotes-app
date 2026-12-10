@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/widgets.dart' show StringCharacters;
+
 import 'note_attachment.dart';
 import 'note_drawing.dart';
 import 'note_format.dart';
@@ -122,7 +124,33 @@ class Note {
   /// of its own, with the caret on the line below. The title is ordinary
   /// text, so every surface, device and older build lists it the same way.
   static const String blankBody = '$untitled\n';
-  static const int _titleLimit = 60;
+
+  /// How many characters of a first line a title holds, give or take the
+  /// word it ends in; see [titleCut].
+  static const int titleLimit = 60;
+
+  /// The most a word that starts within [titleLimit] may carry a title
+  /// past it, so that a long address is cut too.
+  static const int _titleWordLimit = 80;
+
+  /// How much of [line], in its UTF-16 units, a title holds (KAP-746): all
+  /// of it up to [titleLimit] characters, and otherwise every word that
+  /// starts within them, never more than 80 characters and never inside
+  /// one. A word being typed across the limit stays in the title, so the
+  /// editor never moves it out of the title's size halfway through.
+  static int titleCut(String line) {
+    final characters = line.characters.take(_titleWordLimit + 1).toList();
+    if (characters.length <= titleLimit) return line.length;
+    bool blank(int at) => characters[at].trim().isEmpty;
+    var cut = titleLimit;
+    while (cut < characters.length &&
+        cut < _titleWordLimit &&
+        !blank(cut) &&
+        !blank(cut - 1)) {
+      cut++;
+    }
+    return characters.take(cut).join().length;
+  }
 
   /// True when this note is in a shared space rather than the personal one.
   bool get isShared => spaceId != null;
@@ -263,7 +291,8 @@ class Note {
       syncedAt == null ||
       syncedAt!.millisecondsSinceEpoch != updatedAt.millisecondsSinceEpoch;
 
-  /// First non-empty line, without heading markers or a trailing colon.
+  /// First non-empty line, without heading markers or a trailing colon. A
+  /// table's row gives its cells' words, as [tableRowWords] reads them.
   ///
   /// A note that opens with a picture or a recording has no words on that
   /// line to take one from, so it looks past it: the first thing typed
@@ -279,7 +308,7 @@ class Note {
     final spoken = _firstNonEmptyLine() ?? _spokenTitle();
     if (spoken == null) return fallback;
 
-    var text = spoken.trimLeft();
+    var text = tableRowWords(spoken) ?? spoken.trimLeft();
     text = text.replaceFirst(RegExp(r'^#{1,6}\s*'), '');
     text = text.trimRight();
     if (text.endsWith(':')) {
@@ -287,10 +316,12 @@ class Note {
     }
     if (text.isEmpty) return fallback;
 
-    return text.length > _titleLimit
-        ? '${text.substring(0, _titleLimit).trimRight()}…'
-        : text;
+    final cut = titleCut(text);
+    if (cut == text.length) return text;
+    return '${text.substring(0, cut).replaceFirst(_titleTail, '')}…';
   }
+
+  static final _titleTail = RegExp(r'[\s,;:\u2013\u2014-]+$');
 
   /// No words, and no strokes if it is a drawing. A blank canvas is as empty
   /// as a blank page.
@@ -346,43 +377,57 @@ class Note {
     }
 
     final phrase = terms.join(' ');
-    _NoteSearchCandidate? best;
+    String? best;
     var bestScore = -1;
     for (final candidate in candidates) {
-      final matched = terms.where(candidate.normalized.contains).length;
+      // A line is shown as its words, so it is chosen for them too: never
+      // for a list's marker, a table's pipes or a <br> that is not shown.
+      final words = candidate.written
+          ? noteLineWords(candidate.display)
+          : candidate.display;
+      final normalized = _normalizeNoteSearch(words);
+      final matched = terms.where(normalized.contains).length;
       if (matched == 0) continue;
       final score =
           matched * 1000 +
-          (candidate.normalized.contains(phrase) ? 100 : 0) +
+          (normalized.contains(phrase) ? 100 : 0) +
           candidate.priority;
       if (score > bestScore) {
-        best = candidate;
+        best = words;
         bestScore = score;
       }
     }
-    return best?.display;
+    return best;
   }
 
   /// Everything [matches] searches, one line each, as the note shows it: its
   /// own lines, then what its recordings were heard to say.
-  ///
-  /// What Kapy AI reads of a note. The same text the search runs over, so a
-  /// note found for a word always carries that word to the model.
-  String get searchText =>
-      _searchCandidates().map((candidate) => candidate.display).join('\n');
+  String get searchText => readText(const {});
 
-  Iterable<_NoteSearchCandidate> _searchCandidates() sync* {
+  /// What Kapy AI reads of a note: [searchText], so a note found for a word
+  /// always carries that word to the model, with what the calculator shows
+  /// beside a line after it, as `total → 250`. [results] are by line of
+  /// [body], from 0.
+  String readText(Map<int, String> results) => _searchCandidates(
+    results,
+  ).map((candidate) => candidate.display).join('\n');
+
+  Iterable<_NoteSearchCandidate> _searchCandidates([
+    Map<int, String> results = const {},
+  ]) sync* {
     var foundTitle = false;
-    for (final line in body.split('\n')) {
+    for (final (i, line) in body.split('\n').indexed) {
       final text = line.replaceAll(NoteAttachmentRef.placeholder, '').trim();
       if (text.isEmpty) continue;
       final isTitle = !foundTitle;
       foundTitle = true;
+      final result = results[i];
       yield _NoteSearchCandidate(
         text,
-        display: text,
+        display: result == null ? text : '$text → $result',
         // A detail line explains a result the visible title cannot.
         priority: isTitle ? 10 : 60,
+        written: true,
       );
     }
 
@@ -568,6 +613,69 @@ List<String> noteSearchTerms(String query) {
   return terms;
 }
 
+final RegExp _tableRule = RegExp(r'^:?-+:?$');
+final RegExp _pipelessRule = RegExp(r'^:?-+:?(?:\s*\|\s*:?-+:?)+$');
+final RegExp _cellBreak = RegExp(r'\s*<br\s*/?>\s*', caseSensitive: false);
+
+/// The cells of [line] when it is a row of a markdown table, as a person
+/// reads them: without the pipes between them, with `\|` as the pipe it
+/// stands for, and a `<br>` as the space between a cell's lines. Empty for
+/// the rule under a header, as `--- | ---` is with no pipe at its ends, and
+/// null for a line that is no table row.
+List<String>? tableRowCells(String line) {
+  final row = line.trim();
+  if (_pipelessRule.hasMatch(row)) return const [];
+  if (row.length < 2 ||
+      !row.startsWith('|') ||
+      !row.endsWith('|') ||
+      row.endsWith(r'\|')) {
+    return null;
+  }
+  final cells = <String>[];
+  final cell = StringBuffer();
+  for (var i = 1; i < row.length - 1; i++) {
+    final char = row[i];
+    if (char == r'\' && row[i + 1] == '|') {
+      cell.write('|');
+      i++;
+    } else if (char == '|') {
+      cells.add(cell.toString().trim());
+      cell.clear();
+    } else {
+      cell.write(char);
+    }
+  }
+  cells.add(cell.toString().trim());
+  if (cells.every(_tableRule.hasMatch)) return const [];
+  return [for (final words in cells) words.replaceAll(_cellBreak, ' ').trim()];
+}
+
+final RegExp _lineMarks = RegExp(
+  r'^(?:#{1,6}(?:\s+|$)|[•◦▪☐☑]\s*|(?:[-*+]|[0-9]{1,9}[.)])(?:\s+\[[ xX]\])?(?:\s+|$))',
+);
+
+final RegExp _codeFence = RegExp(r'^(?:```|~~~)');
+
+final RegExp _thematicBreak = RegExp(r'^([-*_])(?:\s*\1){2,}$');
+
+/// [line] as a note's snippet shows it: a table's row as its cells' words,
+/// a code block's fence and a rule between paragraphs as nothing, since the
+/// note shows no words for them, and any other line without the heading, list
+/// or task mark in front of its words.
+/// A `#` with no space after it, as in `#launch`, marks no heading, so it
+/// stays as the editor shows it.
+String noteLineWords(String line) {
+  final text = line.trim();
+  if (_codeFence.hasMatch(text) || _thematicBreak.hasMatch(text)) return '';
+  return tableRowWords(text) ?? text.replaceFirst(_lineMarks, '');
+}
+
+/// [line]'s cells, when it is a table's row, as one line of words: what a
+/// note's snippet shows of it. Empty for a row with no words, as the rule
+/// under a header is, and null for a line that is no table row.
+String? tableRowWords(String line) =>
+    tableRowCells(line)?.where((cell) => cell.isNotEmpty).join(' · ');
+
 String _normalizeNoteSearch(String value) =>
     value.toLowerCase().replaceAll(_noteSearchWhitespace, ' ').trim();
 
@@ -576,9 +684,13 @@ class _NoteSearchCandidate {
     String text, {
     required this.display,
     required this.priority,
+    this.written = false,
   }) : normalized = _normalizeNoteSearch(text);
 
   final String normalized;
   final String display;
   final int priority;
+
+  /// One of the note's own lines, rather than something heard in it.
+  final bool written;
 }

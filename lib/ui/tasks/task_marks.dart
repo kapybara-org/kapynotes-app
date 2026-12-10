@@ -10,6 +10,34 @@ import '../tag_colours.dart';
 /// takes no tap.
 const double lockedBoxOpacity = 0.4;
 
+/// A task's tick wherever a task is ticked, as every Refine D · v2 board
+/// draws it (2L9H-0, 2MND-0): a 16 px circle with a 1.5 px ring, filled with
+/// the accent and a white tick once done.
+class TaskTick extends StatelessWidget {
+  const TaskTick({super.key, required this.done});
+
+  final bool done;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Container(
+      width: 16,
+      height: 16,
+      decoration: BoxDecoration(
+        color: done ? palette.accentFill : null,
+        border: done
+            ? null
+            : Border.all(color: palette.checkboxBorder, width: 1.5),
+        shape: BoxShape.circle,
+      ),
+      child: done
+          ? KapyIcon(KapyIcons.checkRounded, size: 12, color: palette.onAccent)
+          : null,
+    );
+  }
+}
+
 /// What the Tasks sidebar narrows the page to: every open task, the Done
 /// view, or one note's tasks.
 @immutable
@@ -86,16 +114,6 @@ TextStyle uiStyle(
   tabular: tabular,
 );
 
-/// The heading a phone puts over a day: "Today" over Home's notes and over
-/// Tasks.
-TextStyle dayTitleStyle(Color color) => TextStyle(
-  fontFamily: AppFonts.ui,
-  fontFamilyFallback: AppFonts.uiFallback,
-  fontSize: 19,
-  height: 24 / 19,
-  color: color,
-);
-
 /// A source mark, a date, a count: interface face, regular weight, quiet.
 TextStyle metaStyle(
   double size,
@@ -106,17 +124,26 @@ TextStyle metaStyle(
 
 /// A note's quiet mark: its first tag's dot colour, as a small square, or a
 /// plain one when it has no coloured tag. A dashed one stands for no note.
+/// [round] draws it as a circle, as a phone's add bar does (2NTB-0).
 class NoteSwatch extends StatelessWidget {
-  const NoteSwatch({super.key, required this.note, this.size = 10});
+  const NoteSwatch({
+    super.key,
+    required this.note,
+    this.size = 10,
+    this.round = false,
+  });
 
   final Note? note;
   final double size;
+  final bool round;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final note = this.note;
-    final radius = size >= 14
+    final radius = round
+        ? size / 2
+        : size >= 14
         ? 4.0
         : size <= 8
         ? 2.0
@@ -124,7 +151,9 @@ class NoteSwatch extends StatelessWidget {
     if (note == null) {
       return CustomPaint(
         size: Size.square(size),
-        painter: _DashedSquare(palette.checkboxBorder, radius),
+        painter: round
+            ? _DashedSquare(palette.textTertiary, radius, width: 1.5)
+            : _DashedSquare(palette.checkboxBorder, radius),
       );
     }
     return Container(
@@ -144,21 +173,22 @@ class NoteSwatch extends StatelessWidget {
 }
 
 class _DashedSquare extends CustomPainter {
-  _DashedSquare(this.color, this.radius);
+  _DashedSquare(this.color, this.radius, {this.width = 1});
 
   final Color color;
   final double radius;
+  final double width;
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
+      ..strokeWidth = width;
     final outline = Path()
       ..addRRect(
         RRect.fromRectAndRadius(
-          (Offset.zero & size).deflate(0.5),
+          (Offset.zero & size).deflate(width / 2),
           Radius.circular(radius),
         ),
       );
@@ -171,7 +201,7 @@ class _DashedSquare extends CustomPainter {
 
   @override
   bool shouldRepaint(_DashedSquare old) =>
-      old.color != color || old.radius != radius;
+      old.color != color || old.radius != radius || old.width != width;
 }
 
 /// The note a task lives in, at the end of its row: its swatch and its name.
@@ -209,7 +239,7 @@ class NoteMark extends StatelessWidget {
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: metaStyle(12.5, 16, palette.textSecondary),
+                    style: metaStyle(12, 16, palette.textSecondary),
                   ),
                 ),
               ],

@@ -6,12 +6,13 @@
 //     --target integration_test/phone_recap_rail_test.dart -d <device> \
 //     --dart-define=KAPYNOTES_SYNC=false
 //
-// Home lists this week by day and folds the weeks before into cards on the
-// rail. An earlier week's recap icon opens its recap drawer as a sheet, and
-// its Ask Kapy AI closes the drawer and opens Kapy AI about that week. Home
-// and the drawer are shots, dark and light.
+// Home lists this week and this month by day and folds earlier months into
+// cards on the rail. An earlier month opens straight to its days, which have
+// no recap icon, and the month's own icon opens its recap drawer as a sheet,
+// where ‹ › reach the month before and back, and its Ask Kapy AI closes the
+// drawer and opens Kapy AI about that month. Home and the drawer are shots,
+// dark and light.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_chat_book.dart';
 import 'package:kapy_notes/ai/period_scope.dart';
@@ -26,9 +27,12 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/task_board.dart';
 import 'package:kapy_notes/ui/recaps/recap_rail.dart';
+import 'package:kapy_notes/ui/sidebar_timestamp.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../test/fake_kapy_ai.dart';
+import '../test/support/store_updates.dart';
+import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
 
@@ -53,15 +57,12 @@ Finder _keyed(String prefix) => find.byWidgetPredicate(
   },
 );
 
-String _keyOf(Finder finder) =>
-    (finder.evaluate().first.widget.key! as ValueKey<String>).value;
-
 void main() {
-  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  final binding = offlineBinding();
 
   for (final appearance in [AppearanceMode.dark, AppearanceMode.light]) {
-    testWidgets('an earlier week opens its recap drawer from its row, '
-        '${appearance.name}', (tester) async {
+    testWidgets("an earlier month's recap drawer reaches the month before, "
+        'and its days have no recap icon, ${appearance.name}', (tester) async {
       kapyAiAvailable = true;
       final today = DateTime.now();
       var clock = today;
@@ -77,7 +78,7 @@ void main() {
       await tags.load();
       await folders.load();
       await chats.load();
-      for (var back = 13; back > 0; back--) {
+      for (var back = 70; back > 0; back--) {
         for (final (hour, body) in [
           (9, 'Morning pages\nThree things for the day'),
           (13, 'Lunch with Nadia\nTalked about the launch'),
@@ -108,6 +109,7 @@ void main() {
       await tester.pumpWidget(
         KapyNotesApp(
           store: store,
+          storeUpdates: quietStoreUpdates(store),
           notes: notes,
           rates: offlineRates(store),
           prefs: prefs,
@@ -157,18 +159,25 @@ void main() {
         return rows.first;
       }
 
-      // Last week sits under this month's heading as a card, or, where it
-      // ended in the month before, in that month's card.
-      await reach('recap-card-');
-      if (_keyed('recap-card-week-').evaluate().isEmpty) {
-        await tester.tap(await reach('recap-card-month-'));
+      // Thirty-five days back is in an earlier month, under its year's card
+      // when that is last year. The month's card opens straight to its days,
+      // with no week rows and no recap icon on a day.
+      final earlier = today.subtract(const Duration(days: 35));
+      if (earlier.year != today.year) {
+        await tester.tap(await reach('recap-card-year-${earlier.year}-1-1'));
         await tester.pumpAndSettle();
       }
-      final week = await reach('recap-card-week-');
-      final icon = find.byKey(
-        ValueKey(_keyOf(week).replaceFirst('recap-card-', 'recap-icon-')),
+      final month = 'month-${earlier.year}-${earlier.month}-1';
+      await tester.tap(await reach('recap-card-$month'));
+      await tester.pumpAndSettle();
+      expect(
+        _keyed('recap-heading-day-${earlier.year}-${earlier.month}-'),
+        findsWidgets,
       );
-      expect(icon, findsOneWidget);
+      expect(_keyed('recap-card-week-'), findsNothing);
+      expect(_keyed('recap-icon-day-'), findsNothing);
+      expect(_keyed('recap-icon-week-'), findsNothing);
+      final icon = await reach('recap-icon-$month');
       expect(tester.getSize(icon), const Size(44, 44));
 
       // The sheet's route cancels the press it opens under, and the live
@@ -185,8 +194,28 @@ void main() {
         find.ancestor(of: drawer, matching: find.byType(BottomSheet)),
         findsOneWidget,
       );
+      expect(find.byKey(const ValueKey('recap-period-week')), findsNothing);
+      expect(find.byKey(const ValueKey('recap-period-day')), findsNothing);
+
+      // Its month, then the month before by ‹ and back by ›.
+      String named(DateTime month) =>
+          '${SidebarTimestamp.monthName(month)} recap';
+      final before = DateTime(earlier.year, earlier.month - 1);
+      await tester.tap(find.byKey(const ValueKey('recap-period-month')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(named(earlier)), findsWidgets);
       expect(find.byKey(const ValueKey('recap-create')), findsOneWidget);
-      await screenshot('recap-drawer-week-${appearance.name}');
+      expect(
+        tester.getSize(find.byKey(const ValueKey('recap-step-previous'))),
+        const Size(44, 44),
+      );
+      await tester.tap(find.byKey(const ValueKey('recap-step-previous')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(named(before)), findsWidgets);
+      await tester.tap(find.byKey(const ValueKey('recap-step-next')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(named(earlier)), findsWidgets);
+      await screenshot('recap-drawer-month-${appearance.name}');
 
       await tester.tap(find.byKey(const ValueKey('recap-ask')));
       await tester.pumpAndSettle();

@@ -14,7 +14,6 @@ import 'dart:ui' show Offset, Size;
 
 import 'package:flutter/widgets.dart' show ValueKey;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -23,6 +22,7 @@ import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
 
@@ -40,7 +40,7 @@ class _MemoryStore extends LocalStore {
 }
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   testWidgets('the window at 100% and 150%, and the narrowest at 150%', (
     tester,
@@ -91,6 +91,10 @@ void main() {
     await shot('150-narrow-settings');
     expect(find.byKey(const ValueKey('settings-done')), findsOneWidget);
 
+    // Too narrow for the sidebar beside a section, Settings opens on its
+    // sections.
+    await tester.tap(find.byKey(const ValueKey('settings-section-appearance')));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const ValueKey('zoom-setting')));
     await shot('150-narrow-settings-zoom-row');
     expect(find.text('150%'), findsOneWidget);

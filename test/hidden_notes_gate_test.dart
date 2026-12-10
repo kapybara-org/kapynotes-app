@@ -552,110 +552,103 @@ void main() {
     (TargetPlatform.android, false, false),
   ]) {
     final phone = platform == TargetPlatform.android;
-    testWidgets(
-      'a PIN field focused by ${byKey
-          ? 'a key'
-          : phone
-          ? 'a touch'
-          : 'a click'} '
-      'on ${phone ? 'a phone' : 'desktop in ${dark ? 'dark' : 'light'}'} shows '
-      '${byKey ? 'the focus ring alone' : 'its orange border alone'}',
-      (tester) async {
-        AppPlatform.debugTargetPlatformOverride = platform;
-        addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
-        tester.view.devicePixelRatio = 1;
-        tester.view.physicalSize = const Size(500, 700);
-        addTearDown(tester.view.reset);
-        final theme = dark ? KapyTheme.dark() : KapyTheme.light();
-        final shot = GlobalKey();
-        late BuildContext context;
-        await tester.pumpWidget(
-          RepaintBoundary(
-            key: shot,
-            child: MaterialApp(
-              theme: theme,
-              builder: (context, child) => FocusRing(child: child!),
-              home: Builder(
-                builder: (value) {
-                  context = value;
-                  return const SizedBox();
-                },
-              ),
+    testWidgets('a PIN field focused by ${byKey
+            ? 'a key'
+            : phone
+            ? 'a touch'
+            : 'a click'} '
+        'on ${phone ? 'a phone' : 'desktop in ${dark ? 'dark' : 'light'}'} shows '
+        'its grey edge and no ring', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = platform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(500, 700);
+      addTearDown(tester.view.reset);
+      final theme = dark ? KapyTheme.dark() : KapyTheme.light();
+      final shot = GlobalKey();
+      late BuildContext context;
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: shot,
+          child: MaterialApp(
+            theme: theme,
+            builder: (context, child) => FocusRing(child: child!),
+            home: Builder(
+              builder: (value) {
+                context = value;
+                return const SizedBox();
+              },
             ),
           ),
-        );
-        final gate = DefaultHiddenNotesGate(
-          store: InMemorySecureStore(),
-          deviceAuthenticator: _DeviceAuthenticator(const []),
-          useSystemAuthentication: false,
-          pinDeriver: _testPinDeriver,
-        );
-        final configured = gate.ensureConfigured(context);
+        ),
+      );
+      final gate = DefaultHiddenNotesGate(
+        store: InMemorySecureStore(),
+        deviceAuthenticator: _DeviceAuthenticator(const []),
+        useSystemAuthentication: false,
+        pinDeriver: _testPinDeriver,
+      );
+      final configured = gate.ensureConfigured(context);
+      await tester.pumpAndSettle();
+      await _enterNewPin(tester, '1357', '1357', 'Create PIN');
+      expect(await configured, isTrue);
+
+      if (byKey) await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+      final unlocked = gate.unlock(context);
+      await tester.pumpAndSettle();
+      final pin = find.byKey(const ValueKey('hidden-pin-unlock'));
+      if (!byKey) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.tap(pin);
         await tester.pumpAndSettle();
-        await _enterNewPin(tester, '1357', '1357', 'Create PIN');
-        expect(await configured, isTrue);
+      }
 
-        if (byKey) await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
-        final unlocked = gate.unlock(context);
-        await tester.pumpAndSettle();
-        final pin = find.byKey(const ValueKey('hidden-pin-unlock'));
-        if (!byKey) {
-          await tester.sendKeyEvent(LogicalKeyboardKey.shiftLeft);
-          await tester.tap(pin);
-          await tester.pumpAndSettle();
-        }
+      final field = tester.getRect(pin);
+      final image = (await tester.runAsync(
+        () =>
+            (shot.currentContext!.findRenderObject()! as RenderRepaintBoundary)
+                .toImage(),
+      ))!;
+      final bytes = (await tester.runAsync(
+        () => image.toByteData(format: ImageByteFormat.rawRgba),
+      ))!;
+      int pixel(double x, double y) {
+        final at = (y.floor() * image.width + x.floor()) * 4;
+        return Color.fromARGB(
+          bytes.getUint8(at + 3),
+          bytes.getUint8(at),
+          bytes.getUint8(at + 1),
+          bytes.getUint8(at + 2),
+        ).toARGB32();
+      }
 
-        final field = tester.getRect(pin);
-        final image = (await tester.runAsync(
-          () =>
-              (shot.currentContext!.findRenderObject()!
-                      as RenderRepaintBoundary)
-                  .toImage(),
-        ))!;
-        final bytes = (await tester.runAsync(
-          () => image.toByteData(format: ImageByteFormat.rawRgba),
-        ))!;
-        int pixel(double x, double y) {
-          final at = (y.floor() * image.width + x.floor()) * 4;
-          return Color.fromARGB(
-            bytes.getUint8(at + 3),
-            bytes.getUint8(at),
-            bytes.getUint8(at + 1),
-            bytes.getUint8(at + 2),
-          ).toARGB32();
-        }
-
-        final palette = theme.extension<CalcPalette>()!;
-        final middle = field.center.dy;
-        final ring = pixel(field.left - FocusRing.gap - 1, middle);
-        final edge = pixel(field.left.ceilToDouble(), middle);
-        if (byKey) {
-          expect(ring, palette.focusRing.toARGB32(), reason: 'the ring');
-          expect(
-            edge,
+      final palette = theme.extension<CalcPalette>()!;
+      final middle = field.center.dy;
+      final ring = pixel(field.left - FocusRing.gap - 1, middle);
+      final edge = pixel(field.left.ceilToDouble(), middle);
+      final edgeColour = Color(edge);
+      expect(ring, isNot(palette.focusRing.toARGB32()), reason: 'no ring');
+      expect(
+        edge,
+        isNot(
+          anyOf(
             palette.controlBackground.toARGB32(),
-            reason: 'no border of its own inside the ring',
-          );
-        } else {
-          expect(ring, isNot(palette.focusRing.toARGB32()), reason: 'no ring');
-          expect(
-            edge,
-            isNot(
-              anyOf(
-                palette.controlBackground.toARGB32(),
-                palette.controlBorder.toARGB32(),
-              ),
-            ),
-            reason: 'the orange border marks the field',
-          );
-        }
+            palette.controlBorder.toARGB32(),
+          ),
+        ),
+        reason: 'its edge marks the field',
+      );
+      expect(
+        (edgeColour.r - edgeColour.g).abs() < 0.01 &&
+            (edgeColour.g - edgeColour.b).abs() < 0.01,
+        isTrue,
+        reason: 'a grey edge, never orange',
+      );
 
-        await tester.tap(find.text('Cancel'));
-        await tester.pumpAndSettle();
-        expect(await unlocked, isFalse);
-      },
-      variant: TargetPlatformVariant.only(platform),
-    );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(await unlocked, isFalse);
+    }, variant: TargetPlatformVariant.only(platform));
   }
 }
 

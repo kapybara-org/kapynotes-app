@@ -1,4 +1,6 @@
+import 'package:kapy_notes/ai/kapy_actions.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
+import 'package:kapy_notes/ai/kapy_memory.dart';
 import 'package:kapy_notes/recaps/recap_period.dart';
 
 /// Kapy AI with nothing behind it: every state the UI can be in is a field a
@@ -59,6 +61,15 @@ class FakeKapyAi extends KapyAi {
   KapyPending? _pending;
   KapyTranslationDraft? _draft;
 
+  /// The answer being written, as [streamed] says it.
+  ({String chatId, String text})? writing;
+
+  @override
+  ({String chatId, String text})? get streamed => writing;
+
+  @override
+  void stopAnswer() => calls.add('stopAnswer');
+
   List<KapyChat> chatList;
   DeviceModelState deviceState;
   List<KapyAccountState> accountList;
@@ -72,6 +83,66 @@ class FakeKapyAi extends KapyAi {
 
   /// A note's suggestion, for the empty state.
   final Map<String, String> suggestions = {};
+
+  /// What [mediaLines] says under each note an answer read.
+  final Map<String, String> media = {};
+
+  @override
+  Map<String, String> mediaLines(KapyMessage answer) => media;
+
+  /// The answers whose change Undo can take back, and whose suggestion
+  /// Apply can still make.
+  final Set<String> undoable = {};
+  final Set<String> applicable = {};
+
+  @override
+  bool canUndo(KapyMessage answer) => undoable.contains(answer.id);
+
+  @override
+  void undo(KapyMessage answer) => calls.add('undo:${answer.id}');
+
+  @override
+  void takeStep(KapyStep step) => calls.add('step:${step.kind.name}');
+
+  @override
+  bool canApply(KapyMessage answer) => applicable.contains(answer.id);
+
+  /// Answers New note can keep, and what keeping one gives.
+  final Set<String> savable = {};
+  ({String? noteId, String? refused}) saved = (noteId: 'made', refused: null);
+
+  @override
+  bool canSaveAsNote(KapyMessage answer) => savable.contains(answer.id);
+
+  @override
+  ({String? noteId, String? refused}) saveAsNote(
+    KapyChat chat,
+    KapyMessage answer,
+  ) {
+    calls.add('saveAsNote:${answer.id}');
+    return saved;
+  }
+
+  /// Answers that offer Try again.
+  final Set<String> retryable = {};
+
+  @override
+  bool canTryAgain(KapyChat chat, KapyMessage answer) =>
+      retryable.contains(answer.id);
+
+  @override
+  Future<void> tryAgain({KapyModel? model}) async =>
+      calls.add('tryAgain${model == null ? '' : ':${model.id}'}');
+
+  @override
+  void applySuggestion(KapyMessage answer) => calls.add('apply:${answer.id}');
+
+  @override
+  Future<void> withoutLookingUp() async => calls.add('withoutLookingUp');
+
+  @override
+  void dismissSuggestion(KapyMessage answer) =>
+      calls.add('dismiss:${answer.id}');
 
   set pro(bool value) {
     _pro = value;
@@ -126,6 +197,33 @@ class FakeKapyAi extends KapyAi {
 
   @override
   bool get chatsSync => syncing ?? _pro;
+
+  /// What Kapy AI remembers, for Settings; none unless a test sets it. Its
+  /// changes are told on, as the controller tells them.
+  set memoryStore(KapyMemories? value) {
+    _memoryStore?.removeListener(notifyListeners);
+    _memoryStore = value?..addListener(notifyListeners);
+  }
+
+  KapyMemories? _memoryStore;
+
+  @override
+  KapyMemories? get memories => _memoryStore;
+
+  /// The Remembered line under each message, by message id.
+  final Map<String, KapyMemoryNote> memoryNotes = {};
+
+  @override
+  KapyMemoryNote? memoryNote(String messageId) => memoryNotes[messageId];
+
+  @override
+  void undoMemory(String messageId) {
+    calls.add('undoMemory:$messageId');
+    if (memoryNotes[messageId] case final note?) {
+      memoryNotes[messageId] = note.undo;
+    }
+    notifyListeners();
+  }
 
   /// Set to say the book holds a recap.
   bool recaps = false;
@@ -213,13 +311,19 @@ class FakeKapyAi extends KapyAi {
     notifyListeners();
   }
 
+  /// What each question picked besides "This note".
+  final List<List<KapyMention>> askedMentions = [];
+
   @override
   Future<void> ask(
     String question, {
     String? noteId,
+    String? onScreen,
     KapyRecordingRef? recording,
     RecapPeriod? period,
+    List<KapyMention> mentions = const [],
   }) async {
+    askedMentions.add(mentions);
     calls.add(switch ((recording, period)) {
       (final recording?, _) => 'askRecording:$question:${recording.hash}',
       (_, final period?) => 'askPeriod:$question:${period.label}',

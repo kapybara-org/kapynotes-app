@@ -338,29 +338,39 @@ reads as "not configured" when the resource is really there:
 
 ### Screenshots
 
-Both sets are required because the app is Universal.
+Both sets are required because the app is Universal. The approved sets live in
+`packaging/store-assets/app-store/`, exported from Paper (see
+`packaging/store-assets/README.md`):
 
-    packaging/screenshots.sh all
+- `iphone-6.9/` — 1320 × 2868, eight shots in upload order
+- `ipad-13/` — 2064 × 2752, four shots in upload order
 
-That builds the simulator app and writes PNGs at the exact sizes App Store
-Connect expects:
+Apple files these two sizes under the older display-type enums,
+`APP_IPHONE_67` and `APP_IPAD_PRO_3GEN_129`; the 6.9-inch and 13-inch enums do
+not exist in the API. Screenshots, like the description and keywords, change
+only with a new version, and each new version starts with the previous
+version's set, so a set is uploaded once and then carries over.
 
-- `build/screenshots/iphone-6.9/` — 1320 × 2868, from iPhone 16 Pro Max
-- `build/screenshots/ipad-13/` — 2064 × 2752, from iPad Pro 13-inch
+### Pushing the listing
 
-Uploaded, all eight accepted with no errors. Apple files these two sizes under
-the older display-type enums, `APP_IPHONE_67` and `APP_IPAD_PRO_3GEN_129`; the
-6.9-inch and 13-inch enums do not exist in the API.
+The Store listing workflow (`.github/workflows/store-listing.yml`) writes the
+listing from the repository, so nothing is pasted by hand. It runs on Linux in
+the store-release environment, and every part reads back what it wrote:
 
-Four scenes per device — a currency budget, a percentage estimate, a scaled
-recipe and an invoice in dark mode — each one a seeded store written into the
-simulator's container by `packaging/screenshot_seed.py` and captured after a
-relaunch. Nothing demo-only is compiled into the app. Rates in the seed are
-frozen, so a rerun produces the same figures without the network.
+- `app_store_promo` sets the promotional text from `metadata/version/<version>`
+  on the live version. Apple allows that at any time, without a review.
+- `app_store_version` writes the name and subtitle (`metadata/app-info/`), the
+  description and keywords (`metadata/version/<version>/`) and the screenshot
+  sets above to App Store version `<version>`. It refuses unless that version
+  is in Prepare for Submission, so run it after a held Store release
+  (`ios_hold_submit`) has created the version and before it is submitted.
+  What's New stays the release's.
+- `play` is `upload_play.py listing` (see the Play section).
+- `dry_run`, on by default, prints what each part would change and writes
+  nothing.
 
-The iPhone scenes keep the full note visible; the caret shows that the compact
-editor is ready to type. Re-run a single device with `screenshots.sh iphone`
-or `screenshots.sh ipad`.
+`packaging/asc_listing.py check` checks the copy's limits and the art's sizes
+with no network.
 
 ### Build and upload
 
@@ -534,7 +544,6 @@ way to see what the Console actually holds:
     alpha        no builds              draft
     internal     5                      completed
 
-    node packaging/play_graphics.mjs              icon and feature graphic
     packaging/preflight_android.sh --submission   repo, signing and listing art
     packaging/release.sh android                  signed AAB to build/release/
     packaging/upload_play.py                      confirm, validate, deliver
@@ -624,21 +633,30 @@ description.
 
 ### Listing graphics
 
-`node packaging/play_graphics.mjs` renders the two assets the app build never
-produces, into `build/store-listing/play-store/`:
+The listing art is committed under `packaging/store-assets/play-store/`, which
+is where `upload_play.py listing` and `preflight_android.sh --submission` read
+it from:
 
 | Asset | Spec | File |
 |---|---|---|
 | App icon | 512 x 512, 32-bit PNG, **alpha required**, under 1 MB | `icon-512.png` |
 | Feature graphic | 1024 x 500, 24-bit PNG, **no alpha**, JPEG also accepted | `feature-graphic.png` |
-| Phone screenshots | 5 at 1080 x 1920, 9:16, no alpha | `phone/` |
-| 7-inch tablet | 5 at 1080 x 1920 | `tablet-7/` |
-| 10-inch tablet | 5 at 1080 x 1920 | `tablet-10/` |
+| Phone screenshots | 8 at 1080 x 1920, 9:16, no alpha | `phone/` |
+| 7-inch tablet | 4 at 1920 x 1080, 16:9, no alpha | `tablet-7/` |
+| 10-inch tablet | 4 at 1920 x 1080, 16:9, no alpha | `tablet-10/` |
 
 The alpha rule runs in opposite directions for the two graphics, which is the
 easy thing to get wrong; `preflight_android.sh --submission` now checks the
 dimensions, the alpha channel and the file size of both rather than only
 counting screenshots.
+
+`upload_play.py listing` replaces only the slots whose images differ from these
+files, and leaves a tablet slot alone until its folder exists. It commits with
+`changesInReviewBehavior=ERROR_IF_IN_REVIEW`, so a release still in Google's
+review is never cancelled or resubmitted: the push stops and says so. Google
+reviews a listing change as well, and until that review is done a release
+commit is refused the same way, so push the listing when no Android release
+is about to go. `--dry-run` prints what would change and writes nothing.
 
 The icon keeps the cream frame around the coral squircle on purpose. That is
 what `values/colors.xml` sets as the adaptive-icon background, so the store
@@ -852,8 +870,8 @@ mistake. Promote from the Console after checking the build on a device.
 
     packaging/upload_play.py --track internal
 
-The listing screenshots are already generated for all three form factors under
-`build/store-listing/play-store/`, from the same scenes as the App Store set.
+The listing screenshots are committed under `packaging/store-assets/play-store/`,
+from the same scenes as the App Store set.
 
 ### Shipping 1.7.0, the first Play build with sync
 

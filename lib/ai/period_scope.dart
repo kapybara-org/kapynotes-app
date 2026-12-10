@@ -40,6 +40,7 @@ class KapyPeriodRead {
       tags: tags,
       displayTime: displayTime,
       ownDay: ownDay,
+      withMedia: true,
     ),
     // The live notes only, so a note still being deleted never counts.
     RecapDigest.compute(
@@ -132,8 +133,17 @@ String kapyPeriodLine(RecapPeriod period) {
 /// [question] as it is sent in a chat about [period]: after [kapyPeriodLine],
 /// and the two together within the contract's question length. The chat
 /// keeps and shows the question alone.
-String kapyPeriodQuestion(RecapPeriod period, String question) {
-  final line = kapyPeriodLine(period);
+String kapyPeriodQuestion(RecapPeriod period, String question) =>
+    kapyAboutQuestion(kapyPeriodLine(period), question);
+
+/// What a question asked with the "This note" chip is about, so "these" and
+/// "it" are that note: 'About the note "Trip budget":'.
+String kapyNoteLine(String title) =>
+    'About the note "${title.replaceAll(RegExp(r'\s+'), ' ').trim()}":';
+
+/// [question] after [line], the two together within the contract's question
+/// length.
+String kapyAboutQuestion(String line, String question) {
   final room = AnswerRequest.maxQuestionChars - line.length - 1;
   var text = question.length <= room ? question : question.substring(0, room);
   if (text.isNotEmpty) {

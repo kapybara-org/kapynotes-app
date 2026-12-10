@@ -4,6 +4,7 @@ import 'dart:ui' show BoxHeightStyle;
 
 import 'package:cupertino_ui/cupertino_ui.dart'
     show
+        CupertinoColors,
         cupertinoDesktopTextSelectionHandleControls,
         cupertinoTextSelectionHandleControls;
 import 'package:flutter/foundation.dart';
@@ -14,10 +15,16 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/type_ahead.dart';
+import 'field_scroll_controller.dart';
 import 'highlighting_controller.dart';
 import 'note_gestures.dart';
 import 'note_lines.dart';
 import 'note_sliver.dart';
+
+/// A place in a note: the line at the top of the view and how far down into
+/// it the view starts, which stays where it is as the lines above it are
+/// measured, as a pixel offset into estimated heights would not.
+typedef ScrollSpot = ({int line, double into});
 
 /// The note's text field.
 ///
@@ -36,8 +43,11 @@ class NoteField extends StatefulWidget {
     required this.style,
     required this.strut,
     this.readOnly = false,
+    this.keyboardLearns = true,
     this.autofocus = false,
     this.revealOnOpen = false,
+    this.initialScroll,
+    this.onScrolled,
     this.inputFormatters = const [],
     this.undoController,
     this.cursorColor,
@@ -50,10 +60,15 @@ class NoteField extends StatefulWidget {
     this.columnWidth,
     this.trailingOf,
     this.selectionOf,
+    this.selectionClipOf,
+    this.handleAt,
     this.adjustSpan,
     this.found,
+    this.wash,
     this.keyboardRoom,
     this.onKeyboardRoom,
+    this.coveredBelow = 0,
+    this.onFloatingCursor,
   });
 
   final HighlightingController controller;
@@ -65,6 +80,15 @@ class NoteField extends StatefulWidget {
 
   final StrutStyle strut;
   final bool readOnly;
+
+  /// Whether an Android keyboard may learn words from what is typed here,
+  /// which a hidden note's text never teaches it.
+  final bool keyboardLearns;
+
+  /// Called as the keyboard's trackpad starts, moves or lets go of the
+  /// floating caret: someone at work in the note, though its selection
+  /// stays put until the caret lands.
+  final VoidCallback? onFloatingCursor;
   final bool autofocus;
 
   /// Whether the field opens to be written in, so that its first frame is
@@ -72,6 +96,15 @@ class NoteField extends StatefulWidget {
   /// keyboard on its way will take, rather than at the top of the note for
   /// the focus that follows to move it a frame later.
   final bool revealOnOpen;
+
+  /// Where the note was scrolled to when it was last open: the field opens
+  /// there, and leaves the caret off screen if it is, until the person
+  /// types or moves it. Null opens it at the caret.
+  final ScrollSpot? initialScroll;
+
+  /// Reports where the note is scrolled to, as it moves, to be offered back
+  /// as [initialScroll].
+  final ValueChanged<ScrollSpot>? onScrolled;
 
   /// Run over every change the user makes, in order, before it lands.
   final List<TextInputFormatter> inputFormatters;
@@ -119,8 +152,18 @@ class NoteField extends StatefulWidget {
   /// [NoteLayout.selectionOf].
   final List<Rect>? Function(int line, TextRange selected)? selectionOf;
 
+  /// The shape [selectionOf]'s rects are cut to: see
+  /// [NoteLayout.selectionClipOf].
+  final RRect? Function(int line)? selectionClipOf;
+
+  /// Where a selection handle points: see [NoteLayout.handleAt].
+  final Offset? Function(int offset, {required bool start})? handleAt;
+
   /// What a find in the note found, filled under the writing.
   final NoteFound? found;
+
+  /// Text an assistant just wrote, washed under the writing.
+  final NoteWash? wash;
 
   /// How much of the field's height a soft keyboard took the last time it
   /// came up in a window [width] wide, if one has. Taking focus with the
@@ -133,6 +176,11 @@ class NoteField extends StatefulWidget {
   /// up and held still, to be offered back as [keyboardRoom], or zero when
   /// the room offered was held and no keyboard came.
   final void Function(double width, double room)? onKeyboardRoom;
+
+  /// Room held after the note for something drawn over the bottom of the
+  /// field, such as Kapy AI's sheet, so the note's last lines can scroll up
+  /// above it.
+  final double coveredBelow;
 
   @override
   State<NoteField> createState() => NoteFieldState();
@@ -170,7 +218,7 @@ bool get _desktop => switch (defaultTargetPlatform) {
 
 class NoteFieldState extends State<NoteField>
     with
-        SingleTickerProviderStateMixin,
+        TickerProviderStateMixin,
         TextInputClient,
         DeltaTextInputClient,
         WidgetsBindingObserver
@@ -250,6 +298,10 @@ class NoteFieldState extends State<NoteField>
   /// shows while its end of the selection is in view, and the toolbar while
   /// either is.
   bool _handlesWanted = false;
+
+  @visibleForTesting
+  bool get handlesWanted => _handlesWanted;
+
   final _startHandleShows = ValueNotifier(false);
   final _endHandleShows = ValueNotifier(false);
   final _toolbarShows = ValueNotifier(false);
@@ -291,6 +343,7 @@ class NoteFieldState extends State<NoteField>
     super.initState();
     _controller.addListener(_didChangeValue);
     widget.focusNode.addListener(_didChangeFocus);
+    widget.scrollController.addListener(_reportScroll);
     clipboardStatus.addListener(_rebuildOverlay);
     _window = _placeWindow();
     WidgetsBinding.instance.addObserver(this);
@@ -300,8 +353,10 @@ class NoteFieldState extends State<NoteField>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final opening = _layout == null;
+    if (opening) _inset = View.of(context).viewInsets.bottom;
     _ensureLayout();
     if (opening && widget.revealOnOpen && !widget.readOnly) _openToWrite();
+    if (opening && widget.initialScroll != null) _openAtScroll();
     final tickersEnabled = TickerMode.valuesOf(context).enabled;
     if (tickersEnabled != _tickersEnabled) {
       _tickersEnabled = tickersEnabled;
@@ -321,6 +376,9 @@ class NoteFieldState extends State<NoteField>
       oldWidget.focusNode.removeListener(_didChangeFocus);
       widget.focusNode.addListener(_didChangeFocus);
     }
+    if (widget.keyboardLearns != oldWidget.keyboardLearns && _hasConnection) {
+      _connection!.updateConfig(_configuration);
+    }
     if (widget.readOnly && !oldWidget.readOnly) _closeConnection();
     if (!widget.readOnly && oldWidget.readOnly) _didChangeFocus();
     _startOrStopBlink();
@@ -333,9 +391,13 @@ class NoteFieldState extends State<NoteField>
     _keyboardStillTimer?.cancel();
     _controller.removeListener(_didChangeValue);
     widget.focusNode.removeListener(_didChangeFocus);
+    widget.scrollController.removeListener(_reportScroll);
     _closeConnection();
     _blinkTimer?.cancel();
     _blink.dispose();
+    _floatingSettle.dispose();
+    _floatingScroll.dispose();
+    _floatingRect.dispose();
     _overlay?.dispose();
     _words?.painter.dispose();
     _words = null;
@@ -359,14 +421,45 @@ class NoteFieldState extends State<NoteField>
         current.caretRoom == caretRoom) {
       return;
     }
-    _layout = NoteLayout(
-      lines: _lines,
-      spanOf: (line) => _spansIn!(_lines.startOf(line), _lines.endOf(line)),
-      style: widget.style,
-      strut: widget.strut,
-      scaler: scaler,
-      caretRoom: caretRoom,
+    _layout =
+        NoteLayout(
+            lines: _lines,
+            spanOf: (line) =>
+                _spansIn!(_lines.startOf(line), _lines.endOf(line)),
+            style: widget.style,
+            strut: widget.strut,
+            scaler: scaler,
+            caretRoom: caretRoom,
+          )
+          ..coveredBelow = _coveredIn
+          ..onEndKept = _tellScrolled
+          ..onSideScrolled = _scheduleAfterFrame;
+  }
+
+  /// A wheel turned with Shift, or a sideways swipe's scroll, over a code
+  /// block that runs past the column scrolls the block, not the note.
+  void _sidewaysSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    final delta = event.scrollDelta;
+    final by = delta.dx != 0
+        ? delta.dx
+        : HardwareKeyboard.instance.isShiftPressed
+        ? delta.dy
+        : 0.0;
+    if (by == 0) return;
+    final block = layout.sideBlockAt(event.position);
+    if (block == null) return;
+    GestureBinding.instance.pointerSignalResolver.register(
+      event,
+      (_) => layout.scrollSideways(block, by),
     );
+  }
+
+  /// Tells what follows the scroll offset, once the frame is done, that the
+  /// field moved it while laying out.
+  void _tellScrolled() {
+    final scroll = widget.scrollController;
+    if (scroll is FieldScrollController) scroll.tellAfterFrame();
   }
 
   // The note's text, kept in step with the controller.
@@ -395,14 +488,15 @@ class NoteFieldState extends State<NoteField>
       }
       final oldEnd = _text.length - end;
       final newEnd = text.length - end;
-      _layout?.edited(
-        _lines.replace(start, oldEnd, text.substring(start, newEnd)),
-      );
+      final sideScroll = _layout?.sideScrollAfter(start, oldEnd, newEnd);
+      final edit = _lines.replace(start, oldEnd, text.substring(start, newEnd));
+      if (sideScroll != null) _layout?.edited(edit, sideScroll);
       _shiftWindow(start, oldEnd, newEnd);
     }
     _text = text;
     _reconcileWindow();
     _sendIfChanged();
+    _drawFloating();
     _scheduleAfterFrame();
     _startOrStopBlink();
     _rebuildOverlay();
@@ -617,7 +711,17 @@ class NoteFieldState extends State<NoteField>
   void performPrivateCommand(String action, Map<String, dynamic> data) {}
 
   @override
-  void updateFloatingCursor(RawFloatingCursorPoint point) {}
+  void updateFloatingCursor(RawFloatingCursorPoint point) {
+    widget.onFloatingCursor?.call();
+    switch (point.state) {
+      case FloatingCursorDragState.Start:
+        _startFloating(point);
+      case FloatingCursorDragState.Update:
+        _moveFloating(point.offset);
+      case FloatingCursorDragState.End:
+        _endFloating();
+    }
+  }
 
   @override
   void showAutocorrectionPromptRect(int start, int end) {}
@@ -641,7 +745,275 @@ class NoteFieldState extends State<NoteField>
     _connection = null;
     _remote = null;
     _previousRemote = null;
+    _dropFloating();
     widget.focusNode.unfocus();
+  }
+
+  // The floating cursor: iOS's keyboard trackpad, the space bar held or two
+  // fingers on an iPad's keyboard, moves a caret over the note that lands
+  // where it is let go, as [EditableText]'s does.
+
+  /// How far past the text shown the floating caret may go, and how much
+  /// bigger than the caret it is drawn while it moves, as [RenderEditable]
+  /// has them.
+  static const _floatingMargin = EdgeInsets.fromLTRB(4, 4, 4, 5);
+  static const _floatingGrowth = EdgeInsets.symmetric(
+    horizontal: 0.5,
+    vertical: 1,
+  );
+
+  /// The caret left at the place under the floating caret is drawn in
+  /// [_ghostColor], unless they are closer than this, squared.
+  static const _ghostApart = 15.0 * 15.0;
+  late Color _ghostColor;
+
+  /// Where the move began on the keyboard, and the caret's height.
+  ({Offset from, Offset centre, double height})? _floatingStart;
+
+  /// Where the floating caret's top left is in the field, kept on the text
+  /// shown; the finger's last point, past the edges as well, and how far
+  /// the two have come apart at an edge. A move back from past an edge
+  /// moves the caret at once, as [RenderEditable]'s does.
+  Offset _floatingAt = Offset.zero;
+  Offset? _floatingRaw;
+  Offset _floatingShift = Offset.zero;
+
+  /// How far past the top (less than 0) or the bottom of the text shown the
+  /// finger has pushed the floating caret, which scrolls the note that way.
+  double _floatingPush = 0;
+
+  /// The place under the floating caret, where the caret lands; null while
+  /// there is no floating caret.
+  TextPosition? _floatingPosition;
+  bool _ghostShows = false;
+  final _floatingRect = ValueNotifier<Rect?>(null);
+
+  /// The floating caret going to its place once let go.
+  late final AnimationController _floatingSettle = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 125),
+  )..addListener(_settleFloating);
+  Offset _settleFrom = Offset.zero;
+  Offset _settleTo = Offset.zero;
+
+  late final Ticker _floatingScroll = createTicker(_scrollFloating);
+  Duration _floatingScrolledAt = Duration.zero;
+
+  /// Whether the keyboard's trackpad is moving a floating caret.
+  bool get floating => _floatingStart != null;
+
+  @visibleForTesting
+  Rect? get floatingCaret => _floatingRect.value;
+
+  void _startFloating(RawFloatingCursorPoint point) {
+    if (_floatingSettle.isAnimating) {
+      _floatingSettle.stop();
+      _landFloating();
+    }
+    final selection = _value.selection;
+    if (!selection.isValid || widget.readOnly) return;
+    bringIntoView(selection.base);
+    final caret = caretRectAt(selection.base);
+    if (caret == null || box == null) return;
+    _stopBlink();
+    _floatingStart = (
+      from: point.offset ?? Offset.zero,
+      centre: caret.center,
+      height: caret.height,
+    );
+    _floatingRaw = null;
+    _floatingShift = Offset.zero;
+    _floatingPush = 0;
+    _floatingAt = caret.center - Offset(0, caret.height / 2);
+    _floatingPosition = selection.base;
+    _pointFloating();
+  }
+
+  void _moveFloating(Offset? offset) {
+    final start = _floatingStart;
+    final bounds = _floatingBounds();
+    if (start == null || offset == null || bounds == null) return;
+    if (_floatingSettle.isAnimating) return;
+    final raw =
+        start.centre + offset - start.from - Offset(0, start.height / 2);
+    final last = _floatingRaw ?? raw;
+    _floatingRaw = raw;
+    var at = raw - _floatingShift;
+    double back(double at, double low, double high, double by) =>
+        (at < low && by > 0) || (at > high && by < 0)
+        ? at - clampDouble(at, low, high)
+        : 0;
+    _floatingShift += Offset(
+      back(at.dx, bounds.left, bounds.right, raw.dx - last.dx),
+      back(at.dy, bounds.top, bounds.bottom, raw.dy - last.dy),
+    );
+    at = raw - _floatingShift;
+    _floatingPush = at.dy < bounds.top
+        ? at.dy - bounds.top
+        : at.dy > bounds.bottom
+        ? at.dy - bounds.bottom
+        : 0;
+    _floatingAt = at;
+    _pointFloating();
+    if (_floatingPush != 0 && !_floatingScroll.isActive) {
+      _floatingScrolledAt = Duration.zero;
+      _floatingScroll.start();
+    }
+  }
+
+  /// Where the floating caret may go: across the column, and down the text
+  /// in view, above a keyboard or sheet on their way over it.
+  Rect? _floatingBounds() {
+    final start = _floatingStart;
+    final box = this.box;
+    final width = _layout?.width;
+    final top = lineTop(0);
+    final end = lineTop(_lines.length);
+    if (start == null ||
+        box == null ||
+        width == null ||
+        top == null ||
+        end == null) {
+      return null;
+    }
+    final height = box.size.height;
+    final first = math.max(top, 0.0);
+    final last = math.min(height - _coveredIn(height), end) - start.height;
+    return Rect.fromLTRB(
+      -_floatingMargin.left,
+      first - _floatingMargin.top,
+      width + _floatingMargin.right,
+      math.max(first, last) + _floatingMargin.bottom,
+    );
+  }
+
+  /// Keeps the floating caret on the text in view, and finds the place under
+  /// it.
+  void _pointFloating() {
+    final start = _floatingStart;
+    final bounds = _floatingBounds();
+    final box = this.box;
+    if (start == null || bounds == null || box == null) return;
+    _floatingAt = Offset(
+      clampDouble(_floatingAt.dx, bounds.left, bounds.right),
+      clampDouble(_floatingAt.dy, bounds.top, bounds.bottom),
+    );
+    _floatingPosition = positionAt(
+      box.localToGlobal(_floatingAt + Offset(0, start.height / 2)),
+    );
+    _drawFloating();
+  }
+
+  void _drawFloating() {
+    final start = _floatingStart;
+    final position = _floatingPosition;
+    final caret = _caret;
+    if (start == null || position == null || caret == null) return;
+    final settling = _floatingSettle.isAnimating;
+    final rect = (_floatingGrowth * (1 - _floatingSettle.value)).inflateRect(
+      Rect.fromLTWH(_floatingAt.dx, _floatingAt.dy, caret.width, start.height),
+    );
+    final ghost = caretRectAt(position);
+    _floatingRect.value = _value.selection.isCollapsed ? rect : null;
+    _ghostShows =
+        !settling &&
+        ghost != null &&
+        (ghost.center - rect.center).distanceSquared >= _ghostApart;
+    _mark();
+  }
+
+  /// Scrolls the note while the floating caret is pushed past the top or
+  /// bottom of the text in view, faster the further it is pushed, with the
+  /// caret held at the edge over the text going by.
+  void _scrollFloating(Duration elapsed) {
+    final start = _floatingStart;
+    final scroll = widget.scrollController;
+    final top = lineTop(0);
+    final end = lineTop(_lines.length);
+    final box = this.box;
+    final seconds = (elapsed - _floatingScrolledAt).inMicroseconds / 1e6;
+    _floatingScrolledAt = elapsed;
+    if (start == null ||
+        _floatingPush == 0 ||
+        !scroll.hasClients ||
+        top == null ||
+        end == null ||
+        box == null) {
+      _floatingScroll.stop();
+      return;
+    }
+    final height = box.size.height;
+    final room = _floatingPush < 0
+        ? math.min(0.0, top)
+        : math.max(0.0, end - (height - _coveredIn(height)));
+    if (room == 0) return;
+    final speed = clampDouble(
+      _floatingPush.abs() * 8,
+      start.height * 4,
+      start.height * 40,
+    );
+    final by = _floatingPush < 0
+        ? math.max(room, -speed * seconds)
+        : math.min(room, speed * seconds);
+    final position = scroll.position;
+    scroll.jumpTo(
+      clampDouble(
+        position.pixels + by,
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      ),
+    );
+    _pointFloating();
+  }
+
+  void _endFloating() {
+    final start = _floatingStart;
+    final position = _floatingPosition;
+    _floatingScroll.stop();
+    _floatingPush = 0;
+    if (start == null || position == null) return _dropFloating();
+    final caret = caretRectAt(position);
+    if (caret == null) return _landFloating();
+    _settleFrom = _floatingAt;
+    _settleTo = caret.centerLeft - Offset(0, start.height / 2);
+    _floatingSettle
+      ..value = 0
+      ..animateTo(1, curve: Curves.decelerate);
+  }
+
+  void _settleFloating() {
+    if (_floatingSettle.isCompleted) return _landFloating();
+    _floatingAt = Offset.lerp(_settleFrom, _settleTo, _floatingSettle.value)!;
+    _drawFloating();
+  }
+
+  /// Puts the caret where the floating caret was let go, unless the
+  /// keyboard selected meanwhile, as an iPad's two fingers do.
+  void _landFloating() {
+    final position = _floatingPosition;
+    _dropFloating();
+    if (position == null || !_value.selection.isCollapsed) return;
+    _setSelection(
+      TextSelection.collapsed(
+        offset: math.min(position.offset, _text.length),
+        affinity: position.affinity,
+      ),
+      SelectionChangedCause.forcePress,
+    );
+  }
+
+  void _dropFloating() {
+    if (_floatingStart == null && _floatingPosition == null) return;
+    _floatingScroll.stop();
+    _floatingSettle.stop();
+    _floatingStart = null;
+    _floatingPosition = null;
+    _floatingRaw = null;
+    _floatingPush = 0;
+    _ghostShows = false;
+    _floatingRect.value = null;
+    _mark();
+    _startOrStopBlink();
   }
 
   // Focus and the connection.
@@ -656,12 +1028,13 @@ class NoteFieldState extends State<NoteField>
     if (focused && !widget.readOnly) {
       _expectKeyboard();
       _openConnection();
-      _scheduleReveal();
+      if (!_focusInPlace) _scheduleReveal();
     } else {
       _keyboardStillTimer?.cancel();
       _keyboardDown = null;
       _keyboardExpected = 0;
       _closeConnection();
+      _dropFloating();
     }
     if (!focused) {
       _overlay?.dispose();
@@ -671,22 +1044,24 @@ class NoteFieldState extends State<NoteField>
     setState(() {});
   }
 
+  /// Set while focus comes back by [focusInPlace].
+  bool _focusInPlace = false;
+
+  /// Takes focus without scrolling to the caret, for when focus comes back
+  /// from something drawn over the note, such as a table's cell, and the
+  /// note should stay just where it is on screen.
+  void focusInPlace() {
+    if (widget.focusNode.hasFocus) return;
+    _focusInPlace = true;
+    widget.focusNode.requestFocus();
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _focusInPlace = false;
+    });
+  }
+
   void _openConnection() {
     if (_hasConnection) return;
-    final connection = TextInput.attach(
-      this,
-      TextInputConfiguration(
-        viewId: View.of(context).viewId,
-        inputType: TextInputType.multiline,
-        inputAction: TextInputAction.newline,
-        keyboardAppearance: Theme.of(context).brightness,
-        autocorrect: false,
-        enableSuggestions: false,
-        smartDashesType: SmartDashesType.disabled,
-        smartQuotesType: SmartQuotesType.disabled,
-        enableDeltaModel: true,
-      ),
-    );
+    final connection = TextInput.attach(this, _configuration);
     _connection = connection;
     _remote = null;
     _previousRemote = null;
@@ -704,6 +1079,24 @@ class NoteFieldState extends State<NoteField>
     connection.show();
     _scheduleAfterFrame();
   }
+
+  /// Never corrects what is typed. Android's keyboard suggests words as it
+  /// does in other apps, which is also what gives it glide typing and its
+  /// word-by-word swipe from delete: without them Flutter asks for a
+  /// password's keyboard, whose swipe from delete takes a thousand
+  /// characters at once.
+  TextInputConfiguration get _configuration => TextInputConfiguration(
+    viewId: View.of(context).viewId,
+    inputType: TextInputType.multiline,
+    inputAction: TextInputAction.newline,
+    keyboardAppearance: Theme.of(context).brightness,
+    autocorrect: false,
+    enableSuggestions: defaultTargetPlatform == TargetPlatform.android,
+    enableIMEPersonalizedLearning: widget.keyboardLearns,
+    smartDashesType: SmartDashesType.disabled,
+    smartQuotesType: SmartQuotesType.disabled,
+    enableDeltaModel: true,
+  );
 
   void _closeConnection() {
     _connection?.close();
@@ -742,6 +1135,86 @@ class NoteFieldState extends State<NoteField>
     if (caret == null) return;
     connection.setCaretRect(caret);
     connection.setComposingRect(_composingRect() ?? caret);
+    _sendSelectionRects(connection, box);
+  }
+
+  /// What the selection rects were last made from.
+  Object? _selectionRectsKey;
+
+  /// Tells iOS where each character of the window that shows is drawn, as
+  /// [EditableText] does: its keyboard's trackpad measures the floating
+  /// caret's moves from the caret's place among them, and an iPad's
+  /// two-finger selection picks characters by them. Not while the note
+  /// scrolls, nor while the floating caret moves, whose moves go on being
+  /// measured from where the caret was.
+  void _sendSelectionRects(TextInputConnection connection, RenderBox box) {
+    final heights = _layout?.heights;
+    final scroll = widget.scrollController;
+    if (defaultTargetPlatform != TargetPlatform.iOS ||
+        _floatingStart != null ||
+        heights == null ||
+        !scroll.hasClients ||
+        scroll.position.isScrollingNotifier.value) {
+      return;
+    }
+    final key = (
+      _text,
+      _window,
+      _value.selection,
+      scroll.offset,
+      box.size,
+      _layout,
+      heights.total,
+    );
+    if (key == _selectionRectsKey) return;
+    _selectionRectsKey = key;
+    final window = _window;
+    final first = math.max(
+      heights.lineAt(scroll.offset),
+      _lines.lineAt(window.start),
+    );
+    final last = math.min(
+      heights.lineAt(scroll.offset + box.size.height),
+      _lines.lineAt(window.end),
+    );
+    final rects = <SelectionRect>[];
+    void add(int offset, Rect bounds, TextDirection direction) {
+      if (offset < window.start || offset >= window.end) return;
+      rects.add(
+        SelectionRect(
+          position: offset - window.start,
+          bounds: bounds,
+          direction: direction,
+        ),
+      );
+    }
+
+    for (var line = first; line <= last; line++) {
+      final top = lineTop(line);
+      if (top == null) break;
+      layout.measure(line);
+      final paragraph = layout.paragraphOf(line);
+      final start = _lines.startOf(line);
+      final text = _lines[line];
+      var at = 0;
+      for (final character in text.characters) {
+        final end = at + character.length;
+        final boxes = paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: at, extentOffset: end),
+        );
+        if (boxes.isNotEmpty) {
+          final box = boxes.first;
+          add(start + at, box.toRect().translate(0, top), box.direction);
+        }
+        at = end;
+      }
+      // The line break, at the end of the line's last row.
+      if (caretRectAt(TextPosition(offset: start + text.length))
+          case final caret?) {
+        add(start + text.length, caret, TextDirection.ltr);
+      }
+    }
+    connection.setSelectionRects(rects);
   }
 
   // Changes the field makes itself.
@@ -766,12 +1239,22 @@ class NoteFieldState extends State<NoteField>
     );
   }
 
+  /// Whether an undo or redo is putting a value back right now, which no
+  /// input formatter may take for typing.
+  bool get restoring => _restoring;
+  bool _restoring = false;
+
   /// Takes the value an undo or redo restores, exactly, as [UndoHistory]
   /// requires, then moves the caret to the text the step changed before the
   /// frame reveals it.
   void _undoOrRedo(TextEditingValue value) {
     final caret = _caretAfterStep(_value, value);
-    userUpdateTextEditingValue(value, SelectionChangedCause.keyboard);
+    _restoring = true;
+    try {
+      userUpdateTextEditingValue(value, SelectionChangedCause.keyboard);
+    } finally {
+      _restoring = false;
+    }
     if (caret == value.selection) return;
     scheduleMicrotask(() {
       if (!mounted || _value.text != value.text) return;
@@ -803,6 +1286,7 @@ class NoteFieldState extends State<NoteField>
         cause == SelectionChangedCause.keyboard ||
         cause == SelectionChangedCause.longPress) {
       if (_verticalRun?.selection != value.selection) _verticalRun = null;
+      _holdScroll = false;
       _revealBase =
           cause == SelectionChangedCause.drag &&
           !_apple &&
@@ -844,10 +1328,15 @@ class NoteFieldState extends State<NoteField>
   void _mark() {
     final caret = _caret;
     if (caret == null) return;
+    final ghost = _floatingPosition;
     layout.marks = (
-      selection: _value.selection,
+      selection: ghost != null && _value.selection.isCollapsed
+          ? TextSelection.fromPosition(ghost)
+          : _value.selection,
       selectionColor: widget.focusNode.hasFocus ? _selectionColor : null,
-      caretColor: _caretShows && _blink.value > 0
+      caretColor: ghost != null
+          ? (_ghostShows ? _ghostColor : null)
+          : _caretShows && _blink.value > 0
           ? _cursorColor.withValues(
               alpha: math.min(_cursorColor.a, _blink.value),
             )
@@ -855,13 +1344,14 @@ class NoteFieldState extends State<NoteField>
       caret: caret,
       handles: _overlay == null ? null : (start: _startLink, end: _endLink),
       found: widget.found,
+      wash: widget.wash,
     );
   }
 
   /// Blinks the caret while it shows, as [EditableText] does: on and off
   /// each half second, or on iOS fading as UIKit's does.
   void _startOrStopBlink() {
-    if (!_caretShows || !_tickersEnabled) {
+    if (!_caretShows || !_tickersEnabled || _floatingPosition != null) {
       _stopBlink();
     } else if (_blinkTimer == null) {
       _startBlink();
@@ -1180,14 +1670,14 @@ class NoteFieldState extends State<NoteField>
       context: context,
       debugRequiredFor: widget,
       startHandleType: _handleType(selection, TextSelectionHandleType.left),
-      lineHeightAtStart: _rowHeightAt(selection.start),
+      lineHeightAtStart: _rowHeightAt(selection.start, start: true),
       startHandlesVisible: _startHandleShows,
       onStartHandleDragStart: (details) =>
           _startHandleDrag(details, start: true),
       onStartHandleDragUpdate: (details) => _dragHandle(details, start: true),
       onStartHandleDragEnd: _endHandleDrag,
       endHandleType: _handleType(selection, TextSelectionHandleType.right),
-      lineHeightAtEnd: _rowHeightAt(selection.end),
+      lineHeightAtEnd: _rowHeightAt(selection.end, start: false),
       endHandlesVisible: _endHandleShows,
       onEndHandleDragStart: (details) =>
           _startHandleDrag(details, start: false),
@@ -1229,15 +1719,32 @@ class NoteFieldState extends State<NoteField>
     TextSelectionHandleType type,
   ) => selection.isCollapsed ? TextSelectionHandleType.collapsed : type;
 
-  /// The height of a row of the line holding [offset].
-  double _rowHeightAt(int offset) =>
-      layout.paragraphOf(_lines.lineAt(offset)).preferredLineHeight;
+  /// The height of a row of the line holding [offset], or of a line of
+  /// writing where [widget.handleAt] places the handle at [offset].
+  double _rowHeightAt(int offset, {required bool start}) =>
+      widget.handleAt?.call(offset, start: start) == null
+      ? layout.paragraphOf(_lines.lineAt(offset)).preferredLineHeight
+      : writingLineHeight;
+
+  /// The height of a line of plain writing in [NoteField.style].
+  double get writingLineHeight {
+    final painter = TextPainter(
+      text: TextSpan(text: ' ', style: widget.style),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final height = painter.preferredLineHeight;
+    painter.dispose();
+    return height;
+  }
 
   /// Where the selection handles point, in the field: under the selection's
   /// first and last boxes, or under the caret.
   List<TextSelectionPoint> _endpoints(TextSelection selection) {
     Offset pointAt(int offset, {required bool start}) {
       final line = _lines.lineAt(offset);
+      if (widget.handleAt?.call(offset, start: start) case final at?) {
+        return at + Offset(0, lineTop(line) ?? 0);
+      }
       final lineStart = _lines.startOf(line);
       final range = TextSelection(
         baseOffset: math.max(selection.start, lineStart) - lineStart,
@@ -1271,11 +1778,19 @@ class NoteFieldState extends State<NoteField>
     final overlay = _overlay;
     final selection = _value.selection;
     if (overlay == null || !selection.isValid) return;
+    // With no handles and no toolbar, as while typing with a keyboard, none
+    // of the overlay is drawn. Moving its points then would only rebuild it
+    // and draw the whole window a second time after every key (KAP-518).
+    if (!_handlesWanted && !overlay.toolbarIsVisible) {
+      _startHandleShows.value = false;
+      _endHandleShows.value = false;
+      return;
+    }
     overlay
       ..startHandleType = _handleType(selection, TextSelectionHandleType.left)
       ..endHandleType = _handleType(selection, TextSelectionHandleType.right)
-      ..lineHeightAtStart = _rowHeightAt(selection.start)
-      ..lineHeightAtEnd = _rowHeightAt(selection.end)
+      ..lineHeightAtStart = _rowHeightAt(selection.start, start: true)
+      ..lineHeightAtEnd = _rowHeightAt(selection.end, start: false)
       ..selectionEndpoints = _endpoints(selection);
     final view = (Offset.zero & box.size).inflate(0.5);
     bool inView(int offset) {
@@ -1309,7 +1824,10 @@ class NoteFieldState extends State<NoteField>
     final point = start
         ? overlay.selectionEndpoints.first.point
         : overlay.selectionEndpoints.last.point;
-    final row = _rowHeightAt(start ? selection.start : selection.end);
+    final row = _rowHeightAt(
+      start ? selection.start : selection.end,
+      start: start,
+    );
     final middle = box.localToGlobal(Offset(0, point.dy - row / 2)).dy;
     _handleDragY = details.globalPosition.dy;
     _handleDragToRow = middle - details.globalPosition.dy;
@@ -1330,7 +1848,10 @@ class NoteFieldState extends State<NoteField>
     final overlay = _overlay;
     if (box == null || !box.attached || overlay == null) return;
     final selection = _value.selection;
-    final row = _rowHeightAt(start ? selection.start : selection.end);
+    final row = _rowHeightAt(
+      start ? selection.start : selection.end,
+      start: start,
+    );
     final handle = box.globalToLocal(Offset(0, _handleDragY)).dy;
     final dragged = box.globalToLocal(details.globalPosition).dy - handle;
     if (row <= 0 || !dragged.isFinite) return;
@@ -1422,6 +1943,9 @@ class NoteFieldState extends State<NoteField>
       contextMenuBuilder: (context) =>
           (widget.contextMenuBuilder ?? _platformMenu)(context, this),
     );
+    if (context.findRenderObject() case final RenderBox box when box.hasSize) {
+      _updateOverlay(box);
+    }
     return true;
   }
 
@@ -1478,8 +2002,8 @@ class NoteFieldState extends State<NoteField>
     final selection = _value.selection;
     return TextSelectionToolbarAnchors.fromSelection(
       renderBox: context.findRenderObject()! as RenderBox,
-      startGlyphHeight: _rowHeightAt(selection.start),
-      endGlyphHeight: _rowHeightAt(selection.end),
+      startGlyphHeight: _rowHeightAt(selection.start, start: true),
+      endGlyphHeight: _rowHeightAt(selection.end, start: false),
       selectionEndpoints: _endpoints(selection),
     );
   }
@@ -1714,6 +2238,10 @@ class NoteFieldState extends State<NoteField>
   /// How far up the window a soft keyboard reached when it last moved.
   double _keyboard = 0;
 
+  /// How far up the window a soft keyboard reached, from when the field
+  /// opened.
+  double _inset = 0;
+
   /// Shows the caret again as a soft keyboard comes up, as [EditableText]
   /// does. A phone gives the note only the room above the keyboard, so a
   /// caret put near the bottom of the screen would otherwise stay under it
@@ -1729,10 +2257,39 @@ class NoteFieldState extends State<NoteField>
     final keyboard = view.viewInsets.bottom;
     if (keyboard > view.physicalSize.height) return;
     if (keyboard > _keyboard && widget.focusNode.hasFocus) _scheduleReveal();
+    if (keyboard < _inset) _comeDownWithKeyboard();
+    _inset = keyboard;
     _keyboard = keyboard;
     if (_keyboardDown == null) return;
     if (keyboard > 0) _keyboardCame = true;
     _waitForKeyboardToHold();
+  }
+
+  /// As a soft keyboard goes down, a note scrolled past its last line comes
+  /// down by as much as the field grows, in the frame it grows, as it did
+  /// before it had room to scroll into after its end; but no lower than its
+  /// last line on the bottom. So the end typed at above the keyboard stays
+  /// on the bottom of the taller page, rather than leaving the room the
+  /// keyboard gave back empty under it.
+  void _comeDownWithKeyboard() {
+    final scroll = widget.scrollController;
+    if (_layout == null ||
+        layout.revealOnLayout != null ||
+        !scroll.hasClients ||
+        !scroll.position.hasViewportDimension) {
+      return;
+    }
+    final before = scroll.position.viewportDimension;
+    layout.revealOnLayout = (constraints) {
+      final height = constraints.viewportMainAxisExtent;
+      final grown = height - before;
+      final at = constraints.scrollOffset;
+      if (grown <= 0) return null;
+      final end = layout.endOffset(constraints, below: _keyboardAhead(height));
+      if (at <= end) return null;
+      _tellScrolled();
+      return math.max(end, at - grown);
+    };
   }
 
   /// Taking focus with no keyboard up, notes the field's height to measure
@@ -1798,9 +2355,31 @@ class NoteFieldState extends State<NoteField>
   }
 
   void _releaseKeyboardRoom() {
-    if (mounted && _keyboardExpected > 0) {
-      setState(() => _keyboardExpected = 0);
+    if (!mounted || _keyboardExpected <= 0) return;
+    _comeDownWithRoom();
+    setState(() => _keyboardExpected = 0);
+  }
+
+  /// As the room held for a keyboard that never came goes, a note the reveal
+  /// scrolled past its end comes down by that room, as with a keyboard going
+  /// down; but no lower than its last line on the bottom.
+  void _comeDownWithRoom() {
+    final scroll = widget.scrollController;
+    if (_layout == null ||
+        layout.revealOnLayout != null ||
+        !scroll.hasClients ||
+        !scroll.position.hasViewportDimension) {
+      return;
     }
+    final freed = _keyboardAhead(scroll.position.viewportDimension);
+    if (freed <= 0) return;
+    layout.revealOnLayout = (constraints) {
+      final at = constraints.scrollOffset;
+      final end = layout.endOffset(constraints);
+      if (at <= end) return null;
+      _tellScrolled();
+      return math.max(end, at - freed);
+    };
   }
 
   /// The room still held below the note for a keyboard on its way, in a
@@ -1813,6 +2392,23 @@ class NoteFieldState extends State<NoteField>
       0,
       _keyboardExpected - (down == null ? 0 : down.height - height),
     );
+  }
+
+  /// What a keyboard on its way and a sheet over the field's bottom will
+  /// cover of a field [height] tall.
+  double _coveredIn(double height) =>
+      _keyboardAhead(height) + widget.coveredBelow;
+
+  /// The room held after the note in a field [height] tall: what a keyboard
+  /// on its way and a sheet over the field's bottom will cover, and past
+  /// that room for the last line to be scrolled up to the middle of what
+  /// they leave showing. That last room is half of what shows less a row, so
+  /// a note shorter than half of it still doesn't scroll. It is only room to
+  /// scroll into: nothing is added to the note.
+  double _roomBelow(double height) {
+    final covered = _coveredIn(height);
+    final shown = math.max(0.0, height - covered);
+    return covered + math.max(0.0, shown / 2 - layout.rowHeight);
   }
 
   /// Holds the room the keyboard took last time from the first frame, and
@@ -1829,6 +2425,64 @@ class NoteFieldState extends State<NoteField>
       }
     }
     layout.revealOnLayout = _revealOnOpen;
+  }
+
+  /// Whether the field is held where [NoteField.initialScroll] put it: no
+  /// focus or keyboard brings the caret into view until the person moves it.
+  bool _holdScroll = false;
+
+  /// Whether the scroll is reported: not before the field has gone to
+  /// [NoteField.initialScroll], which would report the top of the note.
+  bool _reporting = true;
+
+  /// Lays the first frame out at [NoteField.initialScroll], clamped to a note
+  /// that may be shorter now.
+  void _openAtScroll() {
+    final spot = widget.initialScroll!;
+    _holdScroll = true;
+    _reporting = false;
+    layout.revealOnLayout = (constraints) {
+      final heights = layout.heights!;
+      if (heights.length == 0) return 0;
+      // The title is the one line above the spot that is never the size
+      // lines are estimated at.
+      layout.measure(0);
+      final line = math.min(spot.line, heights.length - 1);
+      final into = math.min(spot.into, heights.heightOf(line));
+      layout.revealAnchor = (line: line, top: heights.topOf(line));
+      return heights.topOf(line) + into;
+    };
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _reporting = true;
+      _settleAtScroll();
+    });
+  }
+
+  /// Lays the field out again in the frames after the first, so that the
+  /// lines above the spot that were measured outside layout (the title's)
+  /// move the scroll offset with them rather than leave the spot behind.
+  void _settleAtScroll([int attempts = 3]) {
+    if (attempts == 0 || !mounted || !_holdScroll) return;
+    layout.relayout();
+    SchedulerBinding.instance
+      ..addPostFrameCallback((_) => _settleAtScroll(attempts - 1))
+      ..ensureVisualUpdate();
+  }
+
+  void _reportScroll() {
+    final report = widget.onScrolled;
+    final scroll = widget.scrollController;
+    final heights = _layout?.heights;
+    if (report == null ||
+        !_reporting ||
+        !scroll.hasClients ||
+        heights == null) {
+      return;
+    }
+    if (heights.length == 0) return;
+    final pixels = math.max(0.0, scroll.position.pixels);
+    final line = math.min(heights.lineAt(pixels), heights.length - 1);
+    report((line: line, into: pixels - heights.topOf(line)));
   }
 
   /// How far into the note it should be scrolled for its first frame to show
@@ -1858,16 +2512,31 @@ class NoteFieldState extends State<NoteField>
     return clampDouble(at + by, 0, math.max(0, heights.total + ahead - extent));
   }
 
+  ({TextSelection selection, TextPosition position})? _revealInstead;
+
+  /// Brings [position] into view, rather than [selection]'s end, the next
+  /// time the caret is brought into view while [selection] stands: where a
+  /// drag's pointer is while the selection reaches past it, taking in the
+  /// whole of a table.
+  void revealInstead(TextSelection selection, TextPosition position) =>
+      _revealInstead = (selection: selection, position: position);
+
   /// Shows the caret once the frame is laid out, and again after the next
   /// one if lines measured on the way moved it.
   void _scheduleReveal([int attempts = 3]) {
-    if (_revealScheduled || attempts == 0) return;
+    if (_revealScheduled || attempts == 0 || _holdScroll) return;
     _revealScheduled = true;
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _revealScheduled = false;
       final selection = _value.selection;
+      final instead = _revealInstead;
+      _revealInstead = null;
       if (!mounted || !selection.isValid) return;
-      final shown = _revealBase ? selection.base : selection.extent;
+      final shown = instead != null && instead.selection == selection
+          ? instead.position
+          : _revealBase
+          ? selection.base
+          : selection.extent;
       if (bringIntoView(shown)) _scheduleReveal(attempts - 1);
     });
   }
@@ -1883,11 +2552,7 @@ class NoteFieldState extends State<NoteField>
     final scrollPosition = scroll.position;
     final ahead = _keyboardAhead(scrollPosition.viewportDimension);
     if (position.offset >= _text.length) {
-      if (scrollPosition.pixels >= scrollPosition.maxScrollExtent) {
-        return false;
-      }
-      layout.jumpToEnd(scrollPosition, below: ahead);
-      return true;
+      return layout.jumpToEnd(scrollPosition, below: ahead);
     }
     if (_lines.lineAt(position.offset) == 0) {
       if (scrollPosition.pixels <= scrollPosition.minScrollExtent) return false;
@@ -2331,10 +2996,17 @@ class NoteFieldState extends State<NoteField>
     _spansIn = adjust == null
         ? spans
         : (start, end) => adjust(start, end, spans(start, end));
+    final scrollbar = ScrollbarTheme.of(context);
     layout
+      ..sideBarColor =
+          scrollbar.thumbColor?.resolve(const {}) ??
+          Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.4)
+      ..sideBarThickness = scrollbar.thickness?.resolve(const {}) ?? 4
       ..columnWidth = widget.columnWidth
       ..trailingOf = widget.trailingOf
       ..selectionOf = widget.selectionOf
+      ..selectionClipOf = widget.selectionClipOf
+      ..handleAt = widget.handleAt
       ..restyled();
     final theme = Theme.of(context);
     final selectionStyle = DefaultSelectionStyle.of(context);
@@ -2347,6 +3019,9 @@ class NoteFieldState extends State<NoteField>
     _selectionColor =
         selectionStyle.selectionColor ??
         theme.colorScheme.primary.withValues(alpha: 0.4);
+    _ghostColor = theme.brightness == Brightness.dark
+        ? CupertinoColors.inactiveGray.darkColor
+        : CupertinoColors.inactiveGray.color;
     _caret = (
       width: widget.cursorWidth,
       height: widget.cursorHeight,
@@ -2386,28 +3061,47 @@ class NoteFieldState extends State<NoteField>
               onTapOutside: widget.focusNode.hasFocus ? _tappedOutside : null,
               child: MouseRegion(
                 cursor: widget.mouseCursor,
+                onHover: (event) => layout.hoverSideways(event.position),
+                onExit: (_) => layout.hoverSideways(null),
                 child: CompositedTransformTarget(
                   link: _toolbarLink,
-                  child: _gestures.build(
-                    child: CustomScrollView(
-                      controller: widget.scrollController,
-                      scrollBehavior: ScrollConfiguration.of(
-                        context,
-                      ).copyWith(overscroll: false),
-                      slivers: [
-                        NoteSliver(layout: layout),
-                        if (_keyboardExpected > 0)
-                          SliverLayoutBuilder(
-                            builder: (context, constraints) =>
-                                SliverToBoxAdapter(
-                                  child: SizedBox(
-                                    height: _keyboardAhead(
-                                      constraints.viewportMainAxisExtent,
-                                    ),
-                                  ),
-                                ),
+                  child: RawGestureDetector(
+                    gestures: _sidewaysGestures,
+                    child: Listener(
+                      onPointerSignal: _sidewaysSignal,
+                      child: _gestures.build(
+                        child: CustomPaint(
+                          foregroundPainter: _FloatingCaretPainter(
+                            rect: _floatingRect,
+                            color: _cursorColor.withValues(
+                              alpha: _cursorColor.a * 0.75,
+                            ),
                           ),
-                      ],
+                          child: ClipRect(
+                            clipper: const _RowsClip(),
+                            child: CustomScrollView(
+                              clipBehavior: Clip.none,
+                              controller: widget.scrollController,
+                              scrollBehavior: ScrollConfiguration.of(
+                                context,
+                              ).copyWith(overscroll: false),
+                              slivers: [
+                                NoteSliver(layout: layout),
+                                SliverLayoutBuilder(
+                                  builder: (context, constraints) =>
+                                      SliverToBoxAdapter(
+                                        child: SizedBox(
+                                          height: _roomBelow(
+                                            constraints.viewportMainAxisExtent,
+                                          ),
+                                        ),
+                                      ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -2418,6 +3112,122 @@ class NoteFieldState extends State<NoteField>
       ),
     );
   }
+
+  /// A finger's or a trackpad's sideways drag over a code block that runs
+  /// past the column scrolls it, and so does a mouse dragging its
+  /// scrollbar; a mouse dragging over the code selects, as anywhere else.
+  /// The code block a finger's sideways drag scrolls.
+  int? _sideDragging;
+
+  late final Map<Type, GestureRecognizerFactory> _sidewaysGestures = {
+    SidewaysDragRecognizer:
+        GestureRecognizerFactoryWithHandlers<SidewaysDragRecognizer>(
+          () => SidewaysDragRecognizer(
+            over: (position) =>
+                (_sideDragging = layout.sideBlockAt(position)) != null,
+          ),
+          (recognizer) => recognizer
+            ..onUpdate = (details) {
+              if (_sideDragging case final block?) {
+                layout.scrollSideways(block, -details.delta.dx);
+              }
+            },
+        ),
+    _SideBarDrag: GestureRecognizerFactoryWithHandlers<_SideBarDrag>(
+      () => _SideBarDrag(layout: () => layout),
+      (_) {},
+    ),
+  };
+}
+
+/// The floating caret, drawn over the note.
+class _FloatingCaretPainter extends CustomPainter {
+  _FloatingCaretPainter({required this.rect, required this.color})
+    : super(repaint: rect);
+
+  final ValueListenable<Rect?> rect;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = this.rect.value;
+    if (rect == null) return;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(rect, const Radius.circular(1)),
+      Paint()..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_FloatingCaretPainter oldDelegate) =>
+      oldDelegate.rect != rect || oldDelegate.color != color;
+}
+
+/// A mouse pressed on a code block's scrollbar: it takes the press at once,
+/// before the selection can, and scrolls the block as it moves.
+class _SideBarDrag extends OneSequenceGestureRecognizer {
+  _SideBarDrag({required this.layout})
+    : super(supportedDevices: const {PointerDeviceKind.mouse});
+
+  final NoteLayout Function() layout;
+  ({int block, double ratio})? _bar;
+
+  @override
+  bool isPointerAllowed(PointerDownEvent event) {
+    if (event.buttons != kPrimaryButton) return false;
+    _bar = layout().sideBarAt(event.position);
+    return _bar != null && super.isPointerAllowed(event);
+  }
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    resolve(GestureDisposition.accepted);
+    layout().sideDragged = _bar?.block;
+  }
+
+  @override
+  void handleEvent(PointerEvent event) {
+    final bar = _bar;
+    if (bar == null) return;
+    if (event is PointerMoveEvent) {
+      layout().scrollSideways(bar.block, event.localDelta.dx * bar.ratio);
+    } else if (event is PointerUpEvent || event is PointerCancelEvent) {
+      _end();
+      stopTrackingPointer(event.pointer);
+    }
+  }
+
+  void _end() {
+    _bar = null;
+    layout().sideDragged = null;
+  }
+
+  @override
+  void didStopTrackingLastPointer(int pointer) {}
+
+  @override
+  void rejectGesture(int pointer) {
+    _end();
+    super.rejectGesture(pointer);
+  }
+
+  @override
+  String get debugDescription => 'code block scrollbar drag';
+}
+
+/// Cuts the lines off where the field ends above and below, and lets them
+/// reach past its sides: a table wider than the column reaches into the
+/// margin, and so does the selection over it.
+class _RowsClip extends CustomClipper<Rect> {
+  const _RowsClip();
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(-size.width, 0, size.width * 2, size.height);
+
+  @override
+  bool shouldReclip(_RowsClip oldClipper) => false;
 }
 
 /// The field's own node in the semantics tree, described afresh with every

@@ -114,7 +114,8 @@ end run
 /// it before the app starts. Pressing a notification's button reads the
 /// emulator's screen for the button's label, `tap:Pause`, and unfolding a
 /// folded notification reads it for the notification's title,
-/// `expand:Recording paused`.
+/// `expand:Recording paused`. An emulator's keyboard is swiped with
+/// `swipe:` and a key pressed with `key:`, as each says below.
 Future<String?> _act(String device, String action) async {
   if (action.startsWith('record:')) {
     return _record(device, action.substring(7));
@@ -209,6 +210,14 @@ Future<String?> _act(String device, String action) async {
     return error;
   }
 
+  Future<String?> answer(String label) async {
+    try {
+      return await run('axe', ['tap', '--label', label, '--udid', device]);
+    } on ProcessException catch (missing) {
+      return 'answering needs AXe: ${missing.message}';
+    }
+  }
+
   // What SpringBoard tells whoever asks about the simulator's screen:
   // `hasBlankedScreen` once it has gone dark, `lockstate` while it is locked.
   Future<bool> springBoard(String state) async {
@@ -265,6 +274,9 @@ Future<String?> _act(String device, String action) async {
       ),
       // Held, the Dynamic Island opens to all it shows.
       'hold-island' => touch(201, 32, hold: 1),
+      // A button of the system's own question over the app, such as Allow on
+      // its question about Reminders, pressed by its label.
+      _ when action.startsWith('answer:') => answer(action.substring(7)),
       // A first Home lights a dark Lock Screen, and with no passcode either
       // press opens the phone; one more on the Home Screen does nothing.
       'unlock' => press(
@@ -277,11 +289,27 @@ Future<String?> _act(String device, String action) async {
       _ => Future.value('a simulator cannot $action'),
     };
   }
+  // A finger's swipe from x1,y1 to x2,y2 over ms milliseconds, in the
+  // emulator's pixels, as on its keyboard: `swipe:x1,y1,x2,y2,ms`.
+  if (action.startsWith('swipe:')) {
+    return adb(['input', 'swipe', ...action.substring(6).split(',')]);
+  }
+  // A key of a keyboard plugged into the emulator, by its key code, as
+  // `key:KEYCODE_DPAD_RIGHT`.
+  if (action.startsWith('key:')) {
+    return adb(['input', 'keyevent', action.substring(4)]);
+  }
   if (action.startsWith('tap:')) return _tapLabel(device, action.substring(4));
   if (action.startsWith('expand:')) {
     return _tapLabel(device, action.substring(7), expand: true);
   }
   if (action == 'tap-again') return _tapAgain(device);
+  if (action.startsWith('foreground:')) {
+    return _inForeground(device, action.substring(11));
+  }
+  if (action.startsWith('notification:')) {
+    return _notified(device, action.substring(13));
+  }
   return switch (action) {
     'keyboard-shown' => _keyboardShown(device),
     'grant' => adbBoth(
@@ -291,6 +319,7 @@ Future<String?> _act(String device, String action) async {
     'lock' => _lock(device),
     'wake' => adb(['input', 'keyevent', 'KEYCODE_WAKEUP']),
     'collapse' => adb(['cmd', 'statusbar', 'collapse']),
+    'shade' => adb(['cmd', 'statusbar', 'expand-notifications']),
     'unlock' => _unlock(device),
     'other-app' => adb(['am', 'start', '-a', 'android.settings.SETTINGS']),
     'film' => _film(device),
@@ -304,6 +333,36 @@ Future<String?> _act(String device, String action) async {
     ]),
     _ => Future.value('no such action: $action'),
   };
+}
+
+/// Null when the app's [service] is running in the foreground on [device],
+/// else why not.
+Future<String?> _inForeground(String device, String service) async {
+  final state = await _adbShell(device, [
+    'dumpsys',
+    'activity',
+    'services',
+    '$_app/.$service',
+  ]);
+  return '${state.stdout}'.contains('isForeground=true')
+      ? null
+      : '$service is not running in the foreground';
+}
+
+/// Null when a notification of the app's on [device] says [text], else why
+/// not. Read unredacted, so a private notification's words count.
+Future<String?> _notified(String device, String text) async {
+  final shown = await _adbShell(device, [
+    'dumpsys',
+    'notification',
+    '--noredact',
+  ]);
+  final ours = '${shown.stdout}'
+      .split('NotificationRecord(')
+      .where((record) => record.contains('pkg=$_app'));
+  return ours.any((record) => record.contains(text))
+      ? null
+      : 'no notification says "$text"';
 }
 
 /// Null when Android's input method says its keyboard is on [device]'s
@@ -452,8 +511,10 @@ Future<String?> _tapLabel(
 }
 
 /// Prints the last of what [device], a simulator, logged in the past few
-/// minutes about the recording's Live Activity, to read in a run's log:
-/// whether ActivityKit started it, and whether the widget extension drew it.
+/// minutes about the recording's Live Activity and about Remove noise's time
+/// out of sight, to read in a run's log: whether ActivityKit started the
+/// activity, whether the widget extension drew it, and whether iOS took
+/// noise removal's continued processing task.
 Future<String?> _systemLog(String device) async {
   final log = await Process.run('xcrun', [
     'simctl',
@@ -467,7 +528,9 @@ Future<String?> _systemLog(String device) async {
     'compact',
     '--predicate',
     'eventMessage CONTAINS[c] "RecordingAttributes" OR '
-        'process == "WriteNoteWidgetExtension"',
+        'process == "WriteNoteWidgetExtension" OR '
+        'eventMessage CONTAINS[c] "noise removal" OR '
+        'eventMessage CONTAINS[c] ".noise."',
   ]);
   final lines = '${log.stdout}'.trim().split('\n');
   stderr.writeln(

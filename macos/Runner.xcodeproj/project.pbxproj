@@ -45,11 +45,15 @@
 		C1A0B0060000000000000002 /* Transcription.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B0060000000000000001 /* Transcription.swift */; };
 		C1A0B0490000000000000002 /* LiveTranslation.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B0490000000000000001 /* LiveTranslation.swift */; };
 		C1A0B0080000000000000002 /* AudioDecode.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B0080000000000000001 /* AudioDecode.swift */; };
+		C1A0B1A10000000000000002 /* AiMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B1A10000000000000001 /* AiMedia.swift */; };
 		C1A0B0090000000000000002 /* WindowPin.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B0090000000000000001 /* WindowPin.swift */; };
 		C1A0B0320000000000000002 /* MenuBarPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B0320000000000000001 /* MenuBarPanel.swift */; };
 		C1A0B0330000000000000002 /* MenuBarIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B0330000000000000001 /* MenuBarIcon.swift */; };
 		C1A0B00B0000000000000002 /* AccessibilityText.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B00B0000000000000001 /* AccessibilityText.swift */; };
 		C1A0B00C0000000000000002 /* SystemRegion.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B00C0000000000000001 /* SystemRegion.swift */; };
+		C1A0B0F60000000000000002 /* Permissions.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B0F60000000000000001 /* Permissions.swift */; };
+		C1A0B1350000000000000002 /* AppleImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B1350000000000000001 /* AppleImport.swift */; };
+		C1A0B1340000000000000002 /* FileMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B1340000000000000001 /* FileMenu.swift */; };
 		C1A0B0470000000000000002 /* ContrastSetting.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B0470000000000000001 /* ContrastSetting.swift */; };
 		C1A0B00D0000000000000002 /* AppUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B00D0000000000000001 /* AppUpdater.swift */; };
 		C1A0B00E0000000000000002 /* AccessibilityTextMirror.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1A0B00E0000000000000001 /* AccessibilityTextMirror.swift */; };
@@ -147,11 +151,15 @@
 		C1A0B0060000000000000001 /* Transcription.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Transcription.swift; sourceTree = "<group>"; };
 		C1A0B0490000000000000001 /* LiveTranslation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTranslation.swift; sourceTree = "<group>"; };
 		C1A0B0080000000000000001 /* AudioDecode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioDecode.swift; sourceTree = "<group>"; };
+		C1A0B1A10000000000000001 /* AiMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AiMedia.swift; sourceTree = "<group>"; };
 		C1A0B0090000000000000001 /* WindowPin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowPin.swift; sourceTree = "<group>"; };
 		C1A0B0320000000000000001 /* MenuBarPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarPanel.swift; sourceTree = "<group>"; };
 		C1A0B0330000000000000001 /* MenuBarIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarIcon.swift; sourceTree = "<group>"; };
 		C1A0B00B0000000000000001 /* AccessibilityText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessibilityText.swift; sourceTree = "<group>"; };
 		C1A0B00C0000000000000001 /* SystemRegion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemRegion.swift; sourceTree = "<group>"; };
+		C1A0B0F60000000000000001 /* Permissions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Permissions.swift; sourceTree = "<group>"; };
+		C1A0B1350000000000000001 /* AppleImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleImport.swift; sourceTree = "<group>"; };
+		C1A0B1340000000000000001 /* FileMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileMenu.swift; sourceTree = "<group>"; };
 		C1A0B0470000000000000001 /* ContrastSetting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContrastSetting.swift; sourceTree = "<group>"; };
 		C1A0B00D0000000000000001 /* AppUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdater.swift; sourceTree = "<group>"; };
 		C1A0B00E0000000000000001 /* AccessibilityTextMirror.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessibilityTextMirror.swift; sourceTree = "<group>"; };
@@ -294,6 +302,9 @@
 				C1A0B0320000000000000001 /* MenuBarPanel.swift */,
 				D5F1EC0A0000000000000001 /* FileKeychain.swift */,
 				C1A0B00C0000000000000001 /* SystemRegion.swift */,
+				C1A0B0F60000000000000001 /* Permissions.swift */,
+				C1A0B1350000000000000001 /* AppleImport.swift */,
+				C1A0B1340000000000000001 /* FileMenu.swift */,
 				C1A0B0470000000000000001 /* ContrastSetting.swift */,
 				C1A0B00D0000000000000001 /* AppUpdater.swift */,
 				C1A0B0020000000000000001 /* RichClipboard.swift */,
@@ -302,6 +313,7 @@
 				C1A0B0060000000000000001 /* Transcription.swift */,
 				C1A0B0490000000000000001 /* LiveTranslation.swift */,
 				C1A0B0080000000000000001 /* AudioDecode.swift */,
+				C1A0B1A10000000000000001 /* AiMedia.swift */,
 				C1A0B0050000000000000001 /* AccessibilityTree.swift */,
 				C1A0B00B0000000000000001 /* AccessibilityText.swift */,
 				C1A0B00E0000000000000001 /* AccessibilityTextMirror.swift */,
@@ -706,6 +718,9 @@
 				C1A0B0320000000000000002 /* MenuBarPanel.swift in Sources */,
 				D5F1EC0A0000000000000002 /* FileKeychain.swift in Sources */,
 				C1A0B00C0000000000000002 /* SystemRegion.swift in Sources */,
+				C1A0B0F60000000000000002 /* Permissions.swift in Sources */,
+				C1A0B1350000000000000002 /* AppleImport.swift in Sources */,
+				C1A0B1340000000000000002 /* FileMenu.swift in Sources */,
 				C1A0B0470000000000000002 /* ContrastSetting.swift in Sources */,
 				C1A0B00D0000000000000002 /* AppUpdater.swift in Sources */,
 				C1A0B0020000000000000002 /* RichClipboard.swift in Sources */,
@@ -714,6 +729,7 @@
 				C1A0B0060000000000000002 /* Transcription.swift in Sources */,
 				C1A0B0490000000000000002 /* LiveTranslation.swift in Sources */,
 				C1A0B0080000000000000002 /* AudioDecode.swift in Sources */,
+				C1A0B1A10000000000000002 /* AiMedia.swift in Sources */,
 				C1A0B0050000000000000002 /* AccessibilityTree.swift in Sources */,
 				C1A0B00B0000000000000002 /* AccessibilityText.swift in Sources */,
 				C1A0B00E0000000000000002 /* AccessibilityTextMirror.swift in Sources */,

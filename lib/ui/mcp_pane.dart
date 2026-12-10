@@ -7,8 +7,11 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/keyring.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
+import '../sync/config.dart';
 import '../mcp/mcp_clients.dart';
 import '../mcp/mcp_service.dart';
+import '../mcp/mcp_tools.dart';
+import 'context_menu.dart';
 import 'settings_dialog.dart';
 import 'settings_rows.dart';
 import 'settings_search.dart';
@@ -23,8 +26,7 @@ class McpScope extends InheritedNotifier<McpService> {
       context.dependOnInheritedWidgetOfExactType<McpScope>()?.notifier;
 }
 
-/// The heading of the AI apps groups, at the foot of Voice & AI.
-const String mcpSectionLabel = 'AI apps';
+const String _appsHeading = 'Apps that can use your notes';
 
 const String _connectElsewhere =
     'Assistants connect through Kapy Notes on your Mac, Windows PC or Linux '
@@ -36,8 +38,21 @@ String get _computer => AppPlatform.isWindows
     ? 'this computer'
     : 'this Mac';
 
-/// What settings search finds in the AI apps groups. The words people use for
-/// them lead there too: "assistants", "AI", and the apps by name.
+/// Where Kapy Notes stays open while an assistant asks.
+String get _staysOpen => AppPlatform.isLinux
+    ? 'Kapy Notes needs to be running.'
+    : 'Kapy Notes needs to be open; it can stay in the '
+          '${AppPlatform.isWindows ? 'notification area' : 'menu bar'}.';
+
+/// The apps Connected apps lists: Claude Desktop is not on Linux.
+Iterable<McpClientKind> get _clientKinds => [
+  for (final kind in McpClientKind.values)
+    if (kind != McpClientKind.claudeDesktop || !AppPlatform.isLinux) kind,
+];
+
+/// What settings search finds in Connected apps: the switches, each app, and
+/// Recent changes. The words people use for them lead there too:
+/// "assistants", "AI", the apps by name, and every name these rows had.
 List<SettingsSearchEntry<SettingsSection>> mcpSearchEntries(
   McpService? service,
 ) {
@@ -53,16 +68,17 @@ List<SettingsSearchEntry<SettingsSection>> mcpSearchEntries(
   SettingsSearchEntry<SettingsSection> entry(
     String title, {
     String? target,
+    String group = _appsHeading,
     String? description,
     String? value,
     List<String> keywords = words,
   }) => SettingsSearchEntry(
-    section: SettingsSection.voice,
-    sectionLabel: SettingsSection.voice.label,
+    section: SettingsSection.connectedApps,
+    sectionLabel: SettingsSection.connectedApps.label,
     title: title,
-    icon: SettingsSection.voice.icon,
+    icon: SettingsSection.connectedApps.icon,
     target: target,
-    group: mcpSectionLabel,
+    group: group,
     description: description,
     value: value,
     keywords: keywords,
@@ -70,52 +86,74 @@ List<SettingsSearchEntry<SettingsSection>> mcpSearchEntries(
   if (service == null) {
     return [
       entry(
-        'AI assistants',
+        _appsHeading,
         target: 'mcp-apps',
         description: _connectElsewhere,
+        keywords: ['AI assistants', 'AI apps', ...words],
       ),
     ];
   }
+  const connect = [
+    'assistants',
+    'AI',
+    'MCP',
+    'connect an app',
+    'connect',
+    'add',
+    'copy setup',
+    'token',
+    'remove',
+    'revoke',
+    'read only',
+    'allow changes',
+    'permission',
+    'undo',
+  ];
   return [
     entry(
-      'Let assistants use Kapy Notes',
+      'Let apps use your notes',
       target: 'mcp-enabled',
+      group: 'On $_computer',
       value: service.enabled ? 'On' : 'Off',
+      keywords: ['Let assistants use Kapy Notes', 'AI apps', ...words],
     ),
+    for (final kind in _clientKinds)
+      entry(
+        kind.label,
+        target: 'mcp-app-${kind.name}',
+        value: service.connections[kind] == null ? null : 'Connected',
+        keywords: [
+          ...connect,
+          if (kind == McpClientKind.other) 'another app',
+          ...apps,
+        ],
+      ),
     entry(
-      'Allow changes',
-      target: 'mcp-allow-changes',
-      value: service.allowWrites ? 'On' : 'Off',
-      keywords: const [
-        'assistants',
-        'AI',
-        'MCP',
-        'write',
-        'edit',
-        'create',
-        'tag',
-        'archive',
-        'draw',
+      'Let assistants on the web use your notes',
+      target: 'mcp-web-enabled',
+      group: 'On the web',
+      value: service.webEnabled && service.webAvailable ? 'On' : 'Off',
+      keywords: [
+        'Assistants on the web',
+        'Let assistants on the web use Kapy Notes',
+        'ChatGPT',
+        'Grok',
+        'connector',
+        ...words,
       ],
     ),
-    entry(
-      'Connect an app',
-      target: 'mcp-connect',
-      keywords: const [
-        'assistants',
-        'AI',
-        'MCP',
-        'connect',
-        'token',
-        'revoke',
-        ...apps,
-      ],
-    ),
+    if (service.activity.isNotEmpty)
+      entry(
+        'Recent changes',
+        target: 'mcp-changes',
+        group: 'Recent changes',
+        keywords: ['undo', 'what apps changed', ...words],
+      ),
   ];
 }
 
-/// The AI apps groups at the foot of Settings › Voice & AI: the switch,
-/// changes, connecting each app, and what the apps did.
+/// Settings › Connected apps: the switch for apps on this computer, each app
+/// that can connect, the assistants on the web, and what the apps did.
 class McpPane extends StatefulWidget {
   const McpPane({super.key});
 
@@ -130,6 +168,7 @@ class _McpPaneState extends State<McpPane> {
   String? _token;
   String? _hint;
   bool _busy = false;
+  String? _webError;
 
   @override
   Widget build(BuildContext context) {
@@ -139,73 +178,53 @@ class _McpPaneState extends State<McpPane> {
         key: ValueKey('mcp-apps'),
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SettingsLabel(mcpSectionLabel),
+          SettingsLabel(_appsHeading),
           SettingsNote('$_connectElsewhere.'),
         ],
       );
     }
     final activity = service.activity;
+    final gap = SizedBox(height: SettingsMetrics.groupGap);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SettingsLabel(mcpSectionLabel),
+        SettingsLabel('On $_computer'),
         SettingsGroup(
           children: [
             SettingsToggleRow(
               key: const ValueKey('mcp-enabled'),
-              title: 'Let assistants use Kapy Notes',
-              subtitle: _status(service),
+              title: 'Let apps use your notes',
               value: service.enabled,
               onChanged: (on) => unawaited(service.setEnabled(on)),
             ),
-            SettingsToggleRow(
-              key: const ValueKey('mcp-allow-changes'),
-              title: 'Allow changes',
-              subtitle:
-                  'Write and edit notes, tag, pin, archive, change tasks and '
-                  'draw. Never deletes notes or touches Hidden Notes',
-              value: service.allowWrites,
-              onChanged: service.enabled ? service.setAllowWrites : null,
-            ),
           ],
         ),
-        SettingsNote(
-          'Hidden notes never reach an assistant. Archived notes can be read, '
-          'not changed, and drawings show by name only. Kapy Notes needs to '
-          '${AppPlatform.isLinux ? 'be running' : 'be open; it can stay in the menu bar'}.',
-        ),
-        const SizedBox(height: SettingsMetrics.groupGap),
-        const SettingsLabel('Connect an app', key: ValueKey('mcp-connect')),
+        SettingsNote(_status(service)),
+        gap,
+        const SettingsLabel(_appsHeading, key: ValueKey('mcp-connect')),
         if (!KeyringStatus.instance.available)
           const SettingsNote(KeyringNotice.connect),
         SettingsGroup(
           children: [
-            for (final kind in McpClientKind.values)
-              if (kind != McpClientKind.claudeDesktop || !AppPlatform.isLinux)
-                _clientRow(service, kind),
+            for (final kind in _clientKinds) _clientRow(service, kind),
           ],
         ),
         const SettingsNote(
-          'ChatGPT’s desktop app can’t connect to notes on this computer.',
+          'Each app can read your notes, or read and change them. Remove one '
+          'from its menu.',
         ),
+        gap,
+        ..._web(service),
         if (activity.isNotEmpty) ...[
-          const SizedBox(height: SettingsMetrics.groupGap),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Expanded(child: SettingsLabel('Recent activity')),
-              TextButton(
-                key: const ValueKey('mcp-clear-activity'),
-                onPressed: service.clearActivity,
-                style: TextButton.styleFrom(
-                  minimumSize: Size.zero,
-                  padding: const EdgeInsets.fromLTRB(6, 0, 4, 8),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  foregroundColor: context.palette.textTertiary,
-                ),
-                child: const Text('Clear', style: TextStyle(fontSize: 12)),
-              ),
-            ],
+          gap,
+          SettingsLabel(
+            'Recent changes',
+            key: const ValueKey('mcp-changes'),
+            action: SettingsLabelAction(
+              key: const ValueKey('mcp-clear-activity'),
+              label: 'Clear',
+              onPressed: service.clearActivity,
+            ),
           ),
           SettingsGroup(
             children: [
@@ -223,13 +242,14 @@ class _McpPaneState extends State<McpPane> {
     );
   }
 
+  /// The footer under the switch: what is wrong, or what it is for.
   String _status(McpService service) {
-    if (!service.enabled) return 'Off. No assistant can reach your notes';
     if (service.problem case final problem?) return problem;
     if (service.moved) {
-      return 'Moved, because the old spot was taken. Connect your apps again';
+      return 'Moved, because the old spot was taken. Connect your apps again.';
     }
-    return 'On $_computer only';
+    return '${service.enabled ? '' : 'Off, so apps on $_computer can’t reach '
+              'your notes. '}Hidden notes never reach them. $_staysOpen';
   }
 
   Widget _clientRow(McpService service, McpClientKind kind) {
@@ -237,13 +257,6 @@ class _McpPaneState extends State<McpPane> {
     final open = _open == kind;
     final snippet = open ? _snippet : null;
     final used = connection?.lastUsedAt;
-    final subtitle = open
-        ? _hint!
-        : used != null
-        ? 'Connected · used ${_ago(used)}'
-        : connection != null
-        ? 'Waiting for the app to connect'
-        : _idle(kind);
     final Widget trailing;
     if (open && snippet != null) {
       trailing = SettingsRowButton(
@@ -253,10 +266,30 @@ class _McpPaneState extends State<McpPane> {
             unawaited(Clipboard.setData(ClipboardData(text: snippet))),
       );
     } else if (connection != null && !open) {
-      trailing = SettingsRowButton(
-        key: ValueKey('mcp-revoke-${kind.name}'),
-        label: 'Revoke',
-        onPressed: () => unawaited(service.revoke(kind)),
+      trailing = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SettingsValue(
+            used == null ? 'Waiting to connect' : 'Used ${_ago(used)}',
+            chevron: false,
+          ),
+          const SizedBox(width: 14),
+          Builder(
+            builder: (context) => SettingsMenuButton(
+              key: ValueKey('mcp-level-${kind.name}'),
+              label: connection.level.label,
+              onPressed: () => unawaited(
+                _levelMenu(
+                  context,
+                  key: kind.name,
+                  current: connection.level,
+                  onLevel: (level) => service.setLevel(kind, level),
+                  onRemove: () => service.revoke(kind),
+                ),
+              ),
+            ),
+          ),
+        ],
       );
     } else {
       trailing = SettingsRowButton(
@@ -267,32 +300,168 @@ class _McpPaneState extends State<McpPane> {
             : null,
       );
     }
-    return SettingsRow(
-      title: kind.label,
-      subtitle: subtitle,
-      trailing: trailing,
-      below: snippet == null
-          ? null
-          : _Well(text: McpClientSetup.masked(snippet, _token!)),
+    return KeyedSubtree(
+      key: ValueKey('mcp-app-${kind.name}'),
+      child: SettingsRow(
+        title: kind.label,
+        subtitle: open ? _hint : null,
+        trailing: trailing,
+        below: snippet == null
+            ? null
+            : _Well(text: McpClientSetup.masked(snippet, _token!)),
+      ),
     );
   }
 
-  static String _idle(McpClientKind kind) => switch (kind) {
-    McpClientKind.claudeCode => 'Paste one command in Terminal',
-    McpClientKind.cursor => 'Opens Cursor to confirm',
-    McpClientKind.claudeDesktop => 'Installs as a Claude extension',
-    McpClientKind.codex => 'Paste into Codex’s config file',
-    McpClientKind.vsCode => 'Opens VS Code to confirm',
-    McpClientKind.other => 'Any other app that can connect on this computer',
-  };
+  /// What an app may do, and Remove, under its button.
+  Future<void> _levelMenu(
+    BuildContext context, {
+    required String key,
+    required McpLevel current,
+    required FutureOr<void> Function(McpLevel level) onLevel,
+    required Future<void> Function() onRemove,
+  }) async {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null) return;
+    PopupMenuItem<String> item(KapyMenuAction action) => PopupMenuItem(
+      key: ValueKey('mcp-$key-${action.value}'),
+      value: action.value,
+      height: 36,
+      child: KapyMenuActionRow(action, touch: false),
+    );
+    final choice = await showKapyContextMenu<String>(
+      context: context,
+      globalPosition: box.localToGlobal(Offset(0, box.size.height + 4)),
+      minWidth: 176,
+      items: [
+        for (final level in McpLevel.values)
+          item(
+            KapyMenuAction(
+              value: level.name,
+              label: level.label,
+              icon: level == McpLevel.read
+                  ? KapyIcons.visibilityOutlined
+                  : KapyIcons.editOutlined,
+              checked: level == current,
+            ),
+          ),
+        const PopupMenuDivider(height: 9),
+        item(
+          const KapyMenuAction(
+            value: 'remove',
+            label: 'Remove',
+            icon: KapyIcons.deleteOutlined,
+            destructive: true,
+          ),
+        ),
+      ],
+    );
+    try {
+      if (choice == 'remove') return await onRemove();
+      if (McpLevel.named(choice) case final level? when level != current) {
+        await onLevel(level);
+      }
+    } catch (_) {
+      if (mounted) setState(() => _webError = _unreachable);
+    }
+  }
+
+  static const String _unreachable =
+      'Couldn’t reach Kapy Notes to change that. Try again later.';
+
+  /// The assistants on the web: the switch, the address to give them, and
+  /// each one let in.
+  List<Widget> _web(McpService service) {
+    final address = Uri.parse(kApiBaseUrl).resolve('mcp').toString();
+    final on = service.webEnabled && service.webAvailable;
+    final problem = _webError ?? service.webProblem;
+    return [
+      const SettingsLabel('On the web', key: ValueKey('mcp-web')),
+      SettingsGroup(
+        children: [
+          SettingsToggleRow(
+            key: const ValueKey('mcp-web-enabled'),
+            title: 'Let assistants on the web use your notes',
+            subtitle: !service.webAvailable
+                ? 'Sign in to Kapy Notes first'
+                : on && !service.webConnected
+                ? 'Connecting…'
+                : null,
+            value: on,
+            onChanged: service.webAvailable
+                ? (on) => unawaited(service.setWebEnabled(on))
+                : null,
+          ),
+          if (on)
+            SettingsRow(
+              key: const ValueKey('mcp-web-address'),
+              title: 'Address',
+              subtitle: address,
+              trailing: SettingsRowButton(
+                key: const ValueKey('mcp-web-copy'),
+                label: 'Copy',
+                onPressed: () =>
+                    unawaited(Clipboard.setData(ClipboardData(text: address))),
+              ),
+            ),
+          if (on)
+            for (final grant in service.webGrants)
+              SettingsRow(
+                key: ValueKey('mcp-web-${grant.id}'),
+                title: grant.client,
+                subtitle: grant.host,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SettingsValue(switch (grant.lastUsedAt) {
+                      final used? => 'Used ${_ago(used)}',
+                      null => 'Not used yet',
+                    }, chevron: false),
+                    const SizedBox(width: 14),
+                    Builder(
+                      builder: (context) {
+                        final level = McpLevel.named(grant.level)!;
+                        return SettingsMenuButton(
+                          key: ValueKey('mcp-level-web-${grant.id}'),
+                          label: level.label,
+                          onPressed: () => unawaited(
+                            _levelMenu(
+                              context,
+                              key: 'web-${grant.id}',
+                              current: level,
+                              onLevel: (level) =>
+                                  service.setWebLevel(grant.id, level),
+                              onRemove: () => service.revokeWeb(grant.id),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+        ],
+      ),
+      SettingsNote(
+        on
+            ? 'In ChatGPT, Claude or Grok, add a connector with this address, '
+                  'then sign in with your Kapy Notes email. Kapy Notes needs '
+                  'to be open when you ask, here or on another computer where '
+                  'this switch is on.'
+            : 'ChatGPT, Claude, Grok and others in a browser. They reach your '
+                  'notes while Kapy Notes is open.',
+      ),
+      if (on && problem != null) SettingsNote(problem),
+    ];
+  }
 
   static String _action(McpClientKind kind) => switch (kind) {
-    McpClientKind.claudeCode => 'Copy command',
-    McpClientKind.cursor => 'Add to Cursor',
-    McpClientKind.claudeDesktop => 'Add to Claude',
-    McpClientKind.codex => 'Copy config',
-    McpClientKind.vsCode => 'Add to VS Code',
-    McpClientKind.other => 'Copy JSON',
+    McpClientKind.cursor ||
+    McpClientKind.claudeDesktop ||
+    McpClientKind.vsCode => 'Add',
+    McpClientKind.claudeCode ||
+    McpClientKind.codex ||
+    McpClientKind.other => 'Copy setup',
   };
 
   Future<void> _connect(McpService service, McpClientKind kind) async {
@@ -398,66 +567,48 @@ class _Well extends StatelessWidget {
   }
 }
 
+/// One thing an app changed: who and what, how long ago, and Undo while it
+/// can be taken back.
 class _ActivityRow extends StatelessWidget {
   const _ActivityRow({required this.entry, this.onUndo});
 
   final McpActivity entry;
   final VoidCallback? onUndo;
 
+  static String _lowerFirst(String text) =>
+      text.isEmpty ? text : text[0].toLowerCase() + text.substring(1);
+
+  static String _since(DateTime at) {
+    final elapsed = DateTime.now().difference(at);
+    if (elapsed.inMinutes < 1) return 'now';
+    if (elapsed.inHours < 1) return '${elapsed.inMinutes} min';
+    if (elapsed.inDays < 1) return '${elapsed.inHours} hr';
+    return '${elapsed.inDays} d';
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return SettingsRow(
+      title: '${entry.app} ${_lowerFirst(entry.text)}',
+      leading: entry.refused
+          ? Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: palette.clay,
+                shape: BoxShape.circle,
+              ),
+            )
+          : null,
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(
-            width: 104,
-            child: Text(
-              entry.client.label,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: AppWeight.font(AppWeight.regular),
-                fontVariations: AppWeight.wght(AppWeight.regular),
-                color: palette.textPrimary,
-              ),
-            ),
-          ),
-          if (entry.refused)
-            Padding(
-              padding: const EdgeInsets.only(top: 5, right: 6),
-              child: Container(
-                width: 6,
-                height: 6,
-                decoration: BoxDecoration(
-                  color: palette.clay,
-                  shape: BoxShape.circle,
-                ),
-              ),
-            ),
-          Expanded(
-            child: Text(
-              entry.text,
-              style: TextStyle(fontSize: 12.5, color: palette.textDescription),
-            ),
-          ),
-          if (onUndo != null)
-            TextButton(
-              onPressed: onUndo,
-              style: TextButton.styleFrom(
-                minimumSize: Size.zero,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                foregroundColor: palette.textPrimary,
-              ),
-              child: const Text('Undo', style: TextStyle(fontSize: 12)),
-            ),
-          const SizedBox(width: 10),
-          Text(
-            _McpPaneState._ago(entry.at),
-            style: TextStyle(fontSize: 11.5, color: palette.textTertiary),
-          ),
+          SettingsValue(_since(entry.at), chevron: false),
+          if (onUndo != null) ...[
+            const SizedBox(width: 14),
+            SettingsRowButton(label: 'Undo', onPressed: onUndo),
+          ],
         ],
       ),
     );

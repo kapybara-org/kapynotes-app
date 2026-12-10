@@ -7,17 +7,21 @@ project(runner LANGUAGES CXX)
 #
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME} WIN32
+  "ai_media.cpp"
   "audio_decode.cpp"
   "flutter_window.cpp"
   "login_item.cpp"
   "rich_clipboard.cpp"
   "spell_check.cpp"
+  "startup_log.cpp"
   "synthetic_keys.cpp"
   "system_region.cpp"
   "main.cpp"
   "utils.cpp"
   "win32_window.cpp"
+  "window_bounds.cpp"
   "window_material.cpp"
+  "window_placement.cpp"
   "${FLUTTER_MANAGED_DIR}/generated_plugin_registrant.cc"
   "Runner.rc"
   "runner.exe.manifest"

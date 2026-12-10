@@ -10,6 +10,15 @@ import 'package:material_ui/material_ui.dart';
 /// them, would then stay where the text was. This one tells its listeners
 /// once that frame is done, so they move back with the text.
 class FieldScrollController extends ScrollController {
+  /// Tells the listeners once this frame is done that the offset moved, as
+  /// after a correction the field asked for while laying out, which a
+  /// [ScrollPosition] makes without telling them either.
+  void tellAfterFrame() {
+    for (final position in positions) {
+      if (position is _FieldScrollPosition) position._tellAfterFrame();
+    }
+  }
+
   @override
   ScrollPosition createScrollPosition(
     ScrollPhysics physics,
@@ -42,7 +51,11 @@ class _FieldScrollPosition extends ScrollPositionWithSingleContext {
   void correctPixels(double value) {
     final moved = hasPixels && haveDimensions && value != pixels;
     super.correctPixels(value);
-    if (!moved || _telling) return;
+    if (moved) _tellAfterFrame();
+  }
+
+  void _tellAfterFrame() {
+    if (_telling) return;
     _telling = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _telling = false;

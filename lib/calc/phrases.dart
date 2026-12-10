@@ -1,4 +1,5 @@
 import '../data/time_zones.dart';
+import 'lexer.dart';
 import 'number_words.dart';
 import 'unit.dart';
 import 'unit_registry.dart';
@@ -204,6 +205,45 @@ class Phrases {
     return _spelled.allMatches(text).any((m) => _spelledValue(text, m) != null);
   }
 
+  /// The currency signs, codes and words that make an attached `m` mean
+  /// millions when they sit right before or after the number, as in
+  /// 'Rs 20m', 'INR 20m' and '20m USD'. Anywhere else `20m` is metres.
+  static final String _money = _alternatives([
+    ..._majors.keys,
+    ...isoCurrencyCodes,
+    ...currencySymbolCodes.keys,
+  ]);
+
+  /// A scaled amount converted to a currency, as '2 lakh in usd', with no
+  /// currency of its own. It is a plain number, in the default currency where
+  /// the engine has one, and in rupees, as the scale words are Indian, where
+  /// it has none. One with a currency before it, as '₹2 lakh in usd' and 'INR
+  /// 2 lakh in usd', is left to [_scaled] and the engine.
+  static final RegExp _scaledToConvert = _spokenPattern(
+    '(?<![\\p{L}\\p{M}\\p{N}.,])(?<!(?:$_money)\\s*)'
+    '$_number\\s*($_scale)$_end\\s+(?:in|to)\\s+($_money)$_end',
+  );
+
+  static final RegExp _millionsAfterMoney = _spokenPattern(
+    '(?<![\\p{L}\\p{M}\\p{N}])($_money)\\s*$_number[m]$_end',
+  );
+  static final RegExp _millionsBeforeMoney = _spokenPattern(
+    '(?<![\\p{L}\\p{M}\\p{N}.,])$_number[m]\\s*($_money)$_end',
+  );
+
+  /// [number] millions of the currency [money] names, or null where [money]
+  /// is a code that is also a word, which the engine reads as that word.
+  static String? _millions(String money, String number) {
+    final code = _majors[money.toLowerCase()];
+    if (code == null && wordLikeCurrencyCodes.contains(money.toUpperCase())) {
+      return null;
+    }
+    final amount = _trim(double.parse(number) * 1e6);
+    return currencySymbolCodes.containsKey(money)
+        ? '$money$amount'
+        : '$amount ${code ?? money}';
+  }
+
   static final RegExp _minorAlone = _spokenPattern(
     '$_number\\s*(euro\\s+cents?|${_alternatives(_minors.keys)})$_end',
   );
@@ -231,18 +271,39 @@ class Phrases {
   );
 
   /// [text] with its spoken amounts written as ordinary ones, '15 dollars and
-  /// 20 cents' as '15.2 usd', or null where it holds none.
-  static String? spoken(String source) {
+  /// 20 cents' as '15.2 usd', or null where it holds none. With
+  /// [plainCurrency], a plain number has a currency, which a scaled amount
+  /// converted as '2 lakh in usd' is left in.
+  static String? spoken(String source, {bool plainCurrency = false}) {
     final text = _decomposed(source);
     var written = text.replaceAllMapped(_spelled, (m) {
       final number = _spelledValue(text, m);
       return number == null ? m.group(0)! : '$number ${m.group(2)}';
     });
     written = written.replaceAllMapped(
+      _millionsAfterMoney,
+      (m) => _millions(m.group(1)!, m.group(2)!) ?? m.group(0)!,
+    );
+    written = written.replaceAllMapped(
+      _millionsBeforeMoney,
+      (m) => _millions(m.group(2)!, m.group(1)!) ?? m.group(0)!,
+    );
+    written = written.replaceAllMapped(
       _scaled,
       (m) =>
           '${double.parse(m.group(1)!) * _scales[m.group(2)!.toLowerCase()]!}',
     );
+    written = written.replaceAllMapped(_scaledToConvert, (m) {
+      final target = m.group(3)!;
+      if (!_majors.containsKey(target.toLowerCase()) &&
+          wordLikeCurrencyCodes.contains(target.toUpperCase()) &&
+          target != target.toUpperCase()) {
+        return m.group(0)!;
+      }
+      final scale = _scales[m.group(2)!.toLowerCase()]!;
+      final amount = double.parse(m.group(1)!) * scale;
+      return plainCurrency ? '$amount in $target' : '$amount inr in $target';
+    });
     written = written.replaceAllMapped(_compoundAmount, (m) {
       final code = _majors[m.group(2)!.toLowerCase()]!;
       if (!_minors[m.group(4)!.toLowerCase()]!.contains(code)) {
@@ -347,7 +408,7 @@ class Phrases {
     }
     if ((match = _thousands.firstMatch(text)) != null) {
       final amount = double.parse(match!.group(2)!) * 1000;
-      return evaluate('${match.group(1) ?? ''}$amount');
+      return evaluate('${match.group(1) ?? ''}${_trim(amount)}');
     }
     if ((match = _codeShorthand.firstMatch(text)) != null) {
       final scale = switch (match!.group(3)) {
@@ -356,7 +417,7 @@ class Phrases {
         _ => 1.0,
       };
       final value = evaluate(
-        '${double.parse(match.group(2)!) * scale} ${match.group(1)}',
+        '${_trim(double.parse(match.group(2)!) * scale)} ${match.group(1)}',
       );
       return value is QuantityValue && value.unit.isCurrency ? value : null;
     }

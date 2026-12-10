@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:material_ui/material_ui.dart';
 
+import '../billing/billing.dart';
 import '../core/platform.dart';
 import '../core/theme.dart';
 import '../core/toast.dart';
@@ -19,6 +20,7 @@ import 'context_menu.dart';
 import 'focus_ring.dart';
 import 'installed_version.dart';
 import 'phone_home_header.dart' show PhoneTitleBar;
+import 'pro_crown.dart';
 import 'profile_avatar.dart';
 import 'sidebar.dart' show SidebarSearchField;
 import 'window_drag_area.dart';
@@ -65,7 +67,9 @@ class SpacesRail extends StatelessWidget {
     this.updates,
     this.onAccountPressed,
     this.user,
+    this.billing,
     this.syncStatus,
+    this.signedOut,
   });
 
   /// The space the list is showing.
@@ -101,9 +105,16 @@ class SpacesRail extends StatelessWidget {
   /// Who is signed in, for the avatar. Null while nobody is.
   final AccountUser? user;
 
-  /// How sync is doing, for the dot on the avatar. Null while nothing syncs:
-  /// signed out, or not unlocked yet.
+  /// The account's plan, for Pro's crown on the face.
+  final Billing? billing;
+
+  /// How sync is doing, for the avatar's tooltip and the dot it carries
+  /// while sync needs a look. Null while nothing syncs: signed out, or not
+  /// unlocked yet.
   final SyncStatus? syncStatus;
+
+  /// What the avatar says while nobody is signed in, or null.
+  final String? signedOut;
 
   static const double width = 76;
 
@@ -181,14 +192,14 @@ class SpacesRail extends StatelessWidget {
                                 const SizedBox(height: 8),
                                 destination(
                                   LibrarySpace.tasks,
-                                  icon: KapyIcons.tasksOutlined,
+                                  icon: KapyIcons.checklistRounded,
                                   label: 'Tasks',
                                 ),
                               ],
                               const SizedBox(height: 8),
                               destination(
                                 LibrarySpace.drawings,
-                                icon: KapyIcons.penRounded,
+                                icon: KapyIcons.drawingsOutlined,
                                 label: 'Drawings',
                               ),
                               if (invitations != null) ...[
@@ -222,7 +233,7 @@ class SpacesRail extends StatelessWidget {
                     key: const ValueKey('rail-streak'),
                     streak: streak,
                   ),
-                  const SizedBox(height: 7.5),
+                  const SizedBox(height: 10.5),
                 ],
                 _RailSettings(
                   onPressed: onSettingsPressed,
@@ -230,15 +241,18 @@ class SpacesRail extends StatelessWidget {
                   updates: updates,
                 ),
                 if (onAccountPressed != null) ...[
-                  const SizedBox(height: 7.5),
+                  const SizedBox(height: 11),
                   AccountAvatar(
                     key: const ValueKey('rail-account'),
                     onPressed: onAccountPressed,
+                    extent: AccountAvatar.railExtent,
                     user: user,
+                    billing: billing,
+                    signedOut: signedOut,
                     syncStatus: syncStatus,
                   ),
                 ],
-                const SizedBox(height: 16),
+                const SizedBox(height: 20),
               ],
             ),
           ),
@@ -250,13 +264,14 @@ class SpacesRail extends StatelessWidget {
 
 /// The words on the rail: a space's name under its icon, and the streak's
 /// run of days under its flame. 11 on a Mac, a floor above that elsewhere.
-TextStyle _railLabel(Color color) => chromeStyle(
-  size: 11.5,
-  line: 14,
-  weight: AppWeight.regular,
-  color: color,
-  tabular: true,
-);
+TextStyle _railLabel(Color color, {double weight = AppWeight.regular}) =>
+    chromeStyle(
+      size: 11.5,
+      line: 14,
+      weight: weight,
+      color: color,
+      tabular: true,
+    );
 
 /// One space on the rail: an icon on a tile with its name under it, the tile
 /// in sage while the list shows the space.
@@ -269,6 +284,8 @@ class _RailItem extends StatefulWidget {
     required this.onPressed,
     this.semanticLabel,
     this.badge = 0,
+    this.dot = false,
+    this.touch = false,
   });
 
   final KapyIconData icon;
@@ -279,6 +296,12 @@ class _RailItem extends StatefulWidget {
 
   /// A count on the tile's corner, drawn while it is above zero.
   final int badge;
+
+  /// The phone bar's red dot on the icon's corner, for something waiting.
+  final bool dot;
+
+  /// On a touch screen's rail, the open space's name is set in 500.
+  final bool touch;
 
   @override
   State<_RailItem> createState() => _RailItemState();
@@ -292,7 +315,8 @@ class _RailItemState extends State<_RailItem> {
     final palette = context.palette;
     final selected = widget.selected;
     final lit = _hovered;
-    final ink = selected || lit ? palette.textPrimary : palette.textSecondary;
+    // The tile marks where the pointer is; the ink marks what is open.
+    final ink = selected ? palette.textPrimary : palette.textSecondary;
 
     final tile = AnimatedContainer(
       duration: const Duration(milliseconds: 120),
@@ -303,9 +327,9 @@ class _RailItemState extends State<_RailItem> {
         color: selected
             ? palette.selectedBackground
             : lit
-            ? palette.hover
+            ? palette.windowHover
             : null,
-        borderRadius: BorderRadius.circular(AppRadii.control),
+        borderRadius: BorderRadius.circular(AppRadii.surface),
       ),
       child: Stack(
         clipBehavior: Clip.none,
@@ -314,21 +338,45 @@ class _RailItemState extends State<_RailItem> {
           Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              KapyIcon(widget.icon, size: 22, color: ink),
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  KapyIcon(widget.icon, size: 22, color: ink),
+                  if (widget.dot)
+                    Positioned(
+                      top: -1,
+                      right: -2,
+                      child: Container(
+                        key: const ValueKey('touch-rail-folders-dot'),
+                        width: 6,
+                        height: 6,
+                        decoration: const BoxDecoration(
+                          color: waitingMarker,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
               const SizedBox(height: 5),
               Text(
                 widget.label,
                 maxLines: 1,
                 softWrap: false,
                 overflow: TextOverflow.fade,
-                style: _railLabel(ink),
+                style: _railLabel(
+                  ink,
+                  weight: widget.touch && selected
+                      ? AppWeight.medium
+                      : AppWeight.regular,
+                ),
               ),
             ],
           ),
           if (widget.badge > 0)
             Positioned(
-              top: 2,
-              right: 2,
+              top: 0,
+              left: 34,
               child: _Badge(
                 key: ValueKey(
                   '${(widget.key! as ValueKey<String>).value}-badge',
@@ -399,17 +447,45 @@ class _Badge extends StatelessWidget {
   }
 }
 
-/// The writing streak: a flame and how many days in a row, lit in clay once
-/// today has been written in, waiting in grey until then, flaring for a
-/// moment as it catches. Over its count on the rail, beside it on a phone's
-/// Home.
+/// The writing streak: a red flame and how many days in a row, flaring for a
+/// moment once today has been written in. Over its count on the rail, beside
+/// it on a phone's Home.
 class StreakMark extends StatelessWidget {
-  const StreakMark({super.key, required this.streak, this.inline = false});
+  const StreakMark({
+    super.key,
+    required this.streak,
+    this.inline = false,
+    this.short = false,
+  });
 
   final WritingStreak streak;
 
   /// A phone's Home header: the flame before the count, at the header's size.
   final bool inline;
+
+  /// The count without its word, where the header has no room for it.
+  final bool short;
+
+  /// The inline mark's flame, the room after it, and its words' style.
+  static const double inlineIcon = 14;
+  static const double inlineGap = 4;
+  static TextStyle inlineStyle(Color color) => chromeStyle(
+    size: 13,
+    line: 16,
+    weight: AppWeight.regular,
+    color: color,
+    tabular: true,
+  );
+
+  /// What the mark says after its flame.
+  static String words(WritingStreak streak, {bool short = false}) {
+    final days = streak.days;
+    return short
+        ? '$days'
+        : days == 1
+        ? '1 day'
+        : '$days days';
+  }
 
   /// What the tooltip says, and so what a screen reader hears.
   static String describe(WritingStreak streak) => streak.wroteToday
@@ -421,7 +497,6 @@ class StreakMark extends StatelessWidget {
     final palette = context.palette;
     final lit = streak.wroteToday ? 1.0 : 0.0;
     final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final days = streak.days;
 
     return Semantics(
       container: true,
@@ -440,33 +515,33 @@ class StreakMark extends StatelessWidget {
                 alignment: Alignment.bottomCenter,
                 child: KapyIcon(
                   KapyIcons.fireOutlined,
-                  size: inline ? 14 : 16,
-                  color: Color.lerp(palette.textTertiary, palette.accent, t),
+                  size: inline ? inlineIcon : 16,
+                  color: Theme.of(context).colorScheme.error,
                 ),
               );
               final label = Text(
-                days == 1 ? '1 day' : '$days days',
+                words(streak, short: short),
                 maxLines: 1,
                 softWrap: false,
                 style: inline
-                    ? chromeStyle(
-                        size: 13,
-                        line: 16,
+                    ? inlineStyle(ink)
+                    : chromeStyle(
+                        size: 11,
+                        line: 12.5,
                         weight: AppWeight.regular,
                         color: ink,
                         tabular: true,
-                      )
-                    : _railLabel(ink),
+                      ),
               );
               return inline
                   ? Row(
                       mainAxisSize: MainAxisSize.min,
-                      spacing: 4,
+                      spacing: inlineGap,
                       children: [flame, label],
                     )
                   : Column(
                       mainAxisSize: MainAxisSize.min,
-                      children: [flame, const SizedBox(height: 4), label],
+                      children: [flame, const SizedBox(height: 3), label],
                     );
             },
           ),
@@ -493,7 +568,7 @@ class _RailSettings extends StatelessWidget {
         final palette = context.palette;
         final name = shortcut == null
             ? 'Settings'
-            : 'Settings · ${shortcut.displayLabel}';
+            : 'Settings · ${shortcut.keycapLabel}';
         final detail = [
           if (version.isNotEmpty) 'v$version',
           if (updateWaiting) 'Update available',
@@ -536,19 +611,25 @@ class _RailSettings extends StatelessWidget {
   }
 }
 
-/// Who is signed in, with a dot that says how sync is doing: the rail's way
-/// to Account & sync, and a phone Home's way to Settings.
+/// Who is signed in, with a dot while sync needs a look: the rail's way to
+/// Account & sync, and a phone Home's way to Settings.
 class AccountAvatar extends StatelessWidget {
   const AccountAvatar({
     super.key,
     required this.onPressed,
     this.label = 'Account & sync',
     this.user,
+    this.billing,
     this.syncStatus,
-    this.target = _extent,
-  });
+    this.signedOut,
+    this.extent = phoneExtent,
+    double? target,
+  }) : target = target ?? extent;
 
   final VoidCallback onPressed;
+
+  /// The circle: [railExtent] at the rail's foot, [phoneExtent] on a phone.
+  final double extent;
 
   /// The square a tap lands in, the circle at its centre: 44 on a phone,
   /// where every target is.
@@ -560,13 +641,29 @@ class AccountAvatar extends StatelessWidget {
   final AccountUser? user;
   final SyncStatus? syncStatus;
 
-  static const double _extent = 32;
+  /// The account's plan, for Pro's crown on the face.
+  final Billing? billing;
+
+  /// What to say while nobody is signed in to a build that has accounts, or
+  /// null while someone is: [signedOutLabel], or [signedOutAgainLabel] on a
+  /// device that was signed in before. The circle is then a person's outline
+  /// with a cloud struck through at its foot.
+  final String? signedOut;
+
+  static const String signedOutLabel =
+      'Not signed in. Notes are only on this device.';
+  static const String signedOutAgainLabel =
+      'Not signed in. New changes are only on this device.';
+
+  static const double railExtent = 28;
+  static const double phoneExtent = 32;
 
   String? get _status => switch (syncStatus) {
     null => null,
     SyncStatus.idle => 'Synced',
     SyncStatus.syncing => 'Syncing…',
     SyncStatus.offline => 'Offline. Will retry',
+    SyncStatus.unreachable => 'Can’t reach sync. Will retry',
     SyncStatus.signedOut => 'Checking your sign-in. Will retry',
     SyncStatus.locked => 'Locked',
     SyncStatus.outdated => 'Sync needs a newer version',
@@ -584,24 +681,34 @@ class AccountAvatar extends StatelessWidget {
         ? user.name
         : user.email;
     final status = _status;
-    // Sage while notes are going where they should, grey while the network
-    // is away, and the theme's error once it needs the reader.
+    // Nothing while notes are going where they should, grey while sync
+    // waits on the network or a new passphrase, and the theme's error once
+    // it needs the reader.
     final dot = switch (syncStatus) {
-      null => null,
-      SyncStatus.idle ||
-      SyncStatus.syncing => Theme.of(context).colorScheme.primary,
-      SyncStatus.offline || SyncStatus.keysChanged => palette.textTertiary,
+      null || SyncStatus.idle || SyncStatus.syncing => null,
+      SyncStatus.offline ||
+      SyncStatus.unreachable ||
+      SyncStatus.keysChanged => palette.textTertiary,
       _ => Theme.of(context).colorScheme.error,
     };
+    final letter = (extent * 0.43).roundToDouble();
     final photo = user?.image;
 
     final Widget face;
-    if (user != null && photo != null && photo.startsWith('data:image/')) {
-      face = ProfileAvatar(name: name, extent: _extent, image: photo);
+    final signedOut = this.signedOut;
+    if (signedOut != null) {
+      face = SignedOutFace(
+        key: const ValueKey('account-signed-out'),
+        extent: extent,
+      );
+    } else if (user != null &&
+        photo != null &&
+        photo.startsWith('data:image/')) {
+      face = ProfileAvatar(name: name, extent: extent, image: photo);
     } else {
       face = Container(
-        width: _extent,
-        height: _extent,
+        width: extent,
+        height: extent,
         alignment: Alignment.center,
         decoration: const BoxDecoration(
           shape: BoxShape.circle,
@@ -615,23 +722,24 @@ class AccountAvatar extends StatelessWidget {
             : Text(
                 avatarInitial(name),
                 textScaler: TextScaler.noScaling,
-                style: TextStyle(
-                  fontSize: AppTypeScale.control,
-                  height: 1,
-                  fontWeight: AppWeight.font(AppWeight.regular),
-                  fontVariations: AppWeight.wght(AppWeight.regular),
+                style: chromeStyle(
+                  size: letter,
+                  line: letter + 2,
+                  weight: AppWeight.regular,
                   color: palette.textPrimary,
+                  letterSpacing: 0,
                 ),
               ),
       );
     }
+    final said = signedOut == null ? label : '$label. $signedOut';
 
     return Tooltip(
-      message: [name.isEmpty ? label : name, ?status].join('\n'),
+      message: signedOut ?? [name.isEmpty ? label : name, ?status].join('\n'),
       child: Semantics(
         container: true,
         button: true,
-        label: [label, ?status].join(', '),
+        label: [said, ?status].join(', '),
         child: InkWell(
           onTap: onPressed,
           customBorder: const CircleBorder(),
@@ -643,11 +751,22 @@ class AccountAvatar extends StatelessWidget {
               child: Center(
                 child: SizedBox.square(
                   key: const ValueKey('account-circle'),
-                  dimension: _extent,
+                  dimension: extent,
                   child: Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      face,
+                      switch (billing) {
+                        final billing? when signedOut == null && user != null =>
+                          ListenableBuilder(
+                            listenable: billing,
+                            builder: (context, _) => CrownedFace(
+                              extent: extent,
+                              pro: billing.entitlements?.isPro ?? false,
+                              child: face,
+                            ),
+                          ),
+                        _ => face,
+                      },
                       if (dot != null)
                         Positioned(
                           right: -1,
@@ -668,6 +787,77 @@ class AccountAvatar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The account's circle while nobody is signed in: an outline of a person,
+/// and on the circle's edge at half past four a small cloud struck through,
+/// in a notch cut from the circle so it reads on any background. Shape tells
+/// it, not colour.
+class SignedOutFace extends StatelessWidget {
+  const SignedOutFace({super.key, required this.extent});
+
+  final double extent;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final badge = (extent * 0.34).roundToDouble();
+    final centre = extent / 2 * (1 + math.sqrt1_2);
+    return SizedBox.square(
+      dimension: extent,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          ClipPath(
+            clipper: _Notch(centre: centre, radius: badge / 2 + 1.5),
+            child: Container(
+              width: extent,
+              height: extent,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: palette.controlBackground,
+              ),
+              child: KapyIcon(
+                KapyIcons.personOutlined,
+                size: (extent * 0.53).roundToDouble(),
+                color: palette.textSecondary,
+              ),
+            ),
+          ),
+          Positioned(
+            left: centre - badge / 2,
+            top: centre - badge / 2,
+            child: KapyIcon(
+              KapyIcons.cloudOffRounded,
+              size: badge,
+              color: palette.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The circle less a round bite of [radius] at ([centre], [centre]).
+class _Notch extends CustomClipper<Path> {
+  const _Notch({required this.centre, required this.radius});
+
+  final double centre;
+  final double radius;
+
+  @override
+  Path getClip(Size size) => Path.combine(
+    PathOperation.difference,
+    Path()..addOval(Offset.zero & size),
+    Path()..addOval(
+      Rect.fromCircle(center: Offset(centre, centre), radius: radius),
+    ),
+  );
+
+  @override
+  bool shouldReclip(_Notch old) => old.centre != centre || old.radius != radius;
 }
 
 /// A round control at the rail's foot: the glyph alone until it is hovered.
@@ -711,45 +901,210 @@ class _Dot extends StatelessWidget {
   );
 }
 
-/// The tabs along a phone's bar (M01): Notes, which holds Home and the Tasks
-/// title beside it, Folders, which holds Drawings, and Kapy AI.
-enum PhoneTab { notes, folders, kapyAi }
+/// Where the regular layout's rail goes: the phone bar's tabs, and Tasks,
+/// which a phone reaches from Home's header.
+enum TouchSpace { notes, folders, kapyAi, tasks }
 
-/// A phone's way around: Notes, Folders and Kapy AI along the bottom, and the
-/// + on its own beside them. A tap on the + makes what the page on screen
-/// holds (on Tasks it adds a task); a long press offers [createActions], the
-/// rest of the desktop's New. Both phones float the same quiet pill over
-/// [child] (M01), Android's just clear of its own navigation.
+/// The rail of the regular layout, where a touch screen has room for the
+/// list beside the note (Duo, p-E-0): the + at its top, then Notes, Folders,
+/// Kapy AI and Tasks, the places the phone's bar goes, and at its foot the
+/// writing streak and S, which opens Settings. Folded, the same places are
+/// on the phone's bar.
+class TouchRail extends StatelessWidget {
+  const TouchRail({
+    super.key,
+    required this.space,
+    required this.onSelected,
+    required this.onCreate,
+    required this.onSettings,
+    this.showKapyAi = true,
+    this.tasks = true,
+    this.foldersDot = false,
+    this.streak,
+    this.user,
+    this.billing,
+    this.signedOut,
+  });
+
+  /// The place open, or null while none of the rail's is.
+  final TouchSpace? space;
+  final ValueChanged<TouchSpace> onSelected;
+  final VoidCallback onCreate;
+  final VoidCallback onSettings;
+
+  /// Kapy AI's place, only while it can be asked.
+  final bool showKapyAi;
+
+  /// Tasks' place, for a build with Tasks.
+  final bool tasks;
+
+  /// Something waits in Shared, which is in Folders.
+  final bool foldersDot;
+  final WritingStreak? streak;
+  final AccountUser? user;
+
+  /// The account's plan, for Pro's crown on the face.
+  final Billing? billing;
+
+  /// What S says while nobody is signed in, or null.
+  final String? signedOut;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final streak = this.streak;
+    Widget destination(
+      TouchSpace to,
+      KapyIconData icon,
+      String label, {
+      bool dot = false,
+    }) => Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: _RailItem(
+        key: ValueKey('touch-rail-${to.name}'),
+        icon: icon,
+        label: label,
+        selected: to == space,
+        onPressed: () => onSelected(to),
+        semanticLabel: dot ? '$label, new in Shared' : null,
+        dot: dot,
+        touch: true,
+      ),
+    );
+    return FocusTraversalGroup(
+      child: Material(
+        type: MaterialType.transparency,
+        child: Container(
+          width: SpacesRail.width + MediaQuery.paddingOf(context).left,
+          decoration: BoxDecoration(
+            color: palette.railBackground,
+            border: Border(
+              right: BorderSide(
+                color: palette.paneEdge,
+                width: AppHairline.of(context),
+              ),
+            ),
+          ),
+          child: SafeArea(
+            right: false,
+            child: Column(
+              children: [
+                // The places scroll rather than overflow on a phone on its
+                // side, the shortest window the rail is drawn in.
+                Expanded(
+                  child: ScrollConfiguration(
+                    behavior: ScrollConfiguration.of(
+                      context,
+                    ).copyWith(scrollbars: false),
+                    child: SingleChildScrollView(
+                      child: Column(
+                        children: [
+                          const SizedBox(height: 12),
+                          ToastClearance(
+                            child: _PlusButton(
+                              key: const ValueKey('touch-rail-new'),
+                              label: 'New',
+                              extent: 48,
+                              onPressed: onCreate,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          destination(
+                            TouchSpace.notes,
+                            KapyIcons.noteOutlined,
+                            'Notes',
+                          ),
+                          destination(
+                            TouchSpace.folders,
+                            KapyIcons.folderOutlined,
+                            'Folders',
+                            dot: foldersDot,
+                          ),
+                          if (showKapyAi)
+                            destination(
+                              TouchSpace.kapyAi,
+                              KapyIcons.sparklesOutlined,
+                              'Kapy AI',
+                            ),
+                          if (tasks)
+                            destination(
+                              TouchSpace.tasks,
+                              KapyIcons.checklistRounded,
+                              'Tasks',
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                if (streak != null && streak.days > 0)
+                  StreakMark(
+                    key: const ValueKey('touch-rail-streak'),
+                    streak: streak,
+                  ),
+                const SizedBox(height: 8),
+                AccountAvatar(
+                  key: const ValueKey('touch-rail-account'),
+                  label: 'Settings',
+                  target: 44,
+                  user: user,
+                  billing: billing,
+                  signedOut: signedOut,
+                  onPressed: onSettings,
+                ),
+                const SizedBox(height: 8),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The tabs along a phone's bar (M01): Notes, under its Notes and Folders
+/// headings, with Drawings and Shared as pages of Folders; Tasks; and Kapy AI.
+enum PhoneTab { notes, tasks, kapyAi }
+
+/// A phone's way around: Notes, Tasks and Kapy AI along the bottom, and the
+/// + on its own beside them. A tap or a hold on the + opens [createActions],
+/// the desktop's New, unless [onTapPlus] gives a tap its own. Both phones
+/// float the same quiet pill over [child] (M01), Android's just clear of its
+/// own navigation.
 class PhoneSpaces extends StatefulWidget {
   const PhoneSpaces({
     super.key,
     required this.tab,
     required this.onSelected,
-    required this.createLabel,
-    required this.onCreate,
     required this.createActions,
     required this.onCreateAction,
     required this.child,
+    this.showTasks = true,
     this.showKapyAi = true,
-    this.foldersDot = false,
+    this.notesDot = false,
+    this.onTapPlus,
+    this.plusLabel = 'New',
   });
 
   final PhoneTab tab;
   final ValueChanged<PhoneTab> onSelected;
 
-  /// What a tap on the + makes, such as "New note".
-  final String createLabel;
-  final VoidCallback onCreate;
   final List<KapyMenuAction> createActions;
   final ValueChanged<String> onCreateAction;
   final Widget child;
 
-  /// Whether the build carries Kapy AI, for its tab.
+  /// Whether the build carries Tasks and Kapy AI, for their tabs.
+  final bool showTasks;
   final bool showKapyAi;
 
-  /// Whether something waits in Shared, which Folders holds: a clay dot on
-  /// its icon from every tab, as Shared's tile counts it.
-  final bool foldersDot;
+  /// Whether something waits in Shared, under Notes' Folders heading: a clay
+  /// dot on Notes' icon, for a tab other than Notes to show it.
+  final bool notesDot;
+
+  /// What a tap on the + does instead of opening New, such as Tasks adding a
+  /// task, under [plusLabel]; a hold still opens New.
+  final VoidCallback? onTapPlus;
+  final String plusLabel;
 
   static const double _barHeight = 58;
   static const double _barLift = 30;
@@ -761,6 +1116,11 @@ class PhoneSpaces extends StatefulWidget {
   static double _lift(BuildContext context) => AppPlatform.isAndroid
       ? math.max(_barLift, MediaQuery.viewPaddingOf(context).bottom + 8)
       : _barLift;
+
+  /// From the screen's edge to the bar or the +: M01's 20, or 12 past a
+  /// side the system keeps for itself, such as the folded iPhone Duo's
+  /// status column, so neither reaches into it.
+  static double _sideMargin(double inset) => inset > 0 ? inset + 12 : 20;
 
   @override
   State<PhoneSpaces> createState() => _PhoneSpacesState();
@@ -821,7 +1181,8 @@ class _PhoneSpacesState extends State<PhoneSpaces>
     final palette = context.palette;
     final items = <({PhoneTab to, KapyIconData icon, String label})>[
       (to: PhoneTab.notes, icon: KapyIcons.noteOutlined, label: 'Notes'),
-      (to: PhoneTab.folders, icon: KapyIcons.folderOutlined, label: 'Folders'),
+      if (widget.showTasks)
+        (to: PhoneTab.tasks, icon: KapyIcons.checklistRounded, label: 'Tasks'),
       if (widget.showKapyAi)
         (
           to: PhoneTab.kapyAi,
@@ -834,8 +1195,8 @@ class _PhoneSpacesState extends State<PhoneSpaces>
       child: Builder(
         builder: (context) => _PlusButton(
           key: const ValueKey('phone-new'),
-          label: widget.createLabel,
-          onPressed: widget.onCreate,
+          label: widget.plusLabel,
+          onPressed: widget.onTapPlus ?? () => _showCreateMenu(context),
           onLongPress: () => _showCreateMenu(context),
         ),
       ),
@@ -871,7 +1232,12 @@ class _PhoneSpacesState extends State<PhoneSpaces>
         ],
       ),
       bottomNavigationBar: Padding(
-        padding: EdgeInsets.fromLTRB(16, 0, 16, PhoneSpaces._lift(context)),
+        padding: EdgeInsets.fromLTRB(
+          PhoneSpaces._sideMargin(MediaQuery.paddingOf(context).left),
+          0,
+          PhoneSpaces._sideMargin(MediaQuery.paddingOf(context).right),
+          PhoneSpaces._lift(context),
+        ),
         child: Row(
           children: [
             Expanded(
@@ -896,7 +1262,7 @@ class _PhoneSpacesState extends State<PhoneSpaces>
                           icon: item.icon,
                           label: item.label,
                           selected: item.to == widget.tab,
-                          dot: item.to == PhoneTab.folders && widget.foldersDot,
+                          dot: item.to == PhoneTab.notes && widget.notesDot,
                           onPressed: () => _select(item.to),
                         ),
                       ),
@@ -904,7 +1270,7 @@ class _PhoneSpacesState extends State<PhoneSpaces>
                 ),
               ),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 15),
             plus,
           ],
         ),
@@ -912,7 +1278,7 @@ class _PhoneSpacesState extends State<PhoneSpaces>
     );
   }
 
-  /// The rest of New (M05): the page dims behind it, all but the bar, and
+  /// New's menu (M05): the page dims behind it, all but the bar, and
   /// the + turns into a × that closes it, as a tap anywhere else does.
   void _showCreateMenu(BuildContext context) {
     final plus = _globalRect(context);
@@ -1004,7 +1370,7 @@ class _BarItem extends StatelessWidget {
                         top: -1,
                         right: -2,
                         child: Container(
-                          key: const ValueKey('bar-folders-dot'),
+                          key: const ValueKey('bar-notes-dot'),
                           width: 6,
                           height: 6,
                           decoration: const BoxDecoration(
@@ -1031,7 +1397,11 @@ class _BarItem extends StatelessWidget {
                     fontSize: 11.5,
                     height: 14 / 11.5,
                     fontWeight: AppWeight.font(AppWeight.regular),
-                    fontVariations: AppWeight.wght(AppWeight.regular),
+                    fontVariations: AppWeight.wght(
+                      AppWeight.regular,
+                      size: 11.5,
+                    ),
+                    letterSpacing: 0.1,
                     color: ink,
                   ),
                 ),
@@ -1051,13 +1421,17 @@ class _PlusButton extends StatelessWidget {
     super.key,
     required this.label,
     this.icon = KapyIcons.addRounded,
+    this.extent = PhoneSpaces._plusExtent,
     required this.onPressed,
     this.onLongPress,
   });
 
   final String label;
   final KapyIconData icon;
+  final double extent;
   final VoidCallback onPressed;
+
+  /// What a hold does, where it differs from a tap.
   final VoidCallback? onLongPress;
 
   @override
@@ -1066,7 +1440,6 @@ class _PlusButton extends StatelessWidget {
     return Semantics(
       button: true,
       label: label,
-      onLongPressHint: onLongPress == null ? null : 'More to make',
       excludeSemantics: true,
       onTap: onPressed,
       onLongPress: onLongPress,
@@ -1076,10 +1449,10 @@ class _PlusButton extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onPressed,
-          onLongPress: onLongPress,
+          onLongPress: onLongPress ?? onPressed,
           splashFactory: NoSplash.splashFactory,
           child: SizedBox.square(
-            dimension: PhoneSpaces._plusExtent,
+            dimension: extent,
             child: Center(
               child: KapyIcon(icon, size: 24, color: palette.onAccent),
             ),

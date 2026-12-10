@@ -14,7 +14,6 @@
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:integration_test/integration_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/platform.dart';
@@ -29,7 +28,9 @@ import 'package:kapy_notes/ui/editor/note_editor.dart' show NoteEditor;
 import 'package:kapy_notes/ui/sidebar.dart' show NoteRow;
 import 'package:material_ui/material_ui.dart';
 
+import '../test/support/store_updates.dart';
 import 'keyboard_support.dart';
+import 'offline_binding.dart';
 import 'rates_support.dart';
 import 'screenshot.dart';
 
@@ -57,7 +58,7 @@ Map<String, Object?> _note(String id, String body, DateTime edited) => {
 };
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  offlineBinding();
 
   testWidgets('a note is one level over its list: Back, the edge swipe and '
       "Android's back go to that list, never to another note; the week turns "
@@ -100,6 +101,7 @@ void main() {
     await tester.pumpWidget(
       KapyNotesApp(
         store: store,
+        storeUpdates: quietStoreUpdates(store),
         notes: notes,
         rates: offlineRates(store),
         prefs: prefs,
@@ -120,11 +122,17 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    /// A phone opens a note with the keyboard down (KAPY-192,
+    /// test/phone_back_keyboard_test.dart), and it stays down.
+    Future<void> keyboardDown() async {
+      await settleKeyboard(tester, up: false);
+      expect(tester.view.viewInsets.bottom, 0);
+    }
+
     Future<void> openArjun() async {
       await tap(find.widgetWithText(NoteRow, 'Call with Arjun'));
       expect(header, findsOneWidget);
-      FocusManager.instance.primaryFocus?.unfocus();
-      await settleKeyboard(tester, up: false);
+      await keyboardDown();
     }
 
     /// The phone's own back: iOS's swipe in from the left edge, or Android's
@@ -164,8 +172,8 @@ void main() {
     await phoneBack();
     atHome("the phone's back");
 
-    // (b) A note opened from inside another, here from its week, takes the
-    // first one's place, so Back, either way, still goes to Home.
+    // (b) Another day picked in the note's week shows that day's note in
+    // place of this one, so Back, either way, still goes to Home.
     for (final byButton in [true, false]) {
       await openArjun();
       await tap(find.byKey(const ValueKey('day-strip-2025-11-18')));
@@ -175,23 +183,22 @@ void main() {
         findsOneWidget,
         reason: 'no note stacked under it',
       );
-      FocusManager.instance.primaryFocus?.unfocus();
-      await settleKeyboard(tester, up: false);
+      await keyboardDown();
       byButton ? await tap(back) : await phoneBack();
       atHome(byButton ? 'Back from a note opened from a note' : 'phone back');
     }
 
     // A note opened in Folders goes back to its folder.
-    await tap(find.byKey(const ValueKey('bar-folders')));
+    await tap(find.byKey(const ValueKey('home-title-folders')));
     await tap(find.byKey(ValueKey('folder-${work.id}')));
     await tap(find.widgetWithText(NoteRow, 'Acme brief'));
     expect(header, findsOneWidget);
-    FocusManager.instance.primaryFocus?.unfocus();
-    await settleKeyboard(tester, up: false);
+    await keyboardDown();
     await phoneBack();
     expect(header, findsNothing);
     expect(find.byKey(ValueKey('phone-folder-${work.id}')), findsOneWidget);
     await tap(find.byKey(const ValueKey('bar-notes')));
+    await tap(find.byKey(const ValueKey('home-title-notes')));
     atHome('the Notes tab');
 
     // (d) The week turns by a swipe, and by Previous week and Next week.

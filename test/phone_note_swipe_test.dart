@@ -349,24 +349,36 @@ void main() {
       expect(notes.tombstones, isEmpty);
     });
 
-    testWidgets("the page's own Delete takes the reader back to Home, whose "
-        "notice's Undo puts the note back in the list", (tester) async {
+    testWidgets("the page's own Delete closes the note's tab and shows the "
+        "tab beside it, and the notice's Undo brings both back", (
+      tester,
+    ) async {
       prefs.askBeforeDeleting = false;
       await pump(tester);
       final before = _titles(tester);
+      Finder tab(String id) => find.byKey(ValueKey('phone-tab-$id'));
       await tester.tap(_row('Budget'));
       await tester.pumpAndSettle();
+      expect(tab('groceries'), findsOneWidget);
+      expect(tab('budget'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('page-more')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Delete note'));
       await tester.pumpAndSettle();
-      expect(_row('Budget'), findsNothing);
       expect(find.text('Moved to Recently deleted'), findsOneWidget);
+      expect(tab('budget'), findsNothing);
+      expect(tab('offsite'), findsOneWidget);
+      expect(prefs.lastOpenedNoteId, 'offsite');
 
       await tester.tap(find.text('Undo'));
       await tester.pumpAndSettle();
-      expect(_titles(tester), before);
       expect(notes.byId('budget')!.isTrashed, isFalse);
+      expect(tab('budget'), findsOneWidget);
+      expect(prefs.lastOpenedNoteId, 'budget');
+
+      await tester.tap(find.byKey(const ValueKey('note-back')));
+      await tester.pumpAndSettle();
+      expect(_titles(tester), before);
     });
   });
 
@@ -667,7 +679,7 @@ void main() {
       final work = folders.create('Work')!;
       folders.file(['offsite', 'budget'], work.id);
       await pump(tester);
-      await tester.tap(find.byKey(const ValueKey('bar-folders')));
+      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(ValueKey('folder-${work.id}')));
       await tester.pumpAndSettle();
@@ -708,14 +720,17 @@ void main() {
       expect(page, findsNothing);
       expect(BackEntry.anyOpen, isFalse);
 
-      await tester.tap(find.byKey(const ValueKey('bar-folders')));
+      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
       await tester.pumpAndSettle();
       if (page.evaluate().isEmpty) {
         await tester.tap(
           find.byWidgetPredicate(
             (widget) =>
                 widget.key is ValueKey<String> &&
-                (widget.key! as ValueKey<String>).value.startsWith('folder-'),
+                (widget.key! as ValueKey<String>).value.startsWith('folder-') &&
+                !(widget.key! as ValueKey<String>).value.startsWith(
+                  'folder-chevron-',
+                ),
           ),
         );
         await tester.pumpAndSettle();
@@ -769,6 +784,7 @@ void main() {
 
   group("Home's page swipe", () {
     final tasksPage = find.byType(TasksScreen);
+    final foldersPage = find.byKey(const ValueKey('folders-drawings-tile'));
 
     testWidgets('a drag on a row opens the row and stays on Notes', (
       tester,
@@ -779,13 +795,14 @@ void main() {
       expect(tasksPage, findsNothing);
     });
 
-    testWidgets('a drag on the header turns to Tasks', (tester) async {
+    testWidgets('a drag on the header turns to Folders', (tester) async {
       await pump(tester);
       await _drag(tester, find.byKey(const ValueKey('home-title-notes')), -200);
-      expect(tasksPage, findsOneWidget);
+      expect(foldersPage, findsOneWidget);
+      expect(tasksPage, findsNothing);
     });
 
-    testWidgets('a drag on the empty space under the rows turns to Tasks', (
+    testWidgets('a drag on the empty space under the rows turns to Folders', (
       tester,
     ) async {
       await pump(tester);
@@ -793,7 +810,7 @@ void main() {
       expect(below, lessThan(700));
       await tester.dragFrom(Offset(200, below), const Offset(-200, 0));
       await tester.pumpAndSettle();
-      expect(tasksPage, findsOneWidget);
+      expect(foldersPage, findsOneWidget);
     });
   });
 
@@ -848,7 +865,7 @@ void main() {
       folders.file(['budget'], clients.id);
       prefs.setFolderOpen(work.id, true);
       await pump(tester);
-      await tester.tap(find.byKey(const ValueKey('bar-folders')));
+      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(ValueKey('folder-${clients.id}')));
@@ -872,7 +889,7 @@ void main() {
       await notes.load();
       final drawing = notes.create(drawing: true);
       await pump(tester);
-      await tester.tap(find.byKey(const ValueKey('bar-folders')));
+      await tester.tap(find.byKey(const ValueKey('home-title-folders')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('folders-drawings-tile')));
       await tester.pumpAndSettle();
@@ -944,8 +961,8 @@ void main() {
       final before = notes.byId('offsite')!;
       expect(before.isDirty, isFalse);
 
-      notes.archiveAll(['offsite']);
-      notes.undoArchive(before, index);
+      final archived = notes.archiveAll(['offsite']);
+      notes.undoArchive(archived);
       final back = notes.byId('offsite')!;
       expect(back.isArchived, isFalse);
       expect(notes.indexOf('offsite'), index);
@@ -959,26 +976,35 @@ void main() {
     test('keeps the exact time when the server holds another', () async {
       await notes.load();
       final before = notes.byId('offsite')!;
-      final index = notes.indexOf('offsite');
-      notes.archiveAll(['offsite']);
+      final archived = notes.archiveAll(['offsite']);
       notes.markSynced(notes: [notes.byId('offsite')!]);
-      notes.undoArchive(before, index);
+      notes.undoArchive(archived);
       final back = notes.byId('offsite')!;
       expect(back.updatedAt, before.updatedAt);
       expect(back.isDirty, isTrue);
     });
 
+    test('puts several back at once, each at its own place', () async {
+      await notes.load();
+      final order = [for (final note in notes.notes) note.id];
+      final archived = notes.archiveAll(['offsite', 'budget']);
+      expect(archived, hasLength(2));
+      expect(notes.byId('budget')!.isArchived, isTrue);
+      notes.undoArchive(archived);
+      expect([for (final note in notes.notes) note.id], order);
+      expect(notes.byId('budget')!.isArchived, isFalse);
+      expect(notes.byId('offsite')!.isArchived, isFalse);
+    });
+
     test('leaves a note restored or deleted since', () async {
       await notes.load();
-      final before = notes.byId('offsite')!;
-      final index = notes.indexOf('offsite');
-      notes.archiveAll(['offsite']);
+      final archived = notes.archiveAll(['offsite']);
       notes.restoreAll(['offsite']);
       final restored = notes.byId('offsite')!;
-      notes.undoArchive(before, index);
+      notes.undoArchive(archived);
       expect(notes.byId('offsite')!.updatedAt, restored.updatedAt);
       notes.deleteAll({'offsite'});
-      notes.undoArchive(before, index);
+      notes.undoArchive(archived);
       expect(notes.byId('offsite'), isNull);
     });
   });

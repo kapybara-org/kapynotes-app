@@ -7,6 +7,7 @@ import '../data/clean_copies.dart';
 import '../data/voice_prefs.dart';
 import '../speech/local_model_store.dart';
 import '../speech/local_models.dart';
+import 'noise_background.dart';
 import 'noise_removal.dart';
 
 /// Where Remove noise stands for one recording.
@@ -61,6 +62,11 @@ enum NoiseProblem {
 /// One for the whole app rather than one per window, because a run takes
 /// minutes on a phone and must carry on when the window that started it
 /// closes. The cards in the note read it too.
+///
+/// A run also carries on with the app out of sight, through [background],
+/// and outlives the app itself: the recordings being cleaned are kept in
+/// [VoicePrefs.noisePending], with the pieces already cleaned on disk, and
+/// [resumePending] carries on from there at the next launch.
 class NoiseRemovals extends ChangeNotifier {
   NoiseRemovals({
     required this.models,
@@ -69,6 +75,7 @@ class NoiseRemovals extends ChangeNotifier {
     required Future<File?> Function(String hash) originals,
     required void Function(String hash) switched,
     this.model = noiseRemovalModel,
+    this.background,
     NoiseRemover? remover,
   }) : _copies = copies,
        _originals = originals,
@@ -86,6 +93,10 @@ class NoiseRemovals extends ChangeNotifier {
   /// What [models] fetches for it.
   final DownloadableModel model;
   final VoicePrefs prefs;
+
+  /// Null where the app keeps running out of sight anyway: on a computer,
+  /// and in tests.
+  final NoiseBackground? background;
   final CleanCopies _copies;
   final Future<File?> Function(String hash) _originals;
 
@@ -140,23 +151,34 @@ class NoiseRemovals extends ChangeNotifier {
   ///
   /// Completes with null once it plays, or when [stop] called it off, and
   /// with what went wrong otherwise. A second call while one runs joins it.
-  Future<NoiseProblem?> turnOn(String hash) async {
+  /// [asked] is whether somebody did something just now that started it.
+  Future<NoiseProblem?> turnOn(String hash, {bool asked = true}) async {
     final running = _jobs[hash];
     if (running != null) {
       if (!running.stopped) return running.done.future;
       // A stopped run still unwinding, which may be a download another
       // recording shares: let it finish, then start again.
       await running.done.future;
-      return turnOn(hash);
+      return turnOn(hash, asked: asked);
     }
-    final job = _Job();
+    final job = _Job(hash);
     _jobs[hash] = job;
-    final problem = await _existing(hash) != null
-        ? null
-        : await _run(hash, job);
+    NoiseProblem? problem;
+    if (await _existing(hash) == null) {
+      job.shown = true;
+      prefs.setNoisePending(hash, true);
+      unawaited(background?.begin(hash, asked: asked));
+      problem = await _run(hash, job);
+    }
     _jobs.remove(hash);
     job.done.complete(problem);
+    // The app is going away: the next launch carries on.
+    if (job.halted) return null;
     final made = await _existing(hash) != null;
+    prefs.setNoisePending(hash, false);
+    if (job.shown) {
+      unawaited(background?.end(hash, removed: made && !job.stopped));
+    }
     // Stopped once the copy was already written: kept, and the original
     // still plays, because that is what Stop promised.
     if (!made) {
@@ -201,6 +223,15 @@ class NoiseRemovals extends ChangeNotifier {
     unawaited(turnOn(hash));
   }
 
+  /// Carries on with the runs the app went away in the middle of, from the
+  /// pieces they had finished. Called once the notes are loaded, since the
+  /// recordings come from them.
+  void resumePending() {
+    for (final hash in prefs.noisePending) {
+      if (!_jobs.containsKey(hash)) unawaited(turnOn(hash, asked: false));
+    }
+  }
+
   /// Fetches the model ahead of the first recording, for the setting. A
   /// failure is not final: the next recording asks again.
   Future<void> prepare() async {
@@ -214,10 +245,10 @@ class NoiseRemovals extends ChangeNotifier {
   Future<NoiseProblem?> _run(String hash, _Job job) async {
     try {
       final weights = await _model(job);
-      if (job.stopped) return null;
+      if (job.stopped || job.halted) return null;
       if (weights == null) return NoiseProblem.couldNotDownload;
       final original = await _originals(hash);
-      if (job.stopped) return null;
+      if (job.stopped || job.halted) return null;
       if (original == null) return NoiseProblem.notDownloaded;
       job.state = const NoiseState(NoiseStage.removing);
       _notify();
@@ -228,6 +259,7 @@ class NoiseRemovals extends ChangeNotifier {
       );
       job.run = run;
       if (job.stopped) run.cancel();
+      if (job.halted) run.halt();
       void tick() => _step(job, NoiseStage.removing, run.progress.value);
       run.progress.addListener(tick);
       try {
@@ -239,7 +271,7 @@ class NoiseRemovals extends ChangeNotifier {
     } on NoiseRemovalException catch (error) {
       debugPrint('KapyNotes: noise removal stopped: $error');
       switch (error.failure) {
-        case NoiseRemovalFailure.cancelled:
+        case NoiseRemovalFailure.cancelled || NoiseRemovalFailure.halted:
           return null;
         case NoiseRemovalFailure.storage:
           return NoiseProblem.noSpace;
@@ -285,6 +317,9 @@ class NoiseRemovals extends ChangeNotifier {
     if ((progress * 100).floor() == (job.state.progress * 100).floor()) return;
     job.state = NoiseState(stage, progress: progress);
     _notify();
+    if (stage == NoiseStage.removing) {
+      unawaited(background?.progress(job.hash, progress));
+    }
   }
 
   Future<void> _look(String hash) async {
@@ -306,12 +341,15 @@ class NoiseRemovals extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  /// Halts every run rather than stopping it: the app is going away, not
+  /// the person changing their mind, so the next launch carries on.
   @override
   void dispose() {
     _disposed = true;
     for (final job in _jobs.values) {
-      job.stopped = true;
-      job.run?.cancel();
+      job.halted = true;
+      job.run?.halt();
+      if (job.shown) unawaited(background?.end(job.hash, removed: false));
     }
     models.dispose();
     super.dispose();
@@ -319,9 +357,19 @@ class NoiseRemovals extends ChangeNotifier {
 }
 
 class _Job {
+  _Job(this.hash);
+
+  final String hash;
   NoiseState state = NoiseState.off;
   NoiseRemovalRun? run;
   bool stopped = false;
+
+  /// Ended by [NoiseRemovals.dispose], to be carried on at the next launch.
+  bool halted = false;
+
+  /// Made work, rather than finding the copy already there, so it was shown
+  /// outside the app and is pending until it ends.
+  bool shown = false;
   final Completer<NoiseProblem?> done = Completer();
 }
 

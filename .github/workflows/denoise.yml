@@ -43,7 +43,7 @@ jobs:
           - { runner: windows-latest, dir: windows-x64, targets: x86_64-pc-windows-msvc }
           - { runner: ubuntu-22.04, dir: android, targets: aarch64-linux-android armv7-linux-androideabi x86_64-linux-android }
           # One macOS job for all five Apple targets: those runners are scarce.
-          - { runner: macos-latest, dir: apple, targets: aarch64-apple-darwin x86_64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios }
+          - { runner: xcode-27, dir: apple, targets: aarch64-apple-darwin x86_64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios }
     defaults:
       run:
         shell: bash
@@ -113,7 +113,7 @@ jobs:
 
   collect:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/download-artifact@v4
         with:

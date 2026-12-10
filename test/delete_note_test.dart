@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/app.dart';
 import 'package:kapy_notes/core/platform.dart';
 import 'package:kapy_notes/core/toast.dart';
+import 'package:kapy_notes/data/editor_workspace.dart';
 import 'package:kapy_notes/data/folders.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/note.dart';
@@ -14,13 +15,16 @@ import 'package:kapy_notes/data/onboarding.dart';
 import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/tags.dart';
+import 'package:kapy_notes/data/writing_streak.dart';
 import 'package:kapy_notes/ui/context_menu.dart';
 import 'package:kapy_notes/ui/hidden_notes_gate.dart';
 import 'package:kapy_notes/ui/notes_list.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
+import 'package:kapy_notes/ui/sidebar_timestamp.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_test.dart' show MemoryStore;
+import 'support/clock.dart';
 import 'test_fonts.dart';
 
 /// Delete in a note's right-click menu, and the question in front of it.
@@ -35,6 +39,9 @@ class _OpenGate implements HiddenNotesGate {
 
   @override
   Future<bool> unlock(BuildContext context) async => true;
+
+  @override
+  Future<bool> isConfigured() async => true;
 
   @override
   Future<bool> usesPin() async => false;
@@ -53,6 +60,7 @@ Future<void> _pump(
   TagStore? tags,
   FolderStore? folders,
   NoteDayStore? days,
+  List<String>? open,
 }) async {
   AppPlatform.debugTargetPlatformOverride = platform;
   addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
@@ -64,6 +72,18 @@ Future<void> _pump(
   for (final body in bodies) {
     notes.create();
     notes.updateBody(notes.notes.first.id, body);
+  }
+  if (open != null) {
+    store.data[EditorWorkspace.storeKey] = {
+      'shown': WritingStreak.dayOf(notes.now()),
+      'tabs': [
+        for (final title in open)
+          {
+            'panes': [_note(title).id],
+          },
+      ],
+      'tab': 0,
+    };
   }
   prefs.load();
   if (!prefs.sidebarVisible) prefs.toggleSidebar();
@@ -277,19 +297,40 @@ void main() {
     expect(find.text('Delete note?'), findsOneWidget);
   });
 
-  testWidgets('the open note gives way to the next one down, as archiving it '
-      'would', (tester) async {
-    await _pump(tester);
+  testWidgets('deleting the open note closes its tab, bringing the tab beside '
+      'it forward, and opens nothing in its place', (tester) async {
+    notes = NotesStore(store, now: noonClock());
+    await _pump(tester, open: ['Third']);
     prefs.askBeforeDeleting = false;
+    final tabs = find.byWidgetPredicate(
+      (widget) =>
+          widget.key is ValueKey<String> &&
+          (widget.key! as ValueKey<String>).value.startsWith('close-tab-'),
+    );
+    expect(tester.widget<NoteRow>(_row('Third')).selected, isTrue);
     await tester.tap(_row('Second'));
     await tester.pumpAndSettle();
     expect(tester.widget<NoteRow>(_row('Second')).selected, isTrue);
+    expect(tabs, findsNWidgets(2));
 
     await _delete(tester, 'Second');
 
     expect(_row('Second'), findsNothing);
-    expect(tester.widget<NoteRow>(_row('First')).selected, isTrue);
-    expect(tester.widget<NoteRow>(_row('Third')).selected, isFalse);
+    expect(tabs, findsOneWidget);
+    expect(tester.widget<NoteRow>(_row('Third')).selected, isTrue);
+    expect(tester.widget<NoteRow>(_row('First')).selected, isFalse);
+
+    await _delete(tester, 'Third');
+
+    expect(tabs, findsNothing);
+    expect(tester.widget<NoteRow>(_row('First')).selected, isFalse);
+    final now = notes.now();
+    expect(
+      find.text(
+        SidebarTimestamp.fullDay(DateTime(now.year, now.month, now.day)),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('deleting several archived notes asks with the count even '
@@ -384,7 +425,8 @@ void main() {
     testWidgets('on ${platform.name}, Archive note names the chord the '
         'person bound, as the menu names Open in new tab', (tester) async {
       (ShortcutPrefs(store)..load()).update(ShortcutAction.deleteNote, binding);
-      await _pump(tester, platform: platform);
+      notes = NotesStore(store, now: noonClock());
+      await _pump(tester, platform: platform, open: ['Third']);
       final second = _note('Second');
 
       await _rightClick(tester, 'Second');
@@ -453,6 +495,67 @@ void main() {
     expect(notes.byId(second.id)!.isTrashed, isTrue);
     expect(notes.hiddenNotes, isEmpty);
     expect(notes.tombstones, isEmpty);
+  });
+
+  group('Moved to Archive, with Undo', () {
+    Future<void> archive(WidgetTester tester, String title) async {
+      final note = _note(title);
+      await _rightClick(tester, title);
+      await tester.tap(_item('archive', note));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('offers Undo, which puts the note back in its place and '
+        'opens it again where it was open', (tester) async {
+      await _pump(tester);
+      await tester.tap(_row('Second'));
+      await tester.pumpAndSettle();
+
+      await archive(tester, 'Second');
+      expect(find.text('Moved to Archive'), findsOneWidget);
+      final undo = tester.getRect(find.text('Undo'));
+      final view = tester.getRect(find.text('View'));
+      expect(undo.right, lessThan(view.left), reason: 'Undo comes first');
+      expect(_titles(tester), ['Third', 'First']);
+      expect(_note('Second').isArchived, isTrue);
+
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(_note('Second').isArchived, isFalse);
+      expect(_titles(tester), ['Third', 'Second', 'First']);
+      expect(tester.widget<NoteRow>(_row('Second')).selected, isTrue);
+      expect(prefs.lastOpenedNoteId, _note('Second').id);
+    });
+
+    testWidgets('keeps View after Undo, which opens Archive on the note', (
+      tester,
+    ) async {
+      await _pump(tester);
+      await archive(tester, 'Second');
+
+      await tester.tap(find.text('View'));
+      await tester.pumpAndSettle();
+      expect(find.text('Moved to Archive'), findsNothing);
+      expect(_note('Second').isArchived, isTrue);
+      expect(_titles(tester), ['Second']);
+      expect(tester.widget<NoteRow>(_row('Second')).selected, isTrue);
+    });
+
+    testWidgets('stays eight seconds, as a delete’s Undo does', (tester) async {
+      final animated = Toast.debugAnimateLifetimeInTests;
+      Toast.debugAnimateLifetimeInTests = true;
+      addTearDown(() => Toast.debugAnimateLifetimeInTests = animated);
+      await _pump(tester);
+
+      await _rightClick(tester, 'Second');
+      await tester.tap(_item('archive', _note('Second')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 7800));
+      expect(find.text('Undo'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Undo'), findsNothing);
+    });
   });
 
   group('Note deleted, with Undo', () {
@@ -538,7 +641,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await _delete(tester, 'Second');
-      expect(tester.widget<NoteRow>(_row('First')).selected, isTrue);
+      expect(tester.widget<NoteRow>(_row('First')).selected, isFalse);
 
       await tester.tap(find.text('Undo'));
       await tester.pumpAndSettle();
@@ -555,13 +658,13 @@ void main() {
         await tester.tap(_row('Second'));
         await tester.pumpAndSettle();
         await _delete(tester, 'Second');
-        await tester.tap(_row('Third'));
+        await tester.tap(_row('First'));
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('Undo'));
         await tester.pumpAndSettle();
         expect(_row('Second'), findsOneWidget);
-        expect(tester.widget<NoteRow>(_row('Third')).selected, isTrue);
+        expect(tester.widget<NoteRow>(_row('First')).selected, isTrue);
         expect(tester.widget<NoteRow>(_row('Second')).selected, isFalse);
       },
     );

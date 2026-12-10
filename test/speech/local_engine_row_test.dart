@@ -176,7 +176,7 @@ void main() {
 
     expect(find.byKey(const ValueKey('local-transcription-line')), findsOne);
     expect(find.byKey(const ValueKey('local-summary-line')), findsOne);
-    expect(find.text('Not available on this device'), findsNWidgets(2));
+    expect(find.textContaining('Not available on this '), findsNWidgets(2));
     expect(find.text('Speech model'), findsNothing);
     expect(find.text('Download'), findsNothing);
   });
@@ -195,7 +195,7 @@ void main() {
 
     // The name and the size, which are the two anybody weighs, and the
     // attribution the licence asks for.
-    expect(find.text('Speech model · 670 MB download'), findsOneWidget);
+    expect(find.text('670 MB download'), findsOneWidget);
     expect(find.text('CC-BY-4.0'), findsOneWidget);
     expect(
       find.textContaining('Turns speech into text on this device'),
@@ -309,11 +309,7 @@ void main() {
     addTearDown(noise.dispose);
     await _openVoicePane(tester, voicePrefs: voicePrefs, noise: noise);
 
-    expect(find.text('Always remove noise from recordings'), findsOneWidget);
-    expect(
-      find.text('From each new recording. Your original is kept'),
-      findsOneWidget,
-    );
+    expect(find.text('Remove background noise'), findsOneWidget);
     expect(voicePrefs.removeNoise, isFalse);
 
     await tester.tap(find.byKey(const ValueKey('voice-remove-noise-toggle')));
@@ -325,7 +321,7 @@ void main() {
     tester,
   ) async {
     await _openVoicePane(tester);
-    expect(find.text('Always remove noise from recordings'), findsNothing);
+    expect(find.text('Remove background noise'), findsNothing);
   });
 }
 

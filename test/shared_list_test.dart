@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/data/note.dart';
 import 'package:kapy_notes/sync/sharing.dart';
 import 'package:kapy_notes/sync/spaces.dart';
+import 'package:kapy_notes/ui/hugged_text.dart';
 import 'package:kapy_notes/ui/sidebar.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -99,7 +100,15 @@ void main() {
   /// Whether [title]'s row sits under [heading] and above anything below
   /// it in the list.
   void expectUnder(WidgetTester tester, String title, String heading) {
-    double top(String text) => tester.getTopLeft(find.text(text)).dy;
+    double top(String text) {
+      final hugged = find.byWidgetPredicate(
+        (widget) => widget is HuggedText && widget.span.toPlainText() == text,
+      );
+      return tester
+          .getTopLeft(hugged.evaluate().isEmpty ? find.text(text) : hugged)
+          .dy;
+    }
+
     expect(top(heading), lessThan(top(title)));
     final headings = find.byWidgetPredicate(
       (widget) =>

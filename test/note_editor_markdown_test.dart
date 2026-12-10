@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, PointerScrollEvent;
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter_math_fork/flutter_math.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +15,7 @@ import 'package:kapy_notes/data/note_format.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/celebrate.dart';
 import 'package:kapy_notes/ui/editor/highlighting_controller.dart';
+import 'package:kapy_notes/ui/editor/markdown_syntax.dart';
 import 'package:kapy_notes/ui/editor/note_editor.dart';
 import 'package:kapy_notes/ui/editor/note_field.dart';
 import 'package:kapy_notes/ui/editor/note_sliver.dart';
@@ -374,6 +376,29 @@ void main() {
       expect(controllerOf(tester).text, '1. first\n');
     });
 
+    testWidgets('"- " on the bullet Return left keeps it one bullet, at the '
+        'margin', (tester) async {
+      AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      await tester.pumpWidget(harness('- milk'));
+      await tester.pumpAndSettle();
+      controllerOf(tester).selection = const TextSelection.collapsed(offset: 6);
+      await tester.pump();
+
+      for (final typed in ['- milk\n', '- milk\n- -', '- milk\n- - ']) {
+        await tester.enterNote(typed);
+        await tester.pumpAndSettle();
+      }
+      expect(controllerOf(tester).text, '- milk\n- ');
+
+      await tester.enterNote('- milk\n- eggs');
+      await tester.pumpAndSettle();
+      final items = MarkdownAnalyzer.analyzeWhole(
+        controllerOf(tester).text,
+      ).listItems;
+      expect([for (final item in items) item.depth], [0, 0]);
+    }, variant: TargetPlatformVariant.all());
+
     testWidgets('inside a code block, Enter is only a new line', (
       tester,
     ) async {
@@ -732,16 +757,25 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       expect(find.byKey(const ValueKey('slash-command-menu')), findsNothing);
-      expect(controllerOf(tester).text, '/');
+      expect(
+        controllerOf(tester).text,
+        '',
+        reason: 'a "/" typed for the menu goes with it',
+      );
 
       await tester.enterNote('/table');
+      await tester.pump();
+      await tester.pump();
+      expect(find.byKey(const ValueKey('slash-command-menu')), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pump();
       await tester.pump();
       expect(
         find.byKey(const ValueKey('slash-command-menu')),
         findsNothing,
-        reason: 'Escape leaves this slash literal until it is removed',
+        reason: 'Escape leaves a slash line that arrived whole literal',
       );
+      expect(controllerOf(tester).text, '/table');
 
       await tester.enterNote('10 / 2');
       await tester.pump();
@@ -780,20 +814,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         controllerOf(tester).text,
-        '| Column 1 | Column 2 | Column 3 |\n'
+        '|  |  |  |\n'
         '| --- | --- | --- |\n'
         '|  |  |  |\n'
         '|  |  |  |',
       );
       expect(
         controllerOf(tester).selection,
-        const TextSelection(baseOffset: 2, extentOffset: 10),
+        const TextSelection.collapsed(offset: 2),
       );
       expect(find.byKey(const ValueKey('slash-command-menu')), findsNothing);
     });
 
-    testWidgets('a table from the slash menu opens on its first cell, with '
-        'the placeholder selected to type over', (tester) async {
+    testWidgets('a table from the slash menu opens on its first cell, whose '
+        'grey label typing replaces and the note never keeps', (tester) async {
       AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
       addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
       await tester.pumpWidget(harness('', autofocus: true));
@@ -815,15 +849,55 @@ void main() {
           )
           .controller
           .value;
-      expect(typing.text, 'Column 1');
-      expect(
-        typing.selection,
-        const TextSelection(baseOffset: 0, extentOffset: 8),
-      );
+      expect(typing.text, isEmpty);
+      final field = tester.widget<TextField>(cell);
+      expect(field.decoration!.hintText, 'Column 1');
+      expect(controllerOf(tester).text, isNot(contains('Column')));
 
       await tester.enterText(cell, 'Item');
       await tester.pumpAndSettle();
-      expect(controllerOf(tester).text, startsWith('| Item | Column 2 |\n'));
+      expect(controllerOf(tester).text, startsWith('| Item |  |\n'));
+
+      // The next header starts empty too, with its own label, and what is
+      // pasted there is all it holds. A pause first, so that the paste is an
+      // undo of its own.
+      await tester.pump(const Duration(seconds: 1));
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(cell).controller!.text, isEmpty);
+      expect(tester.widget<TextField>(cell).decoration!.hintText, 'Column 2');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async => switch (call.method) {
+          'Clipboard.getData' => {'text': 'Cost'},
+          'Clipboard.hasStrings' => {'value': true},
+          _ => null,
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      final primary = defaultTargetPlatform == TargetPlatform.macOS
+          ? LogicalKeyboardKey.metaLeft
+          : LogicalKeyboardKey.controlLeft;
+      await tester.sendKeyDownEvent(primary);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
+      await tester.sendKeyUpEvent(primary);
+      await tester.pumpAndSettle();
+      expect(controllerOf(tester).text, startsWith('| Item | Cost |\n'));
+
+      // Undo takes the header back to empty, and its label shows again.
+      await tester.sendKeyDownEvent(primary);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      await tester.sendKeyUpEvent(primary);
+      await tester.pumpAndSettle();
+      expect(controllerOf(tester).text, startsWith('| Item |  |\n'));
+      expect(tester.widget<TextField>(cell).controller!.text, isEmpty);
+      expect(tester.widget<TextField>(cell).decoration!.hintText, 'Column 2');
+      expect(controllerOf(tester).text, isNot(contains('Column')));
     }, variant: TargetPlatformVariant.desktop());
 
     testWidgets('inserts every structural text command from search', (
@@ -912,7 +986,7 @@ void main() {
       expect(enabled, isNull, reason: 'nothing had to be switched on');
       expect(
         controllerOf(tester).text,
-        '| Column 1 | Column 2 |\n'
+        '|  |  |\n'
         '| --- | --- |\n'
         '|  |  |',
       );
@@ -997,7 +1071,7 @@ void main() {
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter, platform: 'windows');
       await tester.pump();
-      expect(controllerOf(tester).text, startsWith('| Column 1'));
+      expect(controllerOf(tester).text, startsWith('|  |  |\n| --- |'));
 
       await tester.sendKeyDownEvent(
         LogicalKeyboardKey.controlLeft,
@@ -1087,7 +1161,7 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(
-        harness('- 5\n\n> 6 * 7\n\n    9 * 8\n\n~~5~~ 11\n\\- 13'),
+        harness('- 5 * 1\n\n> 6 * 7\n\n    9 * 8\n\n~~5~~ 11 * 1\n\\- 13 * 1'),
       );
       await tester.pumpAndSettle();
 
@@ -1145,7 +1219,7 @@ void main() {
       expect(find.text('https://docs.example/start'), findsOneWidget);
     });
 
-    testWidgets('one written in a comment keeps the comment colour', (
+    testWidgets('one written in a comment looks like any other (KAP-604)', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -1162,8 +1236,11 @@ void main() {
         KapyTheme.darkPalette.accentText,
       );
       expect(styleOf(tester, 'the docs').decoration, TextDecoration.underline);
-      expect(styleOf(tester, 'the guide').color, KapyTheme.darkPalette.comment);
-      expect(styleOf(tester, 'the guide').fontStyle, FontStyle.italic);
+      expect(
+        styleOf(tester, 'the guide').color,
+        KapyTheme.darkPalette.accentText,
+      );
+      expect(styleOf(tester, 'the guide').fontStyle, isNot(FontStyle.italic));
 
       await tester.tapAt(centerOf(tester, 'the guide'));
       await tester.pumpAndSettle();
@@ -1297,7 +1374,7 @@ void main() {
       await tester.enterText(field, 'a | b\nc');
       await tester.pumpAndSettle();
 
-      expect(tester.widget<TextField>(field).controller!.text, r'a \| b<br>c');
+      expect(tester.widget<TextField>(field).controller!.text, 'a \\| b\nc');
       expect(latest, '| a | b |\n| --- | --- |\n| a \\| b<br>c | 4 |');
     });
 
@@ -1338,7 +1415,45 @@ void main() {
       expect(editing(), isEmpty, reason: 'the new row\'s first cell');
     });
 
-    testWidgets('Return moves down the column and appends at the bottom', (
+    testWidgets('what is typed straight after Tab adds a row goes into the '
+        'new cell alone', (tester) async {
+      // The Linux pass on 1.35.21: Tab off a header with two lines, then
+      // "Item" before the next frame, wrote "line one<br>line twoItem": the
+      // field still held the cell it had left, and its words went with the
+      // typing into the new row.
+      AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      const body = 'Table\n\n| line one<br>line two |\n| --- |';
+      String? latest;
+      await tester.pumpWidget(
+        harness(body, onBodyChanged: (value) => latest = value),
+      );
+      await tester.pumpAndSettle();
+      final header = body.indexOf('| line');
+      await tester.tapAt(centerOfRange(tester, header, header + 1));
+      await tester.pumpAndSettle();
+      final cell = find.byKey(const ValueKey('table-cell-editor'));
+      TextEditingController field() =>
+          tester.widget<TextField>(cell).controller!;
+      expect(field().text, 'line one\nline two');
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      // The keys that follow, as the text input sends them: onto whatever the
+      // field holds now, before a frame has placed it over the new cell.
+      final typed = '${field().text}Item';
+      tester.testTextInput.updateEditingValue(
+        TextEditingValue(
+          text: typed,
+          selection: TextSelection.collapsed(offset: typed.length),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(latest, '$body\n| Item |');
+      expect(field().text, 'Item');
+    }, variant: TargetPlatformVariant.desktop());
+
+    testWidgets('Return starts a new line in the cell, kept as <br>', (
       tester,
     ) async {
       const body = '| a | b |\n| --- | --- |\n| Tea | 4 |';
@@ -1350,12 +1465,14 @@ void main() {
       final rowStart = body.indexOf('| Tea');
       await tester.tapAt(centerOfRange(tester, rowStart, rowStart + 1));
       await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(await tester.sendKeyEvent(LogicalKeyboardKey.enter), isFalse);
+      await tester.enterText(
+        find.byKey(const ValueKey('table-cell-editor')),
+        'Tea\nand cake',
+      );
       await tester.pumpAndSettle();
 
-      expect(latest, '$body\n|  |  |');
-      final cell = find.byKey(const ValueKey('table-cell-editor'));
-      expect(tester.widget<TextField>(cell).controller!.text, isEmpty);
+      expect(latest, '| a | b |\n| --- | --- |\n| Tea<br>and cake | 4 |');
     });
 
     testWidgets('every keystroke stays in the cell, not only the first', (
@@ -1377,7 +1494,7 @@ void main() {
       await tester.tapAt(centerOfRange(tester, rowStart, rowStart + 1));
       await tester.pumpAndSettle();
       // Down a row, so the note's parked caret has somewhere new to go.
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
 
       for (final typed in ['Teas', 'Teas a', 'Teas an', 'Teas and']) {
@@ -1411,7 +1528,9 @@ void main() {
       TextEditingController field() =>
           tester.widget<TextField>(cell).controller!;
 
-      // The caret is at the end of `Tea`, so Right has nowhere left to go.
+      // With the caret at the end of `Tea`, Right has nowhere left to go.
+      field().selection = const TextSelection.collapsed(offset: 3);
+      await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pumpAndSettle();
       expect(field().text, '4');
@@ -2464,25 +2583,361 @@ void main() {
         },
       );
 
-      testWidgets(
-        'a long line wraps inside the panel, every row in the inset',
-        (tester) async {
-          final long = List.filled(40, 'word').join(' ');
-          final field = await pump(
-            tester,
-            'Note\n${fence}python\n$long\n$fence\nafter',
+      group('a line longer than the panel scrolls sideways (KAP-739)', () {
+        final long = List.filled(40, 'word').join(' ');
+        final body = 'Note\n${fence}python\n$long\nend\n$fence\nafter';
+
+        Offset onLong(NoteDriver field, WidgetTester tester, [int into = 4]) {
+          final caret = field.caretRect(
+            TextPosition(offset: at(tester, long) + into),
           );
+          return field.toGlobal(Offset(caret.left + 1, caret.center.dy));
+        }
+
+        double leftOfLong(NoteDriver field, WidgetTester tester) => field
+            .boxesFor(
+              TextSelection(
+                baseOffset: at(tester, long),
+                extentOffset: at(tester, long) + 1,
+              ),
+            )
+            .single
+            .left;
+
+        testWidgets('it stays on one row, starting in the inset', (
+          tester,
+        ) async {
+          final field = await pump(tester, body);
           final rows = field.state.layout.paragraphOf(2).computeLineMetrics();
-          expect(rows.length, greaterThan(1));
-          for (final row in rows) {
-            expect(row.left, closeTo(inset, 0.5));
-            expect(
-              row.left + row.width,
-              lessThanOrEqualTo(field.columnWidth - inset + 0.5),
+          expect(rows, hasLength(1));
+          expect(rows.single.left, closeTo(inset, 0.5));
+          final block = field.state.layout.sideBlockOf(2)!;
+          expect(field.state.layout.sideBlockOf(3), block);
+          expect(field.state.layout.sideBlockOf(5), isNull);
+          expect(field.state.layout.sideExtent(block), greaterThan(100));
+        });
+
+        testWidgets(
+          'a wheel turned with Shift scrolls the block, and only it',
+          (tester) async {
+            final field = await pump(tester, body);
+            final layout = field.state.layout;
+            final block = layout.sideBlockOf(2)!;
+            final after = field.boxesFor(
+              TextSelection(
+                baseOffset: at(tester, 'after'),
+                extentOffset: at(tester, 'after') + 1,
+              ),
             );
+            final mouse = TestPointer(1, PointerDeviceKind.mouse);
+            await tester.sendEventToBinding(mouse.hover(onLong(field, tester)));
+            await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+            await tester.sendEventToBinding(mouse.scroll(const Offset(0, 120)));
+            await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+            await tester.pump();
+            expect(layout.sideScrolled(block), closeTo(120, 0.5));
+            expect(leftOfLong(field, tester), closeTo(inset - 120, 0.5));
+            final afterNow = field.boxesFor(
+              TextSelection(
+                baseOffset: at(tester, 'after'),
+                extentOffset: at(tester, 'after') + 1,
+              ),
+            );
+            expect(afterNow.single.left, after.single.left);
+
+            await tester.sendEventToBinding(
+              mouse.scroll(const Offset(-5000, 0)),
+            );
+            await tester.pump();
+            expect(layout.sideScrolled(block), 0);
+            await tester.sendEventToBinding(
+              mouse.scroll(const Offset(5000, 0)),
+            );
+            await tester.pump();
+            expect(layout.sideScrolled(block), layout.sideExtent(block));
+          },
+        );
+
+        testWidgets('a click on scrolled code puts the caret where it lands', (
+          tester,
+        ) async {
+          final field = await pump(tester, body);
+          final layout = field.state.layout;
+          final block = layout.sideBlockOf(2)!;
+          layout.scrollSideways(block, 200);
+          await tester.pump();
+          expect(layout.sideScrolled(block), 200);
+
+          final target = at(tester, long) + 60;
+          final caret = field.caretRect(TextPosition(offset: target));
+          expect(caret.left, inInclusiveRange(0, field.columnWidth));
+          final gesture = await tester.startGesture(
+            field.toGlobal(Offset(caret.left + 1, caret.center.dy)),
+            kind: PointerDeviceKind.mouse,
+          );
+          await gesture.up();
+          await tester.pumpAndSettle();
+          expect(field.value.selection.baseOffset, target);
+          expect(layout.sideScrolled(block), 200);
+        });
+
+        /// The columns of the long line that hold anything but the panel's
+        /// colour, inside its 1px border, as the screen draws them.
+        Future<List<int>> inkOnLong(
+          WidgetTester tester,
+          NoteDriver field,
+        ) async {
+          final panel = tester.element(noteField).palette.codePanel;
+          final first = field
+              .boxesFor(
+                TextSelection(
+                  baseOffset: at(tester, long),
+                  extentOffset: at(tester, long) + 1,
+                ),
+              )
+              .single;
+          final top = field.toGlobal(Offset(0, first.top + 2));
+          final bottom = field.toGlobal(Offset(0, first.bottom - 2));
+          final left = field.toGlobal(Offset.zero).dx;
+          final boundary = tester.renderObject<RenderRepaintBoundary>(
+            find.byType(RepaintBoundary).first,
+          );
+          final origin = boundary.localToGlobal(Offset.zero);
+          final image = await tester.runAsync(boundary.toImage);
+          final data = await tester.runAsync(image!.toByteData);
+          bool inked(int x, int y) {
+            final at =
+                ((y - origin.dy.round()) * image.width +
+                    (left.round() + x - origin.dx.round())) *
+                4;
+            return data!.getUint8(at) != (panel.toARGB32() >> 16) & 0xFF ||
+                data.getUint8(at + 1) != (panel.toARGB32() >> 8) & 0xFF ||
+                data.getUint8(at + 2) != panel.toARGB32() & 0xFF;
           }
-        },
-      );
+
+          return [
+            for (var x = 2; x < field.columnWidth.floor() - 2; x++)
+              if ([
+                for (var y = top.dy.round(); y < bottom.dy.round(); y++) y,
+              ].any((y) => inked(x, y)))
+                x,
+          ];
+        }
+
+        testWidgets(
+          'scrolled sideways, the code keeps the padding on both sides',
+          (tester) async {
+            AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+            addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+            final field = await pump(tester, body);
+            final layout = field.state.layout;
+            final block = layout.sideBlockOf(2)!;
+
+            layout.scrollSideways(block, 200);
+            await tester.pump();
+            final scrolled = await inkOnLong(tester, field);
+            expect(scrolled, isNotEmpty);
+            expect(
+              scrolled.first,
+              greaterThanOrEqualTo(inset.floor()),
+              reason: 'no writing in the padding on the left',
+            );
+
+            layout.scrollSideways(block, 100000);
+            await tester.pump();
+            final end = await inkOnLong(tester, field);
+            expect(end.first, greaterThanOrEqualTo(inset.floor()));
+            expect(
+              end.last,
+              lessThanOrEqualTo((field.columnWidth - inset).ceil()),
+              reason: 'no writing in the padding on the right at the end',
+            );
+          },
+          variant: TargetPlatformVariant.desktop(),
+        );
+
+        testWidgets(
+          'the caret at the end of a long line shows whole beside the padding',
+          (tester) async {
+            AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
+            addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+            final field = await pump(tester, body);
+            await tester.tapAt(onLong(field, tester));
+            await tester.pump();
+            field.controller.selection = TextSelection.collapsed(
+              offset: at(tester, long) + long.length,
+            );
+            await tester.pump();
+            final column = field.columnWidth;
+            final shown = await inkOnLong(tester, field);
+            expect(
+              shown.where((x) => x > column - inset.ceil()),
+              isNotEmpty,
+              reason: 'the caret reaches into the right padding',
+            );
+          },
+          variant: const TargetPlatformVariant({
+            TargetPlatform.linux,
+            TargetPlatform.windows,
+          }),
+        );
+
+        testWidgets('a wheel without Shift leaves the block where it is', (
+          tester,
+        ) async {
+          final field = await pump(tester, body);
+          final layout = field.state.layout;
+          final mouse = TestPointer(1, PointerDeviceKind.mouse);
+          await tester.sendEventToBinding(mouse.hover(onLong(field, tester)));
+          await tester.sendEventToBinding(mouse.scroll(const Offset(0, 120)));
+          await tester.pump();
+          expect(layout.sideScrolled(layout.sideBlockOf(2)!), 0);
+        });
+
+        testWidgets('a finger dragged sideways over the code scrolls it', (
+          tester,
+        ) async {
+          final field = await pump(tester, body);
+          final layout = field.state.layout;
+          final block = layout.sideBlockOf(2)!;
+          final from = onLong(field, tester, 30);
+          final gesture = await tester.startGesture(
+            from,
+            kind: PointerDeviceKind.touch,
+          );
+          for (var i = 1; i <= 50; i++) {
+            await gesture.moveTo(from - Offset(4.0 * i, 0));
+            await tester.pump(const Duration(milliseconds: 8));
+          }
+          await gesture.up();
+          await tester.pumpAndSettle();
+          expect(layout.sideScrolled(block), greaterThan(150));
+          expect(field.value.text, body);
+        });
+
+        testWidgets('its scrollbar shows on hover and drags the block', (
+          tester,
+        ) async {
+          final field = await pump(tester, body);
+          final layout = field.state.layout;
+          final block = layout.sideBlockOf(2)!;
+          final line = onLong(field, tester);
+          ({int block, double ratio})? barAt(Offset where) =>
+              layout.sideBarAt(where);
+          Offset? findBar() {
+            for (var y = line.dy; y < line.dy + 6 * field.rowHeight; y++) {
+              for (final x in [line.dx, line.dx + 8, line.dx + 20]) {
+                if (barAt(Offset(x, y)) != null) return Offset(x, y);
+              }
+            }
+            return null;
+          }
+
+          expect(findBar(), isNull);
+          final mouse = await tester.createGesture(
+            kind: PointerDeviceKind.mouse,
+          );
+          addTearDown(mouse.removePointer);
+          await mouse.addPointer(location: line);
+          await mouse.moveTo(line + const Offset(1, 0));
+          await tester.pump();
+          final bar = findBar();
+          expect(bar, isNotNull);
+          expect(barAt(bar!)!.block, block);
+
+          final selection = field.value.selection;
+          await mouse.moveTo(bar);
+          await mouse.down(bar);
+          await tester.pump();
+          for (var i = 1; i <= 5; i++) {
+            await mouse.moveTo(bar + Offset(10.0 * i, 0));
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          await mouse.up();
+          await tester.pumpAndSettle();
+          expect(layout.sideScrolled(block), greaterThan(50));
+          expect(field.value.selection, selection);
+
+          await mouse.moveTo(
+            field.toGlobal(
+              field.caretRect(TextPosition(offset: at(tester, 'after'))).center,
+            ),
+          );
+          await tester.pump();
+          expect(findBar(), isNull);
+        });
+
+        testWidgets('the caret moved past the panel brings its spot in view', (
+          tester,
+        ) async {
+          final field = await pump(tester, body);
+          final layout = field.state.layout;
+          final block = layout.sideBlockOf(2)!;
+          field.controller.selection = TextSelection.collapsed(
+            offset: at(tester, long) + long.length,
+          );
+          await tester.pumpAndSettle();
+          expect(layout.sideScrolled(block), greaterThan(0));
+          final caret = field.caretRect(
+            TextPosition(offset: at(tester, long) + long.length),
+          );
+          expect(caret.left, lessThanOrEqualTo(field.columnWidth));
+          expect(caret.left, greaterThanOrEqualTo(0));
+          field.controller.selection = TextSelection.collapsed(
+            offset: at(tester, long),
+          );
+          await tester.pumpAndSettle();
+          expect(layout.sideScrolled(block), 0);
+        });
+        testWidgets(
+          'a line made or taken away just above it keeps it scrolled',
+          (tester) async {
+            final field = await pump(
+              tester,
+              'Note\nabove\n${fence}python\n$long\nend\n$fence\nafter',
+            );
+            final layout = field.state.layout;
+            final mouse = TestPointer(1, PointerDeviceKind.mouse);
+            await tester.sendEventToBinding(mouse.hover(onLong(field, tester)));
+            await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+            await tester.sendEventToBinding(mouse.scroll(const Offset(0, 120)));
+            await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+            await tester.pump();
+            expect(
+              layout.sideScrolled(layout.sideBlockOf(3)!),
+              closeTo(120, 0.5),
+            );
+
+            Future<void> edit(int at, int removed, String typed) async {
+              field.controller.value = TextEditingValue(
+                text: field.value.text.replaceRange(at, at + removed, typed),
+                selection: TextSelection.collapsed(offset: at + typed.length),
+              );
+              await tester.pumpAndSettle();
+            }
+
+            // ↵ at the end of the line above the fence, then ⌫ back.
+            await edit(at(tester, 'above') + 5, 0, '\n');
+            expect(
+              layout.sideScrolled(layout.sideBlockOf(4)!),
+              closeTo(120, 0.5),
+            );
+            expect(leftOfLong(field, tester), closeTo(inset - 120, 0.5));
+            await edit(at(tester, 'above') + 5, 1, '');
+            expect(
+              layout.sideScrolled(layout.sideBlockOf(3)!),
+              closeTo(120, 0.5),
+            );
+            // The line above taken away altogether.
+            await edit(at(tester, 'above'), 6, '');
+            expect(
+              layout.sideScrolled(layout.sideBlockOf(2)!),
+              closeTo(120, 0.5),
+            );
+            expect(leftOfLong(field, tester), closeTo(inset - 120, 0.5));
+          },
+        );
+      });
     });
 
     group('as a golden', () {

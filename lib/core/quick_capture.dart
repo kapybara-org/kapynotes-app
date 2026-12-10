@@ -30,7 +30,12 @@ enum LaunchIntent {
   /// A tap on a recording's notification on Android, or its Live Activity on
   /// the iPhone: back to the note being recorded into. With no recording
   /// left to go back to, an ordinary launch.
-  recording;
+  recording,
+
+  /// A tap on the notification that says noise was removed, on Android: the
+  /// note that holds the recording, which the tap names
+  /// ([QuickCapture.takeNoiseNote]).
+  noiseRemoved;
 
   /// Whether this arrival belongs in the note last written in.
   ///
@@ -43,7 +48,9 @@ enum LaunchIntent {
     LaunchIntent.continueWriting ||
     LaunchIntent.dictate ||
     LaunchIntent.capture => true,
-    LaunchIntent.open || LaunchIntent.recording => false,
+    LaunchIntent.open ||
+    LaunchIntent.recording ||
+    LaunchIntent.noiseRemoved => false,
   };
 }
 
@@ -145,9 +152,26 @@ class QuickCapture {
     return late ?? Future.value(LaunchIntent.open);
   }
 
+  /// The note a tap on Remove noise's notification named, until it is
+  /// collected.
+  static String? _noiseNote;
+
+  /// The note [LaunchIntent.noiseRemoved] opens. Collected once.
+  static String? takeNoiseNote() {
+    final id = _noiseNote;
+    _noiseNote = null;
+    return id;
+  }
+
   /// The intent the platform named, or [LaunchIntent.open] for a name this
   /// version of the app does not know — an older app under a newer widget.
+  /// Remove noise's notification names its note after the intent.
   static LaunchIntent _named(String? name) {
+    final noise = '${LaunchIntent.noiseRemoved.name}:';
+    if (name != null && name.startsWith(noise)) {
+      _noiseNote = name.substring(noise.length);
+      return LaunchIntent.noiseRemoved;
+    }
     for (final intent in LaunchIntent.values) {
       if (intent.name == name) return intent;
     }

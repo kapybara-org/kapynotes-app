@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -458,16 +459,14 @@ void main() {
     );
     tearDown(() {
       AppPlatform.debugTargetPlatformOverride = null;
-      messenger.setMockMethodCallHandler(StoreUpdates.playChannel, null);
+      messenger.setMockMethodCallHandler(StoreUpdates.channel, null);
     });
 
-    void play(Object? Function() reply) => messenger.setMockMethodCallHandler(
-      StoreUpdates.playChannel,
-      (call) async {
-        expect(call.method, 'check');
-        return reply();
-      },
-    );
+    void play(Object? Function() reply) =>
+        messenger.setMockMethodCallHandler(StoreUpdates.channel, (call) async {
+          expect(call.method, 'check');
+          return reply();
+        });
 
     test('names the update it has by its build', () async {
       play(() => {'available': true, 'versionCode': 47});
@@ -479,6 +478,18 @@ void main() {
       expect(updates.update?.build, 47);
       expect(updates.update?.name, '47');
       expect(updates.isLatest, isFalse);
+    });
+
+    test('an update Play finished downloading while the app was away waits '
+        'for Restart', () async {
+      play(() => {'available': true, 'versionCode': 47, 'downloaded': true});
+      final updates = _asking(
+        _Store(),
+        MockClient((_) async => http.Response('', 500)),
+      );
+      await updates.check();
+      expect(updates.downloaded, isTrue);
+      expect(updates.noticeShown, isTrue);
     });
 
     test('with nothing newer, this is the latest', () async {
@@ -541,6 +552,272 @@ void main() {
       await updates.loadNotes();
       expect(updates.update?.build, 48);
       expect(updates.noteFor(updates.update!), isNull);
+    });
+  });
+  group("Home's notice", () {
+    /// When the App Store released a version, [age] ago.
+    String releasedAgo(Duration age) =>
+        clock.now().subtract(age).toUtc().toIso8601String();
+
+    Future<StoreUpdates> offered(StoreOffer offer, {LocalStore? store}) async {
+      final updates = fakeStoreUpdates(
+        store ?? _Store(),
+        answer: () async => offer,
+      );
+      await updates.check();
+      return updates;
+    }
+
+    test('waits until the App Store has had the update out three days, '
+        'while Settings says so straight away', () async {
+      for (final (age, shown) in [
+        (Duration.zero, false),
+        (const Duration(days: 2, hours: 23), false),
+        (const Duration(days: 3), true),
+        (const Duration(days: 40), true),
+      ]) {
+        final updates = await offered(
+          StoreOffer(version: '1.35.5', released: releasedAgo(age)),
+        );
+        expect(updates.update?.version, '1.35.5', reason: '$age');
+        expect(updates.noticeShown, shown, reason: '$age');
+      }
+    });
+
+    test('says nothing of a version that is not newer, nor of one released '
+        'on a day nobody can read', () async {
+      final old = releasedAgo(const Duration(days: 9));
+      for (final offer in [
+        StoreOffer(version: '1.35.4', released: old),
+        StoreOffer(version: '1.35.3', released: old),
+        const StoreOffer(version: '1.35.5'),
+        const StoreOffer(version: '1.35.5', released: 'last week'),
+        StoreOffer(
+          version: '1.35.5',
+          released: releasedAgo(const Duration(days: -4)),
+        ),
+      ]) {
+        expect(
+          (await offered(offer)).noticeShown,
+          isFalse,
+          reason: offer.released,
+        );
+      }
+    });
+
+    test('on Android, waits until Play has offered the update three days, '
+        'counting the days since it said so', () async {
+      for (final (days, shown) in [
+        (null, false),
+        (0, false),
+        (2, false),
+        (3, true),
+      ]) {
+        final updates = await offered(StoreOffer(build: 47, staleDays: days));
+        expect(updates.update?.build, 47);
+        expect(updates.noticeShown, shown, reason: '$days');
+      }
+
+      // Two days, as Play said a day ago: three now.
+      final store = _Store();
+      _answered(store, const Duration(hours: 25), {
+        'build': 47,
+        'staleDays': 2,
+      });
+      final later = fakeStoreUpdates(
+        store,
+        answer: () async => throw const SocketException('offline'),
+      );
+      await later.check();
+      expect(later.noticeShown, isTrue);
+    });
+
+    test('a store that does not answer shows nothing', () async {
+      for (final answer in <Future<StoreOffer?> Function()>[
+        () async => null,
+        () async => throw const SocketException('offline'),
+        () async => throw PlatformException(code: 'ERROR_APP_NOT_OWNED'),
+      ]) {
+        final updates = fakeStoreUpdates(_Store(), answer: answer);
+        await updates.check();
+        expect(updates.noticeShown, isFalse);
+      }
+    });
+
+    test('closed, it stays away for seven days, whatever comes out in '
+        'them', () async {
+      final store = _Store();
+      final old = releasedAgo(const Duration(days: 5));
+      final updates = await offered(
+        StoreOffer(version: '1.35.5', released: old),
+        store: store,
+      );
+      var told = 0;
+      updates.addListener(() => told++);
+      updates.closeNotice();
+      expect(told, 1);
+      expect(updates.noticeShown, isFalse);
+      expect(
+        updates.update?.version,
+        '1.35.5',
+        reason: 'Settings still says so',
+      );
+
+      // The next release, a day on: still closed.
+      _answered(store, const Duration(hours: 25), {
+        'version': '1.35.6',
+        'released': old,
+      });
+      final next = fakeStoreUpdates(store);
+      await next.check();
+      expect(next.update?.version, '1.35.6');
+      expect(next.noticeShown, isFalse);
+
+      final now = clock.now();
+      for (final (since, shown) in [
+        (const Duration(days: 6, hours: 23), false),
+        (const Duration(days: 7), true),
+        // The clock put back before the close: no longer closed.
+        (const Duration(hours: -1), true),
+      ]) {
+        withClock(Clock.fixed(now.subtract(since)), next.closeNotice);
+        expect(next.noticeShown, shown, reason: '$since');
+      }
+    });
+  });
+
+  group('opening the update', () {
+    final calls = <MethodCall>[];
+    late List<Uri> launched;
+    late bool launches;
+
+    StoreUpdates updates() => fakeStoreUpdates(
+      _Store(),
+      launch: (listing) async {
+        launched.add(listing);
+        return launches;
+      },
+    );
+
+    void store(Object? Function(MethodCall call) reply) {
+      messenger.setMockMethodCallHandler(StoreUpdates.channel, (call) async {
+        calls.add(call);
+        return reply(call);
+      });
+    }
+
+    /// Google Play, telling the app how its download went.
+    Future<void> told(String state) => messenger.handlePlatformMessage(
+      StoreUpdates.channel.name,
+      const StandardMethodCodec().encodeMethodCall(
+        MethodCall('installState', state),
+      ),
+      (_) {},
+    );
+
+    setUp(() {
+      calls.clear();
+      launched = [];
+      launches = true;
+    });
+    tearDown(() {
+      AppPlatform.debugTargetPlatformOverride = null;
+      messenger.setMockMethodCallHandler(StoreUpdates.channel, null);
+    });
+
+    test("on an iPhone, the App Store's page for Kapy Notes opens over the "
+        'app, and nothing else once it closes', () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      store((_) => 'closed');
+      expect(await updates().openUpdate(), isTrue);
+      expect(calls.single.method, 'open');
+      expect(calls.single.arguments, {'id': 6807810082});
+      expect(launched, isEmpty);
+    });
+
+    test("when the App Store's page can't load, the store opens in its own "
+        'app, then on the web, and says when neither would', () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      for (final reply in <Object? Function(MethodCall)>[
+        (_) => 'failed',
+        (_) => 'no-screen',
+        (_) => null,
+        (_) => throw PlatformException(code: 'StoreKit'),
+        (_) => throw MissingPluginException(),
+      ]) {
+        store(reply);
+        launched = [];
+        launches = true;
+        expect(await updates().openUpdate(), isTrue);
+        expect(launched, [StoreUpdates.appStoreApp]);
+
+        launched = [];
+        launches = false;
+        expect(await updates().openUpdate(), isFalse);
+        expect(launched, [StoreUpdates.appStoreApp, StoreUpdates.appStorePage]);
+      }
+    });
+
+    test("on Android, Play's own sheet downloads it while the app stays in "
+        'use, and Restart installs it', () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+      store((call) => call.method == 'open' ? 'downloading' : null);
+      final play = updates();
+      var heard = 0;
+      play.addListener(() => heard++);
+      expect(await play.openUpdate(), isTrue);
+      expect(calls.single.method, 'open');
+      expect(calls.single.arguments, isNull);
+      expect(launched, isEmpty);
+      expect(play.downloaded, isFalse);
+      expect(play.noticeShown, isFalse, reason: 'nothing offered yet');
+
+      await told('downloaded');
+      expect(play.downloaded, isTrue);
+      expect(play.noticeShown, isTrue);
+      expect(heard, 1);
+
+      expect(await play.restart(), isTrue);
+      expect(calls.last.method, 'restart');
+
+      await told('failed');
+      expect(play.downloaded, isFalse);
+      expect(heard, 2);
+    });
+
+    test("Play's sheet closed is left at that, and an update already "
+        'downloaded goes straight to Restart', () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+      store((_) => 'declined');
+      expect(await updates().openUpdate(), isTrue);
+      expect(launched, isEmpty);
+
+      store((_) => 'downloaded');
+      final ready = updates();
+      expect(await ready.openUpdate(), isTrue);
+      expect(ready.downloaded, isTrue);
+      expect(launched, isEmpty);
+    });
+
+    test('a copy Play did not install, or Play erring, opens the Play Store '
+        'instead', () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+      for (final reply in <Object? Function(MethodCall)>[
+        (_) => null,
+        (_) => throw PlatformException(code: 'ERROR_APP_NOT_OWNED'),
+      ]) {
+        store(reply);
+        launched = [];
+        launches = false;
+        expect(await updates().openUpdate(), isFalse);
+        expect(launched, [StoreUpdates.playApp, StoreUpdates.playPage]);
+      }
+    });
+
+    test('a restart Play refuses says so', () async {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+      store((_) => throw PlatformException(code: 'restart'));
+      expect(await updates().restart(), isFalse);
     });
   });
 }

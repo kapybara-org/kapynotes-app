@@ -31,6 +31,18 @@ class LocalStore {
   bool _dirty = false;
   bool _disposed = false;
 
+  /// Counts every change, and how many of them the file holds. A write that
+  /// waited behind another often finds that one already took its change,
+  /// since a write reads the store when it encodes, not when it was asked
+  /// for. Each write encodes the whole store, notes and all, so writing the
+  /// same bytes again costs a large store's worth of memory for nothing.
+  int _changes = 0;
+  int _onDisk = 0;
+
+  /// How many times the file has been written.
+  @visibleForTesting
+  int writeCount = 0;
+
   /// Whether everything put here is on disk, still on its way there, or
   /// failed its last write, which is tried again after [retry].
   final ValueNotifier<StoreWrite> writes = ValueNotifier(StoreWrite.written);
@@ -56,7 +68,17 @@ class LocalStore {
 
   Map<String, Object?> get data => _data;
 
+  /// What older builds kept here that nothing reads any more, such as the
+  /// per-day tab order: dropped as the store loads, and gone from the file
+  /// with its next write.
+  static const retiredKeys = ['dayTabs.v1'];
+
   Future<void> load() => _loadFuture ??= _load();
+
+  /// Whether [load] found a file from an earlier run, rather than starting
+  /// a new install's store.
+  bool get foundOnDisk => _foundOnDisk;
+  bool _foundOnDisk = false;
 
   Future<void> _load() async {
     try {
@@ -66,12 +88,18 @@ class LocalStore {
       if (!await file.exists()) return;
       final text = await file.readAsString();
       if (text.trim().isEmpty) return;
+      _foundOnDisk = true;
       // Small files are cheaper inline. Large note histories parse elsewhere
       // so storage hydration never stalls the launch editor's input isolate.
       final decoded = text.length < 64 * 1024
           ? jsonDecode(text)
           : await Isolate.run<Object?>(() => jsonDecode(text));
       if (decoded is Map<String, Object?>) _data = decoded;
+      for (final key in retiredKeys) {
+        if (!_data.containsKey(key)) continue;
+        put(key, null);
+        _data.remove(key);
+      }
     } catch (error, stack) {
       // A corrupt or unreadable store must not stop the app from opening;
       // it starts empty and the next successful write repairs it.
@@ -81,6 +109,7 @@ class LocalStore {
 
   void put(String key, Object? value) {
     _data[key] = value;
+    _changes++;
     _dirty = true;
     if (writes.value == StoreWrite.written) writes.value = StoreWrite.pending;
     // A retry waiting out a failed write must not hold this keystroke. The
@@ -99,6 +128,7 @@ class LocalStore {
   /// choice gets lost.
   void putNow(String key, Object? value) {
     _data[key] = value;
+    _changes++;
     _dirty = true;
     if (writes.value == StoreWrite.written) writes.value = StoreWrite.pending;
     _retryTimer?.cancel();
@@ -126,7 +156,7 @@ class LocalStore {
     late final Future<void> next;
     next = () async {
       if (previous != null) await previous;
-      final wrote = await _write();
+      final wrote = _onDisk == _changes || await _write();
       // A dispose during the write must not schedule a retry or touch
       // [writes], which is already disposed.
       if (_disposed) return;
@@ -152,6 +182,7 @@ class LocalStore {
       // Every keystroke lands here a quarter of a second later, so this is
       // the hottest write in the app. Small stores encode on the spot; large
       // note histories go to an isolate so a long note never stalls a frame.
+      final changes = _changes;
       final String encoded;
       if (_lastEncodedLength < _inlineEncodeLimit) {
         encoded = jsonEncode(_data);
@@ -164,6 +195,8 @@ class LocalStore {
       final temp = File('${file.path}.tmp');
       await temp.writeAsString(encoded, flush: true);
       await temp.rename(file.path);
+      _onDisk = changes;
+      writeCount++;
       return true;
     } catch (error, stack) {
       _dirty = true;

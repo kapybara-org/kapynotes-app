@@ -1,16 +1,22 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../ai/answer_markdown.dart';
+import '../../core/platform.dart';
 import '../../core/theme.dart';
+import '../../core/toast.dart';
 import 'kapy_ai_parts.dart';
 import 'punycode.dart';
 
-/// An answer, drawn from the little Markdown a model writes: paragraphs,
-/// headings as bold lines, bullet and numbered lists, bold, italic, inline
-/// code, fenced code and links.
+/// An answer, drawn from the Markdown a model writes ([answerBlocks]):
+/// paragraphs, headings, bullet, numbered and task lists, quotes, tables,
+/// rules, fenced code with a Copy button, and bold, italic, struck, code and
+/// linked words.
 ///
 /// An answer is untrusted text, so this is deliberately small and owns every
 /// rule rather than handing the text to a general renderer: there is no HTML,
@@ -29,10 +35,15 @@ class KapyAiMarkdown extends StatefulWidget {
     super.key,
     required this.sources,
     this.style,
+    this.streaming = false,
     this.launch = _openOutside,
   });
 
   final String text;
+
+  /// While the answer is still being written: what has not closed yet is
+  /// held back rather than shown as its marks.
+  final bool streaming;
 
   /// The body's type, where it is not the panel's 13.5 on 21.
   final TextStyle? style;
@@ -105,18 +116,6 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
   /// A link's tap handler lives as long as the build that made it.
   final _recognizers = <TapGestureRecognizer>[];
 
-  static final _fence = RegExp(r'^\s*```');
-  static final _item = RegExp(r'^\s*([-*+•]|\d{1,3}[.)])\s+(.*)$');
-  static final _heading = RegExp(r'^\s*#{1,6}\s+(.*)$');
-  static final _inline = RegExp(
-    r'`([^`]+)`'
-    r'|\*\*(.+?)\*\*'
-    r'|__(.+?)__'
-    r'|\*(?![\s*])(.+?)\*'
-    r'|(?<![A-Za-z0-9])_(?![\s_])(.+?)_(?![A-Za-z0-9])'
-    r'|\[([^\]]+)\]\(([^)\s]+)\)',
-  );
-
   @override
   void dispose() {
     _disposeRecognizers();
@@ -135,108 +134,333 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
     _disposeRecognizers();
     final palette = context.palette;
     final body = widget.style ?? kapyText(13.5, 21, palette.textPrimary);
-    final blocks = <Widget>[];
-    final paragraph = <String>[];
-
-    void flush() {
-      if (paragraph.isEmpty) return;
-      blocks.add(
-        Text.rich(TextSpan(children: _spans(paragraph.join('\n'), body))),
-      );
-      paragraph.clear();
-    }
-
-    final lines = widget.text.split('\n');
-    for (var index = 0; index < lines.length; index++) {
-      final line = lines[index];
-      if (_fence.hasMatch(line)) {
-        flush();
-        final code = <String>[];
-        while (++index < lines.length && !_fence.hasMatch(lines[index])) {
-          code.add(lines[index]);
-        }
-        blocks.add(_code(code.join('\n')));
-        continue;
-      }
-      if (line.trim().isEmpty) {
-        flush();
-        continue;
-      }
-      if (_heading.firstMatch(line) case final heading?) {
-        flush();
-        blocks.add(
-          Text.rich(
-            TextSpan(
-              children: _spans(heading[1]!, ladder(body, AppWeight.regular)!),
-            ),
-          ),
-        );
-        continue;
-      }
-      if (_item.firstMatch(line) case final item?) {
-        flush();
-        final marker = item[1]!;
-        final numbered = RegExp(r'\d').hasMatch(marker);
-        blocks.add(
-          Padding(
-            padding: const EdgeInsets.only(left: 4),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: numbered ? 22 : 14,
-                  child: Text(
-                    numbered ? marker : '•',
-                    style: body.copyWith(color: palette.textSecondary),
-                  ),
-                ),
-                Expanded(
-                  child: Text.rich(TextSpan(children: _spans(item[2]!, body))),
-                ),
-              ],
-            ),
-          ),
-        );
-        continue;
-      }
-      paragraph.add(line.trim());
-    }
-    flush();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final block in blocks) ...[
-          if (block != blocks.first) const SizedBox(height: 10),
-          block,
-        ],
-      ],
+    return _column(
+      answerBlocks(widget.text, streaming: widget.streaming),
+      body,
     );
   }
 
-  Widget _code(String code) {
+  Widget _column(List<AnswerBlock> blocks, TextStyle body) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final (i, block) in blocks.indexed) ...[
+        if (i > 0) SizedBox(height: _gap(blocks[i - 1], block)),
+        _block(block, body),
+      ],
+    ],
+  );
+
+  /// The room above [block]: a list's items sit close, a heading has more
+  /// above it than under it.
+  static double _gap(AnswerBlock before, AnswerBlock block) =>
+      switch ((before, block)) {
+        (AnswerItem(), AnswerItem()) => 4,
+        (_, AnswerHeading()) => 14,
+        (AnswerHeading(), _) => 6,
+        _ => 10,
+      };
+
+  Widget _block(AnswerBlock block, TextStyle body) {
+    final palette = context.palette;
+    return switch (block) {
+      AnswerParagraph(:final text) => Text.rich(
+        TextSpan(children: _spans(text, body)),
+      ),
+      AnswerHeading(:final level, :final text) => Semantics(
+        header: true,
+        child: Text.rich(
+          TextSpan(children: _spans(text, _heading(level, body))),
+        ),
+      ),
+      AnswerItem() => _item(block, body),
+      AnswerQuote(:final blocks) => _quote(blocks, body),
+      AnswerCode() => _code(block),
+      AnswerTable() => _table(block, body),
+      AnswerRule() => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Container(height: 1, color: palette.separator),
+      ),
+    };
+  }
+
+  /// A heading's type: a step up from the body for each level above the
+  /// third, the third the body's own size, and every one in the heading ink.
+  TextStyle _heading(int level, TextStyle body) {
+    final size = body.fontSize ?? 13.5;
+    final grown = switch (level) {
+      1 => size + 4.5,
+      2 => size + 2.5,
+      3 => size + 1,
+      _ => size,
+    };
+    return ladder(
+      body.copyWith(
+        fontSize: grown,
+        height: (grown * 1.4).roundToDouble() / grown,
+        color: context.palette.textHeading,
+        letterSpacing: AppTracking.of(grown),
+      ),
+      AppWeight.semibold,
+    )!;
+  }
+
+  Widget _item(AnswerItem item, TextStyle body) {
+    final palette = context.palette;
+    final size = body.fontSize ?? 13.5;
+    final line = size * (body.height ?? 1.5);
+    final done = item.done;
+    final Widget mark = switch (done) {
+      final bool done => SizedBox(
+        width: 22,
+        height: line,
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Transform.scale(
+            scale: 0.875,
+            alignment: Alignment.centerLeft,
+            child: Container(
+              key: ValueKey(done ? 'kapy-ai-tick-done' : 'kapy-ai-tick-open'),
+              width: 16,
+              height: 16,
+              decoration: BoxDecoration(
+                border: Border.all(color: palette.textTertiary, width: 1.25),
+                shape: BoxShape.circle,
+              ),
+              child: done
+                  ? KapyIcon(
+                      KapyIcons.checkRounded,
+                      size: 11,
+                      color: palette.textTertiary,
+                    )
+                  : null,
+            ),
+          ),
+        ),
+      ),
+      null => SizedBox(
+        width: item.number == null ? 14 : 22,
+        child: Text(
+          item.number ?? (item.depth.isOdd ? '◦' : '•'),
+          style: body.copyWith(color: palette.textSecondary),
+        ),
+      ),
+    };
+    return Padding(
+      padding: EdgeInsets.only(left: 4 + 16.0 * item.depth),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          mark,
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                children: _spans(
+                  item.text,
+                  done == true
+                      ? body.copyWith(color: palette.textSecondary)
+                      : body,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _quote(List<AnswerBlock> blocks, TextStyle body) {
+    final palette = context.palette;
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            width: 3,
+            decoration: BoxDecoration(
+              color: palette.quoteBar,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _column(blocks, body.copyWith(color: palette.textSecondary)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _code(AnswerCode code) {
     final palette = context.palette;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: palette.kapyHighlight,
+        color: palette.codePanel,
         borderRadius: BorderRadius.circular(AppRadii.control),
       ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        child: Text(
-          code,
-          style: TextStyle(
-            fontFamily: AppFonts.mono,
-            fontFamilyFallback: AppFonts.monoFallback,
-            fontSize: 12.5,
-            height: 19 / 12.5,
-            color: palette.textPrimary,
+      position: DecorationPosition.background,
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(AppRadii.control),
+          border: Border.all(color: palette.controlBorder),
+        ),
+        child: Stack(
+          children: [
+            _SideScroll(
+              scrollKey: const ValueKey('kapy-ai-code'),
+              padding: EdgeInsets.fromLTRB(10, 8, code.open ? 10 : 48, 8),
+              child: Text(
+                code.code,
+                style: TextStyle(
+                  fontFamily: AppFonts.mono,
+                  fontFamilyFallback: AppFonts.monoFallback,
+                  fontSize: 12.5,
+                  height: 19 / 12.5,
+                  color: palette.textPrimary,
+                ),
+              ),
+            ),
+            if (!code.open) ...[
+              Positioned(
+                top: 0,
+                bottom: 8,
+                right: 0,
+                width: 48,
+                child: ClipRRect(
+                  borderRadius: const BorderRadius.only(
+                    topRight: Radius.circular(AppRadii.control),
+                  ),
+                  child: DecoratedBox(
+                    key: const ValueKey('kapy-ai-code-copy-surface'),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        stops: const [0, 16 / 48, 1],
+                        colors: [
+                          palette.codePanel.withValues(alpha: 0),
+                          palette.codePanel,
+                          palette.codePanel,
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 0,
+                bottom: 8,
+                right: 3,
+                width: 26,
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    final height = math.min(26.0, 2 * (box.maxHeight - 17.5));
+                    return Align(
+                      alignment: Alignment.topCenter,
+                      child: Padding(
+                        padding: EdgeInsets.only(top: 17.5 - height / 2),
+                        child: SizedBox(
+                          height: height,
+                          child: KapyAiIconButton(
+                            key: const ValueKey('kapy-ai-code-copy'),
+                            icon: KapyIcons.copyRounded,
+                            tooltip: 'Copy code',
+                            extent: 26,
+                            iconSize: 14,
+                            radius: AppRadii.control,
+                            color: palette.textTertiary,
+                            onPressed: () {
+                              unawaited(
+                                Clipboard.setData(
+                                  ClipboardData(text: code.code),
+                                ),
+                              );
+                              Toast.show(
+                                context,
+                                'Copied',
+                                icon: KapyIcons.copyRounded,
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// A table as a note draws one: a rounded frame, the header row shaded,
+  /// a rule between rows, each column as wide as its words up to a limit
+  /// past which they wrap, and the whole scrolled sideways when it is wider
+  /// than the panel.
+  Widget _table(AnswerTable table, TextStyle body) {
+    final palette = context.palette;
+    final size = body.fontSize ?? 13.5;
+    final cellStyle = body.copyWith(
+      fontSize: size - 0.5,
+      height: (size + 6) / (size - 0.5),
+    );
+    final headStyle = ladder(cellStyle, AppWeight.regular)!;
+    Widget cell(String words, int column, TextStyle style) => ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: maxCellWidth),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        child: Text.rich(
+          TextSpan(children: _spans(words, style)),
+          textAlign: switch (table.aligns[column]) {
+            AnswerAlign.start => TextAlign.start,
+            AnswerAlign.center => TextAlign.center,
+            AnswerAlign.end => TextAlign.end,
+          },
+        ),
+      ),
+    );
+    final edge = BorderSide(color: palette.controlBorder);
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: _SideScroll(
+        scrollKey: const ValueKey('kapy-ai-table'),
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: BoxDecoration(
+            border: Border.fromBorderSide(edge),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Table(
+              defaultColumnWidth: const IntrinsicColumnWidth(),
+              defaultVerticalAlignment: TableCellVerticalAlignment.top,
+              border: TableBorder(horizontalInside: edge),
+              children: [
+                TableRow(
+                  decoration: BoxDecoration(color: palette.controlBackground),
+                  children: [
+                    for (final (c, words) in table.header.indexed)
+                      cell(words, c, headStyle),
+                  ],
+                ),
+                for (final row in table.rows)
+                  TableRow(
+                    children: [
+                      for (final (c, words) in row.indexed)
+                        cell(words, c, cellStyle),
+                    ],
+                  ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
+
+  /// Past this a cell's words wrap.
+  static const double maxCellWidth = 260;
 
   /// [text]'s inline marks as spans in [style]. Bold and italic nest; code
   /// and a link's words are taken as they are.
@@ -244,7 +468,7 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
     final palette = context.palette;
     final spans = <InlineSpan>[];
     var at = 0;
-    for (final match in _inline.allMatches(text)) {
+    for (final match in inlineMarks.allMatches(text)) {
       if (match.start > at) {
         spans.add(
           TextSpan(text: text.substring(at, match.start), style: style),
@@ -269,12 +493,30 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
         spans.addAll(
           _spans(italic, style.copyWith(fontStyle: FontStyle.italic)),
         );
+      } else if (match[6] case final struck?) {
+        spans.addAll(
+          _spans(
+            struck,
+            style.copyWith(
+              decoration: TextDecoration.lineThrough,
+              decorationColor: palette.textTertiary,
+            ),
+          ),
+        );
       } else {
-        final label = match[6]!;
-        final address = match[7]!;
+        final label = match[7]!;
+        final address = match[8]!;
         final uri = KapyAiMarkdown.safeLink(address);
         if (uri == null) {
           spans.addAll(_spans(label, style));
+          continue;
+        }
+        if (widget.streaming) {
+          // Which addresses may open is settled once the answer is: until
+          // then a link is its words, drawn as a link, and opens nothing.
+          spans.addAll(
+            _spans(label, style.copyWith(color: palette.accentText)),
+          );
           continue;
         }
         if (!widget.sources.contains(address.trim())) {
@@ -320,4 +562,81 @@ class _KapyAiMarkdownState extends State<KapyAiMarkdown> {
     }
     return spans;
   }
+}
+
+/// A table or a block of code wider than the answer, scrolled sideways.
+///
+/// Shift and the wheel, and a trackpad's swipe, scroll it. The plain wheel
+/// stays with the answer's own list and a mouse drag with its text, so
+/// neither is taken here. On a desktop a thin scrollbar shows while the
+/// pointer is over it, for a mouse to drag.
+///
+/// A [padding] scrolls with what is inside it, but its left side stays: the
+/// writing goes under it rather than into it.
+class _SideScroll extends StatefulWidget {
+  const _SideScroll({this.scrollKey, this.padding, required this.child});
+
+  final Key? scrollKey;
+  final EdgeInsets? padding;
+  final Widget child;
+
+  @override
+  State<_SideScroll> createState() => _SideScrollState();
+}
+
+class _SideScrollState extends State<_SideScroll> {
+  final _controller = ScrollController();
+  bool _hovered = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final padding = widget.padding;
+    final scrolling = SingleChildScrollView(
+      key: widget.scrollKey,
+      controller: _controller,
+      scrollDirection: Axis.horizontal,
+      padding: padding,
+      child: widget.child,
+    );
+    final scroll = padding == null
+        ? scrolling
+        : ClipRect(clipper: _PastLeftPadding(padding.left), child: scrolling);
+    if (!AppPlatform.hasPointer) return scroll;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+        child: ScrollbarTheme(
+          data: ScrollbarTheme.of(
+            context,
+          ).copyWith(mainAxisMargin: 10, crossAxisMargin: 3),
+          child: Scrollbar(
+            controller: _controller,
+            thumbVisibility: _hovered,
+            child: scroll,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// What shows of a padded scroll view: all of it but its left padding.
+class _PastLeftPadding extends CustomClipper<Rect> {
+  const _PastLeftPadding(this.left);
+
+  final double left;
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTRB(left, 0, size.width, size.height);
+
+  @override
+  bool shouldReclip(_PastLeftPadding oldClipper) => oldClipper.left != left;
 }

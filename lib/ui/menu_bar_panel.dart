@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../audio/microphone_settings.dart';
 import '../audio/voice_recording_controller.dart';
 import '../billing/note_limit.dart';
 import '../core/app_tray.dart';
@@ -51,8 +52,9 @@ class MenuBarPanelView extends StatelessWidget {
 
   final MenuBarPanelController controller;
 
-  /// The themes the panel wears now: the window's, without transparency.
-  final WindowLook Function() look;
+  /// The themes the panel wears now: the window's, without transparency,
+  /// with text weighed for the density of the screen at [ratio].
+  final WindowLook Function({double? ratio}) look;
 
   /// Whatever changes [look].
   final Listenable lookChanges;
@@ -66,7 +68,7 @@ class MenuBarPanelView extends StatelessWidget {
     builder: (context, _) {
       final view = controller.view;
       if (view == null) return const ViewCollection(views: []);
-      final look = this.look();
+      final look = this.look(ratio: view.devicePixelRatio);
       return View(
         view: view,
         child: MaterialApp(
@@ -118,6 +120,10 @@ final class _NoMicrophone extends _Notice {
 
 final class _SilentMicrophone extends _Notice {
   const _SilentMicrophone();
+}
+
+final class _NoSoundSettings extends _Notice {
+  const _NoSoundSettings();
 }
 
 /// Two tabs, each with its own capture field and its own list, opening on the
@@ -372,7 +378,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
       final note = widget.notes.create(body: words);
       draft.clear();
       if (open) {
-        return widget.inWindow((window) => window.openNote(note.id));
+        return widget.inWindow((window) => window.openNewNote(note.id));
       }
       return _say(_Saved(note.id));
     }
@@ -447,6 +453,11 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
     if (mounted) _say(silent ? const _SilentMicrophone() : _Saved(id));
   }
 
+  Future<void> _chooseMicrophone() async {
+    if (await openMicrophoneSettings() || !mounted) return;
+    _say(const _NoSoundSettings());
+  }
+
   Future<void> _discardRecording() async {
     final id = _recordingNoteId;
     await widget.recording?.cancel();
@@ -497,7 +508,8 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
 
   List<Note> _noteRows() {
     final pinned = widget.notes.pinnedNoteIds;
-    final notes = widget.notes.notes;
+    final listed = TaskBoard.listsAsNote(widget.notes.notes);
+    final notes = widget.notes.notes.where(listed);
     final first = [
       for (final note in notes)
         if (pinned.contains(note.id)) note,
@@ -525,7 +537,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final hairline = AppHairline.of(context);
     final meta = AppPlatform.isMacOS;
     return CallbackShortcuts(
       bindings: {
@@ -552,6 +564,11 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
               fontFamily: AppFonts.ui,
               fontSize: 13.5,
               height: 18 / 13.5,
+              fontWeight: AppWeight.font(AppWeight.regular),
+              fontVariations: AppWeight.wght(
+                AppWeight.regular,
+                ratio: View.of(context).devicePixelRatio,
+              ),
               color: palette.textPrimary,
             ),
             child: Align(
@@ -566,13 +583,8 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                     key: const ValueKey('menu-bar-panel'),
                     clipBehavior: Clip.antiAlias,
                     decoration: BoxDecoration(
-                      color: palette.editorBackground,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: dark
-                            ? palette.textPrimary.withAlpha(0x17)
-                            : palette.textPrimary.withAlpha(0x1A),
-                      ),
+                      color: palette.sidebarBackground,
+                      borderRadius: BorderRadius.circular(20),
                     ),
                     child: InkLayer(
                       child: Column(
@@ -580,7 +592,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Padding(
-                            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+                            padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
                             child: _Tabs(tab: _tab, onTab: _show),
                           ),
                           Padding(
@@ -589,13 +601,13 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                           ),
                           _hintRow(context),
                           Divider(
-                            height: 1,
-                            thickness: 1,
-                            color: palette.hover,
+                            height: hairline,
+                            thickness: hairline,
+                            color: palette.pageBorder,
                           ),
                           Flexible(
                             child: SingleChildScrollView(
-                              padding: const EdgeInsets.fromLTRB(6, 10, 6, 8),
+                              padding: const EdgeInsets.fromLTRB(6, 13, 6, 8),
                               child: Focus(
                                 focusNode: _list,
                                 onKeyEvent: _onListKey,
@@ -608,9 +620,9 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                             ),
                           ),
                           Divider(
-                            height: 1,
-                            thickness: 1,
-                            color: palette.hover,
+                            height: hairline,
+                            thickness: hairline,
+                            color: palette.pageBorder,
                           ),
                           _footer(context),
                         ],
@@ -638,7 +650,6 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
   Widget _captureField(BuildContext context) {
     final palette = context.palette;
     final theme = Theme.of(context);
-    final dark = theme.brightness == Brightness.dark;
     final sage = theme.colorScheme.primary;
     final notes = _tab == _Tab.notes;
     if (_isRecording) {
@@ -652,9 +663,8 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
             key: const ValueKey('menu-bar-live-text'),
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
             decoration: BoxDecoration(
-              color: palette.wellBackground,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: palette.controlBorder),
+              color: palette.cardBackground,
+              borderRadius: BorderRadius.circular(AppRadii.control),
             ),
             child: ListenableBuilder(
               listenable: text,
@@ -675,15 +685,17 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
         final focused = _field.hasFocus && _cursor == null;
         return AnimatedContainer(
           duration: const Duration(milliseconds: 120),
-          constraints: const BoxConstraints(minHeight: 37),
-          padding: const EdgeInsets.fromLTRB(12, 4, 6, 4),
+          constraints: const BoxConstraints(minHeight: 38),
+          padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
           decoration: BoxDecoration(
-            color: dark ? palette.wellBackground : palette.sidebarBackground,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: focused ? sage : palette.controlBorder),
+            color: palette.cardBackground,
+            borderRadius: BorderRadius.circular(AppRadii.control),
             boxShadow: [
               if (focused)
-                BoxShadow(color: sage.withValues(alpha: 0.2), spreadRadius: 3),
+                BoxShadow(
+                  color: palette.focusRing,
+                  spreadRadius: palette.focusEdge.width,
+                ),
             ],
           ),
           child: Row(
@@ -708,6 +720,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                     fontFamily: AppFonts.ui,
                     fontSize: 14,
                     height: 20 / 14,
+                    letterSpacing: AppTracking.of(14),
                     color: palette.textPrimary,
                   ),
                   decoration: InputDecoration.collapsed(
@@ -716,6 +729,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                       fontFamily: AppFonts.ui,
                       fontSize: 14,
                       height: 20 / 14,
+                      letterSpacing: AppTracking.of(14),
                       color: palette.textTertiary,
                     ),
                   ),
@@ -728,7 +742,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                   tooltip: 'Record a voice note',
                   onPressed: () => unawaited(_record()),
                 ),
-              if (!notes) _noteChip(context),
+              if (!notes) ...[const SizedBox(width: 8), _noteChip(context)],
             ],
           ),
         );
@@ -739,43 +753,90 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
   Widget _recordingBar(BuildContext context) {
     final palette = context.palette;
     final session = widget.recording?.session;
-    final seconds = (session?.elapsed ?? Duration.zero).inSeconds;
+    final heldAt = (session?.paused ?? true) || session!.interrupted
+        ? null
+        : session.heldAt;
+    final seconds = (heldAt ?? session?.elapsed ?? Duration.zero).inSeconds;
+    final time = Row(
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: heldAt == null ? palette.clay : palette.textTertiary,
+            shape: BoxShape.circle,
+          ),
+          child: const SizedBox.square(dimension: 8),
+        ),
+        const SizedBox(width: 10),
+        Text(
+          '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
+          style: TextStyle(
+            fontSize: 14,
+            fontFeatures: const [FontFeature.tabularFigures()],
+            color: palette.textPrimary,
+          ),
+        ),
+        if (session?.silent ?? false) ...[
+          const SizedBox(width: 10),
+          Flexible(
+            child: Text(
+              'No sound coming in',
+              key: const ValueKey('menu-bar-silent'),
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13, color: palette.textSecondary),
+            ),
+          ),
+        ],
+      ],
+    );
+    final decoration = BoxDecoration(
+      color: palette.wellBackground,
+      borderRadius: BorderRadius.circular(10),
+      border: Border.all(color: palette.controlBorder),
+    );
+    if (heldAt != null) {
+      // The clock stops and the panel asks, as the note's own bar does.
+      return Container(
+        key: const ValueKey('menu-bar-recording'),
+        padding: const EdgeInsets.fromLTRB(12, 9, 6, 6),
+        decoration: decoration,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            time,
+            const SizedBox(height: 6),
+            Wrap(
+              alignment: WrapAlignment.end,
+              children: [
+                _TextButton(
+                  key: const ValueKey('menu-bar-discard-silent'),
+                  label: 'Discard',
+                  onPressed: () => unawaited(_discardRecording()),
+                ),
+                _TextButton(
+                  key: const ValueKey('menu-bar-choose-microphone'),
+                  label: 'Choose microphone',
+                  onPressed: () => unawaited(_chooseMicrophone()),
+                ),
+                _TextButton(
+                  key: const ValueKey('menu-bar-keep'),
+                  label: 'Keep recording',
+                  onPressed: widget.recording!.keepThroughSilence,
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
     return Container(
       key: const ValueKey('menu-bar-recording'),
       height: 37,
       padding: const EdgeInsets.fromLTRB(12, 0, 6, 0),
-      decoration: BoxDecoration(
-        color: palette.wellBackground,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: palette.controlBorder),
-      ),
+      decoration: decoration,
       child: Row(
         children: [
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: palette.clay,
-              shape: BoxShape.circle,
-            ),
-            child: const SizedBox.square(dimension: 8),
-          ),
-          const SizedBox(width: 10),
-          Text(
-            '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
-            style: TextStyle(
-              fontSize: 14,
-              fontFeatures: const [FontFeature.tabularFigures()],
-              color: palette.textPrimary,
-            ),
-          ),
-          if (session?.silent ?? false) ...[
-            const SizedBox(width: 10),
-            Text(
-              'Microphone is silent',
-              key: const ValueKey('menu-bar-silent'),
-              style: TextStyle(fontSize: 13, color: palette.textSecondary),
-            ),
-          ],
-          const Spacer(),
+          Expanded(child: time),
           _TextButton(
             key: const ValueKey('menu-bar-stop'),
             label: 'Stop',
@@ -866,12 +927,14 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
   }
 
   /// The notes a task may go into: pinned, then recent, never hidden, never
-  /// a drawing, and never one this person cannot change.
+  /// a drawing, never one this person cannot change, and never the one No
+  /// note puts it in.
   List<Note> _pickable() {
     final pinned = widget.notes.pinnedNoteIds;
+    final listed = TaskBoard.listsAsNote(widget.notes.notes);
     final notes = [
       for (final note in widget.notes.notes)
-        if (!note.isDrawing && widget.canEdit(note)) note,
+        if (listed(note) && !note.isDrawing && widget.canEdit(note)) note,
     ];
     return [
       ...notes.where((note) => pinned.contains(note.id)),
@@ -889,7 +952,11 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
     final link = style.copyWith(
       color: palette.textSecondary,
       fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular),
+      fontVariations: AppWeight.wght(
+        AppWeight.regular,
+        size: 11.5,
+        ratio: View.of(context).devicePixelRatio,
+      ),
     );
     final notes = _tab == _Tab.notes;
     final Widget? line = switch (_notice) {
@@ -945,6 +1012,11 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
           Text('Nothing saved: the microphone was silent', style: style),
         ],
       ),
+      _NoSoundSettings() => _Hint(
+        children: [
+          Text('Choose a microphone in your sound settings', style: style),
+        ],
+      ),
       null when _draft.text.trim().isNotEmpty && !_isRecording => _Hint(
         children: [
           const Keycap('↵'),
@@ -961,7 +1033,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
     return Padding(
       padding: EdgeInsets.fromLTRB(
         12,
-        line == null ? 13 : 8,
+        line == null ? 12 : 8,
         12,
         line == null ? 0 : 10,
       ),
@@ -995,7 +1067,11 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                   fontSize: 12,
                   height: 16 / 12,
                   fontWeight: AppWeight.font(AppWeight.regular),
-                  fontVariations: AppWeight.wght(AppWeight.regular),
+                  fontVariations: AppWeight.wght(
+                    AppWeight.regular,
+                    size: 12,
+                    ratio: View.of(context).devicePixelRatio,
+                  ),
                   color: palette.textSecondary,
                 ),
               ),
@@ -1067,7 +1143,11 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
       fontSize: 12,
       height: 16 / 12,
       fontWeight: AppWeight.font(AppWeight.regular),
-      fontVariations: AppWeight.wght(AppWeight.regular),
+      fontVariations: AppWeight.wght(
+        AppWeight.regular,
+        size: 12,
+        ratio: View.of(context).devicePixelRatio,
+      ),
       color: palette.textSecondary,
     );
     final children = <Widget>[];
@@ -1121,6 +1201,7 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                 style: TextStyle(
                   fontSize: 12,
                   height: 16 / 12,
+                  letterSpacing: AppTracking.of(12),
                   color: palette.textTertiary,
                 ),
               ),
@@ -1158,7 +1239,10 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
             style: TextStyle(
               fontSize: 14,
               fontWeight: AppWeight.font(AppWeight.regular),
-              fontVariations: AppWeight.wght(AppWeight.regular),
+              fontVariations: AppWeight.wght(
+                AppWeight.regular,
+                ratio: View.of(context).devicePixelRatio,
+              ),
               color: palette.textPrimary,
             ),
           ),
@@ -1211,7 +1295,12 @@ class _MenuBarPanelState extends State<MenuBarPanel> {
                   const SizedBox(width: 8),
                   Text(
                     'Open Kapy Notes',
-                    style: TextStyle(color: palette.textSecondary),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 16 / 12.5,
+                      letterSpacing: AppTracking.of(12.5),
+                      color: palette.textSecondary,
+                    ),
                   ),
                   if (open != null) ...[
                     const SizedBox(width: 8),
@@ -1301,11 +1390,11 @@ class _TabsState extends State<_Tabs> {
                       style: TextStyle(
                         fontSize: 13,
                         height: 16 / 13,
-                        fontWeight: AppWeight.font(
-                          selected ? AppWeight.regular : AppWeight.regular,
-                        ),
+                        letterSpacing: AppTracking.of(13),
+                        fontWeight: AppWeight.font(AppWeight.regular),
                         fontVariations: AppWeight.wght(
-                          selected ? AppWeight.regular : AppWeight.regular,
+                          AppWeight.regular,
+                          ratio: View.of(context).devicePixelRatio,
                         ),
                         color: selected || value == _hovered
                             ? palette.textPrimary
@@ -1319,8 +1408,8 @@ class _TabsState extends State<_Tabs> {
                         style: TextStyle(
                           fontFamily: AppFonts.ui,
                           fontFamilyFallback: AppFonts.uiFallback,
-                          fontSize: 11,
-                          height: 14 / 11,
+                          fontSize: 11.5,
+                          height: 14 / 11.5,
                           color: palette.textTertiary,
                         ),
                       ),
@@ -1337,8 +1426,8 @@ class _TabsState extends State<_Tabs> {
     return Container(
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
-        color: palette.wellBackground,
-        borderRadius: BorderRadius.circular(8),
+        color: palette.trackBackground,
+        borderRadius: BorderRadius.circular(AppRadii.control),
       ),
       child: Row(
         children: [
@@ -1379,7 +1468,7 @@ class _Row extends StatelessWidget {
         height: height,
         padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
-          color: highlighted ? context.palette.hover : null,
+          color: highlighted ? context.palette.cardBackground : null,
           borderRadius: BorderRadius.circular(7),
         ),
         child: child,
@@ -1424,25 +1513,8 @@ class _TaskRow extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: editable ? () => onCheck(!done) : null,
         child: Opacity(
-          opacity: editable ? 1 : 0.4,
-          child: Container(
-            width: 15,
-            height: 15,
-            decoration: BoxDecoration(
-              color: done ? palette.accentFill : null,
-              shape: BoxShape.circle,
-              border: done
-                  ? null
-                  : Border.all(color: palette.checkboxBorder, width: 1.5),
-            ),
-            child: done
-                ? const KapyIcon(
-                    KapyIcons.checkRounded,
-                    size: 11,
-                    color: Colors.white,
-                  )
-                : null,
-          ),
+          opacity: editable ? 1 : lockedBoxOpacity,
+          child: TaskTick(done: done),
         ),
       ),
     );
@@ -1482,6 +1554,7 @@ class _TaskRow extends StatelessWidget {
               style: TextStyle(
                 fontSize: 12,
                 height: 16 / 12,
+                letterSpacing: AppTracking.of(12),
                 color: palette.textTertiary,
               ),
             ),
@@ -1505,7 +1578,11 @@ class _TaskRow extends StatelessWidget {
                     fontSize: 12,
                     height: 15 / 12,
                     fontWeight: AppWeight.font(AppWeight.regular),
-                    fontVariations: AppWeight.wght(AppWeight.regular),
+                    fontVariations: AppWeight.wght(
+                      AppWeight.regular,
+                      size: 12,
+                      ratio: View.of(context).devicePixelRatio,
+                    ),
                     color: palette.textSecondary,
                   ),
                 ),
@@ -1673,7 +1750,10 @@ class _TextButton extends StatelessWidget {
         label,
         style: TextStyle(
           fontWeight: AppWeight.font(AppWeight.regular),
-          fontVariations: AppWeight.wght(AppWeight.regular),
+          fontVariations: AppWeight.wght(
+            AppWeight.regular,
+            ratio: View.of(context).devicePixelRatio,
+          ),
           color: context.palette.textPrimary,
         ),
       ),

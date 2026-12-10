@@ -222,16 +222,12 @@ class _JoinLinkListenerState extends State<JoinLinkListener> {
           : '${fresh.length} people asked to join your spaces.';
     }
     final spaceId = key.substring(0, key.indexOf('/'));
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(
-        key: const ValueKey('join-request-snackbar'),
-        content: Text(message),
-        action: SnackBarAction(
-          label: 'Review',
-          onPressed: () => unawaited(
-            showSpaceDialog(context, spaceId: spaceId, sharing: sharing),
-          ),
-        ),
+    Toast.show(
+      context,
+      message,
+      action: 'Review',
+      onAction: () => unawaited(
+        showSpaceDialog(context, spaceId: spaceId, sharing: sharing),
       ),
     );
   }

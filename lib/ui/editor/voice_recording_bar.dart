@@ -3,9 +3,11 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../audio/voice_recording_controller.dart';
+import '../../core/platform.dart';
 import '../../core/theme.dart';
 import '../../speech/moments.dart' show formatVoiceDuration;
 import '../compact_icon_button.dart';
+import '../tonal_button.dart';
 
 /// The strip that replaces the formatting row while a recording is running.
 ///
@@ -20,6 +22,8 @@ class VoiceRecordingBar extends StatefulWidget {
     this.onResume,
     this.onStop,
     this.onCancel,
+    this.onKeep,
+    this.onChooseMicrophone,
   });
 
   final VoiceRecordingSession session;
@@ -27,6 +31,11 @@ class VoiceRecordingBar extends StatefulWidget {
   final VoidCallback? onResume;
   final VoidCallback? onStop;
   final VoidCallback? onCancel;
+
+  /// Keep recording through a silent microphone; see
+  /// [VoiceRecordingSession.heldAt].
+  final VoidCallback? onKeep;
+  final VoidCallback? onChooseMicrophone;
 
   @override
   State<VoiceRecordingBar> createState() => _VoiceRecordingBarState();
@@ -83,7 +92,7 @@ class _VoiceRecordingBarState extends State<VoiceRecordingBar> {
     if (session.starting) return 'Starting…';
     if (session.interrupted) return 'Recording interrupted';
     if (session.paused) return 'Recording paused';
-    if (session.silent) return 'Microphone is silent';
+    if (session.silent) return 'No sound coming in';
     final left = VoiceRecordingController.maxDuration - session.elapsed;
     if (session.elapsed >= VoiceRecordingController.warnAfter) {
       return '${formatVoiceDuration(left)} left';
@@ -100,7 +109,8 @@ class _VoiceRecordingBarState extends State<VoiceRecordingBar> {
         !session.paused &&
         !session.interrupted &&
         !session.finishing;
-    final elapsed = formatVoiceDuration(session.elapsed);
+    final heldAt = active ? session.heldAt : null;
+    final elapsed = formatVoiceDuration(heldAt ?? session.elapsed);
     final barHeight = AppControlMetrics.scaleBar(
       context,
       AppControlMetrics.footerHeight,
@@ -114,10 +124,17 @@ class _VoiceRecordingBarState extends State<VoiceRecordingBar> {
       container: true,
       explicitChildNodes: true,
       label: '$_status, $elapsed',
-      liveRegion: session.interrupted || session.finishing || session.silent,
+      // Once, as the clock stops: kept on, the label would be spoken again
+      // with every second.
+      liveRegion: session.interrupted || session.finishing || heldAt != null,
       child: Container(
-        height: barHeight + bottomInset,
-        padding: EdgeInsets.fromLTRB(12, 0, 12, bottomInset),
+        height: heldAt == null ? barHeight + bottomInset : null,
+        constraints: heldAt == null
+            ? null
+            : BoxConstraints(minHeight: barHeight + bottomInset),
+        padding: heldAt == null
+            ? EdgeInsets.fromLTRB(12, 0, 12, bottomInset)
+            : EdgeInsets.fromLTRB(12, 6, 12, bottomInset + 6),
         decoration: BoxDecoration(
           color: palette.surfaceBackground.withMultipliedAlpha(0.98),
           border: Border(
@@ -130,6 +147,16 @@ class _VoiceRecordingBarState extends State<VoiceRecordingBar> {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final compact = constraints.maxWidth < 440;
+            if (heldAt != null) {
+              return _SilentHold(
+                status: _status,
+                elapsed: elapsed,
+                compact: compact,
+                onKeep: widget.onKeep,
+                onChooseMicrophone: widget.onChooseMicrophone,
+                onDiscard: widget.onCancel,
+              );
+            }
             return Row(
               children: [
                 _RecordingDot(level: session.level, active: active),
@@ -191,6 +218,122 @@ class _VoiceRecordingBarState extends State<VoiceRecordingBar> {
           },
         ),
       ),
+    );
+  }
+}
+
+/// A microphone that has given no sound at all: the clock stops where it was
+/// and the bar asks what to do, rather than counting up over nothing. Never
+/// decided for the person, because the recording carries on underneath and
+/// sound arriving takes the bar back to recording by itself.
+class _SilentHold extends StatelessWidget {
+  const _SilentHold({
+    required this.status,
+    required this.elapsed,
+    required this.compact,
+    this.onKeep,
+    this.onChooseMicrophone,
+    this.onDiscard,
+  });
+
+  final String status;
+  final String elapsed;
+
+  /// Too narrow for the words and the three choices on one line, as a phone
+  /// is, so the choices go on a line of their own.
+  final bool compact;
+  final VoidCallback? onKeep;
+  final VoidCallback? onChooseMicrophone;
+  final VoidCallback? onDiscard;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final style = TextStyle(
+      fontSize: AppTypeScale.control,
+      fontWeight: AppWeight.font(AppWeight.regular),
+      fontVariations: AppWeight.wght(AppWeight.regular),
+      color: palette.textPrimary,
+    );
+    final words = Row(
+      children: [
+        const _RecordingDot(level: 0, active: false),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            status,
+            key: const ValueKey('recording-status'),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: style,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Text(
+          elapsed,
+          key: const ValueKey('recording-elapsed'),
+          style: style.copyWith(
+            fontFeatures: const [FontFeature.tabularFigures()],
+            color: palette.textSecondary,
+          ),
+        ),
+      ],
+    );
+    final discard = TonalButton(
+      key: const ValueKey('recording-discard-silent'),
+      label: 'Discard',
+      quiet: true,
+      onPressed: onDiscard,
+    );
+    final onward = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TonalButton(
+          key: const ValueKey('recording-choose-microphone'),
+          // A phone picks its microphone itself; its Settings page is where
+          // the app is allowed one.
+          label: AppPlatform.isMobile ? 'Open Settings' : 'Choose microphone',
+          quiet: true,
+          onPressed: onChooseMicrophone,
+        ),
+        const SizedBox(width: 6),
+        TonalButton(
+          key: const ValueKey('recording-keep'),
+          label: 'Keep recording',
+          onPressed: onKeep,
+        ),
+      ],
+    );
+    if (compact) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          words,
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              discard,
+              const SizedBox(width: 6),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: FittedBox(fit: BoxFit.scaleDown, child: onward),
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(child: words),
+        const SizedBox(width: 12),
+        discard,
+        const SizedBox(width: 6),
+        onward,
+      ],
     );
   }
 }
@@ -310,7 +453,10 @@ class _LiveWaveform extends StatelessWidget {
                           style: TextStyle(
                             fontSize: AppTypeScale.caption,
                             fontWeight: AppWeight.font(AppWeight.regular),
-                            fontVariations: AppWeight.wght(AppWeight.regular),
+                            fontVariations: AppWeight.wght(
+                              AppWeight.regular,
+                              size: AppTypeScale.caption,
+                            ),
                             color: palette.textSecondary,
                           ),
                         ),

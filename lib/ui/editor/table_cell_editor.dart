@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show BoxHeightStyle, BoxWidthStyle;
 
+import 'package:flutter/gestures.dart'
+    show kDoubleTapSlop, kDoubleTapTimeout, kTouchSlop;
 // Needed for the key types the Tab handling below reads: material_ui does not
 // re-export KeyDownEvent, LogicalKeyboardKey or HardwareKeyboard.
 import 'package:flutter/rendering.dart'
@@ -35,9 +38,16 @@ class TableCellEditor extends ChangeNotifier {
   OverlayEntry? _entry;
   Rect _anchor = Rect.zero;
   TextStyle _style = const TextStyle();
+  String? _hint;
+  Color _hintColor = const Color(0x00000000);
   TextAlign _textAlign = TextAlign.left;
   double _padding = 10;
+  double _top = 0;
   Color _background = const Color(0x00000000);
+
+  /// Whether an Android keyboard may learn words typed in the cell: not in a
+  /// hidden note's table.
+  bool keyboardLearns = true;
 
   final TextEditingController field = TextEditingController();
 
@@ -50,15 +60,21 @@ class TableCellEditor extends ChangeNotifier {
         _handleKey(event) ? KeyEventResult.handled : KeyEventResult.ignored,
   );
 
+  /// The note the cell belongs to, where a chord the cell has no use for goes
+  /// on to. See [_passOn].
+  BuildContext? _note;
+
+  /// The chords that put something into the note, as Insert image. From a
+  /// cell they would land in the table's words, so [_passOn] keeps them back.
+  List<ShortcutActivator> _intoNote = const [];
   ValueChanged<String>? _onChanged;
   VoidCallback? _onDone;
   ValueChanged<Offset>? _onTapOutside;
 
-  /// Presses the field lets through to what is under it: a phone's table
-  /// grips, whose finger-sized targets reach over the cell's edge.
+  /// Presses the field lets through to what is under it: the table's grips,
+  /// its "+" and its column borders, which reach over the cell's edge.
   bool Function(Offset global)? _passThrough;
   ValueChanged<bool>? _onTab;
-  VoidCallback? _onEnter;
   ValueChanged<AxisDirection>? _onArrow;
   ValueChanged<TableCommand>? _onCommand;
   ValueChanged<({Offset at, List<ContextMenuButtonItem> items})>?
@@ -66,9 +82,10 @@ class TableCellEditor extends ChangeNotifier {
   VoidCallback? _onUndo;
   VoidCallback? _onRedo;
 
-  /// Claims Tab, Shift+Tab, Return, Escape, undo and redo, and an arrow key
-  /// pressed at the edge of the cell's words; every other key belongs to the
-  /// field.
+  /// Claims Tab, Shift+Tab, Escape, undo and redo, and an arrow key pressed
+  /// at the edge of the cell's words; every other key belongs to the field,
+  /// Return among them, which starts a new line in the cell as it does in Word
+  /// and Google Docs.
   ///
   /// Any other modifier is left alone, so `Ctrl+Tab` still walks to the next
   /// note — the same rule the note's own Tab handling follows — and Shift with
@@ -103,12 +120,6 @@ class TableCellEditor extends ChangeNotifier {
         keyboard.isControlPressed ||
         keyboard.isMetaPressed ||
         keyboard.isAltPressed;
-    if (key == LogicalKeyboardKey.enter ||
-        key == LogicalKeyboardKey.numpadEnter) {
-      if (modified) return false;
-      _onEnter?.call();
-      return true;
-    }
     final direction = switch (key) {
       LogicalKeyboardKey.arrowUp => AxisDirection.up,
       LogicalKeyboardKey.arrowDown => AxisDirection.down,
@@ -129,9 +140,46 @@ class TableCellEditor extends ChangeNotifier {
     return true;
   }
 
+  /// The keys the field edits and moves with. Their chords, as Cmd+Backspace
+  /// or Ctrl+Left, belong to the words in the cell: the app's text shortcuts
+  /// take them further up, after [_passOn], so it leaves them alone.
+  static final _editingKeys = {
+    LogicalKeyboardKey.backspace,
+    LogicalKeyboardKey.delete,
+    LogicalKeyboardKey.arrowLeft,
+    LogicalKeyboardKey.arrowRight,
+    LogicalKeyboardKey.arrowUp,
+    LogicalKeyboardKey.arrowDown,
+    LogicalKeyboardKey.home,
+    LogicalKeyboardKey.end,
+    LogicalKeyboardKey.pageUp,
+    LogicalKeyboardKey.pageDown,
+  };
+
+  /// A chord neither the cell nor its field took, as Ctrl+N or Cmd+N, goes on
+  /// from where the note sits, as it would from the note's own words: the
+  /// field is in the root overlay, outside the window and its shortcuts.
+  KeyEventResult _passOn(FocusNode node, KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    final note = _note;
+    if (note == null ||
+        !note.mounted ||
+        _editingKeys.contains(event.logicalKey) ||
+        _intoNote.any((chord) => chord.accepts(event, keyboard)) ||
+        !(keyboard.isControlPressed || keyboard.isMetaPressed)) {
+      return KeyEventResult.ignored;
+    }
+    final from = Focus.maybeOf(note, scopeOk: true);
+    for (final node in [?from, ...?from?.ancestors]) {
+      final result = node.onKeyEvent?.call(node, event);
+      if (result != null && result != KeyEventResult.ignored) return result;
+    }
+    return KeyEventResult.ignored;
+  }
+
   /// Whether an arrow key has nowhere left to go inside the cell: Left with
   /// the caret before the first character, Right after the last, Up on the
-  /// first line the words wrap onto, Down on the last.
+  /// first line of the cell, Down on the last.
   bool _atEdge(AxisDirection direction) {
     final selection = field.selection;
     if (!selection.isValid || !selection.isCollapsed) return false;
@@ -171,6 +219,124 @@ class TableCellEditor extends ChangeNotifier {
     return found;
   }
 
+  /// The last press on the cell, while the next one may still make it a
+  /// double or triple click. The field counts its own clicks, but the one that
+  /// opened the cell landed on the note before the field was there, so it is
+  /// counted here, across the two.
+  ({Offset at, Duration time, int clicks})? _lastPress;
+
+  /// Where the press that opened the cell went down, and where its drag has
+  /// reached, while the button is held. See [pressAt].
+  Offset? _pressBase;
+  Offset? _pressExtent;
+
+  /// Whether the field still has to be laid out over the pressed cell before
+  /// a point on the screen can be turned into a place in its words. A quick
+  /// click often lifts before that, and the caret still lands.
+  bool _pressPending = false;
+
+  /// Whether the press from [pressAt] is still down, so it can drag.
+  bool _pressHeld = false;
+
+  /// Puts the caret where [global] went down on the cell this has just opened
+  /// over, as one click in the note's own words does, and starts counting
+  /// clicks from it. The field is laid out over the cell in the next frame,
+  /// so the caret lands then.
+  void pressAt(Offset global, Duration time) {
+    _lastPress = (at: global, time: time, clicks: 1);
+    _pressBase = global;
+    _pressExtent = null;
+    _pressPending = true;
+    _pressHeld = true;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        _pressPending = false;
+        final base = _pressBase;
+        if (base != null) _selectAt(base, _pressExtent, 1);
+        if (!_pressHeld) _forgetPress();
+      })
+      ..ensureVisualUpdate();
+  }
+
+  /// The press from [pressAt], dragged to [global]: the words between are
+  /// selected, as dragging over the note's own words selects them.
+  void extendTo(Offset global) {
+    if (!_pressHeld || _pressBase == null) return;
+    _pressExtent = global;
+    if (!_pressPending) _selectAt(_pressBase!, global, 1);
+  }
+
+  /// The press from [pressAt] has lifted.
+  void endPress() {
+    _pressHeld = false;
+    if (!_pressPending) _forgetPress();
+  }
+
+  void _forgetPress() {
+    _pressBase = null;
+    _pressExtent = null;
+    _pressHeld = false;
+  }
+
+  /// Selects at [base] in the field's words as [clicks] clicks there do: the
+  /// caret, or the words dragged over to [extent]; the word; the whole cell.
+  void _selectAt(Offset base, Offset? extent, int clicks) {
+    final editable = _renderEditable();
+    if (editable == null || !editable.attached || !editable.hasSize) return;
+    final from = editable.getPositionForPoint(base);
+    switch (clicks) {
+      case 1:
+        field.selection = TextSelection(
+          baseOffset: from.offset,
+          extentOffset: extent == null
+              ? from.offset
+              : editable.getPositionForPoint(extent).offset,
+          affinity: from.affinity,
+        );
+      case 2:
+        final word = editable.getWordBoundary(from);
+        field.selection = TextSelection(
+          baseOffset: word.start,
+          extentOffset: word.end,
+        );
+      default:
+        field.selection = TextSelection(
+          baseOffset: 0,
+          extentOffset: field.text.length,
+        );
+    }
+  }
+
+  /// A press in the open field. A second or third in quick succession
+  /// selects the word or the whole cell once the field has had its say, which
+  /// is what it would have done itself had it seen the first click.
+  void _fieldPressed(PointerDownEvent event) {
+    final last = _lastPress;
+    final clicks =
+        last != null &&
+            event.timeStamp - last.time <= kDoubleTapTimeout &&
+            (event.position - last.at).distance <= kDoubleTapSlop
+        ? math.min(last.clicks + 1, 3)
+        : 1;
+    _lastPress = (at: event.position, time: event.timeStamp, clicks: clicks);
+    if (clicks < 2 || HardwareKeyboard.instance.isShiftPressed) return;
+    scheduleMicrotask(() => _selectAt(event.position, null, clicks));
+  }
+
+  /// The lift of a double or triple click, after which the field's own tap
+  /// would put a lone caret back. A press that moved is a drag, and what it
+  /// selected stays.
+  void _fieldReleased(PointerUpEvent event) {
+    final last = _lastPress;
+    if (last == null ||
+        last.clicks < 2 ||
+        HardwareKeyboard.instance.isShiftPressed ||
+        (event.position - last.at).distance > kTouchSlop) {
+      return;
+    }
+    scheduleMicrotask(() => _selectAt(last.at, null, last.clicks));
+  }
+
   bool get isVisible => _entry != null;
   Rect get anchor => _anchor;
 
@@ -190,8 +356,11 @@ class TableCellEditor extends ChangeNotifier {
     required bool caretAtStart,
     required bool reset,
     required TextStyle style,
+    String? hint,
+    required Color hintColor,
     required TextAlign textAlign,
     required double padding,
+    required double top,
     required Color cursorColor,
     required Color background,
     required Color border,
@@ -199,34 +368,42 @@ class TableCellEditor extends ChangeNotifier {
     required VoidCallback onDone,
     required ValueChanged<Offset> onTapOutside,
     required ValueChanged<bool> onTab,
-    required VoidCallback onEnter,
     required ValueChanged<AxisDirection> onArrow,
     required ValueChanged<TableCommand> onCommand,
     required ValueChanged<({Offset at, List<ContextMenuButtonItem> items})>
     onContextMenu,
     required VoidCallback onUndo,
     required VoidCallback onRedo,
+    required List<ShortcutActivator> intoNote,
     bool Function(Offset global)? passThrough,
   }) {
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
     if (overlay == null) return;
 
+    _note = context;
+    _intoNote = intoNote;
     _passThrough = passThrough;
     _anchor = anchor;
     _style = style;
+    _hint = hint;
+    _hintColor = hintColor;
     _textAlign = textAlign;
     _padding = padding;
+    _top = top;
     _background = background;
     _onChanged = onChanged;
     _onDone = onDone;
     _onTapOutside = onTapOutside;
     _onTab = onTab;
-    _onEnter = onEnter;
     _onArrow = onArrow;
     _onCommand = onCommand;
     _onContextMenu = onContextMenu;
     _onUndo = onUndo;
     _onRedo = onRedo;
+    if (reset) {
+      _lastPress = null;
+      _forgetPress();
+    }
     if (reset || field.text != text) {
       field.value = TextEditingValue(
         text: text,
@@ -244,10 +421,15 @@ class TableCellEditor extends ChangeNotifier {
     }
 
     _entry = OverlayEntry(
-      builder: (context) => _TableCellEditorBody(
-        editor: this,
-        cursorColor: cursorColor,
-        border: border,
+      builder: (context) => Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _passOn,
+        child: _TableCellEditorBody(
+          editor: this,
+          cursorColor: cursorColor,
+          border: border,
+        ),
       ),
     );
     overlay.insert(_entry!);
@@ -255,10 +437,12 @@ class TableCellEditor extends ChangeNotifier {
     focus.requestFocus();
   }
 
-  /// Moves an already open editor, for a scroll or a re-layout.
-  void moveTo(Rect anchor) {
-    if (_entry == null || anchor == _anchor) return;
+  /// Moves an already open editor, for a scroll or a re-layout, with its
+  /// words [top] below the anchor's top.
+  void moveTo(Rect anchor, {required double top}) {
+    if (_entry == null || (anchor == _anchor && top == _top)) return;
     _anchor = anchor;
+    _top = top;
     _entry!.markNeedsBuild();
   }
 
@@ -270,8 +454,9 @@ class TableCellEditor extends ChangeNotifier {
     _onDone = null;
     _onTapOutside = null;
     _onTab = null;
-    _onEnter = null;
     _onArrow = null;
+    _lastPress = null;
+    _forgetPress();
     _onCommand = null;
     _onContextMenu = null;
     _onUndo = null;
@@ -298,11 +483,10 @@ class TableCellEditor extends ChangeNotifier {
 class _TableCellInputFormatter extends TextInputFormatter {
   const _TableCellInputFormatter();
 
-  /// A cell holds one line of source: pasted lines are kept apart as the
-  /// <br> a cell draws as a line break, and a bare pipe is escaped so it
-  /// can't end the cell.
+  /// A line break of any platform's kind is the `\n` the field shows a
+  /// `<br>` as, and a bare pipe is escaped so it can't end the cell.
   String _safe(String text) => text
-      .replaceAll(RegExp(r'[ \t]*(\r\n|\r|\n)+[ \t]*'), '<br>')
+      .replaceAll(RegExp(r'\r\n?'), '\n')
       .replaceAll(RegExp(r'(?<!\\)\|'), r'\|');
 
   int _map(String text, int offset) =>
@@ -382,17 +566,21 @@ class _TableCellEditorBody extends StatelessWidget {
                   child: ConstrainedBox(
                     constraints: BoxConstraints(minHeight: anchor.height),
                     child: Align(
-                      // Centred in the row, as the grid centres its words.
-                      alignment: Alignment.centerLeft,
+                      // At the top of the row, where the grid draws its words.
+                      alignment: Alignment.topLeft,
                       heightFactor: 1,
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(
                           editor._padding,
-                          0,
+                          editor._top,
                           math.max(0, editor._padding - _caretMargin),
                           0,
                         ),
-                        child: _field(),
+                        child: Listener(
+                          onPointerDown: editor._fieldPressed,
+                          onPointerUp: editor._fieldReleased,
+                          child: _field(),
+                        ),
                       ),
                     ),
                   ),
@@ -417,11 +605,11 @@ class _TableCellEditorBody extends StatelessWidget {
     cursorRadius: const Radius.circular(1),
     maxLines: null,
     expands: false,
-    // A cell is one line of the note however many lines its words wrap onto,
-    // so Return moves down rather than splitting the row.
-    keyboardType: TextInputType.text,
-    textInputAction: TextInputAction.next,
-    onSubmitted: (_) => editor._onEnter?.call(),
+    // Return starts a new line in the cell, on a phone's keyboard as on a
+    // desktop's; it is kept in the note as a <br>.
+    keyboardType: TextInputType.multiline,
+    textInputAction: TextInputAction.newline,
+    enableIMEPersonalizedLearning: editor.keyboardLearns,
     onChanged: (value) => editor._onChanged?.call(value),
     // With a pointer, a right-click in the cell gets the table's own menu,
     // which leads with this field's Cut, Copy and Paste. A phone keeps its
@@ -447,7 +635,10 @@ class _TableCellEditorBody extends StatelessWidget {
     smartQuotesType: SmartQuotesType.disabled,
     selectionHeightStyle: BoxHeightStyle.strut,
     selectionWidthStyle: BoxWidthStyle.tight,
-    decoration: const InputDecoration(
+    decoration: InputDecoration(
+      hintText: editor._hint,
+      hintStyle: editor._style.copyWith(color: editor._hintColor),
+      hintMaxLines: 1,
       isCollapsed: true,
       border: InputBorder.none,
       enabledBorder: InputBorder.none,

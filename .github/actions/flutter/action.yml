@@ -1,9 +1,11 @@
 # Flutter and its pub cache for a CI job, from the Actions cache that runs on
 # main fill (KAP-383).
 #
-# Only a run on main saves. Every other run, pull requests, dispatches and
-# release branches included, restores main's copy and saves nothing. Before
-# this, a run that missed main's copy saved its own (2.1 GB for macOS), which
+# Only a run on main saves, and not one that passes save: false. Every other
+# run, pull requests, dispatches and release branches included, restores
+# main's copy and saves nothing.
+#
+# Before this, a run that missed main's copy saved its own (2.1 GB for macOS), which
 # pushed the repository past GitHub's 10 GB limit, and GitHub evicted main's
 # copy to make room. The keys are flutter-action's own, one per OS, channel,
 # version and architecture, so every workflow shares one copy: Phones and
@@ -23,6 +25,10 @@ inputs:
     description: The pubspec.lock digest for the pub cache key, when the job has it already; hashFiles('pubspec.lock') otherwise
     required: false
     default: ''
+  save:
+    description: Whether a run on main saves to the cache; 'false' for a run on main that tests another ref (Suite's ref input)
+    required: false
+    default: 'true'
 
 runs:
   using: composite
@@ -34,7 +40,7 @@ runs:
         channel: stable
         dry-run: true
 
-    - if: github.ref == 'refs/heads/main'
+    - if: github.ref == 'refs/heads/main' && inputs.save == 'true'
       uses: actions/cache@v5
       env:
         SEGMENT_DOWNLOAD_TIMEOUT_MINS: '3'
@@ -42,7 +48,7 @@ runs:
         path: ${{ steps.config.outputs.CACHE-PATH }}
         key: ${{ steps.config.outputs.CACHE-KEY }}
 
-    - if: github.ref != 'refs/heads/main'
+    - if: github.ref != 'refs/heads/main' || inputs.save != 'true'
       uses: actions/cache/restore@v5
       env:
         SEGMENT_DOWNLOAD_TIMEOUT_MINS: '3'
@@ -50,7 +56,7 @@ runs:
         path: ${{ steps.config.outputs.CACHE-PATH }}
         key: ${{ steps.config.outputs.CACHE-KEY }}
 
-    - if: github.ref == 'refs/heads/main'
+    - if: github.ref == 'refs/heads/main' && inputs.save == 'true'
       uses: actions/cache@v5
       env:
         SEGMENT_DOWNLOAD_TIMEOUT_MINS: '3'
@@ -58,7 +64,7 @@ runs:
         path: ${{ steps.config.outputs.PUB-CACHE-PATH }}
         key: ${{ steps.config.outputs.PUB-CACHE-KEY }}-${{ inputs.lock-hash || hashFiles('pubspec.lock') }}
 
-    - if: github.ref != 'refs/heads/main'
+    - if: github.ref != 'refs/heads/main' || inputs.save != 'true'
       uses: actions/cache/restore@v5
       env:
         SEGMENT_DOWNLOAD_TIMEOUT_MINS: '3'

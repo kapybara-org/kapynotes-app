@@ -194,18 +194,7 @@ class RecapEngine {
       digests.add(recapNote('', slice.label, piece.text, slice.last));
     }
 
-    final rest = plan.rest;
-    final items = rest == null
-        ? const <RecapItem>[]
-        : material.within(rest.$1, rest.$2);
-    if (rest != null && items.isNotEmpty) {
-      read.add(part(rest.$1, rest.$2, items));
-    }
-    final notes = packRecap([
-      ...digests,
-      ...recapNotesFor(items, _notes, today: _now()),
-    ], budget);
-    sent.heard(notes, items);
+    final notes = packRecap(digests, budget);
     var answer = '';
     if (notes.isNotEmpty) {
       try {
@@ -219,9 +208,6 @@ class RecapEngine {
       if (!stillReadable.contains(id)) gone.add(title);
     }
     sent.notes.removeWhere((_, id) => !stillReadable.contains(id));
-    sent.voices.removeWhere(
-      (_, voice) => !stillReadable.contains(voice.noteId),
-    );
     final lines = readRecapLines(
       [
         for (final line in answer.split('\n'))

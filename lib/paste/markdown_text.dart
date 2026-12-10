@@ -2,7 +2,8 @@ import 'dart:convert';
 
 import 'package:dart_markdown/dart_markdown.dart' as md;
 
-import '../ui/editor/markdown_syntax.dart' show maskOperatorAsterisks;
+import '../ui/editor/markdown_syntax.dart'
+    show NoteTableSyntax, maskOperatorAsterisks;
 import 'html_reader.dart';
 import 'paste_tree.dart';
 
@@ -46,7 +47,27 @@ md.Markdown _parser() => md.Markdown(
   enableTaskList: true,
   enableEmoji: false,
   enableFencedBlockquote: false,
+  enableTable: false,
+  extensions: [const NoteTableSyntax(), _PlainWords()],
 );
+
+/// Whole words, with their spaces, that no inline syntax reads anything into:
+/// none has a character markdown, a link or an address can start from.
+///
+/// The reader takes each word as its own piece of text and joins the pieces
+/// one at a time, so a long line of them costs time in the square of its
+/// length. Taken whole they are one piece, and the text read is the same.
+class _PlainWords extends md.InlineSyntax {
+  _PlainWords() : super(RegExp(_words, caseSensitive: false));
+
+  static const _word =
+      r'(?!\S*www\.)(?:[^\s\\*_<`~\[\]@!:|]|!(?!\[)|:(?!/))+(?=\s|$)';
+  static const _words = '(?<=^|\\s)$_word(?:[ \\t]+$_word)*';
+
+  @override
+  md.InlineObject? parse(md.InlineParser parser, Match match) =>
+      md.Text.fromSpan(parser.consumeBy(match[0]!.length).single);
+}
 
 /// Markdown text as it goes into a markdown note: as written, except that
 /// the pictures it links become the note's own, each on a line of its own,

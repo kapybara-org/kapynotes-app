@@ -1,0 +1,9 @@
+﻿TYPE,CONTENT,DESCRIPTION,PRIORITY,INDENT,AUTHOR,RESPONSIBLE,DATE,DATE_LANG,TIMEZONE,DURATION,DURATION_UNIT,DEADLINE,DEADLINE_LANG
+meta,view_style=list,,,,,,,,,,,,
+task,Pay electricity bill @bills,,1,1,Asha (100),,2026-12-10,en,Asia/Kolkata,,,,
+note,Account no. is on the last bill [[file https://files.todoist.com/abc/bill.pdf]],,,,Asha (100),,,,,,,,
+task,Water plants,,4,1,,,every sat,en,Asia/Kolkata,,,,
+section,Repairs,,,,,,,,,,,,
+task,Fix the tap,"Kitchen, left side",2,1,,,2026-12-06 18:30,en,Asia/Kolkata,30,minute,,
+task,Buy washer,,4,2,,,,,,,,,
+task,Paint the gate,,3,1,,,,,,,,2027-01-31,en

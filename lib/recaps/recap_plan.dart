@@ -36,12 +36,8 @@ class RecapSlice {
 }
 
 /// The calls a recap takes, one at a time: a digest of each slice of the
-/// period that holds anything, then the recap, which reads the digests and
-/// [rest] as it is.
+/// period that holds anything, then the recap, which reads the digests.
 ///
-/// - A day is one call.
-/// - A week is two: Monday to Thursday (from its first weekday) as a
-///   digest, then the recap reads it with the other three days.
 /// - A month is a digest each of 1–7, 8–14, 15–21, 22–28 and 29 to the
 ///   end, then the recap: 6 calls, and 5 for February, whose 29th goes
 ///   with the 22nd.
@@ -50,7 +46,7 @@ class RecapSlice {
 ///
 /// A slice with nothing in it is no call at all.
 class RecapPlan {
-  RecapPlan._(this.material, this.slices, this.rest);
+  RecapPlan._(this.material, this.slices);
 
   factory RecapPlan.of(
     RecapMaterial material, {
@@ -60,22 +56,19 @@ class RecapPlan {
     final first = period.first;
     DateTime day(int index) =>
         DateTime(first.year, first.month, first.day + index);
-    final ranges = switch (period.kind) {
-      RecapKind.day => const <(DateTime, DateTime)>[],
-      RecapKind.week => [(first, day(3))],
-      RecapKind.month => [
-        for (var start = 0; start < 28; start += 7)
-          (
-            day(start),
-            start == 21 && period.days < 30 ? period.last : day(start + 6),
-          ),
-        if (period.days >= 30) (day(28), period.last),
-      ],
-      RecapKind.year => [
-        for (var month = 1; month <= 12; month++)
-          (DateTime(first.year, month), DateTime(first.year, month + 1, 0)),
-      ],
-    };
+    final ranges = period.kind == RecapKind.year
+        ? [
+            for (var month = 1; month <= 12; month++)
+              (DateTime(first.year, month), DateTime(first.year, month + 1, 0)),
+          ]
+        : [
+            for (var start = 0; start < 28; start += 7)
+              (
+                day(start),
+                start == 21 && period.days < 30 ? period.last : day(start + 6),
+              ),
+            if (period.days >= 30) (day(28), period.last),
+          ];
     final slices = <RecapSlice>[];
     for (final (from, to) in ranges) {
       final items = material.within(from, to);
@@ -89,20 +82,11 @@ class RecapPlan {
       if (items.isEmpty && made == null) continue;
       slices.add(RecapSlice(period.kind, from, to, slice.key, ready: made));
     }
-    return RecapPlan._(
-      material,
-      List.unmodifiable(slices),
-      switch (period.kind) {
-        RecapKind.day => (first, period.last),
-        RecapKind.week => (day(4), period.last),
-        RecapKind.month || RecapKind.year => null,
-      },
-    );
+    return RecapPlan._(material, List.unmodifiable(slices));
   }
 
   final RecapMaterial material;
   final List<RecapSlice> slices;
-  final (DateTime, DateTime)? rest;
 
   RecapPeriod get period => material.period;
 

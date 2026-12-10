@@ -1,13 +1,19 @@
 import 'dart:math' as math;
-import 'dart:ui' show Offset, Rect;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show Alignment;
 import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../data/layout_prefs.dart';
 import 'linux_desktop.dart';
+import 'platform.dart';
+
+/// The Windows runner's own placement, in physical pixels
+/// (windows/runner/window_placement.h).
+@visibleForTesting
+const windowsPlacementChannel = MethodChannel('kapynotes/window_placement');
 
 /// Places the native window before it is shown.
 ///
@@ -17,7 +23,15 @@ import 'linux_desktop.dart';
 ///
 /// Wayland leaves placement to the compositor: a window there can neither
 /// move itself nor read where it is, so only its size is restored.
+///
+/// Windows places through its runner. window_manager turns a position into
+/// pixels with the scale of the monitor the window is on, and
+/// screen_retriever describes each monitor with that monitor's own scale, so
+/// on a laptop at 150% beside a monitor at 100% both a saved position and the
+/// right-edge default came out half as far again, past every screen: a
+/// taskbar button and no window, on every launch from the second monitor.
 Future<void> placeInitialDesktopWindow(LayoutPrefs prefs) async {
+  if (AppPlatform.isWindows && await _placeOnWindows(prefs)) return;
   final wayland = await LinuxDesktop.isWayland();
   final savedBounds = prefs.windowBounds;
   var restored = wayland;
@@ -50,6 +64,31 @@ Future<void> placeInitialDesktopWindow(LayoutPrefs prefs) async {
     );
   } catch (error) {
     debugPrint('KapyNotes: could not read the initial window bounds: $error');
+  }
+}
+
+Future<bool> _placeOnWindows(LayoutPrefs prefs) async {
+  final saved = prefs.windowBounds;
+  try {
+    final placed = await windowsPlacementChannel
+        .invokeMapMethod<String, Object?>('place', {
+          if (saved != null) ...{'x': saved.left, 'y': saved.top},
+          'width': saved?.width ?? prefs.windowSize.width,
+          'height': saved?.height ?? prefs.windowSize.height,
+        });
+    if (placed == null) return false;
+    prefs.rememberWindowBounds(
+      Rect.fromLTWH(
+        (placed['x']! as num).toDouble(),
+        (placed['y']! as num).toDouble(),
+        (placed['width']! as num).toDouble(),
+        (placed['height']! as num).toDouble(),
+      ),
+    );
+    return true;
+  } catch (error) {
+    debugPrint('KapyNotes: the runner could not place the window: $error');
+    return false;
   }
 }
 

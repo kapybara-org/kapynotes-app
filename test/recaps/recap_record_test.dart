@@ -16,7 +16,7 @@ import '../ai/ai_fakes.dart';
 import 'recap_fixtures.dart';
 
 void main() {
-  final week = periodOf(DateTime(2026, 11, 19), RecapKind.week);
+  final november = periodOf(DateTime(2026, 11, 19), RecapKind.month);
   final made = DateTime(2026, 11, 24, 9);
 
   RecapRecord record({
@@ -28,7 +28,7 @@ void main() {
     List<RecapTopic> topics = const [(name: 'Work', notes: 4)],
     List<RecapRead>? read,
   }) => RecapRecord(
-    period: period ?? week,
+    period: period ?? november,
     timeZone: zone,
     firstWeekday: DateTime.monday,
     madeAt: at ?? made,
@@ -39,7 +39,6 @@ void main() {
         voiceNotes: 2,
         voiceMinutes: 12,
       ),
-      tasksOpen: 3,
       chart: const [1, 4, 0, 2, 3, 0, 4],
       longestRun: 2,
       topics: topics,
@@ -53,8 +52,8 @@ void main() {
   );
 
   final parts = <RecapRead>[
-    (first: 0, last: 3, notes: RecapFilter.of(['mon', 'tue'])),
-    (first: 4, last: 6, notes: RecapFilter.of(['fri'])),
+    (first: 0, last: 6, notes: RecapFilter.of(['mon', 'tue'])),
+    (first: 7, last: 13, notes: RecapFilter.of(['fri'])),
   ];
 
   Object? partsOf(RecapRecord record) =>
@@ -92,7 +91,6 @@ void main() {
   /// are.
   RecapRecord busiest(RecapPeriod period, int notes, {required bool fullest}) {
     final days = switch (period.kind) {
-      RecapKind.week => [(0, 3), (4, 6)],
       RecapKind.year => [
         for (var month = 1; month <= 12; month++)
           (
@@ -115,7 +113,6 @@ void main() {
           voiceNotes: 2,
           voiceMinutes: 12,
         ),
-        tasksOpen: 3,
         chart: List.filled(
           period.kind == RecapKind.year ? 12 : period.days,
           fullest ? 120 : 3,
@@ -151,7 +148,7 @@ void main() {
     final back = RecapRecord.fromJson(
       jsonDecode(jsonEncode(record(digest: 'Notes: plans').toJson())),
     )!;
-    expect(back.period, week);
+    expect(back.period, november);
     expect(back.timeZone, 'Asia/Kolkata');
     expect(back.firstWeekday, DateTime.monday);
     expect(back.madeAt, made);
@@ -164,7 +161,6 @@ void main() {
         voiceMinutes: 12,
       ),
     );
-    expect(back.numbers.tasksOpen, 3);
     expect(back.numbers.chart, [1, 4, 0, 2, 3, 0, 4]);
     expect(back.numbers.longestRun, 2);
     expect(back.numbers.topics, [(name: 'Work', notes: 4)]);
@@ -218,7 +214,7 @@ void main() {
       [good, 'part'],
       [
         good,
-        [0, 7, (good as List)[2], good[3], good.last],
+        [0, 30, (good as List)[2], good[3], good.last],
       ],
       [
         good,
@@ -261,6 +257,28 @@ void main() {
       'recap',
     ]) {
       expect(RecapRecord.fromJson(broken), isNull, reason: '$broken');
+    }
+  });
+
+  test('a day or week recap an older build made is left unread', () {
+    final json = record().toJson();
+    for (final old in [
+      {...json, 'kind': 'day', 'first': '2026-11-19', 'last': '2026-11-19'},
+      {...json, 'kind': 'week', 'first': '2026-11-16', 'last': '2026-11-22'},
+    ]) {
+      expect(RecapRecord.fromJson(old), isNull, reason: '${old['kind']}');
+      final chat = KapyChat(
+        id: 'old',
+        title: 'Recap · Thu 19',
+        createdAt: made,
+        updatedAt: made,
+        model: KapyModel.cloud,
+        messages: const [],
+        recap: old,
+      );
+      expect(recapOf(chat), isNull, reason: '${old['kind']}');
+      expect(recapChatOf([chat], november), isNull);
+      expect(chat.recap, old, reason: 'its bytes are left as they were');
     }
   });
 
@@ -308,7 +326,6 @@ void main() {
           voiceNotes: 96,
           voiceMinutes: 1890,
         ),
-        tasksOpen: 37,
         chart: const [88, 91, 102, 77, 95, 120, 64, 70, 99, 93, 101, 86],
         longestRun: 41,
         topics: [for (var i = 0; i < 3; i++) (name: '話' * 200, notes: i)],
@@ -343,17 +360,11 @@ void main() {
     final year = periodOf(DateTime(2026, 11, 19), RecapKind.year);
     // Each: the notes, whether the record is as long as one gets, whether it
     // keeps its parts, and how often a note it never read may take words
-    // out. Every record as most are keeps within the bar: 0.5% for a week
-    // or a month of up to 1,000 notes, 1% for a year of 1,500. Only the
+    // out. Every record as most are keeps within the bar: 0.5% for a month
+    // of up to 1,000 notes, 1% for a year of 1,500. Only the
     // fullest year of 1,500 goes past it, at about 1.5%, and only ever by
     // taking out too much.
     for (final (period, notes, fullest, parts, most) in [
-      (week, 50, false, true, 0.001),
-      (week, 50, true, true, 0.001),
-      (week, 400, false, true, 0.001),
-      (week, 400, true, true, 0.001),
-      (week, 1000, false, true, 0.002),
-      (week, 1000, true, true, 0.002),
       (month, 150, false, true, 0.001),
       (month, 150, true, true, 0.001),
       (month, 450, false, true, 0.001),
@@ -409,7 +420,7 @@ void main() {
     var twinned = false;
     var bordered = false;
     for (final (period, notes, fullest) in [
-      for (final period in [week, month, year]) ...[
+      for (final period in [november, month, year]) ...[
         (period, 1, false),
         (period, 7, false),
         (period, period == year ? 1500 : 1000, false),
@@ -496,7 +507,6 @@ void main() {
       madeAt: made,
       numbers: RecapNumbers(
         counts: const RecapCounts(notes: 121),
-        tasksOpen: 0,
         chart: List.filled(12, 10),
         longestRun: 3,
         topics: const [],
@@ -521,7 +531,7 @@ void main() {
   });
 
   test('a recap chat at its longest leaves room in its chat record', () {
-    final record = busiest(week, 1000, fullest: true);
+    final record = busiest(november, 1000, fullest: true);
     final made = chat(record);
     final model = KapyModel(
       kind: KapyModelKind.codex,
@@ -571,12 +581,12 @@ void main() {
 
   test('a recap chat is a question and its answer, readable anywhere', () {
     final made = chat(record());
-    expect(made.title, 'Recap · 16–22 Nov');
+    expect(made.title, 'Recap · November');
     expect(made.messages.map((m) => (m.role, m.text)), [
-      (KapyRole.user, 'Make a recap of 16–22 Nov'),
+      (KapyRole.user, 'Make a recap of November'),
       (KapyRole.assistant, 'TITLE: A busy week\nNEXT: Rest'),
     ]);
-    expect(recapOf(made)!.period, week);
+    expect(recapOf(made)!.period, november);
   });
 
   test('keeping a recap without its words loses nothing in a merge', () {
@@ -585,7 +595,7 @@ void main() {
     final pruned = recapChat(
       first,
       record: made,
-      answer: recapTitle(week),
+      answer: recapTitle(november),
       model: KapyModel.cloud,
       now: made.madeAt.add(const Duration(days: 40)),
     );
@@ -595,9 +605,9 @@ void main() {
     expect(after.merge(before).recap, before.recap);
     expect(before.merge(after).recap, before.recap);
     expect(pruned.messages.map((m) => m.text), [
-      'Make a recap of 16–22 Nov',
+      'Make a recap of November',
       'TITLE: A busy week\nNEXT: Rest',
-      'Recap · 16–22 Nov',
+      'Recap · November',
     ], reason: 'the answer with words stays, so the story can tell');
   });
 
@@ -621,7 +631,10 @@ void main() {
     expect(stale.merge(fresh).recap, fresh.recap);
     expect(fresh.merge(stale).recap, fresh.recap);
     expect(
-      recapChatOf([first, chat(record(at: later))], week)!.messages.last.text,
+      recapChatOf([
+        first,
+        chat(record(at: later)),
+      ], november)!.messages.last.text,
       'TITLE: A busy week\nNEXT: Rest',
     );
   });
@@ -695,7 +708,7 @@ void main() {
       )!,
       1,
     );
-    expect(recapOf(elsewhere.chats.single)!.period, week);
+    expect(recapOf(elsewhere.chats.single)!.period, november);
 
     final later = made.add(const Duration(days: 1));
     final again = recapChat(
@@ -712,5 +725,34 @@ void main() {
       2,
     );
     expect(recapOf(elsewhere.chats.single)!.madeAt, later);
+  });
+
+  test('a day or week recap arriving from an older build is kept as it came '
+      'and never read', () async {
+    final elsewhere = KapyChatBook(MemoryStore());
+    await elsewhere.load();
+    final json = record().toJson();
+    final arrived = <Map<String, Object?>>[
+      {...json, 'kind': 'day', 'first': '2026-11-19', 'last': '2026-11-19'},
+      {...json, 'kind': 'week', 'first': '2026-11-16', 'last': '2026-11-22'},
+    ];
+    for (final (index, old) in arrived.indexed) {
+      elsewhere.applyRemoteChat(
+        ChatMeta.fromPayload({
+          ...ChatMeta.of(chat(record())).toPayload(),
+          'recap': old,
+        })!,
+        index + 1,
+      );
+    }
+    expect(elsewhere.chats, hasLength(2));
+    for (final chat in elsewhere.chats) {
+      expect(recapOf(chat), isNull);
+      expect(
+        jsonDecode(jsonEncode(chat.recap)),
+        anyOf([for (final old in arrived) equals(old)]),
+      );
+    }
+    expect(recapChatOf(elsewhere.chats, november), isNull);
   });
 }

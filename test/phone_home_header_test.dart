@@ -19,7 +19,10 @@ void main() {
     name: 'Sanjay',
   );
   final notesTitle = find.byKey(const ValueKey('home-title-notes'));
+  final foldersTitle = find.byKey(const ValueKey('home-title-folders'));
   final tasksTitle = find.byKey(const ValueKey('home-title-tasks'));
+  final foldersDot = find.byKey(const ValueKey('home-title-folders-dot'));
+  final notesCount = find.byKey(const ValueKey('phone-title-count-Notes'));
   final streakMark = find.byKey(const ValueKey('phone-streak'));
   final avatar = find.byKey(const ValueKey('phone-account'));
   final circle = find.descendant(
@@ -30,10 +33,11 @@ void main() {
 
   Future<List<String>> pumpHeader(
     WidgetTester tester, {
-    bool tasks = false,
+    PhoneHeading heading = PhoneHeading.notes,
     int notesCount = 37,
     int tasksCount = 6,
-    bool withTasks = true,
+    bool withFolders = true,
+    bool dot = false,
     WritingStreak? streak = const WritingStreak(days: 1, wroteToday: true),
     AccountUser? signedIn = user,
     double width = 393,
@@ -52,11 +56,12 @@ void main() {
           body: Align(
             alignment: Alignment.topCenter,
             child: PhoneHomeHeader(
-              tasks: tasks,
+              heading: heading,
               notesCount: notesCount,
               tasksCount: tasksCount,
               onNotes: () => taps.add('notes'),
-              onTasks: withTasks ? () => taps.add('tasks') : null,
+              onFolders: withFolders ? () => taps.add('folders') : null,
+              foldersDot: dot,
               streak: streak,
               user: signedIn,
               onSettings: () => taps.add('settings'),
@@ -74,88 +79,240 @@ void main() {
       .style
       ?.color;
 
-  for (final notesCount in [1, 37, 999]) {
-    testWidgets('Notes $notesCount starts at the 20 pt inset and Tasks sits '
+  double countOpacity(WidgetTester tester) => tester
+      .widget<Opacity>(
+        find.ancestor(of: notesCount, matching: find.byType(Opacity)).first,
+      )
+      .opacity;
+
+  for (final count in [1, 37, 999]) {
+    testWidgets('Notes $count starts at the 20 pt inset and Folders sits '
         '16 pt after its count, as the board draws it', (tester) async {
-      // The board's 393 pt phone; a narrower one shrinks the titles to fit.
-      await pumpHeader(tester, notesCount: notesCount, width: 393);
+      await pumpHeader(tester, notesCount: count);
 
       final notes = tester.getRect(notesTitle);
-      final count = tester.getRect(
-        find.descendant(of: notesTitle, matching: find.byType(CountBadge)),
-      );
-      expect(
-        find.descendant(
-          of: find.byType(CountBadge),
-          matching: find.text('$notesCount'),
-        ),
-        findsOne,
-      );
+      final figures = tester.getRect(notesCount);
+      expect(tester.widget<Text>(notesCount).data, '$count');
+      expect(find.byType(CountBadge), findsNothing, reason: 'plain figures');
       expect(notes.left, 20);
-      expect(count.right, notes.right);
-      // A three-digit count shrinks the titles a hair to keep S in place.
-      expect(tester.getRect(tasksTitle).left - count.right, closeTo(16, 0.25));
+      expect(figures.right, moreOrLessEquals(notes.right));
+      expect(tester.getRect(foldersTitle).left - figures.right, 16);
       expect(tester.getSize(find.byType(PhoneHomeHeader)).height, 48);
       expect(tester.takeException(), isNull);
     });
   }
 
-  testWidgets('the title on screen is bright with its count and no '
-      'underline; the other waits quieter', (tester) async {
+  testWidgets('the heading on screen is bright and the other waits quieter; '
+      "on Folders, Notes keeps its count beside it, dimmed with it, so the "
+      'headings sit close and neither moves', (tester) async {
     await pumpHeader(tester);
-
     expect(ink(tester, notesTitle, 'Notes'), palette().textHeading);
-    expect(
-      find.descendant(of: notesTitle, matching: find.text('37')),
-      findsOne,
-    );
-    expect(ink(tester, tasksTitle, 'Tasks'), palette().textQuiet);
+    expect(ink(tester, foldersTitle, 'Folders'), palette().textQuiet);
+    expect(countOpacity(tester), 1);
+    final notesLeft = tester.getRect(notesTitle).left;
+    final foldersLeft = tester.getRect(foldersTitle).left;
 
-    final tasksLeft = tester.getRect(tasksTitle).left;
-    await pumpHeader(tester, tasks: true);
-    expect(ink(tester, tasksTitle, 'Tasks'), palette().textHeading);
-    expect(find.descendant(of: tasksTitle, matching: find.text('6')), findsOne);
+    await pumpHeader(tester, heading: PhoneHeading.folders);
+    expect(ink(tester, foldersTitle, 'Folders'), palette().textHeading);
     expect(ink(tester, notesTitle, 'Notes'), palette().textQuiet);
+    expect(tester.widget<Text>(notesCount).data, '37');
+    expect(countOpacity(tester), 0.55);
+    expect(tester.getRect(notesTitle).left, notesLeft);
+    expect(tester.getRect(foldersTitle).left, foldersLeft);
     expect(
-      find.descendant(of: notesTitle, matching: find.text('6')),
+      tester.getRect(foldersTitle).left - tester.getRect(notesCount).right,
+      16,
+      reason: 'the normal gap between headings',
+    );
+  });
+
+  testWidgets('Folders has no count of its own', (tester) async {
+    await pumpHeader(tester, heading: PhoneHeading.folders);
+    expect(
+      find.byKey(const ValueKey('phone-title-count-Folders')),
       findsNothing,
     );
     expect(
-      tester
-          .widget<Visibility>(
-            find.ancestor(
-              of: find.descendant(of: notesTitle, matching: find.text('37')),
-              matching: find.byType(Visibility),
-            ),
-          )
-          .visible,
-      isFalse,
-      reason: "Notes keeps its count's room unseen",
+      find.descendant(of: foldersTitle, matching: find.byType(Text)),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets("a title's words sit 2 under the top of its 44, and its count "
+      'is plain 13 / 16 figures in the quiet grey, as 2MND-0 draws them', (
+    tester,
+  ) async {
+    await pumpHeader(tester);
+    final box = tester.getRect(notesTitle);
+    expect(box.height, 44);
+    final words = tester.getRect(
+      find.descendant(of: notesTitle, matching: find.text('Notes')),
+    );
+    expect(words.top - box.top, 2);
+    final count = tester.widget<Text>(notesCount).style!;
+    expect(count.fontSize, 13);
+    expect(count.height, 16 / 13);
+    expect(count.color, KapyTheme.darkPalette.textQuiet);
+  });
+
+  testWidgets('each heading is at least 44 pt tall to tap, and a tap asks '
+      'for it', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final taps = await pumpHeader(tester);
+    expect(tester.getSize(notesTitle).height, greaterThanOrEqualTo(44));
+    expect(tester.getSize(foldersTitle).height, greaterThanOrEqualTo(44));
+    await tester.tap(foldersTitle);
+    await tester.tap(notesTitle);
+    expect(taps, ['folders', 'notes']);
+    expect(
+      tester.getSemantics(notesTitle),
+      matchesSemantics(
+        label: 'Notes, 37',
+        isButton: true,
+        hasSelectedState: true,
+        isSelected: true,
+        hasTapAction: true,
+      ),
     );
     expect(
-      tester.getRect(tasksTitle).left,
-      tasksLeft,
-      reason: 'Tasks stays put',
+      tester.getSemantics(foldersTitle),
+      matchesSemantics(
+        label: 'Folders',
+        isButton: true,
+        hasSelectedState: true,
+        hasTapAction: true,
+      ),
     );
+    semantics.dispose();
   });
 
-  testWidgets('each title is at least 44 pt tall to tap', (tester) async {
+  testWidgets("Shared's news is a dot after Folders while Notes is on "
+      "screen, and on Folders it is left to Shared's tile", (tester) async {
+    final semantics = tester.ensureSemantics();
+    await pumpHeader(tester, dot: true);
+    expect(foldersDot, findsOneWidget);
+    expect(tester.getSize(foldersDot), const Size.square(7));
+    expect(
+      (tester.widget<Container>(foldersDot).decoration! as BoxDecoration).color,
+      waitingMarker,
+    );
+    final words = tester.getRect(
+      find.descendant(of: foldersTitle, matching: find.text('Folders')),
+    );
+    final mark = tester.getRect(foldersDot);
+    expect(mark.left, greaterThan(words.right));
+    expect(mark.center.dy, lessThan(words.center.dy));
+    expect(find.bySemanticsLabel('Folders, new in Shared'), findsOneWidget);
+
+    await pumpHeader(tester, heading: PhoneHeading.folders, dot: true);
+    expect(foldersDot, findsNothing);
     await pumpHeader(tester);
-    expect(tester.getSize(notesTitle).height, greaterThanOrEqualTo(44));
-    expect(tester.getSize(tasksTitle).height, greaterThanOrEqualTo(44));
+    expect(foldersDot, findsNothing, reason: 'nothing waiting');
+    semantics.dispose();
   });
 
-  testWidgets('a tap on either title asks for it', (tester) async {
-    final taps = await pumpHeader(tester);
+  testWidgets("Tasks' tab has its one title with its count, at Notes' "
+      'place, and nothing to turn to', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await pumpHeader(tester);
+    final notes = tester.getRect(
+      find.descendant(of: notesTitle, matching: find.text('Notes')),
+    );
+
+    final taps = await pumpHeader(tester, heading: PhoneHeading.tasks);
+    expect(notesTitle, findsNothing);
+    expect(foldersTitle, findsNothing);
+    expect(ink(tester, tasksTitle, 'Tasks'), palette().textHeading);
+    expect(find.descendant(of: tasksTitle, matching: find.text('6')), findsOne);
+    final tasks = tester.getRect(
+      find.descendant(of: tasksTitle, matching: find.text('Tasks')),
+    );
+    expect(tasks.left, notes.left);
+    expect(tasks.bottom, notes.bottom, reason: 'the same baseline and size');
     await tester.tap(tasksTitle);
-    await tester.tap(notesTitle);
-    expect(taps, ['tasks', 'notes']);
+    expect(taps, isEmpty);
+    expect(
+      tester.getSemantics(tasksTitle),
+      matchesSemantics(
+        label: 'Tasks, 6',
+        isHeader: true,
+        hasSelectedState: true,
+        isSelected: true,
+      ),
+    );
+    semantics.dispose();
   });
 
-  testWidgets('without Tasks there is only Notes', (tester) async {
-    await pumpHeader(tester, withTasks: false);
+  testWidgets('without Folders, as the regular layout has it on its rail, '
+      'there is only Notes', (tester) async {
+    await pumpHeader(tester, withFolders: false);
     expect(notesTitle, findsOneWidget);
-    expect(tasksTitle, findsNothing);
+    expect(foldersTitle, findsNothing);
+  });
+
+  group('with no room', () {
+    Size wordsOf(WidgetTester tester, Finder title, String label) => tester
+        .getRect(find.descendant(of: title, matching: find.text(label)))
+        .size;
+
+    testWidgets('at 393 pt, 1,284 notes and a 12-day streak, the streak '
+        'drops its word first, and the headings keep their size', (
+      tester,
+    ) async {
+      await pumpHeader(tester);
+      final natural = wordsOf(tester, foldersTitle, 'Folders');
+
+      await pumpHeader(
+        tester,
+        notesCount: 1284,
+        streak: const WritingStreak(days: 12, wroteToday: true),
+      );
+      expect(
+        find.descendant(of: streakMark, matching: find.text('12')),
+        findsOne,
+      );
+      expect(tester.widget<Text>(notesCount).data, '1284');
+      expect(wordsOf(tester, foldersTitle, 'Folders'), natural);
+      expect(
+        tester.getRect(streakMark).left,
+        greaterThanOrEqualTo(tester.getRect(foldersTitle).right),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('with room, the streak keeps its word', (tester) async {
+      await pumpHeader(
+        tester,
+        width: 430,
+        streak: const WritingStreak(days: 12, wroteToday: true),
+      );
+      expect(
+        find.descendant(of: streakMark, matching: find.text('12 days')),
+        findsOne,
+      );
+    });
+
+    testWidgets('narrower still, the notes count goes next, and the headings '
+        'still keep their size', (tester) async {
+      await pumpHeader(tester, width: 375, streak: null);
+      final natural = wordsOf(tester, foldersTitle, 'Folders');
+      await pumpHeader(
+        tester,
+        width: 375,
+        notesCount: 1284,
+        streak: const WritingStreak(days: 365, wroteToday: true),
+      );
+      expect(
+        find.descendant(of: streakMark, matching: find.text('365')),
+        findsOne,
+      );
+      expect(notesCount, findsNothing);
+      expect(wordsOf(tester, foldersTitle, 'Folders'), natural);
+      expect(
+        tester.getRect(streakMark).left,
+        greaterThanOrEqualTo(tester.getRect(foldersTitle).right),
+      );
+    });
   });
 
   testWidgets('S ends the row at the 20 pt inset, opens Settings, and the '
@@ -171,7 +328,10 @@ void main() {
       of: streakMark,
       matching: findKapyIcon(KapyIcons.fireOutlined),
     );
-    expect(tester.widget<KapyIcon>(flame).color, palette().accent);
+    expect(
+      tester.widget<KapyIcon>(flame).color,
+      KapyTheme.dark().colorScheme.error,
+    );
     expect(
       find.descendant(of: streakMark, matching: find.text('1 day')),
       findsOne,
@@ -220,7 +380,7 @@ void main() {
   });
 
   testWidgets('a run of days reads in the plural, and one waiting on today '
-      'stays grey', (tester) async {
+      'keeps its red flame', (tester) async {
     await pumpHeader(
       tester,
       streak: const WritingStreak(days: 3, wroteToday: false),
@@ -233,7 +393,10 @@ void main() {
       find.descendant(of: streakMark, matching: find.text('3 days')),
       findsOne,
     );
-    expect(tester.widget<KapyIcon>(flame).color, palette().textTertiary);
+    expect(
+      tester.widget<KapyIcon>(flame).color,
+      KapyTheme.dark().colorScheme.error,
+    );
     expect(find.byTooltip('Write today to keep your 3-day streak'), findsOne);
   });
 
@@ -254,7 +417,7 @@ void main() {
         'everything', (tester) async {
       await pumpHeader(
         tester,
-        tasks: true,
+        heading: PhoneHeading.folders,
         notesCount: 999,
         tasksCount: 99,
         width: 375,
@@ -269,7 +432,7 @@ void main() {
       );
       expect(
         tester.getRect(streakMark).left,
-        greaterThanOrEqualTo(tester.getRect(tasksTitle).right + 12),
+        greaterThanOrEqualTo(tester.getRect(foldersTitle).right + 12),
       );
     });
   }

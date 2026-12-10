@@ -25,9 +25,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('All tasks wears the Tasks glyph, under a 14 px search glyph', (
-    tester,
-  ) async {
+  testWidgets("Today wears Refine D v2's list with ticks (2L9H-0), under a "
+      '14 px search glyph', (tester) async {
     await pump(
       tester,
       TasksSidebar(
@@ -48,11 +47,11 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('tasks-filter-all')),
-        matching: findKapyIcon(KapyIcons.tasksOutlined),
+        matching: findKapyIcon(KapyIcons.checklistRounded),
       ),
       findsOneWidget,
     );
-    expect(findKapyIcon(KapyIcons.checklistRounded), findsNothing);
+    expect(findKapyIcon(KapyIcons.tasksOutlined), findsNothing);
     expect(
       tester.getSize(
         find.descendant(
@@ -72,19 +71,19 @@ void main() {
 
     expect(
       find.descendant(
-        of: find.widgetWithText(TextButton, 'Show notes'),
+        of: find.byKey(const ValueKey('empty-pane-show-list')),
         matching: findKapyIcon(KapyIcons.menuOpenRounded),
       ),
       findsOneWidget,
     );
   });
 
-  testWidgets("View all's chevron is a 12 px path chevron, and 14 on a "
-      'phone', (tester) async {
+  testWidgets("View all's chevron is an 11 px path chevron, as the board "
+      'draws it, and 14 on a phone', (tester) async {
     await pump(tester, Center(child: ViewAllLink(count: 3, onPressed: () {})));
     expect(
       tester.getSize(findKapyIcon(KapyIcons.chevronRightRounded)),
-      const Size.square(12),
+      const Size.square(11),
     );
 
     await pump(

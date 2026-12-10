@@ -5,7 +5,8 @@ import 'package:material_ui/material_ui.dart';
 ///
 /// Hugeicons ships its free stroke-rounded set as vector path data rather
 /// than as an icon font. Keeping those paths behind this small semantic layer
-/// gives the app one 1.5 px stroke, which a call site cannot change, and keeps
+/// gives the app one 1.5 px stroke, which a call site cannot change (only
+/// add-on tiles draw theirs heavier, through [KapyIcon.onTile]), and keeps
 /// call sites independent from the package's generated names.
 class KapyIconData {
   const KapyIconData(this.codePoint, this.paths);
@@ -24,13 +25,22 @@ class KapyIcon extends StatelessWidget {
     this.color,
     this.semanticLabel,
     this.textDirection,
-  });
+  }) : _strokeWidth = 1.5;
+
+  /// White on an add-on's coloured tile, where the mark is drawn a little
+  /// heavier so it holds at that size, as System Settings draws it.
+  const KapyIcon.onTile(this.icon, {super.key, required double this.size})
+    : color = const Color(0xFFFFFFFF),
+      semanticLabel = null,
+      textDirection = null,
+      _strokeWidth = 1.9;
 
   final KapyIconData icon;
   final double? size;
   final Color? color;
   final String? semanticLabel;
   final TextDirection? textDirection;
+  final double _strokeWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -38,7 +48,7 @@ class KapyIcon extends StatelessWidget {
       icon: icon.paths,
       size: size,
       color: color,
-      strokeWidth: 1.5,
+      strokeWidth: _strokeWidth,
     );
 
     final label = semanticLabel;
@@ -60,6 +70,22 @@ class KapyIcons {
     0xE001,
     HugeIcons.strokeRoundedUserCircle,
   );
+  static const personOutlined = KapyIconData(
+    0xE0FF,
+    HugeIcons.strokeRoundedUser,
+  );
+  static const laptopOutlined = KapyIconData(
+    0xE100,
+    HugeIcons.strokeRoundedLaptop,
+  );
+  static const smartPhoneOutlined = KapyIconData(
+    0xE101,
+    HugeIcons.strokeRoundedSmartPhone01,
+  );
+  static const tabletOutlined = KapyIconData(
+    0xE102,
+    HugeIcons.strokeRoundedTablet01,
+  );
   static const addAPhotoOutlined = KapyIconData(
     0xE002,
     HugeIcons.strokeRoundedCameraAdd01,
@@ -70,45 +96,11 @@ class KapyIcons {
     HugeIcons.strokeRoundedRemove01,
   );
 
-  /// The boards' plain archive box, drawn on Hugeicons' 24-unit
-  /// stroke-rounded grid because the set has no lidded box without an arrow.
-  static const archiveOutlined = KapyIconData(0xE090, [
-    [
-      'path',
-      {
-        'key': '0',
-        'd':
-            'M4.5 3H19.5C20.0523 3 20.5 3.44772 20.5 4V5.5C20.5 6.05228 20.0523 6.5 19.5 6.5H4.5C3.94772 6.5 3.5 6.05228 3.5 5.5V4C3.5 3.44772 3.94772 3 4.5 3Z',
-        'stroke': 'currentColor',
-        'strokeWidth': '1.5',
-        'strokeLinecap': 'round',
-        'strokeLinejoin': 'round',
-      },
-    ],
-    [
-      'path',
-      {
-        'key': '1',
-        'd':
-            'M4.5 6.5V18C4.5 19.6569 5.84315 21 7.5 21H16.5C18.1569 21 19.5 19.6569 19.5 18V6.5',
-        'stroke': 'currentColor',
-        'strokeWidth': '1.5',
-        'strokeLinecap': 'round',
-        'strokeLinejoin': 'round',
-      },
-    ],
-    [
-      'path',
-      {
-        'key': '2',
-        'd': 'M10.5 11H13.5',
-        'stroke': 'currentColor',
-        'strokeWidth': '1.5',
-        'strokeLinecap': 'round',
-        'strokeLinejoin': 'round',
-      },
-    ],
-  ]);
+  /// The boards' archive box with an arrow into it (Paper 1SUY-0, 1V10-0).
+  static const archiveOutlined = KapyIconData(
+    0xE090,
+    HugeIcons.strokeRoundedArchive03,
+  );
   static const arrowBackRounded = KapyIconData(
     0xE004,
     HugeIcons.strokeRoundedArrowLeft02,
@@ -242,6 +234,12 @@ class KapyIcons {
     HugeIcons.strokeRoundedAlertCircle,
   );
   static const fireOutlined = KapyIconData(0xE091, HugeIcons.strokeRoundedFire);
+
+  /// The rail's Drawings: a circle and a square overlapping.
+  static const drawingsOutlined = KapyIconData(
+    0xE0F6,
+    HugeIcons.strokeRoundedDrawingMode,
+  );
   static const flagOutlined = KapyIconData(
     0xE025,
     HugeIcons.strokeRoundedFlag02,
@@ -305,6 +303,14 @@ class KapyIcons {
   static const infoOutlined = KapyIconData(
     0xE032,
     HugeIcons.strokeRoundedInformationCircle,
+  );
+  static const printerOutlined = KapyIconData(
+    0xE0F8,
+    HugeIcons.strokeRoundedPrinter,
+  );
+  static const exportOutlined = KapyIconData(
+    0xE0FB,
+    HugeIcons.strokeRoundedFileExport,
   );
   static const shareRounded = KapyIconData(
     0xE033,
@@ -521,7 +527,7 @@ class KapyIcons {
   );
   static const inlineCodeRounded = KapyIconData(
     0xE0DB,
-    HugeIcons.strokeRoundedSourceCode,
+    HugeIcons.strokeRoundedCode,
   );
   static const infiniteRounded = KapyIconData(
     0xE0E7,
@@ -531,7 +537,10 @@ class KapyIcons {
     0xE06F,
     HugeIcons.strokeRoundedMinusSign,
   );
-  static const codeRounded = KapyIconData(0xE070, HugeIcons.strokeRoundedCode);
+  static const codeRounded = KapyIconData(
+    0xE070,
+    HugeIcons.strokeRoundedSourceCode,
+  );
   static const tableRowAbove = KapyIconData(
     0xE073,
     HugeIcons.strokeRoundedInsertRowUp,
@@ -635,6 +644,12 @@ class KapyIcons {
     0xE0DD,
     HugeIcons.strokeRoundedBubbleChatAdd,
   );
+
+  /// A phone's New chat on its Kapy AI page (2MVR-0).
+  static const messageAddOutlined = KapyIconData(
+    0xE0F7,
+    HugeIcons.strokeRoundedMessageAdd01,
+  );
   static const chatEditOutlined = KapyIconData(
     0xE0DE,
     HugeIcons.strokeRoundedBubbleChatEdit,
@@ -689,9 +704,58 @@ class KapyIcons {
     HugeIcons.strokeRoundedTranslate,
   );
 
-  /// A recap: three stacked cards.
+  /// A recap: a circling arrow round a play mark, a period played back.
   static const recapOutlined = KapyIconData(
     0xE0F5,
-    HugeIcons.strokeRoundedLayersLogo,
+    HugeIcons.strokeRoundedReplay,
+  );
+
+  /// A note's calculations, shown or hidden (KAP-601).
+  static const calculatorOutlined = KapyIconData(
+    0xE0F9,
+    HugeIcons.strokeRoundedCalculator01,
+  );
+
+  /// A sticky note with its corner turned: notes from Google Keep.
+  static const stickyNoteOutlined = KapyIconData(
+    0xE0FA,
+    HugeIcons.strokeRoundedStickyNote03,
+  );
+
+  /// A page with a panel down its right side: a list's note shown beside
+  /// Tasks.
+  static const sidebarRightOutlined = KapyIconData(
+    0xE0FE,
+    HugeIcons.strokeRoundedSidebarRight,
+  );
+
+  /// Settings' tiles: Kapy AI, Connected apps and Privacy & data.
+  static const aiMagicOutlined = KapyIconData(
+    0xE103,
+    HugeIcons.strokeRoundedAiMagic,
+  );
+  static const plugOutlined = KapyIconData(
+    0xE104,
+    HugeIcons.strokeRoundedPlug01,
+  );
+  static const shieldOutlined = KapyIconData(
+    0xE105,
+    HugeIcons.strokeRoundedShield01,
+  );
+
+  /// The add-ons: more storage, and more minutes of speech to text.
+  static const hardDriveOutlined = KapyIconData(
+    0xE106,
+    HugeIcons.strokeRoundedHardDrive,
+  );
+  static const audioWaveOutlined = KapyIconData(
+    0xE107,
+    HugeIcons.strokeRoundedAudioWave01,
+  );
+
+  /// A pop-up button: up and down, as macOS draws one.
+  static const unfoldRounded = KapyIconData(
+    0xE108,
+    HugeIcons.strokeRoundedUnfoldMore,
   );
 }
