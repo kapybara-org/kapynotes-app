@@ -22,6 +22,7 @@ import 'core/focus_hold.dart';
 import 'core/font_licenses.dart';
 import 'core/platform.dart';
 import 'core/quick_capture.dart';
+import 'core/region_time.dart';
 import 'core/startup_log.dart';
 import 'core/window_placement.dart';
 import 'data/folders.dart';
@@ -182,7 +183,11 @@ Future<void> main([List<String> args = const []]) async {
     // side by side rather than one behind the other. Mobile starts Flutter
     // immediately and hydrates behind an editable first frame inside
     // KapyNotesApp.
-    await Future.wait([notes.load(), windowManager.ensureInitialized()]);
+    await Future.wait([
+      notes.load(),
+      windowManager.ensureInitialized(),
+      RegionTime.refresh(),
+    ]);
     StartupLog.mark('notes-loaded');
     prefs.load();
     shortcuts.load();
@@ -192,6 +197,10 @@ Future<void> main([List<String> args = const []]) async {
     await _configureWindow(prefs);
     StartupLog.mark('show-requested');
     desktopIntegration = DesktopIntegration(layoutPrefs: prefs);
+  } else {
+    // One channel call, so the first frame already writes times and weeks
+    // the way the phone is set.
+    await RegionTime.refresh();
   }
 
   runApp(

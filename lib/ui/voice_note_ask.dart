@@ -7,6 +7,7 @@ import '../ai/kapy_ai.dart';
 import '../ai/recording_context.dart';
 import '../ai/recording_translation.dart';
 import '../core/phone_keyboard.dart';
+import '../core/region_time.dart';
 import '../core/theme.dart';
 import '../data/note_attachment.dart';
 import '../speech/languages.dart';
@@ -1553,10 +1554,10 @@ class _EarlierRow extends StatelessWidget {
   }
 }
 
-/// "10:42" today, "Thu 20 Nov" this year, with the year before that.
+/// "10:42" (or "10:42 AM") today, "Thu 20 Nov" this year, with the year before that.
 String _when(DateTime at, DateTime now) {
   if (at.year == now.year && at.month == now.month && at.day == now.day) {
-    return '${at.hour}:${at.minute.toString().padLeft(2, '0')}';
+    return clockTime(at);
   }
   const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   final day =

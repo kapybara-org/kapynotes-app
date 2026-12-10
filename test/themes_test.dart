@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/appearance.dart';
+import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/system_contrast.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/tag_colours.dart';
@@ -371,6 +372,12 @@ void main() {
       expect(NightTheme.fromJson('nonsense'), const NightTheme());
       expect(NightTheme.clock(22 * 60), '22:00');
       expect(NightTheme.clock(6 * 60 + 5), '06:05');
+      RegionTime.current.value = const RegionTime(use24Hour: false);
+      addTearDown(() => RegionTime.current.value = const RegionTime());
+      expect(NightTheme.clock(22 * 60), '10:00 PM');
+      expect(NightTheme.clock(6 * 60 + 5), '6:05 AM');
+      expect(NightTheme.clock(0), '12:00 AM');
+      expect(NightTheme.clock(12 * 60), '12:00 PM');
     });
   });
 

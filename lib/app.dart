@@ -16,6 +16,7 @@ import 'core/app_zoom.dart';
 import 'core/keyring.dart';
 import 'core/platform.dart';
 import 'core/popup_keyboard.dart';
+import 'core/region_time.dart';
 import 'core/phone_keyboard.dart';
 import 'core/appearance.dart';
 import 'core/desktop_integration.dart';
@@ -469,6 +470,8 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     widget.prefs.nightThemeListenable.addListener(_followNight);
     _followNight();
     unawaited(_systemContrast.start());
+    RegionTime.current.addListener(_redrawTimes);
+    unawaited(RegionTime.refresh());
     // Quitting from the tray never passes through the platform's exit
     // request, so the flush that request would have triggered has to be
     // handed over explicitly. This state owns the store; nothing below it
@@ -932,6 +935,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   void dispose() {
     AppWeight.mode = ThemeMode.system;
     WidgetsBinding.instance.removeObserver(this);
+    RegionTime.current.removeListener(_redrawTimes);
     widget.prefs.transparencyListenable.removeListener(_applyWindowMaterial);
     widget.prefs.transparencyAmountListenable.removeListener(
       _applyWindowMaterial,
@@ -973,6 +977,26 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   }
 
   @override
+  void didChangeLocales(List<Locale>? locales) {
+    unawaited(RegionTime.refresh());
+  }
+
+  /// Times and weeks are written by plain functions that read [RegionTime],
+  /// not by widgets that listen to it, so a change of clock or week start
+  /// rebuilds everything once. It happens only when a system setting changed
+  /// while the app was away.
+  void _redrawTimes() {
+    if (!mounted) return;
+    void rebuild(Element element) {
+      element.markNeedsBuild();
+      element.visitChildren(rebuild);
+    }
+
+    (context as Element).visitChildren(rebuild);
+    setState(() {});
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final sync = widget.account?.sync;
     // Writes are coalesced while the app is in use; losing focus or being
@@ -980,6 +1004,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     if (state == AppLifecycleState.resumed) {
       _mcp?.markActive();
       _scheduleBackgroundFetches();
+      // The week start or the clock may have been changed in the system's
+      // settings while the app was away.
+      unawaited(RegionTime.refresh());
       _countUsage();
       // A suspended phone fires no timers, so the night may have begun or
       // ended while nothing was running to notice.

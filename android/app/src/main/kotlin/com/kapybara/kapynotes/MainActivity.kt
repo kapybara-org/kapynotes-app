@@ -44,7 +44,7 @@ class MainActivity : FlutterFragmentActivity() {
         RichClipboard.register(flutterEngine, this)
         AudioDecode.register(flutterEngine.dartExecutor.binaryMessenger)
         SpeechRuntime.register(flutterEngine.dartExecutor.binaryMessenger, this) { this }
-        SystemRegion.register(flutterEngine.dartExecutor.binaryMessenger)
+        SystemRegion.register(flutterEngine.dartExecutor.binaryMessenger, applicationContext)
         CameraSupport.register(flutterEngine.dartExecutor.binaryMessenger, this)
         Permissions.register(flutterEngine.dartExecutor.binaryMessenger, this)
         VideoShrink.register(flutterEngine.dartExecutor.binaryMessenger, this)

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/core/appearance.dart';
 import 'package:kapy_notes/core/editor_font.dart';
 import 'package:kapy_notes/core/platform.dart';
+import 'package:kapy_notes/core/region_time.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
 import 'package:kapy_notes/data/local_store.dart';
@@ -261,6 +262,42 @@ void main() {
       await tester.pumpAndSettle();
       expect(prefs.nightTheme.to, 420);
       expect(find.text('07:00'), findsOneWidget);
+    });
+  });
+
+  testWidgets('At night writes its hours on the region\'s 12-hour clock', (
+    tester,
+  ) async {
+    RegionTime.current.value = const RegionTime(use24Hour: false);
+    addTearDown(() => RegionTime.current.value = const RegionTime());
+    await on(TargetPlatform.macOS, () async {
+      final prefs = await open(tester, SettingsSection.appearance);
+      prefs.nightTheme = prefs.nightTheme.copyWith(enabled: true);
+      await tester.pumpAndSettle();
+      expect(find.text('10:00 PM'), findsOneWidget);
+      expect(find.text('6:00 AM'), findsOneWidget);
+      expect(find.text('22:00'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('night-to-button')));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('night-hour-420')),
+          matching: find.text('7:00 AM'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('07:00'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('night-hour-420')));
+      await tester.pumpAndSettle();
+      expect(prefs.nightTheme.to, 420);
+      expect(find.text('7:00 AM'), findsOneWidget);
+    });
+    await on(TargetPlatform.iOS, () async {
+      final prefs = await open(tester, SettingsSection.appearance);
+      prefs.nightTheme = prefs.nightTheme.copyWith(enabled: true);
+      await tester.pumpAndSettle();
+      expect(find.text('10:00 PM–6:00 AM'), findsOneWidget);
     });
   });
 
