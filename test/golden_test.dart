@@ -451,6 +451,7 @@ Future<void> pumpForGolden(
       tasks: tasks,
       kapyAi: kapyAi,
       calendars: calendars,
+      remindsAtMeetingStart: calendars != null,
       reminders: reminders,
       titleModel: _GoldenTitles(),
     ),

@@ -12,8 +12,8 @@ import '../core/permissions.dart';
 import '../core/theme.dart';
 import '../data/layout_prefs.dart';
 import 'settings/settings_sections.dart';
-import 'settings_rows.dart';
 import 'reminders/reminder_scope.dart';
+import 'settings_rows.dart';
 import 'settings_search.dart';
 
 /// Hands the window's calendars to whatever shows them: Settings now, the
@@ -22,11 +22,26 @@ class CalendarScope extends InheritedNotifier<CalendarSource> {
   const CalendarScope({
     super.key,
     required CalendarSource source,
+    this.remindsAtStart = false,
     required super.child,
   }) : super(notifier: source);
 
+  /// Whether this build reminds as meetings start, which only a device that
+  /// reads its calendars for it does: Settings offers the switch only then.
+  final bool remindsAtStart;
+
   static CalendarSource? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<CalendarScope>()?.notifier;
+
+  /// [remindsAtStart] of the window's calendars; false without them.
+  static bool remindsAtStartOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<CalendarScope>()?.remindsAtStart ??
+      false;
+
+  @override
+  bool updateShouldNotify(CalendarScope oldWidget) =>
+      super.updateShouldNotify(oldWidget) ||
+      oldWidget.remindsAtStart != remindsAtStart;
 
   /// The source without listening to it, for a question asked outside a
   /// build: whether there are calendars at all.
@@ -44,8 +59,9 @@ const String _meetingStart = 'Remind me to take notes when a meeting starts';
 /// What settings search finds in Calendars.
 List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
   CalendarSource source,
-  LayoutPrefs layoutPrefs,
-) {
+  LayoutPrefs layoutPrefs, {
+  required bool remindsAtStart,
+}) {
   const words = ['calendar', 'meetings', 'events'];
   SettingsSearchEntry<SettingsSection> entry(
     String title, {
@@ -111,13 +127,14 @@ List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
       group: _meetingNotes,
       value: onOff(prefs.linkEarlierNotes),
     ),
-    entry(
-      _meetingStart,
-      target: 'calendars-meeting-start',
-      group: _meetingNotes,
-      value: onOff(layoutPrefs.meetingStartReminders),
-      keywords: const ['reminder', 'notification'],
-    ),
+    if (remindsAtStart)
+      entry(
+        _meetingStart,
+        target: 'calendars-meeting-start',
+        group: _meetingNotes,
+        value: onOff(layoutPrefs.meetingStartReminders),
+        keywords: const ['reminder', 'notification'],
+      ),
   ];
 }
 
@@ -172,6 +189,7 @@ class _CalendarsPaneState extends State<CalendarsPane> {
     final connectProblem = source.connectProblem;
     final showAccounts =
         source.accounts.isNotEmpty || source.providers.isNotEmpty;
+    final remindsAtStart = CalendarScope.remindsAtStartOf(context);
     return Column(
       key: const ValueKey('calendars-pane'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -261,40 +279,42 @@ class _CalendarsPaneState extends State<CalendarsPane> {
               value: prefs.linkEarlierNotes,
               onChanged: (on) => prefs.linkEarlierNotes = on,
             ),
-            ListenableBuilder(
-              listenable: widget.layoutPrefs,
-              builder: (context, _) => SettingsToggleRow(
-                key: const ValueKey('calendars-meeting-start'),
-                title: _meetingStart,
-                value: widget.layoutPrefs.meetingStartReminders,
-                onChanged: (on) {
-                  widget.layoutPrefs.meetingStartReminders = on;
-                  if (on) ReminderScope.maybeOf(context)?.askPermission();
-                },
+            if (remindsAtStart)
+              ListenableBuilder(
+                listenable: widget.layoutPrefs,
+                builder: (context, _) => SettingsToggleRow(
+                  key: const ValueKey('calendars-meeting-start'),
+                  title: _meetingStart,
+                  value: widget.layoutPrefs.meetingStartReminders,
+                  onChanged: (on) {
+                    widget.layoutPrefs.meetingStartReminders = on;
+                    if (on) ReminderScope.maybeOf(context)?.askPermission();
+                  },
+                ),
               ),
-            ),
           ],
         ),
-        ListenableBuilder(
-          listenable: widget.layoutPrefs,
-          builder: (context, _) {
-            final reminders = ReminderScope.maybeOf(context);
-            if (reminders == null ||
-                !widget.layoutPrefs.meetingStartReminders ||
-                !reminders.cantRemind) {
-              return const SizedBox.shrink();
-            }
-            return Padding(
-              key: const ValueKey('calendars-meeting-start-cant-remind'),
-              padding: EdgeInsets.only(top: SettingsMetrics.headingGap),
-              child: reminders.notice(
-                leave: () {},
-                keepRunning: widget.keepRunning,
-                synced: false,
-              ),
-            );
-          },
-        ),
+        if (remindsAtStart)
+          ListenableBuilder(
+            listenable: widget.layoutPrefs,
+            builder: (context, _) {
+              final reminders = ReminderScope.maybeOf(context);
+              if (reminders == null ||
+                  !widget.layoutPrefs.meetingStartReminders ||
+                  !reminders.cantRemind) {
+                return const SizedBox.shrink();
+              }
+              return Padding(
+                key: const ValueKey('calendars-meeting-start-cant-remind'),
+                padding: EdgeInsets.only(top: SettingsMetrics.headingGap),
+                child: reminders.notice(
+                  leave: () {},
+                  keepRunning: widget.keepRunning,
+                  synced: false,
+                ),
+              );
+            },
+          ),
         const SettingsNote(
           'Kapy Notes only reads your calendars and never changes them.',
         ),

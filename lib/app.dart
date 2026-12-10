@@ -130,6 +130,7 @@ class KapyNotesApp extends StatefulWidget {
     this.deepLinks,
     this.usage,
     this.calendars,
+    this.remindsAtMeetingStart = false,
     this.calendarTimes,
   });
 
@@ -212,6 +213,10 @@ class KapyNotesApp extends StatefulWidget {
   /// too, or a test's. Left out, a computer makes its own, which reads
   /// nothing until something shows them.
   final CalendarSource? calendars;
+
+  /// Whether main() wired meeting-start reminders to [calendars]: Settings
+  /// offers their switch only then.
+  final bool remindsAtMeetingStart;
 
   /// The times tasks and notes keep, for a test to hand over. Left out, the
   /// ones this build keeps.
@@ -1291,7 +1296,11 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     final calendars = _calendars;
     final withCalendars = calendars == null
         ? app
-        : CalendarScope(source: calendars, child: app);
+        : CalendarScope(
+            source: calendars,
+            remindsAtStart: widget.remindsAtMeetingStart,
+            child: app,
+          );
     final scoped = mcp == null
         ? withCalendars
         : McpScope(service: mcp, child: withCalendars);

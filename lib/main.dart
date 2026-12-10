@@ -109,17 +109,18 @@ Future<void> main([List<String> args = const []]) async {
   // Reminders on notes and tasks, and as meetings start while that switch is
   // on, handed to the system or kept by the app. Nothing touches the system
   // until start(), behind the first frame.
+  final meetings = calendars == null
+      ? null
+      : MeetingReminders(
+          source: CalendarMeetings(calendars),
+          isOn: () => prefs.meetingStartReminders,
+          switchChanges: prefs,
+        );
   final reminders = appReminders(
     notes: notes,
     days: days,
     tasks: tasks,
-    meetings: calendars == null
-        ? null
-        : MeetingReminders(
-            source: CalendarMeetings(calendars),
-            isOn: () => prefs.meetingStartReminders,
-            switchChanges: prefs,
-          ),
+    meetings: meetings,
   );
   // Kapy AI's chats: on this device, and synced while signed in with Pro.
   final chats = KapyChatBook(store, ready: () => notes.isLoaded);
@@ -244,6 +245,7 @@ Future<void> main([List<String> args = const []]) async {
       chats: chats,
       reminders: reminders,
       calendars: calendars,
+      remindsAtMeetingStart: meetings != null,
       memories: memories,
       // Here, where no test runs: see KapyNotesApp.deepLinks.
       deepLinks: DeepLinks.platform(),

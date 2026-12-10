@@ -60,6 +60,7 @@ Future<LayoutPrefs> _open(
   ReminderScheduler? reminders,
   bool meetingStart = false,
   bool keepsRunning = true,
+  bool remindsAtStart = true,
 }) async {
   tester.view.physicalSize = const Size(1000, 1100);
   tester.view.devicePixelRatio = 1;
@@ -79,6 +80,7 @@ Future<LayoutPrefs> _open(
     scoped(
       CalendarScope(
         source: source,
+        remindsAtStart: remindsAtStart,
         child: MaterialApp(
           theme: brightness == Brightness.dark
               ? KapyTheme.dark()
@@ -428,6 +430,7 @@ void main() {
       calendarSearchEntries(
         make(),
         layoutPrefs,
+        remindsAtStart: true,
       ).singleWhere((e) => e.target == 'calendars-meeting-start').value,
       'Off',
     );
@@ -536,6 +539,35 @@ void main() {
       expect(find.byKey(const ValueKey('keep-running-toggle')), findsOneWidget);
     }, variant: _on(TargetPlatform.linux));
 
+    testWidgets('a build that reminds at no meeting start offers no switch, '
+        'no line and no search entry, even with it left on', (tester) async {
+      _follow();
+      reminders.canNotify.value = false;
+      final layoutPrefs = await _open(
+        tester,
+        make(),
+        reminders: reminders,
+        meetingStart: true,
+        remindsAtStart: false,
+      );
+      expect(row(), findsNothing);
+      expect(cantRemind(), findsNothing);
+      expect(
+        find.byKey(const ValueKey('calendars-link-earlier')),
+        findsOneWidget,
+        reason: 'the rest of Meeting notes stays',
+      );
+      expect(
+        calendarSearchEntries(
+          make(),
+          layoutPrefs,
+          remindsAtStart: false,
+        ).where((e) => e.target == 'calendars-meeting-start'),
+        isEmpty,
+      );
+      expect(host.asked, 0);
+    }, variant: _on(TargetPlatform.macOS));
+
     testWidgets('already on, Settings asks nothing', (tester) async {
       _follow();
       await _open(tester, make(), reminders: reminders, meetingStart: true);
@@ -548,7 +580,11 @@ void main() {
     _follow();
     final source = make(providers: [testProvider(CalendarKind.google)]);
     final layoutPrefs = await _open(tester, source);
-    for (final entry in calendarSearchEntries(source, layoutPrefs)) {
+    for (final entry in calendarSearchEntries(
+      source,
+      layoutPrefs,
+      remindsAtStart: true,
+    )) {
       expect(
         find.byKey(ValueKey<String>(entry.target!)),
         findsOneWidget,
