@@ -177,6 +177,14 @@ String? eventPlace(CalendarEvent event) {
   return location == null || location.isEmpty ? null : location;
 }
 
+/// An all-day meeting's chip on the day: the theme's fill, #EDEDED, in
+/// light, where the track's #F1F1F1 would vanish on the #F4F4F4 page; the
+/// track's #1E1E1E in dark.
+Color calendarChipFill(CalcPalette palette) =>
+    palette.brightness == Brightness.dark
+    ? palette.trackBackground
+    : palette.controlBackground;
+
 /// A meeting's fill: the calendar's colour, fainter once it's over.
 Color eventFill(Color color, Brightness brightness, {bool past = false}) =>
     color.withAlpha(

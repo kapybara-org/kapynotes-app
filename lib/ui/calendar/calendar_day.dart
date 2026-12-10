@@ -618,7 +618,7 @@ class _AllDayChip extends StatelessWidget {
           vertical: style.forPhone ? 6 : 4,
         ),
         decoration: BoxDecoration(
-          color: palette.trackBackground,
+          color: calendarChipFill(palette),
           borderRadius: BorderRadius.circular(AppRadii.pill),
         ),
         child: Row(

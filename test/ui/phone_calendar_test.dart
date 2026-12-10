@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/core/permissions.dart';
+import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/ui/calendar/calendar_when.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -166,6 +167,41 @@ void main() {
       expect(key('phone-calendar-month-grid'), findsNothing);
       expect(memory.day, DateTime(2026, 12, 24));
     }, variant: onPhones);
+
+    for (final (brightness, fill) in const [
+      (Brightness.light, Color(0xFFEDEDED)),
+      (Brightness.dark, Color(0xFF1E1E1E)),
+    ]) {
+      testWidgets(
+        'in ${brightness.name} an all-day chip stands on the theme\'s '
+        'fill, apart from the page',
+        (tester) async {
+          final source = await boardSource(tester);
+          await pumpPhoneCalendar(
+            tester,
+            source: source,
+            brightness: brightness,
+          );
+          final chip = find.ancestor(
+            of: find.text("Ana's birthday"),
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is Container &&
+                  w.decoration is BoxDecoration &&
+                  (w.decoration! as BoxDecoration).borderRadius != null,
+            ),
+          );
+          final color =
+              (tester.widget<Container>(chip.first).decoration!
+                      as BoxDecoration)
+                  .color;
+          expect(color, fill);
+          final page = tester.element(chip.first).palette.sidebarBackground;
+          expect(color, isNot(page));
+        },
+        variant: onIPhone,
+      );
+    }
 
     testWidgets('an empty day says so', (tester) async {
       await pumpPhoneCalendar(
