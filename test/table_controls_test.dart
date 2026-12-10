@@ -106,12 +106,11 @@ void main() {
     await desk.clickKey('table-column-grip-$column');
   }
 
-  /// Opens the cell under [at] with the mouse the test hovers with, which
-  /// stays there.
+  /// Opens the cell under [at] with a quick click of the mouse the test
+  /// hovers with, which lifts before the cell is open and stays there.
   Future<void> openCell(Desk desk, Offset at) async {
     final pointer = await hover(desk.tester, at);
     await pointer.down(at);
-    await desk.tester.pump(const Duration(milliseconds: 60));
     await pointer.up();
     await desk.settle();
   }

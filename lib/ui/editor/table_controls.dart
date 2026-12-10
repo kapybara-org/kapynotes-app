@@ -591,7 +591,7 @@ typedef _Resize = ({
 class _TableControlsLayerState extends State<TableControlsLayer> {
   Offset? _pointer;
 
-  /// Where the mouse is while a cell is open. Over that cell it stands in for
+  /// Where the mouse is over the layer. Over the open cell it stands in for
   /// [_pointer], since the cell's field is drawn above this layer and keeps
   /// the pointer's hover from reaching it.
   Offset? _mouse;
@@ -623,7 +623,6 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
       oldWidget.controller.removeListener(_afterLayout);
       widget.controller.addListener(_afterLayout);
     }
-    if (widget.editing == null) _mouse = null;
   }
 
   @override
@@ -647,8 +646,9 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
     SchedulerBinding.instance.ensureVisualUpdate();
   }
 
-  /// Follows the mouse while a cell is open: a hover, or the click that
-  /// opened it, which leaves the pointer resting there.
+  /// Follows the mouse over the layer, so that the open cell knows where it
+  /// rests: after the click that opened the cell, too, which lands before the
+  /// cell is open.
   void _followOverCell(PointerEvent event) {
     if (widget.touch || event.kind != PointerDeviceKind.mouse) return;
     if (event is! PointerHoverEvent &&
@@ -659,14 +659,15 @@ class _TableControlsLayerState extends State<TableControlsLayer> {
     }
     final box = context.findRenderObject() as RenderBox?;
     final inside =
-        widget.editing != null &&
         event is! PointerRemovedEvent &&
         box != null &&
         box.attached &&
         box.hasSize &&
         box.size.contains(box.globalToLocal(event.position));
     final at = inside ? event.position : null;
-    if (at != _mouse && mounted) setState(() => _mouse = at);
+    if (at == _mouse) return;
+    _mouse = at;
+    if (widget.editing != null && mounted) setState(() {});
   }
 
   /// [_mouse] when it is over the open cell, read once the grid is laid out.
