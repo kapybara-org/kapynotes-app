@@ -457,7 +457,8 @@ class LinkTimings {
   /// Waiting with nothing heard for this long reads as "Can't reach it yet".
   final Duration unreachableAfter;
 
-  /// Between waits that got no answer, growing up to five times this.
+  /// Before the one retry of a wait that got no answer, and between collect
+  /// retries, growing.
   final Duration retryAfter;
 
   /// The most a code can show for, whatever the device's clock says.
@@ -717,7 +718,10 @@ abstract class _Link extends ChangeNotifier
   }
 
   /// Long-polls the live link until a state ends it or a newer attempt
-  /// takes over. A wait that got no answer is retried on a short backoff.
+  /// takes over. A wait that got no answer is tried once more after
+  /// [LinkTimings.retryAfter]; a second miss fails the link as offline (or
+  /// other, for a server error), so a dead server doesn't leave a code on
+  /// screen that nothing can read.
   Future<void> _watch(int run) async {
     var misses = 0;
     while (run == _run) {
@@ -731,9 +735,12 @@ abstract class _Link extends ChangeNotifier
       } on LinkApiException catch (error) {
         if (run != _run) return;
         if (error.unanswered || (error.status ?? 0) >= 500) {
-          misses++;
           _missed = true;
-          await Future<void>.delayed(_timings.retryAfter * min(misses, 5));
+          if (++misses > 1) {
+            _failWith(error);
+            return;
+          }
+          await Future<void>.delayed(_timings.retryAfter);
           continue;
         }
         got = switch (error.code) {

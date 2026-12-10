@@ -81,8 +81,12 @@ class FakeLinkServer implements LinkApi {
   bool offline = false;
   bool waitsDown = false;
 
-  /// Only the new device's waits get no answer.
-  bool pollWaitsDown = false;
+  /// Waits that get no answer before the next one is answered.
+  int waitsToFail = 0;
+
+  /// While set, the new device's waits hang once they have an answer, and
+  /// then lose their connection when it completes: a device that went quiet.
+  Completer<void>? pollGate;
 
   /// Runs once an approval lands, as something elsewhere might meanwhile.
   void Function()? afterApprove;
@@ -419,7 +423,8 @@ class FakeLinkServer implements LinkApi {
     required LinkAuth auth,
   }) async {
     _net('wait');
-    if (waitsDown || (pollWaitsDown && auth is PollAuth)) {
+    if (waitsDown || waitsToFail > 0) {
+      if (waitsToFail > 0) waitsToFail--;
       await Future<void>.delayed(hold);
       throw const LinkApiException(LinkFailure.offline);
     }
@@ -429,7 +434,8 @@ class FakeLinkServer implements LinkApi {
       await link.changed.future.timeout(hold, onTimeout: () {});
       _tick(link);
     }
-    if (pollWaitsDown && auth is PollAuth) {
+    if (pollGate case final gate? when auth is PollAuth) {
+      await gate.future;
       throw const LinkApiException(LinkFailure.offline);
     }
     final joining = auth is PollAuth;

@@ -612,15 +612,58 @@ void main() {
     final a = await ready();
     final b = await fresh();
     final (join, approve) = await shownAndScanned(a, b);
-    links.pollWaitsDown = true;
+    final gate = links.pollGate = Completer<void>();
     await approve.approve(copySettings: true);
     expect(approve.value.phase, LinkPhase.sent);
     links.skew = const Duration(seconds: 61);
     await _until(approve, _failed(LinkFailure.notCollected));
-    links.pollWaitsDown = false;
+    // It comes back: the hung wait breaks, and the retry hears "expired".
+    links.pollGate = null;
+    gate.complete();
     await _until(join, _failed(LinkFailure.notCollected));
     expect(links.collects, 0);
     await expectSignedOut(b);
+  });
+
+  group('a server that stops answering', () {
+    test('a new device\'s code says offline within a few seconds', () async {
+      final b = await fresh();
+      final join = b.account.links!.joining();
+      await join.show();
+      final watch = Stopwatch()..start();
+      links.waitsDown = true;
+      await _until(join, _failed(LinkFailure.offline));
+      expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
+      expect(join.value.unreachable, isFalse);
+      // Back up: trying again shows a new code at once.
+      links.waitsDown = false;
+      await join.show();
+      expect(join.value.phase, LinkPhase.showing);
+    });
+
+    test('so does a signed-in device\'s own code', () async {
+      final a = await ready();
+      final approve = a.account.links!.approving();
+      await approve.offer();
+      links.waitsDown = true;
+      await _until(approve, _failed(LinkFailure.offline));
+    });
+
+    test('one missed wait is tried again without a word', () async {
+      final a = await ready();
+      final b = await fresh();
+      final join = b.account.links!.joining();
+      await join.show();
+      final changes = <LinkView>[];
+      join.addListener(() => changes.add(join.value));
+      links.waitsToFail = 1;
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(join.value.phase, LinkPhase.showing);
+      expect(changes, isEmpty);
+      final approve = a.account.links!.approving();
+      await approve.readScanned(join.value.code!.url);
+      await _until(join, _at(LinkPhase.claimed));
+    });
   });
 
   test('no answer: unreachable after a quiet while, then noAnswer', () async {
