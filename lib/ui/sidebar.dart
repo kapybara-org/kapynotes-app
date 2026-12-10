@@ -238,6 +238,7 @@ class Sidebar extends StatelessWidget {
     this.onPinnedOnlyChanged,
     this.pinnedShown = true,
     this.onPinnedShownChanged,
+    this.pinnedListed = false,
     this.grouping = NotesGrouping.byDate,
     this.ownDay,
     this.when = NotesWhen.anyTime,
@@ -484,6 +485,11 @@ class Sidebar extends StatelessWidget {
   final bool pinnedShown;
   final ValueChanged<bool>? onPinnedShownChanged;
 
+  /// Whether the list's own notes, before a filter or a search narrows them,
+  /// include a pinned one. The pin stays while they do, so a filter that
+  /// leaves none in view never takes it away.
+  final bool pinnedListed;
+
   /// How the list beside the rail groups what Pinned leaves.
   final NotesGrouping grouping;
 
@@ -577,7 +583,7 @@ class Sidebar extends StatelessWidget {
                       ),
                   ]) {
                     [] => null,
-                    [final button] => button,
+                    [final button] when phone => button,
                     final buttons => Row(
                       mainAxisSize: MainAxisSize.min,
                       children: buttons,
@@ -1465,17 +1471,25 @@ extension on Sidebar {
       !pinnedOnly &&
       query.trim().isEmpty;
 
-  /// The pin beside the filter, once there is a pinned note to show or put
-  /// away. Null where there is no row to put away: a phone, Drawings, the
-  /// Folders tab, the page of every pinned note and the archive.
+  /// The pin beside the filter, while the list holds a pinned note. Null
+  /// where there is no row to put away: a phone, Drawings, the Folders tab,
+  /// the page of every pinned note and the archive. Its count is how many
+  /// pinned notes the row would show under the filters.
   Widget? _pinnedToggle() {
     final onChanged = onPinnedShownChanged;
-    if (!_pinnedRow || _foldersTab || pinnedOnly || onChanged == null) {
+    if (!_pinnedRow ||
+        _foldersTab ||
+        _specialMode ||
+        pinnedOnly ||
+        onChanged == null ||
+        !pinnedListed) {
       return null;
     }
-    final count = _noteGroups.pinned.length;
-    if (count == 0) return null;
-    return PinnedToggle(shown: pinnedShown, count: count, onChanged: onChanged);
+    return PinnedToggle(
+      shown: pinnedShown,
+      count: _noteGroups.pinned.length,
+      onChanged: onChanged,
+    );
   }
 
   /// Whether Home's pinned notes sit in a desktop's one row of cards.
