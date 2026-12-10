@@ -144,6 +144,7 @@ class LayoutPrefs extends ChangeNotifier {
   static const String _transparencyAmountKey = 'transparencyAmount.v1';
   static const String _timeZoneKey = 'timeZone.v1';
   static const String _keepRunningKey = 'keepRunningInBackground.v1';
+  static const String _meetingStartKey = 'meetingStartReminders.v1';
   static const String _alwaysOnTopKey = 'alwaysOnTop.v1';
   static const String _loginItemDefaultKey = 'loginItemDefaulted.v1';
   static const String _menuBarTasksKey = 'menuBarOpensTasks.v1';
@@ -231,6 +232,7 @@ class LayoutPrefs extends ChangeNotifier {
   );
   String? _timeZoneId;
   bool _keepRunningInBackground = false;
+  bool _meetingStartReminders = false;
   bool _loginItemDefaultApplied = false;
   bool _menuBarOpensTasks = false;
   String? _lastSlashCommand;
@@ -436,6 +438,18 @@ class LayoutPrefs extends ChangeNotifier {
   /// close it into.
   bool get keepRunningInBackground => _keepRunningInBackground;
 
+  /// "Remind me to take notes when a meeting starts", in Settings ›
+  /// Calendars: off until the person turns it on. Only while it is on are
+  /// the calendars read for it (see MeetingReminders).
+  bool get meetingStartReminders => _meetingStartReminders;
+
+  set meetingStartReminders(bool value) {
+    if (value == _meetingStartReminders) return;
+    _meetingStartReminders = value;
+    _store.putNow(_meetingStartKey, value);
+    notifyListeners();
+  }
+
   /// Whether the menu bar panel opens on Tasks, the tab used last, rather
   /// than on Notes, where a first run opens. Nothing else shows it, so
   /// nothing is told when it changes.
@@ -581,6 +595,7 @@ class LayoutPrefs extends ChangeNotifier {
     _timeZoneId = _storedTimeZoneId();
     _keepRunningInBackground =
         _store.read<bool>(_keepRunningKey) ?? AppPlatform.isDesktop;
+    _meetingStartReminders = _store.read<bool>(_meetingStartKey) ?? false;
     _loginItemDefaultApplied = _store.read<bool>(_loginItemDefaultKey) ?? false;
     _menuBarOpensTasks = _store.read<bool>(_menuBarTasksKey) ?? false;
     _lastSlashCommand = _store.read<String>(_lastSlashCommandKey);

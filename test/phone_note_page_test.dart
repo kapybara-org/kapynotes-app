@@ -319,6 +319,30 @@ void main() {
       );
     });
 
+    testWidgets("a meeting's shows today's notes, where its note flow "
+        'starts', (tester) async {
+      seed();
+      final reminders = await pumpWithReminders(tester);
+      await open(tester, 21);
+      expect(openNoteBody(tester), startsWith('Renewal notes'));
+      tap(
+        reminders,
+        const ReminderTap(ReminderKind.meeting, recordId: 'm1@1', noteId: ''),
+      );
+      await tester.pumpAndSettle();
+      expect(reminders.taps.pending, isNull);
+      expect(openNoteBody(tester), isNot(startsWith('Renewal notes')));
+      expect(
+        notes
+            .byId(
+              tester.widget<NoteEditor>(find.byType(NoteEditor).first).noteId,
+            )!
+            .updatedAt
+            .day,
+        19,
+      );
+    });
+
     testWidgets("a note's opens the note", (tester) async {
       final reminders = await pumpWithReminders(tester);
       tap(

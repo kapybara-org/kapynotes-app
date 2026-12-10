@@ -5,6 +5,7 @@ import '../data/note.dart';
 import '../data/note_days.dart';
 import '../data/notes_store.dart';
 import '../data/task_library.dart';
+import 'meeting_reminders.dart';
 import 'plugin_reminder_host.dart';
 import 'reminder_scheduler.dart';
 import 'reminder_source.dart';
@@ -13,12 +14,14 @@ import 'reminder_source.dart';
 /// system, what it showed itself, and whether it has asked for permission.
 const String remindersFileName = 'reminders.json';
 
-/// The app's scheduler: the plugin, fed the notes, their days and the tasks,
-/// and run again whenever any of them changes.
+/// The app's scheduler: the plugin, fed the notes, their days, the tasks and,
+/// while its switch is on, the meetings starting in the next day, and run
+/// again whenever any of them changes.
 ReminderScheduler appReminders({
   required NotesStore notes,
   required NoteDayStore days,
   TaskLibrary? tasks,
+  MeetingReminders? meetings,
 }) => ReminderScheduler(
   host: PluginReminderHost(),
   store: LocalStore(fileName: remindersFileName),
@@ -28,19 +31,23 @@ ReminderScheduler appReminders({
     // Every task time too, so none of them looks new on the next pass and
     // asks for permission at launch.
     await tasks?.load();
+    await meetings?.start();
   },
-  changes: Listenable.merge([notes, days, ?tasks]),
+  changes: Listenable.merge([notes, days, ?tasks, ?meetings]),
   read: () {
     final byId = <String, Note>{
       for (final note in notes.allNotes) note.id: note,
     };
     final library = tasks != null && tasks.isLoaded ? tasks : null;
-    return readReminders(
-      noteTimes: days.times,
-      tasks: library?.index.entries ?? const [],
-      noteOf: (id) => byId[id],
-      docOf: (id) => library?.docs.get(id)?.doc,
-    );
+    return [
+      ...readReminders(
+        noteTimes: days.times,
+        tasks: library?.index.entries ?? const [],
+        noteOf: (id) => byId[id],
+        docOf: (id) => library?.docs.get(id)?.doc,
+      ),
+      ...?meetings?.reminders,
+    ];
   },
 );
 
