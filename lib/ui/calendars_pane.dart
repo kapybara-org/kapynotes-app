@@ -10,6 +10,7 @@ import '../calendar/calendar_source.dart';
 import '../core/keyring.dart';
 import '../core/permissions.dart';
 import '../core/theme.dart';
+import '../data/layout_prefs.dart';
 import 'settings/settings_sections.dart';
 import 'settings_rows.dart';
 import 'settings_search.dart';
@@ -37,9 +38,12 @@ const String _accounts = 'Accounts';
 const String _show = 'Show';
 const String _meetingNotes = 'Meeting notes';
 
+const String _meetingStart = 'Remind me to take notes when a meeting starts';
+
 /// What settings search finds in Calendars.
 List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
   CalendarSource source,
+  LayoutPrefs layoutPrefs,
 ) {
   const words = ['calendar', 'meetings', 'events'];
   SettingsSearchEntry<SettingsSection> entry(
@@ -106,6 +110,13 @@ List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
       group: _meetingNotes,
       value: onOff(prefs.linkEarlierNotes),
     ),
+    entry(
+      _meetingStart,
+      target: 'calendars-meeting-start',
+      group: _meetingNotes,
+      value: onOff(layoutPrefs.meetingStartReminders),
+      keywords: const ['reminder', 'notification'],
+    ),
   ];
 }
 
@@ -113,7 +124,10 @@ List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
 /// Outlook accounts with their calendars, what's shown, and how meeting
 /// notes start.
 class CalendarsPane extends StatefulWidget {
-  const CalendarsPane({super.key});
+  const CalendarsPane({super.key, required this.layoutPrefs});
+
+  /// Where the meeting-start reminder's switch is kept.
+  final LayoutPrefs layoutPrefs;
 
   @override
   State<CalendarsPane> createState() => _CalendarsPaneState();
@@ -238,6 +252,16 @@ class _CalendarsPaneState extends State<CalendarsPane> {
               title: 'Link earlier notes with the same people',
               value: prefs.linkEarlierNotes,
               onChanged: (on) => prefs.linkEarlierNotes = on,
+            ),
+            ListenableBuilder(
+              listenable: widget.layoutPrefs,
+              builder: (context, _) => SettingsToggleRow(
+                key: const ValueKey('calendars-meeting-start'),
+                title: _meetingStart,
+                value: widget.layoutPrefs.meetingStartReminders,
+                onChanged: (on) =>
+                    widget.layoutPrefs.meetingStartReminders = on,
+              ),
             ),
           ],
         ),

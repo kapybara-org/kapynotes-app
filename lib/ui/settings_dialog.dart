@@ -1561,7 +1561,7 @@ class _SettingsDialogState extends State<SettingsDialog>
         ...mcpSearchEntries(McpScope.maybeOf(context)),
       if (CalendarScope.peek(context) case final calendars?
           when sections.contains(SettingsSection.calendars))
-        ...calendarSearchEntries(calendars),
+        ...calendarSearchEntries(calendars, widget.layoutPrefs),
       // Settings that live where they are used. Found here, and said where.
       SettingsSearchEntry(
         section: SettingsSection.notes,

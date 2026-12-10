@@ -17,6 +17,7 @@ import 'package:kapy_notes/data/rates.dart';
 import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/ui/calendars_pane.dart';
 import 'package:kapy_notes/ui/settings_dialog.dart';
+import 'package:kapy_notes/ui/settings_rows.dart' show SettingsToggleRow;
 import 'package:material_ui/material_ui.dart';
 
 import '../calendar/calendar_fakes.dart';
@@ -47,8 +48,9 @@ TargetPlatformVariant _on(TargetPlatform platform) =>
 void _follow() =>
     AppPlatform.debugTargetPlatformOverride = defaultTargetPlatform;
 
-/// Settings opened on Calendars, over [source].
-Future<void> _open(
+/// Settings opened on Calendars, over [source]. Returns the window's own
+/// settings.
+Future<LayoutPrefs> _open(
   WidgetTester tester,
   CalendarSource source, {
   Brightness brightness = Brightness.dark,
@@ -57,6 +59,7 @@ Future<void> _open(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final store = MemoryLocalStore();
+  final layoutPrefs = LayoutPrefs(store)..load();
   await tester.pumpWidget(
     CalendarScope(
       source: source,
@@ -66,7 +69,7 @@ Future<void> _open(
             : KapyTheme.light(),
         home: Scaffold(
           body: SettingsDialog(
-            layoutPrefs: LayoutPrefs(store),
+            layoutPrefs: layoutPrefs,
             shortcuts: ShortcutPrefs(store)..load(),
             rates: RatesRepository(store),
             notes: NotesStore(store),
@@ -77,6 +80,7 @@ Future<void> _open(
     ),
   );
   await tester.pumpAndSettle();
+  return layoutPrefs;
 }
 
 void main() {
@@ -161,7 +165,10 @@ void main() {
       expect(find.text('Outlook'), findsNWidgets(2));
       expect(find.text('Remove'), findsNWidgets(2));
       expect(find.text(KeyringNotice.connect), findsNothing);
-      expect(find.textContaining('Remind me'), findsNothing);
+      expect(
+        find.text('Remind me to take notes when a meeting starts'),
+        findsOneWidget,
+      );
     }, variant: _on(TargetPlatform.macOS));
   }
 
@@ -368,11 +375,52 @@ void main() {
     expect(prefs.linkEarlierNotes, isFalse);
   }, variant: _on(TargetPlatform.macOS));
 
+  testWidgets('Remind me to take notes when a meeting starts is the last '
+      'Meeting notes row, off until turned on, and kept for this window', (
+    tester,
+  ) async {
+    _follow();
+    final layoutPrefs = await _open(tester, make());
+    final row = find.byKey(const ValueKey('calendars-meeting-start'));
+    expect(
+      find.descendant(
+        of: row,
+        matching: find.text('Remind me to take notes when a meeting starts'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester.getRect(row).top,
+      greaterThan(
+        tester
+            .getRect(find.byKey(const ValueKey('calendars-link-earlier')))
+            .top,
+      ),
+    );
+    bool shown() => tester.widget<SettingsToggleRow>(row).value;
+    expect(layoutPrefs.meetingStartReminders, isFalse);
+    expect(shown(), isFalse);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(layoutPrefs.meetingStartReminders, isTrue);
+    expect(shown(), isTrue);
+    layoutPrefs.meetingStartReminders = false;
+    await tester.pumpAndSettle();
+    expect(shown(), isFalse, reason: 'follows the switch wherever it moves');
+    expect(
+      calendarSearchEntries(
+        make(),
+        layoutPrefs,
+      ).singleWhere((e) => e.target == 'calendars-meeting-start').value,
+      'Off',
+    );
+  }, variant: _on(TargetPlatform.macOS));
+
   testWidgets('every search entry lands on a row in the pane', (tester) async {
     _follow();
     final source = make(providers: [testProvider(CalendarKind.google)]);
-    await _open(tester, source);
-    for (final entry in calendarSearchEntries(source)) {
+    final layoutPrefs = await _open(tester, source);
+    for (final entry in calendarSearchEntries(source, layoutPrefs)) {
       expect(
         find.byKey(ValueKey<String>(entry.target!)),
         findsOneWidget,
