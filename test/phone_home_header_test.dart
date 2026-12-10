@@ -328,7 +328,10 @@ void main() {
       of: streakMark,
       matching: findKapyIcon(KapyIcons.fireOutlined),
     );
-    expect(tester.widget<KapyIcon>(flame).color, palette().accent);
+    expect(
+      tester.widget<KapyIcon>(flame).color,
+      KapyTheme.dark().colorScheme.error,
+    );
     expect(
       find.descendant(of: streakMark, matching: find.text('1 day')),
       findsOne,
@@ -377,7 +380,7 @@ void main() {
   });
 
   testWidgets('a run of days reads in the plural, and one waiting on today '
-      'stays grey', (tester) async {
+      'keeps its red flame', (tester) async {
     await pumpHeader(
       tester,
       streak: const WritingStreak(days: 3, wroteToday: false),
@@ -390,7 +393,10 @@ void main() {
       find.descendant(of: streakMark, matching: find.text('3 days')),
       findsOne,
     );
-    expect(tester.widget<KapyIcon>(flame).color, palette().textTertiary);
+    expect(
+      tester.widget<KapyIcon>(flame).color,
+      KapyTheme.dark().colorScheme.error,
+    );
     expect(find.byTooltip('Write today to keep your 3-day streak'), findsOne);
   });
 

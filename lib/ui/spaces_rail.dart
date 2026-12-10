@@ -447,10 +447,9 @@ class _Badge extends StatelessWidget {
   }
 }
 
-/// The writing streak: a flame and how many days in a row, lit in clay once
-/// today has been written in, waiting in grey until then, flaring for a
-/// moment as it catches. Over its count on the rail, beside it on a phone's
-/// Home.
+/// The writing streak: a red flame and how many days in a row, flaring for a
+/// moment once today has been written in. Over its count on the rail, beside
+/// it on a phone's Home.
 class StreakMark extends StatelessWidget {
   const StreakMark({
     super.key,
@@ -517,7 +516,7 @@ class StreakMark extends StatelessWidget {
                 child: KapyIcon(
                   KapyIcons.fireOutlined,
                   size: inline ? inlineIcon : 16,
-                  color: Color.lerp(palette.textTertiary, palette.accent, t),
+                  color: Theme.of(context).colorScheme.error,
                 ),
               );
               final label = Text(

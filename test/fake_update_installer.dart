@@ -7,10 +7,14 @@ import 'package:kapy_notes/data/update_manifest.dart';
 /// for [finish] or [fail], and nothing touches Sparkle, the disk or a
 /// process.
 class FakeUpdateInstaller implements UpdateInstaller {
-  FakeUpdateInstaller({this.quitsTheApp = false});
+  FakeUpdateInstaller({this.quitsTheApp = false, this.progress = 0.5});
 
   @override
   final bool quitsTheApp;
+
+  /// What a download reports as it starts: Sparkle reports nothing, so a Mac
+  /// test passes null.
+  final double? progress;
 
   final List<AvailableUpdate> downloads = [];
   final List<AvailableUpdate?> cleanUps = [];
@@ -27,7 +31,7 @@ class FakeUpdateInstaller implements UpdateInstaller {
     void Function(double? fraction)? onProgress,
   }) {
     downloads.add(update);
-    onProgress?.call(0.5);
+    onProgress?.call(progress);
     return (_pending = Completer<StagedUpdate>()).future;
   }
 

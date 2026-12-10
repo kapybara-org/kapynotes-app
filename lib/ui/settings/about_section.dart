@@ -113,39 +113,43 @@ class _UpdateRow extends StatelessWidget {
 
   /// A check that has never reached the manifest may not claim anything, so
   /// the untouched state offers the check instead of asserting a verdict.
+  ///
+  /// A download or a restart in progress comes first, ahead of a release that
+  /// is already on disk: the row says what is happening now.
   String _title() {
+    if (updates.isInstalling) return 'Restarting to update';
+    final available = updates.available;
+    if (updates.isDownloading) {
+      return available == null
+          ? 'Downloading the update'
+          : 'Downloading version ${available.version}';
+    }
     final staged = updates.staged;
     if (staged != null) return 'Version ${staged.version} is ready';
-    final available = updates.available;
-    if (available != null) {
-      return updates.isDownloading
-          ? 'Downloading version ${available.version}'
-          : 'Version ${available.version} available';
-    }
+    if (available != null) return 'Version ${available.version} available';
     if (updates.isChecking) return 'Checking for updates';
     return updates.lastChecked == null ? 'Check for updates' : 'Up to date';
   }
 
-  String _subtitle() {
-    if (updates.isInstalling) return 'Restarting…';
+  /// Null when the title and the button already say it all.
+  String? _subtitle() {
+    if (updates.isInstalling) return null;
     final current = updates.currentVersion;
     final installed = current.isEmpty ? '' : ' · Current $current';
+    if (updates.isDownloading) {
+      final progress = updates.downloadProgress;
+      return progress == null
+          ? 'In the background$installed'
+          : '${(progress * 100).floor()}%$installed';
+    }
     // The version row above already names the build that is running, and the
     // button beside this one is long enough to squeeze it out.
-    if (updates.staged != null) {
-      return updates.downloadError ?? 'Ready to install';
-    }
+    if (updates.staged != null) return updates.downloadError;
     if (updates.available != null) {
-      if (updates.isDownloading) {
-        final progress = updates.downloadProgress;
-        return progress == null
-            ? 'In the background$installed'
-            : '${(progress * 100).floor()}%$installed';
-      }
-      final error = updates.downloadError;
-      if (error != null) return error;
-      return current.isEmpty ? 'Not downloaded yet' : 'Current $current';
+      return updates.downloadError ??
+          (current.isEmpty ? 'Not downloaded yet' : 'Current $current');
     }
+    if (updates.isChecking) return null;
     final checked = updates.lastChecked;
     if (checked == null) return 'Checks once a day';
     return 'Checked ${_relativeDay(checked)}';
@@ -216,14 +220,18 @@ class _UpdateRow extends StatelessWidget {
     builder: (context, _) {
       final available = updates.available;
       final ready = updates.staged != null;
-      final busy =
-          updates.isChecking || updates.isDownloading || updates.isInstalling;
+      final line = _subtitle();
+      // While something is happening the row says so and offers nothing: a
+      // button for the very thing under way would only be pressed twice.
+      final working =
+          updates.isInstalling ||
+          updates.isDownloading ||
+          (updates.isChecking && !ready && available == null);
       final label = ready
           ? 'Update and restart'
           : available != null
           ? 'Download'
           : 'Check';
-      final line = ready && updates.downloadError == null ? null : _subtitle();
       return SettingsRow(
         title: _title(),
         wide: true,
@@ -259,12 +267,13 @@ class _UpdateRow extends StatelessWidget {
                     ),
                   const SizedBox(width: 10),
                 ],
-                SettingsRowButton(
-                  key: const ValueKey('update-action'),
-                  label: label,
-                  prominent: ready || available != null,
-                  onPressed: busy ? null : () => unawaited(_runAction(context)),
-                ),
+                if (!working)
+                  SettingsRowButton(
+                    key: const ValueKey('update-action'),
+                    label: label,
+                    prominent: ready || available != null,
+                    onPressed: () => unawaited(_runAction(context)),
+                  ),
               ],
             );
           },
