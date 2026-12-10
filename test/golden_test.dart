@@ -52,6 +52,7 @@ import 'app_test.dart' show MemoryStore, openNoteBody;
 import 'billing/billing_fakes.dart';
 import 'fake_kapy_ai.dart';
 import 'calendar/calendar_fakes.dart';
+import 'notify/fakes.dart' show FakeHost;
 import 'fake_update_installer.dart';
 import 'support/note_driver.dart';
 import 'support/store_updates.dart';
@@ -2333,6 +2334,52 @@ void main() {
         find.byType(KapyNotesApp),
         matchesGoldenFile(
           'goldens/desktop_${brightness.name}_settings_calendars.png',
+        ),
+      );
+    });
+  }
+
+  // KAPY-35 rc-log492: the meeting-start reminder on while this Mac's
+  // notifications are off, which says so under the row.
+  for (final brightness in Brightness.values) {
+    testWidgets("desktop ${brightness.name} settings, calendars, meeting "
+        "reminders can't show", (tester) async {
+      final source = fakeSource(keychain: MemorySecureStore());
+      addTearDown(source.dispose);
+      final reminders = ReminderScheduler(
+        host: FakeHost(),
+        store: MemoryStore(),
+        read: () => const [],
+      );
+      addTearDown(reminders.dispose);
+      await reminders.askPermission();
+      reminders.canNotify.value = false;
+      await pumpForGolden(
+        tester,
+        size: const Size(1440, 900),
+        brightness: brightness,
+        signedIn: true,
+        platform: TargetPlatform.macOS,
+        calendars: source,
+        reminders: reminders,
+      );
+      await tapSettings(tester);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('settings-section-calendars')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('calendars-meeting-start')));
+      await tester.pumpAndSettle();
+      final line = find.byKey(
+        const ValueKey('calendars-meeting-start-cant-remind'),
+      );
+      await tester.ensureVisible(line);
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byType(KapyNotesApp),
+        matchesGoldenFile(
+          'goldens/desktop_${brightness.name}_settings_calendars_cant_remind.png',
         ),
       );
     });
