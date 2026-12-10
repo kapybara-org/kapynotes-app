@@ -154,9 +154,12 @@ String _toLine(String text, int max) {
   return kept.toString();
 }
 
-/// Where a meeting came from: the computer's own calendars, Google Calendar
-/// or Outlook.
-enum MeetingSource { apple, google, microsoft }
+/// Where a meeting came from: the computer's own calendars, Google Calendar,
+/// Outlook, or a phone's own calendar ([device], Android's calendar
+/// provider). A [device] meeting's ids mean nothing anywhere else, so only
+/// the phone that linked it opens the event; every other device shows its
+/// saved title, time and people.
+enum MeetingSource { apple, google, microsoft, device }
 
 /// Someone at a meeting: a name, an email or both.
 @immutable

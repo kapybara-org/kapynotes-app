@@ -722,10 +722,38 @@ void main() {
       },
     );
 
+    test('reads every source, a phone\'s own calendar too', () {
+      for (final source in MeetingSource.values) {
+        final json = {...standup().toJson(), 'source': source.name};
+        expect(NoteMeeting.fromJson(json)?.source, source);
+      }
+      expect(MeetingSource.values.map((s) => s.name), [
+        'apple',
+        'google',
+        'microsoft',
+        'device',
+      ]);
+      final phone = NoteMeeting(
+        source: MeetingSource.device,
+        calendar: '3',
+        event: '1042',
+        title: 'Standup',
+        start: 1765353600000,
+        end: 1765355400000,
+      );
+      expect(days.setMeeting(noteA, phone), isTrue);
+      final read = NoteMeetingLink.fromPayload(
+        jsonDecode(jsonEncode(days.owedMeetings.single.payload)),
+      )!;
+      expect(read.meeting.v, phone);
+    });
+
     test('one this build cannot read is refused whole', () {
       final good = standup().toJson();
       for (final odd in <Map<String, Object?>>[
         {...good, 'source': 'yahoo'},
+        {...good, 'source': 'android'},
+        {...good, 'source': 'Device'},
         {...good, 'calendar': ''},
         {...good, 'event': 'é'},
         {...good, 'title': 't' * (meetingTitleMax + 1)},
