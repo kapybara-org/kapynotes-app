@@ -31,6 +31,7 @@ import 'package:kapy_notes/data/shortcut_prefs.dart';
 import 'package:kapy_notes/data/store_updates.dart';
 import 'package:kapy_notes/data/tags.dart';
 import 'package:kapy_notes/data/task_library.dart';
+import 'package:kapy_notes/notify/reminder_scheduler.dart';
 import 'package:kapy_notes/sync/account.dart';
 import 'package:kapy_notes/sync/doc_store.dart';
 import 'package:kapy_notes/sync/key_store.dart';
@@ -51,6 +52,7 @@ import 'app_test.dart' show MemoryStore, openNoteBody;
 import 'billing/billing_fakes.dart';
 import 'fake_kapy_ai.dart';
 import 'calendar/calendar_fakes.dart';
+import 'notify/fakes.dart' show FakeHost;
 import 'fake_update_installer.dart';
 import 'support/note_driver.dart';
 import 'support/store_updates.dart';
@@ -181,6 +183,9 @@ Future<void> pumpForGolden(
 
   /// The calendars, for Settings › Calendars.
   CalendarSource? calendars,
+
+  /// This device's reminders, for what Settings says when they can't show.
+  ReminderScheduler? reminders,
 
   /// Which build the image is of.
   ///
@@ -446,6 +451,7 @@ Future<void> pumpForGolden(
       tasks: tasks,
       kapyAi: kapyAi,
       calendars: calendars,
+      reminders: reminders,
       titleModel: _GoldenTitles(),
     ),
   );
@@ -2332,6 +2338,48 @@ void main() {
       );
     });
   }
+
+  // KAPY-35 rc-log492: the meeting-start reminder on while this Mac's
+  // notifications are off, which says so under the row.
+  testWidgets("desktop dark settings, calendars, meeting reminders can't "
+      'show', (tester) async {
+    final source = fakeSource(keychain: MemorySecureStore());
+    addTearDown(source.dispose);
+    final reminders = ReminderScheduler(
+      host: FakeHost(),
+      store: MemoryStore(),
+      read: () => const [],
+    );
+    addTearDown(reminders.dispose);
+    await reminders.askPermission();
+    reminders.canNotify.value = false;
+    await pumpForGolden(
+      tester,
+      size: const Size(1440, 900),
+      brightness: Brightness.dark,
+      signedIn: true,
+      platform: TargetPlatform.macOS,
+      calendars: source,
+      reminders: reminders,
+    );
+    await tapSettings(tester);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-section-calendars')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('calendars-meeting-start')));
+    await tester.pumpAndSettle();
+    final line = find.byKey(
+      const ValueKey('calendars-meeting-start-cant-remind'),
+    );
+    await tester.ensureVisible(line);
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(KapyNotesApp),
+      matchesGoldenFile(
+        'goldens/desktop_dark_settings_calendars_cant_remind.png',
+      ),
+    );
+  });
 
   // Phone · v2 on the three phones it is drawn for, an iPhone 15, a Pixel 8
   // and an iPhone SE, every screen and menu in both themes. A golden has no

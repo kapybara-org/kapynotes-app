@@ -125,10 +125,17 @@ List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
 /// Outlook accounts with their calendars, what's shown, and how meeting
 /// notes start.
 class CalendarsPane extends StatefulWidget {
-  const CalendarsPane({super.key, required this.layoutPrefs});
+  const CalendarsPane({
+    super.key,
+    required this.layoutPrefs,
+    required this.keepRunning,
+  });
 
   /// Where the meeting-start reminder's switch is kept.
   final LayoutPrefs layoutPrefs;
+
+  /// Shows General's Keep running, for Linux's can't-remind line.
+  final VoidCallback keepRunning;
 
   @override
   State<CalendarsPane> createState() => _CalendarsPaneState();
@@ -267,6 +274,26 @@ class _CalendarsPaneState extends State<CalendarsPane> {
               ),
             ),
           ],
+        ),
+        ListenableBuilder(
+          listenable: widget.layoutPrefs,
+          builder: (context, _) {
+            final reminders = ReminderScope.maybeOf(context);
+            if (reminders == null ||
+                !widget.layoutPrefs.meetingStartReminders ||
+                !reminders.cantRemind) {
+              return const SizedBox.shrink();
+            }
+            return Padding(
+              key: const ValueKey('calendars-meeting-start-cant-remind'),
+              padding: EdgeInsets.only(top: SettingsMetrics.headingGap),
+              child: reminders.notice(
+                leave: () {},
+                keepRunning: widget.keepRunning,
+                synced: false,
+              ),
+            );
+          },
         ),
         const SettingsNote(
           'Kapy Notes only reads your calendars and never changes them.',

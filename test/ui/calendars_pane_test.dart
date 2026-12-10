@@ -59,6 +59,7 @@ Future<LayoutPrefs> _open(
   Brightness brightness = Brightness.dark,
   ReminderScheduler? reminders,
   bool meetingStart = false,
+  bool keepsRunning = true,
 }) async {
   tester.view.physicalSize = const Size(1000, 1100);
   tester.view.devicePixelRatio = 1;
@@ -70,8 +71,8 @@ Future<LayoutPrefs> _open(
       ? child
       : ReminderScope(
           reminders: reminders,
-          syncOn: () => false,
-          keepsRunning: () => true,
+          syncOn: () => true,
+          keepsRunning: () => keepsRunning,
           child: child,
         );
   await tester.pumpWidget(
@@ -465,6 +466,75 @@ void main() {
       await tester.pumpAndSettle();
       expect(host.asked, 1, reason: 'asked once per install');
     }, variant: _on(TargetPlatform.macOS));
+
+    Finder cantRemind() =>
+        find.byKey(const ValueKey('calendars-meeting-start-cant-remind'));
+
+    testWidgets('on while notifications are off, it says so under the row, '
+        'with the way to turn them on', (tester) async {
+      _follow();
+      await reminders.askPermission();
+      reminders.canNotify.value = false;
+      final layoutPrefs = await _open(
+        tester,
+        make(),
+        reminders: reminders,
+        meetingStart: true,
+      );
+      expect(cantRemind(), findsOneWidget);
+      expect(
+        find.descendant(
+          of: cantRemind(),
+          matching: find.text(
+            'Notifications are off for Kapy Notes on this Mac, so it won’t '
+            'show this reminder.',
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Open System Settings'), findsOneWidget);
+      expect(
+        tester.getRect(cantRemind()).top,
+        greaterThanOrEqualTo(tester.getRect(row()).bottom),
+      );
+      layoutPrefs.meetingStartReminders = false;
+      await tester.pumpAndSettle();
+      expect(cantRemind(), findsNothing, reason: 'off says nothing');
+    }, variant: _on(TargetPlatform.macOS));
+
+    testWidgets('on while this Mac can remind, nothing is said', (
+      tester,
+    ) async {
+      _follow();
+      await reminders.askPermission();
+      await _open(tester, make(), reminders: reminders, meetingStart: true);
+      expect(cantRemind(), findsNothing);
+      reminders.canNotify.value = false;
+      await tester.pumpAndSettle();
+      expect(cantRemind(), findsOneWidget, reason: 'turned off later');
+    }, variant: _on(TargetPlatform.macOS));
+
+    testWidgets('Linux, not kept running: it needs to be running, and Keep '
+        'running… shows that switch in General', (tester) async {
+      _follow();
+      await _open(
+        tester,
+        make(),
+        reminders: reminders,
+        meetingStart: true,
+        keepsRunning: false,
+      );
+      expect(
+        find.text(
+          'Kapy Notes needs to be running on this computer to remind you.',
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Keep running…'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('calendars-pane')), findsNothing);
+      expect(find.byKey(const ValueKey('keep-running-toggle')), findsOneWidget);
+    }, variant: _on(TargetPlatform.linux));
 
     testWidgets('already on, Settings asks nothing', (tester) async {
       _follow();
