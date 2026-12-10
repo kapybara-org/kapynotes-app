@@ -11,7 +11,8 @@ import 'package:kapy_notes/ui/calendar/calendar_page.dart';
 import 'package:kapy_notes/ui/calendar/calendar_panel.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../golden_test.dart' show goldenDays, goldenNotes, pumpForGolden;
+import '../golden_test.dart'
+    show goldenDays, goldenNotes, goldenTasks, pumpForGolden;
 import '../notify/fakes.dart' as notify;
 import '../test_fonts.dart';
 import 'calendar_harness.dart';
@@ -62,6 +63,7 @@ void main() {
     List<CalendarEvent>? events,
     TargetPlatform platform = TargetPlatform.macOS,
     Size size = const Size(1440, 900),
+    bool withTasks = false,
   }) async {
     final source = await boardSource(tester, events: events ?? [pricing()]);
     source.prefs.panelIntroSeen = true;
@@ -72,6 +74,7 @@ void main() {
       platform: platform,
       calendars: source,
       withDays: true,
+      withTasks: withTasks,
     );
     await tester.pumpAndSettle();
     return source;
@@ -362,5 +365,70 @@ void main() {
       expect(goldenNotes.notes, hasLength(before));
       expect(find.byType(CalendarPageBody), findsOneWidget);
     }, variant: onMac);
+  });
+
+  group("When's Add from Calendar's +", () {
+    /// Adds [title] from a phone's Calendar +, as a note with [note]; the
+    /// notes there were before.
+    Future<int> add(
+      WidgetTester tester,
+      String title, {
+      bool note = false,
+    }) async {
+      await app(
+        tester,
+        platform: TargetPlatform.iOS,
+        size: const Size(393, 852),
+        withTasks: true,
+      );
+      final before = goldenNotes.notes.length;
+      final back = key('note-back');
+      if (back.evaluate().isNotEmpty) {
+        await tester.tap(back);
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(key('bar-calendar'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('phone-new'));
+      await tester.pumpAndSettle();
+      if (note) {
+        await tester.tap(key('when-add-note'));
+        await tester.pump();
+      }
+      await tester.enterText(key('when-title'), title);
+      await tester.pump();
+      await tester.tap(key('when-save'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 6));
+      return before;
+    }
+
+    testWidgets('makes a task with its time, by default', (tester) async {
+      await add(tester, 'Call the bank');
+      final made = [
+        for (final entry in goldenTasks.index.entries)
+          if (entry.time.v != null) entry,
+      ];
+      expect(made, hasLength(1));
+      expect(
+        goldenNotes.notes.where((n) => n.body == 'Call the bank'),
+        isEmpty,
+      );
+    }, variant: onIPhone);
+
+    testWidgets('with Note, makes a note named by the title, on the day and '
+        'at the time', (tester) async {
+      final before = await add(tester, 'Standup prep', note: true);
+      expect(goldenNotes.notes, hasLength(before + 1));
+      final made = goldenNotes.notes.singleWhere(
+        (n) => n.body == 'Standup prep',
+      );
+      expect(goldenDays.timeOf(made.id), isNotNull);
+      expect(goldenDays.dayOf(made.id), isNotNull);
+      expect([
+        for (final entry in goldenTasks.index.entries)
+          if (entry.time.v != null) entry,
+      ], isEmpty);
+    }, variant: onIPhone);
   });
 }

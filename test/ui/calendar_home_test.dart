@@ -265,7 +265,14 @@ void main() {
       expect(key('phone-new-note'), findsNothing);
       expect(find.byType(PhoneCalendar), findsOneWidget);
       expect(key('when-title'), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, 'Add'), findsOneWidget);
+      expect(key('when-add-task'), findsOneWidget);
+      expect(
+        find.ancestor(
+          of: find.textContaining(RegExp('^Add today at ')),
+          matching: find.byType(FilledButton),
+        ),
+        findsOneWidget,
+      );
       Navigator.of(tester.element(key('when-title'))).pop();
       await tester.pumpAndSettle();
       expect(key('when-title'), findsNothing);
