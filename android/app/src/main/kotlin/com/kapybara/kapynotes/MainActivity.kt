@@ -28,6 +28,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var contrastSetting: ContrastSetting? = null
     private var recordingControls: RecordingControls? = null
     private var liveTranslation: LiveTranslation? = null
+    private var phoneCalendar: PhoneCalendar? = null
 
     /**
      * Lets code Play delivered after install — the speech runtime module —
@@ -47,6 +48,8 @@ class MainActivity : FlutterFragmentActivity() {
         SystemRegion.register(flutterEngine.dartExecutor.binaryMessenger, applicationContext)
         CameraSupport.register(flutterEngine.dartExecutor.binaryMessenger, this)
         Permissions.register(flutterEngine.dartExecutor.binaryMessenger, this)
+        phoneCalendar = PhoneCalendar.register(this, flutterEngine.dartExecutor.binaryMessenger)
+        CalendarSignIn.register(flutterEngine.dartExecutor.binaryMessenger, this)
         VideoShrink.register(flutterEngine.dartExecutor.binaryMessenger, this)
         AiMedia.register(flutterEngine.dartExecutor.binaryMessenger)
         StoreUpdate.register(flutterEngine.dartExecutor.binaryMessenger, this)
@@ -120,14 +123,17 @@ class MainActivity : FlutterFragmentActivity() {
         recordingControls = null
         liveTranslation?.close()
         liveTranslation = null
+        phoneCalendar?.close()
+        phoneCalendar = null
         NoiseRemovalService.abandon(this)
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
     /**
      * Notifications, asked for by [RecordingControls] as somebody records,
-     * and the microphone, asked for by [LiveTranslation] as somebody turns
-     * it on.
+     * the microphone, asked for by [LiveTranslation] as somebody turns it
+     * on, and the calendars, asked for by [PhoneCalendar] as somebody uses
+     * the phone's calendars.
      */
     @Deprecated("Deprecated in FragmentActivity")
     override fun onRequestPermissionsResult(
@@ -138,6 +144,7 @@ class MainActivity : FlutterFragmentActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         recordingControls?.onPermissionResult(requestCode)
         liveTranslation?.onPermissionResult(requestCode, grantResults)
+        phoneCalendar?.onPermissionResult(requestCode, grantResults)
     }
 
     /**

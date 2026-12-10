@@ -58,7 +58,7 @@ void main() {
     });
 
     test(
-      'an iPhone has no Calendars or Apple Notes, whatever the runner says',
+      'an iPhone has all but Apple Notes, whatever the runner says',
       () async {
         _on(TargetPlatform.iOS);
         _answer(_everything);
@@ -67,16 +67,18 @@ void main() {
           AppPermission.speechRecognition,
           AppPermission.camera,
           AppPermission.reminders,
+          AppPermission.calendars,
         ]);
       },
     );
 
-    test('Android has the microphone and camera only', () async {
+    test('Android has the microphone, camera and calendars', () async {
       _on(TargetPlatform.android);
       _answer(_everything);
       expect(await const Permissions().read(), {
         AppPermission.microphone: PermissionState.allowed,
         AppPermission.camera: PermissionState.notAsked,
+        AppPermission.calendars: PermissionState.denied,
       });
     });
 
@@ -169,11 +171,15 @@ void main() {
             isTrue,
           );
           expect(
+            await permissions.openSettings(AppPermission.calendars),
+            isTrue,
+          );
+          expect(
             await permissions.openSettings(AppPermission.appleNotes),
             isFalse,
           );
         }
-        expect(opened, 2);
+        expect(opened, 4);
       },
     );
 

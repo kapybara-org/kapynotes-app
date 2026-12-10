@@ -49,7 +49,11 @@ class StoredCalendarAccount {
     final id = json['id'];
     final label = json['label'];
     final refresh = json['refresh'];
-    if (kind == null || kind == CalendarKind.apple) return null;
+    if (kind == null ||
+        kind == CalendarKind.apple ||
+        kind == CalendarKind.android) {
+      return null;
+    }
     if (id is! String || refresh is! String) return null;
     final access = json['access'];
     final expires = json['expires'];

@@ -59,8 +59,8 @@ class CalendarPrefs extends ChangeNotifier {
 
   /// Whether Apple Calendar's events are shown. Off until the person turns
   /// it on, which is also when macOS asks.
-  bool get appleCalendar => _flag('apple', false);
-  set appleCalendar(bool value) => _setFlag('apple', value);
+  bool get deviceCalendarsOn => _flag('device', false);
+  set deviceCalendarsOn(bool value) => _setFlag('device', value);
 
   bool get allDayEvents => _flag('allDay', true);
   set allDayEvents(bool value) => _setFlag('allDay', value);

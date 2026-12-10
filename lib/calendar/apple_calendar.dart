@@ -1,115 +1,22 @@
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
-
-import '../core/permissions.dart';
 import '../import/apple_channel.dart';
 import 'calendar_model.dart';
+import 'device_calendar.dart';
 
-/// The Mac's own calendars: iCloud, the Google and Exchange accounts added
-/// in System Settings, and those on this Mac alone.
-abstract class AppleCalendar {
-  /// Where calendar access stands, without asking.
-  Future<PermissionState> status();
-
-  /// Asks macOS for access the first time; answers where it then stands.
-  Future<PermissionState> request();
-
-  Future<List<CalendarInfo>> calendars();
-
-  Future<List<CalendarEvent>> events(
-    Iterable<String> calendarIds,
-    CalendarWindow window,
-  );
-
-  /// Calls [onChange] whenever something changes in Calendar, until
-  /// [unwatch].
-  Future<void> watch(VoidCallback onChange);
-  Future<void> unwatch();
-}
-
-/// [AppleCalendar] over the `kapynotes/calendar` channel
-/// (macos/Runner/AppleCalendar.swift).
-class AppleCalendarChannel implements AppleCalendar {
-  AppleCalendarChannel([this._channel = const MethodChannel(channelName)]);
-
-  static const channelName = 'kapynotes/calendar';
-
-  final MethodChannel _channel;
-  VoidCallback? _onChange;
-
-  static final Map<Object?, PermissionState> _states = {
-    for (final state in PermissionState.values) state.name: state,
-  };
-
-  Future<PermissionState> _state(String method) async {
-    try {
-      return _states[await _channel.invokeMethod<String>(method)] ??
-          PermissionState.notAsked;
-    } on PlatformException catch (error) {
-      debugPrint('KapyNotes: calendar access unreadable: ${error.code}');
-    } on MissingPluginException {
-      // A build without the channel: nothing to ask.
-    }
-    return PermissionState.restricted;
-  }
+/// Apple Calendar on a Mac or an iPhone: iCloud, the Google and Exchange
+/// accounts added in Settings, and those on the device alone, through
+/// EventKit (macos/Runner/AppleCalendar.swift, ios/Runner/AppleCalendar.swift).
+class AppleCalendarChannel extends DeviceCalendarChannel {
+  AppleCalendarChannel([super.channel]);
 
   @override
-  Future<PermissionState> status() => _state('status');
+  CalendarKind get kind => CalendarKind.apple;
 
   @override
-  Future<PermissionState> request() => _state('request');
+  CalendarInfo? calendarFrom(Map<String, Object?> json) =>
+      appleCalendarInfo(json);
 
   @override
-  Future<List<CalendarInfo>> calendars() async => [
-    for (final item in appleMaps(await _call('calendars')))
-      ?appleCalendarInfo(item),
-  ];
-
-  @override
-  Future<List<CalendarEvent>> events(
-    Iterable<String> calendarIds,
-    CalendarWindow window,
-  ) async {
-    final ids = calendarIds.toList();
-    if (ids.isEmpty) return const [];
-    return [
-      for (final item in appleMaps(
-        await _call('events', {
-          'calendars': ids,
-          'start': window.start.toIso8601String(),
-          'end': window.end.toIso8601String(),
-        }),
-      ))
-        ?appleEvent(item),
-    ];
-  }
-
-  Future<Object?> _call(String method, [Object? arguments]) async {
-    try {
-      return await _channel.invokeMethod<Object?>(method, arguments);
-    } on PlatformException catch (error) {
-      debugPrint('KapyNotes: Calendar read failed: ${error.code}');
-    } on MissingPluginException {
-      // As above.
-    }
-    return null;
-  }
-
-  @override
-  Future<void> watch(VoidCallback onChange) async {
-    _onChange = onChange;
-    _channel.setMethodCallHandler((call) async {
-      if (call.method == 'changed') _onChange?.call();
-    });
-    await _call('watch');
-  }
-
-  @override
-  Future<void> unwatch() async {
-    _onChange = null;
-    _channel.setMethodCallHandler(null);
-    await _call('unwatch');
-  }
+  CalendarEvent? eventFrom(Map<String, Object?> json) => appleEvent(json);
 }
 
 /// One of the channel's calendars.
@@ -118,7 +25,7 @@ CalendarInfo? appleCalendarInfo(Map<String, Object?> json) {
   if (id == null) return null;
   return CalendarInfo(
     kind: CalendarKind.apple,
-    accountId: appleAccountId,
+    accountId: deviceAccountId,
     id: id,
     name: appleText(json['name']) ?? 'Calendar',
     color: hexColor(json['color']),
@@ -165,7 +72,7 @@ CalendarEvent? appleEvent(Map<String, Object?> json) {
   final location = appleText(json['location']);
   return CalendarEvent(
     kind: CalendarKind.apple,
-    accountId: appleAccountId,
+    accountId: deviceAccountId,
     calendarId: calendar,
     eventId: id,
     occurrence: appleDate(json['occurrence'])?.toUtc(),

@@ -200,7 +200,7 @@ class KapyNotesApp extends StatefulWidget {
   /// platform's stream never completes, so a test that built one would hang.
   final DeepLinks? deepLinks;
 
-  /// The calendars, for a test to hand over. Left out, a computer makes its
+  /// The calendars, for a test to hand over. Left out, the app makes its
   /// own, which reads nothing until something shows them.
   final CalendarSource? calendars;
 
@@ -325,13 +325,10 @@ class _KapyNotesAppState extends State<KapyNotesApp>
   /// computers an assistant runs on, and where the app can listen locally.
   McpService? _mcp;
 
-  /// The person's calendars, on the computers. Built here and read only
-  /// once Settings or a calendar view opens it.
-  late final CalendarSource? _calendars =
-      widget.calendars ??
-      (AppPlatform.isDesktop
-          ? CalendarSource.forThisDevice(widget.store)
-          : null);
+  /// The person's calendars. Built here and read only once Settings or a
+  /// calendar view opens it.
+  late final CalendarSource _calendars =
+      widget.calendars ?? CalendarSource.forThisDevice(widget.store);
 
   /// The speech models on this device. Held here rather than in the settings
   /// dialog so that closing settings does not abandon a download of two
@@ -956,7 +953,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     _recaps?.dispose();
     if (widget.kapyAi == null) _kapyAi?.dispose();
     if (widget.storeUpdates == null) _storeUpdates?.dispose();
-    if (widget.calendars == null) _calendars?.dispose();
+    if (widget.calendars == null) _calendars.dispose();
     _localModels?.dispose();
     _noise?.dispose();
     if (_mcp case final mcp?) {
@@ -1211,10 +1208,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
       },
     );
     final mcp = _mcp;
-    final calendars = _calendars;
-    final withCalendars = calendars == null
-        ? app
-        : CalendarScope(source: calendars, child: app);
+    final withCalendars = CalendarScope(source: _calendars, child: app);
     final scoped = mcp == null
         ? withCalendars
         : McpScope(service: mcp, child: withCalendars);

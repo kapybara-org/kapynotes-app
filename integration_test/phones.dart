@@ -37,6 +37,7 @@ import 'kapy_ai_sheet_test.dart' as kapy_ai_sheet;
 import 'phone_about_test.dart' as phone_about;
 import 'phone_back_test.dart' as phone_back;
 import 'phone_bar_android_test.dart' as phone_bar_android;
+import 'phone_calendar_test.dart' as phone_calendar;
 import 'phone_camera_test.dart' as phone_camera;
 import 'phone_card_move_test.dart' as phone_card_move;
 import 'phone_cursor_test.dart' as phone_cursor;
@@ -72,6 +73,7 @@ const _tests = <String, void Function()>{
   'phone_about': phone_about.main,
   'phone_back': phone_back.main,
   'phone_bar_android': phone_bar_android.main,
+  'phone_calendar': phone_calendar.main,
   'phone_camera': phone_camera.main,
   'phone_card_move': phone_card_move.main,
   'phone_cursor': phone_cursor.main,
