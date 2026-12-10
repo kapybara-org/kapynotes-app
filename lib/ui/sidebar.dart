@@ -236,6 +236,8 @@ class Sidebar extends StatelessWidget {
     this.filterChip,
     this.pinnedOnly = false,
     this.onPinnedOnlyChanged,
+    this.pinnedShown = true,
+    this.onPinnedShownChanged,
     this.grouping = NotesGrouping.byDate,
     this.ownDay,
     this.when = NotesWhen.anyTime,
@@ -476,6 +478,12 @@ class Sidebar extends StatelessWidget {
   final bool pinnedOnly;
   final ValueChanged<bool>? onPinnedOnlyChanged;
 
+  /// Whether Home's pinned row shows. A desktop list puts it away until the
+  /// pin beside the filter asks for it; null leaves that pin out and always
+  /// shows it.
+  final bool pinnedShown;
+  final ValueChanged<bool>? onPinnedShownChanged;
+
   /// How the list beside the rail groups what Pinned leaves.
   final NotesGrouping grouping;
 
@@ -545,6 +553,7 @@ class Sidebar extends StatelessWidget {
                   phone: phone,
                   trailing: switch ([
                     if (!phone && !_foldersTab) ?controls,
+                    if (!phone) ?_pinnedToggle(),
                     if (phone && controls != null && onFiltersToggled != null)
                       PhoneFiltersButton(
                         key: const ValueKey('phone-filters'),
@@ -1441,10 +1450,29 @@ extension on Sidebar {
   /// of the most recent as fit Home's one row of cards on a desktop, or five
   /// in a phone's scroller, unless View all or a search asks for every one.
   /// A list with no View all shows them all.
-  List<Note> _shownPinned(SidebarNoteGroups groups) =>
-      pinnedOnly || query.trim().isNotEmpty || onPinnedOnlyChanged == null
+  List<Note> _shownPinned(SidebarNoteGroups groups) => _pinnedPutAway
+      ? const []
+      : pinnedOnly || query.trim().isNotEmpty || onPinnedOnlyChanged == null
       ? groups.pinned
       : groups.pinned.take(phone ? 5 : _pinnedFit).toList();
+
+  /// Whether Home's pinned row is put away. The page of every pinned note,
+  /// after View all, is the one place they always show.
+  bool get _pinnedPutAway =>
+      _pinnedRow && onPinnedShownChanged != null && !pinnedShown && !pinnedOnly;
+
+  /// The pin beside the filter, once there is a pinned note to show or put
+  /// away. Null where there is no row to put away: a phone, Drawings, the
+  /// Folders tab, the page of every pinned note and the archive.
+  Widget? _pinnedToggle() {
+    final onChanged = onPinnedShownChanged;
+    if (!_pinnedRow || _foldersTab || pinnedOnly || onChanged == null) {
+      return null;
+    }
+    final count = _noteGroups.pinned.length;
+    if (count == 0) return null;
+    return PinnedToggle(shown: pinnedShown, count: count, onChanged: onChanged);
+  }
 
   /// Whether Home's pinned notes sit in a desktop's one row of cards.
   bool get _pinnedRow => !phone && !drawings && onPinnedOnlyChanged != null;
