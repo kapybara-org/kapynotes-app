@@ -65,4 +65,8 @@ abstract class ReminderHost {
 
   /// Asks the person to allow notifications, where the system asks.
   Future<void> askPermission();
+
+  /// Whether the system shows this app's notifications: false until it has
+  /// asked on iOS and macOS, and after a no anywhere it asks.
+  Future<bool> allowed();
 }

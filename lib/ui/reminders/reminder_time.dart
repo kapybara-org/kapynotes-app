@@ -56,6 +56,20 @@ String reminderWhen(
     '${reminderDay(day, today: today, midSentence: midSentence)} at '
     '${minuteTime(minute)}';
 
+/// A time as a list shows it: "10:00" on [today], "Fri 10:00" within a week
+/// of it, else "4 Jan 10:00".
+String listWhen(DateTime day, int minute, {required DateTime today}) {
+  final days = DateTime.utc(
+    day.year,
+    day.month,
+    day.day,
+  ).difference(DateTime.utc(today.year, today.month, today.day)).inDays;
+  final time = minuteTime(minute);
+  if (days == 0) return time;
+  if (days.abs() < 7) return '${SidebarTimestamp.shortWeekday(day)} $time';
+  return '${day.day} ${SidebarTimestamp.shortMonth(day)} $time';
+}
+
 /// What the hint in a desktop picker's time field says can be typed.
 String typedTimeHint() =>
     RegionTime.clock24 ? 'Type 9 or 19:30' : 'Type 9 or 7:30 pm';

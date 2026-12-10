@@ -119,6 +119,7 @@ Future<_Panel> _pumpPanel(WidgetTester tester, {required bool takesKey}) async {
             openNote: (id) => opened.add('note $id'),
             openNewNote: (id) => opened.add('new note $id'),
             openTasks: () => opened.add('tasks'),
+            openTask: (id) => opened.add('task $id'),
             find: () => opened.add('find'),
             newTask: () => opened.add('new task'),
             openSettings: () => opened.add('settings'),

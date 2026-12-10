@@ -7,16 +7,19 @@ import '../../data/task_index.dart';
 import 'reminder_notices.dart';
 import 'reminder_time.dart';
 
-/// A task's Time row in its details (P6, D3): "Time", then the bell and
-/// "Today at 15:00" with a ✕ that takes the time away, or "Add a time".
-/// Tapping the row opens the picker titled "Time".
+/// A task's Time row in its details (P6, D3): "Time", then "Today at 15:00"
+/// with a ✕ that takes the time away, or "Add a time". A bell leads a time
+/// that reminds, crossed out while this device can't ([off]). Tapping the
+/// row opens When. Without [onTap] the row only reads, as in a note shared
+/// to view only.
 class TaskTimeRow extends StatelessWidget {
   const TaskTimeRow({
     super.key,
     required this.time,
     required this.today,
-    required this.onTap,
-    required this.onClear,
+    this.onTap,
+    this.onClear,
+    this.off = false,
     this.phone,
   });
 
@@ -24,8 +27,11 @@ class TaskTimeRow extends StatelessWidget {
 
   /// The day it is, for "Today" and "Tomorrow".
   final DateTime today;
-  final VoidCallback onTap;
-  final VoidCallback onClear;
+  final VoidCallback? onTap;
+  final VoidCallback? onClear;
+
+  /// Whether this device can't show reminders now.
+  final bool off;
 
   /// Lays out for a finger rather than a pointer. Defaults to the platform.
   final bool? phone;
@@ -80,15 +86,15 @@ class TaskTimeRow extends StatelessWidget {
       ),
     );
     return Semantics(
-      button: true,
+      button: onTap != null,
       child: InkWell(
         key: const ValueKey('task-time-row'),
         onTap: onTap,
         child: Container(
           height: phone ? 48 : 40,
           decoration: BoxDecoration(
-            border: Border(
-              top: BorderSide(
+            border: Border.symmetric(
+              horizontal: BorderSide(
                 color: palette.pageBorder,
                 width: AppHairline.of(context),
               ),
@@ -112,12 +118,14 @@ class TaskTimeRow extends StatelessWidget {
                         ),
                       )
                     else ...[
-                      KapyIcon(
-                        ReminderIcons.bell,
-                        size: phone ? 16 : 13,
-                        color: palette.accent,
-                      ),
-                      const SizedBox(width: 6),
+                      if (time.alert) ...[
+                        KapyIcon(
+                          off ? ReminderIcons.bellOff : ReminderIcons.bell,
+                          size: phone ? 16 : 13,
+                          color: off ? palette.textTertiary : palette.accent,
+                        ),
+                        const SizedBox(width: 6),
+                      ],
                       Flexible(
                         child: Text(
                           reminderWhen(time.day, time.minute, today: today),
@@ -126,11 +134,13 @@ class TaskTimeRow extends StatelessWidget {
                           style: words(palette.textPrimary, tabular: true),
                         ),
                       ),
-                      SizedBox(width: phone ? 0 : 2),
-                      Transform.translate(
-                        offset: Offset(phone ? 8 : 2, 0),
-                        child: clear,
-                      ),
+                      if (onClear != null) ...[
+                        SizedBox(width: phone ? 0 : 2),
+                        Transform.translate(
+                          offset: Offset(phone ? 8 : 2, 0),
+                          child: clear,
+                        ),
+                      ],
                     ],
                   ],
                 ),

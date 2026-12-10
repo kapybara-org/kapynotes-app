@@ -208,8 +208,4 @@ class ReminderTaps extends ChangeNotifier {
     _pending = null;
     return tap;
   }
-
-  /// Opens a task's details on the Tasks page, by its record id. Set by that
-  /// page while it is on screen; until then a task's tap opens Tasks.
-  ValueChanged<String>? openTaskDetails;
 }

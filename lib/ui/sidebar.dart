@@ -38,7 +38,9 @@ import 'note_picks.dart';
 import 'note_row_swipe.dart';
 import '../recaps/recap_period.dart';
 import '../recaps/recap_timeline.dart';
+import 'note_day_scope.dart';
 import 'notes_grouping.dart';
+import 'reminders/reminder_time.dart' show atMinute, listWhen;
 import 'notes_list.dart';
 import 'phone_home_header.dart' show PhoneTitleBar;
 import 'recaps/recap_rail.dart';
@@ -4504,8 +4506,21 @@ class _NoteRowState extends State<NoteRow> {
         widget.givenDay ?? dayShown(note.updatedAt, widget.displayTime);
     // A phone's row keeps its time and says who is in it on its last line.
     final touch = widget.style == NoteRowStyle.touch;
+    final rowStyle = touch || widget.style == NoteRowStyle.row;
+    // A row shows a time to come in place of the edit time until it passes.
+    final days = rowStyle && ends == null
+        ? NoteDayScope.maybeOf(context)
+        : null;
+    final noteTime = days?.timeOf(note.id);
+    final timeDay = noteTime == null ? null : days?.dayOf(note.id);
+    final upcoming =
+        noteTime != null &&
+        timeDay != null &&
+        widget.now().isBefore(atMinute(timeDay, noteTime.minute));
     final date = live != null && !touch
         ? live
+        : upcoming
+        ? listWhen(timeDay, noteTime.minute, today: today)
         : ends != null
         ? SidebarTimestamp.daysLeft(ends, now: widget.now())
         : widget.style == NoteRowStyle.gridCard
@@ -4598,6 +4613,7 @@ class _NoteRowState extends State<NoteRow> {
       ),
       NoteRowStyle.row || NoteRowStyle.touch => NoteListRowFace(
         touch: touch,
+        reminds: upcoming && noteTime.alert && (touch || live == null),
         carded: widget.carded,
         onPage: widget.onPage,
         note: note,

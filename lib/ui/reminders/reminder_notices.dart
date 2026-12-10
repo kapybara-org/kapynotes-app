@@ -191,16 +191,19 @@ class MayComeLateLine extends StatelessWidget {
   );
 }
 
-/// The reminder in a note's info line: a bell and its time, which open the
-/// picker. On a phone the two in the accent (P2); on a desktop a tinted chip
-/// with an accent bell and the time in the text's ink (D2). While this device
-/// can't show reminders ([off]), the bell is crossed out and grey, and
-/// hovering or a long press says why (D5).
+/// A time in a note's info line or a task's Details, which opens When. One
+/// that reminds is a bell and its time: on a phone the two in the accent
+/// (P2); on a desktop a tinted chip with an accent bell and the time in the
+/// text's ink (D2, F07). While this device can't show reminders ([off]), the
+/// bell is crossed out and grey, and hovering or a long press says why (D5).
+/// A time without a reminder ([alert] false) is the time alone: plain on a
+/// phone, a grey chip on a desktop.
 class ReminderMark extends StatelessWidget {
   const ReminderMark({
     super.key,
     required this.time,
     required this.onTap,
+    this.alert = true,
     this.off = false,
     this.device = ReminderDevice.phone,
     this.phone,
@@ -209,6 +212,9 @@ class ReminderMark extends StatelessWidget {
   /// The time as a list shows it: "10:00", or "Fri 10:00" on another day.
   final String time;
   final VoidCallback onTap;
+
+  /// Whether the time reminds.
+  final bool alert;
   final bool off;
 
   /// Which device [off] speaks of.
@@ -222,9 +228,12 @@ class ReminderMark extends StatelessWidget {
     final palette = context.palette;
     final phone = this.phone ?? !AppPlatform.hasPointer;
     final scheme = Theme.of(context).colorScheme;
+    final off = alert && this.off;
     final bell = off ? palette.textTertiary : palette.accent;
     final ink = off
         ? palette.textTertiary
+        : !alert
+        ? (phone ? palette.textSecondary : palette.textPrimary)
         : phone
         ? palette.accentText
         : palette.textPrimary;
@@ -243,23 +252,29 @@ class ReminderMark extends StatelessWidget {
         ? Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              KapyIcon(icon, size: 14, color: bell),
-              const SizedBox(width: 5),
+              if (alert) ...[
+                KapyIcon(icon, size: 14, color: bell),
+                const SizedBox(width: 5),
+              ],
               words,
             ],
           )
         : Container(
             height: 17.5,
-            padding: const EdgeInsets.only(left: 6, right: 7),
+            padding: EdgeInsets.only(left: alert ? 6 : 7, right: 7),
             decoration: BoxDecoration(
-              color: off ? palette.controlBackground : scheme.primaryContainer,
+              color: off || !alert
+                  ? palette.controlBackground
+                  : scheme.primaryContainer,
               borderRadius: BorderRadius.circular(AppRadii.pill),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                KapyIcon(icon, size: 11, color: bell),
-                const SizedBox(width: 4),
+                if (alert) ...[
+                  KapyIcon(icon, size: 11, color: bell),
+                  const SizedBox(width: 4),
+                ],
                 words,
               ],
             ),

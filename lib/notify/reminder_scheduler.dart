@@ -73,6 +73,17 @@ class ReminderScheduler {
   /// access. For the "Reminders may come late on this phone." line.
   final ValueNotifier<bool> mayComeLate = ValueNotifier(false);
 
+  /// Whether the system shows this app's notifications, as last read: on
+  /// each pass and after asking. For the crossed-out bell and the
+  /// can't-remind line.
+  final ValueNotifier<bool> canNotify = ValueNotifier(true);
+
+  /// [mayComeLate] and [canNotify] together, for what shows either.
+  late final Listenable deviceState = Listenable.merge([
+    mayComeLate,
+    canNotify,
+  ]);
+
   static const String _shownKey = 'shown';
   static const String _askedKey = 'asked';
   static const String _planKey = 'plan';
@@ -158,6 +169,7 @@ class ReminderScheduler {
 
   Future<void> _pass() async {
     _settleTimer?.cancel();
+    await _readPermission();
     final now = _now();
     _zoneSeen = _zone();
     _wallSeen = now;
@@ -188,8 +200,8 @@ class ReminderScheduler {
   bool get hasAsked => _store.data[_askedKey] == true;
 
   /// Asks the system for permission, once per install, and only from the
-  /// person's own action on this device: setting or changing a reminder here,
-  /// or the picker's can't-remind link before the app has ever asked. A
+  /// person's own action on this device: Save or Add in When with Remind me
+  /// on, or When's can't-remind link before the app has ever asked. A
   /// reminder that arrives by sync never asks, and neither does anything at
   /// launch: iOS gives one question per install and a decline is final, so
   /// it is not spent on something the person did on another device. Until
@@ -198,6 +210,12 @@ class ReminderScheduler {
     if (hasAsked) return;
     _store.put(_askedKey, true);
     await _quietly('ask for permission', host.askPermission);
+    await _readPermission();
+  }
+
+  Future<void> _readPermission() async {
+    final allowed = await _quietly('read permission', host.allowed);
+    if (!_disposed && allowed != null) canNotify.value = allowed;
   }
 
   /// Makes what the system holds match [wanted].
@@ -329,6 +347,7 @@ class ReminderScheduler {
     _clockTimer?.cancel();
     taps.dispose();
     mayComeLate.dispose();
+    canNotify.dispose();
   }
 
   /// The reminders the last pass handed the system, as it saved them: what

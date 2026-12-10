@@ -185,4 +185,28 @@ class PluginReminderHost implements ReminderHost {
           ?.requestPermissions(alert: true, sound: true);
     }
   }
+
+  @override
+  Future<bool> allowed() async {
+    if (AppPlatform.isAndroid) {
+      return await _android?.areNotificationsEnabled() ?? true;
+    }
+    if (AppPlatform.isIOS) {
+      final options = await _plugin
+          .resolvePlatformSpecificImplementation<
+            IOSFlutterLocalNotificationsPlugin
+          >()
+          ?.checkPermissions();
+      return options?.isEnabled ?? true;
+    }
+    if (AppPlatform.isMacOS) {
+      final options = await _plugin
+          .resolvePlatformSpecificImplementation<
+            MacOSFlutterLocalNotificationsPlugin
+          >()
+          ?.checkPermissions();
+      return options?.isEnabled ?? true;
+    }
+    return true;
+  }
 }

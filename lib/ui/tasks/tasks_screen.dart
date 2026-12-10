@@ -11,6 +11,7 @@ import '../../core/toast.dart';
 import '../../data/blob_store.dart';
 import '../../data/layout_prefs.dart';
 import '../../data/note.dart';
+import '../../data/note_days.dart';
 import '../../data/task_board.dart';
 import '../back_forward.dart';
 import '../checklist_pie.dart';
@@ -22,6 +23,7 @@ import '../sidebar.dart' show PhoneFiltersButton, SidebarSearchField;
 import '../note_day_scope.dart';
 import '../notes_grouping.dart' show dayShown;
 import '../page_turn.dart';
+import '../reminders/reminder_time.dart';
 import '../side_panel.dart';
 import '../sidebar_timestamp.dart';
 import 'task_choice.dart';
@@ -33,19 +35,21 @@ import 'tasks_controller.dart';
 import 'tasks_sidebar.dart'
     show TaskFilterChoice, taskFilterChoices, taskFilterMark;
 
-/// Whether a task's note waits for a later day, by the page's days and the
-/// clock the app shows times by ([displayTime], the device's own when null);
-/// null where the page has no days. Today's list and every count of it leave
-/// such a task out.
-bool Function(TaskItem item)? taskWaitsToday(
+/// The day a task is for: its own time's, else its note's.
+DateTime? taskDay(TaskItem item, NoteDayStore? days) =>
+    item.entry.time.v?.day ?? days?.dayOf(item.note.id);
+
+/// Whether a task waits for a later day, its time's or its note's, by the
+/// clock the app shows times by ([displayTime], the device's own when null).
+/// Today's list and every count of it leave such a task out.
+bool Function(TaskItem item) taskWaitsToday(
   BuildContext context,
   TasksController tasks,
   DateTime Function(DateTime)? displayTime,
 ) {
   final days = NoteDayScope.maybeOf(context);
-  if (days == null) return null;
   final today = dayShown(tasks.now(), displayTime ?? (time) => time.toLocal());
-  return (item) => days.taskWaits(item.note.id, today);
+  return (item) => taskDay(item, days)?.isAfter(today) ?? false;
 }
 
 /// The chord that finishes Do now, as its button prints it.
@@ -234,6 +238,15 @@ class TasksScreenState extends State<TasksScreen> with WidgetsBindingObserver {
     final request = widget.controller.sheetRequest.value;
     if (request == null || !mounted) return;
     widget.controller.sheetRequest.value = null;
+    if (widget.phone) {
+      final board = _tasks.read();
+      final item = [
+        ...board.open,
+        ...board.done,
+      ].where((item) => item.id == request.id).firstOrNull;
+      if (item != null) unawaited(_openPhonePage(item));
+      return;
+    }
     setState(() => _sheetId = request.id);
   }
 
@@ -1540,7 +1553,15 @@ class _PhoneCard extends StatelessWidget {
   }
 }
 
-/// Later: how many tasks wait for their note's day, and the soonest of
+/// A task's time as its row shows it, or null when it has none.
+String? _listTime(TaskItem item, DateTime now) {
+  final time = item.entry.time.v;
+  return time == null
+      ? null
+      : listWhen(time.day, time.minute, today: dateOnly(now));
+}
+
+/// Later: how many tasks wait for their day, and the soonest of
 /// those days. A tap opens the note that comes first.
 class _LaterRow extends StatelessWidget {
   const _LaterRow({
@@ -1559,7 +1580,7 @@ class _LaterRow extends StatelessWidget {
     final days = NoteDayScope.maybeOf(context);
     (DateTime, TaskItem)? soonest;
     for (final item in waiting) {
-      final day = days?.dayOf(item.note.id);
+      final day = taskDay(item, days);
       if (day == null) continue;
       if (soonest == null || day.isBefore(soonest.$1)) soonest = (day, item);
     }
@@ -2087,6 +2108,7 @@ class _TaskRowState extends State<_TaskRow> {
     final stale = !done && taskIsStale(item, widget.now);
     final hovered = _hovered && !done;
     final quiet = taskText(12, 16, ink.quiet);
+    final time = _listTime(item, widget.now);
     final touch = !AppPlatform.hasPointer;
     final row = ConstrainedBox(
       constraints: BoxConstraints(minHeight: touch ? 44 : 36),
@@ -2217,6 +2239,10 @@ class _TaskRowState extends State<_TaskRow> {
                     ),
                   ),
                 if (!hovered && !stale) TaskDetailsIcon(item: item),
+                if (time != null && !hovered && !stale && !done) ...[
+                  const SizedBox(width: 10),
+                  Text(time, key: const ValueKey('task-time'), style: quiet),
+                ],
                 const SizedBox(width: 16),
                 if (!under)
                   SizedBox(
@@ -2608,6 +2634,7 @@ class _PhoneTaskRow extends StatelessWidget {
     final ink = TaskInk.of(context);
     final stale = !done && taskIsStale(item, now);
     final meta = taskText(13, 18, ink.quiet);
+    final time = _listTime(item, now);
     Widget link(String text, VoidCallback onPressed, {bool strong = false}) =>
         Semantics(
           button: true,
@@ -2700,6 +2727,12 @@ class _PhoneTaskRow extends StatelessWidget {
                                   behavior: HitTestBehavior.opaque,
                                   onTap: onOpenNote,
                                   child: Text(label, style: meta),
+                                ),
+                              if (time != null && !done)
+                                Text(
+                                  '·  $time',
+                                  key: const ValueKey('task-time'),
+                                  style: meta,
                                 ),
                               if (item.entry.enteredAt != 0 && !done)
                                 Tooltip(

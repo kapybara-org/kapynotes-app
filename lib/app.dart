@@ -49,6 +49,7 @@ import 'data/engine_provider.dart';
 import 'data/folders.dart';
 import 'data/note_days.dart';
 import 'ui/note_day_scope.dart';
+import 'ui/reminders/reminder_scope.dart';
 import 'data/layout_prefs.dart';
 import 'data/local_store.dart';
 import 'data/tags.dart';
@@ -628,7 +629,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     final tapped = await reminder;
     final intent = await launch;
     if (!mounted) return;
-    if (tapped != null && widget.notes.byId(tapped.noteId) != null) {
+    if (tapped != null &&
+        tapped.kind == ReminderKind.note &&
+        widget.notes.byId(tapped.noteId) != null) {
       widget.reminders?.taps.take();
       widget.prefs.lastOpenedNoteId = tapped.noteId;
     }
@@ -740,11 +743,11 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     });
   }
 
-  /// Opens a tapped reminder in the window: its note, or Tasks for a task,
-  /// with the task's details where Tasks has said how. The window's actions
-  /// are the home page's, set a frame after it mounts, so a tap that came
-  /// first waits a few frames for them. A phone opens a tap that started the
-  /// app as its first note (see [_hydrateInBackground]).
+  /// Opens a tapped reminder in a desktop's window: its note, or Tasks with
+  /// the task's Details. The window's actions are the home page's, set a
+  /// frame after it mounts, so a tap that came first waits a few frames for
+  /// them. A note's tap that started the app opens as its first note (see
+  /// [_hydrateInBackground]); a phone's page opens the rest itself.
   void _openReminderTap([int frames = 0]) {
     final integration = widget.desktopIntegration;
     final taps = widget.reminders?.taps;
@@ -761,8 +764,7 @@ class _KapyNotesAppState extends State<KapyNotesApp>
     unawaited(
       integration.openInWindow((window) {
         if (tap.kind == ReminderKind.note) return window.openNote(tap.noteId);
-        window.openTasks();
-        taps.openTaskDetails?.call(tap.recordId);
+        window.openTask(tap.recordId);
       }),
     );
   }
@@ -1151,6 +1153,14 @@ class _KapyNotesAppState extends State<KapyNotesApp>
             }
 
             result = JoiningScope(account: widget.account, child: result);
+            if (widget.reminders case final reminders?) {
+              result = ReminderScope(
+                reminders: reminders,
+                syncOn: () => widget.account?.user != null,
+                keepsRunning: () => widget.prefs.keepRunningInBackground,
+                child: result,
+              );
+            }
             final noise = _noise;
             if (noise != null) {
               result = NoiseRemovalScope(notifier: noise, child: result);
@@ -1209,6 +1219,9 @@ class _KapyNotesAppState extends State<KapyNotesApp>
                     tags: widget.tags,
                     folders: widget.folders,
                     days: widget.days,
+                    reminderTaps: widget.desktopIntegration == null
+                        ? widget.reminders?.taps
+                        : null,
                     store: widget.store,
                     welcomeNoteId: _welcomeNoteId,
                     launchIntent: _launchIntent,

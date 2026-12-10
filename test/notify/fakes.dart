@@ -36,6 +36,7 @@ class FakeHost implements ReminderHost {
   final List<int> cancelled = [];
   int asked = 0;
   bool onTime = true;
+  bool permitted = true;
   String? launch;
   Set<int> refuse = {};
   ValueChanged<String?>? onTap;
@@ -104,4 +105,7 @@ class FakeHost implements ReminderHost {
 
   @override
   Future<void> askPermission() async => asked++;
+
+  @override
+  Future<bool> allowed() async => permitted;
 }
