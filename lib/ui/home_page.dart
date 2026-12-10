@@ -157,6 +157,8 @@ import 'calendar/calendar_page.dart';
 import 'calendar/calendar_panel.dart';
 import 'calendar/calendar_parts.dart';
 import 'calendar/calendar_sidebar.dart';
+import 'calendar/calendar_when.dart';
+import 'calendar/phone_calendar.dart';
 import 'store_update_notice.dart';
 import 'storage_full_sheet.dart';
 import 'settings/sharing_section.dart' show SharingStart;
@@ -4629,7 +4631,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// The person's calendars on a computer; null on a phone.
+  /// The person's calendars; null where the app was built without them.
   CalendarSource? get _calendars => CalendarScope.peek(context);
 
   /// Kapy AI and the calendar share the right side: opening one closes the
@@ -4669,7 +4671,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// A note from the calendar, in Notes: from the page, where it lives; from
   /// the panel, beside it, leaving the list as it is.
   void _openCalendarNote(String id) {
-    if (_calendarMode) return _openTaskNote(id);
+    if (_calendarMode || _touchLayout) return _openTaskNote(id);
     _openKapySource(id);
   }
 
@@ -4681,10 +4683,20 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     _showSpace(LibrarySpace.tasks);
   }
 
-  /// The Calendar page at [day], in Day.
+  /// The Calendar page at [day], in Day; on a touch screen, the Calendar
+  /// tab at [day].
   void _openCalendarAt(DateTime day) {
     _calendarMemory.showDay(day, inDay: true);
     _showSpace(LibrarySpace.calendar);
+  }
+
+  /// A touch screen's Calendar tab, over whatever page was up.
+  void _showPhoneCalendar() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (_phonePageOpen) _closePhonePage();
+    _leaveFolderPages();
+    if (_tasksMode) _showHome(tasks: false);
+    if (_phoneTab != PhoneTab.calendar) _selectPhoneTab(PhoneTab.calendar);
   }
 
   /// The page with the calendar's panel beside it, or over it in a narrow
@@ -5243,6 +5255,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   /// replaces did. Choosing the space already open is how the list goes back
   /// to All notes, as the filter's ✕ does.
   void _showSpace(LibrarySpace space) {
+    if (space == LibrarySpace.calendar && _touchLayout) {
+      return _showPhoneCalendar();
+    }
     _pinnedOnly = false;
     _clearFilter();
     _picks.clear();
@@ -5290,8 +5305,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
 
   /// A tap on the phone's bar. A tab tapped again starts its page over: Notes
   /// goes back to All notes, or on its Folders heading to the tree, Tasks to
-  /// its first page and the top, and Kapy AI to its chats. Notes comes back
-  /// on the heading it was left on.
+  /// its first page and the top, Calendar to today, and Kapy AI to its
+  /// chats. Notes comes back on the heading it was left on.
   void _selectPhoneTab(PhoneTab tab) {
     final again = tab == _phoneTab;
     if (!again) _leaveFolderPages();
@@ -5304,6 +5319,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         _showTasksStart();
       case PhoneTab.kapyAi when again:
         _kapyAiPage.currentState?.showChats();
+      case PhoneTab.calendar when again:
+        _calendarMemory.showToday();
       case PhoneTab.tasks:
         _showHome(tasks: true);
       case PhoneTab.notes when _tasksMode:
@@ -7175,6 +7192,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   TouchSpace get _touchSpace => switch (_phoneTab) {
     PhoneTab.kapyAi => TouchSpace.kapyAi,
     PhoneTab.tasks => TouchSpace.tasks,
+    PhoneTab.calendar => TouchSpace.calendar,
     PhoneTab.notes when _foldersHeading => TouchSpace.folders,
     PhoneTab.notes => TouchSpace.notes,
   };
@@ -7197,6 +7215,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         if (!_kapyPanel.isOpen) _openKapyAi(aboutNote: false);
       case TouchSpace.tasks:
         _showHome(tasks: true);
+      case TouchSpace.calendar:
+        _selectPhoneTab(PhoneTab.calendar);
     }
   }
 
@@ -7420,6 +7440,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   Widget _phoneListBody() {
     final tasks = _phoneTab == PhoneTab.tasks ? _taskController : null;
     final ai = _phoneTab == PhoneTab.kapyAi && _kapyAiOn ? _kapyAi : null;
+    final calendar = _phoneTab == PhoneTab.calendar;
     final regular = _windowLayout == WindowLayout.regular;
     // Notes' tab turns between its Notes and Folders headings with a
     // sideways drag that follows the finger, and the Notes list stays built
@@ -7463,13 +7484,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     // In the regular layout Folders is a place on the rail rather than a
     // turn of Notes'.
     final turns = !regular;
-    // Notes stays built under Tasks and Kapy AI, out of sight, so it comes
-    // back as it was left.
+    // Notes stays built under Tasks, Calendar and Kapy AI, out of sight, so
+    // it comes back as it was left.
     final page = Stack(
       fit: StackFit.expand,
       children: [
         Visibility(
-          visible: ai == null && tasks == null,
+          visible: ai == null && tasks == null && !calendar,
           maintainState: true,
           child: PageTurn(
             // A page of Folders' own, Drawings, Shared or a folder's, goes
@@ -7522,6 +7543,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ),
         ),
         if (tasks != null) _phoneTasksPage(tasks),
+        if (calendar)
+          PhoneCalendar(
+            key: const ValueKey('phone-calendar-turn'),
+            memory: _calendarMemory,
+            source: _calendars,
+            agenda: _calendarAgenda(),
+            actions: _calendarActions,
+            now: widget.notes.now,
+            account: _phoneAccount(),
+          ),
         if (ai != null)
           KapyAiPage(
             key: _kapyAiPage,
@@ -7553,10 +7584,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       // Kapy AI's tab only while it can be asked, as its other ways in
       // are: its page has no switched-off state of its own.
       showKapyAi: _kapyAiOn,
-      // On Tasks a tap on the + adds a task, and a hold opens New as
-      // anywhere else.
-      onTapPlus: _phoneTab == PhoneTab.tasks ? _newTask : null,
-      plusLabel: _phoneTab == PhoneTab.tasks ? 'New task' : 'New',
+      // On Tasks a tap on the + adds a task, on Calendar it adds something
+      // at a time on the day shown, and a hold opens New as anywhere else.
+      onTapPlus: switch (_phoneTab) {
+        PhoneTab.tasks => _newTask,
+        PhoneTab.calendar => _addOnCalendar,
+        _ => null,
+      },
+      plusLabel: switch (_phoneTab) {
+        PhoneTab.tasks => 'New task',
+        PhoneTab.calendar => 'Add to Calendar',
+        _ => 'New',
+      },
       createActions: [
         const KapyMenuAction(
           value: 'note',
@@ -7590,6 +7629,17 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       onCreateAction: _createFromPhone,
       child: SafeArea(bottom: false, child: page),
     );
+  }
+
+  /// + on Calendar (P03): something new at the next hour of the day shown,
+  /// named and given its time in When.
+  void _addOnCalendar() {
+    final now = widget.notes.now();
+    final day = _calendarMemory.day;
+    final minute = sameDay(day, now)
+        ? (now.hour + 1).clamp(0, 23) * 60
+        : 9 * 60;
+    unawaited(_calendarActions.when(context, WhenForNew(day, minute)));
   }
 
   /// Tasks' tab on a phone, on a navigator of its own that its task pages go
@@ -8333,9 +8383,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   /// A day tapped in a phone note's week: its tabs come on the page
-  /// ([_showRowOf]), or with none in front, its own page with New note.
+  /// ([_showRowOf]), or with none in front, its own page with New note. The
+  /// date already shown, with its tabs up, opens Calendar at that day.
   void _pickPhoneDay(DateTime day) {
-    if (day == _shownDate && _dayHasTabs) return;
+    if (day == _shownDate && _dayHasTabs) return _openCalendarAt(day);
     setState(() => _phoneDayPage = true);
     _changeTabs(
       _workspace.openNoteIds,

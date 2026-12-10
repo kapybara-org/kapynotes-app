@@ -291,6 +291,7 @@ CalendarSource fakeSource({
   List<CalendarProvider> providers = const [],
   CalendarSignIn? signIn,
   DateTime Function()? now,
+  Permissions permissions = const Permissions(),
 }) => CalendarSource(
   prefs: CalendarPrefs(store ?? MemoryLocalStore()),
   tokens: CalendarTokenStore(keychain),
@@ -299,6 +300,7 @@ CalendarSource fakeSource({
   signIn: signIn ?? FakeSignIn(),
   readerFor: (account) => readers[account.key] ?? FakeReader(const []),
   now: now,
+  permissions: permissions,
   probeKeyring: () async {},
 );
 

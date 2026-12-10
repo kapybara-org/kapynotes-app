@@ -215,6 +215,99 @@ void main() {
     expect(find.text('Open System Settings'), findsOneWidget);
   }, variant: _on(TargetPlatform.macOS));
 
+  testWidgets("an iPhone: On this iPhone with Apple Calendar, then Google "
+      'Calendar and Outlook; refused, Open Settings goes to the app\'s page', (
+    tester,
+  ) async {
+    _follow();
+    var opened = 0;
+    apple = FakeDeviceCalendar(grant: false)..list = [_home];
+    final source = fakeSource(
+      keychain: keychain,
+      device: apple,
+      providers: [
+        testProvider(CalendarKind.google),
+        testProvider(CalendarKind.outlook),
+      ],
+      signIn: signIn,
+      permissions: Permissions(
+        launcher: (_) async => fail('a phone opened a link'),
+        appSettings: () async => opened++,
+      ),
+    );
+    addTearDown(source.dispose);
+    await _open(tester, source);
+    expect(find.text('On this iPhone'), findsOneWidget);
+    expect(find.text('On this Mac'), findsNothing);
+    expect(find.text('Apple Calendar'), findsOneWidget);
+    expect(find.text('iCloud and the accounts in Settings'), findsOneWidget);
+    expect(
+      find.text('Windows and Linux connect Google Calendar or Outlook below.'),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('calendars-connect-google')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('calendars-connect-outlook')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('calendars-apple')));
+    await tester.pumpAndSettle();
+    expect(apple.requests, 1);
+    expect(find.text('Open System Settings'), findsNothing);
+    await tester.tap(
+      find.byKey(const ValueKey('calendars-apple-open-settings')),
+    );
+    await tester.pumpAndSettle();
+    expect(opened, 1);
+  }, variant: _on(TargetPlatform.iOS));
+
+  testWidgets("Android: On this phone with this phone's calendars, then "
+      'Outlook alone', (tester) async {
+    _follow();
+    final phone = FakeDeviceCalendar(kind: CalendarKind.android)
+      ..list = [
+        const CalendarInfo(
+          kind: CalendarKind.android,
+          accountId: deviceAccountId,
+          id: '3',
+          name: 'Family',
+          color: Color(0xFF5FA071),
+          group: 'sam@gmail.com',
+        ),
+      ];
+    final source = fakeSource(
+      keychain: keychain,
+      device: phone,
+      providers: [testProvider(CalendarKind.outlook)],
+      signIn: signIn,
+    );
+    addTearDown(source.dispose);
+    await _open(tester, source);
+    expect(find.text('On this phone'), findsOneWidget);
+    expect(find.text("This phone's calendars"), findsOneWidget);
+    expect(
+      find.text('Google and your other accounts'),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('calendars-connect-google')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('calendars-connect-outlook')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('calendars-apple')));
+    await tester.pumpAndSettle();
+    expect(phone.requests, 1);
+    expect(source.prefs.deviceCalendarsOn, isTrue);
+    expect(find.text('Family'), findsOneWidget);
+  }, variant: _on(TargetPlatform.android));
+
   testWidgets('turning Apple Calendar on lists the Mac\'s calendars', (
     tester,
   ) async {

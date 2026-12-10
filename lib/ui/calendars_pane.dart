@@ -9,6 +9,7 @@ import '../calendar/calendar_prefs.dart';
 import '../calendar/calendar_source.dart';
 import '../core/keyring.dart';
 import '../core/permissions.dart';
+import '../core/platform.dart';
 import '../core/theme.dart';
 import 'settings/settings_sections.dart';
 import 'settings_rows.dart';
@@ -32,7 +33,19 @@ class CalendarScope extends InheritedNotifier<CalendarSource> {
       context.getInheritedWidgetOfExactType<CalendarScope>()?.notifier;
 }
 
-const String _onThisMac = 'On this Mac';
+/// The group the device's own calendars are under.
+String get _onThisDevice => AppPlatform.isIOS
+    ? 'On this iPhone'
+    : AppPlatform.isAndroid
+    ? 'On this phone'
+    : 'On this Mac';
+
+/// Where the device's own calendars come from, under their name.
+String get _deviceSources => AppPlatform.isAndroid
+    ? 'Google and your other accounts'
+    : AppPlatform.isIOS
+    ? 'iCloud and the accounts in Settings'
+    : 'iCloud and the accounts in System Settings';
 const String _accounts = 'Accounts';
 const String _show = 'Show';
 const String _meetingNotes = 'Meeting notes';
@@ -61,13 +74,13 @@ List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
   String onOff(bool on) => on ? 'On' : 'Off';
   final prefs = source.prefs;
   return [
-    if (source.device != null)
+    if (source.device case final device?)
       entry(
-        CalendarKind.apple.label,
+        device.kind.label,
         target: 'calendars-apple',
-        group: _onThisMac,
+        group: _onThisDevice,
         value: onOff(prefs.deviceCalendarsOn),
-        keywords: const ['iCloud', 'Mac'],
+        keywords: const ['iCloud', 'Mac', 'iPhone', 'phone', 'Google'],
       ),
     if (source.providers.isNotEmpty || source.accounts.isNotEmpty)
       entry(
@@ -109,7 +122,7 @@ List<SettingsSearchEntry<SettingsSection>> calendarSearchEntries(
   ];
 }
 
-/// Settings › Calendars: the Mac's own calendars, the connected Google and
+/// Settings › Calendars: the device's own calendars, the connected Google and
 /// Outlook accounts with their calendars, what's shown, and how meeting
 /// notes start.
 class CalendarsPane extends StatefulWidget {
@@ -155,7 +168,7 @@ class _CalendarsPaneState extends State<CalendarsPane> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (source.device != null) ...[
-          const SettingsLabel(_onThisMac),
+          SettingsLabel(_onThisDevice),
           SettingsGroup(
             children: [
               _deviceRow(source),
@@ -166,11 +179,13 @@ class _CalendarsPaneState extends State<CalendarsPane> {
             SettingsNote(
               key: const ValueKey('calendars-apple-refused'),
               "Kapy Notes isn't allowed to see your calendars.",
-              link: 'Open System Settings',
+              link: AppPlatform.isMacOS
+                  ? 'Open System Settings'
+                  : 'Open Settings',
               linkKey: const ValueKey('calendars-apple-open-settings'),
               onLink: () => unawaited(source.openDeviceSettings()),
             )
-          else
+          else if (AppPlatform.isMacOS)
             const SettingsNote(
               'Windows and Linux connect Google Calendar or Outlook below.',
             ),
@@ -259,8 +274,8 @@ class _CalendarsPaneState extends State<CalendarsPane> {
     final restricted = source.deviceAccess == PermissionState.restricted;
     return _HeadRow(
       key: const ValueKey('calendars-apple'),
-      title: CalendarKind.apple.label,
-      subtitle: 'iCloud and the accounts in System Settings',
+      title: source.device!.kind.label,
+      subtitle: _deviceSources,
       toggled: on,
       onTap: restricted || !source.loaded
           ? null
@@ -271,7 +286,7 @@ class _CalendarsPaneState extends State<CalendarsPane> {
     );
   }
 
-  /// The Mac's calendars under the account System Settings files them in,
+  /// The device's calendars under the account Settings files them in,
   /// in Calendar's own order, the account named only when there's more than
   /// one.
   List<Object> _grouped(List<CalendarInfo> calendars) {

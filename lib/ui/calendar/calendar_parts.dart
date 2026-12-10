@@ -189,7 +189,8 @@ Color eventFill(Color color, Brightness brightness, {bool past = false}) =>
 ///
 /// Showing it opens the calendars, and taking it away closes them, so they
 /// are read, and read again every few minutes, only while something shows
-/// them.
+/// them. With [foregroundOnly], as on a phone, they're closed too while the
+/// app is out of sight, and opened again, and so read, when it's back.
 class CalendarEvents extends StatefulWidget {
   const CalendarEvents({
     super.key,
@@ -197,6 +198,7 @@ class CalendarEvents extends StatefulWidget {
     required this.from,
     required this.to,
     required this.builder,
+    this.foregroundOnly = false,
   });
 
   final CalendarSource? source;
@@ -204,6 +206,7 @@ class CalendarEvents extends StatefulWidget {
   final DateTime to;
   final Widget Function(BuildContext context, List<CalendarEvent> events)
   builder;
+  final bool foregroundOnly;
 
   @override
   State<CalendarEvents> createState() => _CalendarEventsState();
@@ -211,12 +214,34 @@ class CalendarEvents extends StatefulWidget {
 
 class _CalendarEventsState extends State<CalendarEvents> {
   CalendarRangeView? _view;
+  AppLifecycleListener? _lifecycle;
+
+  /// Whether this holds the source open: not while the app is out of sight
+  /// with [CalendarEvents.foregroundOnly].
+  bool _open = false;
 
   @override
   void initState() {
     super.initState();
-    widget.source?.open();
+    _setOpen(true);
     _watch(refresh: false);
+    if (widget.foregroundOnly) {
+      _lifecycle = AppLifecycleListener(
+        onHide: () => _setOpen(false),
+        onShow: () => _setOpen(true),
+      );
+    }
+  }
+
+  void _setOpen(bool open) {
+    if (open == _open) return;
+    _open = open;
+    final calendars = widget.source;
+    if (open) {
+      calendars?.open();
+    } else {
+      calendars?.close();
+    }
   }
 
   void _watch({required bool refresh}) {
@@ -239,8 +264,10 @@ class _CalendarEventsState extends State<CalendarEvents> {
     if (old.source != widget.source) {
       _view?.dispose();
       _view = null;
-      old.source?.close();
-      widget.source?.open();
+      if (_open) {
+        old.source?.close();
+        widget.source?.open();
+      }
       _watch(refresh: false);
     } else if (old.from != widget.from || old.to != widget.to) {
       _watch(refresh: true);
@@ -249,8 +276,9 @@ class _CalendarEventsState extends State<CalendarEvents> {
 
   @override
   void dispose() {
+    _lifecycle?.dispose();
     _view?.dispose();
-    widget.source?.close();
+    _setOpen(false);
     super.dispose();
   }
 

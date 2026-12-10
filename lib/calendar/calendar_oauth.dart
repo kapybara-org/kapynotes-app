@@ -133,13 +133,17 @@ class CalendarProvider {
       ? (AppPlatform.isIOS ? googleIPhone : google)
       : microsoft;
 
+  /// The providers this platform offers, with or without a client id. An
+  /// Android phone's own calendars already hold its Google accounts, so it
+  /// offers Outlook alone.
+  static List<CalendarProvider> get onThisPlatform => AppPlatform.isAndroid
+      ? [microsoft]
+      : [forKind(CalendarKind.google), microsoft];
+
   /// The providers this build can connect here, saying once in a debug build
-  /// which ones it left out and why. An Android phone's own calendars
-  /// already hold its Google accounts, so it offers Outlook alone.
+  /// which ones it left out and why.
   static List<CalendarProvider> get available {
-    final providers = AppPlatform.isAndroid
-        ? [microsoft]
-        : [forKind(CalendarKind.google), microsoft];
+    final providers = onThisPlatform;
     if (kDebugMode && !_saidMissing) {
       _saidMissing = true;
       for (final provider in providers) {

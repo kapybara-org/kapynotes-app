@@ -199,7 +199,7 @@ class KapyNotesApp extends StatefulWidget {
   /// platform's stream never completes, so a test that built one would hang.
   final DeepLinks? deepLinks;
 
-  /// The calendars, for a test to hand over. Left out, a computer makes its
+  /// The calendars, for a test to hand over. Left out, the app makes its
   /// own, which reads nothing until something shows them.
   final CalendarSource? calendars;
 

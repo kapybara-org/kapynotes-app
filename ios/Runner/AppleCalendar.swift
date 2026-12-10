@@ -124,7 +124,7 @@ final class AppleCalendar {
   /// attendees}`. An occurrence of a repeating event shares the series' id,
   /// and `occurrence` is the start the series gave it. An all-day event also
   /// carries its dates as Calendar shows them, `YYYY-MM-DD`, the end
-  /// exclusive: Calendar keeps all-day events floating, in the Mac's own
+  /// exclusive: Calendar keeps all-day events floating, in the phone's own
   /// calendar, so they're read there and never through an instant.
   private func shape(_ event: EKEvent) -> [String: Any]? {
     guard let id = event.eventIdentifier, let calendar = event.calendar else { return nil }

@@ -4,10 +4,12 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kapy_notes/calendar/calendar_model.dart';
 import 'package:kapy_notes/calendar/calendar_oauth.dart';
+import 'package:kapy_notes/core/platform.dart';
 
 import 'calendar_fakes.dart';
 
@@ -102,6 +104,43 @@ void main() {
       expect(CalendarProvider.google.configured, isFalse);
       expect(CalendarProvider.microsoft.configured, isFalse);
       expect(CalendarProvider.available, isEmpty);
+    });
+
+    test("an iPhone signs in to Google with its own client, which this build "
+        "doesn't have, so Google isn't offered there", () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      expect(
+        CalendarProvider.forKind(CalendarKind.google),
+        same(CalendarProvider.googleIPhone),
+      );
+      expect(CalendarProvider.onThisPlatform, [
+        CalendarProvider.googleIPhone,
+        CalendarProvider.microsoft,
+      ]);
+      expect(CalendarProvider.googleIPhone.configured, isFalse);
+      expect(CalendarProvider.available, isEmpty);
+    });
+
+    test('Android offers Outlook alone, its own calendars holding Google', () {
+      AppPlatform.debugTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => AppPlatform.debugTargetPlatformOverride = null);
+      expect(CalendarProvider.onThisPlatform, [CalendarProvider.microsoft]);
+    });
+
+    test('a computer offers Google and Outlook', () {
+      for (final platform in [
+        TargetPlatform.macOS,
+        TargetPlatform.windows,
+        TargetPlatform.linux,
+      ]) {
+        AppPlatform.debugTargetPlatformOverride = platform;
+        expect(CalendarProvider.onThisPlatform, [
+          CalendarProvider.google,
+          CalendarProvider.microsoft,
+        ], reason: platform.name);
+      }
+      AppPlatform.debugTargetPlatformOverride = null;
     });
   });
 

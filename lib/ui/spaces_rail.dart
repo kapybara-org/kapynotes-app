@@ -918,12 +918,12 @@ class _Dot extends StatelessWidget {
 
 /// Where the regular layout's rail goes: the phone bar's tabs, and Tasks,
 /// which a phone reaches from Home's header.
-enum TouchSpace { notes, folders, kapyAi, tasks }
+enum TouchSpace { notes, folders, kapyAi, tasks, calendar }
 
 /// The rail of the regular layout, where a touch screen has room for the
 /// list beside the note (Duo, p-E-0): the + at its top, then Notes, Folders,
-/// Kapy AI and Tasks, the places the phone's bar goes, and at its foot the
-/// writing streak and S, which opens Settings. Folded, the same places are
+/// Kapy AI, Tasks and Calendar, the places the phone's bar goes, and at its
+/// foot the writing streak and S, which opens Settings. Folded, the same places are
 /// on the phone's bar.
 class TouchRail extends StatelessWidget {
   const TouchRail({
@@ -1047,6 +1047,11 @@ class TouchRail extends StatelessWidget {
                               KapyIcons.checklistRounded,
                               'Tasks',
                             ),
+                          destination(
+                            TouchSpace.calendar,
+                            KapyIcons.calendarOutlined,
+                            'Calendar',
+                          ),
                         ],
                       ),
                     ),
@@ -1077,11 +1082,13 @@ class TouchRail extends StatelessWidget {
   }
 }
 
-/// The tabs along a phone's bar (M01): Notes, under its Notes and Folders
-/// headings, with Drawings and Shared as pages of Folders; Tasks; and Kapy AI.
-enum PhoneTab { notes, tasks, kapyAi }
+/// The tabs along a phone's bar (M01, P01): Notes, under its Notes and
+/// Folders headings, with Drawings and Shared as pages of Folders; Tasks;
+/// Calendar; and Kapy AI.
+enum PhoneTab { notes, tasks, calendar, kapyAi }
 
-/// A phone's way around: Notes, Tasks and Kapy AI along the bottom, and the
+/// A phone's way around: Notes, Tasks, Calendar and Kapy AI along the
+/// bottom, and the
 /// + on its own beside them. A tap or a hold on the + opens [createActions],
 /// the desktop's New, unless [onTapPlus] gives a tap its own. Both phones
 /// float the same quiet pill over [child] (M01), Android's just clear of its
@@ -1198,6 +1205,13 @@ class _PhoneSpacesState extends State<PhoneSpaces>
       (to: PhoneTab.notes, icon: KapyIcons.noteOutlined, label: 'Notes'),
       if (widget.showTasks)
         (to: PhoneTab.tasks, icon: KapyIcons.checklistRounded, label: 'Tasks'),
+      // Always there: a person's own tasks and notes fill it before any
+      // calendar is connected.
+      (
+        to: PhoneTab.calendar,
+        icon: KapyIcons.calendarOutlined,
+        label: 'Calendar',
+      ),
       if (widget.showKapyAi)
         (
           to: PhoneTab.kapyAi,
