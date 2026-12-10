@@ -565,6 +565,7 @@ class _CommandMenuState extends State<CommandMenu> {
           icon: switch (space) {
             LibrarySpace.notes => KapyIcons.noteOutlined,
             LibrarySpace.tasks => KapyIcons.tasksOutlined,
+            LibrarySpace.calendar => KapyIcons.calendarOutlined,
             LibrarySpace.drawings => KapyIcons.penRounded,
             LibrarySpace.shared => KapyIcons.groupOutlined,
           },
@@ -572,6 +573,7 @@ class _CommandMenuState extends State<CommandMenu> {
           keycap: switch (space) {
             LibrarySpace.notes => _keycap(ShortcutAction.showNotes),
             LibrarySpace.tasks => _keycap(ShortcutAction.showTasks),
+            LibrarySpace.calendar => _keycap(ShortcutAction.showCalendar),
             LibrarySpace.drawings => _keycap(ShortcutAction.showDrawings),
             LibrarySpace.shared => _keycap(ShortcutAction.showShared),
           },

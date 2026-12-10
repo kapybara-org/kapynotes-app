@@ -80,6 +80,7 @@ class PageToolbar extends StatelessWidget {
     this.currentUserId = '',
     this.onShare,
     this.calculations,
+    this.calendar,
     this.assistant,
     this.moreActions = const [],
     this.onMore,
@@ -142,6 +143,10 @@ class PageToolbar extends StatelessWidget {
   /// The open note's calculations switch, before Kapy AI, while the note has
   /// a calculation (KAP-601).
   final Widget? calculations;
+
+  /// The calendar's button, before Kapy AI, opening the panel beside the
+  /// note.
+  final Widget? calendar;
 
   /// Kapy AI's button, before More. It hides while Kapy AI is off.
   final Widget? assistant;
@@ -341,6 +346,7 @@ class PageToolbar extends StatelessWidget {
     final actions = this.actions;
     final onMore = this.onMore;
     final calculations = this.calculations;
+    final calendar = this.calendar;
     final assistant = this.assistant;
     final save = this.save;
     return [
@@ -378,9 +384,10 @@ class PageToolbar extends StatelessWidget {
         ),
       ...?actions,
       if (calculations != null) ...[calculations, const SizedBox(width: 4)],
+      if (calendar != null) ...[calendar, const SizedBox(width: 4)],
       ?assistant,
       if (onMore != null) ...[
-        if (assistant != null || calculations != null)
+        if (assistant != null || calculations != null || calendar != null)
           const SizedBox(width: 4)
         else if (actions?.isNotEmpty ?? false)
           const SizedBox(width: 8),
