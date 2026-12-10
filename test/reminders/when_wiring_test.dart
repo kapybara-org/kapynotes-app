@@ -430,6 +430,30 @@ void main() {
       },
     );
 
+    test('past the free plan\'s note limit, no note is made, and a task '
+        'still is', () async {
+      await setUpAdding();
+      final before = bodies();
+      Future<({String? id, NotAdded? why})> limited(WhenChoice choice) =>
+          addChosen(
+            choice,
+            tasks: tasks,
+            notes: notes,
+            days: days,
+            canCreateNote: () => false,
+          );
+      expect(await limited(chose(WhenFor.note, 'Plan the offsite')), (
+        id: null,
+        why: NotAdded.noteLimit,
+      ));
+      expect(bodies(), before);
+      expect(days.times, isEmpty);
+      expect(
+        (await limited(chose(WhenFor.task, 'Call the bank'))).id,
+        isNotNull,
+      );
+    });
+
     test('a note whose time is refused is taken back', () async {
       await setUpAdding();
       final before = bodies();

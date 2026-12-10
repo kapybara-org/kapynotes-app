@@ -4758,7 +4758,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         tasks: _taskController,
         notes: widget.notes,
         days: widget.days,
+        canCreateNote: () => _noteLimit?.canCreate ?? true,
       ),
+      noteLimit: () => unawaited(_explainNoteLimit(creating: true)),
     ),
   );
 

@@ -26,6 +26,7 @@ void main() {
   late FakeCalendarTimes times;
   late List<WhenChoice> added;
   late NotAdded? why;
+  late int limits;
 
   Future<void> open(WidgetTester tester, CalendarWhenFor request) async {
     AppPlatform.debugTargetPlatformOverride = TargetPlatform.macOS;
@@ -38,6 +39,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final when = calendarWhen(
       times: times,
+      noteLimit: () => limits++,
       now: () => DateTime(2026, 12, 10, 9),
       add: (choice) async {
         added.add(choice);
@@ -70,6 +72,7 @@ void main() {
     times = FakeCalendarTimes();
     added = [];
     why = null;
+    limits = 0;
   });
 
   testWidgets("a task's time is saved through the calendar's times", (
@@ -149,5 +152,23 @@ void main() {
     await save(tester);
     expect(find.text(noteDayCapMessage), findsOneWidget);
     await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('a note past the free plan\'s limit says so as New note does, '
+      'and nothing else', (tester) async {
+    why = NotAdded.noteLimit;
+    await open(tester, WhenForNew(today, 13 * 60));
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const ValueKey('when-title')),
+        matching: find.byType(TextField),
+      ),
+      'Plan the offsite',
+    );
+    await tester.tap(find.byKey(const ValueKey('when-add-note')));
+    await tester.pump();
+    await save(tester);
+    expect(limits, 1);
+    expect(find.text(noteDayCapMessage), findsNothing);
   });
 }

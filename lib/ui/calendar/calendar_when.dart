@@ -40,11 +40,13 @@ typedef CalendarWhen =
 
 /// The calendar's When: a task's or a note's time set, changed or removed
 /// through [times], and an empty hour's task or note made through [add]
-/// ([addChosen]), on [now]'s clock.
+/// ([addChosen]), on [now]'s clock. A note the free plan has no room for
+/// goes to [noteLimit], which says so as New note does.
 CalendarWhen calendarWhen({
   required CalendarTimes times,
   required Future<({String? id, NotAdded? why})> Function(WhenChoice choice)
   add,
+  required VoidCallback noteLimit,
   required DateTime Function() now,
 }) => (context, request, {anchor}) {
   CalendarTime timeOf(WhenChoice choice) =>
@@ -89,6 +91,8 @@ CalendarWhen calendarWhen({
         opensAt: (day: day, minute: minute),
         onSave: (choice) async {
           switch ((await add(choice)).why) {
+            case NotAdded.noteLimit:
+              noteLimit();
             case NotAdded.dayLimit:
               full();
             case NotAdded.unavailable || NotAdded.refused || null:

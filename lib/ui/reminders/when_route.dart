@@ -199,6 +199,9 @@ enum NotAdded {
   /// No title, or nowhere to keep that kind: no tasks or no days.
   unavailable,
 
+  /// The free plan's notes are all used.
+  noteLimit,
+
   /// No more notes may be given a day.
   dayLimit,
 
@@ -209,12 +212,13 @@ enum NotAdded {
 /// Makes what When chose from an empty hour: a task, added where Tasks adds
 /// one, with the time, or a note named by the title, on the day and at the
 /// time. Returns the new task's or note's id, or, having made nothing at
-/// all, why.
+/// all, why. A note is made only while [canCreateNote] allows one.
 Future<({String? id, NotAdded? why})> addChosen(
   WhenChoice choice, {
   required TasksController? tasks,
   required NotesStore notes,
   required NoteDayStore? days,
+  bool Function()? canCreateNote,
 }) async {
   const unavailable = (id: null, why: NotAdded.unavailable);
   final title = choice.title?.trim() ?? '';
@@ -231,6 +235,9 @@ Future<({String? id, NotAdded? why})> addChosen(
           : (id: id, why: null);
     case WhenFor.note:
       if (days == null) return unavailable;
+      if (!(canCreateNote?.call() ?? true)) {
+        return (id: null, why: NotAdded.noteLimit);
+      }
       if (days.room == 0) return (id: null, why: NotAdded.dayLimit);
       final note = notes.create(body: title);
       if (!days.setTime(
