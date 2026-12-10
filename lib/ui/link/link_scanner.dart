@@ -121,6 +121,11 @@ class _LinkScannerState extends State<LinkScanner> with WidgetsBindingObserver {
         'CameraAccessRestricted' => LinkCameraProblem.off,
         _ => LinkCameraProblem.none,
       });
+    } on PlatformException {
+      // Android's camera service can fail to start rather than list no
+      // cameras, as an emulator without one does.
+      if (!mounted || generation != _generation) return;
+      widget.onProblem(LinkCameraProblem.none);
     }
   }
 

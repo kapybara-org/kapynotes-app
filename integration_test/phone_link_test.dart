@@ -15,7 +15,9 @@
 import 'dart:io';
 
 import 'package:camera/camera.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:local_auth/local_auth.dart';
 import 'package:kapy_notes/core/screen_capture.dart';
 import 'package:kapy_notes/core/theme.dart';
 import 'package:kapy_notes/data/layout_prefs.dart';
@@ -37,15 +39,34 @@ import '../test/sync/fake_server.dart';
 import 'offline_binding.dart';
 import 'screenshot.dart';
 
-/// The device's own unlock, and what it answered.
+/// The device's own unlock the first time, and what it answered. Later
+/// times stand for the person unlocking with the system's own prompt, which
+/// a test can't answer.
 class _Recorded implements DeviceAuthenticator {
   final _real = LocalDeviceAuthenticator(null, 'Link a device');
   final answers = <DeviceAuthenticationResult>[];
 
+  /// Why local_auth refused, when it did.
+  String? refusal;
+
   @override
   Future<DeviceAuthenticationResult> authenticate() async {
+    if (answers.isNotEmpty) {
+      answers.add(DeviceAuthenticationResult.authenticated);
+      return answers.last;
+    }
     final answer = await _real.authenticate();
     answers.add(answer);
+    if (answer == DeviceAuthenticationResult.failed) {
+      try {
+        await LocalAuthentication().authenticate(localizedReason: 'Link');
+      } on LocalAuthException catch (error) {
+        refusal = '${error.code.name}: ${error.description}';
+      } on PlatformException catch (error) {
+        refusal = 'PlatformException ${error.code}: ${error.message}';
+      }
+      debugPrint('The device unlock answered failed ($refusal)');
+    }
     return answer;
   }
 }
@@ -107,8 +128,13 @@ void main() {
   /// A simulator has no camera and CI's emulator none either; a device that
   /// has one would ask for it, so its own camera is left out.
   Future<bool> noCamera(WidgetTester tester) async {
-    final cameras = await tester.runAsync(availableCameras);
-    return cameras?.isEmpty ?? true;
+    try {
+      final cameras = await tester.runAsync(availableCameras);
+      return cameras?.isEmpty ?? true;
+    } on PlatformException {
+      // CI's emulator fails to start its camera service, having none.
+      return true;
+    }
   }
 
   const steps = [LinkStep.signingIn, LinkStep.unlocking, LinkStep.notes];
@@ -266,8 +292,33 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       await tester.pumpAndSettle();
-      expect(unlock.answers, [DeviceAuthenticationResult.unavailable]);
-      expect(link.calls.last, 'approve copySettings=true');
+      expect(unlock.answers, hasLength(1));
+      final answer = unlock.answers.single;
+      if (answer == DeviceAuthenticationResult.unavailable) {
+        // An emulator with no screen lock: the prompt was the only check.
+        expect(link.calls.last, 'approve copySettings=true');
+      } else {
+        // A simulator offers the unlock but can't show it, and answers that
+        // it failed: nothing is approved and the prompt stays to try again.
+        expect(
+          answer,
+          DeviceAuthenticationResult.failed,
+          reason: unlock.refusal,
+        );
+        expect(link.calls.where((call) => call.startsWith('approve')), isEmpty);
+        expect(
+          find.text('Link the device whose code you typed?'),
+          findsOneWidget,
+        );
+        await screenshot('link-prompt-unlock-failed-$look');
+        // The person unlocks with the system's own prompt.
+        await tester.tap(find.byKey(const ValueKey('link-approve')));
+        for (var i = 0; i < 50 && unlock.answers.length < 2; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        await tester.pumpAndSettle();
+        expect(link.calls.last, 'approve copySettings=true');
+      }
 
       link.value = const LinkView(phase: LinkPhase.done, peer: samsMac);
       await tester.pumpAndSettle();
