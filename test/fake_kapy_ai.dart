@@ -1,6 +1,7 @@
 import 'package:kapy_notes/ai/kapy_actions.dart';
 import 'package:kapy_notes/ai/kapy_ai.dart';
 import 'package:kapy_notes/ai/kapy_memory.dart';
+import 'package:kapy_notes/ai/meeting_brief.dart';
 import 'package:kapy_notes/recaps/recap_period.dart';
 
 /// Kapy AI with nothing behind it: every state the UI can be in is a field a
@@ -51,6 +52,12 @@ class FakeKapyAi extends KapyAi {
 
   /// Everything the UI called, in order, as "name" or "name:argument".
   final List<String> calls = [];
+
+  /// The links each answer about a meeting may name, by answer id.
+  final Map<String, List<KapyLink>> links = {};
+
+  @override
+  List<KapyLink>? linksOf(KapyMessage answer) => links[answer.id];
 
   bool _enabled = true;
   bool _pro;
