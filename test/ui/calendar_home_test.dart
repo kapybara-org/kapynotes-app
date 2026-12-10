@@ -66,6 +66,7 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
     await tester.pumpAndSettle();
     expect(find.byType(CalendarPageBody), findsOneWidget);
+    expect(FocusManager.instance.primaryFocus?.skipTraversal, isTrue);
   }, variant: onMac);
 
   testWidgets('the note header\'s calendar opens the panel beside the note, '

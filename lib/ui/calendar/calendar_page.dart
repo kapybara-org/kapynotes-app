@@ -282,6 +282,7 @@ class CalendarPageBody extends StatelessWidget {
           child: FocusScope(
             child: Focus(
               autofocus: true,
+              skipTraversal: true,
               child: CalendarEvents(
                 source: source,
                 from: from,
